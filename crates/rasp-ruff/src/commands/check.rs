@@ -181,7 +181,8 @@ pub(crate) fn check(
             .cmp(&b.rendering_sort_key(&context))
     });
 
-    if recalls && noqa.is_enabled() && fix_mode.is_generate() {
+    let complete = rasp_crash::crashes().is_empty();
+    if recalls && complete && noqa.is_enabled() && fix_mode.is_generate() {
         all_diagnostics.reach = caches.as_ref().and_then(|caches| {
             Some(Reach {
                 modules: caches.modules()?,

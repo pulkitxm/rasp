@@ -140,6 +140,27 @@ pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
     _ = enter(&UNSAVED, path, error);
 }
 
+pub(crate) type Noted = [Vec<(String, String)>; 4];
+
+const NOTED: [&Ledger; 4] = [&REPORTED, &LEFT_OUT, &UNREAD, &UNSAVED];
+
+pub(crate) fn noted() -> Noted {
+    NOTED.map(|ledger| {
+        entries(ledger)
+            .into_iter()
+            .map(|(path, reason)| (path.to_string_lossy().into_owned(), reason))
+            .collect()
+    })
+}
+
+pub(crate) fn note_again(noted: Noted) {
+    for (ledger, noted) in NOTED.into_iter().zip(noted) {
+        for (path, reason) in noted {
+            _ = enter(ledger, Path::new(&path), &reason);
+        }
+    }
+}
+
 pub(crate) fn is_closed(path: &Path, error: &std::io::Error) -> bool {
     let closed = error.kind() == std::io::ErrorKind::PermissionDenied;
     if closed {
@@ -349,12 +370,15 @@ pub(crate) fn walk_error(error: &ignore::Error) {
         }
         ignore::Error::Partial(errors) => errors.iter().for_each(walk_error),
         ignore::Error::Loop { child, .. } => walk_warning(child, &"it is a symlink loop"),
-        other => drop(writeln!(std::io::stderr().lock(), "warning: {other}")),
+        other => {
+            rasp_crash::wait_if_stopped();
+            crate::crash::say_once(&format!("warning: {other}"));
+        }
     }
 }
 
 fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
-    if enter(&WALK, path, reason) {
+    if enter(&WALK, path, reason) && crate::crash::first_time("not walked", path) {
         drop(writeln!(
             std::io::stderr().lock(),
             "warning: {}: {reason}",

@@ -219,7 +219,14 @@ pub(super) fn apart(
     reply
         .get_mut("result")
         .map(Value::take)
-        .ok_or_else(|| failure("mcp", &finished))
+        .ok_or_else(|| {
+            let ToolError(message) = failure("mcp", &finished);
+            ToolError(if writes {
+                format!("{message}\nSome files may already have been changed; look at the diff before the next call")
+            } else {
+                message
+            })
+        })
 }
 
 fn as_input(request: &Value) -> std::io::Result<Stdio> {
@@ -256,17 +263,28 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     };
     let count = |pointer: &str| report.pointer(pointer).cloned().unwrap_or_else(|| json!(0));
     let (diagnostics, omitted) = limited(items(report.get("diagnostics")));
+    let failed = items(report.get("failed"));
+    let skipped = limited(items(report.get("skipped"))).0;
     let mut answer = json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
         "errors": count("/summary/errors"),
         "warnings": count("/summary/warnings"),
-        "files_checked": count("/filesChecked"),
-        "failed": items(report.get("failed")),
-        "skipped": limited(items(report.get("skipped"))).0
+        "files_checked": count("/filesChecked")
     });
-    if let Some(answer) = answer.as_object_mut().filter(|_| command != "check") {
-        drop(answer.insert("fixed".to_owned(), count("/summary/fixesApplied")));
+    if let Some(answer) = answer.as_object_mut() {
+        if command == "check" {
+            let failed: Vec<&Value> = failed.iter().filter_map(|f| f.get("message")).collect();
+            let named =
+                |file: &Value| json!({ "path": file.get("path"), "reason": file.get("reason") });
+            let skipped: Vec<Value> = skipped.iter().map(named).collect();
+            drop(answer.insert("failed".to_owned(), json!(failed)));
+            drop(answer.insert("skipped".to_owned(), json!(skipped)));
+        } else {
+            drop(answer.insert("fixed".to_owned(), count("/summary/fixesApplied")));
+            drop(answer.insert("failed".to_owned(), json!(failed)));
+            drop(answer.insert("skipped".to_owned(), json!(skipped)));
+        }
     }
     Ok(answer)
 }

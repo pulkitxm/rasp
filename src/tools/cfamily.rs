@@ -1127,7 +1127,7 @@ impl Tidy<'_> {
     }
 
     fn config_of(&self, rel: &str) -> Result<tempfile::NamedTempFile> {
-        let file = tempfile::NamedTempFile::new()?;
+        let file = crate::crash::file()?;
         let folder = self.root.join(rel).parent().map(Path::to_path_buf);
         let Some(folder) = folder.as_deref().and_then(config_folder) else {
             std::fs::write(file.path(), format!("Checks: '{DEFAULT_CHECKS}'\n"))?;
@@ -1518,7 +1518,7 @@ fn found_folders(reach: &Reach) -> Result<tempfile::NamedTempFile> {
         .names
         .iter()
         .map(|name| quoted(&format!("--no-system-header-prefix={name}")));
-    let file = tempfile::NamedTempFile::new()?;
+    let file = crate::crash::file()?;
     std::fs::write(file.path(), folders.chain(names).collect::<String>())?;
     Ok(file)
 }

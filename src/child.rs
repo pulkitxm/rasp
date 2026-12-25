@@ -43,10 +43,6 @@ impl Gate {
     fn close(&self, patience: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
         rasp_write::lock_within(&self.0, patience)
     }
-
-    fn is_open(&self) -> bool {
-        self.0.try_read().is_ok()
-    }
 }
 
 pub(crate) fn stop_starting() -> Option<RwLockWriteGuard<'static, ()>> {
@@ -139,6 +135,8 @@ struct Running {
 
 static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
 
+static UNLIMITED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+
 #[cfg(unix)]
 pub(crate) fn private_temp_folder() -> std::io::Result<tempfile::TempDir> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -154,6 +152,17 @@ pub(crate) fn private_temp_folder() -> std::io::Result<tempfile::TempDir> {
 
 #[cfg(target_os = "linux")]
 static SCRATCH: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+#[cfg(target_os = "linux")]
+pub(crate) fn scratch() -> Vec<PathBuf> {
+    let folders = SCRATCH.lock().unwrap_or_else(PoisonError::into_inner);
+    folders.iter().cloned().collect()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) const fn scratch() -> Vec<PathBuf> {
+    Vec::new()
+}
 
 #[cfg(target_os = "linux")]
 pub(crate) struct Scratch(tempfile::TempDir);
@@ -187,7 +196,11 @@ impl Drop for Scratch {
     }
 }
 
-static UNLIMITED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+static ENDING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn rasp_ends() -> bool {
+    ENDING.load(Ordering::SeqCst)
+}
 
 static COMPANIONS: Mutex<BTreeMap<u32, PathBuf>> = Mutex::new(BTreeMap::new());
 
@@ -350,6 +363,14 @@ enum Reason {
 }
 
 impl Stopped {
+    pub(crate) fn nested_too_deeply(tool: &str) -> anyhow::Error {
+        Self {
+            tool: tool.to_owned(),
+            reason: Reason::Depth,
+        }
+        .into()
+    }
+
     pub(crate) fn new(tool: &str, spent: Spent) -> Option<Self> {
         let reason = match spent {
             Spent::Time(limit) => Reason::Time(limit),
@@ -360,14 +381,6 @@ impl Stopped {
             tool: tool.to_owned(),
             reason,
         })
-    }
-
-    pub(crate) fn nested_too_deeply(tool: &str) -> anyhow::Error {
-        Self {
-            tool: tool.to_owned(),
-            reason: Reason::Depth,
-        }
-        .into()
     }
 
     pub(crate) const fn ran_out_of_time(&self) -> bool {
@@ -461,6 +474,7 @@ pub(crate) fn unlimited(command: &mut Command) -> std::io::Result<Output> {
     let stderr = drain(child.take_stderr());
     let status = child.wait();
     _ = running().remove(&child.id());
+    stop_if_rasp_ends();
     Ok(Output {
         status: status?,
         stdout: stdout.join().unwrap_or_default(),
@@ -872,6 +886,10 @@ fn release(slot: u64) {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&slot),
     );
+    stop_if_rasp_ends();
+}
+
+fn stop_if_rasp_ends() {
     if rasp_ends() {
         crate::crash::stay_here();
     }
@@ -879,12 +897,15 @@ fn release(slot: u64) {
 
 fn end_the_running() {
     let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
-    ENDS.store(true, Ordering::SeqCst);
+    ENDING.store(true, Ordering::SeqCst);
     running
         .values()
         .filter_map(|running| running.pid)
         .for_each(kill_group);
     drop(running);
+}
+
+fn wait_for_the_starting() {
     let asked = Instant::now();
     while asked.elapsed() < GRACE && is_starting() {
         thread::sleep(Duration::from_millis(1));
@@ -892,12 +913,11 @@ fn end_the_running() {
 }
 
 fn is_starting() -> bool {
-    STARTING.is_open()
-        && RUNNING
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-            .any(|running| running.pid.is_none())
+    RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .any(|running| running.pid.is_none())
 }
 
 fn random() -> u64 {
@@ -968,9 +988,9 @@ const CLEAR_EVERY: Duration = Duration::from_millis(25);
 
 const GONE_FOR: usize = 4;
 
-const NAMED_WITHIN: Duration = Duration::from_secs(2);
-
 const LONGEST_END: Duration = Duration::from_secs(20);
+
+const NAMED_WITHIN: Duration = Duration::from_secs(2);
 
 fn clear(folders: &[&Path]) {
     static OUTLIVED: AtomicBool = AtomicBool::new(false);
@@ -1094,9 +1114,7 @@ impl Companion {
             }
         }
         drop(companions);
-        if rasp_ends() {
-            crate::crash::stay_here();
-        }
+        stop_if_rasp_ends();
     }
 }
 
@@ -1150,34 +1168,35 @@ fn kill_group(id: u32) {
     );
 }
 
-static ENDS: AtomicBool = AtomicBool::new(false);
-
-fn rasp_ends() -> bool {
-    ENDS.load(Ordering::SeqCst)
-}
-
-fn companions_within(patience: Duration) -> Option<MutexGuard<'static, BTreeMap<u32, PathBuf>>> {
+fn held_within<T>(mutex: &Mutex<T>, patience: Duration) -> Option<MutexGuard<'_, T>> {
     let asked = Instant::now();
     loop {
-        match COMPANIONS.try_lock() {
-            Ok(companions) => return Some(companions),
-            Err(TryLockError::Poisoned(companions)) => return Some(companions.into_inner()),
+        match mutex.try_lock() {
+            Ok(held) => return Some(held),
+            Err(TryLockError::Poisoned(held)) => return Some(held.into_inner()),
             Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
             Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(1)),
         }
     }
 }
 
-pub(crate) fn end_all() {
+pub(crate) fn end_all(nothing_starts: bool) {
     end_the_running();
+    if !nothing_starts {
+        wait_for_the_starting();
+    }
     if let Ok(running) = UNLIMITED.lock() {
         kill_families(&running);
     }
+    end_the_companions();
     #[cfg(target_os = "linux")]
-    if let Ok(folders) = SCRATCH.try_lock() {
-        clear(&folders.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+    if let Some(scratch) = held_within(&SCRATCH, LONGEST_END) {
+        clear(&scratch.iter().map(PathBuf::as_path).collect::<Vec<_>>());
     }
-    let Some(mut companions) = companions_within(LONGEST_END) else {
+}
+
+fn end_the_companions() {
+    let Some(mut companions) = held_within(&COMPANIONS, LONGEST_END) else {
         return;
     };
     #[cfg(unix)]
@@ -1190,8 +1209,12 @@ pub(crate) fn end_all() {
         let_them_tidy(&all, || false);
     }
     companions.keys().copied().for_each(kill_group);
-    let folders: Vec<&Path> = companions.values().map(PathBuf::as_path).collect();
-    clear(&folders);
+    clear(
+        &companions
+            .values()
+            .map(PathBuf::as_path)
+            .collect::<Vec<_>>(),
+    );
     companions.clear();
 }
 
@@ -1223,7 +1246,7 @@ pub(crate) const fn let_signals_through() {}
 #[cfg(unix)]
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 #[cfg(unix)]
-const ENDING: [i32; 4] = [
+const ENDING_SIGNALS: [i32; 4] = [
     signal_hook::consts::SIGINT,
     signal_hook::consts::SIGTERM,
     signal_hook::consts::SIGHUP,
@@ -1238,7 +1261,7 @@ fn ending() -> &'static [i32] {
 
 #[cfg(target_os = "macos")]
 fn heeded() -> Vec<i32> {
-    heeded_when_raised().unwrap_or_else(|| ENDING.to_vec())
+    heeded_when_raised().unwrap_or_else(|| ENDING_SIGNALS.to_vec())
 }
 
 #[cfg(target_os = "macos")]
@@ -1268,7 +1291,7 @@ fn heeded_when_raised() -> Option<Vec<i32>> {
 #[cfg(all(unix, not(target_os = "macos")))]
 fn heeded() -> Vec<i32> {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    ENDING
+    ENDING_SIGNALS
         .into_iter()
         .filter(|signal| !ignores(&status, *signal))
         .collect()
@@ -1276,7 +1299,7 @@ fn heeded() -> Vec<i32> {
 
 #[cfg(unix)]
 fn signals() -> nix::sys::signal::SigSet {
-    ENDING
+    ENDING_SIGNALS
         .iter()
         .filter_map(|signal| nix::sys::signal::Signal::try_from(*signal).ok())
         .collect()
@@ -1323,17 +1346,25 @@ pub(crate) fn note_signals_in(folder: &Path) -> bool {
 
 #[cfg(unix)]
 pub(crate) fn end_by_noted_signal(folder: &Path) {
-    let noted = ENDING.iter().find(|signal| {
+    let noted = ENDING_SIGNALS.iter().find(|signal| {
         std::fs::metadata(folder.join(signal.to_string())).is_ok_and(|note| note.len() > 0)
     });
     let noted = noted.copied();
-    for signal in ENDING {
+    for signal in ENDING_SIGNALS {
         drop(std::fs::remove_file(folder.join(signal.to_string())));
     }
     if let Some(signal) = noted {
         crate::crash::remove_state(folder);
-        drop(signal_hook::low_level::emulate_default_handler(signal));
+        end_by(signal);
     }
+}
+
+#[cfg(unix)]
+fn end_by(signal: i32) {
+    if std::process::id() == 1 {
+        signal_hook::low_level::exit(128 + signal);
+    }
+    drop(signal_hook::low_level::emulate_default_handler(signal));
 }
 
 #[cfg(unix)]
@@ -1353,13 +1384,11 @@ pub(crate) fn watch_signals() {
             .spawn(move || {
                 if let Some(signal) = signals.forever().next() {
                     INTERRUPTED.store(true, Ordering::SeqCst);
-                    let _idle = STARTING.close(LONGEST_START_AT_AN_END);
-                    end_all();
+                    let idle = STARTING.close(LONGEST_START_AT_AN_END);
+                    end_all(idle.is_some());
                     let _written = rasp_write::wait_and_block();
-                    if std::process::id() == 1 {
-                        signal_hook::low_level::exit(128 + signal);
-                    }
-                    drop(signal_hook::low_level::emulate_default_handler(signal));
+                    end_by(signal);
+                    drop(idle);
                 }
             });
         if watching.is_err() {

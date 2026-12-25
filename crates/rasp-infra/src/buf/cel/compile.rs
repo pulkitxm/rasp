@@ -250,7 +250,7 @@ impl Engine {
         let shared = Shared::here();
         std::thread::scope(|scope| {
             let builder = std::thread::Builder::new().stack_size(STACK);
-            let work = || shared.run(|| work(&mut Self::default()));
+            let work = rasp_crash::carried(|| shared.run(|| work(&mut Self::default())));
             let thread = builder.spawn_scoped(scope, work);
             let (output, shared) = thread.ok()?.join().ok()?;
             shared.resume();

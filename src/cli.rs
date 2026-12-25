@@ -2026,7 +2026,7 @@ fn lint_python(
         match python::lint(run, &setup.root) {
             Ok(linted) => all.add(linted),
             Err(error) => {
-                writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+                crash::say_once(&format!("rasp: {error:#}"));
                 let failed = vec![engine::ToolFailure::new("ruff", &error)];
                 all.add(python::Linted {
                     code: 2,
@@ -2061,7 +2061,7 @@ fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -
         }
         Err(error) => anyhow::anyhow!("{}", without_colors(&format!("{error:#}"))),
     };
-    writeln!(std::io::stderr().lock(), "rasp: {error:#}")?;
+    crash::say_once(&format!("rasp: {error:#}"));
     let mut failure = engine::ToolFailure::new("oxlint", &error);
     if is_partial {
         failure.problem = engine::Problem::RulesLeftOut;
@@ -3239,9 +3239,11 @@ fn format_homes(
 ) -> Result<(Option<ruff_capture::Captured>, Vec<PathBuf>)> {
     let mut captured = Vec::with_capacity(runs.len());
     let mut too_deep = Vec::new();
-    for run in runs {
-        let run = ruff_capture::Run::start(run, summarized, terse)?;
-        let (more, mut deep) = run.format(run.find()?)?;
+    for (place, run) in runs.into_iter().enumerate() {
+        let (more, mut deep) = crash::once(&format!("ruff format {place}"), || {
+            let run = ruff_capture::Run::start(run, summarized, terse)?;
+            run.format(run.find()?)
+        })?;
         captured.extend(more);
         too_deep.append(&mut deep);
     }
@@ -3354,7 +3356,7 @@ fn ruff_report(
         Err(error) => {
             codes.push(2);
             if level >= LogLevel::Error {
-                writeln!(std::io::stderr().lock(), "error: {error:#}")?;
+                crash::say_once(&format!("error: {error:#}"));
             }
             summarized.then_some(Ruff {
                 captured: None,

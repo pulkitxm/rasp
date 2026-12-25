@@ -694,7 +694,7 @@ fn run(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let scratch = crate::child::private_temp_folder()?;
+    let scratch = crate::crash::folder()?;
     run_in(scratch.path(), mode, args, stdin, dir, limits)
 }
 
@@ -862,7 +862,7 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
 }
 
 fn fix_chunk(root: &Path, dir: &Path, files: &[&PathBuf], fixed: &mut Fixed) -> Result<()> {
-    let scratch = crate::child::private_temp_folder()?;
+    let scratch = crate::crash::folder()?;
     let reports = scratch.path().join("corrected");
     std::fs::create_dir_all(&reports)?;
     let mut args = vec![
@@ -981,7 +981,7 @@ fn lint_apart(root: &Path, dir: &Path, files: &[&PathBuf]) -> Vec<Ran> {
 const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
 
 fn lint_chunk(root: &Path, dir: &Path, rels: &[String]) -> Result<Vec<Found>> {
-    let report = tempfile::NamedTempFile::new()?.into_temp_path();
+    let report = crate::crash::file()?.into_temp_path();
     let mut args = vec![
         "--format=json".to_owned(),
         format!("--out={}", report.display()),

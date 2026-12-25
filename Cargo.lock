@@ -4441,6 +4441,7 @@ dependencies = [
 name = "rasp-cfamily"
 version = "0.1.6"
 dependencies = [
+ "rasp-crash",
  "regex",
  "rustc-hash",
  "tempfile",
@@ -4613,6 +4614,7 @@ version = "0.1.6"
 dependencies = [
  "bumpalo",
  "memchr",
+ "rasp-crash",
  "unicode-general-category",
 ]
 
@@ -4635,6 +4637,7 @@ dependencies = [
 name = "rasp-infra"
 version = "0.1.6"
 dependencies = [
+ "rasp-crash",
  "regex",
  "serde_json",
  "serde_yaml_ng",

@@ -952,6 +952,11 @@ fn a_crash_in_any_tool_does_not_end_the_mcp_server() {
         let message = result["content"].to_string();
         assert!(message.contains(file), "{tool}: {message}");
         assert!(message.contains("crashed"), "{tool}: {message}");
+        assert_eq!(
+            message.contains("may already have been changed"),
+            tool == "fix",
+            "{tool}: {message}"
+        );
     }
     assert_eq!(project.read("b.sh"), "echo   \n");
     let prompt = serde_json::json!({ "name": "fix-findings", "arguments": { "paths": "b.sh" } });
@@ -968,6 +973,46 @@ fn a_crash_in_any_tool_does_not_end_the_mcp_server() {
     let result = call_through_mcp(&project, "", "fix", &none);
     assert_eq!(result["isError"], false, "{result}");
     assert_eq!(project.read("b.sh"), "echo\n");
+}
+
+#[test]
+fn a_crash_in_one_python_config_says_the_errors_of_the_other_once() {
+    let project = Project::new(&[
+        ("rasp.toml", ""),
+        ("bad.py", "x = (\n"),
+        ("sub/rasp.toml", "[fmt]\ntab_width = 4\n"),
+        ("sub/a.py", "x=1\n"),
+        ("sub/b.py", "x=1\n"),
+    ]);
+    let output = project.rasp(&["fmt", "."], "ruff format=a.py");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert_eq!(
+        times(&output, "Failed to parse bad.py"),
+        1,
+        "{}",
+        text(&output)
+    );
+    assert_eq!(project.read("sub/a.py"), "x=1\n");
+    assert_eq!(project.read("sub/b.py"), "x = 1\n");
+}
+
+#[test]
+fn a_crash_while_other_tools_start_leaves_no_temporary_files() {
+    let mut files: Vec<(String, &str)> = (0..6)
+        .flat_map(|n| {
+            [
+                (format!("{n}.sh"), "if true;then\necho x\nfi\n"),
+                (format!("{n}.css"), "a{b:c;}"),
+                (format!("{n}.c"), "int  f( int a ){return a;}\n"),
+            ]
+        })
+        .collect();
+    files.push(("z.js".to_owned(), "let  a\n"));
+    for _ in 0..8 {
+        let project = Project::new(&borrowed(&files));
+        let output = project.rasp(&["fmt", "."], "the JavaScript formatter=z.js");
+        assert_left_out(&output, "the JavaScript formatter", "z.js");
+    }
 }
 
 #[test]
@@ -1237,6 +1282,65 @@ fn a_signal_that_rasp_heeds_ends_a_run_that_is_not_crashing() {
     }
 }
 
+#[test]
+fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
+    let variable = "variable \"x\" {}\n";
+    let message = "syntax = \"proto3\";\npackage a.b;\nmessage x {}\n";
+    let broken = "package a\n\nfunc f() {\n";
+    for (engine, bad, good, text_of_both) in [
+        ("tflint", "bad/main.tf", "good/main.tf", variable),
+        ("buf lint", "bad/a.proto", "good/b.proto", message),
+        ("go vet", "bad/a.go", "good/a.go", broken),
+    ] {
+        let project = Project::new(&[
+            ("bad/buf.yaml", "version: v1\n"),
+            ("good/buf.yaml", "version: v1\n"),
+            (bad, text_of_both),
+            (good, text_of_both),
+        ]);
+        let output = project.rasp(
+            &["lint", "--output-format", "json", "."],
+            &format!("{engine}=bad"),
+        );
+        assert_left_out(&output, engine, "bad");
+        let report = json(&output);
+        let found = findings(&report);
+        let is_found = |file| found.iter().any(|(path, _)| path == file);
+        assert!(is_found(good), "{engine}: {found:?}");
+        assert!(engine == "go vet" || !is_found(bad), "{engine}: {found:?}");
+        assert_eq!(report["summary"]["complete"], false, "{report}");
+        assert_eq!(report["filesChecked"], 1, "{engine}: {report}");
+    }
+}
+
+#[test]
+fn a_file_that_a_finished_fixer_skipped_is_still_named_after_a_crash() {
+    let project = Project::new(&[
+        ("a.py", "import os\n"),
+        ("b.sql", "SELECT (((\n"),
+        ("c.py", "x = 1\n"),
+    ]);
+    let arguments = ["lint", "--fix", "--output-format", "json", "."];
+    let skipped = |output: &Output| json(output)["skipped"].clone();
+    let output = project.rasp(&arguments, "ruff=a.py");
+    assert_left_out(&output, "ruff", "a.py");
+    let after_a_crash = skipped(&output);
+    assert!(
+        after_a_crash.to_string().contains("b.sql"),
+        "{after_a_crash}"
+    );
+    assert_eq!(after_a_crash, skipped(&project.rasp(&arguments, "")));
+}
+
+#[test]
+fn a_crash_inside_clang_format_leaves_the_other_files_formatted() {
+    let project = Project::new(&[("bad.c", "int  a;\n"), ("good.c", "int  a;\n")]);
+    let output = project.rasp(&["fmt", "."], "inside clang-format=bad.c");
+    assert_left_out(&output, "clang-format", "bad.c");
+    assert_eq!(project.read("bad.c"), "int  a;\n");
+    assert_eq!(project.read("good.c"), "int a;\n");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_that_has_two_names_is_left_out_once() {
@@ -1320,8 +1424,8 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
                 &tools,
                 "cargo",
                 "case $1 in\n\
-                 locate-project) echo \"$PWD/Cargo.toml\" ;;\n\
-                 metadata) exec cargo \"$@\" ;;\n\
+                 metadata) printf '{\"packages\":[],\"workspace_root\":\"%s\",\
+                 \"target_directory\":\"%s/target\"}' \"$PWD\" \"$PWD\" ;;\n\
                  clippy)\n\
                  if test -s \"$TOOL_LOG\"; then wait=0; else wait=8; fi\n\
                  echo $$ >> \"$TOOL_LOG\"; echo > Cargo.lock\n\
@@ -1340,7 +1444,7 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
             assert_eq!(output.status.code(), Some(2), "{}", text(&output));
             assert!(!project.path("Cargo.lock").exists(), "{}", text(&output));
             let started = std::fs::read_to_string(log).unwrap();
-            let helpers = std::fs::read_to_string(tools.path("log.helpers")).unwrap();
+            let helpers = std::fs::read_to_string(tools.path("log.helpers")).unwrap_or_default();
             for id in started.lines().chain(helpers.lines()) {
                 let state = Command::new("ps")
                     .args(["-o", "stat=", "-p", id])
@@ -1352,7 +1456,7 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
                     "{id} still runs: {state}"
                 );
             }
-            started.lines().count() == 2
+            started.lines().count() == 2 && helpers.lines().count() == 2
         });
         assert!(overtaken, "no crash came while cargo ran: {flags:?}");
     }

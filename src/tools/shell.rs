@@ -15,7 +15,7 @@ use super::managed::{Archive, Asset, Tool};
 use super::mirror::{Mirror, Probe};
 use super::shell_sources::{Library, Script};
 use super::shell_stage::Stage;
-use super::{Crashed, FileFailure, Found, run_bounded, run_tool, why_stopped};
+use super::{Crashed, FileFailure, Found, run_bounded, run_tool, run_tool_with, why_stopped};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[expect(
@@ -251,7 +251,8 @@ fn format_together(
     )?;
     args.push(probe.path.display().to_string());
     let limits = crate::child::Limits::per_batch(scripts.len());
-    let output = run_tool(&SHFMT, &args, None, Some(&mirror.cwd()), limits)?;
+    let settings = [("TMPDIR", mirror.root())];
+    let output = run_tool_with(&SHFMT, &args, &settings, None, Some(&mirror.cwd()), limits)?;
     if !probe.was_formatted() {
         return Ok(None);
     }
