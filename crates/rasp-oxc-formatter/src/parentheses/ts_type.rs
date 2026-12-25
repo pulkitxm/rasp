@@ -132,6 +132,29 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSUnionType<'_>> {
     }
 }
 
+/// Whether the last type that `returned` prints is an `infer U extends X` without parentheses,
+/// also behind `x is` and in the function types that it returns.
+/// The `?` of a conditional type can't follow it.
+fn ends_in_constraint(mut returned: &TSType<'_>) -> bool {
+    loop {
+        returned = match returned {
+            TSType::TSInferType(infer) => return infer.type_parameter.constraint.is_some(),
+            // A union or an intersection of one member prints only the member
+            TSType::TSUnionType(union) if union.types.len() == 1 => &union.types[0],
+            TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
+                &intersection.types[0]
+            }
+            TSType::TSFunctionType(function) => &function.return_type.type_annotation,
+            TSType::TSConstructorType(constructor) => &constructor.return_type.type_annotation,
+            TSType::TSTypePredicate(predicate) => match &predicate.type_annotation {
+                Some(named) => &named.type_annotation,
+                None => return false,
+            },
+            _ => return false,
+        };
+    }
+}
+
 fn is_extends_type(span: Span, parent: &AstNodes<'_, '_>) -> bool {
     matches!(parent, AstNodes::TSConditionalType(conditional)
         if conditional.extends_type.span().contains_inclusive(span))
@@ -185,17 +208,7 @@ fn function_like_type_needs_parentheses<'a>(
 
             let is_extends_type = conditional.extends_type().span().contains_inclusive(span);
             if is_extends_type {
-                // Need parentheses if the return type, or the type that a predicate names, is TSInferType with constraint
-                let returned = return_type.and_then(|it| match &it.type_annotation {
-                    TSType::TSTypePredicate(predicate) => {
-                        predicate.type_annotation.as_ref().map(|it| &it.type_annotation)
-                    }
-                    returned => Some(returned),
-                });
-                return matches!(
-                    returned,
-                    Some(TSType::TSInferType(infer)) if infer.type_parameter.constraint.is_some()
-                );
+                return return_type.is_some_and(|it| ends_in_constraint(&it.type_annotation));
             }
             false
         }
