@@ -44,6 +44,7 @@ mod rust_modules;
 mod rust_scope;
 pub(crate) mod rustfmt;
 pub(crate) mod shell;
+mod shell_links;
 mod shell_places;
 mod shell_scripts;
 mod shell_sources;

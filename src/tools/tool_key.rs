@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
@@ -109,7 +108,8 @@ impl Key {
             self.candidates
                 .extend(names.iter().map(|name| home.join(name)));
         }
-        if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+        let shared = ["XDG_CONFIG_HOME", "APPDATA"].map(std::env::var_os);
+        for config in shared.into_iter().flatten() {
             self.candidates.extend(
                 names
                     .iter()
@@ -218,10 +218,10 @@ impl Key {
     pub(crate) fn finish(&self, name: &str, reject: impl Fn(&Path, &[u8]) -> bool) -> Option<u128> {
         let mut parts = self.parts.clone();
         for candidate in &self.candidates {
-            let bytes = match std::fs::read(candidate) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == ErrorKind::NotFound => continue,
-                Err(_) => return None,
+            let bytes = match contents(candidate) {
+                Some(bytes) => bytes,
+                None if matches!(candidate.try_exists(), Ok(false)) => continue,
+                None => return None,
             };
             if reject(candidate, &bytes) {
                 return None;
@@ -231,6 +231,15 @@ impl Key {
         }
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         Some(crate::cache::namespace(name, &parts))
+    }
+}
+
+pub(crate) fn contents(path: &Path) -> Option<Vec<u8>> {
+    let meta = std::fs::metadata(path).ok()?;
+    match meta.len() {
+        _ if !meta.is_file() => None,
+        0 => Some(Vec::new()),
+        _ => std::fs::read(path).ok(),
     }
 }
 

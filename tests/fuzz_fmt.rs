@@ -1,7 +1,9 @@
 use std::collections::HashSet;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -11,6 +13,10 @@ const BATCH: usize = 48;
 const LONGEST_SEED: usize = 8000;
 const SEED_DIRECTORIES: &[&str] = &["tests/fixtures", "site/src", "docs"];
 const SAVED: &str = "tests/fixtures/fuzz";
+const MINUTES: &str = "RASP_FUZZ_MINUTES";
+const CASES_PER_ROUND: u32 = 20;
+const STRICT_PARSERS: &[&str] = &[".js", ".ts", ".tsx"];
+const LINE_COMMENTS: &[&str] = &["js", "ts", "tsx", "scss", "less"];
 const PIECES: &[&str] = &[
     "\u{e9}",
     "\u{65e5}\u{672c}",
@@ -80,6 +86,7 @@ fn collect(directory: &Path, seeds: &mut Vec<(PathBuf, String)>) {
 #[derive(Debug, Clone)]
 enum Change {
     Comment(Index, u16),
+    LineComment(Index, u16),
     Insert(Index, Index),
     RemoveToken(Index),
     SwapTokens(Index, Index),
@@ -103,6 +110,7 @@ fn change() -> impl Strategy<Value = Change> {
     let at = any::<Index>;
     prop_oneof![
         6 => (at(), 1000..9999_u16).prop_map(|(place, number)| Change::Comment(place, number)),
+        3 => (at(), 1000..9999_u16).prop_map(|(place, number)| Change::LineComment(place, number)),
         4 => (at(), at()).prop_map(|(place, piece)| Change::Insert(place, piece)),
         2 => at().prop_map(Change::RemoveToken),
         2 => (at(), at()).prop_map(|(one, other)| Change::SwapTokens(one, other)),
@@ -130,6 +138,7 @@ fn case() -> impl Strategy<Value = Case> {
 }
 
 struct Language {
+    name: &'static str,
     extension: &'static str,
     comment: (&'static str, &'static str),
     nest: (&'static str, &'static str),
@@ -169,6 +178,16 @@ impl Language {
         match change {
             Change::Comment(place, number) => {
                 let comment = format!("{}k{number}k{}", self.comment.0, self.comment.1);
+                tokens.insert(place.index(tokens.len() + 1), &comment);
+                return tokens.concat();
+            }
+            Change::LineComment(place, number) => {
+                let (open, close) = if LINE_COMMENTS.contains(&self.extension) {
+                    ("// ", "\n")
+                } else {
+                    self.comment
+                };
+                let comment = format!("{open}k{number}k{close}");
                 tokens.insert(place.index(tokens.len() + 1), &comment);
                 return tokens.concat();
             }
@@ -236,6 +255,7 @@ fn tokens(text: &str) -> Vec<&str> {
 struct Run {
     report: String,
     refused: HashSet<usize>,
+    unreadable: HashSet<usize>,
     texts: Vec<String>,
 }
 
@@ -259,18 +279,22 @@ fn fmt(directory: &Path, names: &[String]) -> Result<Run, String> {
     if crashed || !matches!(output.status.code(), Some(0 | 2)) {
         return Err(format!("rasp fmt ended with {}\n{report}", output.status));
     }
-    let refused = names
-        .iter()
-        .enumerate()
-        .filter(|(_, name)| {
-            report.lines().any(|line| {
-                line.contains(name.as_str())
-                    && !line.starts_with("formatted")
-                    && !line.ends_with("so that code stays as written")
+    let reported = |matches: fn(&str) -> bool| {
+        names
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| {
+                report
+                    .lines()
+                    .any(|line| line.contains(name.as_str()) && matches(line))
             })
-        })
-        .map(|(index, _)| index)
-        .collect();
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let refused = reported(|line| {
+        !line.starts_with("formatted") && !line.ends_with("so that code stays as written")
+    });
+    let unreadable = reported(|line| line.contains("could not be formatted again"));
     let texts = names
         .iter()
         .map(|name| {
@@ -280,6 +304,7 @@ fn fmt(directory: &Path, names: &[String]) -> Result<Run, String> {
     Ok(Run {
         report,
         refused,
+        unreadable,
         texts,
     })
 }
@@ -299,6 +324,10 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
         let refused = first.refused.contains(&index);
         let found = if refused && once != source {
             Some("rasp refused the file but changed it")
+        } else if first.unreadable.contains(&index)
+            && STRICT_PARSERS.iter().any(|end| names[index].ends_with(end))
+        {
+            Some("rasp cannot read the text it would write")
         } else if !refused && second.refused.contains(&index) {
             Some("rasp refuses its own output")
         } else if once != twice {
@@ -362,40 +391,80 @@ fn fuzz(language: &Language) {
         .collect();
     let defaults = Config::default();
     let cases = std::env::var_os("PROPTEST_CASES").map_or(4, |_| defaults.cases);
+    let first_seed = match defaults.rng_seed {
+        RngSeed::Random => 1,
+        RngSeed::Fixed(seed) => seed,
+    };
+    let Some(limit) = time_limit() else {
+        run_cases(language, &seeds, &names, cases, first_seed);
+        return;
+    };
+    let start = Instant::now();
+    let mut rounds = 0;
+    while start.elapsed() < limit {
+        run_cases(
+            language,
+            &seeds,
+            &names,
+            CASES_PER_ROUND,
+            first_seed.wrapping_add(rounds),
+        );
+        rounds += 1;
+    }
+    writeln!(
+        std::io::stderr(),
+        "{}: {rounds} rounds of {CASES_PER_ROUND} batches in {} s, first seed {first_seed}",
+        language.extension,
+        start.elapsed().as_secs()
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn time_limit() -> Option<Duration> {
+    let minutes = std::env::var(MINUTES).ok()?;
+    let minutes: u64 = minutes
+        .parse()
+        .unwrap_or_else(|error| panic!("{MINUTES}={minutes}: {error}"));
+    assert!(minutes > 0, "{MINUTES} must be at least 1");
+    Some(Duration::from_secs(minutes * 60))
+}
+
+fn run_cases(language: &Language, seeds: &[&str], names: &[String], cases_per_run: u32, seed: u64) {
     let config = Config {
-        cases: cases.div_ceil(if language.extension == "sql" { 10 } else { 1 }),
-        rng_seed: match defaults.rng_seed {
-            RngSeed::Random => RngSeed::Fixed(1),
-            fixed @ RngSeed::Fixed(_) => fixed,
-        },
+        cases: cases_per_run.div_ceil(if language.extension == "sql" { 10 } else { 1 }),
+        rng_seed: RngSeed::Fixed(seed),
         failure_persistence: None,
         max_shrink_iters: 2000,
-        ..defaults
+        ..Config::default()
     };
     let batch = proptest::collection::vec(case(), 1..=BATCH);
     let outcome = TestRunner::new(config).run(&batch, |cases| {
         let sources: Vec<String> = cases
             .iter()
-            .map(|case| language.build(case, &seeds))
+            .map(|case| language.build(case, seeds))
             .collect();
         match problem(&names[..sources.len()], &sources) {
             Ok(None) => Ok(()),
             Ok(Some((_, message))) | Err(message) => Err(TestCaseError::fail(message)),
         }
     });
+    let again = format!(
+        "again: PROPTEST_CASES={cases_per_run} PROPTEST_RNG_SEED={seed} cargo test --test fuzz_fmt -- --exact {}",
+        language.name
+    );
     let Err(TestError::Fail(reason, cases)) = outcome else {
-        outcome.unwrap_or_else(|error| panic!("{error}"));
+        outcome.unwrap_or_else(|error| panic!("{error}\n{again}"));
         return;
     };
     let sources: Vec<String> = cases
         .iter()
-        .map(|case| language.build(case, &seeds))
+        .map(|case| language.build(case, seeds))
         .collect();
     let failing = sources
         .iter()
         .find(|source| failure(&names[0], source).is_some());
     let Some(source) = failing else {
-        panic!("{reason}\nonly these files together: {sources:?}");
+        panic!("{reason}\nonly these files together: {sources:?}\n{again}");
     };
     let (source, message) = smallest(&names[0], source);
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fuzz");
@@ -403,7 +472,7 @@ fn fuzz(language: &Language) {
     let path = directory.join(format!("found.{}", language.extension));
     std::fs::write(&path, source).unwrap_or_else(|error| panic!("{error}"));
     panic!(
-        "{message}\nsaved as {}, keep it in {SAVED} once it is fixed",
+        "{message}\n{again}\nsaved as {}, keep it in {SAVED} once it is fixed",
         path.display()
     );
 }
@@ -443,6 +512,7 @@ macro_rules! languages {
             #[test]
             fn $name() {
                 fuzz(&Language {
+                    name: stringify!($name),
                     extension: $extension,
                     comment: ($open, $close),
                     nest: ($left, $right),

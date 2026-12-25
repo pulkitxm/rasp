@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::batches::{self, Formatted, Results, Source};
-use super::lint_cache::Linted;
+use super::lint_cache::{Dependency, Linted};
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::{Mirror, Probe};
 use super::shell_sources::{Library, Script};
@@ -633,6 +633,13 @@ impl Run<'_> {
         };
         let mut settled = HashSet::new();
         let library = self.library;
+        for (script, links) in library.links(self.root) {
+            let links = links.map_or_else(
+                || vec![Dependency::unknown()],
+                |links| links.into_iter().map(Dependency::real).collect(),
+            );
+            drop(linted.deps.insert(script.to_owned(), links));
+        }
         for (script, alone) in library.scripts.iter().zip(self.alone) {
             if let Some(alone) = alone.into_inner().flatten() {
                 linted.found.extend(alone.found);

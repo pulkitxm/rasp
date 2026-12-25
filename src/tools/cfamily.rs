@@ -733,6 +733,10 @@ impl Run {
     }
 
     fn is_worse(&self, other: &Self, likely: bool) -> bool {
+        let (missing, other_missing) = (self.missing().is_some(), other.missing().is_some());
+        if missing != other_missing {
+            return missing;
+        }
         match self.errors().cmp(&other.errors()) {
             std::cmp::Ordering::Less => false,
             std::cmp::Ordering::Equal => !likely,
@@ -1042,7 +1046,10 @@ impl Tidy<'_> {
                     found.retain(|item| item.path == rel || fragments.contains(&item.path));
                     return Ok(Run {
                         found,
-                        failure: whole.failure.clone(),
+                        failure: own
+                            .failure
+                            .filter(|reason| reason.contains(UNREAD))
+                            .or_else(|| whole.failure.clone()),
                         partial: whole.partial,
                         error: None,
                         first: None,
@@ -1414,6 +1421,8 @@ impl Tidy<'_> {
     }
 }
 
+const UNREAD: &str = "could not be read: ";
+
 fn unread_config(root: &Path, stderr: &str) -> Option<String> {
     let line = stderr.lines().find_map(|line| {
         line.strip_prefix("Error parsing ")
@@ -1430,7 +1439,7 @@ fn unread_config(root: &Path, stderr: &str) -> Option<String> {
         });
     let shown = crate::engine::relative(root, path);
     (path.file_name()?.to_string_lossy().ends_with("clang-tidy"))
-        .then(|| format!("{shown} could not be read: {detail}"))
+        .then(|| format!("{shown} {UNREAD}{detail}"))
 }
 
 const STACK_DUMP: &str = "Stack dump:";

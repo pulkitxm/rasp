@@ -91,8 +91,7 @@ pub(crate) struct Session {
 }
 
 #[cfg(unix)]
-static SESSIONS: Mutex<std::collections::BTreeSet<u32>> =
-    Mutex::new(std::collections::BTreeSet::new());
+static SESSIONS: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
 #[cfg(unix)]
 const TIME_TO_END: Duration = Duration::from_secs(3);

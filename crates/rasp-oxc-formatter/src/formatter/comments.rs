@@ -438,12 +438,20 @@ impl<'a> Comments<'a> {
 
     /// Returns comments that occur before the first instance of a specific character (a lexical byte scan, see the module doc).
     /// Not on [`gap_segments`]: the result is a comment count, and the gap after the last comment is not scanned.
+    /// The comments that printed already are not scanned either: `// }` behind a type of a template literal holds no `}` of the code.
     pub(crate) fn comments_before_character(&self, mut start: u32, character: u8) -> &'a [Comment] {
         let comments = self.comments_after(start);
+        let Some(last) = comments.last() else {
+            return comments;
+        };
 
-        for (index, comment) in comments.iter().enumerate() {
+        for comment in self.all_comments_after(start) {
             if self.source_text.bytes_contain(start, comment.span.start, character) {
-                return &comments[..index];
+                let end = comments.partition_point(|c| c.span.start < comment.span.start);
+                return &comments[..end];
+            }
+            if comment.span.start == last.span.start {
+                break;
             }
             start = comment.span.end;
         }
@@ -503,6 +511,17 @@ impl<'a> Comments<'a> {
     /// `None` when there is no such comment or another token intervenes.
     pub(crate) fn comments_before_closing_paren(&self, pos: u32) -> Option<&'a [Comment]> {
         self.comment_run_before_closing_paren(self.comments_after(pos), pos)
+    }
+
+    pub(crate) fn closing_paren_after(&self, pos: u32, last: bool) -> Option<u32> {
+        let source_end = u32::try_from(self.source_text.len()).ok()?;
+        gap_segments(self.all_comments_after(pos), pos, source_end)
+            .flat_map(|(from, to)| (from..to).zip(self.source_text.bytes_range(from, to)))
+            .filter(|(_, byte)| !byte.is_ascii_whitespace())
+            .take_while(|(_, byte)| **byte == b')')
+            .map(|(start, _)| start)
+            .take(if last { usize::MAX } else { 1 })
+            .last()
     }
 
     /// Gets trailing comments for a node based on its context.
@@ -767,7 +786,10 @@ impl<'a> Comments<'a> {
 
     /// Checks if there are any comments between the given positions.
     pub fn has_comment_in_range(&self, start: u32, end: u32) -> bool {
-        self.comments_before_iter(end).any(|comment| comment.span.end > start)
+        let comments = self.unprinted_comments();
+        comments
+            .get(comments.partition_point(|comment| comment.span.end <= start))
+            .is_some_and(|comment| comment.span.end <= end)
     }
 
     /// Checks if there are any comments within the given span.
@@ -831,6 +853,7 @@ impl<'a> Comments<'a> {
     /// - and still targets the right-hand side
     ///
     /// `AssignmentLike` marks the node it targets after printing the operator's comment run,
+    /// or before it prints the comments on the lines above the right-hand side,
     /// and the node's own `fmt` then takes the suppressed path.
     /// `FormatNodeWithoutTrailingComments` does the same for a comment behind the node, which its caller prints.
     /// The mark is never cleared: an ancestor with the same start has done its own check before,

@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
-use super::tool_key::Key;
-use super::{Found, Linter, docker, java_inputs, kotlin, links, shell};
+use super::tool_key::{Key, contents};
+use super::{Found, Linter, docker, java_inputs, kotlin, links, shell, shell_links};
 use crate::cache::{Lookup, Mark, Pending, ResultCache, changed_since, mark};
 
 struct Policy {
@@ -86,6 +86,7 @@ enum State {
     File,
     Content(String),
     Unsure,
+    Real(PathBuf),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -123,7 +124,7 @@ impl Dependency {
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
             Ok(meta) if content && meta.is_file() => {
-                std::fs::read(&path).map_or(State::Missing, |bytes| State::of(&bytes))
+                contents(&path).map_or(State::Missing, |bytes| State::of(&bytes))
             }
             Ok(_) => State::File,
         };
@@ -149,6 +150,23 @@ impl Dependency {
         }
         seen
     }
+
+    pub(crate) fn real(path: PathBuf) -> Self {
+        let state = std::fs::canonicalize(&path).map_or(State::Missing, State::Real);
+        Self {
+            path,
+            content: false,
+            state,
+        }
+    }
+
+    pub(crate) const fn unknown() -> Self {
+        Self {
+            path: PathBuf::new(),
+            content: false,
+            state: State::Unsure,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -158,6 +176,13 @@ struct Observed {
 
 impl Observed {
     fn holds(&self, dependency: &Dependency) -> bool {
+        match &dependency.state {
+            State::Unsure => return false,
+            State::Real(real) => {
+                return std::fs::canonicalize(&dependency.path).is_ok_and(|now| now == *real);
+            }
+            _ => {}
+        }
         let key = (dependency.path.clone(), dependency.content);
         if let Ok(files) = self.files.read()
             && let Some(state) = files.get(&key)
@@ -426,6 +451,12 @@ fn add_inputs(
             key.files(java_inputs::package_files(files));
         }
     }
+    let options = std::env::var_os("SHELLCHECK_OPTS").unwrap_or_default();
+    if policy.env_prefixes.contains(&"SHELLCHECK_")
+        && shell_links::options_read_others(&options.to_string_lossy())
+    {
+        return None;
+    }
     if linter == Linter::Hadolint {
         key.files(docker::config_file(root));
     }
@@ -436,6 +467,10 @@ fn add_inputs(
 fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with("shellcheckrc") || name.contains("editorconfig"))
-        && String::from_utf8_lossy(bytes).contains("external-sources")
+        .is_some_and(|name| {
+            name.ends_with("shellcheckrc") || [".editorconfig", "editorconfig.ini"].contains(&name)
+        })
+        && String::from_utf8_lossy(bytes)
+            .to_lowercase()
+            .contains("external-sources")
 }
