@@ -1,10 +1,5 @@
-require 'strscan'
-
 module Shape
   TEXTS = { str: :str, dstr: :str, xstr: :xstr, regexp: :regexp, sym: :sym, dsym: :sym }.freeze
-  CONTROL = /(?:\\(?:c|C-|M-))+(?:\\[^\n]|[^\\\n])/
-  OUTSIDE = /[^\\\[#(]+|#{CONTROL}|\\.|\(\?#(?:\\.|[^)\\])*\)|#[^\n]*/m
-  INSIDE = /[^\\\[\]\n]+|#{CONTROL}|\\[^\n]/
 
   class << self
     def whole(source)
@@ -16,47 +11,16 @@ module Shape
       return :int if node.type == :int
       return [TEXTS[node.type], *joined(node)] if TEXTS.key?(node.type)
       return [:str, *joined(node)] if sum?(node)
-      return [:squish, *squished(node.children.first)] if squish?(node)
 
       [node.type, *node.children.map { |child| of(child) }]
     end
 
-    def free_space?(node)
-      node.type == :regexp && node.extended? && !space_counts?(node)
-    end
-
-    def squish?(node)
-      node.type == :send && %i[squish squish!].include?(node.children[1]) && %i[str dstr].include?(node.receiver&.type)
-    end
-
     private
-
-    def space_counts?(node)
-      parts = node.children[0...-1].flat_map { |part| pieces(part) }
-      text = parts.map { |part| part.is_a?(String) ? part : 'x' }.join
-      text.gsub(/\\./m, '').match?(/\(\?[a-z]*-[a-z]*x/) || class_over_lines?(StringScanner.new(text))
-    end
-
-    def class_over_lines?(text)
-      depth = 0
-      until text.eos?
-        next if text.skip(depth.zero? ? OUTSIDE : INSIDE)
-        return true if text.match?(/\[\^?\]/) || (depth.positive? && text.match?(/\\?\n/))
-
-        sign = text.getch
-        depth += 1 if sign == '['
-        depth -= 1 if sign == ']' && depth.positive?
-      end
-      false
-    end
 
     def joined(node)
       parts = pieces(node).reject { |part| part == '' }
       parts = parts.slice_when { |left, right| !left.is_a?(String) || !right.is_a?(String) }
-      parts = parts.map { |part| part.first.is_a?(String) ? part.join : part.first }
-      return parts unless free_space?(node)
-
-      parts.map { |part| part.is_a?(String) ? part.gsub(/\n[ \t]+/, "\n") : part }
+      parts.map { |part| part.first.is_a?(String) ? part.join : part.first }
     end
 
     def pieces(node)
@@ -80,13 +44,6 @@ module Shape
     def text?(children)
       children.size == 1 && %i[str dstr].include?(children.first.type)
     end
-
-    def squished(text)
-      parts = joined(text).map { |part| part.is_a?(String) ? part.gsub(/\s+/, ' ') : part }
-      parts[0] = parts[0].lstrip if parts[0].is_a?(String)
-      parts[-1] = parts[-1].rstrip if parts[-1].is_a?(String)
-      parts.reject { |part| part == '' }
-    end
   end
 end
 
@@ -99,7 +56,7 @@ module Dedent
   class << self
     def told(ast, without_code: false)
       heredocs = ast ? ast.each_node(:str, :dstr, :xstr).select(&:heredoc?) : []
-      heredocs = heredocs.reject { |node| node.parent && Shape.squish?(node.parent) }.map { |node| kept(node) }
+      heredocs = heredocs.map { |node| kept(node) }
       without_code ? heredocs.map { |parts| masked(parts) } : heredocs
     end
 
@@ -232,7 +189,6 @@ module KeepLiteralText
       nodes = ast.each_node(:regexp, :sym, :dsym, :xstr).select do |node|
         node.loc.respond_to?(:begin) && node.loc.begin && node.loc.end
       end
-      nodes.reject! { |node| Shape.free_space?(node) }
       nodes.map { |node| node.loc.begin.end.join(node.loc.end.begin) }
     end
   end
@@ -443,6 +399,35 @@ module KeepEscapedInterpolation
   end
 end
 
+module KeepInterpolatedText
+  def add_offense(node, **options, &correction)
+    return super if correction.nil? || keeps_text?(node)
+
+    super(node, **options) { |corrector| corrector }
+  end
+
+  private
+
+  def keeps_text?(node)
+    return true if %i[int float true false].include?(node.type)
+
+    text = interpolated(node)
+    literal = node.parent.parent
+    return false unless text
+    return !text.include?('\\') if literal.regexp_type?
+
+    !literal.source.start_with?('<<~') || !text.match?(/\A(?:[[:space:]]|\z)|\n/)
+  end
+
+  def interpolated(node)
+    case node.type
+    when :nil then ''
+    when :str then node.value.valid_encoding? ? node.value : node.source.delete_prefix('"')
+    when :sym then node.source.sub(/\A:+/, '') unless node.source.include?('\\')
+    end
+  end
+end
+
 module KeepAssertions
   def add_offense(range, **options, &correction)
     place = range.respond_to?(:source_range) ? range.source_range : range
@@ -454,9 +439,18 @@ module KeepAssertions
   end
 end
 
+module KeepReturnedCalls
+  VALUES = %i[array const dstr dsym false float hash int ivar lvar nil pair str sym true].freeze
+
+  def add_offense(node, **options, &correction)
+    return super if !correction || node.each_descendant.all? { |part| VALUES.include?(part.type) }
+
+    super(node, **options) { |corrector| corrector }
+  end
+end
+
 module KeepCode
   WRONG = %w[
-    Lint/LiteralInInterpolation
     Lint/RedundantSplatExpansion
     Lint/UselessAccessModifier
     Lint/UselessAssignment
@@ -600,9 +594,7 @@ module KeepValidSyntax
 
   def kept_data(source)
     kept = data(source)
-    return kept unless @options[:fix_layout]
-
-    SourceOnly.data ||= kept
+    SourceOnly.data ||= kept if @options[:fix_layout]
     kept.gsub("\r\n", "\n")
   end
 
@@ -621,6 +613,8 @@ module KeepValidSyntax
 end
 
 RuboCop::Cop::Base.prepend(KeepCode)
+RuboCop::Cop::Lint::TopLevelReturnWithArgument.prepend(KeepReturnedCalls)
+RuboCop::Cop::Lint::LiteralInInterpolation.prepend(KeepInterpolatedText)
 RuboCop::Cop::Style::NilComparison.prepend(KeepAssertions)
 RuboCop::Cop::Style::NonNilCheck.prepend(KeepAssertions)
 RuboCop::Cop::Style::RedundantRegexpEscape.prepend(KeepEscapedInterpolation)

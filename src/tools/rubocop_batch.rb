@@ -41,9 +41,8 @@ end
 RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
 
 refused = Hash.new do |known, config|
-  loaded = RuboCop::ConfigLoader.configuration_from_file(config, check: true)
-  missing = Partial.refusal(loaded) if defined?(Partial)
-  known[config] = missing && { 'config' => config, 'missing' => missing }
+  RuboCop::ConfigLoader.configuration_from_file(config, check: true)
+  known[config] = nil
 rescue StandardError, SyntaxError, LoadError => e
   known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
 end
@@ -74,8 +73,8 @@ if seconds
   end
 end
 
-included = lambda do |name, **options|
-  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new, **options)
+included = lambda do |name|
+  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new)
   finder.find([name], :only_recognized_file_types).any?
 rescue StandardError, LoadError
   true
@@ -93,20 +92,15 @@ format = lambda do |path, text, folder, name|
   refusal, status = Dir.chdir(folder) do
     RuboCop::PathUtil.reset_pwd if RuboCop::PathUtil.respond_to?(:reset_pwd)
     RuboCop::ConfigFinder.project_root = nil
-    config = RuboCop::ConfigLoader.configuration_file_for(directory)
-    broken = refused[config]
-    if broken&.key?('reason')
+    broken = refused[RuboCop::ConfigLoader.configuration_file_for(directory)]
+    if broken
       [broken, 2]
-    elsif !included.call(name, force_exclusion: !broken.nil?)
+    elsif included.call(name)
+      $stdout = source
+      [nil, RuboCop::CLI.new.run(arguments)]
+    else
       source.write(text)
       [nil, 0]
-    elsif broken
-      [broken, 2]
-    else
-      $stdout = source
-      status = RuboCop::CLI.new.run(arguments)
-      missing = Partial.refusal(nil) if defined?(Partial) && status <= 1
-      [missing && { 'config' => Partial.config_path || config, 'missing' => missing }, status]
     end
   end
   source.close

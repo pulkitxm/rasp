@@ -168,7 +168,7 @@ const LAID_OUT: &str = "def f(a)
       b]\\[ # [see
       c/x
   h = /a [\\w\\s] [\\]] # [see (?# or
-  c/x
+      c/x
   g = <<-T
           a
         \n          #{a}#{'  '}
@@ -200,28 +200,21 @@ fn a_class_after_a_control_character_keeps_its_text() {
         r"\cc[", r"\cC[", r"\cM-[", r"\C-c[", r"\C-C-[", r"\M-c[", r"\c\M-c[", r"\c\\[", "[]#]",
         "[^]#]",
     ];
-    let moved = [r"\c[", r"\C-[", r"[\cc]", r"[\c]]", r"\\c"];
-    let text = |inner: &str| {
-        let regexps = kept.iter().map(|start| (start, "            a]"));
-        let free = moved.iter().map(|start| (start, inner));
-        let lines = regexps.chain(free);
-        let lines = lines.map(|(start, rest)| format!("  x = /b{start}\n{rest}/nx\n"));
-        lines.collect::<Vec<_>>().concat()
-    };
-    let before = format!(
-        "def f\n{}end\n",
-        text("            a").replace("  x =", "        x =")
-    );
+    let whole = [r"\c[", r"\C-[", r"[\cc]", r"[\c]]", r"\\c"];
+    let regexps = kept.iter().map(|start| (start, "a]"));
+    let regexps = regexps.chain(whole.iter().map(|start| (start, "a")));
+    let text = regexps
+        .map(|(start, rest)| format!("  x = /b{start}\n            {rest}/nx\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let before = format!("def f\n{}end\n", text.replace("  x =", "        x ="));
     let Some(project) = Project::new(&[(".rubocop.yml", QUIET), ("a.rb", &before)]) else {
         return;
     };
     for _ in 0..2 {
         let output = project.fmt(&["."]);
         assert_eq!(output.status.code(), Some(0), "{}", told(&output));
-        assert_eq!(
-            project.read("a.rb"),
-            format!("def f\n{}end\n", text("      a"))
-        );
+        assert_eq!(project.read("a.rb"), format!("def f\n{text}end\n"));
     }
 }
 
@@ -375,7 +368,7 @@ fn layout_never_changes_what_a_ruby_program_reads() {
 }
 
 #[test]
-fn text_that_squish_folds_is_laid_out() {
+fn text_that_squish_folds_is_kept() {
     let config = format!("{QUIET}  ActiveSupportExtensionsEnabled: true\n");
     let text = "q = <<-SQL.squish\n    SELECT  *\n      FROM #{a}\nSQL\nputs  q\n";
     let Some(project) = Project::new(&[(".rubocop.yml", &config), ("a.rb", text)]) else {
@@ -385,7 +378,7 @@ fn text_that_squish_folds_is_laid_out() {
     assert_eq!(output.status.code(), Some(0), "{}", told(&output));
     assert_eq!(
         project.read("a.rb"),
-        "q = <<~SQL.squish\n  SELECT  *\n    FROM #{a}\nSQL\nputs q\n"
+        "q = <<-SQL.squish\n    SELECT  *\n      FROM #{a}\nSQL\nputs q\n"
     );
 }
 

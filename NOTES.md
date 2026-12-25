@@ -4,30 +4,24 @@
 
 Choices:
 
-- When a gem that `.rubocop.yml` asks for is missing, rasp runs the user's RuboCop a second time without it. rasp names the gem, counts the files that were not fully checked and reports the findings of the other cops. `rasp lint` exits 2, because a part of the project was not checked.
-- Only for gems known to leave the layout alone does `rasp fmt` still format. For every other missing gem, and for a missing shared style, `rasp fmt` changes nothing and exits 2, and `rasp lint` checks only the syntax. Such a gem could set any option of any cop, so a finding or a layout without it could be wrong.
-- A plugin that the project keeps in its own files counts as unknown, even when it has the name of a known gem.
-- A gem that is installed but cannot load beside another gem is treated like a missing one. rasp shows the reason that RubyGems gives and no `gem install` command, because installing it again changes nothing.
-- A gem that is installed but is no plugin gets advice about its version or about the `require` key.
+- This branch first ran the user's RuboCop a second time without a plugin that was missing. `main` then got RuboCop's own cops built in, which need no gem at all. The merge keeps the built-in cops and drops the second run, so there is one way to handle a missing plugin and not two. A folder whose plugin or shared style is missing gets the built-in cops, the gap is named, its files are not counted as checked and are not rewritten, and rasp exits 2.
+- The merge keeps from this branch what the built-in cops do not cover, because an installed RuboCop still runs for settings that rasp cannot follow. The bullets below are about that.
+- A missing plugin in one folder does not stop the others. When RuboCop fails, rasp runs it again without the folders whose setup has a gap. This also holds with `RASP_RUBOCOP`; only when the other folders fail too does the run fail as a whole.
 - An entry for a RuboCop failure in `eval/wide.toml` names the cause in its message, so another RuboCop failure in the same repository is still new.
-- An installed gem that needs something missing is named with the reason that Ruby gives, and without an install command for the gem itself.
 - `rasp fmt` keeps no cached result of a Ruby file when it cannot tell what RuboCop reads: a config that is a template, that rasp cannot read or that inherits by a pattern, a `.rubocop` file or `RUBOCOP_OPTS` that names another config or code, and code of the project's own cops that finds other files by itself, unless they are below the folder of the code that the config names. rasp reads that code line by line to tell, so a cop that only looks as if it did is slower, and one that hides the load in an unusual way, such as behind a method of its own or a `send`, can still leave an old result.
 - `rasp lint` puts a Ruby file that RuboCop's config or defaults exclude, such as one in `tmp/`, in the `skipped` list as left out on purpose. It was counted as checked before.
 - Layout cops that undo each other's corrections on a file count as a failure of RuboCop too: `rasp fmt` leaves the file, names the cops and exits 2.
 - A layout cop that crashes on a file makes `rasp fmt` leave that file, name it with the cop and exit 2, as `rasp lint` does.
 - `rasp lint` without `--fix` never writes, even when `.rubocop` or `RUBOCOP_OPTS` asks for corrections. rasp then turns them off and reports what they would have changed. Options that make RuboCop write a config or a report file, or list files instead of checking them, do nothing in any rasp command.
+- `rasp fmt` refuses a Ruby file whose layout corrections change its code, as `main` does. The branch had left out single corrections in a regular expression with the `x` flag and in a heredoc with `squish`; that code is gone.
+- `rasp lint --fix` replaces a literal inside `#{...}` only when the text stays the same. RuboCop writes the source of a list, a hash, a range or a rational number, which Ruby prints in another way, and it reads a backslash and the spaces at the start of a `<<~` line in another way too. rasp reports those and leaves them, with the built-in cops and with an installed RuboCop.
 
 Found on the way and not changed:
 
 - A cached result of `rasp fmt` does not see an edit in three rare places: code that the config finds only through `RUBYLIB`, code of a gem at a local path outside `lib/rubocop*`, and rules of such a gem outside its root, `config` and `lib`. `RASP_NO_CACHE=1` runs RuboCop again.
-- `rasp fmt` run with a config in a subfolder that leaves out a plugin of the root refuses it, as RuboCop does there.
-- Syntax warnings can name files that a missing shared style would exclude.
-- Gems that a `.rubocop` options file requires get no second run. RuboCop fails there with its own message, and the files count as not checked.
-- Cops of a plugin that fails halfway through loading still run.
 - `rasp lint` checks Ruby files by their name or ending. A Ruby script without an ending, such as `bin/tool`, is not linted, although RuboCop alone would read it.
 - RuboCop itself downloads a config that `inherit_from` names by a URL, also when rasp runs without `--online`.
 - When RuboCop dies in the middle of a run, `rasp lint` gives the number of files that it did not reach and not their names, as `main` does for every tool that stops.
-- When a fix run crashes twice for different reasons, rasp tells only the first one.
 
 ## Files that Go, Rust and Ruby tools do not read
 
@@ -38,12 +32,11 @@ Found on the way and not changed:
 - When only the tests of a Go package cannot be loaded, `go vet` runs on the package without them, and only the test files count as skipped.
 - `rasp fmt` exits 2 for a Ruby file that RuboCop cannot parse. A file that only another Ruby version accepts is left as it is with a warning that names `TargetRubyVersion`, as on `main`.
 - `rasp fmt` compares the code of a Ruby file before and after RuboCop's layout corrections: the syntax tree and the text of every string, symbol and regular expression. It leaves out the corrections of a cop that change them. So `Layout/ClassStructure`, which moves the parts of a class, does nothing in `rasp fmt` when a project turns it on. When one correction of a cop changes the code, all corrections of that cop in that file are left out in that round.
-- What rasp accepts as the same text: a string that is split over several lines, `#{'  '}` for spaces at the end of a heredoc line, two strings joined with `+`, the indentation in a regular expression with the `x` flag outside `[...]` and `(?-x:...)`, and whitespace in a heredoc that `squish` folds.
+- What rasp accepts as the same text: a string that is split over several lines, `#{'  '}` for spaces at the end of a heredoc line, and two strings joined with `+`.
 - Ruby 3.1 to 3.3 adds the width of a line of only spaces to the indentation of the next line of a `<<~` heredoc, and keeps the indentation after a line that ends with a backslash. RuboCop's parser does neither. `rasp fmt` therefore keeps the spaces that Ruby counts, and does not move a heredoc with a line that ends with a backslash.
 - RuboCop's parser ends a plain `<<EOS` heredoc at an indented `EOS`, which Ruby reads as text. `rasp fmt` and `rasp lint --fix` correct that, but the findings of `rasp lint` come from RuboCop as it is, so they can name code in such a text. The parser for Ruby 3.3 and older also misreads a heredoc inside another one when a line of the inner one is the end mark of the outer one, or when the inner one is raw and holds `#{...}`: rasp names such a file, does not format it and applies no fix to it.
 - `rasp fmt` runs RuboCop from the folder of the nearest config and `rasp lint` from the root of the project, so an `Exclude` of the root config can leave a file out of `rasp lint` that `rasp fmt` still formats.
 - `rasp fmt` keeps the data below `__END__` byte for byte, Windows line endings included, and writes the code above it with Unix line endings. It does not remove the empty lines or comments above an encoding comment that Ruby does not read there.
-- A regular expression with a class that starts with `]` keeps its whitespace, because Ruby takes a `#` in it for a comment.
 - These cases look clean to cargo but are not, and rasp tells them: a file that only a crate that never built reads, a test module whose test build never started, a library that never built with the other features its workspace asks for, an error without a place in a file, an error that a second crate denies in a shared file, and members behind a link.
 - cargo builds a library twice when a build script asks for more features. When one of the two builds never started, its files are counted as skipped with that reason, but only those that name a `feature`: the others were linted.
 - cargo and rustup never download without `--online`. Every call of cargo and rustc in `rasp lint` turns off rustup's own installation of a toolchain, also the calls that only ask cargo for the packages.
