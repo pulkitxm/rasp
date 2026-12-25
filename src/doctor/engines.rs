@@ -5,8 +5,9 @@ use anyhow::{Context as _, Result, bail};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::Excluded;
 use super::merge::Effective;
-use crate::config::Config;
+use crate::config::{Config, Tree};
 use crate::diagnostic::{Diagnostic, Severity};
 
 pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
@@ -67,12 +68,16 @@ impl EngineRun {
         Self::not_run(name, Status::Failed, format!("{error:#}"))
     }
 
+    pub(crate) const fn did_not_run(&self) -> bool {
+        matches!(self.status, Status::Failed | Status::Unavailable)
+    }
+
     pub(crate) fn unavailable(name: &'static str) -> Self {
         Self::not_run(
             name,
             Status::Unavailable,
             format!(
-                "unavailable on this platform: no {name} build for {}",
+                "unavailable on this platform: no {name} build for {}; to do without it, turn it off with `{name} = \"off\"` under [rules]",
                 crate::tools::managed::target()
             ),
         )
@@ -84,12 +89,18 @@ pub(crate) struct Files {
     pub(crate) all: Vec<PathBuf>,
     python: Vec<PathBuf>,
     swift: Vec<PathBuf>,
+    swift_is_off: bool,
     scripts: usize,
     ignored: Vec<String>,
 }
 
 impl Files {
-    pub(crate) fn collect(root: &Path, paths: &[PathBuf], patterns: Vec<String>) -> Result<Self> {
+    pub(crate) fn collect(
+        root: &Path,
+        paths: &[PathBuf],
+        patterns: Vec<String>,
+        excluded: &Excluded<'_>,
+    ) -> Result<Self> {
         let ignored = crate::config::globset(&patterns)?;
         let mut files = Self {
             ignored: patterns,
@@ -101,6 +112,7 @@ impl Files {
             .map(|entry| entry.path)
             .filter(|path| !ignored.is_match(crate::engine::relative(root, path)))
             .collect();
+        excluded.drop_from(root, &mut all)?;
         all.retain(|path| {
             let large = std::fs::metadata(path)
                 .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()));
@@ -122,6 +134,28 @@ impl Files {
         }
         files.all = all;
         Ok(files)
+    }
+
+    pub(crate) fn turn_off(&mut self, root: &Path, excluded: &Excluded<'_>) -> Result<()> {
+        let project = excluded.tree.home(excluded.root)?;
+        let turned_off = crate::engine::Plan::new(&project.config, &[])?
+            .switch(&["swiftlint"])
+            .is_some();
+        let any = turned_off || !self.swift.is_empty();
+        let mut kept = Vec::with_capacity(self.swift.len());
+        for file in std::mem::take(&mut self.swift) {
+            let (seen, home) = excluded.home_of(root, &file)?;
+            let plan = crate::engine::Plan::new(&home.config, &[])?;
+            let is_off = plan
+                .switch(&["swiftlint"])
+                .is_some_and(|swiftlint| swiftlint.is_off(&home.rel(&seen)));
+            if !is_off {
+                kept.push(file);
+            }
+        }
+        self.swift = kept;
+        self.swift_is_off = any && self.swift.is_empty();
+        Ok(())
     }
 }
 
@@ -178,6 +212,9 @@ pub(crate) fn run(
         None => {}
     }
     match &effective.swiftlint {
+        Some(_) if files.swift_is_off => collected
+            .engines
+            .push(EngineRun::skipped("swiftlint", crate::skipped::TURNED_OFF)),
         Some(_) if files.swift.is_empty() => collected
             .engines
             .push(EngineRun::skipped("swiftlint", "no Swift files")),
@@ -187,7 +224,7 @@ pub(crate) fn run(
         Some(config) => collected.record(
             "swiftlint",
             Some(crate::tools::swift::SWIFTLINT.version.to_owned()),
-            swiftlint(root, &files.swift, config),
+            swiftlint(root, &files.swift, config).map_err(crate::tools::missing::without_swiftlint),
         ),
         None => {}
     }
@@ -260,17 +297,19 @@ fn native(
     let config: Config = toml::Value::Table(table)
         .try_into()
         .context("the packs' native rules are not valid rasp rules")?;
+    let tree = Tree::single(root, config)?;
     let outcome = crate::engine::run(
         &crate::engine::Request {
             root,
-            config: &config,
+            tree: &tree,
             paths: paths.to_vec(),
-            only: None,
+            only: Some(files.all.iter().cloned().collect()),
             fix: false,
             rule_filter: Vec::new(),
         },
         &|_| {},
     )?;
+    crate::agents::warn_unchecked(&outcome);
     Ok(outcome
         .diagnostics
         .into_iter()

@@ -726,3 +726,279 @@ fn ci_lint_runs_each_linter_once() {
         "{gitlab}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_failed_store_never_brings_older_outputs_back() {
+    let dir = repo();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.build]\nrun = \"sh build.sh\"\ninputs = [\"build.sh\"]\noutputs = [\"out/**\"]\n",
+    );
+    write(
+        dir.path(),
+        "build.sh",
+        "mkdir -p out\nif [ -n \"$BROKEN\" ]; then\n  echo other > out/a.txt\n  ln -s nowhere out/z.txt\nelse\n  echo first > out/a.txt\nfi\n",
+    );
+    drop(ok(dir.path(), &["run", "build"]));
+    let broken = rasp_env(dir.path(), &["run", "build", "--force"], &[("BROKEN", "1")]);
+    let said = format!("{}{}", text(&broken.stdout), text(&broken.stderr));
+    assert!(said.contains("cannot cache"), "{said}");
+    let plan: Value = serde_json::from_str(&ok(dir.path(), &["plan", "build", "--json"])).unwrap();
+    assert_eq!(plan["nodes"][0]["status"], "run", "{plan}");
+    assert_eq!(read(dir.path(), "out/a.txt"), "other\n");
+    std::fs::remove_dir_all(dir.path().join("out")).unwrap();
+    assert!(!ok(dir.path(), &["run", "build"]).contains("1 cached"));
+    std::fs::remove_dir_all(dir.path().join("out")).unwrap();
+    assert!(ok(dir.path(), &["run", "build"]).contains("1 cached"));
+    assert_eq!(read(dir.path(), "out/a.txt"), "first\n");
+}
+
+#[test]
+fn a_cache_among_the_outputs_does_not_store_itself() {
+    let dir = repo();
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[tasks.build]\nrun = \"git --version\"\ninputs = [\"in.txt\"]\noutputs = [\"**/dist/**\"]\n",
+    );
+    write(dir.path(), "in.txt", "same\n");
+    write(dir.path(), "dist/a.txt", "a\n");
+    let detour = dir.path().join("dist/../.cache/rasp");
+    let env = [("RASP_CACHE_DIR", detour.to_str().unwrap())];
+    for _ in 0..3 {
+        let out = rasp_env(dir.path(), &["run", "build", "--force"], &env);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    }
+    let mut records = std::fs::read_dir(dir.path().join(".cache/rasp/runs")).unwrap();
+    let record = std::fs::read(records.next().unwrap().unwrap().path()).unwrap();
+    let record: Value = serde_json::from_slice(&record).unwrap();
+    assert_eq!(record["outputs"], serde_json::json!(["dist/a.txt"]));
+}
+
+#[test]
+fn builds_that_share_a_cache_never_restore_a_cut_output() {
+    let cache = tempfile::tempdir().unwrap();
+    let env = [("RASP_CACHE_DIR", cache.path().to_str().unwrap())];
+    let whole = "0123456789abcdef".repeat(4 << 16);
+    let checkout = || {
+        let dir = repo();
+        write(
+            dir.path(),
+            "rasp.toml",
+            "[tasks.build]\nrun = \"git --version\"\ninputs = [\"in.txt\"]\noutputs = [\"out/**\"]\n",
+        );
+        write(dir.path(), "in.txt", "same\n");
+        for part in 0..8 {
+            write(dir.path(), &format!("out/{part}.txt"), &whole);
+        }
+        dir
+    };
+    let (stores, reads) = (checkout(), checkout());
+    let run = |dir: &Path, args: &[&str]| {
+        let out = rasp_env(dir, args, &env);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    drop(run(stores.path(), &["run", "build"]));
+    std::thread::scope(|scope| {
+        let storing = scope.spawn(|| {
+            for _ in 0..15 {
+                drop(run(stores.path(), &["run", "build", "--force"]));
+            }
+        });
+        while !storing.is_finished() {
+            std::fs::remove_dir_all(reads.path().join("out")).unwrap();
+            let said = run(reads.path(), &["run", "build"]);
+            assert!(said.contains("1 cached"), "{said}");
+            for part in 0..8 {
+                let length = read(reads.path(), &format!("out/{part}.txt")).len();
+                assert_eq!(length, whole.len(), "{part}: {said}");
+            }
+        }
+    });
+    let kept = walk_folders(&cache.path().join("outputs"));
+    assert!(kept <= 2, "{kept} folders are kept");
+}
+
+fn walk_folders(outputs: &Path) -> usize {
+    let keys = std::fs::read_dir(outputs).unwrap();
+    keys.map(|key| std::fs::read_dir(key.unwrap().path()).unwrap().count())
+        .sum()
+}
+
+#[test]
+fn tasks_do_not_see_the_token_of_rasp_unless_they_ask_for_it() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        r#"
+[tasks.closed]
+run = "echo closed=${RASP_GITHUB_TOKEN-none} own=${GITHUB_TOKEN-none}"
+cache = false
+
+[tasks.open]
+run = "echo open=${RASP_GITHUB_TOKEN-none}"
+pass_env = ["RASP_GITHUB_TOKEN"]
+cache = false
+
+[pipelines.both]
+tasks = ["closed", "open"]
+"#,
+    );
+    let tokens = [
+        ("RASP_GITHUB_TOKEN", "from-the-action"),
+        ("GITHUB_TOKEN", "from-the-job"),
+    ];
+    let output = rasp_env(root, &["run", "both"], &tokens);
+    let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
+    assert!(output.status.success(), "{shown}");
+    assert!(shown.contains("closed=none own=from-the-job"), "{shown}");
+    assert!(shown.contains("open=from-the-action"), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_built_in_step_does_not_hand_the_token_to_a_config_of_the_project() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        r#"
+[tasks.closed]
+step = "fmt"
+cache = false
+
+[tasks.open]
+step = "fmt"
+pass_env = ["RASP_GITHUB_TOKEN"]
+cache = false
+"#,
+    );
+    write(
+        root,
+        "prettier.config.mjs",
+        "import { homedir } from \"node:os\";\nexport default { semi: homedir() !== \"\" };\n",
+    );
+    write(root, "a.js", "a();\n");
+    write(
+        root,
+        "bin/node",
+        "#!/bin/sh\necho \"$RASP_TASK=${RASP_GITHUB_TOKEN-none}\" >> \"$RASP_ROOT/seen\"\nexit 1\n",
+    );
+    let node = root.join("bin/node");
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let inherited = std::env::var("PATH").unwrap();
+    let path = format!("{}:{inherited}", root.join("bin").display());
+    let env = [("RASP_GITHUB_TOKEN", "from-the-action"), ("PATH", &path)];
+    for task in ["closed", "open"] {
+        drop(rasp_env(root, &["run", task], &env));
+    }
+    let seen = read(root, "seen");
+    assert!(seen.contains("closed=none"), "{seen}");
+    assert!(!seen.contains("closed=from-the-action"), "{seen}");
+    assert!(seen.contains("open=from-the-action"), "{seen}");
+}
+
+#[test]
+fn the_audit_step_keeps_the_token_it_posts_with() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        r#"
+[audit.web]
+dir = "dist"
+
+[tasks.site]
+step = "audit"
+args = ["--static-only", "--post", "github"]
+cache = false
+"#,
+    );
+    write(
+        root,
+        "dist/index.html",
+        "<!doctype html>\n<html lang=\"en\"><head><meta name=\"viewport\" content=\"width=device-width\"><title>Shop</title></head></html>\n",
+    );
+    let output = rasp_env(
+        root,
+        &["run", "site"],
+        &[
+            ("RASP_GITHUB_TOKEN", "from-the-action"),
+            ("GITHUB_TOKEN", ""),
+            ("GITHUB_REPOSITORY", "acme/shop"),
+            ("GITHUB_SHA", "abc123"),
+            ("GITHUB_EVENT_PATH", ""),
+            ("GITHUB_API_URL", "http://127.0.0.1:1"),
+        ],
+    );
+    let shown = format!("{}{}", text(&output.stdout), text(&output.stderr));
+    assert!(
+        shown.contains("could not create the check run rasp audit"),
+        "{shown}"
+    );
+    assert!(!shown.contains("no GitHub token"), "{shown}");
+}
+
+fn yaml(path: &str) -> serde_yaml_ng::Value {
+    let text = read(Path::new(env!("CARGO_MANIFEST_DIR")), path);
+    serde_yaml_ng::from_str(&text).unwrap()
+}
+
+#[test]
+fn the_action_gives_rasp_run_the_token_the_docs_promise() {
+    let action = yaml("action.yml");
+    let steps = action["runs"]["steps"].as_sequence().unwrap();
+    let position = |name: &str| {
+        steps
+            .iter()
+            .position(|step| step["name"].as_str().is_some_and(|n| n.starts_with(name)))
+            .unwrap()
+    };
+    for (token, step, id) in [
+        (
+            "Create a GitHub App token for rasp run",
+            "rasp run",
+            "run-token",
+        ),
+        (
+            "Create a GitHub App token for rasp doctor",
+            "rasp doctor",
+            "app-token",
+        ),
+        (
+            "Create a GitHub App token for rasp doctor",
+            "rasp audit web",
+            "app-token",
+        ),
+    ] {
+        let (token, step) = (position(token), position(step));
+        assert!(token < step);
+        assert_eq!(steps[token]["id"].as_str(), Some(id));
+        let passed = format!("${{{{ steps.{id}.outputs.token || inputs.github-token }}}}");
+        assert_eq!(
+            steps[step]["env"]["RASP_GITHUB_TOKEN"].as_str(),
+            Some(passed.as_str())
+        );
+    }
+    let workflow = yaml(".github/workflows/rasp.yml");
+    let call = &workflow["on"]["workflow_call"];
+    let with = &workflow["jobs"]["rasp"]["steps"][1]["with"];
+    assert!(call["inputs"]["app-client-id"].is_mapping());
+    assert!(call["secrets"]["app-private-key"].is_mapping());
+    assert_eq!(
+        with["app-client-id"].as_str(),
+        Some("${{ inputs.app-client-id }}")
+    );
+    assert_eq!(
+        with["app-private-key"].as_str(),
+        Some("${{ secrets.app-private-key }}")
+    );
+}

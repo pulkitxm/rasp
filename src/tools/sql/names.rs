@@ -1,9 +1,8 @@
-use hashbrown::HashSet;
+use hashbrown::{HashMap, HashSet};
 use sqruff_lib_core::dialects::Dialect;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::lexer::{Kind, Lexer, NESTED_TYPES, Syntax, Token};
-use super::withheld::folds_names;
 
 const BEFORE_A_NAME: &[&str] = &[
     "and",
@@ -101,8 +100,7 @@ fn among(word: &str, names: &[&str]) -> bool {
     names.iter().any(|name| word.eq_ignore_ascii_case(name))
 }
 
-pub(super) struct Names<'a> {
-    counts_case: bool,
+struct Names<'a> {
     dialect: DialectKind,
     reserved: HashSet<&'static str>,
     bare: HashSet<&'static str>,
@@ -113,6 +111,7 @@ pub(super) struct Names<'a> {
     calls: Vec<&'a str>,
     in_query: bool,
     waiting: Option<Waiting<'a>>,
+    arguments: HashMap<usize, usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -122,19 +121,11 @@ struct Waiting<'a> {
 }
 
 impl<'a> Names<'a> {
-    pub(super) fn new(dialect: &Dialect) -> Self {
-        let counts_case = !folds_names(dialect.name());
-        let set = |name| {
-            if counts_case {
-                dialect.sets(name)
-            } else {
-                HashSet::new()
-            }
-        };
+    fn new(dialect: &Dialect) -> Self {
+        let set = |name| dialect.sets(name);
         let mut units = set("datetime_units");
         units.extend(set("extended_datetime_units"));
         Self {
-            counts_case,
             dialect: dialect.name(),
             reserved: set("reserved_keywords"),
             bare: set("bare_functions"),
@@ -145,13 +136,11 @@ impl<'a> Names<'a> {
             calls: Vec::new(),
             in_query: false,
             waiting: None,
+            arguments: HashMap::new(),
         }
     }
 
-    pub(super) fn follow(&mut self, token: Option<Token<'a>>) -> Option<Token<'a>> {
-        if !self.counts_case {
-            return None;
-        }
+    fn follow(&mut self, token: Option<Token<'a>>) -> Option<Token<'a>> {
         let name = self
             .waiting
             .take()
@@ -173,9 +162,10 @@ impl<'a> Names<'a> {
                         .text
                         .starts_with(|first: char| first.is_ascii_digit())
                 });
-                let call = self
-                    .previous
-                    .filter(|word| word.kind == Kind::Word && !counted);
+                let call = self.previous.filter(|word| {
+                    word.kind == Kind::Word
+                        && (!counted || self.takes_unit.contains(word.text.to_uppercase().as_str()))
+                });
                 self.calls.push(call.map_or("", |word| word.text));
             }
             (Kind::Symbol, ")") => _ = self.calls.pop(),
@@ -230,14 +220,16 @@ impl<'a> Names<'a> {
         let closes = next.is_some_and(|next| next.text == ")");
         let from = next.is_some_and(|next| next.text.eq_ignore_ascii_case("from"));
         let extracts = call.eq_ignore_ascii_case("extract") && from;
-        let last = matches!(
-            self.dialect,
-            DialectKind::Bigquery | DialectKind::Clickhouse
-        );
+        let is_in_place = if self.dialect == DialectKind::Bigquery {
+            closes && !opens
+        } else {
+            let arguments = next.and_then(|next| self.arguments.get(&next.start));
+            opens && arguments.is_some_and(|count| *count >= arguments_with_a_unit(call))
+        };
         extracts
             || (self.units.contains(word.text.to_uppercase().as_str())
                 && self.takes_unit.contains(call.to_uppercase().as_str())
-                && if last { closes && !opens } else { opens })
+                && is_in_place)
     }
 }
 
@@ -249,12 +241,78 @@ fn ends_a_name(next: Option<Token<'_>>) -> bool {
     })
 }
 
-pub(super) fn of(text: &str, dialect: &Dialect, syntax: Syntax) -> HashSet<usize> {
-    let mut names = Names::new(dialect);
-    let mut found = HashSet::new();
-    let tokens = Lexer::new(text, syntax).filter(|token| token.kind != Kind::Comment);
-    for token in tokens.map(Some).chain([None]) {
-        found.extend(names.follow(token).map(|name| name.start));
+fn arguments_with_a_unit(call: &str) -> usize {
+    let call = call.to_uppercase();
+    if call.ends_with("ADD") || call.ends_with("DIFF") {
+        3
+    } else {
+        2
+    }
+}
+
+#[derive(Default)]
+struct Open {
+    is_type: bool,
+    commas: usize,
+    first: usize,
+}
+
+impl Open {
+    const fn add(&mut self, commas: usize, first: usize) {
+        if self.commas == 0 {
+            self.first = first;
+        }
+        self.commas += commas;
+    }
+}
+
+fn arguments_from_first_comma(tokens: &[Token<'_>]) -> HashMap<usize, usize> {
+    let mut open: Vec<Open> = Vec::new();
+    let mut found = HashMap::new();
+    let mut previous = "";
+    for token in tokens {
+        if token.kind == Kind::Symbol {
+            match token.text {
+                "(" | "[" | "{" => open.push(Open::default()),
+                "<" if among(previous, NESTED_TYPES) => open.push(Open {
+                    is_type: true,
+                    ..Open::default()
+                }),
+                ">" if open.last().is_some_and(|last| last.is_type) => _ = open.pop(),
+                ")" | "]" | "}" => {
+                    while let Some(comparison) = open.pop_if(|last| last.is_type) {
+                        if let Some(outer) = open.last_mut().filter(|_| comparison.commas > 0) {
+                            outer.add(comparison.commas, comparison.first);
+                        }
+                    }
+                    if let Some(call) = open.pop().filter(|call| call.commas > 0) {
+                        _ = found.insert(call.first, call.commas + 1);
+                    }
+                }
+                "," => {
+                    if let Some(last) = open.last_mut() {
+                        last.add(1, token.start);
+                    }
+                }
+                _ => {}
+            }
+        }
+        previous = token.text;
     }
     found
+}
+
+pub(super) fn of(text: &str, dialect: &Dialect, syntax: Syntax) -> HashSet<usize> {
+    let tokens: Vec<_> = Lexer::new(text, syntax)
+        .filter(|token| token.kind != Kind::Comment)
+        .collect();
+    let mut names = Names::new(dialect);
+    if dialect.name() != DialectKind::Bigquery {
+        names.arguments = arguments_from_first_comma(&tokens);
+    }
+    let tokens = tokens.into_iter().map(Some).chain([None]);
+    tokens
+        .filter_map(|token| names.follow(token))
+        .map(|name| name.start)
+        .collect()
 }

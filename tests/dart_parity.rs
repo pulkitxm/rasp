@@ -486,7 +486,7 @@ fn lint_reports_what_is_wrong_in_the_pubspec_and_the_analysis_options() {
 
 #[cfg(unix)]
 #[test]
-fn lint_analyzes_a_package_without_the_packages_inside_it() {
+fn lint_analyzes_a_package_once_with_the_packages_inside_it() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -511,7 +511,7 @@ fn lint_analyzes_a_package_without_the_packages_inside_it() {
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     drop(rasp(&root, &fake, &["lint", "."]));
     let asked = std::fs::read_to_string(root.join("asked")).unwrap();
-    let mut asked: Vec<&str> = asked
+    let asked: Vec<&str> = asked
         .lines()
         .map(|line| {
             line.strip_prefix(root.to_str().unwrap())
@@ -519,16 +519,7 @@ fn lint_analyzes_a_package_without_the_packages_inside_it() {
                 .trim_start_matches('/')
         })
         .collect();
-    asked.sort_unstable();
-    assert_eq!(
-        asked,
-        [
-            "bin",
-            "packages/one",
-            "packages/shared.dart",
-            "pubspec.yaml"
-        ]
-    );
+    assert_eq!(asked, [""]);
 }
 
 #[test]
@@ -745,7 +736,7 @@ fn an_outer_exclude_applies_to_nested_packages() {
 
 #[cfg(unix)]
 #[test]
-fn packages_that_share_analyzer_plugins_are_analyzed_together() {
+fn packages_that_share_analyzer_plugins_have_a_run_of_their_own() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = tempfile::tempdir().unwrap();
@@ -762,6 +753,11 @@ fn packages_that_share_analyzer_plugins_are_analyzed_together() {
         ("shared/two/lib/two.dart", "void two() {}\n"),
         ("alone/pubspec.yaml", "name: alone\n"),
         ("alone/lib/alone.dart", "void alone() {}\n"),
+        ("other/analysis_options.yaml", "plugins:\n  other: any\n"),
+        ("other/pubspec.yaml", "name: other\n"),
+        ("other/lib/other.dart", "void other() {}\n"),
+        ("zone/pubspec.yaml", "name: zone\n"),
+        ("zone/lib/zone.dart", "void zone() {}\n"),
     ] {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -782,11 +778,72 @@ fn packages_that_share_analyzer_plugins_are_analyzed_together() {
         runs.lines()
             .filter(|line| line.starts_with("analyze"))
             .collect::<Vec<_>>(),
-        [format!(
-            "analyze --format=machine {} {}",
-            root.join("alone").display(),
-            shared.display()
-        )]
+        [
+            format!(
+                "{} {}",
+                root.join("alone").display(),
+                root.join("zone").display()
+            ),
+            root.join("other").display().to_string(),
+            shared.display().to_string(),
+        ]
+        .map(|folders| format!("analyze --format=machine {folders}"))
+    );
+}
+
+#[test]
+fn a_project_without_its_packages_gets_a_notice_instead_of_an_error() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("lib")).unwrap();
+    for (rel, text) in [
+        (
+            "pubspec.yaml",
+            "name: demo\nenvironment:\n  sdk: ^3.0.0\ndev_dependencies:\n  lints: ^6.0.0\n",
+        ),
+        (
+            "analysis_options.yaml",
+            "include: package:lints/recommended.yaml\n",
+        ),
+        ("lib/b.dart", "int one() => 1;\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for given in [".", "lib", "lib/b.dart"] {
+        let output = rasp(&root, &dart, &["lint", "--no-cache", given]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{given}: {stderr}");
+        assert!(
+            stderr.contains("analysis_options.yaml includes the rules of a package")
+                && stderr.contains("`dart pub get`"),
+            "{given}: {stderr}"
+        );
+    }
+    std::fs::create_dir_all(root.join("a/lib")).unwrap();
+    for name in ["pubspec.yaml", "analysis_options.yaml", "lib/b.dart"] {
+        _ = std::fs::copy(root.join(name), root.join("a").join(name)).unwrap();
+    }
+    let output = rasp(&root, &dart, &["lint", "--no-cache", "lib"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("warning: analysis_options.yaml includes")
+            && !stderr.contains("a/analysis_options.yaml"),
+        "{stderr}"
+    );
+    std::fs::remove_dir_all(root.join("a")).unwrap();
+    std::fs::write(
+        root.join("analysis_options.yaml"),
+        "include: missing/file.yaml\n",
+    )
+    .unwrap();
+    assert!(
+        rasp_findings(&root, &dart)
+            .iter()
+            .any(|key| key.0 == "analysis_options.yaml"),
+        "a missing local file is still an error"
     );
 }
 

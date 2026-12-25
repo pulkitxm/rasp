@@ -227,6 +227,15 @@ pub(crate) fn render(report: &Report, base: &BaseReport, links: &Links) -> Strin
 }
 
 pub(crate) fn check_title(report: &Report) -> String {
+    let title = finished_title(report);
+    if report.partial {
+        format!("Incomplete: {title}")
+    } else {
+        title
+    }
+}
+
+fn finished_title(report: &Report) -> String {
     let Some(base) = &report.base else {
         return format!(
             "Health {}/100, {}",

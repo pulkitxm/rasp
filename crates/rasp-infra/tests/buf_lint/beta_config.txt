@@ -1,0 +1,31 @@
+-- buf.yaml --
+version: v1beta1
+build:
+  roots:
+    - proto
+    - vendor
+  excludes:
+    - proto/skipped
+lint:
+  use:
+    - BASIC
+    - OTHER
+  except:
+    - ENUM_NO_ALLOW_ALIAS
+-- proto/a/a.proto --
+syntax = "proto3";
+package b;
+import "c.proto";
+message a { C c = 1; }
+service S { rpc m(a) returns (a); }
+-- proto/skipped/x.proto --
+syntax = "proto3";
+message not_seen {}
+-- vendor/c.proto --
+syntax = "proto3";
+message C {}
+-- want --
+proto/a/a.proto:2:1-2:11: PACKAGE_DIRECTORY_MATCH: Files with package "b" must be within a directory "b" relative to root but were in directory "a".
+proto/a/a.proto:4:9-4:10: MESSAGE_PASCAL_CASE: Message name "a" should be PascalCase, such as "A".
+proto/a/a.proto:5:17-5:18: RPC_PASCAL_CASE: RPC name "m" should be PascalCase, such as "M".
+vendor/c.proto:1:1-1:1: PACKAGE_DEFINED: Files must have a package defined.

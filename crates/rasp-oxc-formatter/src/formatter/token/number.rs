@@ -1,5 +1,5 @@
 use oxc_formatter_core::arena_cow_str;
-pub use oxc_formatter_core::spec::{format_trimmed_number, is_simple_number};
+pub use oxc_formatter_core::spec::format_trimmed_number;
 
 use crate::formatter::{JsFormatter, prelude::*};
 

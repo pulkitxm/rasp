@@ -94,6 +94,22 @@ fn committed(dir: &Path, path: &str) -> String {
 }
 
 #[test]
+fn an_uninstall_that_was_stopped_half_way_can_be_finished() {
+    let dir = repo("[hooks.pre-commit]\ncommands = [{ run = \"true\" }]\n");
+    let hook = dir.path().join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\necho old\n").unwrap();
+    let forced = rasp(dir.path(), &["hooks", "install", "--force"]);
+    assert_eq!(forced.status.code(), Some(0), "{}", text(&forced.stderr));
+    std::fs::remove_file(&hook).unwrap();
+    let again = rasp(dir.path(), &["hooks", "uninstall"]);
+    assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
+    let restored = read(dir.path(), ".git/hooks/pre-commit");
+    assert!(restored.contains("echo old"), "{restored}");
+    assert!(!dir.path().join(".git/hooks/pre-commit.pre-rasp").exists());
+}
+
+#[test]
 fn install_list_and_uninstall() {
     let dir = repo(
         "[hooks.pre-commit]\ncommands = [{ name = \"hello\", run = \"true\" }]\n[hooks.commit-msg]\nconventional = true\n",
@@ -269,17 +285,12 @@ run = "echo from-two; touch two.start; i=0; while [ ! -f one.start ] && [ $i -lt
     write(
         dir.path(),
         "rasp.toml",
-        "[hooks.pre-commit]\nparallel = true\ncommands = [{ name = \"bad\", run = \"exit 1\" }, { name = \"slow\", run = \"sleep 5; touch slow.log\" }]\n",
+        "[hooks.pre-commit]\nparallel = true\ncommands = [{ name = \"bad\", run = \"exit 1\" }, { name = \"slow\", run = \"sleep 300; touch slow.log\" }]\n",
     );
     write(dir.path(), "b.txt", "b\n");
     drop(git(dir.path(), &["add", "b.txt"]));
-    let started = std::time::Instant::now();
     let out = commit(dir.path(), "feat: b");
     assert!(!out.status.success(), "blocked");
-    assert!(
-        started.elapsed().as_secs() < 4,
-        "fail fast killed the slow job"
-    );
     assert!(
         text(&out.stderr).contains("stop slow"),
         "{}",
@@ -626,6 +637,82 @@ fn pre_push_gets_pushed_files_and_stdin() {
         read(dir.path(), "refs.log").contains("refs/heads/main"),
         "stdin forwarded"
     );
+}
+
+#[test]
+fn a_push_that_only_deletes_files_still_runs_a_command_that_always_runs() {
+    let command = |always: &str| {
+        format!(
+            "[hooks.pre-push]\ncommands = [{{ run = \"echo [{{files}}] >> push.log; test -f lib\"{always} }}]\n"
+        )
+    };
+    let dir = repo(&command(", glob = \"lib\", always_run = true"));
+    let root = dir.path();
+    let remote = tempfile::tempdir().unwrap();
+    drop(git(remote.path(), &["init", "-q", "--bare"]));
+    let url = remote.path().to_string_lossy().into_owned();
+    drop(git(root, &["remote", "add", "origin", &url]));
+    drop(git(root, &["push", "-q", "origin", "main"]));
+    install(root);
+    write(root, "lib", "x\n");
+    drop(git(root, &["add", "lib"]));
+    drop(git(root, &["commit", "-qm", "add"]));
+    drop(git(root, &["push", "-q", "origin", "main"]));
+    assert_eq!(read(root, "push.log"), "[lib]\n");
+    drop(git(root, &["rm", "-q", "lib"]));
+    drop(git(root, &["commit", "-qm", "delete"]));
+    let push = ["push", "-q", "origin", "main"];
+    let refused = git_in(root, &push);
+    assert!(!refused.status.success(), "{}", text(&refused.stderr));
+    assert_eq!(read(root, "push.log"), "[lib]\n[]\n");
+    drop(git(
+        root,
+        &["push", "-q", "--no-verify", "origin", "HEAD:side"],
+    ));
+    drop(git(root, &["push", "-q", "origin", ":side"]));
+    assert_eq!(read(root, "push.log"), "[lib]\n[]\n");
+    write(root, "rasp.toml", &command(", glob = \"lib\""));
+    let passed = git_in(root, &push);
+    assert!(passed.status.success(), "{}", text(&passed.stderr));
+    assert!(
+        text(&passed.stderr).contains("no matching files"),
+        "{}",
+        text(&passed.stderr)
+    );
+}
+
+#[test]
+fn a_command_that_always_runs_is_skipped_without_its_folder() {
+    let dir = repo(
+        "[hooks.pre-commit]\ncommands = [{ run = \"echo first\", root = \"gone\", always_run = true }, { run = \"echo second > ran.log\" }]\n",
+    );
+    let root = dir.path();
+    let run = rasp(root, &["hooks", "run", "pre-commit"]);
+    let shown = text(&run.stderr);
+    assert!(run.status.success(), "{shown}");
+    assert!(shown.contains("there is no folder gone"), "{shown}");
+    assert_eq!(read(root, "ran.log"), "second\n");
+    let listed = rasp(root, &["hooks", "list"]);
+    assert!(
+        text(&listed.stdout).contains("[root gone] [always run]"),
+        "{}",
+        text(&listed.stdout)
+    );
+}
+
+#[test]
+fn a_run_on_all_files_passes_them_to_a_command_that_always_runs() {
+    let dir = repo(
+        "[hooks.pre-commit]\ncommands = [{ run = \"echo [{files}] >> ran.log\", glob = \"*.py\", always_run = true }]\n",
+    );
+    let root = dir.path();
+    assert!(rasp(root, &["hooks", "run", "pre-commit"]).status.success());
+    write(root, "a.py", "x = 1\n");
+    drop(git(root, &["add", "a.py"]));
+    drop(git(root, &["commit", "-qm", "add"]));
+    let all = rasp(root, &["hooks", "run", "pre-commit", "--all-files"]);
+    assert!(all.status.success(), "{}", text(&all.stderr));
+    assert_eq!(read(root, "ran.log"), "[]\n[a.py]\n");
 }
 
 #[test]
@@ -1055,7 +1142,7 @@ repos:
         Some("^vendor/"),
         "global exclude"
     );
-    assert_eq!(mypy["glob"].as_array().unwrap().len(), 2, "python types");
+    assert_eq!(mypy["glob"].as_array().unwrap().len(), 3, "python types");
     let prettier = commands
         .iter()
         .find(|c| c["name"].as_str() == Some("prettier"))
@@ -1325,4 +1412,76 @@ fn hooks_list_prints_an_unnamed_command_once() {
     assert!(listed.contains("\n  echo one\n"), "{listed}");
     assert!(!listed.contains("echo one: echo one"), "{listed}");
     assert!(listed.contains("\n  two: echo 2\n"), "{listed}");
+}
+
+#[test]
+fn files_a_hook_selects_need_no_formatter_but_named_ones_do() {
+    let dir = repo(
+        r#"
+[[hooks.pre-commit.commands]]
+name = "format"
+run = "rasp fmt --check {staged_files}"
+"#,
+    );
+    install(dir.path());
+    write(dir.path(), "LICENSE", "text\n");
+    write(dir.path(), "logo.png", "png\n");
+    write(dir.path(), "a.ts", "export const a = 1;\n");
+    drop(git(dir.path(), &["add", "."]));
+    let out = commit(dir.path(), "feat: add");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let named = rasp(dir.path(), &["fmt", "--check", "LICENSE"]);
+    assert_eq!(named.status.code(), Some(2), "{}", text(&named.stdout));
+}
+
+#[test]
+fn a_file_in_the_place_of_the_folder_of_a_staged_file_is_not_lost() {
+    let dir = repo("[[hooks.pre-commit.commands]]\nrun = \"echo {files}\"\nglob = \"*.py\"\n");
+    let folder = dir.path().join("notes/old");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.py"), "x = 1\n").unwrap();
+    drop(git(dir.path(), &["add", "notes/old/a.py"]));
+    std::fs::remove_dir_all(dir.path().join("notes")).unwrap();
+    std::fs::write(dir.path().join("notes"), "precious\n").unwrap();
+    let out = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+    let said = text(&out.stderr);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("notes is no folder any more"), "{said}");
+    assert_eq!(read(dir.path(), "notes"), "precious\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_the_place_of_the_folder_of_a_staged_file_is_not_lost() {
+    let dir = repo("[[hooks.pre-commit.commands]]\nrun = \"echo {files}\"\nglob = \"*.py\"\n");
+    for folder in ["notes", "other"] {
+        std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        std::fs::write(dir.path().join(folder).join("a.py"), folder).unwrap();
+    }
+    drop(git(dir.path(), &["add", "notes/a.py"]));
+    std::fs::remove_dir_all(dir.path().join("notes")).unwrap();
+    std::os::unix::fs::symlink("other", dir.path().join("notes")).unwrap();
+    let out = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+    let said = text(&out.stderr);
+    assert!(!out.status.success(), "{said}");
+    assert!(said.contains("notes is no folder any more"), "{said}");
+    assert!(dir.path().join("notes").is_symlink());
+    assert_eq!(read(dir.path(), "other/a.py"), "other");
+}
+
+#[test]
+fn a_shebang_filter_passes_over_a_file_whose_folder_is_gone() {
+    let dir = repo(
+        "[hooks.pre-commit]\nstash_unstaged = false\n[[hooks.pre-commit.commands]]\nrun = \"echo {files}\"\nshebang = \"python\"\n",
+    );
+    std::fs::create_dir_all(dir.path().join("notes")).unwrap();
+    std::fs::write(dir.path().join("notes/tool"), "x\n").unwrap();
+    drop(git(dir.path(), &["add", "notes/tool"]));
+    std::fs::remove_dir_all(dir.path().join("notes")).unwrap();
+    std::fs::write(dir.path().join("notes"), "precious\n").unwrap();
+    let out = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("no matching files"), "{said}");
+    assert_eq!(read(dir.path(), "notes"), "precious\n");
 }

@@ -1,6 +1,5 @@
 import argparse
 import ctypes
-import difflib
 import importlib
 import json
 import os
@@ -578,6 +577,8 @@ def unformattable(name, result, root=None):
     stdout = run.ANSI.sub("", result["stdout"])
     stderr = run.ANSI.sub("", result["stderr"])
     data = parse_json(stdout)
+    if isinstance(data, dict):
+        data = data.get("diagnostics")
     if isinstance(data, list) and data:
         codes = {item.get("code") for item in data if isinstance(item, dict)}
         if not codes & PER_FILE_CODES:
@@ -656,7 +657,7 @@ def tool_failures(result):
         }
         for entry in report.get("failed") or []
         if isinstance(entry, dict)
-    ][:20]
+    ]
 
 
 def parse_json(text):
@@ -715,6 +716,16 @@ def deadcode_kinds(data):
 
 def normalized(text):
     return VOLATILE.sub("", run.ANSI.sub("", text)).strip()
+
+
+def difference(first, second, shown=5):
+    first, second = first.splitlines(), second.splitlines()
+    pairs = enumerate(zip(first, second, strict=False))
+    shorter = min(len(first), len(second))
+    start = next((at for at, (one, other) in pairs if one != other), shorter)
+    return [f"-{line}" for line in first[start:][:shown]] + [
+        f"+{line}" for line in second[start:][:shown]
+    ]
 
 
 def git(path, *args):
@@ -800,11 +811,7 @@ def stability(path, rasp, env, track):
                     first == second and result["exit"] == again["exit"]
                 )
                 if first != second:
-                    commands[name]["difference"] = list(
-                        difflib.unified_diff(
-                            first.splitlines(), second.splitlines(), n=0, lineterm=""
-                        )
-                    )[2:12]
+                    commands[name]["difference"] = difference(first, second)
         restore(path)
     return commands, findings
 

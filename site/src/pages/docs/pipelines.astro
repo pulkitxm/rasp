@@ -416,7 +416,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Names of variables from your environment whose values join the cache
-          key. The command sees your whole environment either way.
+          key. The command sees your whole environment either way, except{" "}
+          <code>RASP_GITHUB_TOKEN</code>, which it sees only when it is listed
+          here. In CI that token changes with every job, so such a task runs
+          every time.
         </td>
       </tr>
       <tr>
@@ -609,7 +612,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </table>
   <p>
     A step with no <code>inputs</code> hashes every file in its directory, so it
-    is cached out of the box and runs again after any change.
+    is cached out of the box and runs again after any change. A run in which{" "}
+    <code>rasp lint</code> waited for something outside the files, such as a
+    runtime, a download or a built file, is never cached.
   </p>
 
   <h2 id="caching">Caching</h2>
@@ -628,7 +633,9 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
       file passed to <code>--config</code>);
     </li>
     <li>
-      the values of the <code>pass_env</code> variables;
+      the values of the <code>pass_env</code> variables, and of variables that
+      choose what a compiler builds, such as <code>GOOS</code>,{" "}
+      <code>CGO_ENABLED</code> and <code>RUSTFLAGS</code>;
     </li>
     <li>the keys of every dependency;</li>
     <li>

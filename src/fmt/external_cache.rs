@@ -1,13 +1,16 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::stable::Settled;
 use crate::cache::{Lookup, Pending, ResultCache};
-use crate::config::FmtConfig;
+use crate::config::{FmtConfig, Home};
 use crate::tools::tool_key::Key;
 use crate::tools::{self, Formatter, project_formatter};
 
 pub(super) struct Caches {
-    open: Vec<(Formatter, ResultCache)>,
+    open: Vec<ResultCache>,
+    files: HashMap<(Formatter, PathBuf), usize>,
 }
 
 pub(super) enum Cached {
@@ -16,54 +19,85 @@ pub(super) enum Cached {
 }
 
 impl Caches {
-    pub(super) const fn none() -> Self {
-        Self { open: Vec::new() }
+    pub(super) fn none() -> Self {
+        Self {
+            open: Vec::new(),
+            files: HashMap::new(),
+        }
     }
 
-    pub(super) fn open(root: &Path, files: Vec<(Formatter, PathBuf)>, config: &FmtConfig) -> Self {
+    pub(super) fn open(root: &Path, files: Vec<(Formatter, PathBuf, Arc<Home>)>) -> Self {
         if crate::cache::disabled() {
             return Self::none();
         }
-        let mut groups: Vec<(Formatter, Vec<PathBuf>)> = Vec::new();
-        for (formatter, path) in files {
-            match groups.iter_mut().find(|(known, _)| *known == formatter) {
-                Some((_, paths)) => paths.push(path),
-                None => groups.push((formatter, vec![path])),
+        let mut groups: Vec<(Formatter, Arc<Home>, Vec<PathBuf>)> = Vec::new();
+        let mut known: HashMap<(Formatter, PathBuf), usize> = HashMap::new();
+        for (formatter, path, home) in files {
+            let at = *known
+                .entry((formatter, home.key().to_path_buf()))
+                .or_insert_with(|| {
+                    groups.push((formatter, home, Vec::new()));
+                    groups.len() - 1
+                });
+            if let Some((_, _, paths)) = groups.get_mut(at) {
+                paths.push(path);
             }
         }
-        let open = groups
-            .into_iter()
-            .filter_map(|(formatter, paths)| {
-                let namespace = namespace(formatter, root, &paths, config)?;
-                let results = ResultCache::open(root, &name(formatter), namespace);
-                results.enabled().then_some((formatter, results))
-            })
-            .collect();
-        Self { open }
+        let mut stores: HashMap<Formatter, ResultCache> = HashMap::new();
+        let mut caches = Self::none();
+        for (formatter, home, paths) in groups {
+            let Some(namespace) = namespace(formatter, root, &paths, &home.config.fmt) else {
+                continue;
+            };
+            let results = stores
+                .entry(formatter)
+                .or_insert_with(|| ResultCache::open(root, &name(formatter), 0))
+                .fork(namespace);
+            if !results.enabled() {
+                continue;
+            }
+            let index = caches.open.len();
+            caches.open.push(results);
+            for path in paths {
+                _ = caches.files.insert((formatter, path), index);
+            }
+        }
+        caches
     }
 
-    fn get(&self, formatter: Formatter) -> Option<&ResultCache> {
-        self.open
-            .iter()
-            .find(|(known, _)| *known == formatter)
-            .map(|(_, results)| results)
+    fn get(&self, formatter: Formatter, path: &Path) -> Option<&ResultCache> {
+        self.files
+            .get(&(formatter, path.to_path_buf()))
+            .and_then(|index| self.open.get(*index))
     }
 
     pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Cached {
-        let Some(results) = self.get(tool) else {
+        let Some(results) = self.get(tool, path) else {
             return Cached::Miss(None);
         };
         cached(results.lookup_covering(path, rel, &Settled::covers))
     }
 
-    pub(super) fn lookup_text(&self, tool: Formatter, rel: &str, text: &str) -> Cached {
-        self.get(tool).map_or(Cached::Miss(None), |results| {
+    pub(super) fn lookup_text(
+        &self,
+        tool: Formatter,
+        path: &Path,
+        rel: &str,
+        text: &str,
+    ) -> Cached {
+        self.get(tool, path).map_or(Cached::Miss(None), |results| {
             cached(results.lookup_text(rel, text, &Settled::covers))
         })
     }
 
-    pub(super) fn store(&self, tool: Formatter, pending: Option<Pending>, settled: &Settled) {
-        if let (Some(results), Some(pending)) = (self.get(tool), pending) {
+    pub(super) fn store(
+        &self,
+        tool: Formatter,
+        path: &Path,
+        pending: Option<Pending>,
+        settled: &Settled,
+    ) {
+        if let (Some(results), Some(pending)) = (self.get(tool, path), pending) {
             results.store(pending, settled);
         }
     }
@@ -111,18 +145,12 @@ fn namespace(
             key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
         }
-        Formatter::Gofmt => return None,
-        Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
+        Formatter::Gofmt | Formatter::Terraform | Formatter::Buf => return None,
         Formatter::ClangFormat => {
-            key.tool(&tools::cfamily::CLANG_FORMAT)?;
-            key.ancestors(
-                files,
-                &[".clang-format", "_clang-format", ".clang-format-ignore"],
-            )?;
-        }
-        Formatter::Buf => {
-            key.tool(&tools::proto::BUF)?;
-            key.ancestors(files, &["buf.yaml", "buf.work.yaml"])?;
+            const CONFIGS: [&str; 2] = [".clang-format", "_clang-format"];
+            key.ancestors(files, &CONFIGS)?;
+            key.ancestors(files, &[".clang-format-ignore"])?;
+            key.follow_folders(&CONFIGS, rasp_cfamily::config::folders_inherited_by)?;
         }
         Formatter::Mago => {
             key.tool(&tools::php::MAGO)?;
@@ -130,6 +158,7 @@ fn namespace(
             key.ancestors(files, &["composer.json"])?;
             key.file(root.join("mago.toml"));
             key.file(root.join("composer.json"));
+            key.files(tools::php::user_configs());
             key.env(&["MAGO_"]);
         }
         Formatter::Ktlint => {
@@ -137,7 +166,7 @@ fn namespace(
             key.binary(tools::kotlin::java()?)?;
             key.ancestors(files, &[".editorconfig"])?;
             key.part(Some(project_formatter::identity(files, |path| {
-                project_formatter::formats_kotlin(path).to_string()
+                format!("{:?}", project_formatter::kotlin_by_ktlint(path))
             })))?;
             key.env(&[
                 "KTLINT_",
@@ -209,5 +238,7 @@ fn namespace(
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
     }
-    key.finish(&name(formatter), |_, _| false)
+    key.finish(&name(formatter), |path, text| {
+        formatter == Formatter::Mago && tools::php::has_a_base(path, text)
+    })
 }

@@ -1,0 +1,542 @@
+{
+ "category": "python",
+ "language": "Python",
+ "stars": 10357,
+ "group": 2,
+ "url": "https://github.com/pypa/pip",
+ "commit": "4a58567566995695d5b3ca5c7699316cc92a30c0",
+ "name": "pypa/pip",
+ "languages": {
+  "Autoconf": 9,
+  "C": 1,
+  "Forge Config": 16,
+  "HTML": 14,
+  "JavaScript": 1,
+  "JSON": 1,
+  "Markdown": 44,
+  "Python": 704,
+  "ReStructuredText": 76,
+  "Plain Text": 16,
+  "TOML": 37
+ },
+ "code_lines": 187015,
+ "has_js": true,
+ "has_py": true,
+ "config_files": {
+  "ruff": [
+   "pyproject.toml [tool.ruff]",
+   "tests/ruff.toml"
+  ]
+ },
+ "commands": {
+  "check": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.031355208018794656,
+    "rss_mb": 21.59375,
+    "stderr": "",
+    "stdout_tail": "         \u2502                                                        ^\n\nsrc/pip/_vendor/packaging/version.py\n    815:40  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  # Always discard cached values \u2014 they may contain stale references\n         \u2502                                 ^\n\nsrc/pip/_vendor/pkg_resources.pyi\n      1:28  warn   missing final newline (fixable)  final-newline\n         \u2502  from pkg_resources import *\n         \u2502                             ^\n\nsrc/pip/_vendor/pygments.pyi\n      1:23  warn   missing final newline (fixable)  final-newline\n         \u2502  from pygments import *\n         \u2502                        ^\n\nsrc/pip/_vendor/requests/certs.py\n      8:10  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  only one \u2014 the one from the certifi package.\n         \u2502           ^\n\nsrc/pip/_vendor/rich/_spinners.py\n    125:46  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  \"line2\": {\"interval\": 100, \"frames\": \"\u2802-\u2013\u2014\u2013-\"},\n         \u2502                                           ^\n\nsrc/pip/_vendor/urllib3/contrib/emscripten/emscripten_fetch_worker.js\n      40:9  warn   debug leftover `console.log(`  debug-leftovers\n         \u2502  console.log(\"Request exception:\", error);\n         \u2502  ^^^^^^^^^^^^\n     100:7  warn   debug leftover `console.log(`  debug-leftovers\n         \u2502  console.log(\"Request exception:\", error);\n         \u2502  ^^^^^^^^^^^^\n\ntests/data/packages/mypy-0.782-py3-none-any.whl\n       1:1  warn   2352680 bytes, budget is 1048576  max-file-size\n\n\u2717 2 errors and 44 warnings in 24 files \u00b7 30 fixable with --fix\nChecked 1,102 files in 16ms",
+    "stderr_tail": "",
+    "median_s": 0.026278708500000005,
+    "mean_s": 0.027983133299999997,
+    "stddev_s": 0.007266931541223849,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.022775875171646476,
+     "rss_mb": 15.875,
+     "stderr": "",
+     "stdout_tail": "         \u2502                                                        ^\n\nsrc/pip/_vendor/packaging/version.py\n    815:40  warn   em-dash found; use a comma, colon or separate sentence (fixable)  no-em-dash\n         \u2502  # Always discard cached values \u2014 they may contain stale references\n         \u2502                                 ^\n\nsrc/pip/_vendor/pkg_resources.pyi\n      1:28  warn   missing final newline (fixable)  final-newline\n         \u2502  from pkg_resources import *\n         \u2502                             ^\n\nsrc/pip/_vendor/pygments.pyi\n      1:23  warn   missing final newline (fixable)  final-newline\n         \u2502  from pygments import *\n         \u2502                        ^\n\nsrc/pip/_vendor/requests/certs.py\n      8:10  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  only one \u2014 the one from the certifi package.\n         \u2502           ^\n\nsrc/pip/_vendor/rich/_spinners.py\n    125:46  warn   em-dash found; use a comma, colon or separate sentence  no-em-dash\n         \u2502  \"line2\": {\"interval\": 100, \"frames\": \"\u2802-\u2013\u2014\u2013-\"},\n         \u2502                                           ^\n\nsrc/pip/_vendor/urllib3/contrib/emscripten/emscripten_fetch_worker.js\n      40:9  warn   debug leftover `console.log(`  debug-leftovers\n         \u2502  console.log(\"Request exception:\", error);\n         \u2502  ^^^^^^^^^^^^\n     100:7  warn   debug leftover `console.log(`  debug-leftovers\n         \u2502  console.log(\"Request exception:\", error);\n         \u2502  ^^^^^^^^^^^^\n\ntests/data/packages/mypy-0.782-py3-none-any.whl\n       1:1  warn   2352680 bytes, budget is 1048576  max-file-size\n\n\u2717 2 errors and 44 warnings in 24 files \u00b7 30 fixable with --fix\nChecked 1,102 files in 7ms",
+     "stderr_tail": "",
+     "median_s": 0.016924479500000002,
+     "mean_s": 0.016147770900000004,
+     "stddev_s": 0.003264404800413204,
+     "runs": 10,
+     "prime_s": 0.05102945794351399
+    }
+   }
+  },
+  "fmt": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.21266091708093882,
+    "rss_mb": 52.46875,
+    "stderr": "",
+    "stdout_tail": "would reformat AI_POLICY.md  +5 -8\nwould reformat docs/html/reference/inspect-report.md  +6 -13\nwould reformat docs/html/reference/installation-report.md  +3 -7\nwould reformat docs/html/topics/authentication.md  +2 -1\nwould reformat docs/html/topics/dependency-resolution.md  +6 -7\nwould reformat docs/html/topics/https-certificates.md  +1 -2\nwould reformat docs/html/topics/more-dependency-resolution.md  +37 -37\nwould reformat docs/html/topics/python-option.md  +1 -0\nwould reformat docs/html/topics/repeatable-installs.md  +1 -0\nwould reformat docs/html/topics/vcs-support.md  +1 -0\nwould reformat docs/html/topics/workflow.md  +2 -4\nwould reformat docs/html/ux-research-design/guidance.md  +4 -4\nwould reformat docs/html/ux-research-design/resolution-impossible-example.md  +22 -22\nwould reformat pyproject.toml  +127 -138\nwould reformat src/pip/_vendor/bom.cdx.json  +1 -1\nwould reformat tests/data/indexes/datarequire/fakepackage/index.html  +40 -8\nwould reformat tests/data/indexes/dev/bar/index.html  +1 -1\nwould reformat tests/data/indexes/in dex/simple/index.html  +5 -2\nwould reformat tests/data/indexes/invalid-version/invalid-version/index.html  +7 -3\nwould reformat tests/data/indexes/pre/bar/index.html  +1 -1\nwould reformat tests/data/indexes/require-invalid-version/invalid-version/index.html  +4 -2\nwould reformat tests/data/indexes/require-invalid-version/require-invalid-version/index.html  +10 -4\nwould reformat tests/data/indexes/simple/simple/index.html  +5 -2\nwould reformat tests/data/indexes/yanked/simple/index.html  +5 -1\nwould reformat tests/data/indexes/yanked_all/simple/index.html  +16 -4\nwould reformat tests/data/lockfiles/pylock.certifi-with-upload_time.toml  +3 -1\nwould reformat tests/data/lockfiles/pylock.certifi-without-upload_time.toml  +3 -1\nwould reformat tests/data/lockfiles/pylock.directory.toml  +2 -2\nwould reformat tests/data/packages/pep517_setup_and_pyproject/pyproject.toml  +1 -1\nwould reformat tests/data/packages/pep517_wrapper_buildsys/pyproject.toml  +2 -2\nwould reformat tests/data/packages3/dinner/index.html  +11 -8\nwould reformat tests/data/packages3/index.html  +11 -8\nwould reformat tests/data/packages3/requiredinner/index.html  +10 -7\nwould reformat tests/data/src/pep518-3.0/pyproject.toml  +1 -1\nwould reformat tests/data/src/pep518_invalid_requires/pyproject.toml  +1 -1\nwould reformat tests/data/src/pep518_with_extra_and_markers-1.0/pyproject.toml  +4 -4\nwould reformat tests/data/src/pep518_with_namespace_package-1.0/pyproject.toml  +1 -4\nwould reformat tests/typing/pyproject.toml  +2 -5\n\u2717 109 files need formatting\nScanned 464 files in 141ms",
+    "stderr_tail": "",
+    "median_s": 0.1048338335,
+    "mean_s": 0.10344068330000003,
+    "stddev_s": 0.02093624996620564,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.10054325009696186,
+     "rss_mb": 50.5,
+     "stderr": "",
+     "stdout_tail": "would reformat AI_POLICY.md  +5 -8\nwould reformat docs/html/reference/inspect-report.md  +6 -13\nwould reformat docs/html/reference/installation-report.md  +3 -7\nwould reformat docs/html/topics/authentication.md  +2 -1\nwould reformat docs/html/topics/dependency-resolution.md  +6 -7\nwould reformat docs/html/topics/https-certificates.md  +1 -2\nwould reformat docs/html/topics/more-dependency-resolution.md  +37 -37\nwould reformat docs/html/topics/python-option.md  +1 -0\nwould reformat docs/html/topics/repeatable-installs.md  +1 -0\nwould reformat docs/html/topics/vcs-support.md  +1 -0\nwould reformat docs/html/topics/workflow.md  +2 -4\nwould reformat docs/html/ux-research-design/guidance.md  +4 -4\nwould reformat docs/html/ux-research-design/resolution-impossible-example.md  +22 -22\nwould reformat pyproject.toml  +127 -138\nwould reformat src/pip/_vendor/bom.cdx.json  +1 -1\nwould reformat tests/data/indexes/datarequire/fakepackage/index.html  +40 -8\nwould reformat tests/data/indexes/dev/bar/index.html  +1 -1\nwould reformat tests/data/indexes/in dex/simple/index.html  +5 -2\nwould reformat tests/data/indexes/invalid-version/invalid-version/index.html  +7 -3\nwould reformat tests/data/indexes/pre/bar/index.html  +1 -1\nwould reformat tests/data/indexes/require-invalid-version/invalid-version/index.html  +4 -2\nwould reformat tests/data/indexes/require-invalid-version/require-invalid-version/index.html  +10 -4\nwould reformat tests/data/indexes/simple/simple/index.html  +5 -2\nwould reformat tests/data/indexes/yanked/simple/index.html  +5 -1\nwould reformat tests/data/indexes/yanked_all/simple/index.html  +16 -4\nwould reformat tests/data/lockfiles/pylock.certifi-with-upload_time.toml  +3 -1\nwould reformat tests/data/lockfiles/pylock.certifi-without-upload_time.toml  +3 -1\nwould reformat tests/data/lockfiles/pylock.directory.toml  +2 -2\nwould reformat tests/data/packages/pep517_setup_and_pyproject/pyproject.toml  +1 -1\nwould reformat tests/data/packages/pep517_wrapper_buildsys/pyproject.toml  +2 -2\nwould reformat tests/data/packages3/dinner/index.html  +11 -8\nwould reformat tests/data/packages3/index.html  +11 -8\nwould reformat tests/data/packages3/requiredinner/index.html  +10 -7\nwould reformat tests/data/src/pep518-3.0/pyproject.toml  +1 -1\nwould reformat tests/data/src/pep518_invalid_requires/pyproject.toml  +1 -1\nwould reformat tests/data/src/pep518_with_extra_and_markers-1.0/pyproject.toml  +4 -4\nwould reformat tests/data/src/pep518_with_namespace_package-1.0/pyproject.toml  +1 -4\nwould reformat tests/typing/pyproject.toml  +2 -5\n\u2717 109 files need formatting\nScanned 464 files in 51ms",
+     "stderr_tail": "",
+     "median_s": 0.09726085450000001,
+     "mean_s": 0.10227581270000001,
+     "stddev_s": 0.02715074295897819,
+     "runs": 10,
+     "prime_s": 0.1430016248486936
+    }
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.6796744579914957,
+    "rss_mb": 238.734375,
+    "stderr": "invalid-version/index.html\n[warn] tests/data/indexes/simple/simple/index.html\n[warn] tests/data/indexes/yanked_all/simple/index.html\n[warn] tests/data/indexes/yanked/simple/index.html\n[warn] tests/data/packages3/dinner/index.html\n[warn] tests/data/packages3/index.html\n[warn] tests/data/packages3/requiredinner/index.html\n[warn] Code style issues found in 34 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] .devcontainer/devcontainer.json\n[warn] .github/PULL_REQUEST_TEMPLATE.md\n[warn] .github/workflows/ci.yml\n[warn] .github/workflows/lock-threads.yml\n[warn] .github/workflows/release.yml\n[warn] .github/workflows/update-build-project-lock.yml\n[warn] .pre-commit-config.yaml\n[warn] AI_POLICY.md\n[warn] docs/html/reference/inspect-report.md\n[warn] docs/html/reference/installation-report.md\n[warn] docs/html/topics/authentication.md\n[warn] docs/html/topics/dependency-resolution.md\n[warn] docs/html/topics/https-certificates.md\n[warn] docs/html/topics/more-dependency-resolution.md\n[warn] docs/html/topics/python-option.md\n[warn] docs/html/topics/repeatable-installs.md\n[warn] docs/html/topics/vcs-support.md\n[warn] docs/html/topics/workflow.md\n[warn] docs/html/ux-research-design/guidance.md\n[warn] docs/html/ux-research-design/resolution-impossible-example.md\n[warn] src/pip/_vendor/bom.cdx.json\n[warn] tests/data/indexes/datarequire/fakepackage/index.html\n[warn] tests/data/indexes/dev/bar/index.html\n[warn] tests/data/indexes/in dex/simple/index.html\n[warn] tests/data/indexes/invalid-version/invalid-version/index.html\n[warn] tests/data/indexes/pre/bar/index.html\n[warn] tests/data/indexes/require-invalid-version/invalid-version/index.html\n[warn] tests/data/indexes/require-invalid-version/require-invalid-version/index.html\n[warn] tests/data/indexes/simple/simple/index.html\n[warn] tests/data/indexes/yanked_all/simple/index.html\n[warn] tests/data/indexes/yanked/simple/index.html\n[warn] tests/data/packages3/dinner/index.html\n[warn] tests/data/packages3/index.html\n[warn] tests/data/packages3/requiredinner/index.html\n[warn] Code style issues found in 34 files. Run Prettier with --write to fix.",
+    "median_s": 1.368421625,
+    "mean_s": 1.3341450916,
+    "stddev_s": 0.12109266154327954,
+    "runs": 5
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.24431195808574557,
+    "rss_mb": 41.21875,
+    "stderr": " \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7intBuffer[1]\u00b7=\u00b7written;\n  53 more lines truncated\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 5.\nChecked 64 files in 13ms. No fixes applied.\nFound 24 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "     77     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7headers:\u00b7headers,\n     78     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7status:\u00b7response.status,\n     79     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7connectionID,\n     80     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7};\n     81     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7const\u00b7headerText\u00b7=\u00b7JSON.stringify(headerObj);\n     82     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7let\u00b7headerBytes\u00b7=\u00b7encoder.encode(headerText);\n     83     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7let\u00b7written\u00b7=\u00b7headerBytes.length;\n     84     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7byteBuffer.set(headerBytes);\n     85     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7intBuffer[1]\u00b7=\u00b7written;\n     86     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7//\u00b7make\u00b7a\u00b7connection\n     87     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7connections.set(connectionID,\u00b7{\n     88     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7reader:\u00b7response.body.getReader(),\n     89     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7intBuffer:\u00b7intBuffer,\n     90     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7byteBuffer:\u00b7byteBuffer,\n     91     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7value:\u00b7undefined,\n     92     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7curOffset:\u00b70,\n     93     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7});\n     94     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7//\u00b7set\u00b7header\u00b7ready\n     95     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7Atomics.store(intBuffer,\u00b70,\u00b7Status.SUCCESS_HEADER);\n     96     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7Atomics.notify(intBuffer,\u00b70);\n     97     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7//\u00b7all\u00b7fetching\u00b7after\u00b7this\u00b7goes\u00b7through\u00b7a\u00b7new\u00b7postmessage\u00b7call\u00b7with\u00b7getMore\n     98     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7//\u00b7this\u00b7allows\u00b7for\u00b7parallel\u00b7requests\n     99     \u2502 - \u00b7\u00b7\u00b7\u00b7}\u00b7catch\u00b7(error)\u00b7{\n    100     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7console.log(\"Request\u00b7exception:\",\u00b7error);\n    101     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7let\u00b7errorBytes\u00b7=\u00b7encoder.encode(error.message);\n    102     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7let\u00b7written\u00b7=\u00b7errorBytes.length;\n    103     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7byteBuffer.set(errorBytes);\n    104     \u2502 - \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7intBuffer[1]\u00b7=\u00b7written;\n  53 more lines truncated\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 5.\nChecked 64 files in 13ms. No fixes applied.\nFound 24 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.394797104,
+    "mean_s": 0.3802354582000001,
+    "stddev_s": 0.08757916307631305,
+    "runs": 10
+   },
+   "ruff format": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.1483101670164615,
+    "rss_mb": 37.34375,
+    "stderr": "",
+    "stdout_tail": "144 +         \"tag\",\n145 +         \"-m\",\n146 +         message,\n147 +         tag_name,\n148 |         # fmt: on\n--------------------------------------------------------------------------------\n212 |             # fmt: off\n    -             \"git\", \"clone\",\n    -             \"--depth\", \"1\",\n    -             \"--config\", \"core.autocrlf=false\",\n    -             \"--branch\", str(target_ref),\n213 +             \"git\",\n214 +             \"clone\",\n215 +             \"--depth\",\n216 +             \"1\",\n217 +             \"--config\",\n218 +             \"core.autocrlf=false\",\n219 +             \"--branch\",\n220 +             str(target_ref),\n221 |             \"--\",\n    -             \".\", str(git_checkout_dir),\n222 +             \".\",\n223 +             str(git_checkout_dir),\n224 |             # fmt: on\n--------------------------------------------------------------------------------\n235 |         # fmt: off\n    -         \"git\", \"ls-files\",\n    -         \"--ignored\", \"--exclude-standard\",\n    -         \"--others\", \"--\", \".\",\n236 +         \"git\",\n237 +         \"ls-files\",\n238 +         \"--ignored\",\n239 +         \"--exclude-standard\",\n240 +         \"--others\",\n241 +         \"--\",\n242 +         \".\",\n243 |         # fmt: on\n    |\n\n63 files would be reformatted, 328 files already formatted",
+    "stderr_tail": "",
+    "median_s": 0.10652785450000002,
+    "mean_s": 0.10782005440000002,
+    "stddev_s": 0.023728140763973785,
+    "runs": 10
+   },
+   "black": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 8.766958791995421,
+    "rss_mb": 94.578125,
+    "stderr": "",
+    "stdout_tail": "",
+    "stderr_tail": "",
+    "median_s": 11.727228292,
+    "mean_s": 11.677756653000001,
+    "stddev_s": 1.169613126252763,
+    "runs": 3
+   }
+  },
+  "lint": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.9458266668953001,
+    "rss_mb": 41.453125,
+    "stderr": "",
+    "stdout_tail": "      14:3  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/guidance  links/missing-file\n         \u2502  - [Share pip UX guidelines](guidance), including an introduction to User Centered Design practices, \n         \u2502    ^\n      15:9  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/index  links/missing-file\n         \u2502  - Share [results of user research](research-results/index) that the pip team has already conducted\n         \u2502          ^\n\ndocs/html/ux-research-design/research-results/improving-pips-documentation.md\n    195:41  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/prioritizing-features  links/missing-file\n         \u2502  - Prioritise most used features (see \"[buy a feature](prioritizing-features)\" results for guidance)\n         \u2502                                        ^\n    230:37  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/prioritizing-features  links/missing-file\n         \u2502  - Common commands / tasks (based on [buy a feature](prioritizing-features) data)\n         \u2502                                      ^\n\ndocs/html/ux-research-design/research-results/index.md\n     94:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/pip-upgrade-conflict  links/missing-file\n         \u2502  See <a href=\"pip-upgrade-conflict\">write up, including recommendations</a>\n         \u2502               ^\n    112:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/about-our-users  links/missing-file\n         \u2502  See <a href=\"about-our-users\">write up</a>\n         \u2502               ^\n    123:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/prioritizing-features  links/missing-file\n         \u2502  See <a href=\"prioritizing-features\">write up</a>\n         \u2502               ^\n    134:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/override-conflicting-dependencies  links/missing-file\n         \u2502  See <a href=\"override-conflicting-dependencies\">write up</a>\n         \u2502               ^\n    145:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/pip-force-reinstall  links/missing-file\n         \u2502  See <a href=\"pip-force-reinstall\">write up</a>\n         \u2502               ^\n    156:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/pip-search  links/missing-file\n         \u2502  See <a href=\"pip-search\">write up</a>\n         \u2502               ^\n    167:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/improving-pips-documentation  links/missing-file\n         \u2502  See <a href=\"improving-pips-documentation\">write up</a>\n         \u2502               ^\n\n\u2717 28 errors and 0 warnings in 12 files\nLinted 760 files in 901ms",
+    "stderr_tail": "",
+    "median_s": 0.473754084,
+    "mean_s": 0.5512268504,
+    "stddev_s": 0.11435014250505986,
+    "runs": 5,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.14847337501123548,
+     "rss_mb": 37.890625,
+     "stderr": "",
+     "stdout_tail": "      14:3  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/guidance  links/missing-file\n         \u2502  - [Share pip UX guidelines](guidance), including an introduction to User Centered Design practices, \n         \u2502    ^\n      15:9  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/index  links/missing-file\n         \u2502  - Share [results of user research](research-results/index) that the pip team has already conducted\n         \u2502          ^\n\ndocs/html/ux-research-design/research-results/improving-pips-documentation.md\n    195:41  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/prioritizing-features  links/missing-file\n         \u2502  - Prioritise most used features (see \"[buy a feature](prioritizing-features)\" results for guidance)\n         \u2502                                        ^\n    230:37  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/prioritizing-features  links/missing-file\n         \u2502  - Common commands / tasks (based on [buy a feature](prioritizing-features) data)\n         \u2502                                      ^\n\ndocs/html/ux-research-design/research-results/index.md\n     94:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/pip-upgrade-conflict  links/missing-file\n         \u2502  See <a href=\"pip-upgrade-conflict\">write up, including recommendations</a>\n         \u2502               ^\n    112:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/about-our-users  links/missing-file\n         \u2502  See <a href=\"about-our-users\">write up</a>\n         \u2502               ^\n    123:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/prioritizing-features  links/missing-file\n         \u2502  See <a href=\"prioritizing-features\">write up</a>\n         \u2502               ^\n    134:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/override-conflicting-dependencies  links/missing-file\n         \u2502  See <a href=\"override-conflicting-dependencies\">write up</a>\n         \u2502               ^\n    145:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/pip-force-reinstall  links/missing-file\n         \u2502  See <a href=\"pip-force-reinstall\">write up</a>\n         \u2502               ^\n    156:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/pip-search  links/missing-file\n         \u2502  See <a href=\"pip-search\">write up</a>\n         \u2502               ^\n    167:24  error  File not found. Check if file exists and path is correct: docs/html/ux-research-design/research-results/improving-pips-documentation  links/missing-file\n         \u2502  See <a href=\"improving-pips-documentation\">write up</a>\n         \u2502               ^\n\n\u2717 28 errors and 0 warnings in 12 files\nLinted 760 files in 125ms",
+     "stderr_tail": "",
+     "median_s": 0.14515260400000002,
+     "mean_s": 0.1512203625,
+     "stddev_s": 0.04928663196953072,
+     "runs": 10,
+     "prime_s": 0.5157282091677189
+    }
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.9280545839574188,
+    "rss_mb": 181.078125,
+    "stderr": "",
+    "stdout_tail": "\n$RASP_EVAL_CACHE/repos/pypa__pip/src/pip/_vendor/urllib3/contrib/emscripten/emscripten_fetch_worker.js\n   10:21  error  'TextEncoder' is not defined  no-undef\n   12:1   error  'self' is not defined         no-undef\n   40:9   error  'console' is not defined      no-undef\n   70:30  error  'fetch' is not defined        no-undef\n  100:7   error  'console' is not defined      no-undef\n  110:1   error  'self' is not defined         no-undef\n\n\u2716 6 problems (6 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 0.5260139580000001,
+    "mean_s": 0.48067158340000005,
+    "stddev_s": 0.15215144373977993,
+    "runs": 5
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.18981787492521107,
+    "rss_mb": 57.375,
+    "stderr": "",
+    "median_s": 0.1124107295,
+    "mean_s": 0.12482632090000001,
+    "stddev_s": 0.041825920083931434,
+    "runs": 10
+   },
+   "ruff check": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.15865333401598036,
+    "rss_mb": 30.46875,
+    "stderr": "",
+    "median_s": 0.05961395850000001,
+    "mean_s": 0.0683766626,
+    "stddev_s": 0.024363963602091174,
+    "runs": 10
+   },
+   "flake8": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 5.037300958065316,
+    "rss_mb": 57.609375,
+    "stderr": "",
+    "stdout_tail": "./tests/unit/test_network_cache.py\n./tests/unit/test_network_download.py\n./tests/unit/test_network_lazy_wheel.py\n./tests/unit/test_network_session.py\n./tests/unit/test_network_utils.py\n./tests/unit/test_operations_check.py\n./tests/unit/test_operations_prepare.py\n./tests/unit/test_options.py\n./tests/unit/test_packaging.py\n./tests/unit/test_pep517.py\n./tests/unit/test_pylock_selection.py\n./tests/unit/test_pyproject_config.py\n./tests/unit/test_release_control.py\n./tests/unit/test_req.py\n./tests/unit/test_req_dependency_group.py\n./tests/unit/test_req_file.py\n./tests/unit/test_req_install.py\n./tests/unit/test_req_uninstall.py\n./tests/unit/test_resolution_legacy_resolver.py\n./tests/unit/test_self_check_outdated.py\n./tests/unit/test_test_server.py\n./tests/unit/test_urls.py\n./tests/unit/test_utils.py\n./tests/unit/test_utils_compatibility_tags.py\n./tests/unit/test_utils_filesystem.py\n./tests/unit/test_utils_pylock.py\n./tests/unit/test_utils_retry.py\n./tests/unit/test_utils_subprocess.py\n./tests/unit/test_utils_temp_dir.py\n./tests/unit/test_utils_unpacking.py\n./tests/unit/test_utils_virtualenv.py\n./tests/unit/test_utils_wheel.py\n./tests/unit/test_vcs.py\n./tests/unit/test_vendored_requests.py\n./tests/unit/test_wheel.py\n./tests/unit/test_wheel_builder.py\n./tools/protected_pip.py\n./tools/release/__init__.py\n./tools/release/check_version.py\n./tools/update-rtd-redirects.py",
+    "stderr_tail": "",
+    "median_s": 4.307847,
+    "mean_s": 4.086794569666666,
+    "stddev_s": 0.5955464212933907,
+    "runs": 3
+   }
+  },
+  "spell": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.39644237514585257,
+    "rss_mb": 35.75,
+    "stderr": "",
+    "stdout_tail": "         \u2502  # Upgrade certifi in reused environments to remove distrusted emSign roots.\n         \u2502            ^^^^^^^\n       2:1  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  certifi>=2026.10.23\n         \u2502  ^^^^^^^\n\ntools/vendoring/patches/certifi.patch\n       1:1  error  file name `certifi` should be `certify`, `certifies`, `certified`  typos\n      9:43  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  -            _CACERT_CTX = as_file(files(\"certifi\").joinpath(\"cacert.pem\"))\n         \u2502                                            ^^^^^^^\n     10:55  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  +            _CACERT_CTX = as_file(files(\"pip._vendor.certifi\").joinpath(\"cacert.pem\"))\n         \u2502                                                        ^^^^^^^\n     17:24  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  -        return files(\"certifi\").joinpath(\"cacert.pem\").read_text(encoding=\"ascii\")\n         \u2502                         ^^^^^^^\n     18:36  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  +        return files(\"pip._vendor.certifi\").joinpath(\"cacert.pem\").read_text(encoding=\"ascii\")\n         \u2502                                     ^^^^^^^\n     26:38  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  -            _CACERT_CTX = get_path(\"certifi\", \"cacert.pem\")\n         \u2502                                       ^^^^^^^\n     27:50  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  +            _CACERT_CTX = get_path(\"pip._vendor.certifi\", \"cacert.pem\")\n         \u2502                                                   ^^^^^^^\n     34:28  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  -        return read_text(\"certifi\", \"cacert.pem\", encoding=\"ascii\")\n         \u2502                             ^^^^^^^\n     35:40  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  +        return read_text(\"pip._vendor.certifi\", \"cacert.pem\", encoding=\"ascii\")\n         \u2502                                         ^^^^^^^\n\ntools/vendoring/patches/pkg_resources.patch\n      6:41  error  `GAE` should be `GAME`, `GAEL`, `GALE`  typos\n         \u2502  # no write support, probably under GAE\n         \u2502                                     ^^^\n\n\u2717 182 errors and 0 warnings in 46 files \u00b7 112 fixable with --fix\nChecked 1,075 files in 344ms",
+    "stderr_tail": "",
+    "median_s": 0.18519050000000004,
+    "mean_s": 0.19681682490000002,
+    "stddev_s": 0.0335342509503484,
+    "runs": 10,
+    "repeat": {
+     "exit": 1,
+     "status": "ok",
+     "probe_s": 0.05058649997226894,
+     "rss_mb": 26.203125,
+     "stderr": "",
+     "stdout_tail": "         \u2502  # Upgrade certifi in reused environments to remove distrusted emSign roots.\n         \u2502            ^^^^^^^\n       2:1  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  certifi>=2026.10.23\n         \u2502  ^^^^^^^\n\ntools/vendoring/patches/certifi.patch\n       1:1  error  file name `certifi` should be `certify`, `certifies`, `certified`  typos\n      9:43  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  -            _CACERT_CTX = as_file(files(\"certifi\").joinpath(\"cacert.pem\"))\n         \u2502                                            ^^^^^^^\n     10:55  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  +            _CACERT_CTX = as_file(files(\"pip._vendor.certifi\").joinpath(\"cacert.pem\"))\n         \u2502                                                        ^^^^^^^\n     17:24  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  -        return files(\"certifi\").joinpath(\"cacert.pem\").read_text(encoding=\"ascii\")\n         \u2502                         ^^^^^^^\n     18:36  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  +        return files(\"pip._vendor.certifi\").joinpath(\"cacert.pem\").read_text(encoding=\"ascii\")\n         \u2502                                     ^^^^^^^\n     26:38  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  -            _CACERT_CTX = get_path(\"certifi\", \"cacert.pem\")\n         \u2502                                       ^^^^^^^\n     27:50  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  +            _CACERT_CTX = get_path(\"pip._vendor.certifi\", \"cacert.pem\")\n         \u2502                                                   ^^^^^^^\n     34:28  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  -        return read_text(\"certifi\", \"cacert.pem\", encoding=\"ascii\")\n         \u2502                             ^^^^^^^\n     35:40  error  `certifi` should be `certify`, `certifies`, `certified`  typos\n         \u2502  +        return read_text(\"pip._vendor.certifi\", \"cacert.pem\", encoding=\"ascii\")\n         \u2502                                         ^^^^^^^\n\ntools/vendoring/patches/pkg_resources.patch\n      6:41  error  `GAE` should be `GAME`, `GAEL`, `GALE`  typos\n         \u2502  # no write support, probably under GAE\n         \u2502                                     ^^^\n\n\u2717 182 errors and 0 warnings in 46 files \u00b7 112 fixable with --fix\nChecked 1,075 files in 31ms",
+     "stderr_tail": "",
+     "median_s": 0.0300205205,
+     "mean_s": 0.03091264570000001,
+     "stddev_s": 0.004196437569068239,
+     "runs": 10,
+     "prime_s": 0.1708747921511531
+    }
+   },
+   "typos": {
+    "exit": 2,
+    "status": "ok",
+    "probe_s": 0.11477083410136402,
+    "rss_mb": 27.765625,
+    "stderr": "",
+    "stdout_tail": "error: `Failer` should be `Failure`\n    \u256d\u25b8 ./tests/unit/test_utils.py:287:7\n    \u2502\n287 \u2502 class Failer:\n    \u2570\u2574      \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `Failer` should be `Failure`\n    \u256d\u25b8 ./tests/unit/test_utils.py:301:43\n    \u2502\n301 \u2502     monkeypatch.setattr(shutil, \"rmtree\", Failer(duration=1).call)\n    \u2570\u2574                                          \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `Failer` should be `Failure`\n    \u256d\u25b8 ./tests/unit/test_utils.py:309:43\n    \u2502\n309 \u2502     monkeypatch.setattr(shutil, \"rmtree\", Failer(duration=5).call)\n    \u2570\u2574                                          \u2501\u2501\u2501\u2501\u2501\u2501\nerror: `Pn` should be `On`\n    \u256d\u25b8 ./tests/unit/test_cmdoptions.py:225:27\n    \u2502\n225 \u2502     \"\"\"Test that ISO 8601 PnD duration strings are parsed correctly.\"\"\"\n    \u2570\u2574                          \u2501\u2501\nerror: `updgrade` should be `upgrade`\n   \u256d\u25b8 ./tests/unit/test_cli_colors.py:17:41\n   \u2502\n17 \u2502         parser.error(\"no such option: --updgrade\")\n   \u2570\u2574                                        \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `updgrade` should be `upgrade`\n   \u256d\u25b8 ./tests/unit/test_cli_colors.py:20:31\n   \u2502\n20 \u2502     assert \"no such option: --updgrade\" in stderr\n   \u2570\u2574                              \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `undeterministic` should be `indeterministic`\n    \u256d\u25b8 ./tests/unit/test_utils_unpacking.py:606:35\n    \u2502\n606 \u2502     and all other checks came out undeterministic.\n    \u2570\u2574                                  \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nerror: `Ot` should be `To`, `Of`, `Or`, `Not`, `It`\n    \u256d\u25b8 ./tests/unit/test_wheel.py:962:56\n    \u2502\n962 \u2502             \"sha256=VkfwXsGJWJR9ModO63iPo5agXQurfBtx8RLOt-mzHu4\"\n    \u2570\u2574                                                       \u2501\u2501",
+    "stderr_tail": "",
+    "median_s": 0.081846813,
+    "mean_s": 0.0803349836,
+    "stddev_s": 0.007272191727265709,
+    "runs": 10
+   }
+  },
+  "grep": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.07383245881646872,
+    "rss_mb": 15.421875,
+    "stderr": "",
+    "median_s": 0.037748042,
+    "mean_s": 0.038284808200000006,
+    "stddev_s": 0.005211745683201184,
+    "runs": 10
+   },
+   "rg": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.07077908399514854,
+    "rss_mb": 6.90625,
+    "stderr": "",
+    "median_s": 0.0333158335,
+    "mean_s": 0.033690658299999995,
+    "stddev_s": 0.006393476391209752,
+    "runs": 10
+   }
+  },
+  "files": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03534800000488758,
+    "rss_mb": 15.96875,
+    "stderr": "",
+    "median_s": 0.0251801875,
+    "mean_s": 0.025314016600000006,
+    "stddev_s": 0.0029540382545187273,
+    "runs": 10
+   },
+   "fd": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.03788225003518164,
+    "rss_mb": 9.5625,
+    "stderr": "",
+    "median_s": 0.021014958,
+    "mean_s": 0.020123058200000002,
+    "stddev_s": 0.0029453813252233027,
+    "runs": 10
+   }
+  },
+  "loc": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.0454245419241488,
+    "rss_mb": 23.03125,
+    "stderr": "",
+    "median_s": 0.035103188,
+    "mean_s": 0.035779295700000005,
+    "stddev_s": 0.0034366944668989727,
+    "runs": 10
+   },
+   "tokei": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05443933396600187,
+    "rss_mb": 7.640625,
+    "stderr": "",
+    "median_s": 0.036386,
+    "mean_s": 0.0365497876,
+    "stddev_s": 0.001787263627667366,
+    "runs": 10
+   }
+  },
+  "fmt-prettier": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.10658391611650586,
+    "rss_mb": 30.015625,
+    "stderr": "",
+    "stdout_tail": "would reformat .devcontainer/devcontainer.json  +25 -28\nwould reformat .github/PULL_REQUEST_TEMPLATE.md  +3 -0\nwould reformat .github/workflows/ci.yml  +1 -1\nwould reformat .github/workflows/lock-threads.yml  +4 -4\nwould reformat .github/workflows/release.yml  +1 -1\nwould reformat .github/workflows/update-build-project-lock.yml  +1 -1\nwould reformat .pre-commit-config.yaml  +76 -75\nwould reformat AI_POLICY.md  +5 -8\nwould reformat docs/html/reference/inspect-report.md  +6 -13\nwould reformat docs/html/reference/installation-report.md  +3 -7\nwould reformat docs/html/topics/authentication.md  +2 -1\nwould reformat docs/html/topics/dependency-resolution.md  +6 -7\nwould reformat docs/html/topics/https-certificates.md  +1 -2\nwould reformat docs/html/topics/more-dependency-resolution.md  +37 -37\nwould reformat docs/html/topics/python-option.md  +1 -0\nwould reformat docs/html/topics/repeatable-installs.md  +1 -0\nwould reformat docs/html/topics/vcs-support.md  +1 -0\nwould reformat docs/html/topics/workflow.md  +2 -4\nwould reformat docs/html/ux-research-design/guidance.md  +4 -4\nwould reformat docs/html/ux-research-design/resolution-impossible-example.md  +22 -22\nwould reformat src/pip/_vendor/bom.cdx.json  +1 -1\nwould reformat tests/data/indexes/datarequire/fakepackage/index.html  +40 -8\nwould reformat tests/data/indexes/dev/bar/index.html  +1 -1\nwould reformat tests/data/indexes/in dex/simple/index.html  +5 -2\nwould reformat tests/data/indexes/invalid-version/invalid-version/index.html  +7 -3\nwould reformat tests/data/indexes/pre/bar/index.html  +1 -1\nwould reformat tests/data/indexes/require-invalid-version/invalid-version/index.html  +4 -2\nwould reformat tests/data/indexes/require-invalid-version/require-invalid-version/index.html  +10 -4\nwould reformat tests/data/indexes/simple/simple/index.html  +5 -2\nwould reformat tests/data/indexes/yanked/simple/index.html  +5 -1\nwould reformat tests/data/indexes/yanked_all/simple/index.html  +16 -4\nwould reformat tests/data/packages3/dinner/index.html  +11 -8\nwould reformat tests/data/packages3/index.html  +11 -8\nwould reformat tests/data/packages3/requiredinner/index.html  +10 -7\n\u2717 34 files need formatting\nScanned 78 files in 36ms",
+    "stderr_tail": "",
+    "median_s": 0.038094292,
+    "mean_s": 0.0376020418,
+    "stddev_s": 0.0023927493768785358,
+    "runs": 10
+   },
+   "prettier": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.7648324589245021,
+    "rss_mb": 181.4375,
+    "stderr": "invalid-version/index.html\n[warn] tests/data/indexes/simple/simple/index.html\n[warn] tests/data/indexes/yanked/simple/index.html\n[warn] tests/data/indexes/yanked_all/simple/index.html\n[warn] tests/data/packages3/dinner/index.html\n[warn] tests/data/packages3/index.html\n[warn] tests/data/packages3/requiredinner/index.html\n[warn] Code style issues found in 34 files. Run Prettier with --write to fix.\n",
+    "stdout_tail": "Checking formatting...",
+    "stderr_tail": "[warn] .devcontainer/devcontainer.json\n[warn] .github/PULL_REQUEST_TEMPLATE.md\n[warn] .github/workflows/ci.yml\n[warn] .github/workflows/lock-threads.yml\n[warn] .github/workflows/release.yml\n[warn] .github/workflows/update-build-project-lock.yml\n[warn] .pre-commit-config.yaml\n[warn] AI_POLICY.md\n[warn] docs/html/reference/inspect-report.md\n[warn] docs/html/reference/installation-report.md\n[warn] docs/html/topics/authentication.md\n[warn] docs/html/topics/dependency-resolution.md\n[warn] docs/html/topics/https-certificates.md\n[warn] docs/html/topics/more-dependency-resolution.md\n[warn] docs/html/topics/python-option.md\n[warn] docs/html/topics/repeatable-installs.md\n[warn] docs/html/topics/vcs-support.md\n[warn] docs/html/topics/workflow.md\n[warn] docs/html/ux-research-design/guidance.md\n[warn] docs/html/ux-research-design/resolution-impossible-example.md\n[warn] src/pip/_vendor/bom.cdx.json\n[warn] tests/data/indexes/datarequire/fakepackage/index.html\n[warn] tests/data/indexes/dev/bar/index.html\n[warn] tests/data/indexes/in dex/simple/index.html\n[warn] tests/data/indexes/invalid-version/invalid-version/index.html\n[warn] tests/data/indexes/pre/bar/index.html\n[warn] tests/data/indexes/require-invalid-version/invalid-version/index.html\n[warn] tests/data/indexes/require-invalid-version/require-invalid-version/index.html\n[warn] tests/data/indexes/simple/simple/index.html\n[warn] tests/data/indexes/yanked/simple/index.html\n[warn] tests/data/indexes/yanked_all/simple/index.html\n[warn] tests/data/packages3/dinner/index.html\n[warn] tests/data/packages3/index.html\n[warn] tests/data/packages3/requiredinner/index.html\n[warn] Code style issues found in 34 files. Run Prettier with --write to fix.",
+    "median_s": 1.1140032500000001,
+    "mean_s": 1.2309713832,
+    "stddev_s": 0.48959486980591005,
+    "runs": 5
+   }
+  },
+  "fmt-biome": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.07436945801600814,
+    "rss_mb": 28.484375,
+    "stderr": "",
+    "stdout_tail": "would reformat .devcontainer/devcontainer.json  +25 -28\nwould reformat .github/PULL_REQUEST_TEMPLATE.md  +3 -0\nwould reformat .github/workflows/ci.yml  +1 -1\nwould reformat .github/workflows/lock-threads.yml  +4 -4\nwould reformat .github/workflows/release.yml  +1 -1\nwould reformat .github/workflows/update-build-project-lock.yml  +1 -1\nwould reformat .pre-commit-config.yaml  +76 -75\nwould reformat AI_POLICY.md  +5 -8\nwould reformat docs/html/reference/inspect-report.md  +6 -13\nwould reformat docs/html/reference/installation-report.md  +3 -7\nwould reformat docs/html/topics/authentication.md  +2 -1\nwould reformat docs/html/topics/dependency-resolution.md  +6 -7\nwould reformat docs/html/topics/https-certificates.md  +1 -2\nwould reformat docs/html/topics/more-dependency-resolution.md  +37 -37\nwould reformat docs/html/topics/python-option.md  +1 -0\nwould reformat docs/html/topics/repeatable-installs.md  +1 -0\nwould reformat docs/html/topics/vcs-support.md  +1 -0\nwould reformat docs/html/topics/workflow.md  +2 -4\nwould reformat docs/html/ux-research-design/guidance.md  +4 -4\nwould reformat docs/html/ux-research-design/resolution-impossible-example.md  +22 -22\nwould reformat src/pip/_vendor/bom.cdx.json  +1 -1\n\u2717 21 files need formatting\nScanned 64 files in 10ms",
+    "stderr_tail": "",
+    "median_s": 0.0400058755,
+    "mean_s": 0.044045196,
+    "stddev_s": 0.011343659634703677,
+    "runs": 10
+   },
+   "biome": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.5755070841405541,
+    "rss_mb": 41.484375,
+    "stderr": "0 \u2502     - `<cwd>/src/SomeProject` for global Python installs\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 5.\nChecked 64 files in 44ms. No fixes applied.\nFound 24 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n\n",
+    "stdout_tail": "",
+    "stderr_tail": "        185 \u2502 + \u00b7\u00b7operator,\u00b7such\u00b7as\u00b7`>=`\u00b7or\u00b7`!=`.\n        186 \u2502 + -\u00b7Alphabetical\u00b7order\u00b7for\u00b7consistency\u00b7(aids\u00b7debuggability).\n    187 187 \u2502   \n  \n\ndocs/html/topics/repeatable-installs.md format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n     1  1 \u2502   (repeatability)=\n        2 \u2502 + \n     2  3 \u2502   # Repeatable Installs\n     3  4 \u2502   \n  \n\ndocs/html/topics/vcs-support.md format \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Formatter would have printed the following content:\n  \n      1   1 \u2502   (vcs support)=\n          2 \u2502 + \n      2   3 \u2502   # VCS Support\n      3   4 \u2502   \n    \u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7 \u2502 \n    146 147 \u2502   \n    147 148 \u2502   - The default clone location (for editable installs) is:\n    148     \u2502 - \n    149 149 \u2502     - `<venv path>/src/SomeProject` in virtual environments\n    150 150 \u2502     - `<cwd>/src/SomeProject` for global Python installs\n  \n\nThe number of diagnostics exceeds the limit allowed. Use --max-diagnostics to increase it.\nDiagnostics not shown: 5.\nChecked 64 files in 44ms. No fixes applied.\nFound 24 errors.\nformat \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n  \u00d7 Some errors were emitted while running checks.\n  \n",
+    "median_s": 0.438349042,
+    "mean_s": 0.5164534084,
+    "stddev_s": 0.17444376276378987,
+    "runs": 5
+   }
+  },
+  "lint-eslint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.14171741693280637,
+    "rss_mb": 21.890625,
+    "stderr": "",
+    "median_s": 0.079354479,
+    "mean_s": 0.0813342709,
+    "stddev_s": 0.035876475102824004,
+    "runs": 10
+   },
+   "eslint": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 1.9811852918937802,
+    "rss_mb": 172.5625,
+    "stderr": "",
+    "stdout_tail": "\n$RASP_EVAL_CACHE/repos/pypa__pip/src/pip/_vendor/urllib3/contrib/emscripten/emscripten_fetch_worker.js\n   10:21  error  'TextEncoder' is not defined  no-undef\n   12:1   error  'self' is not defined         no-undef\n   40:9   error  'console' is not defined      no-undef\n   70:30  error  'fetch' is not defined        no-undef\n  100:7   error  'console' is not defined      no-undef\n  110:1   error  'self' is not defined         no-undef\n\n\u2716 6 problems (6 errors, 0 warnings)\n",
+    "stderr_tail": "",
+    "median_s": 1.380504292,
+    "mean_s": 1.3724529916000001,
+    "stddev_s": 0.6405473505127102,
+    "runs": 5
+   }
+  },
+  "lint-oxlint": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.05514416703954339,
+    "rss_mb": 21.875,
+    "stderr": "",
+    "median_s": 0.04953002050000001,
+    "mean_s": 0.05579850000000001,
+    "stddev_s": 0.026752038628728155,
+    "runs": 10
+   },
+   "oxlint": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.37601691693998873,
+    "rss_mb": 55.34375,
+    "stderr": "",
+    "median_s": 0.24103650000000001,
+    "mean_s": 0.24693910010000003,
+    "stddev_s": 0.04824407898532456,
+    "runs": 10
+   }
+  },
+  "fmt-python": {
+   "rasp": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.345108708133921,
+    "rss_mb": 41.71875,
+    "stderr": "",
+    "stdout_tail": "144 +         \"tag\",\n145 +         \"-m\",\n146 +         message,\n147 +         tag_name,\n148 |         # fmt: on\n--------------------------------------------------------------------------------\n212 |             # fmt: off\n    -             \"git\", \"clone\",\n    -             \"--depth\", \"1\",\n    -             \"--config\", \"core.autocrlf=false\",\n    -             \"--branch\", str(target_ref),\n213 +             \"git\",\n214 +             \"clone\",\n215 +             \"--depth\",\n216 +             \"1\",\n217 +             \"--config\",\n218 +             \"core.autocrlf=false\",\n219 +             \"--branch\",\n220 +             str(target_ref),\n221 |             \"--\",\n    -             \".\", str(git_checkout_dir),\n222 +             \".\",\n223 +             str(git_checkout_dir),\n224 |             # fmt: on\n--------------------------------------------------------------------------------\n235 |         # fmt: off\n    -         \"git\", \"ls-files\",\n    -         \"--ignored\", \"--exclude-standard\",\n    -         \"--others\", \"--\", \".\",\n236 +         \"git\",\n237 +         \"ls-files\",\n238 +         \"--ignored\",\n239 +         \"--exclude-standard\",\n240 +         \"--others\",\n241 +         \"--\",\n242 +         \".\",\n243 |         # fmt: on\n    |\n\n63 files would be reformatted, 283 files already formatted",
+    "stderr_tail": "",
+    "median_s": 0.139395917,
+    "mean_s": 0.1435704669,
+    "stddev_s": 0.033394263782621295,
+    "runs": 10
+   },
+   "ruff format": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 0.15697033307515085,
+    "rss_mb": 34.796875,
+    "stderr": "",
+    "stdout_tail": "144 +         \"tag\",\n145 +         \"-m\",\n146 +         message,\n147 +         tag_name,\n148 |         # fmt: on\n--------------------------------------------------------------------------------\n212 |             # fmt: off\n    -             \"git\", \"clone\",\n    -             \"--depth\", \"1\",\n    -             \"--config\", \"core.autocrlf=false\",\n    -             \"--branch\", str(target_ref),\n213 +             \"git\",\n214 +             \"clone\",\n215 +             \"--depth\",\n216 +             \"1\",\n217 +             \"--config\",\n218 +             \"core.autocrlf=false\",\n219 +             \"--branch\",\n220 +             str(target_ref),\n221 |             \"--\",\n    -             \".\", str(git_checkout_dir),\n222 +             \".\",\n223 +             str(git_checkout_dir),\n224 |             # fmt: on\n--------------------------------------------------------------------------------\n235 |         # fmt: off\n    -         \"git\", \"ls-files\",\n    -         \"--ignored\", \"--exclude-standard\",\n    -         \"--others\", \"--\", \".\",\n236 +         \"git\",\n237 +         \"ls-files\",\n238 +         \"--ignored\",\n239 +         \"--exclude-standard\",\n240 +         \"--others\",\n241 +         \"--\",\n242 +         \".\",\n243 |         # fmt: on\n    |\n\n63 files would be reformatted, 283 files already formatted",
+    "stderr_tail": "",
+    "median_s": 0.1194545,
+    "mean_s": 0.12498539580000004,
+    "stddev_s": 0.047190108228071105,
+    "runs": 10
+   },
+   "black": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 4.895214041927829,
+    "rss_mb": 56.71875,
+    "stderr": "",
+    "median_s": 3.783415459,
+    "mean_s": 4.2634630668,
+    "stddev_s": 1.0940184862025313,
+    "runs": 5
+   }
+  },
+  "lint-python": {
+   "rasp": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.3494633329100907,
+    "rss_mb": 21.515625,
+    "stderr": "",
+    "median_s": 0.147925833,
+    "mean_s": 0.184420625,
+    "stddev_s": 0.06002731232858705,
+    "runs": 10
+   },
+   "ruff check": {
+    "exit": 0,
+    "status": "ok",
+    "probe_s": 0.14106637495569885,
+    "rss_mb": 29.9375,
+    "stderr": "",
+    "median_s": 0.1392788955,
+    "mean_s": 0.14136873300000002,
+    "stddev_s": 0.03909886106176931,
+    "runs": 10
+   },
+   "flake8": {
+    "exit": 1,
+    "status": "ok",
+    "probe_s": 5.6135904169641435,
+    "rss_mb": 45.453125,
+    "stderr": "",
+    "stdout_tail": "tests/unit/test_network_cache.py\ntests/unit/test_network_download.py\ntests/unit/test_network_lazy_wheel.py\ntests/unit/test_network_session.py\ntests/unit/test_network_utils.py\ntests/unit/test_operations_check.py\ntests/unit/test_operations_prepare.py\ntests/unit/test_options.py\ntests/unit/test_packaging.py\ntests/unit/test_pep517.py\ntests/unit/test_pylock_selection.py\ntests/unit/test_pyproject_config.py\ntests/unit/test_release_control.py\ntests/unit/test_req.py\ntests/unit/test_req_dependency_group.py\ntests/unit/test_req_file.py\ntests/unit/test_req_install.py\ntests/unit/test_req_uninstall.py\ntests/unit/test_resolution_legacy_resolver.py\ntests/unit/test_self_check_outdated.py\ntests/unit/test_test_server.py\ntests/unit/test_urls.py\ntests/unit/test_utils.py\ntests/unit/test_utils_compatibility_tags.py\ntests/unit/test_utils_filesystem.py\ntests/unit/test_utils_pylock.py\ntests/unit/test_utils_retry.py\ntests/unit/test_utils_subprocess.py\ntests/unit/test_utils_temp_dir.py\ntests/unit/test_utils_unpacking.py\ntests/unit/test_utils_virtualenv.py\ntests/unit/test_utils_wheel.py\ntests/unit/test_vcs.py\ntests/unit/test_vendored_requests.py\ntests/unit/test_wheel.py\ntests/unit/test_wheel_builder.py\ntools/protected_pip.py\ntools/release/__init__.py\ntools/release/check_version.py\ntools/update-rtd-redirects.py",
+    "stderr_tail": "",
+    "median_s": 3.506907459,
+    "mean_s": 3.669594903,
+    "stddev_s": 0.5303960987860297,
+    "runs": 3
+   }
+  }
+ },
+ "file_lists": {
+  "fmt-prettier": {
+   "files": 78,
+   "source": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`"
+  },
+  "fmt-biome": {
+   "files": 64,
+   "source": "the files `biome format .` processes, from its `--verbose` list"
+  },
+  "lint-eslint": {
+   "files": 1,
+   "source": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`"
+  },
+  "lint-oxlint": {
+   "files": 1,
+   "source": "the files `oxlint .` lints, from `oxlint --debug=files`"
+  },
+  "fmt-python": {
+   "files": 346,
+   "source": "the `.py` and `.pyi` files `ruff check --show-files` lists"
+  },
+  "lint-python": {
+   "files": 346,
+   "source": "the `.py` and `.pyi` files `ruff check --show-files` lists"
+  }
+ }
+}
