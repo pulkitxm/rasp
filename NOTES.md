@@ -8,7 +8,8 @@ Decisions made on the way, each with its reason.
 - **`LT05` in `SET` statements and hints.** A line that is too long is reported again. In a hint, and in the `SET` statements of Spark, Databricks, Hive and Impala, rasp still changes nothing, since a break or a space there is part of the value.
 - **`eval/gate.toml`** is that of main. The entries for #788 went away with #886.
 - **`count` in `[[known]]`** counts lost findings per repo. A repo that was not compared keeps its entries and its counts.
-- **Overlap.** The checks for private keys and links are also in #876. This branch holds the same commits and a few more.
+- **Overlap.** An earlier state of this branch landed with #928 as #876. Its files were taken from this branch in the merge. The entry of #928 for repos whose `lint` exits with 2 stays as it is.
+- **The 684 repos that #928 added to `eval/repos.toml`** were compared for `secrets` and `links/broken` only, with `check` on the repo and `lint` on its Markdown files. Their 245 entries are from there. Other rules that they lose show up in the next wide run.
 - **clang-tidy findings that only 0.1.6 has.** They are the entries of #794 in `eval/wide.toml`, which came with #929. That change reads headers through the files that include them, so the entries and the header rule that this branch had for #784 are gone. The entries that came with #929 have no count. The 15 that this branch adds have one.
 - **Keys apart from their header.** An OpenSSH key with a passphrase has a second line of almost only `A`. One such line in a row is now passed over when it is as wide as the first. More than one is not, since a redacted sample looks like that and the time for a file full of key starts would grow 40 times.
 - **A repo where 0.1.6 gives no report** fails the sweep unless it has an entry. ghidra, metasploit-framework and swift have one, since `lint` of 0.1.6 can need more than the 600 seconds there.

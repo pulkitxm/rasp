@@ -6453,3 +6453,1963 @@ repos = [
 class = "error exit"
 command = "lint"
 reason = "These repos hold the SQL files listed above, which cannot be checked, so the run exits 2"
+
+[[known]]
+repo = "OWASP/mastg"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "angular/angular"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 407
+issue = 753
+
+[[known]]
+repo = "angular/angular-cli"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "angular/components"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "pubkey/rxdb"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 304
+issue = 753
+
+[[known]]
+repo = "jhipster/generator-jhipster"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "Chocobozzz/PeerTube"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 17
+issue = 753
+
+[[known]]
+repo = "BuilderIO/mitosis"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 19
+issue = 753
+
+[[known]]
+repo = "midudev/preguntas-entrevista-react"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "arthelokyo/astrowind"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 28
+issue = 753
+
+[[known]]
+repo = "satnaing/astro-paper"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "flick9000/winscript"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "CuteLeaf/Firefly"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "mishamyrt/Lilex"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "swagger-api/swagger.io-docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 193
+issue = 753
+
+[[known]]
+repo = "mearashadowfax/ScrewFast"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 23
+issue = 753
+
+[[known]]
+repo = "zeon-studio/astroplate"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "incluud/accessible-astro-starter"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 42
+issue = 753
+
+[[known]]
+repo = "bestofjs/javascript-risingstars"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "bazelbuild/bazel"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 47784
+issue = 753
+
+[[known]]
+repo = "tuist/tuist"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2898
+issue = 753
+
+[[known]]
+repo = "TraceMachina/nativelink"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 681
+issue = 753
+
+[[known]]
+repo = "bazel-contrib/rules_go"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 46
+issue = 753
+
+[[known]]
+repo = "digital-asset/daml"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "bazelbuild/intellij"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "buildbuddy-io/buildbuddy"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 70
+issue = 753
+
+[[known]]
+repo = "hashcat/hashcat"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3507
+issue = 753
+
+[[known]]
+repo = "lvgl/lvgl"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 905
+issue = 753
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 17
+issue = 753
+
+[[known]]
+repo = "BVLC/caffe"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 47
+issue = 753
+
+[[known]]
+repo = "carbon-language/carbon-lang"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1668
+issue = 753
+
+[[known]]
+repo = "microsoft/winget-cli"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6
+issue = 753
+
+[[known]]
+repo = "asdf-vm/asdf"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 78
+issue = 753
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "dotnet/runtime"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 137
+issue = 753
+
+[[known]]
+repo = "espanso/espanso"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "Sonarr/Sonarr"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "CoplayDev/unity-mcp"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 98
+issue = 753
+
+[[known]]
+repo = "Jackett/Jackett"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "jgthms/bulma"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 33
+issue = 753
+
+[[known]]
+repo = "nostalgic-css/NES.css"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 15
+issue = 753
+
+[[known]]
+repo = "academicpages/academicpages.github.io"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "Hacker0x01/hacker101"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 66
+issue = 753
+
+[[known]]
+repo = "primer/css"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 22
+issue = 753
+
+[[known]]
+repo = "twbs/bootstrap-sass"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "json-api/json-api"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 18
+issue = 753
+
+[[known]]
+repo = "Compass/compass"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 71
+issue = 753
+
+[[known]]
+repo = "black7375/Firefox-UI-Fix"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "papercss/papercss"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "jekyll/minima"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "mage-ai/mage-ai"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 601
+issue = 753
+
+[[known]]
+repo = "lightdash/lightdash"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "elementary-data/elementary"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 255
+issue = 753
+
+[[known]]
+repo = "re-data/re-data"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 69
+issue = 753
+
+[[known]]
+repo = "datacontract/datacontract-cli"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 360
+issue = 753
+
+[[known]]
+repo = "laradock/laradock"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1587
+issue = 753
+
+[[known]]
+repo = "docker-library/php"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "laravel/sail"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "microsoft/mssql-docker"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "storybookjs/storybook"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 15
+issue = 753
+
+[[known]]
+repo = "dotnet/AspNetCore.Docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2221
+issue = 753
+
+[[known]]
+repo = "adambard/learnxinyminutes-docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 25
+issue = 753
+
+[[known]]
+repo = "mdn/content"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 57620
+issue = 753
+
+[[known]]
+repo = "microsoft/vscode-docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5891
+issue = 753
+
+[[known]]
+repo = "knative/docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 72
+issue = 753
+
+[[known]]
+repo = "dotnet/docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6194
+issue = 753
+
+[[known]]
+repo = "docker/docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2852
+issue = 753
+
+[[known]]
+repo = "hyperai/tvm-cn"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5512
+issue = 753
+
+[[known]]
+repo = "event-catalog/eventcatalog"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1321
+issue = 753
+
+[[known]]
+repo = "moonbitlang/moonbit-docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 98
+issue = 753
+
+[[known]]
+repo = "MicrosoftDocs/PowerShell-Docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3998
+issue = 753
+
+[[known]]
+repo = "XRPLF/xrpl-dev-portal"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1296
+issue = 753
+
+[[known]]
+repo = "imaNNeo/fl_chart"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 25
+issue = 753
+
+[[known]]
+repo = "rrousselGit/riverpod"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 238
+issue = 753
+
+[[known]]
+repo = "alibaba/fish-redux"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 36
+issue = 753
+
+[[known]]
+repo = "OpenFlutter/Flutter-Notebook"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6
+issue = 753
+
+[[known]]
+repo = "abuanwar072/Flutter-Responsive-Admin-Panel-or-Dashboard"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "grpc/grpc-go"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "GoogleCloudPlatform/microservices-demo"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 36
+issue = 753
+
+[[known]]
+repo = "gofr-dev/gofr"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 176
+issue = 753
+
+[[known]]
+repo = "apache/apisix"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 12
+issue = 753
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "cli/cli"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 12
+issue = 753
+
+[[known]]
+repo = "danielmiessler/Fabric"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 11
+issue = 753
+
+[[known]]
+repo = "prettier/prettier"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 40
+issue = 753
+
+[[known]]
+repo = "payloadcms/payload"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 323
+issue = 753
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "graphql/graphql-js"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 45
+issue = 753
+
+[[known]]
+repo = "apollographql/apollo-client"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 68
+issue = 753
+
+[[known]]
+repo = "redwoodjs/graphql"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 705
+issue = 753
+
+[[known]]
+repo = "graphql/graphiql"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "google/material-design-lite"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "alpinejs/alpine"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 55
+issue = 753
+
+[[known]]
+repo = "dwmkerr/hacker-laws"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "you-dont-need/You-Dont-Need-JavaScript"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "phil-opp/blog_os"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "emilwallner/Screenshot-to-code"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "Unstructured-IO/unstructured"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "mrkai77/Loop"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "Finb/Bark"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 64
+issue = 753
+
+[[known]]
+repo = "conductor-oss/conductor"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "apolloconfig/apollo"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 10
+issue = 753
+
+[[known]]
+repo = "alibaba/canal"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "freeCodeCamp/freeCodeCamp"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 9
+issue = 753
+
+[[known]]
+repo = "n8n-io/n8n"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "twbs/bootstrap"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 27
+issue = 753
+
+[[known]]
+repo = "iptv-org/iptv"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "mozilla/pdf.js"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "bigskysoftware/htmx"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 212
+issue = 753
+
+[[known]]
+repo = "usebruno/bruno"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 49
+issue = 753
+
+[[known]]
+repo = "pipipi-pikachu/PPTist"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 19
+issue = 753
+
+[[known]]
+repo = "buefy/buefy"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "svelteuidev/svelteui"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "SikandarJODD/svelte-animations"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "gsidhu/buzee-tauri"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "JetBrains/compose-multiplatform"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "meta/fresco"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 18
+issue = 753
+
+[[known]]
+repo = "iamgio/quarkdown"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 28
+issue = 753
+
+[[known]]
+repo = "mamoe/mirai"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 19
+issue = 753
+
+[[known]]
+repo = "PostgresApp/PostgresApp"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "PartialVolume/shredos.x86_64"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "mlabbe/nativefiledialog"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "thedaviddias/Front-End-Checklist"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 171
+issue = 753
+
+[[known]]
+repo = "inkonchain/docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 40
+issue = 753
+
+[[known]]
+repo = "react-native-elements/react-native-elements"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 145
+issue = 753
+
+[[known]]
+repo = "magicuidesign/magicui"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "wix/react-native-navigation"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 30
+issue = 753
+
+[[known]]
+repo = "DevCaress/guia-entrevistas-de-programacion"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "all-contributors/allcontributors.org"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 139
+issue = 753
+
+[[known]]
+repo = "discord/discord-api-docs"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4649
+issue = 753
+
+[[known]]
+repo = "phuocng/html-dom"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "lerna/lerna"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6
+issue = 753
+
+[[known]]
+repo = "vbenjs/vue-vben-admin"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 20
+issue = 753
+
+[[known]]
+repo = "nrwl/nx"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 93
+issue = 753
+
+[[known]]
+repo = "elie222/inbox-zero"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 170
+issue = 753
+
+[[known]]
+repo = "formbricks/formbricks"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2070
+issue = 753
+
+[[known]]
+repo = "polarsource/polar"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1433
+issue = 753
+
+[[known]]
+repo = "kanbn/kan"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 53
+issue = 753
+
+[[known]]
+repo = "lukevella/rallly"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1083
+issue = 753
+
+[[known]]
+repo = "pantsbuild/pants"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 52
+issue = 753
+
+[[known]]
+repo = "microsoft/rnx-kit"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 29
+issue = 753
+
+[[known]]
+repo = "NixOS/nixos-hardware"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "supabase/postgres"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "NotAShelf/nvf"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "google-research/google-research"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "datawhalechina/self-llm"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "fastai/fastai"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "norvig/pytudes"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 17
+issue = 753
+
+[[known]]
+repo = "fengdu78/lihang-code"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "Qloapps/QloApps"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "PHPOffice/PhpSpreadsheet"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "laravel-frontend-presets/tailwindcss"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6
+issue = 753
+
+[[known]]
+repo = "ChrisTitusTech/winutil"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 45
+issue = 753
+
+[[known]]
+repo = "Raphire/Win11Debloat"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 18
+issue = 753
+
+[[known]]
+repo = "farag2/Sophia-Script-for-Windows"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "hak5/usbrubberducky-payloads"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "cisagov/ScubaGear"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 13
+issue = 753
+
+[[known]]
+repo = "dfinke/ImportExcel"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 6
+issue = 753
+
+[[known]]
+repo = "capistrano/capistrano"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "faker-ruby/faker"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "meilisearch/meilisearch"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "aaif-goose/goose"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 693
+issue = 753
+
+[[known]]
+repo = "typst/typst"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "bevyengine/bevy"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "juspay/hyperswitch"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 382
+issue = 753
+
+[[known]]
+repo = "storytold/artcraft"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "awslabs/deequ"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "termux/termux-packages"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "olahallengren/sql-server-maintenance-solution"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 25
+issue = 753
+
+[[known]]
+repo = "smpetersgithub/AdvancedSQLPuzzles"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "rin-nas/postgresql-patterns-library"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "marcingminski/sqlwatch"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "googleapis/googleapis"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 21
+issue = 753
+
+[[known]]
+repo = "bazelbuild/rules_docker"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 16
+issue = 753
+
+[[known]]
+repo = "lucperkins/colossus"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "bazel-contrib/rules_python"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 1
+issue = 753
+
+[[known]]
+repo = "bazelbuild/rules_apple"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 12
+issue = 753
+
+[[known]]
+repo = "xtool-org/xtool"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 5
+issue = 753
+
+[[known]]
+repo = "tisfeng/Easydict"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 29
+issue = 753
+
+[[known]]
+repo = "brikis98/terraform-up-and-running-code"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "techiescamp/devops-projects"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "okd-project/okd"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "poseidon/typhoon"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 80
+issue = 753
+
+[[known]]
+repo = "GoogleCloudPlatform/kubernetes-engine-samples"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 4
+issue = 753
+
+[[known]]
+repo = "terraform-google-modules/terraform-google-project-factory"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 2
+issue = 753
+
+[[known]]
+repo = "Azure/terraform"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "hashicorp/terraform-provider-azurerm"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 52
+issue = 753
+
+[[known]]
+repo = "hashicorp/terraform-provider-google"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 76
+issue = 753
+
+[[known]]
+repo = "terraform-google-modules/terraform-example-foundation"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 8
+issue = 753
+
+[[known]]
+repo = "chime/terraform-aws-alternat"
+class = "lost finding"
+command = "lint"
+rule = "links/broken"
+count = 3
+issue = 753
+
+[[known]]
+repo = "OWASP/mastg"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "Kunzisoft/KeePassDX"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "plainhub/plain-app"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "Chocobozzz/PeerTube"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "tuist/tuist"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 62
+issue = 731
+
+[[known]]
+repo = "buildbuddy-io/buildbuddy"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+issue = 731
+
+[[known]]
+repo = "Fincept-Corporation/FinceptTerminal"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+issue = 731
+
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "telegramdesktop/tdesktop"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+issue = 731
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "Atlas-OS/Atlas"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "dotnet/runtime"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 31
+issue = 731
+
+[[known]]
+repo = "netchx/netch"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 10
+issue = 731
+
+[[known]]
+repo = "mage-ai/mage-ai"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 5
+issue = 731
+
+[[known]]
+repo = "lightdash/lightdash"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 22
+issue = 731
+
+[[known]]
+repo = "SQLMesh/sqlmesh"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+issue = 731
+
+[[known]]
+repo = "mdn/content"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "docker/docs"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "gofr-dev/gofr"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "apache/apisix"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 20
+issue = 731
+
+[[known]]
+repo = "siderolabs/talos"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 19
+issue = 731
+
+[[known]]
+repo = "centrifugal/centrifugo"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "TykTechnologies/tyk"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "hashicorp/terraform"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 10
+issue = 731
+
+[[known]]
+repo = "milvus-io/milvus"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "a2ui-project/a2ui"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "binarywang/WxJava"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 8
+issue = 731
+
+[[known]]
+repo = "n8n-io/n8n"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 62
+issue = 731
+
+[[known]]
+repo = "earendil-works/pi"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "usebruno/bruno"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 7
+issue = 731
+
+[[known]]
+repo = "mamoe/mirai"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "openwrt/packages"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "elie222/inbox-zero"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 4
+issue = 731
+
+[[known]]
+repo = "formbricks/formbricks"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "mailcow/mailcow-dockerized"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "hak5/bashbunny-payloads"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "ubicloud/ubicloud"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "aaif-goose/goose"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 8
+issue = 731
+
+[[known]]
+repo = "juspay/hyperswitch"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 5
+issue = 731
+
+[[known]]
+repo = "joernio/joern"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "twitter/util"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "googleapis/googleapis"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+issue = 731
+
+[[known]]
+repo = "gnachman/iTerm2"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "semgrep/semgrep-rules"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 6
+issue = 731
+
+[[known]]
+repo = "zopdev/opentofu-modules"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "hashicorp/terraform-provider-azurerm"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 2
+issue = 731
+
+[[known]]
+repo = "github-aws-runners/terraform-aws-github-runner"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 1
+issue = 731
+
+[[known]]
+repo = "hashicorp/terraform-provider-google"
+class = "lost finding"
+command = "check"
+rule = "secrets"
+count = 3
+issue = 731
