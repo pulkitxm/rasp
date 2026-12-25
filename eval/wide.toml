@@ -3331,3 +3331,1425 @@ repo = "swiftlang/swift"
 class = "gate error"
 command = "lint"
 reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "tesseract-ocr/tesseract"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "valinet/ExplorerPatcher"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 202
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 39
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 93
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "tesseract-ocr/tesseract"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 11
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 34
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "nlohmann/json"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 5
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "zhongyang219/TrafficMonitor"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 4
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "SunshineStream/Sunshine"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "facebookresearch/faiss"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 19
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "aseprite/aseprite"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 10
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/calculator"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 20
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 6
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 8
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "facebook/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 6
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "react/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 6
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 23
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 4
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-switch-missing-default-case"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-c23-extensions"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-c23-extensions"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-default-const-init-var-unsafe"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "XAMPPRocky/tokei"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "facebook/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 325
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "software-mansion/react-native-reanimated"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 34
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "flutter/samples"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 12
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "localsend/localsend"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "AppFlowy-IO/AppFlowy"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 4
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 280
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "obsproject/obs-studio"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 84
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "FFmpeg/FFmpeg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 135
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 7
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "valinet/ExplorerPatcher"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 12
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "kingToolbox/WindTerm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 7
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "xiaojieonly/Ehviewer_CN_SXJ"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "meta/zstd"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 5
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2261
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 77
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "react/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 330
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "electron/electron"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 351
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 394
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "bitcoin/bitcoin"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 224
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "opencv/opencv"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 167
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "tesseract-ocr/tesseract"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 61
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ocornut/imgui"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "nomic-ai/gpt4all"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 9
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "protocolbuffers/protobuf"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 328
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 62
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "nlohmann/json"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 4
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 82
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "zhongyang219/TrafficMonitor"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 81
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "grpc/grpc"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 228
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "SunshineStream/Sunshine"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 67
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "aria2/aria2"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 319
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 117
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "facebookresearch/faiss"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 247
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "aseprite/aseprite"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 251
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "google/googletest"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 39
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "google/leveldb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 46
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "files-community/Files"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 10
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 106
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/calculator"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 47
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "QL-Win/QuickLook"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 14
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "flutter/flutter"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 701
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "concord-net/FlClash"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "Predidit/Kazumi"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 4
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "hiddify/hiddify-app"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ente/ente"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "bggRGjQaUbCoE/PiliPlus"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "getlantern/lantern"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "KaringX/karing"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "xiaoyaocz/dart_simple_live"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "bagisto/opensource-ecommerce-mobile-app"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "wanghongenpin/proxypin"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "Notsfsssf/pixez-flutter"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 10
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "cfug/dio"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "KaringX/clashmi"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "jonataslaw/getx"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "flame-engine/flame"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "Sle2p/AniCh"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "Anxcye/anx-reader"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "firebase/flutterfire"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 9
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ollama/ollama"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "golang/go"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 4
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "infiniflow/ragflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 26
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "mudler/LocalAI"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 54
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 22
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "yuliskov/SmartTube"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "RikkaApps/Shizuku"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 8
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "librepods-org/librepods"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "tiann/KernelSU"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "github-linguist/linguist"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 12
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "rustdesk/rustdesk"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "tauri-apps/tauri"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 174
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "twitter/the-algorithm"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "romkatv/powerlevel10k"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 26
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2061
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "exelban/stats"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 12
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 5
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 25
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "facebook/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 5
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "php/php-src"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "react/react-native"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 14
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 11
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-incompatible-library-redeclaration"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-undef-true"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 6
+issue = 784
+reason = "tiled.h and sgemm.h have a .cpp file, so they are read as C++, where clang does not give this warning"
+
+[[known]]
+repo = "ggml-org/whisper.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 6
+issue = 784
+reason = "tiled.h and sgemm.h have a .cpp file, so they are read as C++, where clang does not give this warning"
+
+[[known]]
+repo = "duckdb/duckdb"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/cppcoreguidelines-avoid-non-const-global-variables"
+count = 4
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "tensorflow/tensorflow"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/llvm-include-order"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/llvm-include-order"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-include-cleaner"
+count = 170
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-include-cleaner"
+count = 100
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-include-cleaner"
+count = 325
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-unused-parameters"
+count = 5
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "aseprite/aseprite"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/misc-unused-parameters"
+count = 2
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/performance-no-int-to-ptr"
+count = 5
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/performance-type-promotion-in-math-fn"
+count = 4
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+count = 220
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "bitcoin/bitcoin"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+count = 143
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+count = 74
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "qbittorrent/qBittorrent"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+count = 5
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "aseprite/aseprite"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+count = 3
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-avoid-const-params-in-decls"
+count = 4
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-inconsistent-declaration-parameter-name"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-named-parameter"
+count = 28
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-redundant-declaration"
+count = 31
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-redundant-declaration"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-redundant-declaration"
+count = 7
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"

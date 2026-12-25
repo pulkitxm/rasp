@@ -9,3 +9,6 @@ Decisions made on the way, each with its reason.
 - **`eval/gate.toml`** is that of main. The entries for #788 went away with #886.
 - **`count` in `[[known]]`** counts lost findings per repo. A repo that was not compared keeps its entries and its counts.
 - **Overlap.** The checks for private keys and links are also in #876. This branch holds the same commits and a few more.
+- **clang-tidy findings that only 0.1.6 has.** Since #784 rasp reads a header with C++ in it, or with a `.cpp` file of the same name, as C++, and a `.cu` file as CUDA. 0.1.6 read both as C and reported what C does not know, such as `unknown type name 'class'`, or a `const std::string &` parameter as a `const` one. clang-tidy itself gives these findings only when it reads the file as C.
+- **`tiled.h` and `sgemm.h` of ggml** are written for C and C++. Both have a `.cpp` file, so rasp reads them as C++ and no longer gives `clang-diagnostic-visibility`, a warning for C about a `struct` that is first named in a parameter list. This is a real loss of 12 warnings in two repositories, taken with #784.
+- **A repo where 0.1.6 gives no report** fails the sweep unless it has an entry. ghidra, metasploit-framework and swift have one, since `lint` of 0.1.6 can need more than the 600 seconds there.
