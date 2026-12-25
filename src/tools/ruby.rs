@@ -931,12 +931,12 @@ mod tests {
             .map(|result| {
                 result
                     .map(|formatted| formatted.text)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| format!("{error:#}"))
             })
             .collect();
         let alone: Vec<Result<String, String>> = files
             .par_iter()
-            .map(|(path, text)| format(path, text).map_err(|error| error.to_string()))
+            .map(|(path, text)| format(path, text).map_err(|error| format!("{error:#}")))
             .collect();
         for (index, (batched, alone)) in batched.iter().zip(&alone).enumerate() {
             if (5..7).contains(&index) {

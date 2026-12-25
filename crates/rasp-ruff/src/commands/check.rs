@@ -190,7 +190,7 @@ pub(crate) fn check(
     }
 
     // Store the caches.
-    caches.persist()?;
+    caches.persist();
 
     let duration = start.elapsed();
     debug!("Checked {checked_files:?} files in: {duration:?}");

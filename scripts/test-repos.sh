@@ -9,16 +9,26 @@ limit="${RASP_REPO_TEST_TIMEOUT:-300}"
 keys="$(mktemp -d)"
 trap 'rm -rf "$keys"' EXIT
 fetch() {
-  curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o "$keys/$2" "$base/$1"
+  curl -fsSL --retry 5 --retry-connrefused --connect-timeout 10 --max-time 60 -o "$keys/$2" "$base/$1"
 }
 fetch apt/rasp.asc rasp.asc
 fetch rpm/rasp.repo rasp.repo
 fetch apk/rasp.rsa.pub rasp.rsa.pub
 
+pull() {
+  local pause
+  for pause in 0 5 20 60; do
+    sleep "$pause"
+    timeout -k 10 "$limit" docker pull --quiet --platform linux/amd64 "$1" >/dev/null && return
+  done
+  echo "::warning::$1 could not be pulled"
+}
+
 run() {
   local image="$1" name
   name="rasp-repo-test-$$-${image//[^a-z0-9]/-}"
   echo "== $image"
+  pull "$image"
   local code=0
   timeout -k 10 "$limit" docker run --rm --name "$name" --network host --platform linux/amd64 \
     -v "$keys:/rasp-keys:ro" "$image" sh -euc "$2

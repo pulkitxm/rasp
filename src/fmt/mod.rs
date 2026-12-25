@@ -28,6 +28,7 @@ mod range;
 mod same_js;
 #[cfg(feature = "js")]
 mod server_tags;
+mod settings_last;
 #[cfg(feature = "js")]
 mod shortcodes;
 mod sort_order;
@@ -1028,6 +1029,14 @@ pub(crate) fn may_format(root: &Path, path: &Path) -> bool {
 }
 
 impl Report {
+    fn excuse(&mut self, root: &Path, resolver: &Resolver) {
+        self.skipped
+            .par_iter_mut()
+            .filter(|file| !file.by_design && is_unread(&file.reason))
+            .filter(|file| left_out(root, &file.path, resolver))
+            .for_each(|file| (file.by_design, file.said) = (true, true));
+    }
+
     fn close(&mut self, root: &Path, saves: Option<crate::write::Writers>) {
         let unsaved = saves.map_or_else(Vec::new, crate::write::Writers::finish);
         let failed: Vec<Failed> = unsaved
@@ -1117,6 +1126,35 @@ pub(crate) fn run(
     let (sql, files) = split_sql(files);
     let results = result_cache(request.root, view);
     on_large_stacks(|| ())?;
+    let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
+        count_file(&done, progress);
+        if let Kind::External(formatter) = kind {
+            return external(&caches, *formatter, path, rel, resolver.external(), view)
+                .map(|outcome| (outcome, None));
+        }
+        if let Some(results) = &results {
+            return cached(results, resolver, view, path, rel, *kind);
+        }
+        uncached(resolver, view, path, rel, *kind)
+    };
+    let pass = |last: bool| {
+        files
+            .par_iter()
+            .enumerate()
+            .filter(move |(_, file)| settings_last::is_last(view, file) == last)
+            .filter_map(|(index, file)| Some((index, format_one(file)?)))
+    };
+    let php_pass = || {
+        php_batches(&php)
+            .into_par_iter()
+            .with_max_len(1)
+            .flat_map_iter(|batch| {
+                progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
+                format_php(batch, view, &caches, resolver.external())
+            })
+            .map(|outcome| (usize::MAX, outcome))
+    };
+    settings_last::read_before_writing(resolver, view, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let handles: Vec<_> = batched
             .iter()
@@ -1134,31 +1172,7 @@ pub(crate) fn run(
             .then(|| thread.spawn_scoped(scope, format_the_sql).ok())
             .flatten();
         let without_a_thread = sql_thread.is_none().then(format_the_sql);
-        let outcomes: Result<Outcomes> = on_large_stacks(|| {
-            files
-                .par_iter()
-                .filter_map(|(path, rel, kind)| {
-                    count_file(&done, progress);
-                    if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), view)
-                            .map(|outcome| (outcome, None));
-                    }
-                    if let Some(results) = &results {
-                        return cached(results, resolver, view, path, rel, *kind);
-                    }
-                    uncached(resolver, view, path, rel, *kind)
-                })
-                .chain(
-                    php_batches(&php)
-                        .into_par_iter()
-                        .with_max_len(1)
-                        .flat_map_iter(|batch| {
-                            progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
-                            format_php(batch, view, &caches, resolver.external())
-                        }),
-                )
-                .collect()
-        });
+        let outcomes = on_large_stacks(|| pass(false).chain(php_pass()).collect::<Vec<_>>());
         let batched: Outcomes = handles
             .into_iter()
             .chain(sql_thread)
@@ -1171,7 +1185,11 @@ pub(crate) fn run(
             .collect();
         (outcomes, batched)
     });
-    let outcomes = outcomes?;
+    let mut outcomes = outcomes?;
+    if files.iter().any(|file| settings_last::is_last(view, file)) {
+        outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);
+        outcomes.sort_by_key(|(index, _)| *index);
+    }
     progress(total);
     let mut report = Report {
         notes: resolver.notes(),
@@ -1180,13 +1198,14 @@ pub(crate) fn run(
     report.notes.extend(crate::tools::take_notes());
     report.skipped = skipped;
     report.failed = unhandled;
-    report.gather(request.root, outcomes.into_iter().chain(batched_outcomes));
-    report
-        .skipped
-        .par_iter_mut()
-        .filter(|file| !file.by_design && is_unread(&file.reason))
-        .filter(|file| left_out(request.root, &file.path, resolver))
-        .for_each(|file| (file.by_design, file.said) = (true, true));
+    report.gather(
+        request.root,
+        outcomes
+            .into_iter()
+            .map(|(_, outcome)| outcome)
+            .chain(batched_outcomes),
+    );
+    report.excuse(request.root, resolver);
     report.close(request.root, mode.saves);
     report.duration = started.elapsed();
     Ok(report)

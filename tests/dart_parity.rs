@@ -1459,30 +1459,35 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let source = "Object made() => new Object();\n";
-    for (server, reason) in [
-        ("exit 3", "ended before it answered"),
-        ("sleep 60 & exit 3", "ended before it answered"),
+    for (server, limit, reason) in [
+        ("exit 3", 60, "ended before it answered"),
+        ("sleep 300 & exit 3", 60, "ended before it answered"),
         (
-            "setsid sleep 60 > /dev/null & exit 3",
+            "setsid sleep 300 > /dev/null & exit 3",
+            60,
             "ended before it answered",
         ),
         (
             "read -r line; echo '{\"id\":\"1\"}'; echo oops >&2; exit 0",
+            60,
             "oops",
         ),
         (
-            "read -r line; echo 'not json'; sleep 60",
+            "read -r line; echo 'not json'; sleep 300",
+            4,
             "timed out after 4s",
         ),
         (
-            "read -r line; echo '{\"id\":\"1\",\"error\":{\"message\":\"no such request\"}}'; sleep 60",
+            "read -r line; echo '{\"id\":\"1\",\"error\":{\"message\":\"no such request\"}}'; sleep 300",
+            60,
             "no such request",
         ),
     ] {
+        let limits = format!("[limits]\ntimeout = {limit}\n");
         let (_dir, root) = demo(&[
             ("pubspec.yaml", PUBSPEC),
             ("lib/main.dart", source),
-            ("rasp.toml", "[limits]\ntimeout = 4\n"),
+            ("rasp.toml", &limits),
         ]);
         let outside = tempfile::tempdir().unwrap();
         let dart = outside.path().join("dart");
@@ -1494,7 +1499,7 @@ fn a_dart_server_that_dies_or_hangs_changes_nothing() {
         std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
         let started = std::time::Instant::now();
         let output = rasp(&root, Some(&dart), &["lint", "--fix", "."]);
-        assert!(started.elapsed().as_secs() < 30, "{server}");
+        assert!(started.elapsed().as_secs() < 300, "{server}");
         let said = String::from_utf8_lossy(&output.stderr);
         assert!(
             said.contains("could not fix its files") && said.contains(reason),

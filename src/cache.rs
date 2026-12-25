@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use twox_hash::{XxHash3_64, XxHash3_128};
 
+pub(crate) mod removal;
 mod stamp;
 mod table;
 
@@ -33,7 +34,7 @@ const PERSIST_ATTEMPTS: usize = 5;
 const PERSIST_PAUSE: Duration = Duration::from_millis(5);
 const DEFAULT_MAX_BYTES: u64 = 1 << 30;
 const CAP_EVERY: Duration = Duration::from_hours(1);
-const KEEP_UNFINISHED: Duration = Duration::from_hours(1);
+pub(crate) const KEEP_UNFINISHED: Duration = Duration::from_hours(1);
 const CAP_FILE: &str = ".capped";
 const USED_FILE: &str = "used";
 const USE_STAMP_EVERY: Duration = Duration::from_secs(60);
@@ -58,7 +59,7 @@ fn modified(path: &Path) -> Option<SystemTime> {
         .ok()
 }
 
-fn older_than(path: &Path, age: Duration) -> bool {
+pub(crate) fn older_than(path: &Path, age: Duration) -> bool {
     modified(path)
         .and_then(|time| time.elapsed().ok())
         .is_none_or(|elapsed| elapsed >= age)
@@ -84,6 +85,9 @@ pub(crate) fn enforce_cap(base: &Path, keep: &Path) {
     }
     if std::fs::write(&checked, b"").is_err() {
         return;
+    }
+    if let Some(cache) = base.parent() {
+        drop(removal::finish(cache, removal::ONCE));
     }
     let Some(max) = max_bytes().unwrap_or(Some(DEFAULT_MAX_BYTES)) else {
         return;
@@ -125,7 +129,7 @@ fn trim(base: &Path, keep: &Path, max: u64) -> u64 {
         if total <= goal {
             break;
         }
-        if repo != keep && std::fs::remove_dir_all(&repo).is_ok() {
+        if repo != keep && removal::folder(&repo, removal::ONCE).is_ok() {
             total = total.saturating_sub(size);
         }
     }
@@ -155,13 +159,14 @@ pub(crate) fn dir_inside(root: &Path) -> Option<String> {
 
 pub(crate) fn base_dir(root: &Path) -> Option<PathBuf> {
     if let Some(dir) = configured_dir(root) {
-        return Some(dir.join("results"));
+        return Some(dir.join(RESULTS));
     }
     etcetera::choose_base_strategy()
         .ok()
-        .map(|base| base.cache_dir().join("rasp").join("results"))
+        .map(|base| base.cache_dir().join("rasp").join(RESULTS))
 }
 
+pub(crate) const RESULTS: &str = "results";
 pub(crate) const CARGO_TARGET: &str = "cargo-target";
 pub(crate) const RUFF_CACHE: &str = "ruff";
 
@@ -891,8 +896,35 @@ fn remove_other_stores(dir: &Path) {
 }
 
 fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
-    let mut temp = tempfile::NamedTempFile::new_in(dir)
-        .with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
+    write_staged(tempfile::NamedTempFile::new_in(dir), dir, file, bytes)
+}
+
+pub(crate) fn readable_by_all(mode: u32) -> tempfile::Builder<'static, 'static> {
+    let options = tempfile::Builder::new();
+    #[cfg(unix)]
+    let options = {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut options = options;
+        _ = options.permissions(std::fs::Permissions::from_mode(mode));
+        options
+    };
+    #[cfg(not(unix))]
+    let _ = mode;
+    options
+}
+
+pub(crate) fn write_shared(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
+    write_staged(readable_by_all(0o666).tempfile_in(dir), dir, file, bytes)
+}
+
+fn write_staged(
+    temp: std::io::Result<tempfile::NamedTempFile>,
+    dir: &Path,
+    file: &Path,
+    bytes: &[u8],
+) -> Result<bool> {
+    let mut temp =
+        temp.with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
     temp.write_all(bytes)?;
     for _ in 1..PERSIST_ATTEMPTS {
         match temp.persist(file) {
@@ -915,6 +947,18 @@ fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
         Err(error) if lost_race(&error.error, file) => Ok(false),
         Err(error) => Err(error.into()),
     }
+}
+
+pub(crate) fn read_shared(file: &Path) -> std::io::Result<String> {
+    for _ in 1..PERSIST_ATTEMPTS {
+        match std::fs::read_to_string(file) {
+            Err(error) if cfg!(windows) && lost_race(&error, file) => {
+                std::thread::sleep(PERSIST_PAUSE);
+            }
+            read => return read,
+        }
+    }
+    std::fs::read_to_string(file)
 }
 
 fn lost_race(error: &std::io::Error, file: &Path) -> bool {
@@ -946,7 +990,7 @@ fn repo_dirs(base: &Path) -> Vec<PathBuf> {
         |dir| {
             dir.filter_map(Result::ok)
                 .map(|entry| entry.path())
-                .filter(|path| path.is_dir())
+                .filter(|path| path.is_dir() && !removal::is_aside(path))
                 .collect()
         },
     )
@@ -1050,6 +1094,22 @@ pub(crate) struct Cleaned {
     pub(crate) stale: usize,
 }
 
+fn is_there(path: &Path) -> Result<bool> {
+    match path.try_exists() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => Ok(false),
+        found => found.with_context(|| format!("cannot read {}", path.display())),
+    }
+}
+
+fn remove_whole(target: &Path, all: bool) -> Result<bool> {
+    if all && std::fs::symlink_metadata(target).is_ok_and(|found| found.is_dir()) {
+        return Ok(removal::contents(target, |_| false)? || !target.exists());
+    }
+    removal::folder(target, removal::PATIENTLY)
+        .with_context(|| format!("cannot remove {}", target.display()))?;
+    Ok(true)
+}
+
 fn clean_named(
     base: Option<PathBuf>,
     root: &Path,
@@ -1067,20 +1127,30 @@ fn clean_named(
     if !all {
         for repo in repo_dirs(&named) {
             if repo != target && repo.file_name().is_some_and(|name| stale.contains(name)) {
-                std::fs::remove_dir_all(&repo)
+                removal::folder(&repo, removal::PATIENTLY)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
-    let removed = if target.exists() {
-        std::fs::remove_dir_all(&target)
-            .with_context(|| format!("cannot remove {}", target.display()))?;
-        Some(target)
-    } else {
-        None
-    };
+    let removed = is_there(&target)? && remove_whole(&target, all)?;
     drop(std::fs::remove_dir(&named));
-    Ok(removed)
+    Ok(removed.then_some(target))
+}
+
+pub(crate) fn finish_removals(root: &Path, tasks: &Path) -> Result<bool> {
+    let results = base_dir(root);
+    let caches = [Some(tasks), results.as_deref().and_then(Path::parent)];
+    let mut finished = false;
+    let mut stuck = std::collections::BTreeSet::new();
+    for cache in caches.into_iter().flatten() {
+        match removal::finish(cache, removal::PATIENTLY) {
+            Ok(removed) => finished |= removed,
+            Err(error) => _ = stuck.insert(error.to_string()),
+        }
+    }
+    let stuck: Vec<String> = stuck.into_iter().collect();
+    anyhow::ensure!(stuck.is_empty(), stuck.join("\n"));
+    Ok(finished)
 }
 
 pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
@@ -1102,14 +1172,12 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     if !all {
         for repo in repo_dirs(&base) {
             if repo != target && is_stale(&repo) {
-                std::fs::remove_dir_all(&repo)
+                removal::folder(&repo, removal::PATIENTLY)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
             }
         }
     }
-    if target.exists() {
-        std::fs::remove_dir_all(&target)
-            .with_context(|| format!("cannot remove {}", target.display()))?;
+    if is_there(&target)? && remove_whole(&target, all)? {
         cleaned.removed = Some(target);
     }
     if repo_dirs(&base).is_empty() {

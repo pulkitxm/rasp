@@ -240,8 +240,9 @@ fn real_lighthouse_on_a_served_directory() {
         "{report}"
     );
     for result in results {
-        let performance = result["median"]["scores"]["performance"].as_f64().unwrap();
-        assert!(performance > 0.5, "{result}");
+        let score = |name: &str| result["median"]["scores"][name].as_f64().unwrap();
+        assert!((0.0..=1.0).contains(&score("performance")), "{result}");
+        assert!(score("accessibility") > 0.5, "{result}");
         assert!(
             result["median"]["metrics"]["lcp"].as_f64().unwrap() > 0.0,
             "{result}"

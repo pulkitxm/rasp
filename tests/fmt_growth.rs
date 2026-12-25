@@ -2,9 +2,12 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const LIMIT: Duration = Duration::from_secs(90);
+#[path = "support/effort.rs"]
+mod effort;
+
+const MOST_WORK: Duration = Duration::from_secs(90);
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -42,22 +45,17 @@ fn finish_in_time(root: &Path, name: &str, args: &[&str]) -> (bool, String) {
         .stderr(Stdio::from(log))
         .spawn()
         .unwrap();
-    let started = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            let printed = std::fs::read(root.join(".git/log")).unwrap();
-            return (
-                status.success(),
-                String::from_utf8_lossy(&printed).into_owned(),
-            );
-        }
-        if started.elapsed() > LIMIT {
-            child.kill().unwrap();
-            _ = child.wait().unwrap();
-            panic!("rasp {} takes over {LIMIT:?} on {name}", args.join(" "));
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let status = effort::end_of(&mut child, MOST_WORK).unwrap_or_else(|endless| {
+        panic!(
+            "rasp {} does not end on {name}: {endless:?}",
+            args.join(" ")
+        )
+    });
+    let printed = std::fs::read(root.join(".git/log")).unwrap();
+    (
+        status.success(),
+        String::from_utf8_lossy(&printed).into_owned(),
+    )
 }
 
 #[test]

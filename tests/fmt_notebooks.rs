@@ -2,7 +2,10 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+#[path = "support/effort.rs"]
+mod effort;
 
 const NOTEBOOK: &str = r#"{
  "nbformat_minor": 5,
@@ -39,20 +42,7 @@ fn finishes(root: &Path, args: &[&str]) -> bool {
         .stderr(Stdio::null())
         .spawn()
         .unwrap_or_else(|error| panic!("{error}"));
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(60) {
-        if child
-            .try_wait()
-            .unwrap_or_else(|error| panic!("{error}"))
-            .is_some()
-        {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    drop(child.kill());
-    drop(child.wait());
-    false
+    effort::end_of(&mut child, Duration::from_mins(1)).is_ok()
 }
 
 #[test]

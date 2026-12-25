@@ -17,15 +17,18 @@ from queue import Queue
 USAGE = """Measure how much work rasp does, and compare its speed with other tools.
 
   bench.py count --head target/release/rasp [--base old/rasp] [--limit 3]
-      Counts instructions under valgrind on a generated project. The count does
-      not depend on the machine's load, so with --base it fails when a command
-      needs more than --limit percent more instructions than before. A command
-      that the old rasp cannot run is reported and not compared. Also lists the
-      size of both binaries, which never fails the run. lint reads only the
-      Python and TypeScript files, as other linters are separate programs whose
-      work is not counted. spell cold may need 2 percent more than the limit:
-      typos searches a short text once for each character, and where the linker
-      puts that text changes the whole count by up to 4 percent.
+      Counts instructions under valgrind on a generated project. With --base it
+      fails when a command needs more than --limit percent more instructions
+      than before. The order in which threads run changes the count a little,
+      so a command past the limit is counted 10 more times in both binaries,
+      and the lowest counts are compared. A command that the old rasp cannot
+      run is reported and not compared. Also lists the size of both binaries,
+      which never fails the run. lint reads only the Python and TypeScript
+      files, as other linters are separate programs whose work is not counted.
+      files keeps its answer until the end, as it would otherwise print early
+      or late depending on the clock. spell cold may need 2 percent more than
+      the limit: typos searches a short text once for each character, and where
+      the linker puts that text changes the whole count by up to 4 percent.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
@@ -35,6 +38,8 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       Times rasp lint and rasp fmt --check against ruff on every FOLDER, cold
       and repeated, and fails when a repeated run is slower than ruff.
 """
+
+CONFIRM = 10
 
 COMMANDS = {
     "start": ["--version"],
@@ -47,7 +52,7 @@ COMMANDS = {
     "spell cold": ["spell", "--quiet"],
     "spell warm": ["spell", "--quiet"],
     "grep": ["grep", "-c", "TODO|FIXME"],
-    "files": ["files"],
+    "files": ["files", "--type", "f", "--max-buffer-time", "600000"],
     "loc": ["loc"],
     "lint": ["lint"],
     "python lint cold": ["lint", "--no-fix"],
@@ -157,6 +162,11 @@ def size(head: Path, base: Path | None) -> str:
     return f"{'binary bytes':<16} {before:>15} {after:>15} {change:>+7.1f}%"
 
 
+def change(found: dict, name: str) -> float | None:
+    head, base = found["head", name], found.get(("base", name))
+    return 100 * (head - base) / base if head and base else None
+
+
 def count(options: argparse.Namespace) -> int:
     if shutil.which("valgrind") is None:
         sys.exit("bench.py count needs valgrind")
@@ -172,42 +182,49 @@ def count(options: argparse.Namespace) -> int:
             os.utime(path, (1_700_000_000, 1_700_000_000))
         settle(base)
         names = options.only or list(COMMANDS)
-        jobs = [(which, name) for name in names for which in binaries]
         cpus: Queue[int] = Queue()
         for cpu in sorted(os.sched_getaffinity(0)):
             cpus.put(cpu)
-        with ThreadPoolExecutor(min(options.jobs, cpus.qsize())) as pool:
-            found = dict(
-                zip(
-                    jobs,
-                    pool.map(
-                        lambda job: measure(
-                            binaries[job[0]],
-                            job[1],
-                            base / ("python" if job[1][:6] == "python" else "project"),
-                            options.repeat,
-                            cpus,
-                        ),
-                        jobs,
+
+        def counted(names: list[str], repeat: int) -> dict:
+            jobs = [(which, name) for name in names for which in binaries]
+            with ThreadPoolExecutor(min(options.jobs, cpus.qsize())) as pool:
+                counts = pool.map(
+                    lambda job: measure(
+                        binaries[job[0]],
+                        job[1],
+                        base / ("python" if job[1][:6] == "python" else "project"),
+                        repeat,
+                        cpus,
                     ),
-                    strict=True,
+                    jobs,
                 )
-            )
+                return dict(zip(jobs, counts, strict=True))
+
+        found = counted(names, options.repeat)
+        suspects = [
+            name
+            for name in names
+            if (change(found, name) or 0) > options.limit + LAYOUT.get(name, 0)
+        ]
+        for job, again in counted(suspects, CONFIRM).items():
+            if again or job[0] == "head":
+                found[job] = again and min(found[job], again)
     slower, broken = [], []
     print(f"{'command':<16} {'base':>15} {'head':>15} {'change':>8}")
     for name in names:
         head, base = found["head", name], found.get(("base", name))
+        more = change(found, name)
         if head is None:
             broken.append(f"{name} fails, so nothing was measured")
             continue
-        change = 100 * (head - base) / base if base else None
         print(
-            f"{name:<16} {base or 'not measured':>15} {head:>15} {'' if change is None else f'{change:+.1f}%':>8}"
+            f"{name:<16} {base or 'not measured':>15} {head:>15} {'' if more is None else f'{more:+.1f}%':>8}"
         )
         limit = options.limit + LAYOUT.get(name, 0)
-        if change is not None and change > limit:
+        if more is not None and more > limit:
             slower.append(
-                f"{name} needs {change:.1f}% more instructions, the limit is {limit:g}%"
+                f"{name} needs {more:.1f}% more instructions, the limit is {limit:g}%"
             )
     print(size(options.head, options.base))
     for line in slower + broken:

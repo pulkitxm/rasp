@@ -35,6 +35,34 @@ for shell in "${shells[@]}"; do
   esac
 done
 
+mkdir "$work/bin" "$work/fetched"
+cat >"$work/bin/curl" <<EOF
+#!/bin/sh
+set -eu
+fetched="$work/fetched"
+real="$(command -v curl)"
+EOF
+cat >>"$work/bin/curl" <<'EOF'
+url=""
+output=""
+before=""
+for argument in "$@"; do
+  case "$argument" in https://*) url="$argument" ;; esac
+  if [ "$before" = -o ]; then output="$argument"; fi
+  before="$argument"
+done
+saved="$fetched/$(printf '%s' "$url" | cksum | tr -d ' ')"
+if [ ! -e "$saved.done" ]; then
+  "$real" "$@" >"$saved.stdout"
+  if [ -f "$output" ]; then cp "$output" "$saved.output"; fi
+  : >"$saved.done"
+elif [ -e "$saved.output" ]; then
+  cp "$saved.output" "$output"
+fi
+cat "$saved.stdout"
+EOF
+chmod 755 "$work/bin/curl"
+
 check() {
   local name="$1"
   shift
@@ -56,8 +84,12 @@ new_home() {
 install_into() {
   local home="$1" shell="$2"
   shift 2
-  env -i HOME="$home" PATH="${TEST_PATH:-$base_path}" SHELL="$(command -v "$shell")" TERM=dumb "$@" \
-    sh -s <"$installer" >"$home.out" 2>&1
+  env -i HOME="$home" PATH="${TEST_PATH:+$TEST_PATH:}$work/bin:$base_path" SHELL="$(command -v "$shell")" TERM=dumb "$@" \
+    sh -s <"$installer" >"$home.out" 2>&1 || {
+      echo "FAIL  install.sh for $shell in ${home##*/} ended with $?:"
+      cat "$home.out"
+      return 1
+    }
 }
 
 startup_files() {
@@ -170,7 +202,7 @@ check "RASP_NO_MODIFY_PATH=1 says so" grep -q "RASP_NO_MODIFY_PATH=1" "$home.out
 
 home="$(new_home on-path)"
 mkdir -p "$home/.rasp/bin"
-TEST_PATH="$home/.rasp/bin:$base_path" install_into "$home" "$shell"
+TEST_PATH="$home/.rasp/bin" install_into "$home" "$shell"
 check "already on PATH: changes no startup file" only_rasp_files "$home"
 check "already on PATH: goes straight to the next step" [ "$(tail -n 2 "$home.out" | head -n 1)" = "Installed $version to ~/.rasp/bin/rasp" ]
 

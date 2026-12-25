@@ -13,8 +13,6 @@ use crate::child::{self, Outcome};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-const MARK: &str = "\u{1}rasp-oxlint-config\u{1}";
-
 const SCRIPT: &str = r#"
 const { pathToFileURL, fileURLToPath } = await import("node:url");
 const { registerHooks } = await import("node:module");
@@ -31,7 +29,7 @@ try {
   const module = await import(pathToFileURL(file).href);
   if (module.default === undefined) throw new Error("Configuration file has no default export.");
   const printed = { config: module.default, loaded: loaded && [...loaded] };
-  process.stdout.write(MARK + JSON.stringify(printed), () => process.exit(0));
+  process.stdout.write(MARK + JSON.stringify(printed) + MARK, () => process.exit(0));
 } catch (error) {
   process.stderr.write(String(error?.message ?? error), () => process.exit(1));
 }
@@ -267,10 +265,9 @@ fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Evalua
             file.display()
         ));
     }
-    let script = SCRIPT.replace("MARK", &serde_json::to_string(MARK).unwrap_or_default());
     let mut failures = String::new();
     for runtime in runtimes {
-        match run(runtime, &script, file, limit) {
+        match run(runtime, file, limit) {
             Ok(evaluated) => return Ok(evaluated),
             Err(error) => _ = write!(failures, "\n  {}: {error}", runtime.name()),
         }
@@ -278,26 +275,17 @@ fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Evalua
     Err(format!("Could not load {}:{failures}", file.display()))
 }
 
-fn run(runtime: &Runtime, script: &str, file: &Path, limit: Duration) -> Result<Evaluated, String> {
-    let output = match child::run(&mut runtime.command(script, file), limit) {
-        Outcome::Finished(output) => output,
-        Outcome::Missing => return Err("not found".to_owned()),
-        Outcome::TimedOut => return Err(format!("took longer than {} s", limit.as_secs())),
-        Outcome::Failed(error) => return Err(error),
-    };
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(stderr
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or("exited with an error")
-            .to_owned());
+fn run(runtime: &Runtime, file: &Path, limit: Duration) -> Result<Evaluated, String> {
+    match child::ask(SCRIPT, |script| runtime.command(script, file), limit) {
+        Outcome::Answered(json) => serde_json::from_slice(&json).map_err(|error| error.to_string()),
+        Outcome::Ended(output) if output.status.success() => Err("printed no config".to_owned()),
+        Outcome::Ended(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let message = stderr.trim().lines().next();
+            Err(message.unwrap_or("exited with an error").to_owned())
+        }
+        Outcome::Missing => Err("not found".to_owned()),
+        Outcome::TimedOut => Err(format!("took longer than {} s", limit.as_secs())),
+        Outcome::Failed(error) => Err(error),
     }
-    let printed = stdout
-        .rsplit_once(MARK)
-        .map(|(_, json)| json)
-        .ok_or_else(|| "printed no config".to_owned())?;
-    serde_json::from_str(printed).map_err(|error| error.to_string())
 }

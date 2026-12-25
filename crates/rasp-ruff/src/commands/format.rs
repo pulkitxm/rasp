@@ -197,7 +197,7 @@ pub(crate) fn format(
         .is_none_or(|caches| caches.modules().is_some());
 
     // Store the caches.
-    caches.persist()?;
+    caches.persist();
 
     let too_deep = limit.take();
     let ignored = errors

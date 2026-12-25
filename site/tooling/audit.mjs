@@ -40,6 +40,7 @@ const axeSource = readFileSync(
 );
 const tabLimit = 800;
 const loadingLimit = 60000;
+const focusTries = 50;
 const quietAfterLoading = 3000;
 const shotLimit = 32000;
 
@@ -454,9 +455,10 @@ async function axeFaults(page) {
   );
 }
 
-function focusState(again) {
+function focusState({ again, last }) {
   const element = document.activeElement;
-  if (!element || element === document.body) return { done: true };
+  if (!element || element === document.body)
+    return { done: !again, faults: [] };
   if (!again) {
     if (window.auditVisited.has(element)) return { done: true };
     window.auditVisited.add(element);
@@ -549,7 +551,7 @@ function focusState(again) {
     }
     return first;
   })();
-  if ((hidden || covering) && !again) return { retry: true };
+  if ((hidden || covering) && !last) return { retry: true };
   if (hidden) {
     faults.push({
       kind: "focus on hidden element",
@@ -624,10 +626,10 @@ async function tabFaults(page) {
   const faults = [];
   for (let step = 0; step < tabLimit; step += 1) {
     await pressTab(page);
-    let state = await page.evaluate(focusState, false);
-    if (state.retry) {
+    let state = await page.evaluate(focusState, { again: false, last: false });
+    for (let left = focusTries; state.retry; left -= 1) {
       await page.waitForTimeout(100);
-      state = await page.evaluate(focusState, true);
+      state = await page.evaluate(focusState, { again: true, last: left <= 1 });
     }
     if (state.done) break;
     faults.push(...state.faults);
@@ -750,7 +752,7 @@ async function searchFaults(page) {
     document.querySelector("dialog[data-search]")?.querySelector("a[href]"),
   );
   if (!results) return fault("typing a query shows no results");
-  if (!(await waitFor(page, searchInputFocused)))
+  if (!(await page.evaluate(searchInputFocused)))
     return fault("showing results moves focus out of the search input");
   const closing = await page.evaluateHandle(() => ({
     closed: new Promise((resolve) =>

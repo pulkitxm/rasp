@@ -625,7 +625,8 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let catalog = match &config.catalog {
+    let catalog = config.catalog.as_ref();
+    let catalog = match catalog.filter(|_| args.schema.is_none()) {
         None | Some(Catalog::Enabled(false)) => Vec::new(),
         Some(Catalog::Enabled(true)) => catalog_entries(&fetcher.value(SCHEMASTORE_CATALOG)?),
         Some(Catalog::Location(location)) => {
