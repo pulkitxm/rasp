@@ -53,7 +53,7 @@ fn php_is_left_alone_when_another_formatter_is_set_up() {
             assert_eq!(
                 warnings(&output),
                 [format!(
-                    "left the PHP files that {config} formats with {tool} as they are; add a mago.toml to format them with mago"
+                    "src/a.php belongs to {tool}, which {config} sets up (add a mago.toml to use mago), so it was left unformatted"
                 )]
             );
         }
@@ -246,7 +246,7 @@ fn php_of_a_project_that_requires_pint_is_left_alone() {
     assert_eq!(
         warnings(&output),
         [
-            "left the PHP files that composer.json formats with Laravel Pint as they are; add a mago.toml to format them with mago"
+            "src/a.php belongs to Laravel Pint, which composer.json sets up (add a mago.toml to use mago), so it was left unformatted"
         ]
     );
 }
@@ -438,7 +438,7 @@ fn php_of_a_project_that_requires_php_cs_fixer_is_left_alone() {
         assert_eq!(
             warnings(&output),
             [
-                "left the PHP files that composer.json formats with PHP CS Fixer as they are; add a mago.toml to format them with mago"
+                "src/a.php belongs to PHP CS Fixer, which composer.json sets up (add a mago.toml to use mago), so it was left unformatted"
             ]
         );
     }
@@ -661,7 +661,7 @@ fn setups_in_folders_for_tools_are_found() {
             PHP
         );
         let expected = format!(
-            "left the PHP files that {name} formats with {tool} as they are; add a mago.toml to format them with mago"
+            "src/a.php belongs to {tool}, which {name} sets up (add a mago.toml to use mago), so it was left unformatted"
         );
         assert_eq!(warnings(&output), [expected]);
     }
@@ -819,4 +819,40 @@ fn a_linked_biome_config_extends_the_file_beside_the_link() {
     assert!(rasp(&root, &["fmt", "a.js"]).status.success());
     let text = std::fs::read_to_string(root.join("a.js")).unwrap();
     assert_eq!(text, "const a = 'x';\n");
+}
+
+#[test]
+fn a_setup_that_is_not_read_is_named_on_every_run() {
+    let (_dir, root) = project(&[
+        ("a.py", "x = 1\n"),
+        ("web/a.js", "export const a = 1;\n"),
+        ("eslint.config.mjs", "export default [];\n"),
+        (".stylelintrc.json", "{}\n"),
+    ]);
+    let old = std::time::SystemTime::now() - std::time::Duration::from_mins(1);
+    for name in ["a.py", "web/a.js", "eslint.config.mjs", ".stylelintrc.json"] {
+        let file = std::fs::File::options().write(true).open(root.join(name));
+        file.unwrap().set_modified(old).unwrap();
+    }
+    for run in 0..4 {
+        let shown = warnings(&rasp(&root, &["lint"]));
+        assert_eq!(shown.len(), 2, "{run}: {shown:?}");
+        assert!(shown[0].contains("ESLint and is not read"), "{shown:?}");
+        assert!(shown[1].contains("Stylelint and is not read"), "{shown:?}");
+    }
+}
+
+#[test]
+fn a_setup_above_nested_configs_is_named_once() {
+    let clean = "<?php\n\ndeclare(strict_types=1);\n";
+    let (_dir, root) = project(&[
+        ("phpcs.xml", "<ruleset name=\"a\"/>\n"),
+        ("rasp.toml", ""),
+        ("a.php", clean),
+        ("sub/rasp.toml", ""),
+        ("sub/a.php", clean),
+    ]);
+    let shown = warnings(&rasp(&root, &["lint"]));
+    let named = shown.iter().filter(|line| line.contains("PHP_CodeSniffer"));
+    assert_eq!(named.count(), 1, "{shown:?}");
 }

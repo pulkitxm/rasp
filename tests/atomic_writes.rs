@@ -113,16 +113,15 @@ fn a_kill_in_the_middle_of_a_write_keeps_the_original() {
         let project = project(case, 6000);
         let path = project.path().join(case.name);
         let before = fs::read_to_string(&path).unwrap();
-        let status = Command::new("sh")
+        let output = Command::new("sh")
             .args(["-c", "ulimit -c 0; ulimit -f 32; exec \"$0\" \"$@\""])
             .arg(env!("CARGO_BIN_EXE_rasp"))
             .args(case.args)
             .arg(case.name)
             .current_dir(project.path())
             .output()
-            .unwrap()
-            .status;
-        assert_eq!(status.signal(), Some(SIGXFSZ), "{shown}: {status}");
+            .unwrap();
+        assert_eq!(output.status.signal(), Some(SIGXFSZ), "{shown}: {output:?}");
         assert!(
             fs::read_to_string(&path).unwrap() == before,
             "{shown} lost the original content"

@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
 use super::rubocop_args;
 use super::tool_key::Key;
@@ -136,7 +137,7 @@ fn folders_of_project(path: &Path) -> Vec<&Path> {
     let mut dirs: Vec<&Path> = Vec::new();
     for dir in path.ancestors().skip(1) {
         let is_repo = dir.join(".git").exists();
-        if HOMES.iter().any(|home| home == dir) && !is_repo && !has(dir, &GEMFILES) {
+        if is_home(dir) && !is_repo && !has_gemfile(dir) {
             break;
         }
         dirs.push(dir);
@@ -147,11 +148,41 @@ fn folders_of_project(path: &Path) -> Vec<&Path> {
     dirs
 }
 
-fn project(path: &Path) -> Option<&Path> {
+pub(super) fn config_folders(path: &Path) -> impl Iterator<Item = &Path> {
+    path.ancestors().skip(1).filter(|dir| has(dir, &CONFIGS))
+}
+
+pub(super) fn has_other_settings(path: &Path) -> bool {
+    std::env::var_os("RUBOCOP_OPTS").is_some_and(|options| !options.is_empty())
+        || path
+            .ancestors()
+            .skip(1)
+            .any(|dir| dir.join(".rubocop").exists())
+}
+
+pub(super) fn is_home(dir: &Path) -> bool {
+    HOMES.iter().any(|home| home == dir)
+}
+
+pub(super) fn has_user_config() -> bool {
+    let from_env = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    let of_home = HOMES.iter().map(|home| home.join(".config"));
+    HOMES.iter().any(|home| has(home, &[CONFIG]))
+        || from_env
+            .into_iter()
+            .chain(of_home)
+            .any(|dir| dir.join("rubocop/config.yml").is_file())
+}
+
+pub(super) fn has_gemfile(dir: &Path) -> bool {
+    has(dir, &GEMFILES)
+}
+
+pub(super) fn project(path: &Path) -> Option<&Path> {
     let dirs = folders_of_project(path);
     let nearest = |wanted: &dyn Fn(&Path) -> bool| dirs.iter().find(|dir| wanted(dir));
     let topmost = |names: &[&str]| dirs.iter().rfind(|dir| has(dir, names));
-    nearest(&|dir| has(dir, &CONFIGS) && has(dir, &GEMFILES))
+    nearest(&|dir| has(dir, &CONFIGS) && has_gemfile(dir))
         .or_else(|| topmost(&CONFIGS))
         .or_else(|| nearest(&|dir| !gemspecs(dir).is_empty()))
         .or_else(|| topmost(&GEMFILES))
@@ -179,7 +210,15 @@ fn name_in(dir: &Path, path: &Path) -> String {
     if is_below { format!("./{name}") } else { name }
 }
 
-fn chunks<'a>(root: &'a Path, files: &'a [PathBuf]) -> Vec<(&'a Path, Vec<&'a PathBuf>)> {
+const MOST_FIXED: usize = 256;
+
+const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
+
+fn chunks<'a>(
+    root: &'a Path,
+    files: &'a [PathBuf],
+    most: usize,
+) -> Vec<(&'a Path, Vec<&'a PathBuf>)> {
     let mut projects: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
     let mut known = HashMap::new();
     for file in files {
@@ -191,11 +230,12 @@ fn chunks<'a>(root: &'a Path, files: &'a [PathBuf]) -> Vec<(&'a Path, Vec<&'a Pa
     projects
         .into_iter()
         .flat_map(|(dir, files)| {
-            let chunks: Vec<_> = files
-                .chunks(256)
-                .map(|chunk| (dir, chunk.to_vec()))
-                .collect();
-            chunks
+            let names = files.iter().map(|file| argument(dir, file)).collect();
+            let mut files = files.into_iter();
+            batches::within_args(names, most)
+                .into_iter()
+                .map(|names| (dir, files.by_ref().take(names.len()).collect()))
+                .collect::<Vec<_>>()
         })
         .collect()
 }
@@ -223,7 +263,31 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if !finished(&output) {
         bail!("{}", reason(&output));
     }
+    if let Some(error) = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix(SYNTAX_ERROR))
+    {
+        return Err(syntax_error(error));
+    }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
+}
+
+const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
+
+fn syntax_error(error: &str) -> anyhow::Error {
+    if let Some(version) = error.strip_prefix("needs Ruby ") {
+        return crate::fmt::LeftAlone::new(format!(
+            "is written for Ruby {version}, which is not the version RuboCop reads it as; set `TargetRubyVersion: {version}` under AllCops in .rubocop.yml"
+        ))
+        .into();
+    }
+    if let Some(reason) = error.strip_prefix("unreadable: ") {
+        return crate::fmt::LeftAlone::new(format!(
+            "holds characters that RuboCop cannot read ({reason})"
+        ))
+        .into();
+    }
+    anyhow!("rubocop cannot parse it: {error}")
 }
 
 fn undo_text_mode(piped: String) -> String {
@@ -238,7 +302,7 @@ const BATCH: usize = 128;
 
 const DRIVER: &str = include_str!("rubocop_batch.rb");
 
-const CONFIG: &str = ".rubocop.yml";
+pub(super) const CONFIG: &str = ".rubocop.yml";
 
 const PROJECT: [&str; 10] = [
     ".config/.rubocop.yml",
@@ -252,8 +316,6 @@ const PROJECT: [&str; 10] = [
     "gems.rb",
     "gems.locked",
 ];
-
-type Source<'a> = (&'a Path, &'a str);
 
 type Group<'a> = (Option<&'a Path>, Option<&'a Path>, BTreeSet<PathBuf>);
 
@@ -359,7 +421,7 @@ fn code_loaders(config: PathBuf, seen: &mut BTreeSet<PathBuf>, loaders: &mut BTr
     }
 }
 
-pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
+pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
     let mut known = HashMap::new();
     let mut configs: HashMap<&Path, bool> = HashMap::new();
     let mut loaded: HashMap<&Path, BTreeSet<PathBuf>> = HashMap::new();
@@ -444,11 +506,14 @@ fn governs(config: &Path, path: &Path) -> bool {
 #[serde(rename_all = "snake_case")]
 enum Answer {
     Text(Option<String>),
+    Settled(String),
     TimedOut(bool),
+    Broken(String),
     Refused { config: PathBuf, reason: String },
 }
 
-fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
+fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
+    let format = |path: &Path, text: &str| format(path, text).map(Formatted::from);
     let mut results = Vec::with_capacity(files.len());
     while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
         let answers = together(rest);
@@ -463,9 +528,15 @@ fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
                 .into_par_iter()
                 .zip(rest)
                 .map(|(answer, (path, text))| match answer {
-                    Answer::Text(Some(printed)) => Ok(undo_text_mode(printed)),
+                    Answer::Text(Some(printed)) => Ok(undo_text_mode(printed).into()),
+                    Answer::Settled(printed) => Ok(Formatted {
+                        text: undo_text_mode(printed),
+                        settled: true,
+                        passes: 1,
+                    }),
                     Answer::Text(None) => format(path, text),
                     Answer::TimedOut(_) => Err(timed_out()),
+                    Answer::Broken(error) => Err(syntax_error(&error)),
                     Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
                 }),
         );
@@ -626,7 +697,8 @@ fn run(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    run_in(tempfile::tempdir()?.path(), mode, args, stdin, dir, limits)
+    let scratch = crate::child::private_temp_folder()?;
+    run_in(scratch.path(), mode, args, stdin, dir, limits)
 }
 
 fn run_in(
@@ -643,7 +715,7 @@ fn run_in(
     }
     let mut command = command(scratch, mode, args, dir)?;
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", Path::new(command.get_program()).display()))
+        .map_err(|error| crate::child::blame(error, "rubocop", Path::new(command.get_program())))
 }
 
 fn command(scratch: &Path, mode: Mode, args: &[String], dir: &Path) -> Result<Command> {
@@ -793,7 +865,7 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
 }
 
 fn fix_chunk(root: &Path, dir: &Path, files: &[&PathBuf], fixed: &mut Fixed) -> Result<()> {
-    let scratch = tempfile::tempdir()?;
+    let scratch = crate::child::private_temp_folder()?;
     let reports = scratch.path().join("corrected");
     std::fs::create_dir_all(&reports)?;
     let mut args = vec![
@@ -846,7 +918,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     if !available() {
         return Fixed::default();
     }
-    chunks(root, files)
+    chunks(root, files, MOST_FIXED)
         .into_par_iter()
         .map(|(dir, chunk)| {
             let mut fixed = Fixed::default();
@@ -859,23 +931,22 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let mut linted = Linted::from(Vec::new());
-    if !available() {
-        return Ok(linted);
-    }
-    let checked: Vec<Checked<'_>> = chunks(root, files)
+    let mut linted = Linted::default();
+    let checked: Vec<Checked<'_>> = chunks(root, files, MOST_LINTED)
         .into_par_iter()
         .flat_map(|(dir, chunk)| lint_apart(root, dir, &chunk))
         .collect();
     let mut failed: BTreeMap<String, anyhow::Error> = BTreeMap::new();
     let mut is_any_read = false;
-    for (dir, found) in checked {
+    for Checked { dir, files, found } in checked {
         match found {
             Ok(found) => {
                 is_any_read = true;
                 linted.found.extend(found);
             }
             Err(error) => {
+                let unlinted = files.iter().map(|file| crate::engine::relative(root, file));
+                linted.unlinted.extend(unlinted);
                 let inside = dir.strip_prefix(root).ok();
                 let path = inside
                     .filter(|inside| !inside.as_os_str().is_empty())
@@ -902,12 +973,20 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-type Checked<'a> = (&'a Path, Result<Vec<Found>>);
+struct Checked<'a> {
+    dir: &'a Path,
+    files: Vec<&'a PathBuf>,
+    found: Result<Vec<Found>>,
+}
 
 fn lint_apart<'a>(root: &Path, dir: &'a Path, files: &[&'a PathBuf]) -> Vec<Checked<'a>> {
     let found = lint_chunk(root, dir, files);
+    let whole = |found| {
+        let files = files.to_vec();
+        vec![Checked { dir, files, found }]
+    };
     if found.is_ok() {
-        return vec![(dir, found)];
+        return whole(found);
     }
     let mut configs: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
     for file in files {
@@ -919,11 +998,15 @@ fn lint_apart<'a>(root: &Path, dir: &'a Path, files: &[&'a PathBuf]) -> Vec<Chec
         configs.entry(config.unwrap_or(dir)).or_default().push(file);
     }
     if configs.len() == 1 {
-        return vec![(dir, found)];
+        return whole(found);
     }
     configs
         .into_par_iter()
-        .map(|(config, files)| (config, lint_chunk(root, dir, &files)))
+        .map(|(config, files)| Checked {
+            dir: config,
+            found: lint_chunk(root, dir, &files),
+            files,
+        })
         .collect()
 }
 
@@ -1130,7 +1213,11 @@ mod tests {
             .collect();
         let batched: Vec<Result<String, String>> = format_all(&files)
             .into_iter()
-            .map(|result| result.map_err(|error| error.to_string()))
+            .map(|result| {
+                result
+                    .map(|formatted| formatted.text)
+                    .map_err(|error| error.to_string())
+            })
             .collect();
         let alone: Vec<Result<String, String>> = files
             .par_iter()

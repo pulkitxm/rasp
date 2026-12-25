@@ -17,7 +17,7 @@ use crate::{
     },
     print::semicolon::write_suppressed_statement,
     utils::{
-        call_expression::{comments_kept_before_argument, comments_kept_by_callee},
+        call_expression::{comments_kept_by_callee, comments_kept_by_constructor},
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
     },
     write,
@@ -143,33 +143,21 @@ where
     }
 }
 
-pub struct FormatNewCallee<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>);
-
-impl<'a> Format<'a, JsFormatContext<'a>> for FormatNewCallee<'_, 'a> {
-    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let callee = self.0.callee();
-        let Some(argument) = self.0.arguments.first() else {
-            write!(f, [callee]);
-            return;
-        };
-        FormatNodeWithoutTrailingComments(&callee).fmt(f);
-        let before_opener =
-            f.context().comments().comments_before_character(callee.span().end, b'(');
-        if before_opener.iter().any(|comment| f.comments().is_type_cast_comment(comment)) {
-            return;
-        }
-        let comments =
-            comments_kept_before_argument(before_opener, argument.span().start, false, f);
-        write_comments_between_blocks(comments, f);
-    }
-}
-
 pub struct FormatCallee<'b, 'a>(pub &'b AstNode<'b, 'a, CallExpression<'a>>);
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatCallee<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
         write_comments_kept_by_callee(self.0, f);
+    }
+}
+
+pub struct FormatConstructor<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>);
+
+impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
+    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
+        write_comments_between_blocks(comments_kept_by_constructor(self.0, f), f);
     }
 }
 
@@ -241,7 +229,7 @@ pub fn write_trailing_comments<'a>(comments: &'a [Comment], f: &mut JsFormatter<
             if index > 0 {
                 write!(f, space());
             }
-        } else if f.lines_before(comment.span) > 1 {
+        } else if f.lines_before_comment(comment) > 1 {
             write!(f, empty_line());
         } else {
             write!(f, hard_line_break());
@@ -276,7 +264,7 @@ pub fn write_comments_between_blocks<'a>(
     if let Some(first) = own_line.first() {
         // Flushes a pending same-line line comment, then starts the own-line run
         write!(f, hard_line_break());
-        if f.lines_before(first.span) > 1 {
+        if f.lines_before_comment(first) > 1 {
             write!(f, empty_line());
         }
         FormatLeadingComments::Comments(own_line).fmt(f);

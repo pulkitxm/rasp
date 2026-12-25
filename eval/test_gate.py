@@ -1,9 +1,13 @@
 import collections
+import json
 import unittest
+from unittest import mock
 
 import gate
+import sweep
 
 LOST = {"class": "lost finding", "command": "lint", "rule": "F401", "detail": "1 lost"}
+SLOW = (("slow/a", 900), ("a/a", 10), ("slow/b", 800), ("b/b", 10))
 PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
 
 
@@ -66,6 +70,28 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(len(verdict["new"]), 2)
         self.assertEqual([entry["issue"] for entry in verdict["gone"]], [7])
 
+    def test_a_known_failure_of_one_tool_does_not_cover_another(self):
+        broken = {"class": "tool failure", "command": "lint"}
+        known = [{"repo": "a/a", **broken, "tools": ["buf"], "issue": 3}]
+        for tools, new in ((["buf"], 0), (["ktlint"], 1), (["buf", "ktlint"], 1)):
+            stopped = ["stopped"] * len(tools)
+            failure = {**broken, "tools": tools, "messages": stopped}
+            verdict = gate.judge([result("a/a", failure)], known, ["a/a"])
+            self.assertEqual(len(verdict["new"]), new, tools)
+
+    def test_a_tool_failure_names_its_tools(self):
+        failure = {"class": "tool failure", "command": "lint"}
+        failed = [{"tool": "pmd", "message": "stopped"}] * 30 + [{"tool": "buf"}]
+        report = {"stdout": json.dumps({"failed": failed})}
+        record = {"tool_failures": sweep.tool_failures(report)}
+        found = {"stability": {"commands": {"lint": record}}}
+        named = {
+            "messages": ["stopped"] * 30 + [""],
+            "tools": ["pmd"] * 30 + ["buf"],
+        }
+        self.assertEqual(gate.messages(found, failure), named)
+        self.assertEqual(gate.messages(found, PANIC), {})
+
     def test_a_known_failure_without_a_repo_covers_every_repo(self):
         known = [
             {
@@ -80,6 +106,44 @@ class JudgeTest(unittest.TestCase):
         )
         self.assertEqual([row["class"] for row in verdict["new"]], ["panic"])
         self.assertEqual([row["repo"] for row in verdict["known"]], ["a/a", "b/b"])
+
+    def test_a_known_failure_with_a_count_covers_no_more_findings_than_that(self):
+        entry = {
+            "repo": "a/a",
+            "class": "lost finding",
+            "command": "lint",
+            "rule": "F401",
+            "count": 2,
+            "issue": 7,
+        }
+        for count, new in ((1, 0), (2, 0), (3, 1)):
+            verdict = gate.judge(
+                [result("a/a", {**LOST, "count": count})], [entry], ["a/a"]
+            )
+            self.assertEqual(len(verdict["new"]), new, count)
+            self.assertEqual(verdict["gone"], [])
+            self.assertEqual(
+                [entry["found"] for entry in verdict["fewer"]],
+                [1] if count == 1 else [],
+            )
+            self.assertEqual(
+                "F401 in `lint`, 1 instead of 2" in gate.markdown(verdict), count == 1
+            )
+
+    def test_a_repo_that_was_not_compared_keeps_its_known_failures(self):
+        known = [{"repo": name, **LOST, "issue": 7} for name in ("a/a", "b/b", "c/c")]
+        error = {"class": "gate error", "command": "gate", "detail": "TimeoutExpired"}
+        verdict = gate.judge(
+            [result("a/a", error), result("c/c")], known, ["a/a", "b/b", "c/c"]
+        )
+        self.assertEqual([entry["repo"] for entry in verdict["gone"]], ["c/c"])
+
+    def test_an_entry_for_every_repo_stays_while_a_repo_was_not_compared(self):
+        known = [{**LOST, "issue": 7}]
+        planned = ["a/a", "b/b"]
+        for results, gone in (([result("a/a")], 0), (map(result, planned), 1)):
+            verdict = gate.judge(list(results), known, planned)
+            self.assertEqual(len(verdict["gone"]), gone)
 
     def test_a_known_failure_of_some_repos_covers_no_other_repo(self):
         known = [{**LOST, "repos": ["a/a", "b/b"], "reason": "unread before"}]
@@ -106,6 +170,7 @@ class JudgeTest(unittest.TestCase):
                 "new": [{"repo": "a/a", **LOST}],
                 "known": [{"repo": "b/b", **PANIC, "issue": 8}],
                 "gone": [],
+                "fewer": [],
             }
         )
         self.assertIn("| a/a | lost finding | `lint` | F401 1 lost |", text)
@@ -198,6 +263,17 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(sorted(names), sorted(repo["name"] for repo in repos))
         self.assertEqual(len(set(names)), len(names))
 
+    def test_a_shard_that_does_not_exist_is_refused(self):
+        for index in (0, 5):
+            with self.assertRaisesRegex(SystemExit, f"no shard {index} of 4"):
+                gate.shard(gate.load()[0], index, 4)
+
+    def test_two_slow_repos_do_not_share_a_shard(self):
+        repos = [{"name": name, "seconds": seconds} for name, seconds in SLOW]
+        for index in (1, 2):
+            names = [repo["name"] for repo in gate.shard(repos, index, 2)]
+            self.assertEqual(sum(name.startswith("slow/") for name in names), 1)
+
     def test_every_repo_is_pinned_and_every_known_failure_has_an_issue(self):
         repos, known = gate.load()
         for repo in repos:
@@ -209,18 +285,26 @@ class ManifestTest(unittest.TestCase):
             self.assertIsInstance(entry["issue"], int)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class CompareTest(unittest.TestCase):
+    def test_a_lost_finding_says_how_many_were_lost(self):
+        found = collections.Counter({("F401", "a.py", 1): 1, ("F401", "b.py", 2): 2})
+        empty = {command: collections.Counter() for command in gate.COMPARED}
+        with mock.patch.object(
+            gate, "collect", side_effect=[{**empty, "lint": found}, empty]
+        ):
+            failures = gate.compare("any", "old", "new")
+        self.assertEqual([failure["count"] for failure in failures], [3])
 
 
 class RunTest(unittest.TestCase):
     def test_a_repo_that_breaks_the_gate_is_a_failure_and_the_shard_goes_on(self):
+        import contextlib
+        import io
         import json
         import subprocess
         import tempfile
         from pathlib import Path
         from types import SimpleNamespace
-        from unittest import mock
 
         repos = [
             {"name": "a/broken", "url": "u", "commit": "1"},
@@ -240,7 +324,12 @@ class RunTest(unittest.TestCase):
                 mock.patch.object(gate, "load", return_value=(repos, [])) as load,
                 mock.patch.object(gate, "check", side_effect=check),
             ):
-                gate.cmd_run(args)
+                printed = io.StringIO()
+                with contextlib.redirect_stdout(printed):
+                    gate.cmd_run(args)
+            self.assertEqual(
+                printed.getvalue(), "a/broken: gate error\nb/fine: 0 failures\n"
+            )
             load.assert_called_once_with(Path("any.toml"))
             broken = json.loads(
                 (Path(out) / f"{gate.run.slug('a/broken')}.json").read_text()
@@ -258,12 +347,25 @@ class RunTest(unittest.TestCase):
         from pathlib import Path
 
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
-        self.assertGreater(len(repos), 500)
+        self.assertGreater(len(repos), 1000)
         names = {repo["name"] for repo in repos}
         for entry in known:
-            self.assertIn(entry.get("repo"), {None, *names})
+            self.assertLessEqual(
+                {entry.get("repo"), *entry.get("repos", [])}, {None, *names}
+            )
             self.assertTrue(entry.get("reason") or entry.get("issue"))
-            if entry["class"] == "tool failure":
+            if entry["class"] == "tool failure" and "issue" not in entry:
                 self.assertTrue(entry["files"] and entry["message"])
+            if entry["class"] == "lost finding" and "reason" not in entry:
+                self.assertIsInstance(entry["count"], int)
+        keys = [
+            json.dumps({**entry, "files": None, "reason": None, "issue": None})
+            for entry in known
+        ]
+        self.assertEqual(len(set(keys)), len(keys))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
+
+
+if __name__ == "__main__":
+    unittest.main()

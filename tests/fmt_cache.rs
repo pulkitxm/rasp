@@ -50,8 +50,7 @@ fn fmt(root: &Path, cache: Option<&Path>, args: &[&str]) -> String {
         .current_dir(root)
         .env("NO_COLOR", "1")
         .env_remove("GITHUB_ACTIONS")
-        .env_remove("RASP_SHFMT")
-        .env_remove("RASP_CLANG_FORMAT");
+        .env_remove("RASP_SHFMT");
     _ = match cache {
         Some(dir) => command
             .env("RASP_CACHE_DIR", dir)
@@ -98,7 +97,10 @@ fn cached_external_fmt_matches_an_uncached_run() {
     let check = ["--check"];
     let uncached = fmt(root, None, &check);
     assert!(uncached.contains("deploy.sh"), "shfmt ran: {uncached}");
-    assert!(uncached.contains("main.c"), "clang-format ran: {uncached}");
+    assert!(
+        uncached.contains("main.c"),
+        "C files are formatted: {uncached}"
+    );
     assert!(
         !uncached.contains("ok.sh"),
         "clean file not listed: {uncached}"

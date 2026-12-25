@@ -2831,6 +2831,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "landlock"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03795bb5dba9d001e861618f7301289e3ad0bb146d0a8192ff5fd8b06d069087"
+dependencies = [
+ "enumflags2",
+ "libc",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "language-tags"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4436,6 +4447,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-cfamily"
+version = "0.1.6"
+dependencies = [
+ "regex",
+ "rustc-hash",
+ "tempfile",
+ "typed-arena",
+]
+
+[[package]]
 name = "rasp-cli"
 version = "0.1.6"
 dependencies = [
@@ -4466,7 +4487,6 @@ dependencies = [
  "etcetera",
  "faccess",
  "fancy-regex 0.21.0",
- "filedescriptor",
  "flate2",
  "globset",
  "grep-searcher",
@@ -4478,6 +4498,7 @@ dependencies = [
  "json5",
  "jsonc-parser",
  "jsonschema",
+ "landlock",
  "log",
  "lscolors",
  "markdown",
@@ -4496,12 +4517,16 @@ dependencies = [
  "oxc_span",
  "oxc_str",
  "percent-encoding",
+ "petgraph",
  "portable-pty",
+ "postcard",
  "process-wrap",
  "proptest",
  "quick-xml",
+ "rasp-cfamily",
  "rasp-go",
  "rasp-grep",
+ "rasp-infra",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",
  "rasp-oxc-formatter-css",
@@ -4530,6 +4555,7 @@ dependencies = [
  "ruff_python_trivia",
  "ruff_text_size",
  "ruff_workspace",
+ "rustc-hash",
  "rustfix",
  "rustls",
  "rustls-native-certs",
@@ -4590,6 +4616,18 @@ dependencies = [
  "serde_json",
  "termcolor",
  "textwrap",
+]
+
+[[package]]
+name = "rasp-infra"
+version = "0.1.6"
+dependencies = [
+ "regex",
+ "serde_json",
+ "serde_yaml_ng",
+ "unicode-ident",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]
@@ -4864,6 +4902,7 @@ dependencies = [
  "clap_complete_command",
  "clearscreen",
  "colored",
+ "fern",
  "filetime",
  "globwalk",
  "ignore",
@@ -4906,6 +4945,7 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+ "twox-hash",
  "walkdir",
 ]
 

@@ -1,11 +1,21 @@
-use std::path::{Path, PathBuf};
+mod shader;
 
-use anyhow::{Context as _, Result, bail};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+use anyhow::{Result, anyhow, bail};
+use rayon::prelude::*;
 use serde::Deserialize;
 
+use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::mirror::{Mirror, Probe};
+use super::shell_sources::{Library, Script};
+use super::shell_stage::Stage;
+use super::{Crashed, FileFailure, Found, run_bounded, run_tool, why_stopped};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[expect(
@@ -54,7 +64,7 @@ impl Dialect {
         }
     }
 }
-use crate::diagnostic::{Fix, Severity};
+use crate::diagnostic::{Fix, LineIndex, Severity};
 
 pub(crate) static SHFMT: Tool = Tool {
     name: "shfmt",
@@ -147,29 +157,6 @@ pub(crate) fn is_shell(name: &str) -> bool {
     matches!(ext, "sh" | "bash" | "ksh" | "mksh" | "bats")
 }
 
-fn is_shader(text: &str) -> bool {
-    if text.starts_with("#!") {
-        return false;
-    }
-    let start = text.trim_start();
-    start.starts_with("//")
-        || start.starts_with("/*")
-        || text
-            .lines()
-            .take_while(|line| !line.contains("<<"))
-            .any(|line| {
-                [
-                    "#include <",
-                    "#include \"",
-                    "#define ",
-                    "#ifdef ",
-                    "#ifndef ",
-                ]
-                .iter()
-                .any(|directive| line.starts_with(directive))
-            })
-}
-
 fn shfmt_args(options: &ShellFormat) -> Vec<String> {
     let flags = [
         (options.binary_next_line, "-bn"),
@@ -198,7 +185,7 @@ fn shfmt_args(options: &ShellFormat) -> Vec<String> {
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
-    if is_shader(text) {
+    if shader::is_shader(text) {
         return Ok(text.to_owned());
     }
     let formatted = run_shfmt(path, text, options, true)?;
@@ -210,6 +197,137 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
         Err(error) if !is_syntax_error(path, &error) => Err(error),
         _ => Ok(text.to_owned()),
     }
+}
+
+const MOST_SCRIPTS: usize = 64;
+
+pub(crate) fn format_all(files: &[Source<'_>], options: &ShellFormat) -> Results<Formatted> {
+    batches::format(
+        files,
+        batches::share(files.len(), MOST_SCRIPTS),
+        &|files| format_together(files, options),
+        &|path, text| format(path, text, options).map(Formatted::from),
+    )
+}
+
+fn format_together(
+    files: &[Source<'_>],
+    options: &ShellFormat,
+) -> Result<Option<Results<Formatted>>> {
+    let scripts: Vec<Source<'_>> = files
+        .iter()
+        .copied()
+        .filter(|(_, text)| !shader::is_shader(text))
+        .collect();
+    if scripts.is_empty() {
+        return Ok(Some(
+            files
+                .iter()
+                .map(|(_, text)| Ok((*text).to_owned().into()))
+                .collect(),
+        ));
+    }
+    if scripts.iter().any(|(path, _)| path.to_str().is_none()) {
+        return Ok(None);
+    }
+    let mirror = Mirror::new(&scripts)?;
+    mirror.editorconfigs(&scripts)?;
+    let names: Vec<String> = mirror
+        .relative
+        .iter()
+        .map(|name| Path::new(".").join(name).to_string_lossy().into_owned())
+        .collect();
+    let mut args = shfmt_args(options);
+    args.extend([
+        "--apply-ignore".to_owned(),
+        "-l".to_owned(),
+        "-w".to_owned(),
+    ]);
+    args.extend(names.iter().cloned().cycle().take(names.len() * 2));
+    let probe = Probe::new(
+        mirror.root(),
+        "rasp-probe.sh",
+        "if  true\nthen echo a\nfi\n",
+    )?;
+    args.push(probe.path.display().to_string());
+    let limits = crate::child::Limits::per_batch(scripts.len());
+    let output = run_tool(&SHFMT, &args, None, Some(&mirror.cwd()), limits)?;
+    if !probe.was_formatted() {
+        return Ok(None);
+    }
+    let failed = failures(&String::from_utf8_lossy(&output.stderr), &names);
+    let Some(mut failed) = failed.filter(|failed| output.status.success() == failed.is_empty())
+    else {
+        return Ok(None);
+    };
+    let listing = String::from_utf8_lossy(&output.stdout);
+    let known: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let mut listed: HashMap<&str, usize> = HashMap::new();
+    for name in listing.lines().filter(|name| known.contains(name)) {
+        *listed.entry(name).or_default() += 1;
+    }
+    if failed.keys().any(|name| listed.contains_key(name.as_str())) {
+        return Ok(None);
+    }
+    let mut formatted =
+        scripts
+            .iter()
+            .zip(&names)
+            .zip(&mirror.targets)
+            .map(|(((path, text), name), target)| {
+                failed.remove(name).map_or_else(
+                    || {
+                        let changes = listed.get(name.as_str()).copied().unwrap_or(0);
+                        let formatted = mirror.read(target)?;
+                        let is_same = formatted == *text;
+                        if is_same && changes > 0 {
+                            return format(path, text, options).map(Formatted::from);
+                        }
+                        Ok(Formatted {
+                            settled: changes == usize::from(!is_same)
+                                && text.ends_with('\n') == formatted.ends_with('\n'),
+                            passes: changes.max(1),
+                            text: formatted,
+                        })
+                    },
+                    |place| {
+                        let told = format!("{}:{place}", path.display());
+                        Err(anyhow!("{}", super::message::message(&told)))
+                    },
+                )
+            });
+    Ok(files
+        .iter()
+        .map(|(_, text)| {
+            if shader::is_shader(text) {
+                Some(Ok((*text).to_owned().into()))
+            } else {
+                formatted.next()
+            }
+        })
+        .collect())
+}
+
+fn failures(stderr: &str, names: &[String]) -> Option<HashMap<String, String>> {
+    let names: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let mut failed: HashMap<String, String> = HashMap::new();
+    for line in stderr.lines().filter(|line| !line.trim().is_empty()) {
+        let mut known = line
+            .match_indices(':')
+            .map(|(at, _)| line.split_at(at))
+            .filter(|(name, _)| names.contains(name));
+        let (name, place) = known.next().filter(|_| known.next().is_none())?;
+        let place = place.strip_prefix(':')?;
+        if !place.starts_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+        let told = failed.entry(name.to_owned()).or_default();
+        if !told.lines().any(|line| line == place) {
+            told.push_str(place);
+            told.push('\n');
+        }
+    }
+    Some(failed)
 }
 
 fn is_syntax_error(path: &Path, error: &anyhow::Error) -> bool {
@@ -273,18 +391,27 @@ struct Replacement {
     text: String,
 }
 
-fn offset(text: &str, line: usize, column: usize) -> usize {
-    let start = text
-        .split_inclusive('\n')
-        .take(line.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>();
-    let rest = text.get(start..).unwrap_or("");
-    start
-        + rest
-            .char_indices()
-            .nth(column.saturating_sub(1))
-            .map_or(rest.len(), |(at, _)| at)
+struct Indexed {
+    text: String,
+    index: LineIndex,
+}
+
+impl Indexed {
+    fn read(path: &Path) -> Self {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let index = LineIndex::new(&text);
+        Self { text, index }
+    }
+
+    fn offset(&self, line: usize, column: usize) -> usize {
+        let start = self.index.start_of(line).unwrap_or(self.text.len());
+        let rest = self.text.get(start..).unwrap_or("");
+        start
+            + rest
+                .char_indices()
+                .nth(column.saturating_sub(1))
+                .map_or(rest.len(), |(at, _)| at)
+    }
 }
 
 fn keeps_meaning(code: u32, text: &str) -> bool {
@@ -295,93 +422,635 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
     }
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let scripts: Vec<PathBuf> = files
+const GUESSED: [u32; 2] = [2086, 2223];
+
+pub(super) const LEFT_OUT: &str =
+    "SC2071 between variables, SC2086, SC2218, SC2223, SC2248, SC2317 to SC2320, SC2324 and SC2329";
+
+pub(super) fn is_guess(message: &str) -> bool {
+    GUESSED
         .iter()
-        .filter(|file| {
-            !std::fs::read(file).is_ok_and(|text| is_shader(&String::from_utf8_lossy(&text)))
-        })
-        .cloned()
-        .collect();
-    super::lint_batches(SHELLCHECK.name, root, &scripts, |rels| check(root, rels))
+        .any(|code| message.contains(&format!(" SC{code}:")))
 }
 
-fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
-    let mut args = vec!["--format=json1".to_owned(), "--".to_owned()];
-    args.extend_from_slice(rels);
-    let output = run_tool(
-        &SHELLCHECK,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(rels.len()),
-    )?;
-    if output.status.code().is_none_or(|code| code > 1) {
-        bail!("shellcheck failed: {}", super::reason(&output));
+pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
+    files
+        .iter()
+        .filter(|file| {
+            !std::fs::read(file)
+                .is_ok_and(|text| shader::is_shader(&String::from_utf8_lossy(&text)))
+        })
+        .cloned()
+        .collect()
+}
+
+const UNREADABLE: i32 = 2;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Flow {
+    Followed,
+    Ignored,
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let scripts: Vec<Script> = files
+        .par_iter()
+        .filter_map(|file| {
+            let bytes = std::fs::read(file).unwrap_or_default();
+            let text = String::from_utf8_lossy(&bytes);
+            (!shader::is_shader(&text))
+                .then(|| Script::new(crate::engine::relative(root, file), &text))
+        })
+        .collect();
+    let library = Library::new(root, scripts);
+    let run = Run {
+        root,
+        alone: library.scripts.iter().map(|_| OnceLock::new()).collect(),
+        stopped: Mutex::default(),
+        slow: Mutex::default(),
+        broken: Mutex::default(),
+        refused: Mutex::default(),
+        works: AtomicBool::new(false),
+        stage: library
+            .can_be_staged()
+            .then(|| Stage::new(root, &library))
+            .flatten(),
+        library,
+    };
+    let mut together = Vec::new();
+    let all = 0..run.library.scripts.len();
+    if run.stage.is_none() && run.library.fits_the_official_run() {
+        run.lint(vec![all.collect()], &mut together);
+        return run.finish(together);
     }
-    let report: Report =
-        serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
-    let mut found = Vec::new();
-    for comment in report.comments {
-        let severity = match comment.level.as_str() {
-            "error" | "warning" => Severity::Error,
-            _ => Severity::Warn,
+    let large = run.library.large_sources();
+    run.lint(large.iter().map(|at| vec![*at]).collect(), &mut together);
+    let rest = all.filter(|at| !large.contains(at));
+    let batches = if run.stage.is_some() {
+        run.library.staged_batches(&rest.collect::<Vec<_>>())
+    } else {
+        run.library.batches(rest)
+    };
+    run.lint(batches, &mut together);
+    run.finish(together)
+}
+
+#[derive(Debug)]
+struct Failed(String);
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} failed: {}", SHELLCHECK.name, self.0)
+    }
+}
+
+impl std::error::Error for Failed {}
+
+#[derive(Clone)]
+struct Cause {
+    reason: String,
+    lasting: bool,
+}
+
+struct Run<'a> {
+    root: &'a Path,
+    library: Library,
+    alone: Vec<OnceLock<Option<Linted>>>,
+    stopped: Mutex<BTreeMap<usize, Cause>>,
+    slow: Mutex<BTreeMap<usize, Cause>>,
+    broken: Mutex<Option<anyhow::Error>>,
+    refused: Mutex<Option<Failed>>,
+    works: AtomicBool,
+    stage: Option<Stage>,
+}
+
+const SMALLER: usize = 32;
+
+#[derive(Default)]
+struct Batch {
+    found: Vec<Found>,
+    alone: BTreeSet<usize>,
+    smaller: Vec<Vec<usize>>,
+}
+
+impl Batch {
+    fn of(found: Vec<Found>, alone: BTreeSet<usize>) -> Self {
+        Self {
+            found,
+            alone,
+            ..Self::default()
+        }
+    }
+}
+
+fn reason_of(reasons: &Mutex<BTreeMap<usize, Cause>>, at: usize) -> Option<Cause> {
+    let reasons = reasons.lock().unwrap_or_else(PoisonError::into_inner);
+    reasons.get(&at).cloned()
+}
+
+fn remember(reasons: &Mutex<BTreeMap<usize, Cause>>, at: usize, reason: Cause) {
+    let mut reasons = reasons.lock().unwrap_or_else(PoisonError::into_inner);
+    drop(reasons.insert(at, reason));
+}
+
+impl Run<'_> {
+    fn lint(&self, mut batches: Vec<Vec<usize>>, together: &mut Vec<Found>) {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let mut again = BTreeSet::new();
+        while !batches.is_empty() {
+            let runs = run_bounded(std::mem::take(&mut batches), cores, |batch| {
+                self.lint_batch(&batch)
+            });
+            for run in runs {
+                match run {
+                    Ok(run) => {
+                        together.extend(run.found);
+                        again.extend(run.alone);
+                        batches.extend(run.smaller);
+                    }
+                    Err(_) => self.break_off(anyhow!("shellcheck panicked")),
+                }
+            }
+        }
+        self.settle(again);
+    }
+
+    fn why_stopped(&self, error: anyhow::Error) -> Result<Cause> {
+        let lasting = error
+            .downcast_ref::<crate::child::Stopped>()
+            .is_some_and(|stopped| !stopped.ran_out_of_time());
+        let error = match error.downcast::<Failed>() {
+            Ok(failed) => {
+                let reason = failed.to_string();
+                _ = self
+                    .refused
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(failed);
+                return Ok(Cause { reason, lasting });
+            }
+            Err(error) => error,
         };
-        let source = std::fs::read_to_string(root.join(&comment.file)).unwrap_or_default();
-        let start = offset(&source, comment.line, comment.column);
-        let end = offset(&source, comment.end_line, comment.end_column);
-        let safe = source
-            .get(start..end)
-            .is_some_and(|text| keeps_meaning(comment.code, text));
-        let edits = comment.fix.filter(|_| safe).map_or_else(Vec::new, |fix| {
-            fix.replacements
+        let reason = why_stopped(error)?;
+        Ok(Cause { reason, lasting })
+    }
+
+    fn finish(self, together: Vec<Found>) -> Result<Linted> {
+        let broken = self.broken.into_inner();
+        if let Some(error) = broken.unwrap_or_else(PoisonError::into_inner) {
+            return Err(error);
+        }
+        let refused = self.refused.into_inner();
+        if !self.works.into_inner()
+            && let Some(failed) = refused.unwrap_or_else(PoisonError::into_inner)
+        {
+            return Err(failed.into());
+        }
+        let mut linted = Linted::from(Vec::new());
+        let mut settled = HashSet::new();
+        let library = self.library;
+        for (script, alone) in library.scripts.iter().zip(self.alone) {
+            if let Some(alone) = alone.into_inner().flatten() {
+                linted.found.extend(alone.found);
+                linted.failed.extend(alone.failed);
+                linted.lasting.extend(alone.lasting);
+                _ = settled.insert(script.rel.clone());
+            }
+        }
+        linted.found.extend(
+            together
                 .into_iter()
-                .map(|r| Fix {
-                    start: offset(&source, r.line, r.column),
-                    end: offset(&source, r.end_line, r.end_column),
-                    replacement: r.text,
-                })
-                .collect()
+                .filter(|found| !settled.contains(&found.path)),
+        );
+        let mut configs = HashSet::new();
+        linted.found.retain(|found| {
+            library.is_script(&found.path)
+                || configs.insert((
+                    found.path.clone(),
+                    (found.line, found.column),
+                    found.message.clone(),
+                ))
         });
-        found.push(Found {
-            rule: format!("shellcheck/SC{}", comment.code),
-            severity,
-            path: comment.file,
-            line: comment.line,
-            column: comment.column,
-            end_line: comment.end_line,
-            end_column: comment.end_column,
-            message: comment.message,
-            fixes: edits,
+        Ok(linted)
+    }
+
+    fn slow_source(&self, at: usize) -> Option<(usize, Cause)> {
+        let slow = self
+            .slow
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if slow.is_empty() {
+            return None;
+        }
+        let sources = self.library.with_sources([at]);
+        std::iter::once(at)
+            .chain(sources)
+            .find_map(|source| Some((source, slow.get(&source)?.clone())))
+    }
+
+    fn is_broken(&self) -> bool {
+        let broken = self.broken.lock().unwrap_or_else(PoisonError::into_inner);
+        broken.is_some()
+    }
+
+    fn is_settled(&self, at: usize) -> bool {
+        self.alone.get(at).is_some_and(|run| run.get().is_some())
+    }
+
+    fn break_off(&self, error: anyhow::Error) {
+        _ = self
+            .broken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert(error);
+    }
+
+    fn lint_batch(&self, batch: &[usize]) -> Batch {
+        let (slow, members): (BTreeSet<usize>, Vec<usize>) = {
+            let pending = batch.iter().copied().filter(|at| !self.is_settled(*at));
+            let (slow, members): (Vec<usize>, Vec<usize>) =
+                pending.partition(|at| self.slow_source(*at).is_some());
+            (slow.into_iter().collect(), members)
+        };
+        if members.is_empty() || self.is_broken() {
+            return Batch::of(Vec::new(), slow);
+        }
+        if members.len() > 1 && !self.fits_one_command(&members) {
+            let (left, right) = members.split_at(members.len().div_euclid(2));
+            let mut run = self.lint_batch(left);
+            let other = self.lint_batch(right);
+            run.found.extend(other.found);
+            run.alone.extend(other.alone);
+            run.alone.extend(slow);
+            run.smaller.extend(other.smaller);
+            return run;
+        }
+        let error = match self.check(&members, Flow::Followed) {
+            Ok(found) => return Batch::of(found, slow),
+            Err(error) => error,
+        };
+        match self.why_stopped(error) {
+            Ok(reason) => {
+                if let [at] = members.as_slice() {
+                    remember(&self.stopped, *at, reason);
+                }
+            }
+            Err(error) => {
+                self.break_off(error);
+                return Batch::default();
+            }
+        }
+        if members.len() > SMALLER {
+            return Batch {
+                alone: slow,
+                smaller: members.chunks(SMALLER).map(<[usize]>::to_vec).collect(),
+                ..Batch::default()
+            };
+        }
+        let inputs = self.library.with_sources(members.iter().copied());
+        let mut again = self.library.sourced_among(&inputs);
+        again.extend(members);
+        again.extend(slow);
+        Batch::of(Vec::new(), again)
+    }
+
+    fn settle(&self, mut pending: BTreeSet<usize>) {
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let sources: HashMap<usize, BTreeSet<usize>> = pending
+            .iter()
+            .map(|at| {
+                let mut sources = self.library.with_sources([*at]);
+                sources.retain(|source| source != at && pending.contains(source));
+                (*at, sources)
+            })
+            .collect();
+        while !pending.is_empty() {
+            let waits_for = |at: &usize| {
+                let sources = sources.get(at).into_iter().flatten();
+                sources.filter(|source| pending.contains(source))
+            };
+            let in_a_circle = |at: &usize| {
+                waits_for(at).all(|source| sources.get(source).is_some_and(|own| own.contains(at)))
+            };
+            let innermost: Vec<usize> = pending.iter().copied().filter(in_a_circle).collect();
+            let known = |at: &usize| {
+                waits_for(at).next().is_none() || reason_of(&self.stopped, *at).is_some()
+            };
+            let mut ready: Vec<usize> = innermost.iter().copied().filter(known).collect();
+            if ready.is_empty() {
+                ready = innermost;
+            }
+            for at in &ready {
+                _ = pending.remove(at);
+            }
+            for run in run_bounded(ready, cores, |at| self.lint_alone(at)) {
+                if run.is_err() {
+                    self.break_off(anyhow!("shellcheck panicked"));
+                }
+            }
+        }
+    }
+
+    fn lint_alone(&self, at: usize) {
+        let Some(run) = self.alone.get(at) else {
+            return;
+        };
+        if self.is_broken() {
+            return;
+        }
+        _ = run.get_or_init(|| {
+            if let Some((source, cause)) = self.slow_source(at) {
+                let rel = self.rel(source);
+                let cause = Cause {
+                    reason: format!("it reads {rel}, and {}", cause.reason),
+                    ..cause
+                };
+                return Some(self.without_data_flow(at, cause));
+            }
+            let reason = match reason_of(&self.stopped, at) {
+                Some(reason) => Ok(reason),
+                None => match self.check(&[at], Flow::Followed) {
+                    Ok(found) => return Some(found.into()),
+                    Err(error) => self.why_stopped(error),
+                },
+            };
+            match reason {
+                Ok(reason) => {
+                    remember(&self.slow, at, reason.clone());
+                    Some(self.without_data_flow(at, reason))
+                }
+                Err(error) => {
+                    self.break_off(error);
+                    None
+                }
+            }
         });
     }
-    Ok(found)
+
+    fn rel(&self, at: usize) -> String {
+        let script = self.library.scripts.get(at);
+        script.map_or_else(String::new, |script| script.rel.clone())
+    }
+
+    fn without_data_flow(&self, at: usize, cause: Cause) -> Linted {
+        let Cause { reason, lasting } = cause;
+        let run = self.check(&[at], Flow::Ignored);
+        let is_lasting = lasting && run.is_ok();
+        let (found, reason) = match run {
+            Ok(found) => (
+                found,
+                format!(
+                    "{reason} while it followed the data flow, so only the rules that work without it ran; {LEFT_OUT} were left out"
+                ),
+            ),
+            Err(_) => (Vec::new(), reason),
+        };
+        let mut linted = Linted::from(found);
+        if is_lasting {
+            _ = linted.lasting.insert(self.rel(at));
+        }
+        linted.failed.push(FileFailure {
+            tool: SHELLCHECK.name,
+            path: self.rel(at),
+            reason,
+        });
+        linted
+    }
+
+    fn fits_one_command(&self, batch: &[usize]) -> bool {
+        let batch = batch.iter().copied();
+        let inputs = if self.stage.is_some() {
+            batch.collect()
+        } else {
+            self.library.with_all_it_may_source(batch)
+        };
+        self.library.fits_one_command(&inputs)
+    }
+
+    fn check_staged(&self, stage: &Stage, batch: &[usize], flow: Flow) -> Result<Vec<Comment>> {
+        let inputs: BTreeSet<usize> = batch.iter().copied().collect();
+        let is_script = |path: &str| !self.library.found_by(&inputs, [path]).is_empty();
+        let mut args = arguments(&self.library, &inputs, flow);
+        args.insert(1, "--external-sources".to_owned());
+        let limits = crate::child::Limits::per_batch(batch.len());
+        let mut comments = comments(&stage.run(&args, limits)?)?;
+        for comment in &mut comments {
+            if comment.code == 1091
+                && let Some(message) = as_if_not_named(&comment.message, is_script)
+            {
+                comment.message = message;
+            }
+            if let Some(config) = stage.original(&comment.file) {
+                comment.message = comment.message.replace(&comment.file, &config);
+                comment.file = config;
+            }
+        }
+        Ok(comments)
+    }
+
+    fn check_with_sources(&self, batch: &[usize], flow: Flow) -> Result<Vec<Comment>> {
+        let library = &self.library;
+        let mut inputs = library.with_all_it_names(batch.iter().copied());
+        loop {
+            if !library.fits_one_command(&inputs) {
+                let reason = "it sources more scripts than one command can name";
+                return Err(Crashed(reason.to_owned()).into());
+            }
+            let output = run_tool(
+                &SHELLCHECK,
+                &arguments(library, &inputs, flow),
+                None,
+                Some(self.root),
+                crate::child::Limits::per_batch(inputs.len()),
+            )?;
+            let comments = comments(&output)?;
+            let missed: Vec<usize> = library
+                .reached_by(
+                    &inputs,
+                    comments
+                        .iter()
+                        .filter_map(|comment| Some((&*comment.file, unfollowed(comment)?))),
+                )
+                .difference(&inputs)
+                .copied()
+                .collect();
+            if missed.is_empty() {
+                return Ok(comments);
+            }
+            inputs.extend(library.with_all_it_may_source(missed));
+        }
+    }
+
+    fn check(&self, batch: &[usize], flow: Flow) -> Result<Vec<Found>> {
+        let library = &self.library;
+        let comments = match &self.stage {
+            Some(stage) => {
+                let comments = self.check_staged(stage, batch, flow)?;
+                let mut missed = comments.iter().filter_map(unfollowed);
+                if missed.any(|path| library.is_script_on_disk(path)) {
+                    self.check_with_sources(batch, flow)?
+                } else {
+                    comments
+                }
+            }
+            None => self.check_with_sources(batch, flow)?,
+        };
+        if flow == Flow::Followed {
+            self.works.store(true, Ordering::Relaxed);
+        }
+        let wanted: BTreeSet<&str> = batch
+            .iter()
+            .filter_map(|at| Some(library.scripts.get(*at)?.rel.as_str()))
+            .collect();
+        let mut sources: HashMap<String, Indexed> = HashMap::new();
+        Ok(comments
+            .into_iter()
+            .filter(|comment| {
+                wanted.contains(comment.file.as_str()) || !library.is_script(&comment.file)
+            })
+            .filter(|comment| flow == Flow::Followed || !GUESSED.contains(&comment.code))
+            .map(|comment| {
+                let source = sources
+                    .entry(comment.file.clone())
+                    .or_insert_with(|| Indexed::read(&self.root.join(&comment.file)));
+                found(source, comment)
+            })
+            .collect())
+    }
+}
+
+fn as_if_not_named(message: &str, is_script: impl Fn(&str) -> bool) -> Option<String> {
+    let reason = message.strip_prefix("Not following: ")?;
+    let path = if reason.starts_with("<stdin>: ") {
+        "-"
+    } else {
+        let (path, reason) = reason.rsplit_once(": openBinaryFile: ")?;
+        let named = path.trim_end_matches('/');
+        if named != path && reason.contains("Not a directory") && is_script(named) {
+            return None;
+        }
+        path
+    };
+    Some(format!(
+        "Not following: {path} was not specified as input (see shellcheck -x)."
+    ))
+}
+
+fn unfollowed(comment: &Comment) -> Option<&str> {
+    if comment.code != 1091 {
+        return None;
+    }
+    comment
+        .message
+        .strip_prefix("Not following: ")?
+        .split_once(" was not specified as input")
+        .map(|(path, _)| path)
+}
+
+fn arguments(library: &Library, inputs: &BTreeSet<usize>, flow: Flow) -> Vec<String> {
+    let mut args = vec!["--format=json1".to_owned()];
+    if flow == Flow::Ignored {
+        args.push("--extended-analysis=false".to_owned());
+    }
+    args.push("--".to_owned());
+    args.extend(
+        inputs
+            .iter()
+            .filter_map(|at| Some(library.scripts.get(*at)?.rel.clone())),
+    );
+    args
+}
+
+fn comments(output: &std::process::Output) -> Result<Vec<Comment>> {
+    if output
+        .status
+        .code()
+        .is_none_or(|code| code < 0 || code == UNREADABLE)
+    {
+        return Err(Crashed(super::reason(output)).into());
+    }
+    if output.status.code().is_none_or(|code| code > 1) {
+        return Err(Failed(super::reason(output)).into());
+    }
+    serde_json::from_slice(&output.stdout)
+        .map(|report: Report| report.comments)
+        .map_err(|_| Crashed(super::reason(output)).into())
+}
+
+fn found(source: &Indexed, comment: Comment) -> Found {
+    let severity = match comment.level.as_str() {
+        "error" | "warning" => Severity::Error,
+        _ => Severity::Warn,
+    };
+    let start = source.offset(comment.line, comment.column);
+    let end = source.offset(comment.end_line, comment.end_column);
+    let safe = source
+        .text
+        .get(start..end)
+        .is_some_and(|text| keeps_meaning(comment.code, text));
+    let fixes = comment.fix.filter(|_| safe).map_or_else(Vec::new, |fix| {
+        fix.replacements
+            .into_iter()
+            .map(|r| Fix {
+                start: source.offset(r.line, r.column),
+                end: source.offset(r.end_line, r.end_column),
+                replacement: r.text,
+            })
+            .collect()
+    });
+    Found {
+        rule: format!("shellcheck/SC{}", comment.code),
+        severity,
+        path: comment.file,
+        line: comment.line,
+        column: comment.column,
+        end_line: comment.end_line,
+        end_column: comment.end_column,
+        message: comment.message,
+        fixes,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_shader;
+    use super::as_if_not_named;
 
     #[test]
-    fn shader_headers_are_told_from_scripts() {
-        for text in [
-            "#ifndef COMMON_SH\n#define COMMON_SH\n",
-            "#include \"common.sh\"\n",
-            "\nuniform vec4 u_params[2];\n#define u_time u_params[0].x\n",
-            "/*\n * Shared.\n */\nuniform vec4 u_color;\n",
-            "// Noise.\nuniform vec4 u_seed;\n",
+    fn an_absent_source_reads_as_one_that_was_not_named() {
+        for reason in [
+            "does not exist (No such file or directory)",
+            "inappropriate type (is a directory)",
+            "permission denied (Permission denied)",
         ] {
-            assert!(is_shader(text), "{text:?}");
+            assert_eq!(
+                as_if_not_named(
+                    &format!("Not following: ./a: b.sh: openBinaryFile: {reason}"),
+                    |_| true
+                )
+                .as_deref(),
+                Some("Not following: ./a: b.sh was not specified as input (see shellcheck -x).")
+            );
         }
-        for text in [
-            "",
-            "#!/bin/sh\n#define A 1\n",
-            "cat >a.c <<EOF\n#include <stdio.h>\nEOF\n",
-            "# include the helpers\n. ./helpers.sh\n",
-            "#include the helpers\n. ./helpers.sh\n",
-            "/usr/bin/true\n",
+        assert_eq!(
+            as_if_not_named(
+                "Not following: <stdin>: hGetContents: inappropriate type (Is a directory)",
+                |_| true
+            )
+            .as_deref(),
+            Some("Not following: - was not specified as input (see shellcheck -x).")
+        );
+        for same in [
+            "Not following: a source loop.",
+            "Not following: ./b.sh/: openBinaryFile: inappropriate type (Not a directory)",
         ] {
-            assert!(!is_shader(text), "{text:?}");
+            assert_eq!(as_if_not_named(same, |path| path == "./b.sh"), None);
         }
+        let outside =
+            "Not following: /etc/x/: openBinaryFile: inappropriate type (Not a directory)";
+        assert_eq!(
+            as_if_not_named(outside, |_| false).as_deref(),
+            Some("Not following: /etc/x/ was not specified as input (see shellcheck -x).")
+        );
     }
 }

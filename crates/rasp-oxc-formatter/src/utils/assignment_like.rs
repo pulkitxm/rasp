@@ -16,14 +16,17 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments, is_alignable_block_comment},
     },
     print::{
-        BinaryLikeExpression, alias_union_breaks_after_operator, alias_union_owns_break, embed_hug,
-        is_line_ending_trailing_jsdoc_comment, type_alias_left_end, union_prints_itself,
-        up_to_last_line_ending_comment, write_static,
+        BinaryLikeExpression, FormatTypeAnnotation, alias_union_breaks_after_operator,
+        alias_union_owns_break, embed_hug, is_line_ending_trailing_jsdoc_comment,
+        type_alias_left_end, union_prints_itself, up_to_last_line_ending_comment, write_static,
     },
     utils::{
-        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        format_node_without_trailing_comments::{
+            FormatNodeWithoutTrailingComments, format_content_without_comments_after,
+        },
         member_chain::is_member_call_chain,
         object::{format_property_key, write_member_name},
+        statement_body::is_own_line_or_end_of_line_comment,
         tailwindcss::{collapsed_class_list_width, tailwind_context_for_callee},
         typecast::is_cast_target,
     },
@@ -160,12 +163,67 @@ fn format_left_trailing_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
     } else {
         end_of_line_comments
     };
+    // A type cast leads the right-hand side
+    let len =
+        comments.iter().take_while(|comment| !f.comments().has_type_cast_tag(comment)).count();
 
-    FormatTrailingComments::Comments(comments).fmt(f);
+    FormatTrailingComments::Comments(&comments[..len]).fmt(f);
 }
 
 /// The minimum number of overlapping characters between left and right hand side
 const MIN_OVERLAP_FOR_BREAK: u8 = 3;
+
+/// The key of a class property and its `!`, which no line break may precede:
+/// only comments that bring none stay in front of it.
+/// A line comment behind the `!` waits for the end of the member.
+fn write_definite_key<'a>(
+    key: &AstNode<'_, 'a, PropertyKey<'a>>,
+    definite: bool,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let mut key_end = key.span().end;
+    if definite && key.is_computed() {
+        key_end = f.comments().position_after_character(key_end, b']');
+    }
+    if definite && !f.comments().has_trailing_suppression_comment(key_end) {
+        let comments = f.comments().comments_before_character(key_end, b'!');
+        let stay_in_front = comments.iter().all(|comment| {
+            comment.is_block()
+                && !comment.is_multiline_block()
+                && !is_own_line_or_end_of_line_comment(comment)
+        });
+        let end =
+            comments.last().filter(|_| stay_in_front).map_or(key_end, |comment| comment.span.end);
+        let content = format_with(|f| format_property_key(key, f));
+        format_content_without_comments_after(&content, end, f);
+        let marker_end = f.comments().position_after_character(key_end, b'!');
+        // The block comments behind the `!` that end its line go in front of it as well
+        let comments = f.context().comments();
+        let before_colon = comments.comments_before_character(marker_end, b':').len();
+        let on_line = comments.end_of_line_comments_after(marker_end);
+        let behind_marker = if on_line.len() > before_colon { &[] } else { on_line };
+        // A string does not print the comments behind it itself
+        let in_front = if stay_in_front && !key.is_computed() {
+            comments.comments_before(marker_end)
+        } else {
+            &[]
+        };
+        let blocks_len = behind_marker.iter().take_while(|comment| comment.is_block()).count();
+        let (blocks, line_comment) = behind_marker.split_at(blocks_len);
+        let (blocks, line_comment) =
+            if stay_in_front && !blocks.iter().any(Comment::is_multiline_block) {
+                (blocks, line_comment)
+            } else {
+                (&[][..], &[][..])
+            };
+        write!(f, FormatTrailingComments::Comments(in_front));
+        write!(f, [FormatTrailingComments::Comments(blocks), "!"]);
+        write!(f, FormatTrailingComments::Comments(line_comment));
+    } else {
+        format_property_key(key, f);
+        write!(f, definite.then_some("!"));
+    }
+}
 
 impl<'a, 'b> AssignmentLike<'a, 'b> {
     fn write_left(&self, f: &mut JsFormatter<'_, 'a>) -> bool {
@@ -176,17 +234,21 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                         f,
                         [
                             FormatNodeWithoutTrailingComments(&declarator.id()),
-                            declarator.type_annotation()
+                            FormatTypeAnnotation(declarator.type_annotation())
                         ]
                     );
                     format_left_trailing_comments(declarator.id.span().end, f);
                 } else {
+                    if declarator.type_annotation.is_some() {
+                        write!(f, FormatNodeWithoutTrailingComments(&declarator.id()));
+                    } else {
+                        write!(f, declarator.id());
+                    }
                     write!(
                         f,
                         [
-                            declarator.id(),
                             declarator.definite.then_some("!"),
-                            declarator.type_annotation()
+                            FormatTypeAnnotation(declarator.type_annotation())
                         ]
                     );
                 }
@@ -279,15 +341,13 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 if property.readonly {
                     write!(f, ["readonly", space()]);
                 }
-                format_property_key(&property.key(), f);
+                write_definite_key(&property.key(), property.definite, f);
                 if property.optional {
                     write!(f, "?");
                 }
-                if property.definite {
-                    write!(f, "!");
-                }
-                if let Some(type_annotation) = property.type_annotation() {
-                    write!(f, type_annotation);
+                write!(f, FormatTypeAnnotation(property.type_annotation()));
+                if property.value.is_some() {
+                    format_left_trailing_comments(self.left_end(), f);
                 }
 
                 false // Class properties don't use "short" key logic
@@ -308,12 +368,10 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     write!(f, ["override", space()]);
                 }
                 write!(f, ["accessor", space()]);
-                format_property_key(&property.key(), f);
-                if property.definite {
-                    write!(f, "!");
-                }
-                if let Some(type_annotation) = property.type_annotation() {
-                    write!(f, type_annotation);
+                write_definite_key(&property.key(), property.definite, f);
+                write!(f, FormatTypeAnnotation(property.type_annotation()));
+                if property.value.is_some() {
+                    format_left_trailing_comments(self.left_end(), f);
                 }
 
                 false // Class properties don't use "short" key logic
@@ -1079,8 +1137,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 .comments()
                 .printed_line_comment_after(self.left_end())
                 .is_some_and(|comment| last_printed_comment != Some(comment.span));
-            let mut flushes_past_right = is_assignment_like_node
-                && (!operator_line_run.is_empty() || printed_line_comment_before_operator)
+            let is_class_property = matches!(
+                self,
+                AssignmentLike::PropertyDefinition(_) | AssignmentLike::AccessorProperty(_)
+            );
+            let mut flushes_past_right = (is_assignment_like_node || is_class_property)
+                && operator_line_run.is_empty() == printed_line_comment_before_operator
                 && right_leading_run.is_empty()
                 && !matches!(self, AssignmentLike::TSTypeAliasDeclaration(_));
             let natural_layout = flushes_past_right.then(|| {

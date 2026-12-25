@@ -1,0 +1,477 @@
+own = ["crates/rasp-write"]
+
+[[component]]
+name = "Go"
+url = "https://github.com/golang/go"
+version = "go1.27.5"
+commit = "f5502b774a978526436e7e00b1ddcdd37467d183"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-go"]
+files = ["crates/rasp-go/LICENSE-BSD-3-Clause", "crates/rasp-go/PATENTS"]
+
+[[component]]
+name = "golang.org/x/tools"
+url = "https://github.com/golang/tools"
+version = "v0.45.1-0.20260917185718-3dd9077b8066"
+commit = "3dd9077b80666d72d24db9295befc8f90d971975"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-go"]
+files = ["crates/rasp-go/LICENSE-BSD-3-Clause", "crates/rasp-go/PATENTS"]
+
+[[component]]
+name = "protocompile"
+url = "https://github.com/bufbuild/protocompile"
+version = "v0.14.2-0.20261126171244-e0dc630fbef2"
+commit = "e0dc630fbef26bc2cd853c5aa506decbf65129e6"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "buf"
+url = "https://github.com/bufbuild/buf"
+version = "v1.76.0"
+commit = "494aebd61a97f37ecc89458445b1a659d9d23633"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "cel-go"
+url = "https://github.com/cel-expr/cel-go"
+version = "v0.33.4"
+commit = "720ee4f684072e71fb506e773052214711c7eb99"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "protovalidate-go"
+url = "https://github.com/bufbuild/protovalidate-go"
+version = "v1.4.1"
+commit = "273faf71a492b34d1e0a3ddee57ad0d6f1965811"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "protovalidate"
+url = "https://github.com/bufbuild/protovalidate"
+version = "v1.2.0"
+commit = "db025da6a327e2860b48cee1d03911d7ad6f9578"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "Protocol Buffers"
+url = "https://github.com/protocolbuffers/protobuf"
+version = "v36.2"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE"]
+
+[[component]]
+name = "ANTLR runtime for Go"
+url = "https://github.com/antlr4-go/antlr"
+version = "4.13.1"
+commit = "4d7e18847d8881a176db3d7cca909e3f3942a05f"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE"]
+
+[[component]]
+name = "regexp/syntax of Go"
+url = "https://github.com/golang/go"
+version = "1.27"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE"]
+
+[[component]]
+name = "ripgrep"
+url = "https://github.com/BurntSushi/ripgrep"
+version = "16.0.0"
+commit = "669cb4c755db20b26c3af3d923c042ae224c7496"
+license = "Unlicense OR MIT"
+paths = ["crates/rasp-grep"]
+files = [
+  "crates/rasp-grep/COPYING",
+  "crates/rasp-grep/LICENSE-MIT",
+  "crates/rasp-grep/UNLICENSE",
+]
+
+[[component]]
+name = "prettier-plugin-svelte"
+url = "https://github.com/sveltejs/prettier-plugin-svelte"
+version = "4.2.0"
+commit = "183298a9e3eabed84f7801ee6d39822384008a5b"
+license = "MIT"
+paths = ["crates/rasp-svelte-fmt"]
+files = ["crates/rasp-svelte-fmt/LICENSE"]
+
+[[component]]
+name = "clang-format"
+url = "https://github.com/llvm/llvm-project"
+version = "llvmorg-23.1.8"
+license = "Apache-2.0 WITH LLVM-exception"
+paths = ["crates/rasp-cfamily"]
+files = ["crates/rasp-cfamily/LICENSE-LLVM"]
+
+[[component]]
+name = "POSIX regular expressions of LLVM"
+url = "https://github.com/llvm/llvm-project/tree/llvmorg-23.1.8/llvm/lib/Support"
+version = "llvmorg-23.1.8"
+license = "BSD-3-Clause AND Spencer-94"
+paths = ["crates/rasp-cfamily"]
+files = ["crates/rasp-cfamily/LICENSE-REGEX"]
+
+[[component]]
+name = "oxc"
+url = "https://github.com/oxc-project/oxc"
+version = "crates_v0.163.0"
+commit = "fb1f146b8c52beeda053eca28fc0cf0fb48b7c9d"
+license = "MIT"
+repository = "https://github.com/oxc-project/oxc"
+paths = [
+  "crates/rasp-oxc-config",
+  "crates/rasp-oxc-formatter",
+  "crates/rasp-oxc-formatter-core",
+  "crates/rasp-oxc-formatter-css",
+  "crates/rasp-oxc-formatter-graphql",
+  "crates/rasp-oxc-formatter-htmlish",
+  "crates/rasp-oxc-formatter-json",
+  "crates/rasp-oxc-formatter-markdown",
+  "crates/rasp-oxc-formatter-toml",
+  "crates/rasp-oxc-formatter-yaml",
+  "crates/rasp-oxc-language-server",
+  "crates/rasp-oxc-linter",
+  "crates/rasp-oxc-macros",
+  "crates/rasp-oxlint",
+]
+files = ["crates/rasp-oxc*/LICENSE", "crates/rasp-oxlint/LICENSE"]
+
+[[component]]
+name = "Prettier, Biome and ESLint code in oxc"
+url = "https://github.com/oxc-project/oxc/blob/crates_v0.163.0/THIRD-PARTY-LICENSE"
+version = "crates_v0.163.0"
+commit = "fb1f146b8c52beeda053eca28fc0cf0fb48b7c9d"
+license = "MIT"
+paths = [
+  "crates/rasp-oxc-formatter",
+  "crates/rasp-oxc-formatter-core",
+  "crates/rasp-oxc-formatter-css",
+  "crates/rasp-oxc-formatter-graphql",
+  "crates/rasp-oxc-formatter-htmlish",
+  "crates/rasp-oxc-formatter-json",
+  "crates/rasp-oxc-formatter-markdown",
+  "crates/rasp-oxc-formatter-toml",
+  "crates/rasp-oxc-formatter-yaml",
+]
+files = ["crates/rasp-oxc-formatter*/THIRD-PARTY-LICENSE"]
+
+[[component]]
+name = "ESLint and its plugins, ported in oxc"
+url = "https://github.com/oxc-project/oxc/blob/crates_v0.163.0/THIRD-PARTY-LICENSE"
+version = "crates_v0.163.0"
+commit = "fb1f146b8c52beeda053eca28fc0cf0fb48b7c9d"
+license = "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC"
+paths = ["crates/rasp-oxc-linter"]
+files = ["crates/rasp-oxc-linter/THIRD-PARTY-LICENSE"]
+
+[[component]]
+name = "aria-query"
+url = "https://github.com/A11yance/aria-query"
+version = "v5.3.2"
+commit = "f347e71985bbd5fc8307d487af82ca6f6b3c2d56"
+license = "Apache-2.0"
+paths = ["crates/rasp-oxc-linter"]
+files = ["crates/rasp-oxc-linter/LICENSE-aria-query"]
+
+[[component]]
+name = "eslint-plugin-react-refresh"
+url = "https://github.com/ArnaudBarre/eslint-plugin-react-refresh"
+version = "as in oxlint 1.98.0"
+commit = "d867da5ae070f63fc54782c0365bc274fcac4b4f"
+license = "MIT"
+paths = ["crates/rasp-oxc-linter"]
+files = ["crates/rasp-oxc-linter/LICENSE-eslint-plugin-react-refresh"]
+
+[[component]]
+name = "eslint-react"
+url = "https://github.com/Rel1cx/eslint-react"
+version = "as in oxlint 1.98.0"
+commit = "199fd2ccc07747d7deb1c4f37b8e701980cd147b"
+license = "MIT"
+paths = ["crates/rasp-oxc-linter"]
+files = [
+  "crates/rasp-oxc-linter/LICENSE-eslint-react",
+  "crates/rasp-oxc-linter/THIRD-PARTY-LICENSE-eslint-react",
+]
+
+[[component]]
+name = "prettier-plugin-tailwindcss"
+url = "https://github.com/tailwindlabs/prettier-plugin-tailwindcss"
+version = "v0.7.2"
+commit = "28beb4e008b913414562addec4abb8ab261f3828"
+license = "MIT"
+paths = ["crates/rasp-oxc-formatter"]
+files = ["crates/rasp-oxc-formatter/LICENSE-prettier-plugin-tailwindcss"]
+
+[[component]]
+name = "oxc-yaml-parser, libyaml and saphyr"
+url = "https://github.com/oxc-project/oxc-yaml-parser"
+version = "oxc-yaml-parser-v0.0.9"
+commit = "59396c36456dfd67974a07e69d13298196a37b3c"
+license = "MIT"
+paths = ["crates/rasp-oxc-formatter-yaml"]
+files = ["crates/rasp-oxc-formatter-yaml/LICENSE-oxc-yaml-parser"]
+
+[[component]]
+name = "oxc-css-parser and raffia"
+url = "https://github.com/oxc-project/oxc-css-parser"
+license = "MIT"
+stands_for = ["oxc-css-parser"]
+files = ["packaging/licenses/oxc-css-parser.txt"]
+
+[[component]]
+name = "oxc-htmlish-parser"
+url = "https://github.com/oxc-project/oxc-htmlish-parser"
+license = "MIT"
+stands_for = ["oxc-htmlish-parser"]
+files = ["packaging/licenses/oxc-htmlish-parser.txt"]
+
+[[component]]
+name = "oxc-markdown-parser"
+url = "https://github.com/oxc-project/oxc-markdown-parser"
+license = "MIT"
+stands_for = ["oxc-markdown-parser"]
+files = ["packaging/licenses/oxc-markdown-parser.txt"]
+
+[[component]]
+name = "oxc-resolver"
+url = "https://github.com/oxc-project/oxc-resolver"
+license = "MIT"
+stands_for = ["oxc_resolver"]
+files = ["packaging/licenses/oxc-resolver.txt"]
+
+[[component]]
+name = "Ruff and the projects it ports"
+url = "https://github.com/astral-sh/ruff"
+version = "0.17.7"
+commit = "68ee7e86ace3143d849d0b76b1e62da668a8dc91"
+license = "MIT"
+repository = "https://github.com/astral-sh/ruff"
+paths = ["crates/rasp-ruff"]
+files = ["crates/rasp-ruff/LICENSE"]
+
+[[component]]
+name = "Biome"
+url = "https://github.com/biomejs/biome"
+license = "MIT"
+repository = "https://github.com/biomejs/biome"
+files = ["packaging/licenses/biome.txt"]
+
+[[component]]
+name = "fd"
+url = "https://github.com/sharkdp/fd"
+version = "v10.5.2"
+commit = "b2a287b3993768e0ec52f0852916917f23fb2a38"
+license = "MIT OR Apache-2.0"
+paths = ["src/files"]
+files = ["src/files/LICENSE-fd"]
+
+[[component]]
+name = "tokei"
+url = "https://github.com/XAMPPRocky/tokei"
+version = "v15.0.0"
+commit = "c14f744716272fadeb27a74443cdffa0af35f82f"
+license = "MIT OR Apache-2.0"
+paths = ["src/loc", "data/languages.json"]
+files = ["data/LICENSE-tokei"]
+
+[[component]]
+name = "knip"
+url = "https://github.com/webpro-nl/knip"
+version = "knip@6.56.2"
+commit = "9f8ddd482ef69d0ef09406563183903b383a45d8"
+license = "ISC"
+paths = [
+  "src/deadcode/js",
+  "data/knip-plugins.json",
+  "data/knip-global-binaries.json",
+]
+files = ["data/LICENSE-knip"]
+
+[[component]]
+name = "vulture"
+url = "https://github.com/jendrikseipp/vulture"
+version = "v2.16"
+commit = "b0f67ba0044693aa9ec0d38fe460590facc98004"
+license = "MIT"
+paths = ["src/deadcode/python", "data/vulture-whitelists"]
+files = ["data/LICENSE-vulture"]
+
+[[component]]
+name = "codespell and Wikipedia spelling data"
+url = "https://github.com/codespell-project/codespell"
+license = "CC-BY-SA-3.0"
+files = [
+  "packaging/licenses/spelling-data.txt",
+  "packaging/licenses/CC-BY-SA-3.0.txt",
+]
+
+[[component]]
+name = "misspell spelling data"
+url = "https://github.com/client9/misspell"
+license = "MIT"
+files = ["packaging/licenses/misspell.txt"]
+
+[[component]]
+name = "VarCon"
+url = "http://wordlist.aspell.net/"
+license = "LicenseRef-VarCon"
+files = ["packaging/licenses/varcon.txt"]
+acknowledgement = "rasp includes spelling variant data from VarCon, by Kevin Atkinson, Benjamin Titze and contributors, with word lists from the Ispell distribution by Geoff Kuenning. It is a modified version: typos merges and edits the lists, and rasp converts the result into its own lookup table."
+
+[[component]]
+name = "musl"
+url = "https://musl.libc.org/"
+license = "MIT"
+files = ["packaging/licenses/musl.txt"]
+
+[[component]]
+name = "Rust standard library"
+url = "https://github.com/rust-lang/rust"
+license = "MIT OR Apache-2.0"
+files = ["packaging/licenses/rust.txt"]
+
+[[component]]
+name = "Unicode data in the Rust standard library"
+url = "https://github.com/rust-lang/rust/tree/main/library/core/src/unicode"
+license = "Unicode-3.0"
+files = ["packaging/licenses/unicode-3.0.txt"]
+
+[[component]]
+name = "compiler-rt and LLVM libunwind"
+url = "https://github.com/llvm/llvm-project"
+license = "Apache-2.0 WITH LLVM-exception"
+files = ["packaging/licenses/compiler-rt.txt"]
+
+[[component]]
+name = "PCRE2"
+url = "https://github.com/PCRE2Project/pcre2"
+license = "BSD-3-Clause"
+files = ["packaging/licenses/pcre2.txt"]
+
+[[component]]
+name = "sljit"
+url = "https://github.com/zherczeg/sljit"
+license = "BSD-2-Clause"
+files = ["packaging/licenses/sljit.txt"]
+
+[[component]]
+name = "difflib"
+url = "https://github.com/DimaKudosh/difflib"
+license = "MIT"
+stands_for = ["difflib"]
+files = ["packaging/licenses/difflib.txt"]
+
+[[component]]
+name = "fast-glob"
+url = "https://github.com/oxc-project/fast-glob"
+license = "MIT"
+stands_for = ["fast-glob"]
+files = ["packaging/licenses/fast-glob.txt"]
+
+[[component]]
+name = "javascript-globals"
+url = "https://github.com/oxc-project/javascript-globals"
+license = "MIT"
+stands_for = ["javascript-globals"]
+files = ["packaging/licenses/javascript-globals.txt"]
+
+[[component]]
+name = "jsonschema"
+url = "https://github.com/Stranger6667/jsonschema"
+license = "MIT"
+stands_for = ["jsonschema-graph", "jsonschema-regex", "jsonschema-value"]
+files = ["packaging/licenses/jsonschema.txt"]
+
+[[component]]
+name = "lazy-regex"
+url = "https://github.com/Canop/lazy-regex"
+license = "MIT"
+stands_for = ["lazy-regex-proc_macros"]
+files = ["packaging/licenses/lazy-regex.txt"]
+
+[[component]]
+name = "nodejs-built-in-modules"
+url = "https://github.com/oxc-project/nodejs-built-in-modules"
+license = "MIT"
+stands_for = ["nodejs-built-in-modules"]
+files = ["packaging/licenses/nodejs-built-in-modules.txt"]
+
+[[component]]
+name = "objc2"
+url = "https://github.com/madsmtm/objc2"
+license = "MIT"
+stands_for = [
+  "block2",
+  "dispatch2",
+  "objc2",
+  "objc2-core-foundation",
+  "objc2-core-services",
+  "objc2-encode",
+  "objc2-io-kit",
+]
+files = ["packaging/licenses/objc2.txt"]
+
+[[component]]
+name = "oxc-browserslist"
+url = "https://github.com/oxc-project/oxc-browserslist"
+license = "MIT"
+stands_for = ["oxc-browserslist"]
+files = ["packaging/licenses/oxc-browserslist.txt"]
+
+[[component]]
+name = "seahash"
+url = "https://gitlab.redox-os.org/redox-os/seahash"
+license = "MIT"
+stands_for = ["seahash"]
+files = ["packaging/licenses/seahash.txt"]
+
+[[component]]
+name = "selectors"
+url = "https://github.com/servo/stylo"
+license = "MPL-2.0"
+stands_for = ["selectors"]
+files = ["packaging/licenses/stylo.txt"]
+
+[[component]]
+name = "sqruff"
+url = "https://github.com/quarylabs/sqruff"
+license = "Apache-2.0"
+stands_for = ["sqruff-lib", "sqruff-lib-core", "sqruff-lib-dialects"]
+files = ["packaging/licenses/sqruff.txt"]
+
+[[component]]
+name = "typos"
+url = "https://github.com/crate-ci/typos"
+license = "MIT"
+stands_for = [
+  "dictgen",
+  "typos",
+  "typos-cli",
+  "typos-dict",
+  "typos-vars",
+  "varcon-core",
+]
+files = ["packaging/licenses/typos.txt"]
+
+[[component]]
+name = "uuid-simd and vsimd"
+url = "https://github.com/Nugine/simd"
+license = "MIT"
+stands_for = ["uuid-simd", "vsimd"]
+files = ["packaging/licenses/nugine-simd.txt"]

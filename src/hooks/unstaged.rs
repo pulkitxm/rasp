@@ -114,15 +114,20 @@ fn in_the_way(top: &Path, file: &str) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-pub(crate) fn set_aside(top: &Path, files: &[String]) -> Result<Unstaged> {
-    for file in files {
-        if let Some(path) = in_the_way(top, file) {
-            bail!(
-                "{} is no folder any more, but {file} in it is staged; move {0} away or unstage {file}",
-                path.display()
-            );
-        }
+fn has_its_folders(top: &Path, file: &str) -> Result<()> {
+    if let Some(path) = in_the_way(top, file) {
+        bail!(
+            "{} is no folder any more, but {file} in it is staged; move {0} away or unstage {file}",
+            path.display()
+        );
     }
+    Ok(())
+}
+
+pub(crate) fn set_aside(top: &Path, files: &[String]) -> Result<Unstaged> {
+    files
+        .iter()
+        .try_for_each(|file| has_its_folders(top, file))?;
     let mut unstaged = Unstaged {
         top: top.to_owned(),
         dir: dir(top)?,
@@ -167,22 +172,13 @@ impl Unstaged {
             let from = self.top.join(file);
             let at = self.dir.join(file);
             let there = from.symlink_metadata().is_ok();
-            let folders: Vec<&Path> = from
+            has_its_folders(&self.top, file)?;
+            let missing = from
                 .ancestors()
                 .skip(1)
                 .take_while(|folder| *folder != self.top)
-                .collect();
-            if let Some(blocking) = folders
-                .iter()
-                .find(|folder| folder.is_symlink() || (folder.exists() && !folder.is_dir()))
-            {
-                bail!(
-                    "{} is not a folder any more, but {file} is staged; stage that change too or unstage {file}, then commit again",
-                    blocking.display()
-                );
-            }
-            let missing = folders.iter().filter(|folder| !folder.exists());
-            self.made.extend(missing.map(|folder| folder.to_path_buf()));
+                .filter(|folder| !folder.exists());
+            self.made.extend(missing.map(Path::to_path_buf));
             if there {
                 move_file(&from, &at)?;
             }

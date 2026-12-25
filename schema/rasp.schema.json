@@ -125,6 +125,12 @@
     },
     "limits": {
       "$ref": "#/$defs/Limits"
+    },
+    "check": {
+      "$ref": "#/$defs/Gate"
+    },
+    "spell": {
+      "$ref": "#/$defs/Gate"
     }
   },
   "title": "rasp.toml",
@@ -303,6 +309,17 @@
           "items": {
             "$ref": "#/$defs/FmtOverride"
           }
+        },
+        "off": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Formatter"
+          },
+          "default": []
+        },
+        "strict": {
+          "type": "boolean",
+          "default": false
         },
         "print_width": {
           "type": [
@@ -983,6 +1000,24 @@
         "files"
       ]
     },
+    "Formatter": {
+      "type": "string",
+      "enum": [
+        "shfmt",
+        "gofmt",
+        "swift-format",
+        "ktlint",
+        "dart",
+        "terraform",
+        "rustfmt",
+        "clang-format",
+        "google-java-format",
+        "buf",
+        "mago",
+        "rubocop",
+        "sqruff"
+      ]
+    },
     "LocConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -1543,6 +1578,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "strict": {
+          "type": "boolean",
+          "default": false
+        },
         "python": {
           "type": "object",
           "additionalProperties": true,
@@ -1556,6 +1595,9 @@
         },
         "terraform": {
           "$ref": "#/$defs/TerraformLint"
+        },
+        "protobuf": {
+          "$ref": "#/$defs/ProtobufLint"
         },
         "links": {
           "$ref": "#/$defs/LinksLint"
@@ -1611,6 +1653,20 @@
             "string",
             "null"
           ]
+        },
+        "skip_plugins": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "ProtobufLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skip_plugins": {
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -3231,6 +3287,16 @@
           "format": "uint64",
           "minimum": 0,
           "default": null
+        }
+      }
+    },
+    "Gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strict": {
+          "type": "boolean",
+          "default": false
         }
       }
     }

@@ -5,6 +5,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use super::Linter;
 use super::java::{Engine, JavaLint};
 use super::project_formatter::and_more;
+use crate::fmt::LeftAlone;
 
 type Setup = (&'static str, &'static str);
 
@@ -180,25 +181,23 @@ fn other_php_formatter(known: &mut HashMap<PathBuf, Found>, folder: &Path) -> Fo
     other
 }
 
-pub(super) fn formats_php(path: &Path) -> bool {
+pub(super) fn formats_php(path: &Path) -> Result<(), LeftAlone> {
     static KNOWN: LazyLock<Mutex<HashMap<PathBuf, Found>>> = LazyLock::new(Mutex::default);
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let Some(folder) = path.parent() else {
-        return true;
+        return Ok(());
     };
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let other = other_php_formatter(&mut known, folder).filter(|(_, tool)| *tool != MAGO);
     drop(known);
-    let Some((config, tool)) = other else {
-        return true;
-    };
-    super::project_formatter::left_alone(
-        "PHP",
-        &config,
-        tool,
-        "add a mago.toml to format them with mago",
-    );
-    false
+    other.map_or(Ok(()), |(config, tool)| {
+        Err(super::project_formatter::formatted_by(
+            tool,
+            &config,
+            &path,
+            "add a mago.toml to use mago",
+        ))
+    })
 }
 
 fn unread(linter: Linter, java: &JavaLint) -> Option<(&'static [Setup], &'static str)> {

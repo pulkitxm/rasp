@@ -38,7 +38,7 @@ const guide: CommandGuide = {
       title: "How it works",
       blocks: [
         "rasp walks the paths you give it, or the project root, and picks a formatter for each file from its extension or name. The walk skips what `.gitignore`, `.raspignore`, `[files] exclude` and `.prettierignore` exclude, plus the files listed with `--ignore-path`. ruff finds the Python files itself, and rasp passes it the paths that `.raspignore` and `[files] exclude` skip, so one exclude list covers every language; `.prettierignore` and `--ignore-path` do not apply to Python. Files no formatter handles are left alone.",
-        "One run has two parts. Python files (`.py`, `.pyi`, `.ipynb`) go to ruff's formatter, which runs inside rasp with ruff's own command line parser, so every `ruff format` flag works and the output is what ruff prints. Every other file goes to the engine in the tables below. Python code blocks in a `.md` file, fenced as `python`, `py`, `python3`, `py3`, `pyi` or `pycon`, are formatted by ruff with the settings it would use for that file, as `ruff format` does, and the file still counts once. A fence inside an HTML block, such as one right under a `<div>` with no blank line between them, is raw HTML in Markdown, so rasp leaves it as written. So is a fence that holds a piece copied out of a list or a call, such as `timeout=30,`, because on its own the comma would turn it into a tuple. ruff prints its report for each Python file first, then rasp prints one line per other changed file and one total that counts the files of both parts, so the ✓ or ✗ matches the exit code. The exit code is the higher of the two parts. When a run has only Python files, the output is exactly ruff's, summary included. With `--diff`, or a ruff `--output-format` that is not text, ruff prints its own summary and rasp's total counts only the other files. With `--check --output-format json` or `json-lines`, the whole output is one JSON array, or one object per line, in ruff's shape: ruff's entries for Python files, an `unformatted` entry for each other file that would change and a `failed-to-format` entry for each file rasp could not format, with no text summary.",
+        "One run has two parts. Python files (`.py`, `.pyi`, `.ipynb`) go to ruff's formatter, which runs inside rasp with ruff's own command line parser, so every `ruff format` flag works and the output is what ruff prints. Every other file goes to the engine in the tables below. Python code blocks in a `.md` file, fenced as `python`, `py`, `python3`, `py3`, `pyi` or `pycon`, are formatted by ruff with the settings it would use for that file, as `ruff format` does, and the file still counts once. A fence inside an HTML block, such as one right under a `<div>` with no blank line between them, is raw HTML in Markdown, so rasp leaves it as written. So is a fence that holds a piece copied out of a list or a call, such as `timeout=30,`, because on its own the comma would turn it into a tuple. ruff prints its report for each Python file first, then rasp prints one line per other changed file and one total that counts the files of both parts, so the ✓ or ✗ matches the exit code. The exit code is the higher of the two parts. When a run has only Python files, the output is exactly ruff's, summary included. With `--diff`, or a ruff `--output-format` that is not text, ruff prints its own summary and rasp's total counts only the other files. With `--check --output-format json`, the whole output is one object: `diagnostics` holds entries in ruff's shape (ruff's entries for Python files, an `unformatted` entry for each other file that would change and a `failed-to-format` entry for each file rasp could not format) and `skipped` holds the `path` and `reason` of each file that was left out. With `json-lines`, each entry of `diagnostics` is one line, and each left out file is one line of the form `{\"skipped\": {\"path\": ..., \"reason\": ...}}`. There is no text summary.",
         "`rasp fmt --help` lists ruff format's flags, which pass straight through for Python, together with the flags rasp adds for the other languages, such as `--staged`, `--changed`, `-l` and `--stdin-filepath`. Every option is described under Options on this page.",
         { h3: "Engines compiled into rasp" },
         {
@@ -48,11 +48,12 @@ const guide: CommandGuide = {
           },
         },
         "SQL is also compiled in: `.sql` files are rewritten with the layout and keyword case rules of sqruff 0.44.0 that your config enables. Its other fixes can change what a query does, so only `rasp lint --fix` applies them. `rasp fmt` and `rasp lint` leave out what `.sqruffignore` and `.sqlfluffignore` name. `rasp fmt` formats a file statement by statement and has no size limit of its own below 10 MiB. A file with `noqa` comments, settings inside it, a templater, mixed line endings, a statement or client command that only the [second reading](/docs/languages/) of rasp knows or, if the dialect is ANSI, Athena or Redshift, a backslash is formatted as a whole, and sqruff gives up on such a file when it has more than a few hundred kilobytes. `rasp lint` skips a file larger than 20,000 bytes and prints a warning. If your config sets `large_file_skip_byte_limit`, both follow it; `0` turns the limit off. With `large_file_skip_fail = True` such a file fails the run.",
-        "Before rasp writes a SQL file, it reads the old and the new text with a second reader that sqruff has no part in, and compares them word by word: names, values, strings, operators and comments. White space and the case of keywords may differ, and a comma or an operator may move past a comment. When anything else differs, the file stays as it was, rasp names it with the line, and `rasp fmt` ends with exit code 2. A file that sqruff cannot parse also stays as it was and is named in a warning, so check that the dialect is right when you see one. When no config sets a dialect, rasp [chooses one](/docs/languages/) for each file that `ansi` cannot read, and says which. With `--range`, a SQL file stays as it was when formatting only those lines would change the code. In both cases `rasp fmt --check` ends with exit code 2, because it could not check the file.",
+        "Before rasp writes a SQL file, it reads the old and the new text with a second reader that sqruff has no part in, and compares them word by word: names, values, strings, operators and comments. White space may differ, the case of a word may differ only where a capitalisation rule fixed that very word, and a comma or an operator may move past a comment. When anything else differs, the file stays as it was, rasp names it with the line, and `rasp fmt` ends with exit code 2. A file that sqruff cannot parse also stays as it was and is named in a warning, so check that the dialect is right when you see one. When no config sets a dialect, rasp [chooses one](/docs/languages/) for each file that `ansi` cannot read, and says which. With `--range`, a SQL file stays as it was when formatting only those lines would change the code or the case of a name. In both cases `rasp fmt --check` ends with exit code 2, because it could not check the file.",
         "Client commands such as `\\connect` and template tags such as `{{ ref('a') }}` stay byte for byte in a SQL file, and the SQL around them is formatted. Such a file is formatted as a whole, up to 1 MiB.",
+        "Terraform is compiled in too: `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files get the output of `terraform fmt` 1.17.3, checked on 16,355 files of 50 public repositories, without the Terraform binary. `.proto` files get the output of `buf format` 1.76.0, checked on 13,137 files of 56 public repositories, without buf.",
         "Go is compiled in too: `.go` files are formatted by a port of gofmt from Go 1.27.5 that gives the same bytes as gofmt, so no Go toolchain is needed.",
         { h3: "Official tools" },
-        "For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install, and files of that language are skipped when the tool is not found. Each file's result is kept in rasp's [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool's version, a config file it reads, such as `.editorconfig`, `rustfmt.toml` or `.clang-format`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.",
+        'For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install. When one is not found, rasp names it, fails the files of that language and exits `2`. To leave a language alone, name its formatter under `[fmt]`, as in `off = ["rubocop", "ktlint"]`: `buf`, `clang-format`, `dart`, `gofmt`, `google-java-format`, `ktlint`, `mago`, `rubocop`, `rustfmt`, `shfmt`, `sqruff`, `swift-format` or `terraform`. rasp then does not run it and counts the files as left out on purpose. Each file\'s result is kept in rasp\'s [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool\'s version, a config file it reads, such as `.editorconfig` or `rustfmt.toml`, or an environment variable it reads changes. `RASP_NO_CACHE=1` runs every tool again.',
         {
           table: {
             head: ["Language", "Files", "Formatter", "Source"],
@@ -64,24 +65,11 @@ const guide: CommandGuide = {
                 "managed",
               ],
               [
-                "Terraform",
-                "`.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl`, `.tfquery.hcl`",
-                "terraform fmt 1.17.3",
-                "managed",
-              ],
-              [
-                "C, C++, CUDA, Objective-C++",
-                "`.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.mm`, `.cu`, `.cuh` and more",
-                "clang-format 23.1.8",
-                "managed",
-              ],
-              [
                 "Java",
                 "`.java`",
                 "google-java-format 2.0.0",
                 "managed native build, or the jar on your JDK",
               ],
-              ["Protocol Buffers", "`.proto`", "buf format 1.76.0", "managed"],
               ["PHP", "`.php`", "mago 1.66.3", "managed"],
               [
                 "Kotlin",
@@ -138,6 +126,14 @@ const guide: CommandGuide = {
               text: "Write nothing. Print a unified diff of every change and exit `1` if there is one.",
             },
             {
+              flag: "--strict",
+              text: "Exit `2` when a file that should have been formatted or checked was not. Also `strict = true` under `[fmt]`, or `RASP_STRICT=1`.",
+            },
+            {
+              flag: "-u, --ignore-unknown",
+              text: "Do not fail for a named file that rasp has no formatter for, as with Prettier's flag of the same name. It is still counted as skipped. Files that a `rasp hooks` command selects through a placeholder such as `{staged_files}` are treated the same way.",
+            },
+            {
               flag: "-l, --list-different",
               text: "Write nothing. Print only the paths of files that would change, one per line, for scripts. Python files are listed too, and files that cannot be formatted are reported on stderr.",
             },
@@ -189,7 +185,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--stdin-filepath <PATH>",
-              text: "Read the file from stdin, format it as if it lived at `PATH`, and print the result. The path picks the language and the config. `--stdin-filename` is an alias.",
+              text: "Read the file from stdin, format it as if it lived at `PATH`, and print the result. The path picks the language and the config. A path that no formatter handles is an error, unless ruff's `extension` setting maps it to Python. A `-` after it changes nothing, except that a name without an extension, like `SConstruct`, is then read as Python, as `ruff format` does. A file or a flag that chooses files cannot be given beside it. `--stdin-filename` is an alias.",
             },
             {
               flag: "--range <START-END>",
@@ -236,7 +232,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "`[fmt]`",
-              "Options for every file: `print_width`, `tab_width`, `use_tabs`, `end_of_line`, `single_quote`, `semi`, `trailing_comma` and the rest of the Prettier options in the table below, in snake case.",
+              'Options for every file: `print_width`, `tab_width`, `use_tabs`, `end_of_line`, `single_quote`, `semi`, `trailing_comma` and the rest of the Prettier options in the table below, in snake case. `off` lists the formatters of other languages that rasp must not run, such as `off = ["rubocop"]`.',
             ],
             [
               "`[fmt.javascript]`, `[fmt.json]`, `[fmt.css]`, `[fmt.markdown]`, `[fmt.html]`, `[fmt.yaml]`, `[fmt.toml]`, `[fmt.graphql]`",
@@ -305,21 +301,25 @@ const guide: CommandGuide = {
           table: {
             head: ["Exit code", "Meaning"],
             rows: [
-              ["`0`", "Every file is formatted, or was formatted."],
+              [
+                "`0`",
+                "Every file rasp could format is formatted, or was formatted. Files left out on purpose are counted as `skipped`.",
+              ],
               [
                 "`1`",
                 "With `--check`, `--diff` or `-l`, at least one file would change.",
               ],
               [
                 "`2`",
-                "A file could not be formatted, for example because it does not parse, a Prettier or Ruff config could not be loaded, or a usage error such as `--range` with more than one file. Prettier exits `2` in the same cases.",
+                "A file could not be formatted, for example because it does not parse, cannot be read, its formatter is not installed or ran past the limits, a Prettier or Ruff config could not be loaded, or a usage error such as `--range` with more than one file. So does a named file that rasp has no formatter for, unless `--ignore-unknown` is set, a named path that is not a regular file, and with `--check` a file whose formatter never settles or a YAML file that only ERB completes. With `--strict`, so does any file that should have been formatted or checked and was not. Prettier exits `2` in most of the same cases.",
               ],
             ],
           },
         },
-        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
-        "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx was left unformatted: formatting it would change what MDX reads`. That does not change the exit code.",
-        "A YAML file that is no YAML before its `<% %>` tags run, such as a Rails `database.yml`, is left untouched with one line that says so, and that does not change the exit code. A syntax error in a YAML file without such tags still fails.",
+        "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code unless the run is strict.",
+        "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx was left unformatted: formatting it would change what MDX reads`. That does not change the exit code when rasp writes files, unless the run is strict, and `--check` fails for it.",
+        "Every file ends as formatted, failed or skipped, and rasp counts each. The skipped ones are files that are not UTF-8 text or hold a NUL byte, files over 10 MiB, lockfiles and minified files, files your Prettier or Biome setup leaves out, Swift, Kotlin and Java files that another formatter of the project owns, SQL that sqruff cannot parse in the dialect of the project, pages with template code that a new layout could break, files set to a Prettier `parser` that rasp does not have, YAML that only ERB completes, a file whose formatter never settles, a language whose formatter is in `off` under `[fmt]`, and a named file that is listed in an ignore file. A Svelte file with code that does not parse is formatted around that code and also counts as skipped. The total ends in `1 file skipped` behind a `⊘` rather than a `✓`, a warning says why unless the name or your own config left the file out, and `--output-format json` lists each in `skipped`. Any other file that does not parse has failed: rasp names it, prints where the parser stopped and exits 2. sqruff does not know every statement of every database, so SQL it cannot parse is left as it is with a warning, and `--check` and `rasp lint` fail for it: set `dialect` under `[sql]` in `rasp.toml` or under `[sqruff]` in `.sqruff`, or list the file in `.sqruffignore`.",
+        "In CI, make the run strict with `--strict`, `strict = true` under `[fmt]` in `rasp.toml`, or `RASP_STRICT=1`: a file that should have been formatted or checked and was not then makes the run exit 2. Files left out on purpose, such as lockfiles, minified, generated and binary files and those your own config or ignore files exclude, are still counted and do not fail it. Under GitHub Actions, rasp adds one warning annotation for each reason a file was skipped.",
       ],
     },
     {
@@ -383,7 +383,8 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt, and the Terraform and Protocol Buffers formatters are rasp's own and are compared with the official binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "C, C++, CUDA and Objective-C++ go through a Rust port of clang-format 23.1.8 compiled into rasp. It reads `.clang-format`, `_clang-format` and `.clang-format-ignore` and supports every predefined style and option. Its output is compared byte for byte with clang-format on files of well-known projects, listed in the [parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-cfamily/PARITY.md).",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {
@@ -410,14 +411,16 @@ const guide: CommandGuide = {
         {
           list: [
             "A second `rasp fmt` changes nothing. When a file changes, rasp formats the result again until the text settles and writes the settled text, so `rasp fmt --check` passes right after `rasp fmt`. A file that is already formatted takes one pass. Python files and notebooks always take one pass, written by Ruff's own formatter. This matters where the reference formatter changes its own output when run again: rasp then gives what repeated runs of that formatter end at, not what its first run gives. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass, google-java-format 2.0.0 re-indents the continuation of a long string it split, and clang-format 23.1.8 moves comments inside multi-line macros.",
-            "When a formatter alternates between several texts, rasp always writes the same one, the shortest. A file that still changes after 16 passes, or whose formatted text its own formatter rejects, is left as it was and reported.",
-            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped and its file is reported as `skipped` without failing the run. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
+            "When a formatter alternates between several texts, rasp always writes the same one, the shortest. A file that still changes after 16 passes, or 48 for the C family, or whose formatted text its own formatter rejects, is left as it was and reported.",
+            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped. Its file is left as it was and reported as `failed`, the other files are formatted, and the run exits `2`, with `--check` too. Vendored folders (`vendor`, `Vendor`, `external`, and every spelling of `third_party` and `3rdparty`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
+            "C family files are formatted until the layout settles, so a second run changes nothing, also where clang-format needs several runs: about 1 file in 140 of the projects in the parity report. rasp runs up to 48 passes on them. A comment after the closing brace of a namespace is only corrected when it names a namespace, where clang-format also replaces a `TODO` or a link. Braces around the call of a macro and the text that a macro of the file quotes stay as they are. Before a file is written, rasp compares its code before and after. In the rare case that clang-format's layout would change the code, such as `a <<< b` becoming `a < < < b` or a `__LINE__` moving to another line, the file is reported with `formatting would change the code, the file is left as it is` and the run exits `2`.",
             "Django and Jinja tags and the expressions of TYPO3 Fluid templates in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",
             "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning.",
-            "An HTML page with server code, such as `<% %>` in ERB and EJS or the `% if` lines of Mako, stays as written, and so does one with FreeMarker or Velocity directives. The same goes for a page of October CMS or Winter CMS, whose settings above the `==` line are no HTML. A warning names the page.",
+            "An HTML page with server code, such as `<% %>` in ERB and EJS or the `% if` lines of Mako, stays as written, and so does one with FreeMarker or Velocity directives. The same goes for a page of October CMS or Winter CMS, whose settings above the `==` line are no HTML. A warning names the page, and a strict run fails on it; list it in `.prettierignore` to skip it.",
             'Prettier configs written in JavaScript are read without running them when they are built from object and array literals, local constants, `require()` and `import` of other config files or of a shared config package in `node_modules`, spreads, destructuring (`const { plugins, ...config } = require("../.prettierrc.js")`), `export default` of a constant, `export { default } from`, member access, `??` and `||`, `String.raw`, and TypeScript `satisfies` and `as`. Plugins given as objects are noted and ignored, like plugin names.',
             'In Markdown, MkDocs admonitions, collapsible blocks and content tabs (`!!! note`, `??? tip`, `=== "Tab"`) keep their indented text as written. Pages under the `docs_dir` of a `mkdocs.yml` or `zensical.toml` indent the content of list items by four spaces, which is what MkDocs and Zensical need to nest it, and so does any page with such a block inside a list item.',
             "Markdown code between the Liquid tags `{% highlight %}` and `{% endhighlight %}`, or between `{{< highlight >}}` and `{{< /highlight >}}` in Hugo, stays as written.",
+            "The text between other Hugo tags such as `{{< tabs >}}` and `{{< /tabs >}}`, and the body of a MyST directive that is not Markdown, such as `:::{code-block}`, stay as written too.",
             "A config that computes its options, such as one that calls a function, is evaluated with `node` the way Prettier loads it, once per config file per run. Without `node` on `PATH`, rasp reports that config once, with a hint, and exits 2.",
             "rasp points ruff's own cache at the `ruff` folder of its cache directory, so nothing is written to `.ruff_cache` in the project. `rasp cache stats` shows its size and `rasp cache clean` removes it.",
             "The first run that meets a managed language downloads its formatter, so it is slower. Downloads are retried, and files whose tool cannot be downloaded fail with exit `2` while the rest are formatted; [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains both, and `RASP_OFFLINE=1`. Set `RASP_TOOLS_DIR` to cache tools somewhere you can save between CI runs.",

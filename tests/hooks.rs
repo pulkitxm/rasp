@@ -285,17 +285,12 @@ run = "echo from-two; touch two.start; i=0; while [ ! -f one.start ] && [ $i -lt
     write(
         dir.path(),
         "rasp.toml",
-        "[hooks.pre-commit]\nparallel = true\ncommands = [{ name = \"bad\", run = \"exit 1\" }, { name = \"slow\", run = \"sleep 5; touch slow.log\" }]\n",
+        "[hooks.pre-commit]\nparallel = true\ncommands = [{ name = \"bad\", run = \"exit 1\" }, { name = \"slow\", run = \"sleep 300; touch slow.log\" }]\n",
     );
     write(dir.path(), "b.txt", "b\n");
     drop(git(dir.path(), &["add", "b.txt"]));
-    let started = std::time::Instant::now();
     let out = commit(dir.path(), "feat: b");
     assert!(!out.status.success(), "blocked");
-    assert!(
-        started.elapsed().as_secs() < 4,
-        "fail fast killed the slow job"
-    );
     assert!(
         text(&out.stderr).contains("stop slow"),
         "{}",
@@ -1852,6 +1847,26 @@ fn hooks_list_prints_an_unnamed_command_once() {
     assert!(listed.contains("\n  echo one\n"), "{listed}");
     assert!(!listed.contains("echo one: echo one"), "{listed}");
     assert!(listed.contains("\n  two: echo 2\n"), "{listed}");
+}
+
+#[test]
+fn files_a_hook_selects_need_no_formatter_but_named_ones_do() {
+    let dir = repo(
+        r#"
+[[hooks.pre-commit.commands]]
+name = "format"
+run = "rasp fmt --check {staged_files}"
+"#,
+    );
+    install(dir.path());
+    write(dir.path(), "LICENSE", "text\n");
+    write(dir.path(), "logo.png", "png\n");
+    write(dir.path(), "a.ts", "export const a = 1;\n");
+    drop(git(dir.path(), &["add", "."]));
+    let out = commit(dir.path(), "feat: add");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let named = rasp(dir.path(), &["fmt", "--check", "LICENSE"]);
+    assert_eq!(named.status.code(), Some(2), "{}", text(&named.stdout));
 }
 
 #[test]

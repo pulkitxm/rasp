@@ -104,8 +104,9 @@ rescue StandardError, LoadError
   true
 end
 
-request['files'].each do |name, text, folder|
+format = lambda do |name, text, folder|
   turn.synchronize { started = now.call }
+  SyntaxErrors.first = nil
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
@@ -126,14 +127,30 @@ request['files'].each do |name, text, folder|
     end
   end
   source.close
-  text = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
-  turn.synchronize do
-    started = nil
-    answer.call(refusal ? { 'refused' => refusal } : { 'text' => status <= 1 ? text : nil })
-  end
+  turn.synchronize { started = nil }
+  after = File.binread(printed).force_encoding(Encoding::UTF_8) if status <= 1
+  [refusal, SyntaxErrors.first, after]
 ensure
   $stdin = input
   $stdout = output
+end
+
+request['files'].each do |name, text, folder|
+  refusal, broken, once = format.call(name, text, folder)
+  piped = Gem.win_platform? ? once&.gsub("\r\n", "\n") : once
+  tried = once && !broken && piped != text
+  settled = tried && format.call(name, piped, folder) == [nil, nil, once]
+  turn.synchronize do
+    answer.call(
+      if refusal
+        { 'refused' => refusal }
+      elsif broken
+        { 'broken' => broken }
+      else
+        { (settled ? 'settled' : 'text') => once }
+      end
+    )
+  end
 end
 
 exit!(0)
