@@ -1,0 +1,22 @@
+[
+{"config": "only_rules:\n  - trailing_comma\n", "examples": [
+{"path": "1.swift", "source": "let foo = [1, 2, 3]", "findings": []},
+{"path": "2.swift", "source": "let foo = []", "findings": []},
+{"path": "3.swift", "source": "let foo = [:]", "findings": []},
+{"path": "4.swift", "source": "let foo = [1: 2, 2: 3]", "findings": []},
+{"path": "5.swift", "source": "let foo = [Void]()", "findings": []},
+{"path": "6.swift", "source": "let example = [ 1,\n 2\n // 3,\n]", "findings": []},
+{"path": "7.swift", "source": "foo([1: \"\\(error)\"])", "findings": []},
+{"path": "8.swift", "source": "let foo = [Int]()", "findings": []},
+{"path": "9.swift", "source": "let foo = [1, 2, 3,]", "findings": ["1:19 warning: Collection literals should not have trailing commas"], "fixed": "let foo = [1, 2, 3]"},
+{"path": "10.swift", "source": "let foo = [1, 2, 3, ]", "findings": ["1:19 warning: Collection literals should not have trailing commas"], "fixed": "let foo = [1, 2, 3 ]"},
+{"path": "11.swift", "source": "let foo = [1, 2, 3   ,]", "findings": ["1:22 warning: Collection literals should not have trailing commas"], "fixed": "let foo = [1, 2, 3   ]"},
+{"path": "12.swift", "source": "let foo = [1: 2, 2: 3, ]", "findings": ["1:22 warning: Collection literals should not have trailing commas"], "fixed": "let foo = [1: 2, 2: 3 ]"},
+{"path": "13.swift", "source": "struct Bar {\n let foo = [1: 2, 2: 3, ]\n}", "findings": ["2:23 warning: Collection literals should not have trailing commas"], "fixed": "struct Bar {\n let foo = [1: 2, 2: 3 ]\n}"},
+{"path": "14.swift", "source": "let foo = [1, 2, 3,] + [4, 5, 6,]", "findings": ["1:19 warning: Collection literals should not have trailing commas", "1:32 warning: Collection literals should not have trailing commas"], "fixed": "let foo = [1, 2, 3] + [4, 5, 6]"},
+{"path": "15.swift", "source": "let example = [ 1,\n2,\n // 3,\n]", "findings": ["2:2 warning: Collection literals should not have trailing commas"], "fixed": "let example = [ 1,\n2\n // 3,\n]"},
+{"path": "16.swift", "source": "let foo = [\"אבג\", \"αβγ\", \"🇺🇸\",]", "findings": ["1:32 warning: Collection literals should not have trailing commas"], "fixed": "let foo = [\"אבג\", \"αβγ\", \"🇺🇸\"]"},
+{"path": "17.swift", "source": "class C {\n #if true\n func f() {\n let foo = [1, 2, 3,]\n }\n #endif\n}", "findings": ["4:20 warning: Collection literals should not have trailing commas"], "fixed": "class C {\n #if true\n func f() {\n let foo = [1, 2, 3]\n }\n #endif\n}"},
+{"path": "18.swift", "source": "foo([1: \"\\(error)\",])", "findings": ["1:19 warning: Collection literals should not have trailing commas"], "fixed": "foo([1: \"\\(error)\"])"}
+]}
+]

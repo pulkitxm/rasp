@@ -223,6 +223,18 @@ todo-comments = "error"`}</code></pre>
       </tr>
       <tr>
         <td>
+          <a href="#ruby">
+            <code>[ruby]</code>
+          </a>
+        </td>
+        <td>table</td>
+        <td>
+          Whether Ruby files pass when rasp cannot follow all of their RuboCop
+          setup.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <a href="#rules">
             <code>[rules]</code>
           </a>
@@ -450,20 +462,19 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     and <code>memory</code> for each file. In <code>rasp lint</code>, the file
     is listed under <code>failed</code>, so the run is incomplete, and a linter
     that checks a batch runs parts of the batch again until the file is found,
-    so the other files are still checked. A Dockerfile that crashes hadolint is
-    listed the same way. When rasp itself is interrupted or terminated, it stops
-    these processes and their children first. Only <code>go vet</code> and{" "}
-    <code>cargo clippy</code> run without these limits, because they build whole
-    projects.
+    so the other files are still checked. When rasp itself is interrupted or
+    terminated, it stops these processes and their children first. Only{" "}
+    <code>go vet</code> and <code>cargo clippy</code> run without these limits,
+    because they build whole projects.
   </p>
   <p>
     A shell script that takes ShellCheck past a limit is linted once more
     without following its data flow, which is what grows without bound, and so
-    is a workflow whose <code>run</code> script does the same under actionlint.
-    The file is still listed under <code>failed</code>, with the rules that were
-    left out. A script that sources such a file is linted together with it in
-    the same way and names it. A workflow that does not end either way is linted
-    without ShellCheck.
+    is a script inside a workflow or a Dockerfile. The file is still listed
+    under <code>failed</code>, with the rules that were left out. A script that
+    sources such a file is linted together with it in the same way and names it.
+    A script inside a workflow or a Dockerfile that does not end either way is
+    named by its line, and the run exits <code>2</code>.
   </p>
   <dl>
     <dt>
@@ -472,16 +483,19 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     <dd>
       Seconds a tool may run per file. A tool that checks a batch of files gets
       that many seconds for each file in the batch. The Java and Kotlin tools,
-      shellcheck, rustfmt, <code>dart format</code>, shfmt and mago share the
-      time of a batch instead: one <code>timeout</code> and a 64th of it for
-      each file. Default <code>120</code>; <code>0</code> turns the limit off.
+      shellcheck, <code>dart format</code>, shfmt and mago share the time of a
+      batch instead: one <code>timeout</code> and a 64th of it for each file.
+      The scripts of one workflow or Dockerfile may take shellcheck four times
+      as long together, and a file over that limit fails the run. Default{" "}
+      <code>120</code>; <code>0</code>
+      turns these limits off.
     </dd>
     <dt>
       <code>memory</code>
     </dt>
     <dd>
       MiB of resident memory one tool process and the processes it starts, such
-      as the shellcheck runs of actionlint, may use together. Default{" "}
+      as the compiler that a linter runs, may use together. Default{" "}
       <code>4096</code>; <code>0</code> turns the limit off.
     </dd>
     <dt>
@@ -502,6 +516,32 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
 timeout = 300
 memory = 8192
 total_memory = 6144`}</code></pre>
+
+  <h2 id="ruby">ruby</h2>
+  <p>
+    rasp checks Ruby with the cops it has built in. Some setups need more: your
+    own cops, an extension such as rubocop-rails, a gem that{" "}
+    <code>inherit_gem</code> names and that is not installed, a{" "}
+    <code>.rubocop</code> file or <code>RUBOCOP_OPTS</code> with options such as{" "}
+    <code>--only</code>. A RuboCop on the <code>PATH</code> that fits does this
+    work. Without one, <code>rasp fmt</code> and <code>rasp lint</code> name
+    what they did not follow and where, leave those files as they are and end
+    with exit code <code>2</code>.
+  </p>
+  <dl>
+    <dt>
+      <code>allow_unfollowed_settings</code>
+    </dt>
+    <dd>
+      <code>true</code> accepts the gap: the files are checked and rewritten
+      with everything rasp can follow, a warning names the rest, and the exit
+      code does not change because of it. Files below a configuration that
+      inherits from a missing gem are left alone and counted as not checked.
+      Default <code>false</code>.
+    </dd>
+  </dl>
+  <pre><code>{`[ruby]
+allow_unfollowed_settings = true`}</code></pre>
 
   <h2 id="rules">rules</h2>
   <p>

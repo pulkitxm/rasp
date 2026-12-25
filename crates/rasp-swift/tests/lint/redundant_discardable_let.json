@@ -1,0 +1,22 @@
+[
+{"config": "only_rules:\n  - redundant_discardable_let\n", "examples": [
+{"path": "1.swift", "source": "_ = foo()", "findings": []},
+{"path": "2.swift", "source": "if let _ = foo() { }", "findings": []},
+{"path": "3.swift", "source": "guard let _ = foo() else { return }", "findings": []},
+{"path": "4.swift", "source": "let _: ExplicitType = foo()", "findings": []},
+{"path": "5.swift", "source": "while let _ = SplashStyle(rawValue: maxValue) { maxValue += 1 }", "findings": []},
+{"path": "6.swift", "source": "async let _ = await foo()", "findings": []},
+{"path": "11.swift", "source": "let _ = foo()", "findings": ["1:1 warning: Prefer `_ = foo()` over `let _ = foo()` when discarding a result from a function"], "fixed": "_ = foo()"},
+{"path": "12.swift", "source": "if _ = foo() { let _ = bar() }", "findings": ["1:16 warning: Prefer `_ = foo()` over `let _ = foo()` when discarding a result from a function"], "fixed": "if _ = foo() { _ = bar() }"},
+{"path": "13.swift", "source": "var body: some View {\n    let _ = foo()\n    if cond {\n        let _ = bar()\n    }\n    Text(\"Hello, World!\")\n}", "findings": ["2:5 warning: Prefer `_ = foo()` over `let _ = foo()` when discarding a result from a function", "4:9 warning: Prefer `_ = foo()` over `let _ = foo()` when discarding a result from a function"]},
+{"path": "14.swift", "source": "@ViewBuilder\nfunc bar() -> some View {\n    let _ = foo()\n    return Text(\"Hello, World!\")\n}", "findings": ["3:5 warning: Prefer `_ = foo()` over `let _ = foo()` when discarding a result from a function"], "fixed": "@ViewBuilder\nfunc bar() -> some View {\n    _ = foo()\n    return Text(\"Hello, World!\")\n}"},
+{"path": "15.swift", "source": "#Preview {\n    let _ = foo()\n    return Text(\"Hello, World!\")\n}", "findings": ["2:5 warning: Prefer `_ = foo()` over `let _ = foo()` when discarding a result from a function"], "fixed": "#Preview {\n    _ = foo()\n    return Text(\"Hello, World!\")\n}"},
+{"path": "16.swift", "source": "static var previews: some View {\n    let _ = foo()\n    Text(\"Hello, World!\")\n}", "findings": ["2:5 warning: Prefer `_ = foo()` over `let _ = foo()` when discarding a result from a function"]}
+]},
+{"config": "only_rules:\n  - redundant_discardable_let\nredundant_discardable_let:\n  ignore_swiftui_view_bodies: true\n", "examples": [
+{"path": "7.swift", "source": "//\n// ignore_swiftui_view_bodies: true\n//\n\nvar body: some View {\n    let _ = foo()\n    if cond {\n        let _ = bar()\n    }\n    return Text(\"Hello, World!\")\n}\n", "findings": []},
+{"path": "8.swift", "source": "//\n// ignore_swiftui_view_bodies: true\n//\n\n@ViewBuilder\nfunc bar() -> some View {\n    let _ = foo()\n    Text(\"Hello, World!\")\n}\n", "findings": []},
+{"path": "9.swift", "source": "//\n// ignore_swiftui_view_bodies: true\n//\n\n#Preview {\n    let _ = foo()\n    Text(\"Hello, World!\")\n}\n", "findings": []},
+{"path": "10.swift", "source": "//\n// ignore_swiftui_view_bodies: true\n//\n\nstatic var previews: some View {\n    let _ = foo()\n    #if DEBUG\n    let _ = bar()\n    #else\n    let _ = baz()\n    #endif\n    Text(\"Hello, World!\")\n}\n", "findings": []}
+]}
+]

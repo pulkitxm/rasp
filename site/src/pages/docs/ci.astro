@@ -838,8 +838,8 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
     key holds the runner OS, the pipeline, the rasp version and the commit. It
     falls back to an earlier cache for the same OS, pipeline and version, then
     for the same OS and pipeline. The formatters and linters that rasp
-    downloads, such as ShellCheck or hadolint, have a cache of their own that
-    all pipelines share, and it is saved again only when a tool was added. On
+    downloads, such as ShellCheck or shfmt, have a cache of their own that all
+    pipelines share, and it is saved again only when a tool was added. On
     another CI, restore <code>~/.cache/rasp/tools</code> or the folder in{" "}
     <code>RASP_TOOLS_DIR</code> from your cache.
   </p>
@@ -959,11 +959,11 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
     </li>
     <li>
       <code>lint</code> and <code>fmt</code> exit 2 when a program that the
-      project needs is not installed, such as Java, the Dart SDK, RuboCop, Go or
-      cargo, and name it. To do without a linter, turn it off under{" "}
-      <code>[rules]</code>, such as <code>rubocop = "off"</code>. To do without
-      a formatter, name it under <code>[fmt]</code>, such as{" "}
-      <code>off = ["rubocop"]</code>. <code>doctor</code> runs only its own
+      project needs is not installed, such as Java, the Dart SDK, Go or cargo,
+      and name it. To do without a linter, turn it off under{" "}
+      <code>[rules]</code>, such as <code>ktlint = "off"</code>. To do without a
+      formatter, name it under <code>[fmt]</code>, such as{" "}
+      <code>off = ["ktlint"]</code>. <code>doctor</code> runs only its own
       rules, oxlint, ruff and SwiftLint, and exits 2 when one of those cannot
       run.
     </li>

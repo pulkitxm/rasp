@@ -35,7 +35,7 @@ impl Ran {
     }
 }
 
-const OVERRIDES: [&str; 31] = [
+const OVERRIDES: [&str; 28] = [
     "CI",
     "RASP_ACTIONLINT",
     "RASP_BUF",
@@ -54,15 +54,12 @@ const OVERRIDES: [&str; 31] = [
     "RASP_MAGO",
     "RASP_PMD",
     "RASP_RUBOCOP",
-    "RASP_RUSTFMT",
     "RASP_RUSTUP",
     "RASP_SHELLCHECK",
     "RASP_SHFMT",
     "RASP_STRICT",
     "RUBOCOP_OPTS",
     "XDG_CONFIG_HOME",
-    "RASP_SWIFTLINT",
-    "RASP_SWIFT_FORMAT",
     "RASP_TERRAFORM",
     "RASP_TFLINT",
     "JAVA_HOME",
@@ -171,14 +168,6 @@ const LINTERS: &[Lints] = &[
         off: "shellcheck",
     },
     Lints {
-        files: &[("Dockerfile", "\u{feff}FROM alpine:3")],
-        unchecked: &["Dockerfile"],
-        config: "",
-        program: "hadolint",
-        problem: DOWNLOADED,
-        off: "hadolint",
-    },
-    Lints {
         files: &[(
             ".github/workflows/ci.yml",
             "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls\n",
@@ -188,17 +177,6 @@ const LINTERS: &[Lints] = &[
         program: "shellcheck",
         problem: DOWNLOADED,
         off: "actionlint",
-    },
-    Lints {
-        files: &[
-            ("a.swift", "let a = 1\n"),
-            (".swiftlint.yml", "disabled_rules: []\n"),
-        ],
-        unchecked: &["a.swift"],
-        config: "",
-        program: "swiftlint",
-        problem: DOWNLOADED,
-        off: "swiftlint",
     },
     Lints {
         files: &[("a.php", "<?php\n\n$a = 1;\n")],
@@ -247,18 +225,6 @@ const LINTERS: &[Lints] = &[
         program: "the Dart SDK",
         problem: FROM_THE_HOST,
         off: "dart",
-    },
-    Lints {
-        files: &[
-            ("a.rb", "puts 1\n"),
-            ("Gemfile", ""),
-            (".rubocop.yml", "AllCops:\n  NewCops: enable\n"),
-        ],
-        unchecked: &["Gemfile", "a.rb"],
-        config: "",
-        program: "RuboCop",
-        problem: FROM_THE_HOST,
-        off: "rubocop",
     },
     Lints {
         files: &[
@@ -367,8 +333,13 @@ fn a_linter_that_is_turned_off_may_be_missing() {
         }
         for rules in [
             format!(
-                "[rules]\n{0} = \"off\"\n\"{0}/one\" = \"error\"\n",
-                case.off
+                "[rules]\n{0} = \"off\"\n\"{0}/{1}\" = \"error\"\n",
+                case.off,
+                if case.off == "actionlint" {
+                    "shellcheck"
+                } else {
+                    "one"
+                }
             ),
             format!(
                 "[rules]\n{0} = \"off\"\n\n[[overrides]]\nfiles = [\"**\"]\nrules = {{ {0} = \"warn\" }}\n",
@@ -386,12 +357,12 @@ fn a_linter_that_is_turned_off_may_be_missing() {
 #[test]
 fn only_the_files_of_the_missing_linter_count() {
     let project = Bare::new(&[
-        ("a.rb", "puts 1\n"),
-        ("old/b.rb", "puts 2\n"),
+        ("a.kt", "val a = 1\n"),
+        ("old/b.kt", "val b = 2\n"),
         ("app.py", "import os\n"),
         (
             "rasp.toml",
-            "[[overrides]]\nfiles = [\"old/**\"]\nrules = { rubocop = \"off\" }\n",
+            "[[overrides]]\nfiles = [\"old/**\"]\nrules = { ktlint = \"off\" }\n",
         ),
     ]);
     let ran = project.rasp(&["lint", "--output-format", "json"]);
@@ -400,9 +371,9 @@ fn only_the_files_of_the_missing_linter_count() {
     let report = ran.report();
     assert_eq!(report["filesChecked"], 1, "{both}");
     assert_eq!(report["diagnostics"][0]["rule"], "ruff/F401", "{both}");
-    assert_eq!(report["skipped"][0]["path"], "a.rb", "{both}");
+    assert_eq!(report["skipped"][0]["path"], "a.kt", "{both}");
     assert!(report["skipped"][0].get("byDesign").is_none(), "{both}");
-    assert_eq!(report["skipped"][1]["path"], "old/b.rb", "{both}");
+    assert_eq!(report["skipped"][1]["path"], "old/b.kt", "{both}");
     assert_eq!(report["skipped"][1]["byDesign"], true, "{both}");
     assert!(both.contains("did not lint 1 file;"), "{both}");
 }
@@ -497,8 +468,8 @@ fn a_workflow_can_do_without_shellcheck() {
             ("rasp.toml", &format!("[rules]\n{rule} = \"off\"\n")),
         ]);
         let ran = project.rasp(&["lint"]);
+        assert_eq!(ran.code, Some(0), "{}", ran.both());
         assert!(!ran.both().contains("shellcheck"), "{}", ran.both());
-        assert!(ran.stderr.contains("actionlint"), "{}", ran.both());
     }
     let project = Bare::new(&[
         (".github/workflows/ci.yml", workflow),
@@ -514,7 +485,7 @@ fn a_workflow_can_do_without_shellcheck() {
 
 #[test]
 fn a_file_from_stdin_does_not_need_the_tools_of_the_project() {
-    let project = Bare::new(&[("a.rb", "puts 1\n")]);
+    let project = Bare::new(&[("a.kt", "val a = 1\n")]);
     for args in [
         &["lint", "--stdin-filename", "b.py", "-"][..],
         &["lint", "-"],
@@ -525,7 +496,7 @@ fn a_file_from_stdin_does_not_need_the_tools_of_the_project() {
         ] {
             let ran = project.piped(&[args, more].concat(), "x = 1\n");
             assert_eq!(ran.code, Some(0), "{args:?}: {}", ran.both());
-            assert!(!ran.both().contains("RuboCop"), "{}", ran.both());
+            assert!(!ran.both().contains("Java"), "{}", ran.both());
         }
     }
 }
@@ -533,11 +504,9 @@ fn a_file_from_stdin_does_not_need_the_tools_of_the_project() {
 #[test]
 fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
     let files = [
-        ("a.rb", "x=1\n"),
         ("a.kt", "val a=1\n"),
         ("a.dart", "var a=1;\n"),
         ("a.php", "<?php\n$a=1;\n"),
-        ("a.swift", "let a=1;\n"),
     ];
     let project = Bare::new(&files);
     let ran = project.rasp(&["lint", "--fix", "--output-format", "json"]);
@@ -550,11 +519,7 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
         .map(|failure| failure["tool"].as_str().unwrap().to_owned())
         .collect();
     tools.sort();
-    assert_eq!(
-        tools,
-        ["Java", "RuboCop", "mago", "swiftlint", "the Dart SDK"],
-        "{both}"
-    );
+    assert_eq!(tools, ["Java", "mago", "the Dart SDK"], "{both}");
     for (path, text) in files {
         assert_eq!(
             std::fs::read_to_string(project.root.join(path)).unwrap(),
@@ -572,11 +537,8 @@ const FORMATTERS: &[(&str, &str, &str, &str)] = &[
         "google-java-format",
         "google-java-format",
     ),
-    ("a.rb", "x=1\n", "RuboCop", "rubocop"),
     ("a b/a.kt", "val a=1\r\n", "Java", "ktlint"),
     ("a.dart", "var a=1;", "the Dart SDK", "dart"),
-    ("a.rs", "fn  a(){}\n", "rustfmt", "rustfmt"),
-    ("a.swift", "let  a=1\n", "swift-format", "swift-format"),
 ];
 
 #[test]
@@ -684,12 +646,6 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
             "let  a=1\n",
         ),
         (
-            "a.md",
-            "# a\n",
-            "a.swift",
-            "// swift-format-ignore-file\nlet  a=1\n",
-        ),
-        (
             "kotlin/build.gradle.kts",
             "plugins { id(\"com.ncorti.ktfmt.gradle\") }\n",
             "kotlin/a.kt",
@@ -700,25 +656,6 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
             "root = true\n\n[*.kt]\nktlint = disabled\n",
             "a.kt",
             "val a=1\n",
-        ),
-        (
-            "rust/rustfmt.toml",
-            "ignore = [\"a.rs\"]\n",
-            "rust/a.rs",
-            "fn  a(){}\n",
-        ),
-        (
-            "rustfmt.toml",
-            "disable_all_formatting = true\n",
-            "a.rs",
-            "fn  a(){}\n",
-        ),
-        ("a.md", "# a\n", "a.rs", "#![rustfmt::skip]\nfn  a(){}\n"),
-        (
-            "x/.rubocop.yml",
-            "AllCops:\n  Exclude:\n    - gen/**/*\n    - !ruby/regexp /old/\n",
-            "x/gen/b.rb",
-            "x=1\n",
         ),
     ] {
         let project = Bare::new(&[(config, setting), (file, text)]);
@@ -746,12 +683,6 @@ fn files_that_the_project_keeps_from_the_formatter_are_skipped_on_purpose() {
 #[test]
 fn files_that_the_project_keeps_from_the_linter_do_not_need_it() {
     for (config, setting, file) in [
-        (
-            ".rubocop.yml",
-            "AllCops:\n  Exclude:\n    - gen/**/*\n",
-            "gen/b.rb",
-        ),
-        ("README.txt", "a\n", "tmp/a.rb"),
         (
             "analysis_options.yaml",
             "analyzer:\n  exclude: [lib/gen/**]\n",
@@ -791,38 +722,10 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
         ),
         (
             "lint",
-            ".rubocop.yml",
-            "AllCops:\n  Exclude:\n    - db/**\n",
-            "db/migrate/x.rb",
-            "x=1\n",
-        ),
-        (
-            "fmt",
-            ".rubocop.yml",
-            "AllCops:\n  Exclude:\n    - \"**/*\"\n",
-            ".x.rb",
-            "x=1\n",
-        ),
-        (
-            "lint",
             "w{{x}}/Cargo.toml",
             "[package]\nname = \"a\"\n",
             "w{{x}}/src/lib.rs",
             "pub fn a() {}\n",
-        ),
-        (
-            "lint",
-            ".rubocop",
-            "--config strict.yml\n",
-            "tmp/x.rb",
-            "x=1\n",
-        ),
-        (
-            "lint",
-            ".rubocop.yml",
-            "A: &b\n  Exclude: []\nAllCops:\n  <<: *b\n",
-            "tmp/x.rb",
-            "x=1\n",
         ),
         (
             "fmt",
@@ -844,34 +747,6 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
             "[package] # {{a}}\nname = \n",
             "src/lib.rs",
             "pub fn a() {}\n",
-        ),
-        (
-            "lint",
-            ".rubocop.yml",
-            "inherit_from: base.yml\n",
-            "tmp/x.rb",
-            "x=1\n",
-        ),
-        (
-            "fmt",
-            "a.txt",
-            "",
-            "a.rs",
-            "mod t {\n    #![rustfmt::skip]\n    fn  a(){}\n}\n",
-        ),
-        (
-            "fmt",
-            "a.txt",
-            "",
-            "a.rs",
-            "const A: &str = \"\n#![rustfmt::skip]\n\";\n",
-        ),
-        (
-            "fmt",
-            "a.txt",
-            "",
-            "a.swift",
-            "let  a=1\n// swift-format-ignore-file\n",
         ),
         (
             "lint",
@@ -900,45 +775,22 @@ fn files_that_only_look_kept_from_the_tool_still_need_it() {
 }
 
 #[test]
-fn a_folder_above_the_project_is_no_reason_to_leave_ruby_out() {
-    let config = "AllCops:\n  Exclude:\n    - \"**/vendor/**/*\"\n";
-    let project = Bare::new(&[
-        ("vendor/app/.git/HEAD", "ref: refs/heads/main\n"),
-        ("vendor/app/.rubocop.yml", config),
-        ("vendor/app/a.rb", "x=1\n"),
-        ("nested/.rubocop.yml", "AllCops:\n  Exclude:\n    - k/*\n"),
-        ("nested/k/a.rb", "x=1\n"),
-        ("nested/k/.rubocop.yml", "AllCops:\n  NewCops: enable\n"),
-        ("alone/.rubocop.yml", "AllCops:\n  Exclude:\n    - k/*\n"),
-        ("alone/k/a.rb", "x=1\n"),
-    ]);
-    let ran = project.rasp(&["lint", "alone/k/a.rb"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    for file in ["vendor/app/a.rb", "nested/k/a.rb"] {
-        for command in ["lint", "fmt"] {
-            let ran = project.rasp(&[command, file]);
-            assert_eq!(ran.code, Some(2), "{command} {file}: {}", ran.both());
-            assert!(
-                ran.both().contains("RuboCop is not installed"),
-                "{command} {file}: {}",
-                ran.both()
-            );
-        }
+fn a_built_in_formatter_still_formats_files_that_only_look_left_out() {
+    for (file, text) in [
+        (
+            "a.rs",
+            "mod t {\n    #![rustfmt::skip]\n    fn  a(){}\n}\nfn  b(){}\n",
+        ),
+        (
+            "a.rs",
+            "const A: &str = \"\n#![rustfmt::skip]\n\";\nfn  b(){}\n",
+        ),
+        ("a.swift", "let  a=1\n// swift-format-ignore-file\n"),
+    ] {
+        let project = Bare::new(&[(file, text)]);
+        let ran = project.rasp(&["fmt", "--check", file]);
+        assert_eq!(ran.code, Some(1), "{text}: {}", ran.both());
     }
-}
-
-#[test]
-fn a_rubocop_config_of_the_user_can_replace_the_defaults() {
-    let project = Bare::new(&[("tmp/x.rb", "x=1\n")]);
-    let ran = project.rasp(&["lint"]);
-    assert_eq!(ran.code, Some(0), "{}", ran.both());
-    std::fs::write(
-        project.nothing.join(".rubocop.yml"),
-        "AllCops:\n  Exclude: []\n",
-    )
-    .unwrap();
-    let ran = project.rasp(&["lint"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
 }
 
 #[test]
@@ -1048,7 +900,8 @@ fn a_marker_is_read_from_the_text_on_stdin() {
     let plain = "fn  a(){}\n";
     let project = Bare::new(&[("marked.rs", marked), ("plain.rs", plain)]);
     let ran = project.piped(&["fmt", "--stdin-filepath", "marked.rs"], plain);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert_eq!(ran.stdout, "fn a() {}\n");
     let ran = project.piped(&["fmt", "--stdin-filepath", "plain.rs"], marked);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
     assert_eq!(ran.stdout, marked);
@@ -1075,51 +928,14 @@ fn an_editorconfig_that_cannot_be_read_turns_nothing_off() {
 }
 
 #[test]
-fn ruby_is_left_out_only_by_the_config_that_rubocop_reads() {
-    let project = Bare::new(&[
-        (".rubocop.yml", "AllCops:\n  Exclude: []\n"),
-        ("above/.git/HEAD", "ref: refs/heads/main\n"),
-        ("above/tmp/x.rb", "x=1\n"),
-        ("a[1]/.git/HEAD", "ref: refs/heads/main\n"),
-        ("a[1]/gen/x.rb", "x=1\n"),
-        ("app/rasp.toml", ""),
-        ("app/Gemfile", ""),
-        ("app/x.rb", "x=1\n"),
-    ]);
-    let ran = project.rasp(&["lint", "above/tmp/x.rb"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    project.write(
-        ".rubocop.yml",
-        "AllCops:\n  Exclude:\n    - app/**/*\n    - \"**/gen/*\"\n",
-    );
-    for file in ["app/x.rb", "a[1]/gen/x.rb"] {
-        let ran = Ran::new(
-            &project
-                .command(&["lint", file.rsplit_once('/').unwrap().1])
-                .current_dir(project.root.join(file).parent().unwrap())
-                .output()
-                .unwrap(),
-        );
-        assert_eq!(ran.code, Some(2), "{file}: {}", ran.both());
-    }
-}
-
-#[test]
 fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
-    for (family, rule, file) in [
-        ("rubocop", "rubocop/Layout/SpaceAroundOperators", "a.rb"),
-        ("ktlint", "ktlint/standard/indent", "a.kt"),
-    ] {
-        let config = format!(
-            "[rules]\n{family} = \"off\"\n\"{rule}\" = \"warn\"\n\n[[overrides]]\nfiles = [\"{file}\"]\nrules = {{ \"{rule}\" = \"off\" }}\n"
-        );
-        let project = Bare::new(&[(file, "a = 1\n"), ("rasp.toml", &config)]);
-        let ran = project.rasp(&["lint"]);
-        assert_eq!(ran.code, Some(0), "{}", ran.both());
-        project.write(&format!("b{file}"), "a = 1\n");
-        let ran = project.rasp(&["lint"]);
-        assert_eq!(ran.code, Some(2), "{}", ran.both());
-    }
+    let config = "[rules]\nktlint = \"off\"\n\"ktlint/standard/indent\" = \"warn\"\n\n[[overrides]]\nfiles = [\"a.kt\"]\nrules = { \"ktlint/standard/indent\" = \"off\" }\n";
+    let project = Bare::new(&[("a.kt", "a = 1\n"), ("rasp.toml", config)]);
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    project.write("b.kt", "a = 1\n");
+    let ran = project.rasp(&["lint"]);
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
 }
 
 #[cfg(target_os = "linux")]
@@ -1127,12 +943,12 @@ fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
 fn a_file_name_that_is_not_utf8_still_needs_the_formatter() {
     use std::os::unix::ffi::OsStrExt as _;
     let project = Bare::new(&[("b.json", "{}\n")]);
-    let name = std::ffi::OsStr::from_bytes(b"a\xff.rb");
-    std::fs::write(project.root.join(name), "x=1\n").unwrap();
+    let name = std::ffi::OsStr::from_bytes(b"a\xff.dart");
+    std::fs::write(project.root.join(name), "var a=1;\n").unwrap();
     let ran = project.rasp(&["fmt", "--check"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     assert!(
-        ran.both().contains("RuboCop is not installed"),
+        ran.both().contains("the Dart SDK is not installed"),
         "{}",
         ran.both()
     );
@@ -1147,32 +963,15 @@ fn a_file_left_out_by_its_name_needs_no_formatter() {
 
 #[test]
 fn only_files_that_wait_for_a_program_are_blamed_on_it() {
-    let project = Bare::new(&[("a.rb", "x=1\n"), ("b.json", "{\n")]);
+    let project = Bare::new(&[("a.dart", "var a=1;\n"), ("b.json", "{\n")]);
     let ran = project.rasp(&["fmt", "--check"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     assert!(
         ran.both()
-            .contains("2 files could not be formatted; RuboCop is not installed"),
+            .contains("2 files could not be formatted; the Dart SDK is not installed"),
         "{}",
         ran.both()
     );
-}
-
-#[test]
-fn the_folders_that_rubocop_leaves_out_count_from_where_it_runs() {
-    let project = Bare::new(&[
-        ("Gemfile", ""),
-        (".rubocop.yml", "AllCops:\n  NewCops: enable\n"),
-        ("vendor/up/.git/HEAD", "ref: refs/heads/main\n"),
-        ("vendor/up/lib/x.rb", "x=1\n"),
-        ("tmp/x.rb", "x=1\n"),
-    ]);
-    for (file, code) in [("vendor/up/lib/x.rb", 2), ("tmp/x.rb", 0)] {
-        for command in [&["lint"][..], &["fmt", "--check"]] {
-            let ran = project.rasp(&[command, &[file]].concat());
-            assert_eq!(ran.code, Some(code), "{command:?} {file}: {}", ran.both());
-        }
-    }
 }
 
 #[test]
@@ -1183,7 +982,7 @@ fn an_empty_rustfmt_config_ends_the_one_above_it() {
         ("g/rustfmt.toml", ""),
         ("g/a.rs", "fn  a(){}\n"),
     ]);
-    for (file, code) in [("a.rs", 0), ("g/a.rs", 2)] {
+    for (file, code) in [("a.rs", 0), ("g/a.rs", 1)] {
         let ran = project.rasp(&["fmt", "--check", file]);
         assert_eq!(ran.code, Some(code), "{file}: {}", ran.both());
     }
@@ -1304,18 +1103,8 @@ fn a_toolchain_without_clippy_makes_the_run_incomplete() {
 }
 
 #[test]
-fn doctor_says_that_swiftlint_did_not_run() {
+fn doctor_says_that_swiftlint_is_turned_off() {
     let project = Bare::new(&[("a.swift", "let a = 1\n")]);
-    let ran = project.rasp(&["doctor", "--format", "json"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert_eq!(ran.report()["partial"], true, "{}", ran.both());
-    let ran = project.rasp(&["doctor"]);
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
-    assert!(
-        ran.stdout.contains("partial score: swiftlint did not run"),
-        "{}",
-        ran.both()
-    );
     project.write("rasp.toml", "[rules]\nswiftlint = \"off\"\n");
     let ran = project.rasp(&["doctor"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
@@ -1347,11 +1136,11 @@ fn a_go_file_without_go_keeps_the_findings_that_need_no_types() {
 
 #[test]
 fn init_says_which_programs_are_missing() {
-    let project = Bare::new(&[("a.rb", "puts 1\n"), ("a.dart", "var a = 1;\n")]);
+    let project = Bare::new(&[("a.rs", "fn a() {}\n"), ("a.dart", "var a = 1;\n")]);
     let ran = project.rasp(&["init"]);
     let both = ran.both();
     assert_eq!(ran.code, Some(0), "{both}");
-    for program in ["RuboCop", "the Dart SDK"] {
+    for program in ["cargo", "the Dart SDK"] {
         assert!(
             ran.stdout.contains(&format!("{program} is not installed")),
             "{both}"
@@ -1359,7 +1148,7 @@ fn init_says_which_programs_are_missing() {
     }
     project.write(
         "rasp.toml",
-        "[rules]\nrubocop = \"off\"\ndart = \"off\"\n\n[fmt]\noff = [\"rubocop\", \"dart\"]\n",
+        "[rules]\nclippy = \"off\"\ndart = \"off\"\n\n[fmt]\noff = [\"rustfmt\", \"dart\"]\n",
     );
     let ran = project.rasp(&["init"]);
     assert!(!ran.both().contains("not installed"), "{}", ran.both());
@@ -1464,12 +1253,7 @@ fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
             (".github/workflows/ci.yml", "on: push\n"),
             ("rasp.toml", &format!("[rules]\n{rules}")),
         ]);
-        let output = project
-            .command(&["init"])
-            .env("RASP_ACTIONLINT", project.nothing.join("actionlint"))
-            .output()
-            .unwrap();
-        let ran = Ran::new(&output);
+        let ran = project.rasp(&["init"]);
         assert_eq!(
             ran.code,
             Some(if is_needed { 2 } else { 0 }),
@@ -1488,8 +1272,8 @@ fn init_asks_for_what_a_partly_turned_off_language_still_needs() {
 #[test]
 fn a_file_the_formatter_could_not_read_is_named_for_what_it_holds() {
     let project = Bare::new(&[
-        ("bin.rs", "\0\u{1}"),
-        ("README.ru", "text\n"),
+        ("bin.dart", "\0\u{1}"),
+        ("README.ru", "Привет,  мир (это не Ruby\n"),
         ("good.json", "{}\n"),
     ]);
     std::fs::write(project.root.join("latin.dart"), b"\xff\xfex = 1\n").unwrap();
@@ -1498,36 +1282,107 @@ fn a_file_the_formatter_could_not_read_is_named_for_what_it_holds() {
         let both = ran.both();
         assert_eq!(ran.code, Some(0), "{args:?}: {both}");
         assert!(!both.contains("is not installed"), "{args:?}: {both}");
-        assert!(both.contains("bin.rs contains a NUL byte"), "{both}");
+        assert!(both.contains("bin.dart contains a NUL byte"), "{both}");
         assert!(both.contains("latin.dart could not be read"), "{both}");
     }
 }
 
+const LEFT_OUT: &str = "AllCops:\n  Exclude:\n";
+
+fn assert_ruby(project: &Bare, dir: &str, file: &str, is_linted: bool, is_formatted: bool) {
+    let run = |command: &[&str]| {
+        Ran::new(
+            &project
+                .command(&[command, &[file]].concat())
+                .current_dir(project.root.join(dir))
+                .output()
+                .unwrap(),
+        )
+    };
+    let ran = run(&["lint"]);
+    assert_eq!(
+        ran.both().contains("Layout/SpaceAroundOperators"),
+        is_linted,
+        "lint {dir}/{file}: {}",
+        ran.both()
+    );
+    assert_ne!(ran.code, Some(2), "lint {dir}/{file}: {}", ran.both());
+    let ran = run(&["fmt", "--check"]);
+    assert_eq!(
+        ran.code,
+        Some(i32::from(is_formatted)),
+        "fmt {dir}/{file}: {}",
+        ran.both()
+    );
+}
+
 #[test]
-fn ruby_that_only_looks_left_out_needs_rubocop() {
-    let config = "AllCops:\n  Exclude:\n    - \"ex/**/*\"\n    - db/schema.rb\n    - \"one/**\"\n    - \"two.rb/**/*\"\n";
-    let named = [
-        "config.ru",
-        "db/other.rb",
-        "ex/.hidden/a.rb",
-        "one/deep/a.rb",
-        "two.rb",
-    ];
+fn ruby_needs_no_program_and_leaves_out_what_its_config_names() {
+    for (config, setting, file, is_linted, is_formatted) in [
+        ("README.txt", "a\n".to_owned(), "a.rb", true, true),
+        ("README.txt", "a\n".to_owned(), "tmp/a.rb", false, true),
+        (
+            ".rubocop.yml",
+            "AllCops:\n  NewCops: enable\n".to_owned(),
+            "tmp/a.rb",
+            false,
+            false,
+        ),
+        (
+            ".rubocop.yml",
+            format!("{LEFT_OUT}    - gen/**/*\n    - !ruby/regexp /old/\n"),
+            "gen/b.rb",
+            false,
+            false,
+        ),
+        (
+            ".rubocop.yml",
+            format!("{LEFT_OUT}    - db/**\n"),
+            "db/migrate/x.rb",
+            true,
+            true,
+        ),
+        (
+            ".rubocop.yml",
+            "Style/For: &b\n  Exclude: []\nAllCops:\n  <<: *b\n".to_owned(),
+            "tmp/x.rb",
+            true,
+            true,
+        ),
+        (
+            ".rubocop.yml",
+            format!("{LEFT_OUT}    - \"one/**\"\n"),
+            "one/deep/a.rb",
+            true,
+            true,
+        ),
+        (
+            ".rubocop.yml",
+            format!("{LEFT_OUT}    - \"two.rb/**/*\"\n"),
+            "two.rb",
+            true,
+            true,
+        ),
+    ] {
+        let project = Bare::new(&[(config, &setting), (file, "x=1\n")]);
+        assert_ruby(&project, "", file, is_linted, is_formatted);
+    }
+}
+
+#[test]
+fn ruby_is_left_out_only_by_the_config_that_applies() {
     let project = Bare::new(&[
-        (".rubocop.yml", config),
-        ("ex/deep/a.rb", "x  =  1\n"),
-        ("db/schema.rb", "x  =  1\n"),
+        ("vendor/app/.git/HEAD", "ref: refs/heads/main\n"),
+        (
+            "vendor/app/.rubocop.yml",
+            &format!("{LEFT_OUT}    - \"**/vendor/**/*\"\n"),
+        ),
+        ("vendor/app/a.rb", "x=1\n"),
+        (".rubocop.yml", &format!("{LEFT_OUT}    - app/**/*\n")),
+        ("app/rasp.toml", ""),
+        ("app/Gemfile", ""),
+        ("app/x.rb", "x=1\n"),
     ]);
-    let ran = project.rasp(&["fmt", "--check"]);
-    assert_eq!(ran.code, Some(0), "{}", ran.both());
-    for name in named {
-        project.write(name, "x  =  1\n");
-    }
-    let ran = project.rasp(&["fmt", "--check"]);
-    let both = ran.both();
-    assert_eq!(ran.code, Some(2), "{both}");
-    for name in named {
-        assert!(both.contains(&format!("failed {name}  ")), "{name}: {both}");
-    }
-    assert_eq!(both.matches("failed ").count(), named.len(), "{both}");
+    assert_ruby(&project, "vendor/app", "a.rb", true, true);
+    assert_ruby(&project, "app", "x.rb", true, false);
 }

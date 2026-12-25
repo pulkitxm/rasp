@@ -1,0 +1,22 @@
+[
+{"config": "only_rules:\n  - type_body_length\ntype_body_length:\n  warning: 2\n", "examples": [
+{"path": "1.swift", "source": "//\n// warning: 2\n//\n\nactor A {}\n", "findings": []},
+{"path": "2.swift", "source": "//\n// warning: 2\n//\n\nclass C {}\n", "findings": []},
+{"path": "3.swift", "source": "//\n// warning: 2\n//\n\nenum E {}\n", "findings": []},
+{"path": "6.swift", "source": "//\n// warning: 2\n//\n\nstruct S {}\n", "findings": []},
+{"path": "7.swift", "source": "//\n// warning: 2\n//\n\nactor A {\n    let x = 0\n}\n", "findings": []},
+{"path": "8.swift", "source": "//\n// warning: 2\n//\n\nclass C {\n    let x = 0\n    // comments\n    // will\n    // be\n    // ignored\n}\n", "findings": []},
+{"path": "9.swift", "source": "//\n// warning: 2\n//\n\nenum E {\n    let x = 0\n    // empty lines will be ignored\n\n\n}\n", "findings": []},
+{"path": "10.swift", "source": "//\n// warning: 2\n//\n\nprotocol P {\n    let x = 0\n    let y = 1\n    let z = 2\n}\n", "findings": []},
+{"path": "11.swift", "source": "//\n// warning: 2\n//\n\nactor A {\n    let x = 0\n    let y = 1\n    let z = 2\n}\n", "findings": ["5:1 warning: Actor body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]},
+{"path": "12.swift", "source": "//\n// warning: 2\n//\n\nclass C {\n    let x = 0\n    let y = 1\n    let z = 2\n}\n", "findings": ["5:1 warning: Class body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]},
+{"path": "13.swift", "source": "//\n// warning: 2\n//\n\nenum E {\n    let x = 0\n    let y = 1\n    let z = 2\n}\n", "findings": ["5:1 warning: Enum body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]},
+{"path": "16.swift", "source": "//\n// warning: 2\n//\n\nstruct S {\n    let x = 0\n    let y = 1\n    let z = 2\n}\n", "findings": ["5:1 warning: Struct body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]}
+]},
+{"config": "only_rules:\n  - type_body_length\ntype_body_length:\n  warning: 2\n  excluded_types: []\n", "examples": [
+{"path": "4.swift", "source": "//\n// warning: 2\n// excluded_types: []\n//\n\nextension E {}\n", "findings": []},
+{"path": "5.swift", "source": "//\n// warning: 2\n// excluded_types: []\n//\n\nprotocol P {}\n", "findings": []},
+{"path": "14.swift", "source": "//\n// warning: 2\n// excluded_types: []\n//\n\nextension E {\n    let x = 0\n    let y = 1\n    let z = 2\n}\n", "findings": ["6:1 warning: Extension body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]},
+{"path": "15.swift", "source": "//\n// warning: 2\n// excluded_types: []\n//\n\nprotocol P {\n    let x = 0\n    let y = 1\n    let z = 2\n}\n", "findings": ["6:1 warning: Protocol body should span 2 lines or less excluding comments and whitespace: currently spans 3 lines"]}
+]}
+]

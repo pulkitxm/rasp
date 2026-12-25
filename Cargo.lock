@@ -72,7 +72,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "710e8eae58854cdc1790fcb56cca04d712a17be849eeb81da2a724bf4bae2bc4"
 dependencies = [
  "anstyle",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -83,7 +83,7 @@ checksum = "0258346f92c78dbc5b336b9a5b27c64447aa10643bc64e651db2edb145361564"
 dependencies = [
  "anstyle",
  "memchr",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -182,6 +182,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "arraydeque"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -258,7 +264,7 @@ dependencies = [
  "serde",
  "termcolor",
  "unicode-segmentation",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -375,7 +381,7 @@ dependencies = [
  "serde_json",
  "termcolor",
  "terminal_size",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -418,7 +424,7 @@ dependencies = [
  "drop_bomb",
  "indexmap",
  "rustc-hash",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -523,7 +529,7 @@ dependencies = [
  "biome_unicode_table",
  "camino",
  "smallvec",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -1174,7 +1180,7 @@ checksum = "dd750a4de70c5061be919fd94fc5a79d6edb134ca5c1b18e0826c8de9e4f72f3"
 dependencies = [
  "encode_unicode",
  "libc",
- "unicode-width",
+ "unicode-width 0.2.3",
  "windows-link 0.101.0",
 ]
 
@@ -2492,7 +2498,7 @@ checksum = "9433806cd6b4ec1aba79c021c7e4c58fb4c3b9977c085062e611ac929998fb0c"
 dependencies = [
  "console",
  "portable-atomic",
- "unicode-width",
+ "unicode-width 0.2.3",
  "unit-prefix",
  "web-time",
 ]
@@ -2881,6 +2887,12 @@ name = "lexopt"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "803ec87c9cfb29b9d2633f20cba1f488db3fd53f2158b1024cbefb47ba05d413"
+
+[[package]]
+name = "lib-ruby-parser-ast"
+version = "0.55.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "461948472e72b507a0f97e144c453e29b8772e986f18b410e0f2318edd45258c"
 
 [[package]]
 name = "libc"
@@ -3575,7 +3587,7 @@ dependencies = [
  "smallvec",
  "textwrap",
  "unicode-segmentation",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -3992,7 +4004,7 @@ checksum = "31095ca1f396e3de32745f42b20deef7bc09077f918b085307e8eab6ddd8fb9c"
 dependencies = [
  "once_cell",
  "serde",
- "unicode-width",
+ "unicode-width 0.2.3",
  "unscanny",
  "version-ranges",
 ]
@@ -4013,7 +4025,7 @@ dependencies = [
  "serde",
  "smallvec",
  "thiserror 1.0.69",
- "unicode-width",
+ "unicode-width 0.2.3",
  "url",
  "urlencoding",
  "version-ranges",
@@ -4457,6 +4469,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-ci"
+version = "0.1.6"
+dependencies = [
+ "dunce",
+ "globset",
+ "indexmap",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "unicode-width 0.2.3",
+]
+
+[[package]]
 name = "rasp-cli"
 version = "0.1.6"
 dependencies = [
@@ -4524,6 +4550,7 @@ dependencies = [
  "proptest",
  "quick-xml",
  "rasp-cfamily",
+ "rasp-ci",
  "rasp-go",
  "rasp-grep",
  "rasp-infra",
@@ -4538,8 +4565,11 @@ dependencies = [
  "rasp-oxc-formatter-yaml",
  "rasp-oxc-linter",
  "rasp-oxlint",
+ "rasp-ruby",
  "rasp-ruff",
+ "rasp-rustfmt",
  "rasp-svelte-fmt",
+ "rasp-swift",
  "rasp-write",
  "rayon",
  "regex",
@@ -4626,7 +4656,7 @@ dependencies = [
  "serde_yaml_ng",
  "unicode-ident",
  "unicode-segmentation",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -4680,7 +4710,7 @@ dependencies = [
  "oxc_span",
  "regex",
  "rustc-hash",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -4891,6 +4921,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-ruby"
+version = "0.1.6"
+dependencies = [
+ "encoding_rs",
+ "fancy-regex 0.21.0",
+ "indexmap",
+ "rasp-ruby-parser",
+ "regex",
+ "rustix",
+ "saphyr-parser",
+]
+
+[[package]]
+name = "rasp-ruby-parser"
+version = "0.1.6"
+dependencies = [
+ "lib-ruby-parser-ast",
+]
+
+[[package]]
 name = "rasp-ruff"
 version = "0.1.6"
 dependencies = [
@@ -4949,12 +4999,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-rustfmt"
+version = "0.1.6"
+dependencies = [
+ "bitflags 2.13.2",
+ "itertools 0.15.0",
+ "memchr",
+ "regex",
+ "rustc-hash",
+ "rustc-literal-escaper",
+ "semver",
+ "serde",
+ "thin-vec",
+ "toml 1.2.3+spec-1.1.0",
+ "unicode-ident",
+ "unicode-normalization",
+ "unicode-properties",
+ "unicode-segmentation",
+ "unicode-width 0.1.14",
+]
+
+[[package]]
 name = "rasp-svelte-fmt"
 version = "0.1.6"
 dependencies = [
  "memchr",
  "oxc_allocator",
  "rasp-oxc-formatter-core",
+]
+
+[[package]]
+name = "rasp-swift"
+version = "0.1.6"
+dependencies = [
+ "bumpalo",
+ "fancy-regex 0.21.0",
+ "regex",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "tempfile",
+ "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -5144,7 +5231,7 @@ checksum = "0df606a30bd9110739146c94ef44c145c449c57b55f9cf7a10d5e535c63ec266"
 dependencies = [
  "anstyle",
  "memchr",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -5246,7 +5333,7 @@ dependencies = [
  "serde",
  "static_assertions",
  "tracing",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -5339,7 +5426,7 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "typed-arena",
  "unicode-normalization",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -5725,6 +5812,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
 
 [[package]]
+name = "rustc-literal-escaper"
+version = "0.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8be87abb9e40db7466e0681dc8ecd9dcfd40360cb10b4c8fe24a7c4c3669b198"
+
+[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5905,6 +5998,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "saphyr-parser"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8af5472a0fd13242ab1e30a2ae6290d5b875a095dd17b21c26d01d556cf766bd"
+dependencies = [
+ "arraydeque",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -6697,7 +6800,7 @@ checksum = "6ecfad6c3abc80a577f2b91c1e412ee57e7a060d430b553c1b0c940974ebcd49"
 dependencies = [
  "icu_segmenter",
  "smawk",
- "unicode-width",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -7261,10 +7364,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicode-properties"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
+
+[[package]]
 name = "unicode-segmentation"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
+name = "unicode-width"
+version = "0.1.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af"
 
 [[package]]
 name = "unicode-width"

@@ -97,6 +97,9 @@ impl Caches {
         pending: Option<Pending>,
         settled: &Settled,
     ) {
+        if tool == Formatter::Rubocop && !tools::ruby::is_from_rubocop(path) {
+            return;
+        }
         if let (Some(results), Some(pending)) = (self.get(tool, path), pending) {
             results.store(pending, settled);
         }
@@ -121,6 +124,7 @@ const RUBOCOP_FILES: &[&str] = &[
     ".rubocop",
     ".rubocop.yml",
     ".rubocop_todo.yml",
+    ".standard.yml",
     ".config/.rubocop.yml",
     ".config/rubocop/config.yml",
     ".ruby-version",
@@ -192,47 +196,27 @@ fn namespace(
             key.follow_yaml(&["include"])?;
             key.env(&["DART_", "FLUTTER_", "PUB_"]);
         }
-        Formatter::Rustfmt => {
-            tools::rust::format_identity(&mut key, files)?;
+        Formatter::Rustfmt => key.part(tools::rustfmt::identity(files))?,
+        Formatter::SwiftFormat => {
             key.ancestors(
                 files,
-                &[
-                    "rustfmt.toml",
-                    ".rustfmt.toml",
-                    "Cargo.toml",
-                    "rust-toolchain",
-                    "rust-toolchain.toml",
-                ],
+                &[".swift-format", ".swiftformat", ".swift-format-ignore"],
             )?;
-            key.home(&[
-                "rustfmt.toml",
-                ".rustfmt.toml",
-                ".config/rustfmt/rustfmt.toml",
-                ".config/rustfmt/.rustfmt.toml",
-                "Library/Application Support/rustfmt/rustfmt.toml",
-                "Library/Application Support/rustfmt/.rustfmt.toml",
-            ]);
-            if let Some(appdata) = std::env::var_os("APPDATA") {
-                key.file(PathBuf::from(&appdata).join("rustfmt").join("rustfmt.toml"));
-                key.file(
-                    PathBuf::from(&appdata)
-                        .join("rustfmt")
-                        .join(".rustfmt.toml"),
-                );
-            }
-            key.env(&["RUSTUP_", "RUSTFMT"]);
-        }
-        Formatter::SwiftFormat => {
-            tools::swift::format_identity(&mut key, root)?;
-            key.ancestors(files, &[".swift-format", ".swiftformat", ".swift-version"])?;
-            key.env(&["TOOLCHAINS", "DEVELOPER_DIR", "SWIFTLY_", "SDKROOT"]);
         }
         Formatter::Rubocop => {
-            tools::ruby::format_identity(&mut key, root)?;
+            if !tools::ruby::needs_rubocop(files, config.ruby)
+                || tools::ruby::has_result_options(files)
+            {
+                return None;
+            }
+            tools::rubocop::format_identity(&mut key, root)?;
             key.ancestors(files, RUBOCOP_FILES)?;
-            key.files(tools::ruby::gemspecs_above(files));
+            key.files(tools::rubocop::gemspecs_above(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
+            if key.mentions(&["<%", "inherit_gem"]) {
+                return None;
+            }
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
         }
         #[cfg(feature = "sql")]

@@ -1,0 +1,7 @@
+inherit_from: ./ruby-2.0.yml
+Performance/EndWith:
+  Enabled: false
+Performance/StartWith:
+  Enabled: false
+Performance/DoubleStartEndWith:
+  Enabled: false
