@@ -105,12 +105,12 @@ Measured the cache in 3ms`;
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, PMD or ktlint, several at a time: a quarter of the CPU
-    cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
-    change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
-    laptop. A value that is not a whole number above 0 prints one warning and
-    the default is used. The output is the same either way, and if one tool
-    crashes, the others still report their findings.
+    ShellCheck, PMD or ktlint, several at a time: a quarter of the CPU cores, at
+    least one and at most four. Set <code>RASP_LINT_JOBS</code> to change the
+    limit, for example <code>RASP_LINT_JOBS=1</code> on a busy laptop. A value
+    that is not a whole number above 0 prints one warning and the default is
+    used. The output is the same either way, and if one tool crashes, the others
+    still report their findings.
   </p>
   <p>The fastest file is one rasp never reads. Scope runs whenever you can:</p>
   <pre><code>{`rasp check --staged
