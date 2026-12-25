@@ -359,6 +359,11 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
     PreparedSource { source, parse_source, front_matter }
 }
 
+/// The length of the block comment that starts `text`, where `/*/` closes nothing
+fn block_comment_length(text: &str) -> Option<usize> {
+    text[2..].find("*/").map(|end| end + 4)
+}
+
 fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     if memmem::find(source.as_bytes(), b"//").is_none() {
         return source;
@@ -371,7 +376,7 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
         let rest = &source[at..];
         at += match rest.as_bytes()[0] {
             quote @ (b'"' | b'\'') => string_length(rest, quote),
-            _ if rest.starts_with("/*") => rest.find("*/").map_or(rest.len(), |end| end + 2),
+            _ if rest.starts_with("/*") => block_comment_length(rest).unwrap_or(rest.len()),
             _ if rest.starts_with("//") && !source[..at].ends_with(':') => {
                 rest.find('\n').unwrap_or(rest.len())
             }
@@ -423,7 +428,7 @@ fn mask_selectors(source: &str) -> Option<String> {
         let rest = &source[at..];
         let length = match rest.as_bytes()[0] {
             quote @ (b'"' | b'\'') => string_length(rest, quote),
-            _ if rest.starts_with("/*") => rest.find("*/").map_or(rest.len(), |end| end + 2),
+            _ if rest.starts_with("/*") => block_comment_length(rest).unwrap_or(rest.len()),
             _ if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
             _ if rest.starts_with("/deep/")
                 && !source[..at].ends_with('(')
@@ -492,7 +497,7 @@ fn end_calls_with_mixins<'a>(
         let skipped = match c {
             '\\' => rest[1..].chars().next().map(|escaped| 1 + escaped.len_utf8()),
             '"' | '\'' => Some(string_length(rest, c as u8)),
-            '/' if rest.starts_with("/*") => rest.find("*/").map(|end| end + 2),
+            '/' if rest.starts_with("/*") => block_comment_length(rest),
             '/' if rest.starts_with("//") && !source[..at].ends_with(':') => rest.find('\n'),
             _ => Some(c.len_utf8()),
         };
@@ -620,7 +625,7 @@ fn without_leading_comments(mut text: &str) -> &str {
     loop {
         text = text.trim_start();
         let end = if text.starts_with("/*") {
-            text.find("*/").map(|end| end + 2)
+            block_comment_length(text)
         } else if text.starts_with("//") {
             text.find('\n')
         } else {
