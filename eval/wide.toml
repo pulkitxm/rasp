@@ -1147,3 +1147,17 @@ class = "tool failure"
 command = "lint"
 message = "Rule 'react-compiler' not found in plugin 'react'"
 reason = ".oxlintrc.json turns on react/react-compiler, a rule oxlint 1.98.0 does not have"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "tool failure"
+command = "lint"
+message = "clang-tidy timed out after 120s"
+reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, so a busy machine names it as unchecked"
+files = ["src/modules/ZoomIt/ZoomIt/rnnoise/rnnoise_data_little.c"]
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "error exit"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs about the limit of 120 s for rnnoise_data_little.c, and a file that passes a limit makes the run exit with 2"

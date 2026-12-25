@@ -1075,3 +1075,39 @@ fn a_module_with_a_buf_file_borrows_nothing() {
     );
     assert!(notes.is_empty(), "{notes:?}");
 }
+
+#[test]
+fn an_unknown_import_behind_another_file_is_named() {
+    let (_dir, root) = project(&[
+        ("pom.xml", ""),
+        (
+            "src/main/proto/app/v1/a.proto",
+            &part(
+                "app.v1",
+                &["app/v1/b.proto"],
+                "message A { gone.Y BadName = 1; }",
+            ),
+        ),
+        (
+            "src/main/proto/app/v1/b.proto",
+            &proto(
+                "app.v1",
+                "import public \"gone/x.proto\";\nmessage B { gone.X y = 1; }",
+            ),
+        ),
+    ]);
+    let only = "src/main/proto/app/v1/a.proto";
+    for target in [".", only] {
+        let (_, found, failed, notes) = lint_with_notes(&root, &[target]);
+        assert!(named(&found, "COMPILE").is_empty(), "{found:?}");
+        assert!(named(&found, "IMPORT_USED").is_empty(), "{found:?}");
+        assert_eq!(
+            named(&found, NAME),
+            ["src/main/proto/app/v1/a.proto:4"],
+            "{target}"
+        );
+        assert_eq!(failed, Vec::<String>::new());
+        let expected = "src/main/proto/app/v1/a.proto takes from an import are not checked: line 3 imports app/v1/b.proto, and line 3 of src/main/proto/app/v1/b.proto, which is behind it, imports gone/x.proto, which is not in the project";
+        assert!(notes.iter().any(|note| note == expected), "{notes:?}");
+    }
+}

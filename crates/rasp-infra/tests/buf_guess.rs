@@ -347,16 +347,15 @@ fn many_copies_of_a_file_are_compared_in_reasonable_time() {
 #[test]
 fn a_file_that_is_not_utf8_stays_an_error_after_a_second_attempt() {
     let user = USER.replace("deep.Money", "Nope");
-    let mut memory: Memory = [
-        ("app/src/user.proto", user.as_str()),
-        ("lib/src/base/money.proto", MONEY),
-    ]
-    .into_iter()
-    .collect();
-    memory.insert(
-        "app/src/latin.proto",
-        b"syntax = \"proto3\";\npackage app;\n// \xf6\n",
-    );
+    let files: [(&str, &[u8]); 3] = [
+        ("app/src/user.proto", user.as_bytes()),
+        ("lib/src/base/money.proto", MONEY.as_bytes()),
+        (
+            "app/src/latin.proto",
+            b"syntax = \"proto3\";\npackage app;\n// \xf6\n",
+        ),
+    ];
+    let memory: Memory = files.into_iter().collect();
     let guess = Guess {
         build_adds_imports: &|_| true,
         ending_with: &|_| vec!["lib/src/base/money.proto".to_owned()],
