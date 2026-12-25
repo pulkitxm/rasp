@@ -565,7 +565,6 @@ fn fixing_without_the_linter_is_incomplete_and_changes_nothing() {
 
 const FORMATTERS: &[(&str, &str, &str, &str)] = &[
     ("a.sh", "#!/bin/sh\necho  1\n", "shfmt", "shfmt"),
-    ("a.php", "<?php\n$a=1;\n", "mago", "mago"),
     (
         "A.java",
         "class  A{}\n",

@@ -989,14 +989,17 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
 
 pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
     let path = root.join(rel);
-    let Some(kind) = Kind::detect(rel).filter(|kind| kind.native()) else {
-        return true;
+    let Some(kind) = Kind::detect(rel) else {
+        return crate::tools::missing::formatter(&path, None).is_none();
     };
     let head = head(&path);
     if engine::skip_by_name(rel)
         || is_video(rel, &head)
         || is_xml(&path, &String::from_utf8_lossy(&head))
     {
+        return true;
+    }
+    if !kind.native() {
         return true;
     }
     let Kind::External(tool) = kind else {

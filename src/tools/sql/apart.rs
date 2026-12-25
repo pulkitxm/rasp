@@ -116,6 +116,7 @@ pub(super) struct Request {
     pub(super) work: Work,
     path: Name,
     pub(super) text: String,
+    unsaved: bool,
     told: Told,
 }
 
@@ -125,6 +126,7 @@ impl Request {
             work: Work::Warm,
             path: Name::of(&self.path()),
             text: String::new(),
+            unsaved: false,
             told: self.told,
         }
     }
@@ -197,6 +199,7 @@ pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
         work,
         path: Name::of(path),
         text: text.to_owned(),
+        unsaved: rasp_write::is_held(path),
         told: dialect::told(),
     };
     if cfg!(test) {
@@ -317,6 +320,12 @@ fn answer_each(waiting: &Mutex<mpsc::Receiver<Asked<Request>>>) -> Result<(), Er
         };
         let seat = super::seats::Seat::take();
         dialect::follow(request.told);
+        if request.unsaved {
+            rasp_write::hold(
+                rasp_write::names_of(&request.path()),
+                request.text.clone().into_bytes(),
+            );
+        }
         let reply = super::answer(&request);
         let learned = dialect::learned(&request.path());
         drop(seat);

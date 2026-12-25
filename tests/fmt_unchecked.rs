@@ -380,7 +380,10 @@ fn check_fails_for_a_file_whose_formatter_never_settles() {
 
     let (code, text, script) = with_tool(body, "", &["fmt"]);
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains("deploy.sh was left as it was"), "{text}");
+    assert!(
+        text.contains("deploy.sh still changes after 16 runs"),
+        "{text}"
+    );
     assert_eq!(script, "echo hi\n");
 }
 

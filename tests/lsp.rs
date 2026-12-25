@@ -1161,7 +1161,12 @@ fn a_project_opened_through_a_link_keeps_its_excludes() {
 fn a_tool_that_reads_the_whole_project_ends_with_its_run_and_leaves_nothing() {
     use std::os::unix::fs::PermissionsExt as _;
     for (env, name, manifest, script) in [
-        ("RASP_GO", "a.go", "go.mod", ""),
+        (
+            "RASP_GO",
+            "a.go",
+            "go.mod",
+            "case \"$1\" in list) exit 1 ;; esac\n",
+        ),
         ("RASP_CARGO", "src/lib.rs", "Cargo.toml", FAKE_CARGO),
     ] {
         let dir = project(&[(name, ""), (manifest, ""), ("Cargo.lock", "version = 4\n")]);
