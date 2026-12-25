@@ -45,7 +45,10 @@ fn told(lines: [&str; 3]) -> String {
 #[test]
 fn a_go_mod_tidy_that_fails_tells_the_same_reason_in_any_order() {
     let told_first = told([FIRST, SECOND, THIRD]);
-    assert!(told_first.contains("modules that are not downloaded"), "{told_first}");
+    assert!(
+        told_first.contains("modules that are not downloaded"),
+        "{told_first}"
+    );
     assert_eq!(told([THIRD, SECOND, FIRST]), told_first);
     assert_eq!(told([SECOND, FIRST, THIRD]), told_first);
 }
