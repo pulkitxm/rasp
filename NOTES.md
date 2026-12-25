@@ -16,6 +16,13 @@ Choices made where the task left room.
 - `rasp check` reads a file in another encoding, such as Latin-1, and reports what
   it finds. It never writes the file. Main counts it as skipped, so a strict run
   fails there and passes here when the file has no problem.
+- A checksum list can hold one entry over several lines. rasp then takes every word
+  near the digest as a possible name, and refuses the file only when the list holds
+  its digest.
+- `rasp lint` passes over a Python link that leads to no file, as on main. A link
+  that leads to itself fails, as on main.
+- Trailing blanks in an nginx string of several lines stay. rasp knows nginx by its
+  directives, because `.conf` has many formats.
 - rasp does not answer from memory after a run that left a refused file, so the
   next run names it too.
 - `--exit-zero` is the only way to forgive a refused file. The run still names
