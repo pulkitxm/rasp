@@ -241,7 +241,11 @@ fn expected(dirs: &[PathBuf]) -> usize {
     };
     let count = || {
         let mut header = [0; 12];
-        let mut index = std::fs::File::open(dir.join(".git/index")).ok()?;
+        let index = dir.join(".git/index");
+        if !index.is_file() {
+            return None;
+        }
+        let mut index = std::fs::File::open(index).ok()?;
         index.read_exact(&mut header).ok()?;
         let [b'D', b'I', b'R', b'C', _, _, _, _, count @ ..] = header else {
             return None;

@@ -1,10 +1,7 @@
-# Python speed, round 3
+# Python speed
 
-## Decisions
-
-- This round starts from main. The earlier rounds are on main already.
-- Repeated runs already beat ruff, so this round is only about first runs.
-- Commits use the git identity the session came with. Nothing changed it.
+Repeated runs already beat ruff. These notes are about first runs, measured on Linux with four
+cores.
 
 ## What a first run spends beyond ruff
 
@@ -14,17 +11,17 @@
 - Nested ruff configs are resolved once by rasp and once more by ruff.
 - The survey walk, the ruff walk and the format walk run one after the other.
 - `rasp fmt` scans each Python file for its nesting depth before it formats it.
-
 - musl's `memcpy` for x86_64 starts a string instruction for every copy. In `rasp fmt` most
-  copies are one to eight bytes long, and 12.7% of the samples were in `memcpy`, against 2% in
-  the glibc build of ruff. The ruff engine alone, built for musl with one thread on scrapy, took
-  1.25 times as long as ruff to format.
+  copies are one to eight bytes long. In `perf record` of eight format runs of the ruff engine
+  alone, built for musl, 12.7% of the samples were in `memcpy`, against 2% in the glibc build of
+  ruff. With one thread on scrapy that engine took 1.25 times as long as ruff to format.
 
 ## Done
 
-- No second walk for an `extend` key of another tool, one oxlint command line parser.
-- Largest file first, warnings in the order of the files.
-- Own file search that reads the root config once and uses one thread on small projects.
+- No second walk for an `extend` key of another tool, one oxlint command line parser per flag.
+- Largest file first, warnings in the order of the files. The warnings of a file are held until
+  every file before it is checked.
+- Own file search that reads the root config once and uses one thread below 1000 files.
 - The record of a run is written beside the output, `rasp fmt --check` chooses other files
   beside the Python check.
 

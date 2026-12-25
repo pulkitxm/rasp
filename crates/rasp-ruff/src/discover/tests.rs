@@ -46,8 +46,13 @@ fn compare(folder: &Path, cwd: &str, paths: &[&str], strategy: PyprojectDiscover
         .map(|path| normalize_path(folder.join(path)))
         .collect();
     let (theirs, their_resolver) = project_files_in_path(&paths, &root, &arguments).unwrap();
-    let (ours, our_resolver) =
-        files_below(paths, &root, &arguments, Some(folder.join(cwd))).unwrap();
+    let (ours, our_resolver) = files_below(
+        paths,
+        &root,
+        &arguments,
+        Some(normalize_path(folder.join(cwd))),
+    )
+    .unwrap();
     let names = |files: &[Result<ResolvedFile, ignore::Error>]| {
         files
             .iter()

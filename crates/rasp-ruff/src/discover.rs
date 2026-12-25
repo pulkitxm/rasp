@@ -61,7 +61,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn add(&mut self, folder: &Path, project: Option<Project>) {
-        if self.folders.contains_key(folder) {
+        if folder.parent().is_none() || self.folders.contains_key(folder) {
             return;
         }
         let at = project.map(|project| {
@@ -143,7 +143,7 @@ impl<'a> Resolver<'a> {
                     above.display()
                 );
                 roots.insert(root, Some(PackageRoot::nested(root)));
-            } else {
+            } else if root.parent().is_some() {
                 outermost.insert(root);
             }
         }

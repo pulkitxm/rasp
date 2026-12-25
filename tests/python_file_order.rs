@@ -1,8 +1,10 @@
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::time::Duration;
 
 const FILES: usize = 40;
+const SETTLED: Duration = Duration::from_millis(2300);
 
 fn rasp(root: &Path, cache: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -46,6 +48,7 @@ fn warnings_and_findings_follow_the_order_of_the_files() {
     let dir = project();
     let cache = tempfile::tempdir().unwrap();
     let every: Vec<usize> = (0..FILES).collect();
+    std::thread::sleep(SETTLED);
     for run in ["first", "repeated"] {
         let output = rasp(
             dir.path(),
