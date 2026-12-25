@@ -44,6 +44,24 @@ pub(crate) struct Cli {
     check: CheckArgs,
 }
 
+#[derive(Debug, Parser)]
+#[command(name = "rasp", version, propagate_version = true)]
+struct Quick {
+    #[command(subcommand)]
+    command: QuickCommand,
+}
+
+#[derive(Debug, Subcommand)]
+enum QuickCommand {
+    #[command(
+        about = "Find files and directories by name, like fd",
+        args_override_self = true
+    )]
+    Files(Box<FilesArgs>),
+    #[command(about = "Count lines of code per language, like tokei")]
+    Loc(LocArgs),
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     #[command(about = "Run the native checks (the default command)")]
@@ -145,13 +163,8 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
     },
-    #[command(
-        about = "Find files and directories by name, like fd",
-        args_override_self = true
-    )]
-    Files(Box<FilesArgs>),
-    #[command(about = "Count lines of code per language, like tokei")]
-    Loc(LocArgs),
+    #[command(flatten)]
+    Quick(QuickCommand),
     #[command(
         about = "Manage git hooks from rasp.toml, replacing husky, lefthook, pre-commit and simple-git-hooks"
     )]
@@ -316,8 +329,7 @@ pub(crate) fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Grep { args }) => Ok(grep(args)),
-        Some(Command::Files(args)) => Ok(files::run(*args)),
-        Some(Command::Loc(args)) => loc::run(&args),
+        Some(Command::Quick(command)) => quick(command),
         Some(Command::Hooks { command }) => hooks::command(command),
         Some(Command::Config { command }) => crate::migrate::command(&command),
         Some(Command::Workspaces(args)) => workspaces::run(&args),
@@ -335,6 +347,17 @@ pub(crate) fn run() -> Result<ExitCode> {
         }) => cache_stats(all, json),
         Some(Command::I18n { command }) => i18n::command(command),
         Some(Command::Audit { command }) => crate::audit::command(command),
+    }
+}
+
+pub(crate) fn run_quick() -> Result<ExitCode> {
+    quick(Quick::parse().command)
+}
+
+fn quick(command: QuickCommand) -> Result<ExitCode> {
+    match command {
+        QuickCommand::Files(args) => Ok(files::run(*args)),
+        QuickCommand::Loc(args) => loc::run(&args),
     }
 }
 
@@ -3253,4 +3276,37 @@ fn explain(rule: &str) -> Result<ExitCode> {
     )?;
     crate::footer::say(format!("Explained {}", meta.id));
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser as _;
+
+    use super::{Cli, Quick};
+
+    #[test]
+    fn the_quick_commands_explain_themselves_as_the_whole_command_line_does() {
+        for args in [
+            &["files", "--help"][..],
+            &["files", "-h"],
+            &["files", "--version"],
+            &["files", "--nothing"],
+            &["files", "--type", "nothing"],
+            &["loc", "--help"],
+            &["loc", "-h"],
+            &["loc", "--sort", "nothing"],
+            &["loc", "--sort", "code", "--rsort", "code"],
+            &["loc", "--column"],
+        ] {
+            let line = || std::iter::once("rasp").chain(args.iter().copied());
+            let whole = Cli::try_parse_from(line()).unwrap_err();
+            let quick = Quick::try_parse_from(line()).unwrap_err();
+            assert_eq!(whole.kind(), quick.kind(), "{args:?}");
+            assert_eq!(
+                whole.render().ansi().to_string(),
+                quick.render().ansi().to_string(),
+                "{args:?}"
+            );
+        }
+    }
 }

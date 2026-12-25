@@ -85,13 +85,18 @@ fn main() -> ExitCode {
     }
     footer::start();
     let mut args = std::env::args_os();
-    if args.nth(1).is_some_and(|command| command == "grep") {
+    let command = args.nth(1).unwrap_or_default();
+    if command == "grep" {
         return cli::grep(args.collect());
     }
     if cfg!(windows) {
         enter_real_folder();
     }
-    let ran = cli::run();
+    let ran = if command == "files" || command == "loc" {
+        cli::run_quick()
+    } else {
+        cli::run()
+    };
     write::name_left_texts();
     match ran {
         Ok(code) => {

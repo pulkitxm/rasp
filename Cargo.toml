@@ -208,6 +208,7 @@ tiny_http = "0.12.0"
 typos-dict = "0.14.6"
 
 [target.'cfg(unix)'.dev-dependencies]
+nix = { version = "0.32", default-features = false, features = ["resource"] }
 portable-pty = "0.9"
 
 [lints.rust]
