@@ -1,11 +1,12 @@
-use rasp_go::{Source, vet};
+use rasp_go::{Platform, Source, vet};
 
 fn findings(sources: &[(&str, &str)]) -> Vec<(String, usize, String)> {
     let files: Vec<_> = sources
         .iter()
         .map(|(name, text)| Source { name, text })
         .collect();
-    vet(&files)
+    vet(&Platform::host(), &files)
+        .unwrap_or_default()
         .into_iter()
         .map(|finding| (finding.file, finding.line, finding.message))
         .collect()
@@ -157,11 +158,14 @@ fn build_constraints() {
 }
 
 #[test]
-fn a_directory_without_a_file_for_this_platform_is_not_checked() {
-    check(&[(
-        "a.go",
-        "//go:build ignore\n\npackage a\n\n//go:build linux\n",
-    )]);
+fn a_directory_without_a_file_for_this_platform_is_checked() {
+    let late = "//go:build ignore\n\npackage a\n\n//go:build linux\n";
+    let wanted = (
+        "a.go".to_owned(),
+        5,
+        "misplaced //go:build comment".to_owned(),
+    );
+    assert_eq!(findings(&[("a.go", late)]), [wanted]);
 }
 
 #[test]
@@ -275,13 +279,16 @@ func a(t *T, x, y int, m map[int]int) bool {
 }
 
 #[test]
-fn a_package_that_does_not_parse_is_not_checked() {
+fn a_file_that_does_not_parse_leaves_the_others_checked() {
     check(&[
         (
             "a.go",
-            "package a\n\nfunc a() int {\n\treturn 1\n\tprintln()\n}\n",
+            "package a\n\nfunc a() int {\n\treturn 1\n\tprintln() // want unreachable code\n}\n",
         ),
-        ("b.go", "package a\n\nfunc {\n"),
+        (
+            "b.go",
+            "package a\n\nfunc { // want expected 'IDENT', found '{'\n",
+        ),
     ]);
 }
 
@@ -349,4 +356,52 @@ type I interface {
 }
 "#,
     )]);
+}
+
+#[test]
+fn the_environment_chooses_the_platform_and_the_tags() {
+    let assign = |constraint: &str| {
+        format!("//go:build {constraint}\n\npackage p\n\nfunc f(x int) {{\n\tx = x\n}}\n")
+    };
+    let is_built = |variables: &[(&str, &str)], constraint: &str| {
+        let text = assign(constraint);
+        let variable = |name: &str| {
+            let set = variables.iter().find(|(set, _)| *set == name);
+            set.map(|(_, value)| (*value).to_owned())
+        };
+        let sources = [Source {
+            name: "a.go",
+            text: &text,
+        }];
+        let found = vet(&Platform::named(variable), &sources);
+        !found.unwrap_or_default().is_empty()
+    };
+    let flags = [("GOFLAGS", "-buildvcs=false '-tags=one,two' --mod=mod")];
+    assert!(is_built(&flags, "one && two && !three"));
+    assert!(is_built(&[("GOFLAGS", "")], "!one && cgo"));
+    let plan9 = [("GOOS", "plan9"), ("GOARCH", "386")];
+    assert!(is_built(&plan9, "plan9 && 386 && !unix && !cgo"));
+    assert!(is_built(&[("CGO_ENABLED", "0")], "!cgo"));
+}
+
+#[test]
+fn text_that_looks_like_a_package_clause_or_an_import_keeps_the_file() {
+    let no_cgo = Platform::named(|name| (name == "CGO_ENABLED").then(|| "0".to_owned()));
+    let sources = [
+        ("a.go", "package p\n\ntype T struct{}\n"),
+        (
+            "a_test.go",
+            "package p\n\nfunc ExampleT_M() {}\n\nfunc ExampleT_N() {}\n",
+        ),
+        (
+            "doc.go",
+            "/*\npackage documentation lives here.\n*/\npackage p\n\nfunc (T) M() {}\n",
+        ),
+        (
+            "raw.go",
+            "package p\n\nconst header = `\nimport \"C\"\n`\n\nfunc (T) N() {}\n",
+        ),
+    ]
+    .map(|(name, text)| Source { name, text });
+    assert_eq!(vet(&no_cgo, &sources), Some(Vec::new()));
 }

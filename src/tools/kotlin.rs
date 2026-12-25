@@ -497,7 +497,13 @@ fn lint_reports(rest: Vec<String>, cwd: &Path, limits: Limits) -> Result<Vec<Rep
         }
         bail!("ktlint failed: {}", failure(&output));
     }
-    serde_json::from_str(&text).context("ktlint failed: its report cannot be read")
+    let mut reports: Vec<Report> =
+        serde_json::from_str(&text).context("ktlint failed: its report cannot be read")?;
+    let errors = reports.iter_mut().flat_map(|report| &mut report.errors);
+    for error in errors.filter(|error| error.rule.is_empty()) {
+        error.message = super::message::message(&error.message);
+    }
+    Ok(reports)
 }
 
 #[derive(Debug, Deserialize)]
@@ -565,7 +571,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let chunks = batches::within_args(names, most);
     super::lint_chunks(KTLINT.name, at_once, chunks, |rels| {
         let limits = Limits::per_batch(rels.len());
-        let reports = lint_reports(rels.to_vec(), root, limits)?;
+        let mut largest_first = rels.to_vec();
+        largest_first.sort_by_cached_key(|rel| {
+            std::cmp::Reverse(std::fs::metadata(root.join(rel)).map_or(0, |meta| meta.len()))
+        });
+        let reports = lint_reports(largest_first, root, limits)?;
         Ok(reports
             .into_iter()
             .flat_map(|report| found(root, report))

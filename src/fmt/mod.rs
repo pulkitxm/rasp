@@ -673,6 +673,7 @@ impl std::error::Error for LeftAlone {}
 pub(crate) struct Report {
     pub(crate) changed: Vec<Changed>,
     pub(crate) failed: Vec<Failed>,
+    pub(crate) more_failed: usize,
     pub(crate) skipped: Vec<Skipped>,
     pub(crate) files: usize,
     pub(crate) duration: Duration,
@@ -708,6 +709,8 @@ impl Report {
                         missing: None,
                         unread: false,
                     });
+                } else {
+                    self.more_failed += 1;
                 }
             }
         }

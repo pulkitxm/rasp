@@ -39,13 +39,19 @@ mod fmt;
 mod fmt_output;
 mod footer;
 mod github;
+mod glance;
+mod grammars;
 mod hooks;
 mod i18n;
+#[cfg(feature = "js")]
+mod js_tokens;
 mod jvm_package;
+mod kept_spaces;
 mod lang;
 mod left_out;
 mod loc;
 mod lsp;
+mod markup;
 mod memory;
 mod migrate;
 mod output;
@@ -55,13 +61,16 @@ mod oxlint;
 #[path = "oxlint_lean.rs"]
 mod oxlint;
 mod pipeline;
+mod plain;
 mod process_tree;
 mod progress;
+mod prose;
 #[cfg(feature = "python")]
 mod python;
 #[cfg(not(feature = "python"))]
 #[path = "python_lean.rs"]
 mod python;
+mod quoting;
 mod ruff_capture;
 #[cfg(feature = "python")]
 mod ruff_excludes;

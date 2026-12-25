@@ -83,6 +83,53 @@ fn a_fix_that_breaks_the_syntax_is_left_out_with_windows_line_ends() {
 }
 
 #[test]
+fn a_fix_keeps_the_text_of_a_heredoc() {
+    let head = "# frozen_string_literal: true\n\n";
+    let kept = format!("{head}text = <<~TEXT\n  a\n\t\n  b\nTEXT\nputs text\n");
+    assert_fixed(&kept, &kept);
+    assert_fixed(
+        &format!("{head}text = <<~TEXT\n  a\n \t \t\n  b\nTEXT\nputs text\n"),
+        &format!("{head}text = <<~TEXT\n  a\n \t#{{' \t'}}\n  b\nTEXT\nputs text\n"),
+    );
+}
+
+#[test]
+fn a_fix_keeps_the_escaped_indentation_of_a_heredoc() {
+    let Some(rubocop) = rubocop() else {
+        return;
+    };
+    let source = "# frozen_string_literal: true\n\nputs <<~TEXT\n  \\  x\n  \\  x\nTEXT\nputs <<~TEXT\n  a \\\n    b\n\\  c\nTEXT\n";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".rubocop.yml"),
+        "AllCops:\n  NewCops: enable\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("a.rb"), source).unwrap();
+    drop(
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "a.rb"])
+            .current_dir(dir.path())
+            .env("RASP_RUBOCOP", rubocop)
+            .env("RASP_NO_CACHE", "1")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.rb")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn code_in_a_heredoc_is_still_fixed() {
+    assert_fixed(
+        "# frozen_string_literal: true\n\nputs <<~TEXT\n  a #{\"b\" + 1.to_s}\nTEXT\n",
+        "# frozen_string_literal: true\n\nputs <<~TEXT\n  a #{'b' + 1.to_s}\nTEXT\n",
+    );
+}
+
+#[test]
 fn assertions_and_operators_keep_their_operands() {
     let source = "# frozen_string_literal: true
 
@@ -134,6 +181,20 @@ puts list, text, first, last
         source,
         &source.replace("(first, _), last", "(first,), last"),
     );
+}
+
+#[test]
+fn a_literal_in_a_string_prints_the_same() {
+    let source = "# frozen_string_literal: true
+
+puts \"a #{[__FILE__, __LINE__]}\", \"b #{[1, 'x']}\"
+puts <<~OUT
+  one #{[12, <<~IN]}
+    two
+  IN
+OUT
+";
+    assert_fixed(source, source);
 }
 
 #[cfg(unix)]

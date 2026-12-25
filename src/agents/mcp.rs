@@ -178,7 +178,7 @@ fn tools() -> Value {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
-                    "failed": failed_schema("What could not be read or written; these files were not fixed"),
+                    "failed": failed_schema("What could not be read, written or fixed; these files were left as they were"),
                     "skipped": skipped_schema(),
                     "left_out": failed_schema(LEFT_OUT)
                 },
@@ -520,14 +520,20 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let mut updates = Vec::new();
     let mut changed = Vec::new();
+    let mut failed = Vec::new();
     let mut left = FIX_DIFF_BUDGET;
     for (home, plan, path) in &files {
         if cancelled.load(Ordering::Acquire) {
             return Err(ToolError(CANCELLED.to_owned()));
         }
         let rel = engine::relative(&root, path);
-        let Some((before, after)) = engine::preview_fix(path, &home.rel(path), plan) else {
-            continue;
+        let (before, after) = match engine::preview_fix(path, (&rel, &home.rel(path)), plan) {
+            Ok(Some(fix)) => fix,
+            Ok(None) => continue,
+            Err(error) => {
+                failed.push(format!("{error:#}"));
+                continue;
+            }
         };
         let diff = similar::TextDiff::from_lines(&before, &after)
             .unified_diff()

@@ -456,6 +456,11 @@ struct Prepared {
 
 const FILE_PLACEHOLDERS: &[&str] = &["{staged_files}", "{push_files}", "{all_files}", "{files}"];
 
+pub(super) fn has_placeholder(run: &str) -> bool {
+    FILE_PLACEHOLDERS.iter().any(|name| run.contains(name))
+        || (0..=9).any(|index| run.contains(&format!("{{{index}}}")))
+}
+
 fn in_progress(top: &Path, when: SkipWhen) -> bool {
     let names: &[&str] = match when {
         SkipWhen::Merge => &["MERGE_HEAD"],

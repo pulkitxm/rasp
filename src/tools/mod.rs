@@ -39,6 +39,7 @@ mod python_steps;
 #[path = "python_steps_lean.rs"]
 mod python_steps;
 pub(crate) mod ruby;
+mod ruby_loads;
 pub(crate) mod rust;
 mod rust_modules;
 mod rust_scope;
@@ -301,6 +302,12 @@ pub(crate) struct FixFailure {
     reason: String,
 }
 
+impl FixFailure {
+    pub(crate) const fn new(tool: &'static str, reason: String) -> Self {
+        Self { tool, reason }
+    }
+}
+
 impl Linter {
     pub(crate) const fn is_built_in(self) -> bool {
         matches!(self, Self::Hadolint | Self::Actionlint)
@@ -432,6 +439,12 @@ impl Fixed {
 
     pub(crate) fn note(&mut self, note: String) {
         self.notes.push(note);
+    }
+
+    fn absorb(&mut self, other: Self) {
+        self.files += other.files;
+        self.failures.extend(other.failures);
+        self.notes.extend(other.notes);
     }
 }
 
@@ -594,7 +607,8 @@ fn format_groups<K: Ord + Copy + Sync>(
                 .get(*at)
                 .is_some_and(|(_, text)| text.len() > LARGE_FILE)
         };
-        let (large, small): (Vec<usize>, Vec<usize>) = members.into_iter().partition(is_large);
+        let (large, mut small): (Vec<usize>, Vec<usize>) = members.into_iter().partition(is_large);
+        small.sort_by_key(|at| std::cmp::Reverse(files.get(*at).map(|(_, text)| text.len())));
         let parts: Vec<Vec<usize>> = large
             .into_iter()
             .map(|at| vec![at])
@@ -1483,26 +1497,23 @@ fn run_linter(
     if linter == Linter::Lychee {
         return links::lint(root, files, &config.lint.links, options.online, track);
     }
-    let found = match linter {
-        Linter::Shellcheck => return shell::lint(root, files),
-        Linter::Hadolint => return docker::lint(root, files),
-        Linter::Govet => return Ok(golang::lint(root, files, options.online)),
-        Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
-        Linter::Swiftlint => return swift::lint(root, files),
-        Linter::Ktlint => return kotlin::lint(root, files),
-        Linter::Dart => return dart::lint(root, files),
-        Linter::Clippy => return rust::lint(root, files, options.online),
-        Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
-        Linter::Mago => return php::lint(root, files),
+    match linter {
+        Linter::Shellcheck => shell::lint(root, files),
+        Linter::Hadolint => docker::lint(root, files),
+        Linter::Govet => Ok(golang::lint(root, files, options.online)),
+        Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
+        Linter::Swiftlint => swift::lint(root, files),
+        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Dart => dart::lint(root, files),
+        Linter::Clippy => rust::lint(root, files, options.online),
+        Linter::Buf => proto::lint(root, files, &config.lint.protobuf),
+        Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
-        Linter::Lychee | Linter::Actionlint | Linter::Java => Ok(Vec::new()),
-        Linter::ClangTidy => {
-            return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
-        }
+        Linter::Lychee | Linter::Actionlint | Linter::Java => Ok(lint_cache::Linted::default()),
+        Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => return Ok(sql::lint(root, files)),
-    }?;
-    Ok(found.into())
+        Linter::Sqruff => Ok(sql::lint(root, files)),
+    }
 }
 
 fn linter_tools(
@@ -1651,13 +1662,19 @@ fn run_fixers(
 }
 
 fn add_unfixed(unfixed: Vec<EngineFailure>, failures: &mut Vec<EngineFailure>) {
-    let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
+    let broken: Vec<(Linter, String)> = failures
+        .iter()
+        .map(|(linter, error)| (*linter, error.to_string()))
+        .collect();
     for (linter, error) in unfixed {
         if error.is::<engine::Unsaved>() || error.is::<FileFailure>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) && !error.is::<crate::child::Stopped>() {
+        let is_told = broken.iter().any(|(broken, reason)| {
+            *broken == linter && (linter != Linter::Rubocop || ruby::tells(reason, &error))
+        });
+        if is_told && !error.is::<crate::child::Stopped>() {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {

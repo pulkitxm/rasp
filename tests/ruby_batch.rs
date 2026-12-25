@@ -311,6 +311,7 @@ fn a_file_with_a_syntax_error_fails_and_names_the_place() {
         return;
     };
     let (_dir, root) = project(&[
+        (".rubocop.yml", "AllCops:\n  TargetRubyVersion: 2.7\n"),
         ("start.rb", "def {{{\nx = 1\n"),
         ("middle.rb", "x  =  1\ndef {{{\ny = 2\n"),
         ("end.rb", "x  =  1\nputs(x\n"),

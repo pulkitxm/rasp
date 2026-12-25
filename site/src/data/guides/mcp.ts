@@ -78,7 +78,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "`fix` always writes when `dry_run` is not set. The `[agents] autofix` setting only affects hooks, not this tool.",
+        "`fix` always writes when `dry_run` is not set. The `[agents] autofix` setting only affects hooks, not this tool. A file it cannot fix, such as one that still changes after 16 passes, is left as it was and listed in `failed` with the reason.",
       ],
     },
     {

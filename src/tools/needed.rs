@@ -46,7 +46,7 @@ pub(super) fn to_lint(
             let (excluded, needed) = files
                 .into_iter()
                 .partition(|file| rubocop_leaves_out(file, Some(root)));
-            leave_out(excluded, "left out by RuboCop");
+            leave_out(excluded, ruby::EXCLUDED);
             needed
         }
         Linter::Ktlint => {

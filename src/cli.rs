@@ -1080,7 +1080,8 @@ impl Setup {
     fn refuses(&self, skipped: &[Skipped]) -> Result<bool> {
         let strict = strict::requested(self.extras.strict, self.home.config.lint.strict);
         let gate = Gate::of(strict, false);
-        strict::conclude(skipped, gate, self.flag("-q") || self.flag("--quiet"))
+        let quiet = self.extras.rest.iter().any(|arg| is_quiet(arg));
+        strict::conclude(skipped, gate, quiet)
     }
 
     fn forgiven(&self, code: u8) -> u8 {

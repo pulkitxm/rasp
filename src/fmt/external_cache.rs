@@ -192,12 +192,13 @@ fn namespace(
             )?;
         }
         Formatter::Rubocop => {
-            tools::ruby::format_identity(&mut key, root)?;
+            tools::ruby::format_identity(&mut key, root, files)?;
             key.ancestors(files, RUBOCOP_FILES)?;
             key.files(tools::ruby::gemspecs_above(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
+            return key.finish(&name(formatter), tools::ruby::options_load_more);
         }
         Formatter::Dart => return Some(crate::cache::namespace(&name(formatter), &[])),
         #[cfg(feature = "sql")]

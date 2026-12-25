@@ -1,6 +1,11 @@
 import collections
 import json
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import gate
@@ -13,6 +18,53 @@ PANIC = {"class": "panic", "command": "fmt", "detail": "panicked"}
 
 def result(name, *failures):
     return {"name": name, "failures": list(failures)}
+
+
+HANGS = f"""#!{sys.executable}
+import subprocess
+subprocess.run(["sh", "-c", "sleep 3; touch alive"], start_new_session=True)
+"""
+
+
+class CollectTest(unittest.TestCase):
+    def test_a_rasp_past_the_time_limit_leaves_no_tool_running(self):
+        saved = sweep.TIMEOUT_S, sweep.GRACE_S
+        sweep.TIMEOUT_S, sweep.GRACE_S = 1, 0.5
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                rasp = Path(root, "rasp")
+                rasp.write_text(HANGS)
+                rasp.chmod(0o755)
+                found = gate.collect(root, str(rasp))
+                self.assertEqual(set(found.values()), {None})
+                time.sleep(3)
+                self.assertFalse(Path(root, "alive").exists())
+        finally:
+            sweep.TIMEOUT_S, sweep.GRACE_S = saved
+
+    def test_a_rasp_past_the_memory_limit_is_not_compared(self):
+        saved = sweep.MEMORY_LIMIT_MB, sweep.GRACE_S
+        sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = 1, 0.5
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                rasp = Path(root, "rasp")
+                rasp.write_text(HANGS)
+                rasp.chmod(0o755)
+                with self.assertRaisesRegex(ValueError, "was stopped at"):
+                    gate.collect(root, str(rasp))
+        finally:
+            sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = saved
+
+
+class DetailTest(unittest.TestCase):
+    def test_high_memory_names_the_heaviest_process(self):
+        heaviest = {"mb": 3000.5, "command": "clang-format a.h"}
+        lint = {"heaviest": heaviest, "stderr_tail": "warning: other"}
+        failure = {"class": "high memory", "command": "lint"}
+        self.assertEqual(
+            gate.detail({"stability": {"commands": {"lint": lint}}}, failure),
+            "3000.5 MB in clang-format a.h",
+        )
 
 
 class LostFindingsTest(unittest.TestCase):
@@ -70,6 +122,37 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(len(verdict["new"]), 2)
         self.assertEqual([entry["issue"] for entry in verdict["gone"]], [7])
 
+    def test_a_known_message_does_not_hide_another_tool(self):
+        failed = {"class": "tool failure", "command": "lint"}
+        known = [{"repo": "a/a", **failed, "message": "rubocop could", "reason": "r"}]
+        ruby, go = "rubocop could not lint x: y", "go vet could not lint z: w"
+        for messages, new in [([ruby], 0), ([ruby, go], 1), ([go], 1)]:
+            verdict = gate.judge(
+                [result("a/a", {**failed, "messages": messages})], known, ["a/a"]
+            )
+            self.assertEqual(len(verdict["new"]), new, messages)
+        verdict = gate.judge(
+            [result("a/a", {**failed, "messages": [ruby, go]})], known, ["a/a"]
+        )
+        self.assertEqual([row["detail"] for row in verdict["new"]], [go])
+        self.assertEqual([row["detail"] for row in verdict["known"]], [ruby])
+
+    def test_each_tool_of_a_failure_has_its_own_reason(self):
+        failed = {"class": "tool failure", "command": "lint"}
+        known = [
+            {"repo": "a/a", **failed, "message": "rubocop could", "reason": "a gem"},
+            {"repo": "a/a", **failed, "message": "go vet could", "reason": "a header"},
+        ]
+        messages = ["go vet could not lint a", "rubocop could not lint b"]
+        verdict = gate.judge(
+            [result("a/a", {**failed, "messages": messages})], known, ["a/a"]
+        )
+        self.assertEqual(verdict["new"], [])
+        self.assertEqual(verdict["gone"], [])
+        self.assertEqual(
+            [row["reason"] for row in verdict["known"]], ["a header", "a gem"]
+        )
+
     def test_a_known_failure_of_one_tool_does_not_cover_another(self):
         broken = {"class": "tool failure", "command": "lint"}
         known = [{"repo": "a/a", **broken, "tools": ["buf"], "issue": 3}]
@@ -82,7 +165,7 @@ class JudgeTest(unittest.TestCase):
     def test_a_tool_failure_names_its_tools(self):
         failure = {"class": "tool failure", "command": "lint"}
         failed = [{"tool": "pmd", "message": "stopped"}] * 30 + [{"tool": "buf"}]
-        report = {"stdout": json.dumps({"failed": failed})}
+        report = {"stdout": json.dumps({"failed": failed}).encode()}
         record = {"tool_failures": sweep.tool_failures(report)}
         found = {"stability": {"commands": {"lint": record}}}
         named = {
@@ -182,6 +265,21 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(gate.judge([result("c/c")], known, ["c/c"])["gone"], [])
         verdict = gate.judge([result("a/a")], known, ["a/a"])
         self.assertIn("- a/a, b/b: lost finding in `lint`", gate.markdown(verdict))
+
+    def test_a_known_failure_with_a_count_covers_no_more_findings_than_that(self):
+        entry = {
+            "repo": "a/a",
+            "class": "lost finding",
+            "command": "lint",
+            "rule": "F401",
+            "count": 2,
+            "issue": 7,
+        }
+        for count, new in ((1, 0), (2, 0), (3, 1)):
+            verdict = gate.judge(
+                [result("a/a", {**LOST, "count": count})], [entry], ["a/a"]
+            )
+            self.assertEqual(len(verdict["new"]), new, count)
 
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
@@ -351,14 +449,16 @@ class CompareTest(unittest.TestCase):
     def test_a_command_that_runs_out_of_time_leaves_the_others_compared(self):
         import subprocess
 
-        def answer(command, **_):
-            if command[1] == "lint":
-                raise subprocess.TimeoutExpired(command, 1)
+        def answer(command, *_):
             row = {"rule": "secrets", "path": "a.py", "line": 1}
             rows = [row] if command[0] == "old" else []
-            return mock.Mock(stdout=gate.json.dumps({"diagnostics": rows}))
+            return {
+                "timed_out": command[1] == "lint",
+                "memory_killed": None,
+                "stdout": gate.json.dumps({"diagnostics": rows}).encode(),
+            }
 
-        with mock.patch.object(gate.subprocess, "run", side_effect=answer):
+        with mock.patch.object(gate.sweep, "execute", side_effect=answer):
             failures = gate.compare("any", "old", "new")
         self.assertIn(
             ("lost finding", "check", "secrets"),
@@ -406,14 +506,21 @@ class RunTest(unittest.TestCase):
             {"name": "b/fine", "url": "u", "commit": "2"},
         ]
 
-        def check(repo, baseline, folders):
+        def check(repo, baseline, folders, downloads):
+            self.assertTrue(downloads)
             if repo["name"] == "a/broken":
                 raise subprocess.TimeoutExpired(["rasp", "lint"], 600)
             return []
 
         with tempfile.TemporaryDirectory() as out:
             args = SimpleNamespace(
-                manifest="any.toml", shard="1/1", only=None, out=out, baseline="old"
+                manifest="any.toml",
+                shard="1/1",
+                only=None,
+                out=out,
+                baseline="old",
+                online=True,
+                minutes=float("inf"),
             )
             with (
                 mock.patch.object(gate, "load", return_value=(repos, [])) as load,
@@ -438,21 +545,70 @@ class RunTest(unittest.TestCase):
         self.assertIn("TimeoutExpired", broken["failures"][0]["detail"])
         self.assertEqual(fine["failures"], [])
 
+    def test_a_download_that_did_not_finish_is_a_failure(self):
+        lost = "go mod download: TimeoutExpired"
+        (failure,) = gate.unreached([lost, "cargo fetch: no such crate"])
+        self.assertEqual(failure["class"], "download failed")
+        self.assertEqual(failure["detail"], lost)
+        self.assertEqual(gate.unreached(["cargo fetch: no such crate"]), [])
+
+    def test_repos_left_when_the_time_ran_out_are_failures(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest import mock
+
+        repos = [{"name": "a/left", "url": "u", "commit": "1"}]
+        with tempfile.TemporaryDirectory() as out:
+            args = SimpleNamespace(
+                manifest="any.toml",
+                shard="1/1",
+                only=None,
+                out=out,
+                baseline="old",
+                online=True,
+                minutes=-1,
+            )
+            with (
+                mock.patch.object(gate, "load", return_value=(repos, [])),
+                mock.patch.object(gate, "check") as check,
+            ):
+                gate.cmd_run(args)
+            check.assert_not_called()
+            (left,) = Path(out).glob("*.json")
+            (failure,) = json.loads(left.read_text())["failures"]
+        self.assertEqual(failure["class"], "gate error")
+        self.assertIn("not checked", failure["detail"])
+
+    def test_a_known_entry_says_why(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "gate.toml"
+            path.write_text('repo = []\n[[known]]\nclass = "panic"\n')
+            with self.assertRaisesRegex(ValueError, "no reason"):
+                gate.load(path)
+
     def test_the_wide_manifest_has_every_repo_pinned(self):
         from pathlib import Path
 
         repos, known = gate.load(Path(gate.__file__).with_name("repos.toml"))
         self.assertGreater(len(repos), 1000)
         names = {repo["name"] for repo in repos}
+        self.assertTrue(known)
+        self.assertEqual(len({str(entry) for entry in known}), len(known))
         for entry in known:
             self.assertLessEqual(
                 {entry.get("repo"), *entry.get("repos", [])}, {None, *names}
             )
             self.assertTrue(entry.get("reason") or entry.get("issue"))
-            if entry["class"] == "tool failure" and "issue" not in entry:
-                self.assertTrue(entry["files"] and entry["message"])
+            if entry["class"] == "tool failure":
+                self.assertTrue(entry.get("message") or entry.get("issue"))
+                self.assertTrue(entry.get("files") or entry.get("tools"))
             if entry["class"] == "lost finding" and not (
-                entry.get("issue") == 794 or "folders" in entry
+                entry.get("issue", 794) == 794 or "folders" in entry
             ):
                 self.assertIsInstance(entry["count"], int)
         unlike = dict.fromkeys(("count", "files", "issue", "reason"))

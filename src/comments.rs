@@ -7,36 +7,85 @@ pub(crate) struct Comment {
     pub(crate) body: String,
 }
 
+const DEEPEST: usize = 200;
+
+pub(crate) struct Marks([bool; 256]);
+
+impl Marks {
+    pub(crate) fn new(bytes: impl IntoIterator<Item = u8>) -> Self {
+        let mut marks = [false; 256];
+        for byte in bytes {
+            if let Some(mark) = marks.get_mut(usize::from(byte)) {
+                *mark = true;
+            }
+        }
+        Self(marks)
+    }
+
+    fn has(&self, byte: u8) -> bool {
+        self.0.get(usize::from(byte)).is_some_and(|mark| *mark)
+    }
+
+    pub(crate) fn next(&self, bytes: &[u8], from: usize, last: &mut Option<usize>) -> usize {
+        let rest = bytes.get(from..).unwrap_or(&[]);
+        let plain = rest
+            .iter()
+            .position(|byte| self.has(*byte))
+            .unwrap_or(rest.len());
+        let skipped = rest.get(..plain).unwrap_or(&[]);
+        if let Some(index) = skipped.iter().rposition(|byte| !byte.is_ascii_whitespace()) {
+            *last = Some(from + index);
+        }
+        from + plain
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Literals {
+    Quoted,
+    Rust,
+    Python,
+    Triple,
+    Kotlin,
+    Swift,
+    Css,
+    Cpp,
+    CSharp,
+    Go,
+}
+
 #[derive(Debug, Clone, Copy)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent per-language syntax switches"
-)]
 struct Syntax {
     line: &'static [&'static str],
     block_open: &'static str,
     block_close: &'static str,
     nested: bool,
     quotes: &'static [u8],
-    hash_needs_space: bool,
-    triple_quotes: bool,
+    literals: Literals,
     escapes_outside_strings: bool,
     javascript: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Lexed {
     pub(crate) comments: Vec<Comment>,
+    pub(crate) after_code: Vec<Comment>,
     pub(crate) strings: Vec<(usize, usize)>,
+    pub(crate) is_doubtful: bool,
+    pub(crate) has_doubtful_comments: bool,
+}
+
+pub(crate) fn is_within(spans: &[(usize, usize)], at: usize) -> bool {
+    let after = spans.partition_point(|&(start, _)| start <= at);
+    after
+        .checked_sub(1)
+        .and_then(|index| spans.get(index))
+        .is_some_and(|&(_, end)| at < end)
 }
 
 impl Lexed {
     pub(crate) fn in_string(&self, at: usize) -> bool {
-        let after = self.strings.partition_point(|&(start, _)| start <= at);
-        after
-            .checked_sub(1)
-            .and_then(|index| self.strings.get(index))
-            .is_some_and(|&(_, end)| at < end)
+        is_within(&self.strings, at)
     }
 
     pub(crate) fn comment_at(&self, at: usize) -> Option<&Comment> {
@@ -47,7 +96,11 @@ impl Lexed {
             .filter(|comment| at < comment.end)
     }
 
-    fn shifted(self, by: usize) -> Self {
+    pub(crate) fn every_comment(&self) -> impl Iterator<Item = &Comment> {
+        self.comments.iter().chain(&self.after_code)
+    }
+
+    pub(crate) fn shifted(self, by: usize) -> Self {
         Self {
             comments: self
                 .comments
@@ -58,11 +111,14 @@ impl Lexed {
                     body: comment.body,
                 })
                 .collect(),
+            after_code: self.after_code,
             strings: self
                 .strings
                 .into_iter()
                 .map(|(start, end)| (start + by, end + by))
                 .collect(),
+            is_doubtful: self.is_doubtful,
+            has_doubtful_comments: self.has_doubtful_comments,
         }
     }
 }
@@ -73,8 +129,7 @@ const CLIKE: Syntax = Syntax {
     block_close: "*/",
     nested: false,
     quotes: b"\"'`",
-    hash_needs_space: false,
-    triple_quotes: false,
+    literals: Literals::Quoted,
     escapes_outside_strings: true,
     javascript: false,
 };
@@ -84,37 +139,31 @@ const SCRIPT: Syntax = Syntax {
     ..CLIKE
 };
 
-pub(crate) fn find(text: &str, lang: Lang) -> Vec<Comment> {
-    lex(text, lang).comments
-}
-
 pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
+    if let Some(lexed) = crate::quoting::lex(text, lang) {
+        return lexed;
+    }
     let rust = lang == Lang::Rust;
     match lang.comment_style() {
         CommentStyle::CLike => scan(
             text,
             Syntax {
-                nested: rust,
+                nested: matches!(lang, Lang::Rust | Lang::Swift | Lang::Kotlin),
+                literals: match lang {
+                    Lang::Rust => Literals::Rust,
+                    Lang::C | Lang::Cpp => Literals::Cpp,
+                    Lang::CSharp => Literals::CSharp,
+                    Lang::Kotlin => Literals::Kotlin,
+                    Lang::Java => Literals::Triple,
+                    Lang::Swift => Literals::Swift,
+                    Lang::Css | Lang::Scss => Literals::Css,
+                    Lang::Go => Literals::Go,
+                    _ => Literals::Quoted,
+                },
                 quotes: if rust { b"\"" } else { CLIKE.quotes },
                 javascript: lang.is_js_family(),
                 ..CLIKE
             },
-            rust,
-        ),
-        CommentStyle::Hash => scan(
-            text,
-            Syntax {
-                line: &["#"],
-                block_open: "",
-                block_close: "",
-                nested: false,
-                quotes: b"\"'",
-                hash_needs_space: true,
-                triple_quotes: false,
-                escapes_outside_strings: false,
-                javascript: false,
-            },
-            false,
         ),
         CommentStyle::HashPython => scan(
             text,
@@ -124,42 +173,26 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 block_close: "",
                 nested: false,
                 quotes: b"\"'",
-                hash_needs_space: false,
-                triple_quotes: true,
+                literals: Literals::Python,
                 escapes_outside_strings: false,
                 javascript: false,
             },
-            false,
-        ),
-        CommentStyle::Sql => scan(
-            text,
-            Syntax {
-                line: &["--"],
-                block_open: "/*",
-                block_close: "*/",
-                nested: false,
-                quotes: b"'\"",
-                hash_needs_space: false,
-                triple_quotes: false,
-                escapes_outside_strings: false,
-                javascript: false,
-            },
-            false,
         ),
         CommentStyle::Markup => Lexed {
             comments: markup(text),
-            strings: Vec::new(),
+            ..Lexed::default()
         },
         CommentStyle::MarkupWithScript => {
             let mut found = Lexed {
                 comments: markup(text),
-                strings: Vec::new(),
+                ..Lexed::default()
             };
             let mut blocks = script_blocks(text);
             blocks.sort_unstable();
             for (start, end) in blocks {
                 if let Some(inner) = text.get(start..end) {
-                    let lexed = scan(inner, SCRIPT, false).shifted(start);
+                    let lexed = scan(inner, SCRIPT).shifted(start);
+                    found.is_doubtful |= lexed.is_doubtful;
                     found.comments.extend(lexed.comments);
                     found.strings.extend(lexed.strings);
                 }
@@ -167,7 +200,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             found.comments.sort_by_key(|comment| comment.start);
             found
         }
-        CommentStyle::None => Lexed::default(),
+        CommentStyle::Hash | CommentStyle::Sql | CommentStyle::None => Lexed::default(),
     }
 }
 
@@ -187,11 +220,48 @@ fn markup(text: &str) -> Vec<Comment> {
     found
 }
 
-fn script_blocks(text: &str) -> Vec<(usize, usize)> {
+pub(crate) fn templates(text: &str) -> Vec<(usize, usize)> {
+    let mut blocks = script_blocks(text);
+    blocks.retain(|&(start, _)| {
+        let before = text.get(..start).unwrap_or("");
+        before
+            .ends_with('>')
+            .then(|| before.rfind('<').and_then(|open| before.get(open..)))
+            .flatten()
+            .is_some_and(is_template)
+    });
+    blocks
+}
+
+fn is_template(tag: &str) -> bool {
+    let tag = tag.to_ascii_lowercase();
+    ["text/", "x-", "/html"]
+        .iter()
+        .any(|kind| tag.contains(kind))
+        && tag.contains("type=")
+        && !tag.contains("javascript")
+        && !tag.contains("babel")
+        && !tag.contains("jsx")
+}
+
+pub(crate) fn script_blocks(text: &str) -> Vec<(usize, usize)> {
     let mut blocks = Vec::new();
     let mut from = 0;
-    while let Some(open) = text.get(from..).and_then(|rest| rest.find("<script")) {
-        let tag = from + open;
+    let find = |from: usize, name: &[u8]| {
+        let bytes = text.as_bytes();
+        let mut at = from;
+        loop {
+            at = position(bytes, at, b"<")?;
+            if bytes
+                .get(at..at + name.len())
+                .is_some_and(|found| found.eq_ignore_ascii_case(name))
+            {
+                return Some(at);
+            }
+            at += 1;
+        }
+    };
+    while let Some(tag) = find(from, b"<script") {
         let Some(body_start) = text
             .get(tag..)
             .and_then(|rest| rest.find('>'))
@@ -199,10 +269,7 @@ fn script_blocks(text: &str) -> Vec<(usize, usize)> {
         else {
             break;
         };
-        let body_end = text
-            .get(body_start..)
-            .and_then(|rest| rest.find("</script"))
-            .map_or(text.len(), |close| body_start + close);
+        let body_end = find(body_start, b"</script").unwrap_or(text.len());
         blocks.push((body_start, body_end));
         from = body_end;
     }
@@ -214,12 +281,29 @@ fn script_blocks(text: &str) -> Vec<(usize, usize)> {
     blocks
 }
 
-fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
+fn scan(text: &str, syntax: Syntax) -> Lexed {
+    let openers = match syntax.literals {
+        Literals::Rust => &b"rbc'"[..],
+        Literals::Swift => b"#",
+        Literals::Css => b"uU",
+        Literals::Cpp => b"R",
+        Literals::CSharp => b"@$#",
+        _ => b"",
+    };
+    let markers = syntax.line.iter().chain([&syntax.block_open]);
+    let marks = Marks::new(
+        markers
+            .filter_map(|marker| marker.bytes().next())
+            .chain(syntax.quotes.iter().copied())
+            .chain(openers.iter().copied())
+            .chain(b"\\\"'`{}".iter().copied()),
+    );
     let mut lexer = Lexer {
+        marks,
         text,
         bytes: text.as_bytes(),
         syntax,
-        rust,
+        depth: 0,
         found: Lexed::default(),
         end: 0,
         last: None,
@@ -229,10 +313,11 @@ fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
 }
 
 struct Lexer<'a> {
+    marks: Marks,
     text: &'a str,
     bytes: &'a [u8],
     syntax: Syntax,
-    rust: bool,
+    depth: usize,
     found: Lexed,
     end: usize,
     last: Option<usize>,
@@ -240,13 +325,25 @@ struct Lexer<'a> {
 
 impl Lexer<'_> {
     fn code(&mut self, from: usize, until_brace: bool) {
-        let (bytes, syntax, rust) = (self.bytes, self.syntax, self.rust);
+        let (bytes, syntax) = (self.bytes, self.syntax);
+        let rust = syntax.literals == Literals::Rust;
         let mut depth = 0_usize;
         let mut i = from;
-        while let Some(&byte) = bytes.get(i) {
+        loop {
+            i = self.marks.next(bytes, i, &mut self.last);
+            let Some(&byte) = bytes.get(i) else {
+                break;
+            };
             if syntax.escapes_outside_strings && byte == b'\\' {
                 self.last = Some(i);
                 i += 2;
+                continue;
+            }
+            if byte == b'#'
+                && syntax.literals == Literals::CSharp
+                && let Some(end) = message_directive_end(bytes, i)
+            {
+                i = end;
                 continue;
             }
             if let Some(next) = self.literal(i) {
@@ -262,12 +359,20 @@ impl Lexer<'_> {
                 i = self.string(i, skip_regex(bytes, i));
                 continue;
             }
+            if syntax.javascript
+                && byte == b'/'
+                && !self.found.is_doubtful
+                && may_hide_a_quote(bytes, i)
+            {
+                self.found.is_doubtful = true;
+            }
             if syntax.quotes.contains(&byte) {
                 if !(rust || syntax.quotes == CLIKE.quotes)
                     || byte != b'\''
-                    || !is_identifier_before(bytes, i)
+                    || !separates_digits(bytes, i)
+                    || (syntax.literals == Literals::Cpp && is_encoding_before(bytes, i))
                 {
-                    let multiline = byte == b'`' || (byte == b'"' && !syntax.javascript);
+                    let multiline = byte == b'`' || (byte == b'"' && rust);
                     i = self.string(i, skip_quoted(bytes, i, byte, multiline));
                     continue;
                 }
@@ -287,6 +392,7 @@ impl Lexer<'_> {
                 }
             }
             if let Some(end) = self.comment(i) {
+                self.found.is_doubtful |= self.is_left_open(i, end);
                 self.found.comments.push(make(self.text, i, end));
                 i = end;
                 continue;
@@ -305,14 +411,34 @@ impl Lexer<'_> {
         end
     }
 
+    fn is_left_open(&self, start: usize, end: usize) -> bool {
+        let (open, close) = (self.syntax.block_open, self.syntax.block_close);
+        let comment = self.bytes.get(start..end).unwrap_or(&[]);
+        !open.is_empty()
+            && comment.starts_with(open.as_bytes())
+            && (comment.len() < open.len() + close.len() || !comment.ends_with(close.as_bytes()))
+    }
+
     fn literal(&self, i: usize) -> Option<usize> {
-        if self.rust {
-            return rust_literal(self.bytes, i);
+        let bytes = self.bytes;
+        match self.syntax.literals {
+            Literals::Quoted => None,
+            Literals::Rust => rust_literal(bytes, i),
+            Literals::Triple => triple_string(bytes, i, Fence::Escaped),
+            Literals::Python => hole_string(bytes, i, Hole::Python)
+                .or_else(|| triple_string(bytes, i, Fence::Escaped)),
+            Literals::Kotlin => hole_string(bytes, i, Hole::Kotlin),
+            Literals::Swift => raw_swift_string(bytes, i)
+                .or_else(|| swift_regex(bytes, i, self.last))
+                .or_else(|| hole_string(bytes, i, Hole::Swift)),
+            Literals::Css => bare_url(bytes, i),
+            Literals::Cpp => cpp_raw_string(bytes, i),
+            Literals::CSharp => verbatim_string(bytes, i, 0)
+                .or_else(|| triple_string(bytes, i, Fence::Any))
+                .or_else(|| hole_string(bytes, i, Hole::CSharp)),
+            Literals::Go => (bytes.get(i) == Some(&b'`'))
+                .then(|| position(bytes, i + 1, b"`").map_or(bytes.len(), |close| close + 1)),
         }
-        if self.syntax.triple_quotes {
-            return triple_string(self.bytes, i);
-        }
-        None
     }
 
     fn template(&mut self, open: usize) -> usize {
@@ -326,10 +452,12 @@ impl Lexer<'_> {
                     self.found.strings.push((segment, i + 1));
                     return i + 1;
                 }
-                b'$' if bytes.get(i + 1) == Some(&b'{') => {
+                b'$' if bytes.get(i + 1) == Some(&b'{') && self.depth < DEEPEST => {
                     self.found.strings.push((segment, i + 2));
                     self.last = Some(i + 1);
+                    self.depth += 1;
                     self.code(i + 2, true);
+                    self.depth -= 1;
                     i = self.end;
                     segment = i.saturating_sub(1);
                 }
@@ -350,14 +478,34 @@ impl Lexer<'_> {
             .line
             .iter()
             .find(|marker| rest.starts_with(marker.as_bytes()))?;
-        let preceded_ok = !syntax.hash_needs_space
-            || i == 0
-            || bytes.get(i - 1).is_some_and(u8::is_ascii_whitespace);
-        if !preceded_ok || (marker == &"#" && self.rust) {
+        if marker == &"#" && self.syntax.literals == Literals::Rust {
             return None;
         }
-        Some(memchr::memchr(b'\n', rest).map_or(bytes.len(), |nl| i + nl))
+        let mut end = i;
+        loop {
+            let line = bytes.get(end..).unwrap_or(&[]);
+            end += memchr::memchr(b'\n', line).unwrap_or(line.len());
+            let comment = bytes.get(i..end).unwrap_or(&[]);
+            let comment = comment.strip_suffix(b"\r").unwrap_or(comment);
+            if syntax.literals != Literals::Cpp || !comment.ends_with(b"\\") || end >= bytes.len() {
+                return Some(end);
+            }
+            end += 1;
+        }
     }
+}
+
+fn message_directive_end(bytes: &[u8], hash: usize) -> Option<usize> {
+    let before = bytes.get(..hash).unwrap_or(&[]);
+    let mut indent = before.iter().rev().take_while(|byte| **byte != b'\n');
+    if !indent.all(u8::is_ascii_whitespace) {
+        return None;
+    }
+    let rest = bytes.get(hash + 1..).unwrap_or(&[]).trim_ascii_start();
+    [&b"region"[..], b"endregion", b"error", b"warning"]
+        .iter()
+        .any(|word| rest.starts_with(word))
+        .then(|| position(bytes, hash, b"\n").unwrap_or(bytes.len()))
 }
 
 fn make(text: &str, start: usize, end: usize) -> Comment {
@@ -375,11 +523,21 @@ fn is_identifier_before(bytes: &[u8], i: usize) -> bool {
             .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
 }
 
+fn separates_digits(bytes: &[u8], i: usize) -> bool {
+    let before = bytes.get(..i).unwrap_or(&[]);
+    let is_part = |byte: &&u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'\'');
+    let first = before.iter().rev().take(LONGEST_NUMBER).take_while(is_part);
+    first.last().is_some_and(u8::is_ascii_digit)
+}
+
+const LONGEST_NUMBER: usize = 100;
+
 fn skip_quoted(bytes: &[u8], start: usize, quote: u8, multiline: bool) -> usize {
     let mut i = start + 1;
     while let Some(&byte) = bytes.get(i) {
         if byte == b'\\' {
-            i += 2;
+            let is_joined = bytes.get(i + 1..i + 3) == Some(b"\r\n");
+            i += if is_joined { 3 } else { 2 };
             continue;
         }
         if byte == quote {
@@ -421,6 +579,11 @@ fn starts_regex(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
     let Some(&previous) = before.get(last) else {
         return true;
     };
+    if matches!(previous, b'+' | b'-')
+        && last.checked_sub(1).and_then(|at| before.get(at)) == Some(&previous)
+    {
+        return false;
+    }
     if b"(,=:[!&|?{};+-*%>~^".contains(&previous) {
         return true;
     }
@@ -436,6 +599,37 @@ fn starts_regex(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
     before
         .get(word_start..=last)
         .is_some_and(|word| REGEX_KEYWORDS.contains(&word))
+}
+
+const LONGEST_REGEX: usize = 500;
+
+fn may_hide_a_quote(bytes: &[u8], slash: usize) -> bool {
+    if matches!(bytes.get(slash + 1), Some(b'/' | b'*')) {
+        return false;
+    }
+    let before = bytes.get(..slash).unwrap_or(&[]);
+    if before
+        .iter()
+        .rev()
+        .find(|byte| !matches!(byte, b' ' | b'\t'))
+        != Some(&b')')
+    {
+        return false;
+    }
+    let near = bytes
+        .get(slash..bytes.len().min(slash + LONGEST_REGEX))
+        .unwrap_or(&[]);
+    let end = skip_regex(near, 0);
+    if end >= LONGEST_REGEX {
+        return true;
+    }
+    let body = near.get(1..end).and_then(|body| body.strip_suffix(b"/"));
+    body.is_some_and(|body| {
+        let is_odd = |quote: u8| memchr::memchr_iter(quote, body).count() % 2 == 1;
+        b"\"'`".iter().any(|quote| is_odd(*quote))
+            || position(body, 0, b"/*").is_some()
+            || position(body, 0, b"//").is_some()
+    })
 }
 
 fn skip_regex(bytes: &[u8], start: usize) -> usize {
@@ -460,18 +654,351 @@ fn skip_regex(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
-fn triple_string(bytes: &[u8], i: usize) -> Option<usize> {
-    let rest = bytes.get(i..)?;
-    let fence: &[u8] = if rest.starts_with(b"\"\"\"") {
-        b"\"\"\""
-    } else if rest.starts_with(b"'''") {
-        b"'''"
-    } else {
-        return None;
+fn is_encoding_before(bytes: &[u8], i: usize) -> bool {
+    let before = bytes.get(..i).unwrap_or(&[]);
+    [&b"u8"[..], b"L", b"u", b"U"]
+        .into_iter()
+        .any(|prefix| before.ends_with(prefix) && !is_identifier_before(bytes, i - prefix.len()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hole {
+    Python,
+    Kotlin,
+    Swift,
+    CSharp,
+}
+
+impl Hole {
+    const fn marks(self) -> (&'static [u8], u8, u8) {
+        match self {
+            Self::Python | Self::CSharp => (b"{", b'{', b'}'),
+            Self::Kotlin => (b"${", b'{', b'}'),
+            Self::Swift => (b"\\(", b'(', b')'),
+        }
+    }
+
+    const fn fence(self) -> Fence {
+        match self {
+            Self::Python | Self::Swift => Fence::Escaped,
+            Self::Kotlin => Fence::Three,
+            Self::CSharp => Fence::Any,
+        }
+    }
+
+    fn opens_at(self, bytes: &[u8], quote: usize) -> bool {
+        let before = bytes.get(..quote).unwrap_or(&[]);
+        match self {
+            Self::Kotlin | Self::Swift => true,
+            Self::CSharp => before.ends_with(b"$"),
+            Self::Python => {
+                let letters = before
+                    .iter()
+                    .rev()
+                    .take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_')
+                    .count();
+                let prefix = before.get(quote - letters..).unwrap_or(&[]);
+                [&b"f"[..], b"t", b"fr", b"rf", b"tr", b"rt"]
+                    .iter()
+                    .any(|known| prefix.eq_ignore_ascii_case(known))
+            }
+        }
+    }
+}
+
+fn hole_string(bytes: &[u8], start: usize, hole: Hole) -> Option<usize> {
+    let quote = *bytes.get(start)?;
+    let is_quote = quote == b'"' || (quote == b'\'' && hole == Hole::Python);
+    (is_quote && hole.opens_at(bytes, start)).then(|| skip_holes(bytes, start, hole, 0))
+}
+
+fn skip_holes(bytes: &[u8], start: usize, hole: Hole, depth: usize) -> usize {
+    let quote = bytes.get(start).copied().unwrap_or(b'"');
+    let (open, _, _) = hole.marks();
+    let quotes = |from: usize| {
+        let rest = bytes.get(from..).unwrap_or(&[]);
+        rest.iter().take_while(|byte| **byte == quote).count()
     };
-    let body = rest.get(3..)?;
-    let close = memchr::memmem::find(body, fence).map_or(bytes.len(), |at| i + 3 + at + 3);
-    Some(close)
+    let is_triple = quotes(start) >= 3 && hole != Hole::CSharp;
+    let mut i = start + if is_triple { 3 } else { 1 };
+    while let Some(&byte) = bytes.get(i) {
+        let rest = bytes.get(i..).unwrap_or(&[]);
+        if rest.starts_with(open) {
+            let is_doubled =
+                matches!(hole, Hole::Python | Hole::CSharp) && rest.get(1) == Some(&b'{');
+            i = if is_doubled || depth >= DEEPEST {
+                i + 2
+            } else {
+                skip_hole(bytes, i + open.len(), hole, depth + 1)
+            };
+        } else if byte == b'\\' && !(is_triple && hole == Hole::Kotlin) {
+            i += if rest.get(1) == Some(&b'{') { 1 } else { 2 };
+        } else if byte == quote && is_triple {
+            let closing = quotes(i);
+            if closing >= 3 {
+                return i + if hole == Hole::Kotlin { closing } else { 3 };
+            }
+            i += closing;
+        } else if byte == quote {
+            return i + 1;
+        } else if byte == b'\n' && !is_triple {
+            return i;
+        } else {
+            i += 1;
+        }
+    }
+    bytes.len()
+}
+
+fn skip_hole(bytes: &[u8], from: usize, hole: Hole, depth: usize) -> usize {
+    let (_, open, close) = hole.marks();
+    let is_python = hole == Hole::Python;
+    let mut nested = 0_usize;
+    let mut brackets = 0_usize;
+    let mut i = from;
+    while let Some(&byte) = bytes.get(i) {
+        if byte == close {
+            if nested == 0 {
+                return i + 1;
+            }
+            nested -= 1;
+        } else if byte == open {
+            nested += 1;
+        } else if !is_python && bytes.get(i..).is_some_and(|rest| rest.starts_with(b"/*")) {
+            i = position(bytes, i + 2, b"*/").map_or(bytes.len(), |end| end + 2);
+            continue;
+        } else if !is_python && bytes.get(i..).is_some_and(|rest| rest.starts_with(b"//")) {
+            i = position(bytes, i, b"\n").unwrap_or(bytes.len());
+            continue;
+        } else if hole == Hole::CSharp && matches!(byte, b'@' | b'$') {
+            i = verbatim_string(bytes, i, depth).unwrap_or(i + 1);
+            continue;
+        } else if matches!(byte, b'"' | b'\'') {
+            i = if (byte == b'"' || is_python) && hole.opens_at(bytes, i) {
+                skip_holes(bytes, i, hole, depth)
+            } else {
+                triple_string(bytes, i, hole.fence())
+                    .unwrap_or_else(|| skip_quoted(bytes, i, byte, false))
+            };
+            continue;
+        } else if is_python {
+            match byte {
+                b'(' | b'[' => brackets += 1,
+                b')' | b']' => brackets = brackets.saturating_sub(1),
+                b':' if nested == 0 && brackets == 0 => return skip_format(bytes, i, depth),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+fn skip_format(bytes: &[u8], from: usize, depth: usize) -> usize {
+    let mut i = from;
+    while let Some(&byte) = bytes.get(i) {
+        match byte {
+            b'}' => return i + 1,
+            b'\n' => return i,
+            b'{' if depth < DEEPEST => i = skip_hole(bytes, i + 1, Hole::Python, depth + 1),
+            _ => i += 1,
+        }
+    }
+    bytes.len()
+}
+
+fn swift_regex(bytes: &[u8], start: usize, last: Option<usize>) -> Option<usize> {
+    let rest = bytes.get(start..)?;
+    let hashes = rest.iter().take_while(|byte| **byte == b'#').count();
+    let is_after_hash = start > 0 && bytes.get(start - 1) == Some(&b'#');
+    if rest.get(hashes) != Some(&b'/') || is_after_hash {
+        return None;
+    }
+    let body = start + hashes + 1;
+    let first = bytes.get(body)?;
+    let is_plain = hashes == 0;
+    if is_plain && (first.is_ascii_whitespace() || !starts_regex(bytes, start, last)) {
+        return None;
+    }
+    let spans_lines = !is_plain
+        && bytes
+            .get(body..)?
+            .iter()
+            .find(|byte| !matches!(byte, b' ' | b'\t' | b'\r'))
+            == Some(&b'\n');
+    let mut i = body;
+    let end = loop {
+        let Some(&byte) = bytes.get(i) else {
+            return spans_lines.then_some(bytes.len());
+        };
+        if byte == b'\\' {
+            i += 2;
+            continue;
+        }
+        if byte == b'\n' && !spans_lines {
+            return None;
+        }
+        let closing = bytes.get(i + 1..i + 1 + hashes);
+        if byte == b'/' && closing.is_some_and(|marks| marks.iter().all(|mark| *mark == b'#')) {
+            break i + 1 + hashes;
+        }
+        i += 1;
+    };
+    let holds_text = |byte: &u8| *byte == b'"' || !byte.is_ascii();
+    (!is_plain || bytes.get(body..i)?.iter().any(holds_text)).then_some(end)
+}
+
+fn raw_swift_string(bytes: &[u8], start: usize) -> Option<usize> {
+    if start > 0 && bytes.get(start - 1) == Some(&b'#') {
+        return None;
+    }
+    let rest = bytes.get(start..)?;
+    let hashes = rest.iter().take_while(|byte| **byte == b'#').count();
+    if hashes == 0 || rest.get(hashes) != Some(&b'"') {
+        return None;
+    }
+    let quotes = if rest.get(hashes..)?.starts_with(b"\"\"\"") {
+        3
+    } else {
+        1
+    };
+    let close = [b"\"".repeat(quotes), b"#".repeat(hashes)].concat();
+    Some(
+        position(bytes, start + hashes + quotes, &close).map_or(bytes.len(), |at| at + close.len()),
+    )
+}
+
+const LONGEST_SASS_HOLE: usize = 1024;
+
+fn skip_sass_hole(bytes: &[u8], from: usize) -> Option<usize> {
+    let mut open = 0_usize;
+    let rest = bytes.get(from..)?.iter().take(LONGEST_SASS_HOLE);
+    for (index, byte) in rest.enumerate() {
+        match byte {
+            b'{' => open += 1,
+            b'}' if open == 0 => return Some(from + index + 1),
+            b'}' => open -= 1,
+            b'\n' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn bare_url(bytes: &[u8], start: usize) -> Option<usize> {
+    let rest = bytes.get(start..)?;
+    if !rest.get(..4)?.eq_ignore_ascii_case(b"url(") {
+        return None;
+    }
+    let first = rest.iter().skip(4).find(|byte| !byte.is_ascii_whitespace());
+    if matches!(first, Some(b'"' | b'\'')) {
+        return None;
+    }
+    let mut i = start + 4;
+    loop {
+        match bytes.get(i)? {
+            b')' => return Some(i + 1),
+            b'(' | b'"' | b'\'' | b'\n' => return None,
+            b'\\' => i += 2,
+            b'#' if bytes.get(i + 1) == Some(&b'{') => i = skip_sass_hole(bytes, i + 2)?,
+            _ => i += 1,
+        }
+    }
+}
+
+pub(crate) fn position(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+    memchr::memmem::find(bytes.get(from..)?, needle).map(|at| from + at)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fence {
+    Escaped,
+    Three,
+    Any,
+}
+
+fn triple_string(bytes: &[u8], start: usize, fence: Fence) -> Option<usize> {
+    let rest = bytes.get(start..)?;
+    let quote = *rest.first().filter(|byte| matches!(byte, b'"' | b'\''))?;
+    let run = |from: usize| {
+        bytes
+            .get(from..)
+            .unwrap_or(&[])
+            .iter()
+            .take_while(|byte| **byte == quote)
+            .count()
+    };
+    let opening = run(start);
+    if opening < 3 {
+        return None;
+    }
+    let is_escaped = fence == Fence::Escaped;
+    let width = if fence == Fence::Any { opening } else { 3 };
+    let mut i = start + width;
+    while let Some(&byte) = bytes.get(i) {
+        if is_escaped && byte == b'\\' {
+            i += 2;
+        } else if byte == quote {
+            let closing = run(i);
+            if closing >= width {
+                return Some(i + if is_escaped { width } else { closing });
+            }
+            i += closing;
+        } else {
+            i += 1;
+        }
+    }
+    Some(bytes.len())
+}
+
+fn cpp_raw_string(bytes: &[u8], start: usize) -> Option<usize> {
+    if !bytes.get(start..)?.starts_with(b"R\"")
+        || (is_identifier_before(bytes, start) && !is_encoding_before(bytes, start))
+    {
+        return None;
+    }
+    let body = start + 2;
+    let mut name = bytes.get(body..)?.iter().take(17);
+    let open = body + name.position(|byte| *byte == b'(')?;
+    let delimiter = bytes.get(body..open)?;
+    if delimiter
+        .iter()
+        .any(|byte| byte.is_ascii_whitespace() || b"\\)\"".contains(byte))
+    {
+        return None;
+    }
+    let close = [b")", delimiter, b"\""].concat();
+    Some(position(bytes, open, &close).map_or(bytes.len(), |at| at + close.len()))
+}
+
+fn verbatim_string(bytes: &[u8], start: usize, depth: usize) -> Option<usize> {
+    let rest = bytes.get(start..)?;
+    let open = [&b"@\""[..], b"$@\"", b"@$\""]
+        .into_iter()
+        .find(|open| rest.starts_with(open))
+        .map(<[u8]>::len)?;
+    let mut i = start + open;
+    if open == 3 {
+        while let Some(&byte) = bytes.get(i) {
+            let is_doubled = bytes.get(i + 1) == Some(&byte);
+            i = match byte {
+                b'"' if !is_doubled => return Some(i + 1),
+                b'{' if !is_doubled && depth < DEEPEST => {
+                    skip_hole(bytes, i + 1, Hole::CSharp, depth + 1)
+                }
+                b'"' | b'{' if is_doubled => i + 2,
+                _ => i + 1,
+            };
+        }
+        return Some(bytes.len());
+    }
+    while let Some(at) = position(bytes, i, b"\"") {
+        if bytes.get(at + 1) != Some(&b'"') {
+            return Some(at + 1);
+        }
+        i = at + 2;
+    }
+    Some(bytes.len())
 }
 
 fn rust_literal(bytes: &[u8], i: usize) -> Option<usize> {
@@ -482,8 +1009,8 @@ fn rust_literal(bytes: &[u8], i: usize) -> Option<usize> {
     }
     if first == b'\'' {
         if rest.get(1) == Some(&b'\\') {
-            let close = memchr::memchr(b'\'', rest.get(2..)?)?;
-            return Some(i + 2 + close + 1);
+            let close = memchr::memchr(b'\'', rest.get(3..)?)?;
+            return Some(i + 3 + close + 1);
         }
         let width = std::str::from_utf8(rest.get(1..rest.len().min(6))?)
             .ok()
@@ -542,11 +1069,15 @@ fn block_end(bytes: &[u8], start: usize, syntax: Syntax) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{find, lex};
+    use super::lex;
     use crate::lang::Lang;
 
     fn bodies(text: &str, lang: Lang) -> Vec<String> {
-        find(text, lang).into_iter().map(|c| c.body).collect()
+        lex(text, lang)
+            .comments
+            .into_iter()
+            .map(|c| c.body)
+            .collect()
     }
 
     fn strings(text: &str, lang: Lang) -> Vec<&str> {
@@ -615,6 +1146,108 @@ mod tests {
             strings(src, Lang::JavaScript).contains(&"/x\\/[/]y/"),
             "regex"
         );
+    }
+
+    #[test]
+    fn strings_inside_an_interpolation_belong_to_the_string() {
+        for (lang, text) in [
+            (Lang::Python, "f\"{d[\"q\"]}{{\""),
+            (Lang::Python, "rf'{d['}']:>{w}}'"),
+            (Lang::Python, "f\"\"\"a{\"\"\"x\ny\"\"\"}b\"\"\""),
+            (Lang::Kotlin, "\"${\"\"\"x\ny\"\"\"}\""),
+            (Lang::Kotlin, "\"\"\"a \\ \"x\" ${b(\"\"\"c\"\"\")}\"\"\"\""),
+            (Lang::Kotlin, "\"${f(\"${g(\"}\")}\")}\""),
+            (Lang::Swift, "\"\\(f(\"q)\"))\""),
+            (Lang::CSharp, "\"{f(\"q\")}\""),
+        ] {
+            let text = if lang == Lang::CSharp {
+                format!("x = ${text} ;")
+            } else {
+                format!("x = {text} ;")
+            };
+            let found = strings(&text, lang);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(text.ends_with(&format!("{} ;", found[0])), "{found:?}");
+        }
+        assert_eq!(strings("x = \"{\" + \"}\"", Lang::Python).len(), 2);
+    }
+
+    #[test]
+    fn a_swift_regex_may_hold_quotes() {
+        for (text, comments) in [
+            ("let r = /\"/ // c\n", vec!["// c"]),
+            ("let r = #/\"\"\"/# // c\n", vec!["// c"]),
+            ("let r = ##/\"/#\"/## // c\n", vec!["// c"]),
+            ("let r = #/\n \" // no\n/# // c\n", vec!["// c"]),
+            ("f(1, /) // c \" /\n", vec!["// c \" /"]),
+            ("let a = b / 2 // \"c\" / d\n", vec!["// \"c\" / d"]),
+        ] {
+            let found: Vec<_> = lex(text, Lang::Swift)
+                .comments
+                .into_iter()
+                .map(|comment| comment.body)
+                .collect();
+            assert_eq!(found, comments, "{text}");
+        }
+    }
+
+    #[test]
+    fn prefixed_and_raw_literals_do_not_flip_the_lexer() {
+        assert_eq!(
+            strings("a = L'\"' + u8'\"' + 1'000 + \"b\";", Lang::Cpp),
+            ["'\"'", "'\"'", "\"b\""]
+        );
+        assert_eq!(
+            strings("a = #\"\\\"# + \"b\"", Lang::Swift),
+            ["#\"\\\"#", "\"b\""]
+        );
+        assert_eq!(strings("a++ / 2; t = '/ q'", Lang::JavaScript), ["'/ q'"]);
+        assert_eq!(bodies("a { b: url(//c/d) } // e", Lang::Scss), ["// e"]);
+    }
+
+    #[test]
+    fn hostile_interpolations_neither_overflow_nor_hang() {
+        for lang in [
+            Lang::Python,
+            Lang::Kotlin,
+            Lang::Swift,
+            Lang::CSharp,
+            Lang::Cpp,
+            Lang::Css,
+            Lang::Scss,
+        ] {
+            for piece in [
+                "f\"{", "\"${", "\"\\(", "$\"{", "{\"", "url(", "url(a)", "url(#{", "#", "R\"",
+                "f\"{a:{",
+            ] {
+                drop(lex(&piece.repeat(50_000), lang));
+            }
+        }
+    }
+
+    #[test]
+    fn literals_that_look_like_others_end_where_the_compiler_ends_them() {
+        for (text, lang) in [
+            ("a(COLOR\"hi (%s)\", \"x\"); // b\n", Lang::Cpp),
+            ("a(\"%\"PRIdPTR\" (b\"); // b\n", Lang::Cpp),
+            ("a = u8R\"x(\" // c)x\"; // b\n", Lang::Cpp),
+            ("val a = \"\"\"\"\"\"\n// b\n", Lang::Kotlin),
+            ("val a = \"\"\"\"c\" // d\"\"\"\"\n// b\n", Lang::Kotlin),
+            ("a = f\"{x!r:'>10}\"  # b\n", Lang::Python),
+            ("a = f\"{x[1:2]:%H'%M}\"  # b\n", Lang::Python),
+            ("a = f\"{x!r:{'>'}{w}}\"  # b\n", Lang::Python),
+            ("if\"{\" == a:  # b\n", Lang::Python),
+            ("a = f\"{\n  b[\"c\"]\n}\"  # b\n", Lang::Python),
+            ("a = f\"{\n  b\n}\"\nc = '''\n# d\n'''\n# b\n", Lang::Python),
+            ("a{b:url(https://c/#{d($e)}/f)} // b\n", Lang::Scss),
+            ("a{b:url(//c?d=\\\"e\\\":\\(4\\))} // b\n", Lang::Scss),
+            ("a{b:url($c + \"/d)\")} // b\n", Lang::Scss),
+            ("a{b:url(//c/d)} // b\n", Lang::Scss),
+        ] {
+            let found = bodies(text, lang);
+            assert_eq!(found.len(), 1, "{text} {found:?}");
+            assert!(found.iter().all(|body| body.ends_with(" b")), "{text}");
+        }
     }
 
     #[test]

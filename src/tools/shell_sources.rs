@@ -615,6 +615,7 @@ fn lone_dots(line: &str) -> impl Iterator<Item = usize> {
         let after = line.get(at + 1..).and_then(|text| text.chars().next());
         before.is_none_or(|c| c.is_whitespace() || ";&|(){`\"'\\!".contains(c))
             && after.is_none_or(|c| c.is_whitespace() || "\"'\\<>".contains(c))
+            && !takes_an_option(line.get(at + 1..).unwrap_or_default())
     })
 }
 
@@ -637,6 +638,12 @@ fn sources_a_file(line: &str) -> bool {
                         || word.contains('=') && !word.starts_with('-')
                 })
         })
+}
+
+fn takes_an_option(after: &str) -> bool {
+    let word = after.split_whitespace().next().unwrap_or_default();
+    word.strip_prefix('-')
+        .is_some_and(|name| name.len() > 1 && name.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
 fn skip_expansion(rest: &str) -> &str {
@@ -746,6 +753,9 @@ mod tests {
             "if [ -f a ]; then . lib.sh; fi",
             "FAST=1 . lib.sh",
             "tar -c . && . lib.sh",
+            ". -- lib.sh",
+            ". -p lib lib.sh",
+            "find . -name a.sh; . lib.sh",
         ] {
             assert!(
                 Script::new(String::new(), line)

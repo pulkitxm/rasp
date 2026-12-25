@@ -198,6 +198,10 @@ fn conditions(text: &str) -> Vec<&str> {
 }
 
 impl Package {
+    fn folder(&self) -> &Path {
+        self.manifest_path.parent().unwrap_or(&self.manifest_path)
+    }
+
     fn builds(&self, target: &Target) -> bool {
         let tested = target.test || !target.is(&["test"]);
         tested && self.enables(target)
@@ -1106,8 +1110,11 @@ fn held(checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)]) -> Vec<BTreeSet<
         let mut own: BTreeSet<PathBuf> = workspace
             .packages
             .iter()
-            .flat_map(|package| &package.targets)
-            .flat_map(|target| super::rust_modules::may_hold(&target.src_path))
+            .flat_map(|package| {
+                package.targets.iter().flat_map(|target| {
+                    super::rust_modules::may_hold(&target.src_path, package.folder())
+                })
+            })
             .collect();
         for (_, artifact) in offered.iter().flat_map(|(_, run)| &run.artifacts) {
             let listed = super::rust_modules::listed_by_rustc(artifact, &workspace.root);
@@ -1872,7 +1879,7 @@ impl<'a> Holders<'a> {
         let mut checked = BTreeSet::new();
         for package in &workspace.packages {
             for target in &package.targets {
-                let files = || super::rust_modules::may_hold(&target.src_path);
+                let files = || super::rust_modules::may_hold(&target.src_path, package.folder());
                 if run.finished(target) {
                     checked.extend(listed.remove(&target.src_path).unwrap_or_else(files));
                 } else if run.expected(package, target) {
