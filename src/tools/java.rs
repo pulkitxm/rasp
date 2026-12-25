@@ -340,11 +340,12 @@ fn run_java(
     args: &[String],
     stdin: Option<&str>,
     dir: &Path,
+    compiler: super::kotlin::Compiler,
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let java = super::kotlin::java()
         .context("Java is not installed; install a JDK or set JAVA_HOME or RASP_JAVA")?;
-    let mut command = super::kotlin::jvm(java, super::kotlin::Compiler::Quick);
+    let mut command = super::kotlin::jvm(java, compiler);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .map_err(|error| crate::child::blame(error, tool, java))
@@ -373,7 +374,14 @@ fn format_on_jvm(
             .into_owned(),
     );
     command.extend(args.iter().cloned());
-    run_java("google-java-format", &command, stdin, dir, limits)
+    run_java(
+        "google-java-format",
+        &command,
+        stdin,
+        dir,
+        super::kotlin::Compiler::Quick,
+        limits,
+    )
 }
 
 pub(crate) fn is_java(name: &str) -> bool {
@@ -752,11 +760,22 @@ fn without_closed(
     })
 }
 
+fn is_large(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .is_ok_and(|file| usize::try_from(file.len()).is_ok_and(|len| len > super::LARGE_FILE))
+}
+
+fn compiler(root: &Path, sources: &[String]) -> super::kotlin::Compiler {
+    if sources.iter().any(|path| is_large(&root.join(path))) {
+        super::kotlin::Compiler::Full
+    } else {
+        super::kotlin::Compiler::Quick
+    }
+}
+
 fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
-    let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|path| {
-        std::fs::metadata(path)
-            .is_ok_and(|file| usize::try_from(file.len()).is_ok_and(|len| len > super::LARGE_FILE))
-    });
+    let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) =
+        files.iter().partition(|path| is_large(path));
     large
         .chunks(1)
         .chain(small.chunks(256))
@@ -990,6 +1009,7 @@ fn run_checkstyle(
         &args,
         None,
         root,
+        compiler(root, sources),
         crate::child::Limits::per_batch(sources.len()),
     )
 }
@@ -1377,6 +1397,7 @@ fn run_pmd(
         &args,
         None,
         root,
+        compiler(root, sources),
         crate::child::Limits::per_batch(sources.len()),
     )?;
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1415,7 +1436,29 @@ fn run_pmd(
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, attribute, format_flags, one_ruleset, reads_java};
+    use super::{JavaFormat, Path, attribute, compiler, format_flags, one_ruleset, reads_java};
+    use crate::tools::LARGE_FILE;
+    use crate::tools::kotlin::Compiler;
+
+    #[test]
+    fn only_a_run_with_a_large_file_gets_the_full_compiler() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, length) in [("Small.java", LARGE_FILE), ("Large.java", LARGE_FILE + 1)] {
+            std::fs::write(dir.path().join(name), " ".repeat(length)).unwrap();
+        }
+        for (sources, full) in [
+            (vec!["Small.java"], false),
+            (vec!["Gone.java"], false),
+            (vec!["Small.java", "Large.java"], true),
+        ] {
+            let sources: Vec<_> = sources.into_iter().map(str::to_owned).collect();
+            assert_eq!(
+                compiler(dir.path(), &sources) == Compiler::Full,
+                full,
+                "{sources:?}"
+            );
+        }
+    }
 
     #[test]
     fn a_comma_above_the_project_does_not_split_the_ruleset() {

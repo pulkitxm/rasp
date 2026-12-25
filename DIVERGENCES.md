@@ -892,6 +892,7 @@ a word apart from the number or the quote it belongs to, take the `:` off a
 parameter such as `:name`, or change such an `@` or two operator characters. The same goes for everything inside the `SET`
 statements of Spark, Databricks, Hive and Impala, the script bodies of Exasol
 and the operator names of Postgres, as in `OPERATOR(public.<%)`.
+`LT05` still reports a `SET` statement that is too long, without a fix.
 
 ## SQL: a file that ansi cannot read gets another dialect
 
@@ -910,7 +911,11 @@ project. It takes the first reading that succeeds, in this order:
    `mariadb` for `mysql`, and in the common dialects, except `tsql`. The common
    dialects are left out when a setting or a name shows the dialect. rasp takes the
    first that can read the whole file. When there is no sign at all, this step comes
-   before the second.
+   before the second. `sparksql` comes before `clickhouse`, which reads
+   most queries of Spark and for which rasp leaves out `CP03` and `CP05`. A query
+   with a function of ClickHouse, such as `toDate`, has a sign and is read as
+   `clickhouse`. `FINAL` and `GLOBAL` before a join are no sign, since queries and
+   tables are often named `final`.
 
 For a file in the migrations folder of Prisma, the `out` folder of Drizzle or
 directly in a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting and its close
@@ -1059,7 +1064,13 @@ Those parts keep every byte. A fix that would change one, or move one away from
 its neighbours, is left out, and so is a rule that would do so. The warning
 `sqruff/unread` names the first tag. sqruff cannot know every name in such a
 file, so only the LT and CP rules and CV01, CV02, CV04, CV05, CV09, CV10 and CV11
-run there, and the warning lists them. It also names a client command that holds
+run there, and the warning lists them. AL02, AL09, CV03 and ST08 read one column at a
+time, so rasp still reports them, without a fix, for each column that holds no such
+part. When a template part before the column can hold the `FROM` of the select, as in
+`SELECT a {{ from }}, t b`, the column may be a table, and rasp leaves it alone. A
+part right behind an operator, as in `SELECT a + {{ b }}, c d`, is read as a value,
+so a table behind it is taken for a column when the part also holds `FROM`. The
+warning also names a client command that holds
 SQL, as `EXEC` of SQL*Plus does. Template blocks such as `{% if a %}` add no
 indent of their own: LT02 asks for the SQL inside them to start where it would
 without them.
@@ -1122,7 +1133,8 @@ this can put `#legacySQL` in front of a query, where it chooses another
 language. rasp leaves the comment behind its word, so `LT05` and `LT10` still
 report the line. Only a comma or an operator may move past a comment, as `LT03`
 and `LT04` do. A hint such as `/*+ BROADCAST(t) */` keeps every byte, also in
-Spark and Databricks, where sqruff changes its spaces and its case.
+Spark and Databricks, where sqruff changes its spaces and its case. `LT05`
+reports a line that a hint makes too long, without a fix.
 
 ## SQL: a fix that can change the result of a query is only reported
 
@@ -1249,7 +1261,9 @@ For a list that starts on the line of its keyword, such as `SELECT a,` with `b,`
 and `c` on the next lines, LT02 asks for a line break before `a`. sqruff 0.44.0
 then also reports the correctly indented `c` as "Line should not be indented",
 because it forgets the missing break after one line. sqlfluff does not report
-it. rasp judges all other lines as if the missing line break were there.
+it. rasp judges all other lines as if the missing line break were there. A line
+break that only shows then, such as the one before `END` in `ELSE NULL END`, is
+reported as well.
 
 With `indented_joins = True` and `indented_on_contents = False`, sqruff can ask
 for a line break without finding a place for it, and it ends the whole run. rasp
@@ -2825,7 +2839,7 @@ uniform vec4 u_params[2]
 #define u_time u_params[0].x
 ```
 
-rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any line with `<<` or a quote at its end. A file of the second kind is still checked as a script when it has a here-document or a `# shellcheck` comment, when it has more lines that only a shell script has, such as `fi`, `echo hello`, `name=value`, a `$variable` or a `# comment`, than statements that end in `;`, or when none of its lines looks like C code.
+rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any line with `<<<`, with `<<` and no `;` at its end, with a quote at its end or with a text such as `src="` or `echo "` that it opens and does not close (lines that start with `#` do not count). A file of the second kind is still checked as a script when it has a here-document or a `# shellcheck` comment, when it has more lines that only a shell script has, such as `fi`, `echo hello`, `name=value`, a `$variable` or a `# comment`, than statements that end in `;` (such a line counts as a script line only when it starts with a command such as `cd`, or holds a `$(`, a backtick, `=$` or a `$variable` and no `=`), or when none of its lines looks like C code.
 
 ## HTML: expressions of a Fluid template stay as written
 

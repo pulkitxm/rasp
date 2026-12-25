@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -22,23 +23,27 @@ static FIELD: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static HEX_BYTE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\b0[xX][0-9A-Fa-f]{2,16}[uUlL]*\b|\\x[0-9A-Fa-f]{2}").ok());
 static PIECE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("[A-Za-z0-9+/]{8,}").ok());
+const ESCAPED_KEY_CHAR: &str = r"(?:[A-Za-z0-9+/]|\\+(?:/|u002[BbFf])|%2[BbFf])";
 static KEY_START: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    let any = r"(?:[A-Za-z0-9+/]|\\+(?:/|u002[BbFf])|%2[BbFf])";
     Regex::new(&format!(
         concat!(
             "MII[A-Za-z]{any}[AQgw]IBA(?:D[A-D]|A[JK]|Q[KQR])",
             "|MI[GH]{any}AgE(?:AMB|BB)",
-            "|M[C-H]{any}CAQEE[GHIMQ]",
-            "|M[C-H]{any}CAQ[AE]w(?:BQYDK2V|E[AwQ]YHKoZIzj0C|CwYJYIZIAWUD)",
+            "|M[C-H]{any}CAQEE[D-S]",
+            "|M[C-H]{any}CAQ[AE]w(?:BQYDK2V|[EF][AQgw]YHKoZIzj0C|CwYJYIZIAWUD)",
             "|M[C-H]{any}w(?:GwYJKoZIhvcNAQUD|HAYKKoZIhvcNAQwB)",
             "|MII[A-Za-z]{any}[DTjz][A-D]{any}Bg[ko]qhkiG9w0B(?:BQ|DAE)",
             "|MI[GH]{any}M{any}{any}GC[Si]qGSIb3DQE[FM]",
             "|b3BlbnNzaC1rZXktdjEA",
+            "|DEK-Info(?::|%3A)(?: |%20|[+])?[A-Za-z0-9-]+(?:,|%2C)",
+            "|{pgp}",
         ),
-        any = any
+        any = ESCAPED_KEY_CHAR,
+        pgp = pgp_start(),
     ))
     .ok()
 });
+static PGP_START: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(&pgp_start()).ok());
 static BEFORE_KEY: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?:^|[^A-Za-z0-9+/\\]|\\[nrt]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}",
@@ -68,6 +73,27 @@ static KEY_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static ESCAPED_CHAR: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"%2[BbFf]|\\+(?:/|u002[BbFf])").ok());
+static PUBLIC_TEXT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s"'`<>()\\,|:;=#%\[\]]*"#,
+        r#"(?:(?:[:;=#%&][^\s"'`<>()\\,|:;=#%&\[\]]{0,11})+(?P<end>[\s"'`<>()\\,|]|$))?"#,
+        r"|\b(?i:sha256)[-:][A-Za-z0-9+/]{43}=?(?:[^A-Za-z0-9+/=]|$)",
+        r"|\b(?i:sha384)[-:][A-Za-z0-9+/]{64}(?:[^A-Za-z0-9+/=]|$)",
+        r"|\b(?i:sha512)[-:][A-Za-z0-9+/]{86}(?:==)?(?:[^A-Za-z0-9+/=]|$)",
+        "|;base64,[A-Za-z0-9+/=]+",
+        "|\\b(?:MIIBIjAN|MIIBojAN|MIICIjAN|MIGfMA0G|MFkwEwYH|MHYwEAYH|MIGbMBAG|MCowBQYD",
+        "|AAAA(?:[BC]3Nz|E2Vj|[GI]nNr))",
+        r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|\r?\n[ \t]*[A-Za-z0-9+/]{16}|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
+    ))
+    .ok()
+});
+static CERTIFICATE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\bMII[A-Za-z][A-Za-z0-9+/][DTjz]CC[A-D][A-Za-z0-9+/]{2}gAwIBAgI",
+        r#"(?:[A-Za-z0-9+/=]|\\{1,2}[nr/]|["'`]\s*(?:[+.\\]|\.\.|<<|&(?: _)?)?\s*["'`])*"#,
+    ))
+    .ok()
+});
 const HEADER_NAME: &str = "PRIVATE KEY";
 const FENCE: &str = "-----";
 const END: &str = "END";
@@ -76,7 +102,6 @@ const SHORTEST_KEY: usize = 60;
 const LONG_RUN_CHARS: usize = 40;
 const FILLED: usize = 16;
 const FILLED_FROM_START: usize = 64;
-const PUBLIC_STARTS: [&str; 2] = ["AAAA", "MIIBIjAN"];
 const LONG_PIECE: usize = 16;
 const LONG_PIECES: usize = 48;
 const EVEN_PIECES: usize = 44;
@@ -88,12 +113,36 @@ const SHORT_KEY_START: &str = "MC4CAQAw";
 const SHORT_KEY_STARTS: [&str; 3] = [SHORT_KEY_START, "MDQCAQAw", "MFQCAQAw"];
 const KEY_STARTS: [&str; 2] = ["b3BlbnNz", SHORT_KEY_START];
 const SHORT_KEY_PIECES: usize = 32;
-const DER_PARTS: [&str; 3] = ["MI", "CAQ", "KoZI"];
+const KEY_FORMATS: [&str; 2] = [ENCRYPTION_FIELD, "b3BlbnNzaC1rZXktdjE"];
+const ENCRYPTION_FIELD: &str = "DEK-Info";
+const NEXT_BLOCK: &str = "-----BEGIN";
+const NEAR_THE_FIELD: usize = 2 * FIRST_GAP;
+const START_PARTS: [&str; 8] = [
+    "IBA",
+    "AgE",
+    "CAQ",
+    "KoZIhvcNAQ",
+    "qhkiG9w0B",
+    "qGSIb3DQE",
+    "b3BlbnNzaC1rZXktdjEA",
+    ENCRYPTION_FIELD,
+];
 const OPENSSH_START: &str = "b3Blbn";
 const CUTS: [&str; 2] = ["...", "\u{2026}"];
 const WORD: usize = 8;
 const LONGEST_BEFORE_A_KEY: usize = 24;
 const SHORTEST_DETACHED_OPENSSH: usize = 100;
+
+fn pgp_start() -> String {
+    format!(
+        concat!(
+            "(?:l[A-P]|x[Q-Zab])[AEIMQUYcgkosw048][E-G][L-Za-f]{any}{{4}}",
+            "[ABQRghwx][AEIMYk-z]",
+            "|(?:lQ|x[cd]){any}{{2}}B[C-HS-Xi-n]{any}{{5}}[BQ-TWZa-c]",
+        ),
+        any = ESCAPED_KEY_CHAR,
+    )
+}
 
 struct Block<'a> {
     header: Range<usize>,
@@ -130,6 +179,11 @@ impl Detached<'_> {
     }
 
     fn is_whole(&self, text: &str) -> bool {
+        if self.text.starts_with(ENCRYPTION_FIELD) {
+            return text
+                .get(self.start..text.floor_char_boundary(self.start + NEAR_THE_FIELD))
+                .is_some_and(holds_a_key_near_the_field);
+        }
         let shortest = if self.text.starts_with(OPENSSH_START) {
             SHORTEST_DETACHED_OPENSSH
         } else {
@@ -143,6 +197,26 @@ impl Detached<'_> {
                     .get(self.start..text.floor_char_boundary(self.start + READ))
                     .is_some_and(|rest| goes_on_in_even_lines(rest, shortest)))
     }
+}
+
+fn holds_a_key_near_the_field(text: &str) -> bool {
+    let next_key = KEY_START
+        .as_ref()
+        .and_then(|start| start.find_at(text, ENCRYPTION_FIELD.len()));
+    let near = CUTS.iter().fold(
+        text.get(..next_key.map_or(text.len(), |key| key.start()))
+            .unwrap_or(text),
+        |near, cut| near.split(cut).next().unwrap_or(near),
+    );
+    let Some(header) = HEADER.as_ref() else {
+        return false;
+    };
+    let near = header.replace_all(near, " ");
+    let near = CERTIFICATE
+        .as_ref()
+        .map_or(Cow::Borrowed(&*near), |other| other.replace_all(&near, " "));
+    let near = without_public_text(near.split(NEXT_BLOCK).next().unwrap_or(&near));
+    is_random(&key_at_start(&near), SHORTEST_KEY) || holds_a_long_run(&near, SHORTEST_KEY)
 }
 
 fn count_key_chars(text: &str) -> usize {
@@ -188,6 +262,7 @@ fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
     }
     let mut end = first.end;
     let mut is_next = true;
+    let mut follows_a_plain_line = false;
     let mut length = start.len();
     let mut last = start.clone();
     let whole = key_chars_by_its_start(&start);
@@ -203,11 +278,20 @@ fn goes_on_in_even_lines(text: &str, shortest: usize) -> bool {
             return true;
         }
         is_next &= line.len() < WORD;
-        if line == last || !is_key_piece(&line) {
+        if line == last {
             continue;
         }
-        if line.len() == start.len() {
+        let is_as_wide = line.len() == start.len();
+        if !is_key_piece(&line) {
+            if is_as_wide && !follows_a_plain_line {
+                end = place.end;
+                follows_a_plain_line = true;
+            }
+            continue;
+        }
+        if is_as_wide {
             end = place.end;
+            follows_a_plain_line = false;
             is_next = true;
             length += line.len();
             last = line;
@@ -231,7 +315,7 @@ fn may_start_a_key(before: &str) -> bool {
 }
 
 fn key_chars_by_its_start(start: &str) -> Option<usize> {
-    let mut bits = start.bytes().skip(1).map(|char| match char {
+    let mut bits = start.strip_prefix('M')?.bytes().map(|char| match char {
         b'A'..=b'Z' => char - b'A',
         b'a'..=b'z' => char - b'a' + 26,
         b'0'..=b'9' => char - b'0' + 52,
@@ -242,9 +326,23 @@ fn key_chars_by_its_start(start: &str) -> Option<usize> {
     (length < 128).then(|| ((usize::from(length) + 2) * 8).div_ceil(6))
 }
 
+pub(super) fn may_start_in(text: &str) -> bool {
+    text.as_bytes().windows(2).any(|pair| {
+        matches!(
+            pair,
+            [b'M', b'C'..=b'I']
+                | [b'b', b'3']
+                | [b'K', b'-']
+                | [b'l', b'A'..=b'Q']
+                | [b'x', b'Q'..=b'd']
+        )
+    })
+}
+
 fn detached(text: &str) -> impl Iterator<Item = Detached<'_>> {
-    let may_hold_a_start =
-        DER_PARTS.iter().any(|part| text.contains(part)) || text.contains(OPENSSH_START);
+    let may_hold_a_start = may_start_in(text)
+        && (START_PARTS.iter().any(|part| text.contains(part))
+            || PGP_START.as_ref().is_some_and(|pgp| pgp.is_match(text)));
     let mut from = 0;
     std::iter::from_fn(move || {
         if !may_hold_a_start {
@@ -275,6 +373,7 @@ pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
         .then(|| blocks(text))
         .into_iter()
         .flatten()
+        .filter(|block| block.body.contains(is_key_char))
         .map(|block| block.header.start..block.end())
         .chain(keys_to_hide(text))
 }
@@ -285,7 +384,12 @@ fn keys_to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
         let start = key.start;
         let rest = text.get(start.max(hidden_to)..)?;
         (start >= hidden_to).then(|| {
-            hidden_to = start + rest.find(FENCE).unwrap_or(rest.len());
+            let end = if key.text.starts_with(ENCRYPTION_FIELD) {
+                None
+            } else {
+                rest.find(FENCE)
+            };
+            hidden_to = start + end.unwrap_or(rest.len());
             start..hidden_to
         })
     })
@@ -326,8 +430,17 @@ impl Block<'_> {
             .unwrap_or(self.body);
         LINE.as_ref().is_some_and(|line| line.is_match(start))
             || is_random(&key_at_start(start), SHORTEST_KEY)
-            || self.closed && (holds_a_long_run(start) || holds_pieces(start))
+            || (self.closed || KEY_FORMATS.iter().any(|format| start.contains(format))) && {
+                let rest = without_public_text(start);
+                holds_a_long_run(&rest, LONG_RUN_CHARS) || self.closed && holds_pieces(&rest)
+            }
     }
+}
+
+fn without_public_text(body: &str) -> Cow<'_, str> {
+    PUBLIC_TEXT.as_ref().map_or(Cow::Borrowed(body), |other| {
+        other.replace_all(body, " ${end}")
+    })
 }
 
 const fn is_key_char(c: char) -> bool {
@@ -406,13 +519,12 @@ fn is_key_piece(piece: &str) -> bool {
                 && changes(piece) * 5 >= (piece.len() - 1) * 2)
 }
 
-fn holds_a_long_run(body: &str) -> bool {
+fn holds_a_long_run(body: &str, shortest: usize) -> bool {
     let before_a_token = body.split(WEB_TOKEN_START).next().unwrap_or(body);
     LONG_RUN.as_ref().is_some_and(|run| {
         run.find_iter(before_a_token)
             .map(|run| run.as_str())
-            .filter(|run| !PUBLIC_STARTS.iter().any(|start| run.starts_with(start)))
-            .any(|run| is_random(run, LONG_RUN_CHARS))
+            .any(|run| is_random(run, shortest))
     })
 }
 
@@ -451,4 +563,41 @@ fn joined(pieces: &[(usize, &str)], belongs: impl Fn(&str) -> bool) -> String {
     }
     near.retain(|piece| times.get(piece) == Some(&1));
     near.concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KEY_START, PGP_START, START_PARTS, may_start_in};
+
+    #[test]
+    fn the_quick_look_for_a_key_passes_every_start_of_one() {
+        for start in [
+            "MIIEpAIBAAKCAQEA",
+            "MIIBOgIBADAN",
+            "MIIEvQIBADAN",
+            "MIGkAgEBBDCk",
+            "MIG2AgEAMBAG",
+            "MHcCAQEEIBkg",
+            "MC4CAQAwBQYDK2V",
+            "MDkCAQEwBQYDK2V",
+            "MFgwGwYJKoZIhvcNAQUDMA4",
+            "MIIFHDBOBgkqhkiG9w0BBQ0w",
+            "MIHsMFcGCSqGSIb3DQEFDTBK",
+            "b3BlbnNzaC1rZXktdjEA",
+            "DEK-Info: AES-256-CBC,0123456789ABCDEF",
+            "lFgEay4/oRYJ",
+            "lIwFay5CMBYAAAA/",
+            "lQOYBGsuP5gB",
+        ] {
+            let is_start = KEY_START.as_ref().is_some_and(|key| key.is_match(start));
+            assert!(is_start, "{start}");
+            assert!(may_start_in(start), "{start}");
+            assert!(
+                START_PARTS.iter().any(|part| start.contains(part))
+                    || PGP_START.as_ref().is_some_and(|pgp| pgp.is_match(start)),
+                "{start}"
+            );
+        }
+        assert!(!may_start_in("a line of code, Main and b"));
+    }
 }

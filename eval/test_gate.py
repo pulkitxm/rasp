@@ -23,7 +23,7 @@ class LostFindingsTest(unittest.TestCase):
         after = collections.Counter({("F401", "b.py", 4): 1, ("E501", "a.py", 9): 1})
         self.assertEqual(
             gate.lost_findings(before, after),
-            {"F401": {"count": 2, "examples": ["a.py:1", "b.py:4"]}},
+            {("F401", None): {"count": 2, "examples": ["a.py:1", "b.py:4"]}},
         )
 
     def test_an_added_finding_is_not_lost(self):
@@ -131,12 +131,30 @@ class JudgeTest(unittest.TestCase):
             )
 
     def test_a_repo_that_was_not_compared_keeps_its_known_failures(self):
-        known = [{"repo": name, **LOST, "issue": 7} for name in ("a/a", "b/b", "c/c")]
+        repos = ["a/a", "b/b", "c/c", "d/d"]
+        known = [{"repo": name, **LOST, "issue": 7} for name in repos]
         error = {"class": "gate error", "command": "gate", "detail": "TimeoutExpired"}
+        unreadable = {
+            "class": "lost finding",
+            "command": "lint",
+            "detail": gate.UNREADABLE,
+        }
         verdict = gate.judge(
-            [result("a/a", error), result("c/c")], known, ["a/a", "b/b", "c/c"]
+            [result("a/a", error), result("c/c"), result("d/d", unreadable)],
+            known,
+            repos,
         )
         self.assertEqual([entry["repo"] for entry in verdict["gone"]], ["c/c"])
+        known.append({"repo": "d/d", **unreadable, "issue": 7})
+        verdict = gate.judge([result("d/d", unreadable)], known, ["d/d"])
+        self.assertEqual((verdict["new"], verdict["gone"]), ([], []))
+
+    def test_a_count_is_not_lowered_while_a_repo_was_not_compared(self):
+        known = [{**LOST, "repos": ["a/a", "b/b"], "count": 5, "issue": 7}]
+        lost = result("a/a", {**LOST, "count": 2})
+        for results, fewer in (([lost], 0), ([lost, result("b/b")], 1)):
+            verdict = gate.judge(results, known, ["a/a", "b/b"])
+            self.assertEqual(len(verdict["fewer"]), fewer)
 
     def test_an_entry_for_every_repo_stays_while_a_repo_was_not_compared(self):
         known = [{**LOST, "issue": 7}]
@@ -144,6 +162,23 @@ class JudgeTest(unittest.TestCase):
         for results, gone in (([result("a/a")], 0), (map(result, planned), 1)):
             verdict = gate.judge(list(results), known, planned)
             self.assertEqual(len(verdict["gone"]), gone)
+
+    def test_an_entry_for_every_repo_goes_when_only_known_repos_were_not_compared(self):
+        error = {"class": "gate error", "command": "lint", "detail": gate.NO_BASELINE}
+        known = [{**LOST, "issue": 7}, {**error, "repo": "b/b", "reason": "slow"}]
+        verdict = gate.judge(
+            [result("a/a"), result("b/b", error)], known, ["a/a", "b/b"]
+        )
+        self.assertEqual([entry["class"] for entry in verdict["gone"]], [LOST["class"]])
+
+    def test_a_command_that_was_not_compared_keeps_only_its_own_entries(self):
+        known = [
+            {"repo": "a/a", **LOST, "command": command, "issue": 7}
+            for command in ("check", "lint")
+        ]
+        error = {"class": "gate error", "command": "lint", "detail": gate.NO_BASELINE}
+        verdict = gate.judge([result("a/a", error)], known, ["a/a"])
+        self.assertEqual([entry["command"] for entry in verdict["gone"]], ["check"])
 
     def test_a_known_failure_of_some_repos_covers_no_other_repo(self):
         known = [{**LOST, "repos": ["a/a", "b/b"], "reason": "unread before"}]
@@ -295,6 +330,74 @@ class CompareTest(unittest.TestCase):
             failures = gate.compare("any", "old", "new")
         self.assertEqual([failure["count"] for failure in failures], [3])
 
+    def test_a_lost_finding_in_a_known_folder_is_judged_apart(self):
+        rows = [("F401", path, 1) for path in ("3rdparty/a.py", "b.py", "3rdparty")]
+        rows.append(("F401", "a/3rdparty/c/d.py", 1))
+        empty = {command: collections.Counter() for command in gate.COMPARED}
+        with mock.patch.object(
+            gate,
+            "collect",
+            side_effect=[{**empty, "lint": collections.Counter(rows)}, empty],
+        ):
+            failures = gate.compare("any", "old", "new", {"3rdparty"})
+        self.assertEqual(
+            {(row.get("folder"), row["count"]) for row in failures},
+            {("3rdparty", 2), (None, 2)},
+        )
+        entry = {"class": "lost finding", "command": "lint", "issue": 7}
+        skipped = {**entry, "folders": ["3rdparty"]}
+        plain = {**entry, "rule": "F401", "count": 2}
+        for known, new in (
+            ([skipped], [None]),
+            ([plain], ["3rdparty"]),
+            ([plain, skipped], []),
+            ([{**skipped, "command": "check"}, plain], ["3rdparty"]),
+        ):
+            verdict = gate.judge([result("a/a", *failures)], known, ["a/a"])
+            self.assertEqual([row.get("folder") for row in verdict["new"]], new)
+
+    def test_a_command_that_runs_out_of_time_leaves_the_others_compared(self):
+        import subprocess
+
+        def answer(command, **_):
+            if command[1] == "lint":
+                raise subprocess.TimeoutExpired(command, 1)
+            row = {"rule": "secrets", "path": "a.py", "line": 1}
+            rows = [row] if command[0] == "old" else []
+            return mock.Mock(stdout=gate.json.dumps({"diagnostics": rows}))
+
+        with mock.patch.object(gate.subprocess, "run", side_effect=answer):
+            failures = gate.compare("any", "old", "new")
+        self.assertIn(
+            ("lost finding", "check", "secrets"),
+            [(row["class"], row["command"], row.get("rule")) for row in failures],
+        )
+        self.assertIn(
+            {"class": "gate error", "command": "lint", "detail": gate.NO_BASELINE},
+            failures,
+        )
+
+    def test_a_build_without_a_report_fails_even_when_the_last_release_has_none(self):
+        empty = {command: collections.Counter() for command in gate.COMPARED}
+        neither = {**empty, "lint": None}
+        with mock.patch.object(gate, "collect", side_effect=[neither, neither]):
+            failures = gate.compare("any", "old", "new")
+        self.assertEqual(
+            [(row["class"], row["detail"]) for row in failures],
+            [("gate error", gate.NO_BASELINE), ("lost finding", gate.UNREADABLE)],
+        )
+
+    def test_a_last_release_without_a_report_is_a_failure(self):
+        empty = {command: collections.Counter() for command in gate.COMPARED}
+        with mock.patch.object(
+            gate, "collect", side_effect=[{**empty, "lint": None}, empty]
+        ):
+            failures = gate.compare("any", "old", "new")
+        entry = {"repo": "a/a", **LOST, "command": "lint", "issue": 7}
+        verdict = gate.judge([result("a/a", *failures)], [entry], ["a/a"])
+        self.assertEqual([row["class"] for row in verdict["new"]], ["gate error"])
+        self.assertEqual(verdict["gone"], [])
+
 
 class RunTest(unittest.TestCase):
     def test_a_repo_that_breaks_the_gate_is_a_failure_and_the_shard_goes_on(self):
@@ -311,7 +414,7 @@ class RunTest(unittest.TestCase):
             {"name": "b/fine", "url": "u", "commit": "2"},
         ]
 
-        def check(repo, baseline):
+        def check(repo, baseline, folders):
             if repo["name"] == "a/broken":
                 raise subprocess.TimeoutExpired(["rasp", "lint"], 600)
             return []
@@ -356,13 +459,20 @@ class RunTest(unittest.TestCase):
             self.assertTrue(entry.get("reason") or entry.get("issue"))
             if entry["class"] == "tool failure" and "issue" not in entry:
                 self.assertTrue(entry["files"] and entry["message"])
-            if entry["class"] == "lost finding" and "reason" not in entry:
+            if entry["class"] == "lost finding" and not (
+                entry.get("issue") == 794 or "folders" in entry
+            ):
                 self.assertIsInstance(entry["count"], int)
-        keys = [
-            json.dumps({**entry, "files": None, "reason": None, "issue": None})
-            for entry in known
-        ]
+        unlike = dict.fromkeys(("count", "files", "issue", "reason"))
+        keys = [json.dumps({**entry, **unlike}) for entry in known]
         self.assertEqual(len(set(keys)), len(keys))
+        lost = [
+            (repo, entry["command"], entry.get("rule"))
+            for entry in known
+            if entry["class"] == "lost finding"
+            for repo in entry.get("repos", [entry.get("repo")])
+        ]
+        self.assertEqual(len(set(lost)), len(lost))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
 
