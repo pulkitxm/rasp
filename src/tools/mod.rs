@@ -1564,10 +1564,9 @@ pub(crate) fn lint(
         mut unlinted,
     } = collected;
     add_unfixed(unfixed, &mut failures);
-    let unchecked = unchecked::take(&mut found, |tool, path| {
-        plans.place(&root.join(path)).map_or(true, |placed| {
-            placed.plan.engine_level(tool, &placed.rel) != Severity::Off
-        })
+    let unchecked = unchecked::take(&mut found, |rule, path| {
+        let placed = plans.place(&root.join(path)).ok()?;
+        placed.plan.set_level(rule, &placed.rel)
     });
     crate::lsp::details::notes(&unchecked);
     let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();

@@ -420,7 +420,12 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
     let path = locate(root, file);
     if code == "INCLUDE_FILE_NOT_FOUND" && message.contains("'package:") && !has_packages(&path) {
         let path = crate::engine::relative(root, &path);
-        return Some(super::unchecked::dart_rules(path, line_no, column));
+        return Some(super::unchecked::dart_rules(
+            path,
+            line_no,
+            column,
+            message.clone(),
+        ));
     }
     Some(Found {
         rule: format!("dart/{}", code.to_ascii_lowercase()),

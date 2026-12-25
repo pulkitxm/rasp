@@ -6,20 +6,21 @@ use crate::style::plural;
 
 const SITE_ROOT: &str = "unchecked/site-root";
 const DART_RULES: &str = "unchecked/dart-rules";
+const DART_INCLUDE: &str = "dart/include_file_not_found";
 
 pub(super) fn site_link(path: String, line: usize, column: usize) -> Found {
-    marker(SITE_ROOT, path, line, column)
+    marker(SITE_ROOT, path, line, column, String::new())
 }
 
-pub(super) fn dart_rules(path: String, line: usize, column: usize) -> Found {
-    marker(DART_RULES, path, line, column)
+pub(super) fn dart_rules(path: String, line: usize, column: usize, message: String) -> Found {
+    marker(DART_RULES, path, line, column, message)
 }
 
 pub(super) fn is_marker(item: &Found) -> bool {
     matches!(item.rule.as_str(), SITE_ROOT | DART_RULES)
 }
 
-fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {
+fn marker(rule: &str, path: String, line: usize, column: usize, message: String) -> Found {
     Found {
         rule: rule.to_owned(),
         severity: Severity::Off,
@@ -28,35 +29,43 @@ fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {
         column,
         end_line: line,
         end_column: column,
-        message: String::new(),
+        message,
         fixes: Vec::new(),
     }
 }
 
 pub(super) fn take(
     found: &mut Vec<Found>,
-    mut is_on: impl FnMut(&str, &str) -> bool,
+    mut level: impl FnMut(&str, &str) -> Option<Severity>,
 ) -> Vec<String> {
     let mut links = BTreeSet::new();
     let mut options = BTreeSet::new();
-    found.retain(|item| match item.rule.as_str() {
+    found.retain_mut(|item| match item.rule.as_str() {
         SITE_ROOT => {
             let rules = [
                 "links/broken",
                 "links/missing-file",
                 "links/missing-fragment",
             ];
-            if rules.iter().any(|rule| is_on(rule, &item.path)) {
+            if rules
+                .iter()
+                .any(|rule| level(rule, &item.path) != Some(Severity::Off))
+            {
                 _ = links.insert((item.path.clone(), item.line, item.column));
             }
             false
         }
-        DART_RULES => {
-            if is_on("dart/include_file_not_found", &item.path) {
+        DART_RULES => match level(DART_INCLUDE, &item.path) {
+            None => {
                 _ = options.insert(item.path.clone());
+                false
             }
-            false
-        }
+            Some(Severity::Off) => false,
+            Some(_) => {
+                DART_INCLUDE.clone_into(&mut item.rule);
+                true
+            }
+        },
         _ => true,
     });
     let mut warnings = Vec::new();
