@@ -115,10 +115,10 @@ fn checked_files_pass() {
 #[cfg(unix)]
 #[test]
 fn a_file_that_cannot_be_read_fails_the_run() {
-    for (file, tool) in [
-        ("a/Dockerfile", "hadolint"),
-        ("a/Dockerfile.dev", "hadolint"),
-        (".github/workflows/a.yml", "actionlint"),
+    for file in [
+        "a/Dockerfile",
+        "a/Dockerfile.dev",
+        ".github/workflows/a.yml",
     ] {
         let project = Project::new(&[(file, DOCKERFILE), ("Dockerfile", DOCKERFILE)]);
         let path = project.root.join(file);
@@ -128,7 +128,7 @@ fn a_file_that_cannot_be_read_fails_the_run() {
             assert_eq!(user.stdout, b"0\n", "only root reads every file");
             return;
         }
-        project.assert_fails(QUIET, &format!("{tool} could not lint {file}: "));
+        project.assert_fails(QUIET, &format!("cannot read {file}: permission denied"));
     }
 }
 

@@ -63,8 +63,8 @@ fn a_file_that_cannot_be_read_does_not_hide_the_others() {
     assert!(stdout.contains("no-such-label"), "{stdout}{stderr}");
     assert!(stdout.contains("DL3006"), "{stdout}{stderr}");
     for unread in [
-        "actionlint could not lint .github/workflows/bad.yml",
-        "hadolint could not lint a/Dockerfile",
+        "cannot read .github/workflows/bad.yml: permission denied",
+        "cannot read a/Dockerfile: permission denied",
     ] {
         assert!(stderr.contains(unread), "{stdout}{stderr}");
     }
