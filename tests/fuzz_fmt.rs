@@ -16,6 +16,7 @@ const SAVED: &str = "tests/fixtures/fuzz";
 const MINUTES: &str = "RASP_FUZZ_MINUTES";
 const CASES_PER_ROUND: u32 = 20;
 const STRICT_PARSERS: &[&str] = &[".js", ".ts", ".tsx"];
+const LINE_COMMENTS: &[&str] = &["js", "ts", "tsx", "scss", "less"];
 const PIECES: &[&str] = &[
     "\u{e9}",
     "\u{65e5}\u{672c}",
@@ -85,6 +86,7 @@ fn collect(directory: &Path, seeds: &mut Vec<(PathBuf, String)>) {
 #[derive(Debug, Clone)]
 enum Change {
     Comment(Index, u16),
+    LineComment(Index, u16),
     Insert(Index, Index),
     RemoveToken(Index),
     SwapTokens(Index, Index),
@@ -108,6 +110,7 @@ fn change() -> impl Strategy<Value = Change> {
     let at = any::<Index>;
     prop_oneof![
         6 => (at(), 1000..9999_u16).prop_map(|(place, number)| Change::Comment(place, number)),
+        3 => (at(), 1000..9999_u16).prop_map(|(place, number)| Change::LineComment(place, number)),
         4 => (at(), at()).prop_map(|(place, piece)| Change::Insert(place, piece)),
         2 => at().prop_map(Change::RemoveToken),
         2 => (at(), at()).prop_map(|(one, other)| Change::SwapTokens(one, other)),
@@ -175,6 +178,16 @@ impl Language {
         match change {
             Change::Comment(place, number) => {
                 let comment = format!("{}k{number}k{}", self.comment.0, self.comment.1);
+                tokens.insert(place.index(tokens.len() + 1), &comment);
+                return tokens.concat();
+            }
+            Change::LineComment(place, number) => {
+                let (open, close) = if LINE_COMMENTS.contains(&self.extension) {
+                    ("// ", "\n")
+                } else {
+                    self.comment
+                };
+                let comment = format!("{open}k{number}k{close}");
                 tokens.insert(place.index(tokens.len() + 1), &comment);
                 return tokens.concat();
             }
