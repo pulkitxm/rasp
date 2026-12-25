@@ -299,15 +299,13 @@ fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<
             break;
         }
         if let Some((inside, after)) = block(rest, lang, begins_a_line, is_starlark) {
-            let is_next = after
-                .trim_start_matches([' ', '\t', '\r'])
-                .strip_prefix('\n')
-                .is_some_and(is_an_include);
+            let next = after.trim_start_matches([' ', '\t', '\r']);
+            let next = next.strip_prefix('\n').unwrap_or("");
             each(Comment {
                 text: inside,
                 is_block: true,
                 follows_a_break,
-                place: place_of(place, is_next || has_an_include, inside),
+                place: place_of(place, has_an_include, inside, next),
             });
             follows_a_break = false;
             rest = after;
@@ -341,7 +339,7 @@ fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<
                 place: if is_of_code {
                     Place::Elsewhere
                 } else {
-                    place_of(place, is_an_include(after) || has_an_include, inside)
+                    place_of(place, has_an_include, inside, after)
                 },
             });
             follows_a_break = false;
@@ -352,8 +350,11 @@ fn each_comment(rel: &str, text: &str, lang: Lang, each: &mut dyn FnMut(Comment<
     }
 }
 
-fn place_of(place: Place, is_by_an_include: bool, comment: &str) -> Place {
-    if is_by_an_include && names_a_header(comment) {
+fn place_of(place: Place, has_an_include: bool, comment: &str, next: &str) -> Place {
+    let is_above = is_an_include(next);
+    let line = next.lines().next().unwrap_or("");
+    let is_about_it = is_above && line.contains('"') || says_to_include(comment);
+    if (is_above || has_an_include) && is_about_it && names_a_header(comment) {
         Place::Elsewhere
     } else {
         place
@@ -371,18 +372,18 @@ fn is_an_include(line: &str) -> bool {
     directive.is_some_and(|name| name.trim_start().starts_with("include"))
 }
 
+fn says_to_include(comment: &str) -> bool {
+    static INCLUDED: LazyLock<Option<Regex>> =
+        LazyLock::new(|| pattern(r"(?i)\binclud(?:e|es|ing) (?:it|this|the)\b"));
+    let included = INCLUDED.as_ref();
+    included.is_some_and(|included| included.is_match(comment))
+}
+
 fn names_a_header(comment: &str) -> bool {
     static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
         pattern(r"(?i)\bthis header (?:is|was|gets) (?:auto(?:matically)?[ -]?)?generated\b")
     });
-    static INCLUDED: LazyLock<Option<Regex>> =
-        LazyLock::new(|| pattern(r"(?i)\binclud(?:e|es|ing) (?:it|this|the)\b"));
-    let says = |regex: &LazyLock<Option<Regex>>| {
-        let regex = regex.as_ref();
-        regex.is_some_and(|regex| regex.is_match(comment))
-    };
-    says(&NAMED)
-        && says(&INCLUDED)
+    NAMED.as_ref().is_some_and(|named| named.is_match(comment))
         && !FORBIDDEN
             .as_ref()
             .is_some_and(|forbidden| forbidden.is_match(&comment.to_lowercase()))

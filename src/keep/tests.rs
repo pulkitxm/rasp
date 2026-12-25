@@ -188,6 +188,22 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
         ("a.php", "<?php\n__halt_compiler();\nraw  \n"),
         ("a.php", "<?php\n__HALT_COMPILER ( ) ;raw  \n"),
         ("a.ex", "b = 'q  \n'\n"),
+        (
+            "a.kt",
+            "val a = \"\"\"\n${b { \"\"\"\n  y  \n\"\"\" }}\n\"\"\"\n",
+        ),
+        ("a.py", "a = f\"\"\"{b(\"\"\"x  \n\"\"\")}\"\"\"\n"),
+        ("a.html.erb", "<%= a <<~EOS\nx  \nEOS\n%>\n"),
+        ("a.html.erb", "<img alt=\"<%= t(\"x\") %>  \n y\">\n"),
+        ("a.html", "<a one-liner=\"a  \nb\"></a>\n"),
+        ("a.html", "<a x-note=\"a  \nb\"></a>\n"),
+        ("a.hbs", "{{f \"a  \nb\"}}\n"),
+        ("a.twig", "{% set a = \"a  \nb\" %}\n"),
+        (
+            "a.astro",
+            "\u{feff}---\nlet a = 1;\n---\n<p>{`x  \n`}</p>\n",
+        ),
+        ("a.vue", "<i18n lang=\"yaml\">\na: |\n  b  \n</i18n>\n"),
         ("a.kt", "val a = \"\"\"${\"\"\"x  \n\"\"\"}\"\"\"\n"),
         ("a.tf", "a = \"${b(<<EOT\nx  \nEOT\n)}\"\n"),
     ] {
@@ -229,6 +245,26 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
         ("a.html.erb", "<% a \"b\" %>  \n<% c %>\n".to_owned()),
         ("a.php", "<?php\n$a = 1;  \n__halt_compiler();\n".to_owned()),
         ("a.ex", "b = 'q'  \nc = 'd'\n".to_owned()),
+        (
+            "a.html",
+            "<p>Open with { now.</p>\n<p>` a</p>\n<p>b</p>  \n<p>`}</p>\n".to_owned(),
+        ),
+        (
+            "a.html",
+            "<?xml version=\"1.0\"?>\n<p>a  \nb</p>\n".to_owned(),
+        ),
+        (
+            "a.html",
+            "<a onclick=\"a()  \n\" x-data=\"b\"></a>\n".to_owned(),
+        ),
+        (
+            "a.svelte",
+            "<p>{ a</p>\n<p>` a</p>\n<p>b</p>  \n<p>`</p>\n".to_owned(),
+        ),
+        (
+            "a.py",
+            "a = f\"\"\"{{b}} {c}\nd\"\"\"\ne = 1  \n".to_owned(),
+        ),
     ] {
         let at = text.find("  \n").unwrap();
         assert!(
@@ -249,10 +285,32 @@ fn a_value_over_several_lines_keeps_its_blanks_wherever_it_stands() {
 }
 
 #[test]
+fn a_script_of_one_long_statement_is_read_without_a_crash() {
+    let calls = |count: usize| format!("$('a')\n{};  \n", ".add('b')\n".repeat(count));
+    for text in [
+        calls(9_000),
+        calls(100_000),
+        format!("a = {}1;  \n", "!".repeat(120_000)),
+        format!("a = 1{};  \n", "\n+ 'x'".repeat(20_000)),
+        format!("if (a) {{}}{}  \n", " else if (a) { b; }".repeat(50_000)),
+        format!("a = {}1;  \n", "a?b:".repeat(30_000)),
+    ] {
+        let at = text.rfind("  \n").unwrap();
+        for rel in ["a.js", "a.ts"] {
+            assert!(!Literals::find(rel, &text).keeps_blank(&text, at), "{rel}");
+        }
+    }
+}
+
+#[test]
 fn many_open_marks_in_a_page_are_read_once() {
-    for mark in ["{", "<%", "{`", "=\"", " a=\"", "<script>"] {
+    for mark in [
+        "{", "<%", "{`", "=\"", " a=\"", "<script>", "{{", "{%", "<i18n", "\"${<<",
+    ] {
         let text = mark.repeat(200_000);
-        for rel in ["a.vue", "a.html", "a.erb"] {
+        for rel in [
+            "a.vue", "a.html", "a.erb", "a.svelte", "a.twig", "a.tf", "a.kt",
+        ] {
             drop(Literals::find(rel, &text));
         }
     }

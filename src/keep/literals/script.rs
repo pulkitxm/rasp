@@ -7,6 +7,10 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{SourceType, Span};
 
+const SMALL: usize = 1024;
+const LARGEST: usize = 1 << 20;
+const LONGEST_STATEMENT: usize = 128 << 10;
+
 #[derive(Default)]
 struct Strings<'a> {
     text: &'a str,
@@ -44,9 +48,26 @@ impl<'a> Visit<'a> for Strings<'_> {
 }
 
 pub(super) fn of_script(rel: &str, text: &str) -> Option<Vec<Range<usize>>> {
-    if crate::deadcode::is_too_deep(text) {
+    if crate::deadcode::is_too_deep(text) || text.len() > LARGEST || has_a_long_statement(text) {
         return None;
     }
+    if text.len() <= SMALL {
+        return read(rel, text);
+    }
+    crate::fmt::on_large_stack(|| read(rel, text)).ok()?
+}
+
+fn has_a_long_statement(text: &str) -> bool {
+    let mut start = 0;
+    let ends = memchr::memchr_iter(b';', text.as_bytes()).chain([text.len()]);
+    ends.into_iter().any(|end| {
+        let is_long = end - start > LONGEST_STATEMENT;
+        start = end;
+        is_long
+    })
+}
+
+fn read(rel: &str, text: &str) -> Option<Vec<Range<usize>>> {
     let named = SourceType::from_path(Path::new(rel)).unwrap_or_else(|_| SourceType::jsx());
     let kind = if named.is_typescript() {
         named

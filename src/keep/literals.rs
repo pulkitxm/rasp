@@ -684,7 +684,8 @@ fn rule(lang: Lang, rel: &str, ext: &str, text: &str) -> Rule {
         return Rule::Never;
     }
     let start = text.trim_start_matches('\u{feff}');
-    if start.starts_with("<?xml") || XML.contains(&ext) {
+    let is_page = matches!(ext, "html" | "htm");
+    if start.starts_with("<?xml") && !is_page || XML.contains(&ext) {
         return Rule::Xml;
     }
     if lang == Lang::Html {
@@ -710,16 +711,6 @@ fn has_one_line_strings(lang: Lang, ext: &str, text: &str) -> bool {
         Lang::TypeScript if matches!(ext, "ts" | "mts" | "cts") => {
             !["`", "\\\n", "\\\r"].iter().any(|mark| text.contains(mark))
         }
-        _ => false,
-    }
-}
-
-fn nests_text(lang: Lang, text: &str) -> bool {
-    static HEREDOC: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r#""[^"\n]*\$\{[^"\n]*<<[-~]?\w"#).ok());
-    match lang {
-        Lang::Kotlin => text.contains("${\"\"\""),
-        Lang::Terraform => HEREDOC.as_ref().is_some_and(|nested| nested.is_match(text)),
         _ => false,
     }
 }
@@ -765,7 +756,12 @@ impl Literals {
             ranges.extend(make_values(text));
         } else if let Some(grammar) = grammar(lang, ext) {
             (ranges, lost) = scan(text, grammar);
-            lost |= nests_text(lang, text);
+            lost |= lang == Lang::Terraform && embedded::has_a_nested_heredoc(text)
+                || ranges.iter().any(|range| {
+                    let before = text.get(..range.start).unwrap_or("");
+                    let string = text.get(range.clone()).unwrap_or("");
+                    embedded::opens_code(lang, ext, before, string)
+                });
         }
         if lang == Lang::Php {
             let halted = embedded::after_the_halt(text, &ranges);
@@ -780,7 +776,12 @@ impl Literals {
         }
         if has_markup && lang != Lang::Markdown || matches!(rule, Rule::Markup | Rule::Xml) {
             ranges.extend(embedded::attributes(text));
-            ranges.extend(embedded::templates(text));
+            if matches!(lang, Lang::Svelte | Lang::Astro) {
+                ranges.extend(embedded::braces(text));
+            } else {
+                let is_template = PAGE_TEMPLATES.contains(&ext);
+                ranges.extend(embedded::double_braces(text, is_template));
+            }
             ranges.extend(embedded::tags(text));
         }
         if rule == Rule::Xml {
@@ -914,6 +915,8 @@ static KEPT_SPACE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 const KEPT_ELEMENTS: &[(&str, &str)] = &[
     ("<pre", "</pre"),
     ("<textarea", "</textarea"),
+    ("<i18n", "</i18n"),
+    ("<docs", "</docs"),
     ("<xsl:text", "</xsl:text"),
     ("<![cdata[", "]]>"),
 ];
