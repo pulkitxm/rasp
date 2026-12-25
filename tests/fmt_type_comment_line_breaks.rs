@@ -219,3 +219,14 @@ fn every_comment_around_an_ignored_member_prints_once() {
         ),
     ]);
 }
+
+#[test]
+fn a_union_behind_is_gets_one_space() {
+    prettier::assert_matches_prettier(
+        "guards.d.ts",
+        "declare const isText: (value: any) => value is string  |  number;
+declare function ifError(value: unknown): asserts value  is  null | undefined;
+declare function isPair(value: unknown): value is  A & B;
+",
+    );
+}

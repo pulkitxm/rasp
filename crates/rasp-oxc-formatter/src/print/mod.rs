@@ -2271,7 +2271,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypePredicate<'a>> {
                 f,
             );
         } else {
-            write!(f, [parameter_name, " is ", type_annotation]);
+            write!(f, [parameter_name, space(), "is", space(), type_annotation]);
         }
     }
 }
