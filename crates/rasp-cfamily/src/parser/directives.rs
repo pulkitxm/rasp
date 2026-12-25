@@ -80,6 +80,8 @@ impl UnwrappedLineParser<'_, '_> {
         }
         self.pp_chain_branch_index
             .push(if unreachable { -1 } else { 0 });
+        self.branches
+            .see(&self.pp_chain_branch_index, self.branch_index());
         let skip = self
             .pp_level_branch_index
             .get(level)
@@ -92,6 +94,8 @@ impl UnwrappedLineParser<'_, '_> {
         if let Some(top) = self.pp_chain_branch_index.last_mut() {
             *top += 1;
         }
+        self.branches
+            .see(&self.pp_chain_branch_index, self.branch_index());
         let index = self
             .branch_index()
             .and_then(|level| self.pp_level_branch_index.get(level));

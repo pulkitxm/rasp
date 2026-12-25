@@ -33,6 +33,8 @@ rasp does more passes than clang-format: it formats a changed file again until n
 
 Since then, `scripts/cfamily-parity.py` measures the CPU time of the formatter alone on 8,681 of these files, on 2026-12-24: 91.0 s for rasp, until nothing changes and with its check, and 94.9 s for one run of clang-format. One run of rasp without the check takes 49.5 s. `doctest.h` alone took 35 s of the first number on a busier machine, because its macros need two long searches. `src/sysdep.c` of emacs, with 288 combinations of branches, took more than a minute and now takes 1.6 s. One run of clang-format takes 3.4 s.
 
+clang-format lays out a file once for every combination of its `#if` branches. With rare exceptions, a later run only changes code that no earlier run has seen. When all the runs together would read more than 2,000,000 tokens, rasp does the ones that open a branch for the first time and leaves out the rest. In 9,103 small random files with odd branches, always leaving them out changed 2, in the one looked at only the place of comments beside directives. `lib/common/xxhash.h` of zstd has 3,360 combinations, and one run of clang-format on it takes 57 to 62 s on a 4 core cloud machine. On the same machine rasp needed 23.6 s for one run and now needs 0.8 s, or 1.7 s until nothing changes.
+
 ## Files left out
 
 - `rasp fmt` does not format `.m` files. The extension is shared with MATLAB, and rasp never sent them to clang-format. The comparison above includes 317 of them, through the crate.

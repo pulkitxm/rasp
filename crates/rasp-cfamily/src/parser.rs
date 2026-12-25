@@ -9,6 +9,7 @@ mod expressions;
 mod objc;
 mod records;
 mod requires;
+mod runs;
 mod statements;
 mod structural;
 mod tokens;
@@ -27,6 +28,7 @@ use crate::posix_regex::PosixRegex;
 use crate::style::{BraceWrappingAfterControlStatementStyle, FormatStyle, PPDirectiveIndentStyle};
 use crate::token::{Arenas, FormatToken, Tok};
 use crate::token_source::TokenSource;
+use runs::Branches;
 use tokens::CommentColumn;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +111,7 @@ pub struct UnwrappedLineParser<'a, 's> {
     pp_level_branch_index: Vec<i32>,
     pp_level_branch_count: Vec<i32>,
     pp_chain_branch_index: Vec<i32>,
+    branches: Branches,
     include_guard: IncludeGuardState,
     include_guard_token: Option<Tok<'a>>,
     first_start_column: u32,
@@ -176,6 +179,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             pp_level_branch_index: Vec::new(),
             pp_level_branch_count: Vec::new(),
             pp_chain_branch_index: Vec::new(),
+            branches: Branches::default(),
             include_guard: include_guard_state(style.indent_pp_directives),
             include_guard_token: None,
             first_start_column,
@@ -243,6 +247,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
     pub fn parse(mut self) -> Vec<Vec<RunLine<'a>>> {
         let mut shared = SharedLines::default();
         let mut runs = Vec::new();
+        let mut only_new_code = None;
         loop {
             self.reset();
             self.read_token(0);
@@ -265,17 +270,9 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             }
             runs.push(shared.share(lines));
 
-            while let (Some(index), Some(count)) = (
-                self.pp_level_branch_index.last(),
-                self.pp_level_branch_count.last(),
-            ) && index + 1 >= *count
-            {
-                self.pp_level_branch_index.pop();
-                self.pp_level_branch_count.pop();
-            }
-            match self.pp_level_branch_index.last_mut() {
-                Some(index) => *index += 1,
-                None => return runs,
+            let only_new_code = *only_new_code.get_or_insert_with(|| self.has_costly_runs());
+            if !self.choose_next_branches(only_new_code) {
+                return runs;
             }
         }
     }
