@@ -217,7 +217,7 @@ fn a_class_after_a_control_character_keeps_its_text() {
     }
 }
 
-const READ_BY_RUBY: [(&str, &str, &str); 21] = [
+const READ_BY_RUBY: [(&str, &str, &str); 23] = [
     (
         "plain/tabs.rb",
         "def m\n  p <<~A\n\t x\n\t\ty\n  A\nend\n",
@@ -297,6 +297,16 @@ const READ_BY_RUBY: [(&str, &str, &str); 21] = [
         "\n# encoding: binary\n\np 'é'.length\n",
     ),
     ("plain/data.rb", "p  DATA.read\n__END__\na\r\nb\r\n", ""),
+    (
+        "plain/data_crlf.rb",
+        "p DATA.read\r\n   p 1\r\n__END__\r\n  a   \r\n\tb\r\n",
+        "",
+    ),
+    (
+        "plain/data_after_comment.rb",
+        "p DATA.read\r\n   p 1\r\n=begin\r\nx\r\n=end\r\n__END__\r\na  \r\n",
+        "",
+    ),
     (
         "plain/option.rb",
         "p(1,\n      /#{'(?-x)'}a\n      b/x)\n",

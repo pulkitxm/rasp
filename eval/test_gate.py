@@ -362,7 +362,7 @@ class RunTest(unittest.TestCase):
             self.assertTrue(entry.get("reason") or entry.get("issue"))
             if entry["class"] == "tool failure" and "issue" not in entry:
                 self.assertTrue(entry["message"])
-                self.assertTrue(entry.get("files") or "parsed" not in entry["message"])
+                self.assertTrue(entry.get("files") or entry.get("tools"))
         keys = [
             json.dumps({**entry, "files": None, "reason": None, "issue": None})
             for entry in known

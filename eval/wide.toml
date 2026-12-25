@@ -2,6 +2,7 @@
 repo = "junegunn/fzf"
 class = "tool failure"
 command = "lint"
+tools = ["rubocop"]
 message = "rubocop-minitest did not load, so 12 files were not checked by its cops"
 reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without loading rubocop-minitest; rasp names the gem to list and runs every other cop"
 
@@ -9,6 +10,7 @@ reason = "RuboCop itself refuses .rubocop.yml, which sets Minitest cops without 
 repo = "fatedier/frp"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "web/frpc and web/frps embed a dist folder that a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
 
@@ -16,6 +18,7 @@ reason = "web/frpc and web/frps embed a dist folder that a frontend build create
 repo = "astral-sh/uv"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "clippy could not lint"
 reason = "cargo refuses test/packages/deptry_reproducer/Cargo.toml, a fixture that is neither a member of the workspace above it nor excluded from it"
 
@@ -23,6 +26,7 @@ reason = "cargo refuses test/packages/deptry_reproducer/Cargo.toml, a fixture th
 repo = "denoland/deno"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "clippy could not lint"
 reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, which are neither members of the workspace above them nor excluded from it"
 
@@ -30,6 +34,7 @@ reason = "cargo refuses ext/console/Cargo.toml and libs/npm/fuzz/Cargo.toml, whi
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "clippy could not lint"
 reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a crate beside it"
 
@@ -37,6 +42,7 @@ reason = "cargo refuses samples/TOML/Cargo.toml, a language sample without a cra
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "tools/grammars needs the C header pcre.h, so go vet cannot type check what imports it; rasp names it"
 
@@ -44,6 +50,7 @@ reason = "tools/grammars needs the C header pcre.h, so go vet cannot type check 
 repo = "lollipopkit/ServerBox"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "clippy could not lint"
 reason = "the root workspace needs packages/cmd_rules, a git submodule that is not checked out"
 
@@ -51,6 +58,7 @@ reason = "the root workspace needs packages/cmd_rules, a git submodule that is n
 repo = "mudler/LocalAI"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "clippy could not lint"
 reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
 
@@ -58,6 +66,7 @@ reason = "backend/rust/kokoros needs sources/Kokoros, which its Makefile clones"
 repo = "mudler/LocalAI"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "the Go code needs pkg/grpc/proto, which protoc generates, and react-ui/dist, which a frontend build creates, so go vet cannot load what imports them; rasp names it"
 
@@ -65,6 +74,7 @@ reason = "the Go code needs pkg/grpc/proto, which protoc generates, and react-ui
 repo = "rustdesk/rustdesk"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "clippy could not lint"
 reason = "the root workspace needs libs/hbb_common, a git submodule that is not checked out"
 
@@ -72,6 +82,7 @@ reason = "the root workspace needs libs/hbb_common, a git submodule that is not 
 repo = "ruvnet/RuView"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "clippy could not lint"
 reason = "v2 needs crates of vendor/rufield, a git submodule that is not checked out, and one crate depends on a folder of its author's computer"
 
@@ -79,6 +90,7 @@ reason = "v2 needs crates of vendor/rufield, a git submodule that is not checked
 repo = "protocolbuffers/protobuf"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "failed to load manifest for workspace member"
 reason = "the workspace in rust/release_crates lists crates that its release build generates, so cargo refuses it; rasp names it"
 
@@ -86,6 +98,7 @@ reason = "the workspace in rust/release_crates lists crates that its release bui
 repo = "twitter/the-algorithm"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "can't find `bpr_benchmark` bench"
 reason = "navi/dr_transform names the benchmark benches/bpr_benchmark.rs, which is not in the repository, so cargo refuses its manifest"
 
@@ -93,6 +106,7 @@ reason = "navi/dr_transform names the benchmark benches/bpr_benchmark.rs, which 
 repo = "ruby/ruby"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "current package believes it's in a workspace when it's not"
 reason = "cargo refuses two gems in test/rubygems/test_gem_ext_cargo_builder, which are neither members of the workspace above them nor excluded from it"
 
@@ -100,6 +114,7 @@ reason = "cargo refuses two gems in test/rubygems/test_gem_ext_cargo_builder, wh
 repo = "rust-lang/rust"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "current package believes it's in a workspace when it's not"
 reason = "test crates that are neither members of the workspace above them nor excluded from it"
 
@@ -107,6 +122,7 @@ reason = "test crates that are neither members of the workspace above them nor e
 repo = "rust-lang/rust"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "requires a nightly version of Cargo"
 reason = "library uses cargo features of nightly Rust, which its own build turns on"
 
@@ -114,6 +130,7 @@ reason = "library uses cargo features of nightly Rust, which its own build turns
 repo = "rust-lang/rust"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "failed to load manifest for dependency `mdbook-spec`"
 reason = "src/tools/rustbook needs a git submodule that is not checked out"
 
@@ -121,6 +138,7 @@ reason = "src/tools/rustbook needs a git submodule that is not checked out"
 repo = "topjohnwu/Magisk"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "clippy could not lint"
 reason = "native/src uses cargo features of nightly Rust without pinning a nightly toolchain, so stable cargo refuses its manifests"
 
@@ -128,6 +146,7 @@ reason = "native/src uses cargo features of nightly Rust without pinning a night
 repo = "Homebrew/brew"
 class = "tool failure"
 command = "lint"
+tools = ["rubocop"]
 message = "HOMEBREW_BUNDLER_VERSION"
 reason = "its own cops need the environment that brew style sets, so RuboCop alone cannot load Library/Homebrew/.rubocop.yml; rasp names the configs and checks the syntax"
 
@@ -135,6 +154,7 @@ reason = "its own cops need the environment that brew style sets, so RuboCop alo
 repo = "rogchap/wombat"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "go.sum has no entry for a package that internal/app imports and main.go embeds a file that a frontend build creates, so go vet cannot load them; rasp names both"
 
@@ -142,6 +162,7 @@ reason = "go.sum has no entry for a package that internal/app imports and main.g
 repo = "zsh-users/zsh-autosuggestions"
 class = "tool failure"
 command = "lint"
+tools = ["rubocop"]
 message = "The `Metrics/LineLength` cop has been moved"
 reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved to another department"
 
@@ -149,6 +170,7 @@ reason = "RuboCop itself refuses .rubocop.yml, which sets a cop that has moved t
 repo = "bannedbook/fanqiang"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "fqnews2/libcore/go.mod does not list everything its packages need, so Go refuses it until go mod tidy has run"
 
@@ -156,6 +178,7 @@ reason = "fqnews2/libcore/go.mod does not list everything its packages need, so 
 repo = "gohugoio/hugo"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "internal/warpc/genwebp/go.mod has no module line, so Go refuses it"
 
@@ -163,6 +186,7 @@ reason = "internal/warpc/genwebp/go.mod has no module line, so Go refuses it"
 repo = "golang/go"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "its modules need the Go version under development, which cannot be downloaded"
 
@@ -170,6 +194,7 @@ reason = "its modules need the Go version under development, which cannot be dow
 repo = "MHSanaei/3x-ui"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "its Go code embeds internal/web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
 
@@ -177,6 +202,7 @@ reason = "its Go code embeds internal/web/dist, which a frontend build creates, 
 repo = "QuantumNous/new-api"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "its Go code embeds web/dist, which a frontend build creates, so go vet cannot load it; rasp names it and what imports it"
 
@@ -184,6 +210,7 @@ reason = "its Go code embeds web/dist, which a frontend build creates, so go vet
 repo = "tiny-craft/tiny-rdm"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "go.sum has no entry for github.com/wailsapp/wails/v2 and main.go embeds frontend/dist, which a frontend build creates, so go vet cannot load them; rasp names them and what imports them"
 
@@ -191,6 +218,7 @@ reason = "go.sum has no entry for github.com/wailsapp/wails/v2 and main.go embed
 repo = "tw93/Mole"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "the tests of cmd/analyze only compile on macOS, so go vet cannot check that package on Linux; rasp names it"
 
@@ -198,6 +226,7 @@ reason = "the tests of cmd/analyze only compile on macOS, so go vet cannot check
 repo = "unionlabs/union"
 class = "tool failure"
 command = "lint"
+tools = ["clippy"]
 message = "clippy could not lint"
 reason = "11 of its manifests inherit dependencies that the workspace manifest does not have, so cargo refuses them"
 
@@ -205,6 +234,7 @@ reason = "11 of its manifests inherit dependencies that the workspace manifest d
 repo = "unionlabs/union"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "a test of 11-cometbls does not compile, so go vet cannot type check that package; rasp names it"
 
@@ -212,6 +242,7 @@ reason = "a test of 11-cometbls does not compile, so go vet cannot type check th
 repo = "syncthing/syncthing"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "lib/api/auto does not compile before the build script has written its generated file; rasp names it and what imports it"
 
@@ -219,6 +250,7 @@ reason = "lib/api/auto does not compile before the build script has written its 
 repo = "chatwoot/chatwoot"
 class = "tool failure"
 command = "lint"
+tools = ["rubocop"]
 message = "RuboCop itself failed in Style/OneClassPerFile"
 reason = "its own cop rubocop/one_class_per_file.rb reopens Style/OneClassPerFile, a cop that RuboCop 1.93.0 has too, and the mix of both raises an error on every file with a class; every other cop runs"
 
@@ -268,6 +300,7 @@ reason = "spree/.rubocop.yml excludes **/generators/**/templates/**/*, and RuboC
 repo = "sharkdp/bat"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "tests/syntax-tests/highlighted/Go/go.mod is the coloured output of a syntax test and not a module file, so Go refuses it"
 
@@ -275,6 +308,7 @@ reason = "tests/syntax-tests/highlighted/Go/go.mod is the coloured output of a s
 repo = "protocolbuffers/protobuf"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "examples/go imports the package tutorialpb, which protoc generates, so go vet cannot load its programs; rasp names them"
 
@@ -282,6 +316,7 @@ reason = "examples/go imports the package tutorialpb, which protoc generates, so
 repo = "ggml-org/whisper.cpp"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "bindings/go needs whisper.h, which its Makefile puts on the include path, so go vet cannot type check it; rasp names it and what imports it"
 
@@ -289,6 +324,7 @@ reason = "bindings/go needs whisper.h, which its Makefile puts on the include pa
 repo = "vercel/next.js"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "four test projects import nextjs.org/go/proxy, which their go.mod does not list, and two have folders such as [id] and (group), which Go refuses in an import path; rasp names them"
 
@@ -296,6 +332,7 @@ reason = "four test projects import nextjs.org/go/proxy, which their go.mod does
 repo = "vercel/turborepo"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "fixtures of the Go trace tests import modules that do not exist or leave a package out on purpose, so go vet cannot load them; rasp names them"
 
@@ -303,6 +340,7 @@ reason = "fixtures of the Go trace tests import modules that do not exist or lea
 repo = "infiniflow/ragflow"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "its Go code needs the C library office_oxide, which a download script installs, and a header that build.sh puts on the include path, so go vet cannot type check what imports them; rasp names it"
 
@@ -310,6 +348,7 @@ reason = "its Go code needs the C library office_oxide, which a download script 
 repo = "netdata/netdata"
 class = "tool failure"
 command = "lint"
+tools = ["go vet"]
 message = "go vet could not lint"
 reason = "src/go/plugin/ibm.d needs sql.h, a system header of unixODBC, so go vet cannot type check it where that is not installed; rasp names it and what imports it"
 
