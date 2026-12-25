@@ -137,7 +137,16 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+pub(crate) fn format_identity(files: &[PathBuf]) -> String {
+    super::project_formatter::identity(files, |path| {
+        super::other_setups::formats_php(path).to_string()
+    })
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
+    if !super::other_setups::formats_php(path) {
+        return Ok(text.to_owned());
+    }
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let root = dir
         .ancestors()

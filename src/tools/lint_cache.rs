@@ -202,8 +202,11 @@ impl Prepared {
             }
         }
         for (rel, file, pending) in self.pending {
-            let failure = fresh.failed.iter().find(|failure| failure.path == rel);
-            if failure.is_some() && !fresh.lasting.contains(&rel) {
+            let failure = fresh
+                .failed
+                .iter()
+                .find(|failure| failure.path == "." || Path::new(&rel).starts_with(&failure.path));
+            if failure.is_some_and(|failure| failure.path != rel || !fresh.lasting.contains(&rel)) {
                 continue;
             }
             let failed = failure.map(|failure| failure.reason.as_str());

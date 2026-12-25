@@ -55,10 +55,6 @@ impl Mode {
 }
 
 #[derive(Debug)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts about one ruff command line"
-)]
 pub(crate) struct Invocation {
     args: Args,
     mode: Mode,

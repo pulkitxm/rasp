@@ -1,5 +1,7 @@
 mod actions;
 mod batch;
+mod build_blocks;
+mod build_options;
 pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
@@ -15,18 +17,23 @@ mod install;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
+mod ktlint_options;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
 mod message;
 mod mirror;
+pub(crate) mod other_setups;
 pub(crate) mod php;
+mod plugin_pom;
+mod pmd_config;
 mod pmd_level;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
 mod proto_names;
 mod proto_roots;
 pub(crate) mod relative;
+mod rubocop_args;
 pub(crate) mod ruby;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
@@ -34,6 +41,7 @@ mod rust_modules;
 mod settings_keys;
 pub(crate) mod shell;
 mod shell_sources;
+mod spotless;
 #[cfg(feature = "sql")]
 mod sql;
 mod sql_config;
@@ -332,6 +340,13 @@ impl Fixed {
     pub(crate) fn note(&mut self, note: String) {
         self.notes.push(note);
     }
+
+    fn and(mut self, other: Self) -> Self {
+        self.files += other.files;
+        self.failures.extend(other.failures);
+        self.notes.extend(other.notes);
+        self
+    }
 }
 
 impl From<Result<usize>> for Fixed {
@@ -437,6 +452,10 @@ pub(crate) const fn is_refused_fix(_: &anyhow::Error) -> bool {
     false
 }
 
+pub(crate) fn is_refused_run(error: &anyhow::Error) -> bool {
+    format!("{error:#}").contains(rubocop_args::REFUSED)
+}
+
 #[cfg(feature = "sql")]
 pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str) -> bool {
     !sql::is_sql(&path.to_string_lossy())
@@ -479,7 +498,7 @@ pub(crate) fn format(
     not_emptied(text, output)
 }
 
-fn format_groups<K: Ord + Copy + Sync>(
+fn format_groups<K: Ord + Clone + Sync>(
     files: &[(&Path, &str)],
     group: impl Fn(&Path) -> Option<K>,
     format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>> + Sync,
@@ -493,7 +512,7 @@ fn format_groups<K: Ord + Copy + Sync>(
         results.push(Ok((*text).to_owned()));
     }
     for (group, members) in groups {
-        let format = |files: &[(&Path, &str)]| format(files, group);
+        let format = |files: &[(&Path, &str)]| format(files, group.clone());
         let is_large = |at: &usize| {
             files
                 .get(*at)
@@ -1001,6 +1020,24 @@ fn lint_settings(linter: Linter, config: &Config) -> String {
     }
 }
 
+fn unread_setups(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<Vec<String>> {
+    let mut parts: BTreeMap<String, (Arc<Home>, Vec<PathBuf>)> = BTreeMap::new();
+    for Group { home, files } in tree.partition(files.to_vec())? {
+        let settings = lint_settings(Linter::Java, &home.config);
+        let (_, all) = parts.entry(settings).or_insert_with(|| (home, Vec::new()));
+        all.extend(files);
+    }
+    let mut warnings: Vec<String> = Vec::new();
+    for (home, files) in parts.into_values() {
+        for warning in other_setups::unread_by_lint(root, &files, &home.config.lint.java) {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+    }
+    Ok(warnings)
+}
+
 fn run_linter(
     linter: Linter,
     root: &Path,
@@ -1024,7 +1061,7 @@ fn run_linter(
         Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => return php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -1453,6 +1490,7 @@ pub(crate) fn lint(
         files,
         &outcome.diagnostics,
     ));
+    warnings.extend(unread_setups(root, tree, files)?);
     warnings.extend(jobs_warning);
     warnings.extend(infra::take_notes());
     Ok((outcome, failures, warnings))

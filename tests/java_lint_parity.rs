@@ -195,8 +195,33 @@ fn lint_matches_pmd() {
     let (Some(java), Some(pmd)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_PMD")) else {
         return;
     };
+    let categories = [
+        "bestpractices",
+        "codestyle",
+        "design",
+        "documentation",
+        "errorprone",
+        "multithreading",
+        "performance",
+        "security",
+    ]
+    .map(|name| format!("category/java/{name}.xml"));
+    for rules in [
+        vec!["rulesets/java/quickstart.xml".to_owned()],
+        categories.to_vec(),
+    ] {
+        compare_with_pmd(&java, &pmd, &rules);
+    }
+}
+
+fn compare_with_pmd(java: &Path, pmd: &Path, rules: &[String]) {
     let (_dir, root) = project(Some("[lint.java]\nengine = \"pmd\"\n"));
-    let output = Command::new(&pmd)
+    std::fs::write(
+        root.join("build.gradle"),
+        format!("pmd {{ ruleSets = ['{}'] }}\n", rules.join("', '")),
+    )
+    .unwrap();
+    let output = Command::new(pmd)
         .args([
             "check",
             "--no-cache",
@@ -204,7 +229,7 @@ fn lint_matches_pmd() {
             "-f",
             "json",
             "-R",
-            "rulesets/java/quickstart.xml",
+            &rules.join(","),
             "-d",
         ])
         .arg(
@@ -236,7 +261,7 @@ fn lint_matches_pmd() {
         }
     }
     assert!(want.len() >= 3, "{want:?}");
-    assert_eq!(rasp_findings(&root, &java, "pmd/"), want);
+    assert_eq!(rasp_findings(&root, java, "pmd/"), want);
 }
 
 #[test]

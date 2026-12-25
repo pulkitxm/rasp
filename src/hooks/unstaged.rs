@@ -222,6 +222,19 @@ impl Unstaged {
                 saved.push(kept.file.clone());
                 kept.staged = staged.map(Content::Text);
             }
+            drop(fs::remove_dir(place));
+        }
+        for folder in &self.made {
+            drop(fs::remove_dir(folder));
+        }
+        drop(fs::remove_dir(room));
+        drop(fs::remove_dir(folder));
+        if back.failed.is_empty()
+            && let Err(error) = fs::remove_dir_all(&self.dir)
+            && error.kind() != ErrorKind::NotFound
+        {
+            back.failed
+                .push(format!("{} ({error})", self.dir.display()));
         }
         saved
     }

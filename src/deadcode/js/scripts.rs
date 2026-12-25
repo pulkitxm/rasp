@@ -7,6 +7,7 @@ pub(crate) struct Parsed {
     pub(crate) optional_binaries: Vec<String>,
     pub(crate) tools: Vec<String>,
     pub(crate) files: Vec<String>,
+    pub(crate) build_configs: Vec<String>,
     pub(crate) packages: Vec<String>,
     pub(crate) configs: Vec<(String, String)>,
     patterns: Vec<String>,
@@ -34,21 +35,17 @@ const RUNNERS: &[&str] = &[
 
 const BUNDLERS: &[&str] = &[
     "10up-toolkit",
-    "browserify",
     "encore",
-    "microbundle",
-    "rolldown",
-    "rollup",
-    "rspack",
     "swc",
-    "terser",
     "uglifyjs",
-    "vite",
     "vp",
     "watchify",
-    "webpack",
     "wp-scripts",
 ];
+
+fn is_bundler(binary: &str) -> bool {
+    BUNDLERS.contains(&binary) || super::builds::is_bundler(binary)
+}
 
 fn names_no_source(binary: &str, flag: &str) -> bool {
     match flag {
@@ -63,35 +60,42 @@ fn names_no_source(binary: &str, flag: &str) -> bool {
     }
 }
 
-fn bundled<'a>(binary: &str, args: &'a [String]) -> Vec<&'a str> {
-    let builds = BUNDLERS.contains(&binary)
+fn bundler_args(binary: &str, args: &[String], parsed: &mut Parsed) {
+    let builds = is_bundler(binary)
         && (!matches!(binary, "10up-toolkit" | "wp-scripts")
             || args
                 .first()
                 .is_some_and(|first| first == "build" || first == "start"));
     if !builds {
-        return Vec::new();
+        return;
     }
-    let before = std::iter::once(None).chain(args.iter().map(Some));
-    let mut files: Vec<&str> = args
+    let before = std::iter::once("").chain(args.iter().map(String::as_str));
+    let mut files: Vec<(&str, &str)> = args
         .iter()
         .zip(before)
-        .filter(|(_, before)| !before.is_some_and(|flag| names_no_source(binary, flag)))
-        .map(|(arg, _)| match arg.split_once('=') {
-            Some(("--entry" | "--input", file)) => file,
-            _ => arg.as_str(),
+        .map(|(arg, before)| {
+            arg.split_once('=')
+                .filter(|(flag, _)| flag.starts_with('-'))
+                .unwrap_or((before, arg))
         })
-        .filter(|arg| !arg.starts_with('-') && is_script_file(arg))
+        .filter(|(flag, file)| {
+            !names_no_source(binary, flag) && !file.starts_with('-') && is_script_file(file)
+        })
         .collect();
     let names_output = |arg: &String| arg.starts_with("--output") || arg == "-o";
     let is_old_output = binary == "webpack"
         && files.len() > 1
-        && files.last() == args.last().map(String::as_str).as_ref()
+        && files.last().map(|(_, file)| *file) == args.last().map(String::as_str)
         && !args.iter().any(names_output);
     if is_old_output {
         _ = files.pop();
     }
-    files
+    for (flag, file) in files {
+        parsed.files.push(file.to_owned());
+        if matches!(flag, "-c" | "--config") {
+            parsed.build_configs.push(file.to_owned());
+        }
+    }
 }
 
 const MANAGER_WORDS: &[&str] = &[
@@ -744,6 +748,10 @@ impl Parsed {
         self.files
             .retain(|name| stays || is_script_file(name) || name.starts_with('/'));
         self.files.extend(files);
+        let builds: Vec<String> = self.build_configs.iter().flat_map(inside).collect();
+        self.build_configs
+            .retain(|name| stays || is_script_file(name) || name.starts_with('/'));
+        self.build_configs.extend(builds);
         for patterns in self.commands.iter_mut().chain([&mut self.patterns]) {
             let moved: Vec<String> = patterns.iter().flat_map(inside).collect();
             patterns.retain(|pattern| stays || signed(pattern).1.starts_with('/'));
@@ -770,6 +778,7 @@ impl Parsed {
         self.optional_binaries.extend(other.optional_binaries);
         self.tools.extend(other.tools);
         self.files.extend(other.files);
+        self.build_configs.extend(other.build_configs);
         self.packages.extend(other.packages);
         self.configs.extend(other.configs);
         self.patterns.extend(other.patterns);
@@ -892,6 +901,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 parsed.commands.extend(found.commands);
                 parsed.configs.extend(found.configs);
                 parsed.packages.extend(found.packages);
+                parsed.build_configs.extend(found.build_configs);
             }
         }
         "c8" | "nyc" => {
@@ -944,7 +954,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                     parsed.tools.extend(first.map(|(_, arg)| arg.to_owned()));
                 }
                 if let Some((start, _)) = first.filter(|(_, arg)| {
-                    starts_files(arg) || WRAPPERS.contains(arg) || BUNDLERS.contains(arg)
+                    starts_files(arg) || WRAPPERS.contains(arg) || is_bundler(arg)
                 }) {
                     let mut command = args.get(start..).unwrap_or(&[]).to_vec();
                     if let Some(first) = command.first_mut() {
@@ -994,9 +1004,7 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
         }
         _ => {
             parsed.binaries.push(binary.to_owned());
-            parsed
-                .files
-                .extend(bundled(binary, args).into_iter().map(str::to_owned));
+            bundler_args(binary, args, parsed);
             for arg in args {
                 if arg
                     .split_once(' ')
@@ -1009,6 +1017,21 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             }
         }
     }
+}
+
+pub(crate) fn named_configs(script: &str) -> Vec<String> {
+    quoted_commands(script, 0, TRIES)
+        .iter()
+        .flat_map(|command| {
+            let next = command.iter().skip(1).map(String::as_str).chain([""]);
+            command.iter().zip(next).filter_map(|(arg, next)| {
+                if matches!(arg.as_str(), "-c" | "--config") {
+                    return Some(next.to_owned());
+                }
+                arg.strip_prefix("--config=").map(str::to_owned)
+            })
+        })
+        .collect()
 }
 
 fn is_setting(arg: &str) -> bool {

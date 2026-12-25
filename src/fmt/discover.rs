@@ -72,7 +72,8 @@ const OXFMT_FILES: &[&str] = &[
     "oxfmt.config.mts",
 ];
 
-const BIOME_FILES: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
+pub(crate) const BIOME_FILES: &[&str] =
+    &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
 pub(crate) fn is_formatter_config(path: &Path) -> bool {
     path.file_name()
@@ -934,7 +935,7 @@ fn load(path: &Path, notes: &mut Vec<String>) -> Result<Option<External>> {
         .unwrap_or_default();
     let dir = path.parent().unwrap_or(path);
     if BIOME_FILES.contains(&name) {
-        let value = read_biome(path, &mut Vec::new())?;
+        let value = read_biome(path, &mut Read::new(), notes)?;
         return biome(path, dir, &value, notes).map(Some);
     }
     if OXFMT_FILES.contains(&name) {
@@ -1257,13 +1258,27 @@ fn nested_notes(section: &str, value: &Value, known: &str, notes: &mut Vec<Strin
     );
 }
 
-fn read_biome(path: &Path, seen: &mut Vec<PathBuf>) -> Result<Value> {
-    if seen.contains(&path.to_path_buf()) {
-        bail!("biome config {} extends itself", path.display());
+pub(crate) fn biome_settings(path: &Path) -> Option<Value> {
+    read_biome(path, &mut Read::new(), &mut Vec::new()).ok()
+}
+
+type Read = HashMap<PathBuf, Option<Value>>;
+
+fn read_biome(path: &Path, read: &mut Read, notes: &mut Vec<String>) -> Result<Value> {
+    let folder = path.parent().and_then(|dir| dunce::canonicalize(dir).ok());
+    let key = folder
+        .zip(path.file_name())
+        .map_or_else(|| path.to_path_buf(), |(dir, name)| dir.join(name));
+    match read.get(&key) {
+        Some(Some(known)) => return Ok(known.clone()),
+        Some(None) => bail!("biome config {} extends itself", path.display()),
+        None => drop(read.insert(key.clone(), None)),
     }
-    seen.push(path.to_path_buf());
     let text = crate::engine::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
+    if crate::lenient_json::is_too_deep(&text) {
+        bail!("invalid {}: nested too deeply", path.display());
+    }
     let mut value: Value =
         json5::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
     let dir = path.parent().unwrap_or(path);
@@ -1275,16 +1290,21 @@ fn read_biome(path: &Path, seen: &mut Vec<PathBuf>) -> Result<Value> {
                 .flat_map(|d| BIOME_FILES.iter().map(move |n| d.join(n)))
                 .find(|p| p.is_file())
         } else {
-            Some(dir.join(&parent)).filter(|p| p.is_file())
+            super::biome_extends::resolve(dir, &parent)
         };
         if let Some(parent_path) = parent_path {
-            deep_merge(&mut merged, read_biome(&parent_path, seen)?);
+            deep_merge(&mut merged, read_biome(&parent_path, read, notes)?);
+        } else {
+            notes.push(format!(
+                "biome config extends `{parent}`, which was not found; its settings are not followed"
+            ));
         }
     }
     if let Some(object) = value.as_object_mut() {
         drop(object.remove("extends"));
     }
     deep_merge(&mut merged, value);
+    drop(read.insert(key, Some(merged.clone())));
     Ok(merged)
 }
 

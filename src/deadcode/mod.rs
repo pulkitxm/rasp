@@ -312,6 +312,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     };
                     let analysis = js::analyze(&root, &options)?;
                     refuse_too_deep()?;
+                    for note in &analysis.unread {
+                        writeln!(err, "warning: {note}")?;
+                    }
                     let mut issues = analysis.issues;
                     for issue in &mut issues {
                         if let Ok(rel) = root.join(&issue.file).strip_prefix(&cwd) {

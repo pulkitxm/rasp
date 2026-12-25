@@ -2,6 +2,7 @@
 mod astro;
 #[cfg(feature = "js")]
 mod biome;
+mod biome_extends;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
@@ -49,7 +50,9 @@ use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
 
 use self::discover::ConfigError;
-pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
+pub(crate) use self::discover::{
+    BIOME_FILES, Discovery, Group, Resolver, biome_settings, is_formatter_config,
+};
 use self::external_cache::Found;
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
