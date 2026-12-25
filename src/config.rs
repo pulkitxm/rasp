@@ -948,7 +948,6 @@ pub(crate) fn schema_settings(
     Ok((section(files, "schema"), root))
 }
 
-#[cfg(feature = "sql")]
 fn section<T: Default + serde::de::DeserializeOwned>(
     files: Vec<(PathBuf, Result<toml::Table>)>,
     name: &str,
