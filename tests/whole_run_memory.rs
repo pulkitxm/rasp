@@ -600,12 +600,24 @@ const LATE: &[Late] = &[
         name: "a source folder named by the config of rasp",
         remembered: true,
         before: |place| {
+            std::fs::remove_file(place.at("work/linked.py")).unwrap();
             place.write(
                 "work/rasp.toml",
                 "root = true\n[lint.python]\nsrc = [\"../shared\"]\nlint = { extend-select = [\"I\"] }\n",
             );
         },
         edit: |place| place.write("shared/helper.py", ""),
+    },
+    Late {
+        name: "a config of rasp in a folder below",
+        remembered: false,
+        before: |place| place.write("work/app/rasp.toml", ""),
+        edit: |place| {
+            place.write(
+                "work/app/rasp.toml",
+                "[lint.python.lint]\nignore = [\"F401\"]\n",
+            );
+        },
     },
     Late {
         name: "a build folder that a nested repository starts to track",
