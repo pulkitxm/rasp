@@ -23,6 +23,7 @@ struct Report {
     code: Option<i32>,
     rules: Vec<String>,
     failed: Vec<String>,
+    skipped: Vec<String>,
     stderr: String,
 }
 
@@ -90,8 +91,26 @@ impl Project {
         let findings = rules.len();
         rules.sort();
         rules.dedup();
+        let mut skipped: Vec<String> = report["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| format!("{}: {}", text(&file["path"]), text(&file["reason"])))
+            .collect();
+        skipped.sort();
+        eprintln!(
+            "DEBUG {paths:?} code={:?}\n rules={rules:#?}\n failed={:#?}\n skipped={skipped:#?}\n stderr={stderr}",
+            output.status.code(),
+            report["failed"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|failure| text(&failure["message"]))
+                .collect::<Vec<_>>()
+        );
         Report {
             findings,
+            skipped,
             code: output.status.code(),
             rules,
             failed: report["failed"]
@@ -178,7 +197,7 @@ fn packages_whose_modules_are_there_are_vetted_and_the_others_are_named() {
         failure.ends_with("; only checked without types: needs it/..., tested (tests); not checked that go.mod is tidy"),
         "{failure}"
     );
-    assert_eq!(report.code, Some(1));
+    assert_eq!(report.code, Some(1), "{:?}", report.skipped);
 }
 
 #[test]
