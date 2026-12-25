@@ -114,20 +114,6 @@ impl Project {
     }
 }
 
-impl Report {
-    fn unchecked(&self) -> Vec<&str> {
-        let mut crates: Vec<&str> = self
-            .failed
-            .iter()
-            .filter_map(|told| told.strip_prefix("clippy could not lint "))
-            .filter_map(|told| told.split_once("Cargo.toml: "))
-            .map(|(folder, _)| folder.trim_end_matches('/'))
-            .collect();
-        crates.sort_unstable();
-        crates
-    }
-}
-
 fn empty() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
@@ -887,8 +873,6 @@ fn go_itself_tells_which_files_are_not_built_here() {
         report.failed
     );
 }
-
-const GONE: &str = "pub fn g() {\n    gone()\n}\n";
 
 #[test]
 fn a_package_that_imports_one_with_a_type_error_is_named_and_partly_checked() {
