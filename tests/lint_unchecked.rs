@@ -2035,8 +2035,10 @@ fn a_config_whose_rubocop_never_ends_leaves_the_others_checked() {
         let below = "q/b.rb:1 rubocop/Layout/TrailingWhitespace".to_owned();
         assert!(report.rules.contains(&below), "{:?}", report.rules);
         assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
-        told(&report, "rubocop could not lint p/.rubocop.yml: ");
-        told(&report, "timed out");
+        assert_eq!(report.code, Some(2), "{}", report.stderr);
+        for part in ["rubocop could not lint p/.rubocop.yml: ", "timed out"] {
+            assert!(report.stderr.contains(part), "{}", report.stderr);
+        }
     }
 }
 
