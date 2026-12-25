@@ -235,7 +235,7 @@ fn a_language_without_its_runtime_is_named_and_fails_the_check() {
         "failed a.rb  RuboCop is not installed",
         "failed b.kt  ktlint needs Java, which is not installed",
         "failed c.dart  the Dart SDK is not installed",
-        "3 files could not be formatted because Java, RuboCop and the Dart SDK are not installed",
+        "1 file needs formatting, 2 files could not be formatted because Java and RuboCop are not installed",
     ] {
         assert!(ran.stdout.contains(said), "{said}: {}", ran.both());
     }

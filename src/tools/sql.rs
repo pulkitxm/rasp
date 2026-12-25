@@ -377,20 +377,17 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut all = Fixed::default();
     let results = largest_first(files, PathBuf::as_path, |file| fix_and_save(root, file));
-    for (file, (fixed, unparsed)) in files.iter().zip(results) {
+    for fixed in results {
         all.files += fixed.files;
         all.failures.extend(fixed.failures);
-        if let Some(reason) = unparsed {
-            crate::skipped::report(file, &format!("it {reason}"));
-        }
     }
     all
 }
 
-fn fix_and_save(root: &Path, file: &Path) -> (Fixed, Option<String>) {
+fn fix_and_save(root: &Path, file: &Path) -> Fixed {
     let mut fixed = Fixed::default();
     let Ok(text) = rasp_write::read_to_string(file) else {
-        return (fixed, None);
+        return fixed;
     };
     let refused = |reason| RefusedFix {
         path: crate::skipped::shown(file),
@@ -409,7 +406,7 @@ fn fix_and_save(root: &Path, file: &Path) -> (Fixed, Option<String>) {
                 )));
             }
         }
-        Reply::Unparsed(reason) => return (fixed, Some(reason)),
+        Reply::Unparsed(_) => {}
         Reply::Refused(difference) => fixed.fail(refused(format!(
             "the fixes of sqruff would damage {difference}, so none of them was applied"
         ))),
@@ -425,7 +422,7 @@ fn fix_and_save(root: &Path, file: &Path) -> (Fixed, Option<String>) {
             fixed.fail(anyhow!("cannot fix {path}: {reason}"));
         }
     }
-    (fixed, None)
+    fixed
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
