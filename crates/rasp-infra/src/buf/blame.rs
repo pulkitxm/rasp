@@ -170,7 +170,7 @@ pub(super) fn users(needs: &[Vec<usize>]) -> Vec<Vec<usize>> {
     users
 }
 
-fn holding(users: &[Vec<usize>], units: &BTreeSet<usize>) -> HashSet<usize> {
+pub(super) fn holding(users: &[Vec<usize>], units: &BTreeSet<usize>) -> HashSet<usize> {
     let mut found: HashSet<usize> = units.iter().copied().collect();
     let mut waiting: Vec<usize> = units.iter().copied().collect();
     while let Some(at) = waiting.pop() {

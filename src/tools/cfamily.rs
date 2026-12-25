@@ -943,10 +943,11 @@ impl Tidy<'_> {
         let request = Request {
             rel,
             flags,
-            language: (alone && part)
-                .then(|| self.includers.language(self.root, rel))
-                .flatten()
-                .or(has_twin.then_some("c++-header")),
+            language: if alone && part {
+                self.includers.language(self.root, rel)
+            } else {
+                has_twin.then_some("c++-header")
+            },
             config_of: None,
             headers: false,
             reach: None,

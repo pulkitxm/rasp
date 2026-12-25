@@ -6,7 +6,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use super::blame::users;
+use super::blame::{holding, users};
 use super::eval::Evaluated;
 use super::guess::{Guess, Loan, Reason, Refused, Unresolved};
 use super::lines::Range;
@@ -266,21 +266,32 @@ impl Compiler<'_, '_> {
         users(&units.collect::<Vec<Vec<usize>>>())
     }
 
+    fn extension_numbers(&self, at: usize) -> Vec<(Found, i128)> {
+        let unit = self.program.units.get(at);
+        let linked = self.links.get(at).and_then(Option::as_ref);
+        let Some((unit, linked)) = unit.zip(linked) else {
+            return Vec::new();
+        };
+        let extended = unit.extends.iter().zip(&linked.extended);
+        let members = extended.flat_map(|(extend, found)| {
+            let members = extend.members.iter();
+            members.map(move |member| (*found, unit.members.get(*member)))
+        });
+        let numbers = members.filter_map(|(found, member)| {
+            let value = member?.def?.value.as_ref()?;
+            Some((found, integer_of(unit.tokens(), value)?))
+        });
+        numbers.collect()
+    }
+
     fn sharing_numbers(&self) -> HashSet<usize> {
         let mut first: HashMap<(Found, i128), usize> = HashMap::new();
         let mut shared = HashSet::new();
-        for (at, unit) in self.program.units.iter().enumerate() {
-            let linked = self.links.get(at).and_then(Option::as_ref);
-            let extended = linked.into_iter().flat_map(|linked| &linked.extended);
-            for (extend, found) in unit.extends.iter().zip(extended) {
-                let members = extend.members.iter();
-                let members = members.filter_map(|member| unit.members.get(*member)?.def);
-                let values = members.filter_map(|def| def.value.as_ref());
-                for number in values.filter_map(|value| integer_of(unit.tokens(), value)) {
-                    let other = *first.entry((*found, number)).or_insert(at);
-                    if other != at {
-                        shared.extend([other, at]);
-                    }
+        for at in 0..self.program.units.len() {
+            for number in self.extension_numbers(at) {
+                let other = *first.entry(number).or_insert(at);
+                if other != at {
+                    shared.extend([other, at]);
                 }
             }
         }
@@ -298,17 +309,9 @@ impl Compiler<'_, '_> {
                 let importers = self.importers();
                 let is_local: HashSet<usize> = local.iter().copied().collect();
                 for at in &shared {
-                    let mut seen = HashSet::from([*at]);
-                    let mut waiting = vec![*at];
-                    while let Some(user) = waiting.pop() {
-                        if limit::step() {
-                            break;
-                        }
-                        if is_local.contains(&user) {
-                            seen_by.entry(user).or_default().push(*at);
-                        }
-                        let next = importers.get(user).into_iter().flatten();
-                        waiting.extend(next.filter(|next| seen.insert(**next)));
+                    let seen = holding(&importers, &BTreeSet::from([*at]));
+                    for user in seen.intersection(&is_local) {
+                        seen_by.entry(*user).or_default().push(*at);
                     }
                 }
             }

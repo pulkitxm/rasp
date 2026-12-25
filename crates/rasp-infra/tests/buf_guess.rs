@@ -16,7 +16,9 @@ fn guessed(files: Files<'_>, input: &str, build_adds_imports: bool) -> Report {
         build_adds_imports: &|_| build_adds_imports,
         ending_with: &ending_with,
     };
-    lint_guessing(&memory, input, &guess).unwrap_or_else(|error| panic!("{error}"))
+    let report = lint_guessing(&memory, input, &guess);
+    assert!(report.is_ok(), "{report:?}");
+    report.unwrap_or_default()
 }
 
 fn errors(report: &Report) -> Vec<String> {
@@ -480,9 +482,10 @@ fn many_users_of_one_hub_are_checked_in_reasonable_time() {
         format!("syntax = \"proto3\";\npackage {package};\n{imports}message {body}\n")
     };
     let mut files: Vec<(String, String)> = Vec::new();
-    let mut hub = String::new();
+    let hub: Vec<String> = (0..1500)
+        .map(|at| format!("import \"leaf/l{at}.proto\";\n"))
+        .collect();
     for at in 0..1500 {
-        hub += &format!("import \"leaf/l{at}.proto\";\n");
         let body = format!("L{at} {{}}");
         files.push((
             format!("app/src/leaf/l{at}.proto"),
@@ -495,7 +498,10 @@ fn many_users_of_one_hub_are_checked_in_reasonable_time() {
             part("users", imports, &body),
         ));
     }
-    files.push(("app/src/hub.proto".to_owned(), part("hub", hub, "H {}")));
+    files.push((
+        "app/src/hub.proto".to_owned(),
+        part("hub", hub.concat(), "H {}"),
+    ));
     let wrong = part(
         "leaf",
         "import \"base/money.proto\";\n".to_owned(),

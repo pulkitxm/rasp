@@ -173,7 +173,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
 
 struct Protos<'r> {
     root: &'r Path,
-    by_name: OnceLock<HashMap<String, Vec<String>>>,
+    by_name: OnceLock<BTreeMap<String, Vec<String>>>,
 }
 
 impl<'r> Protos<'r> {
@@ -186,7 +186,7 @@ impl<'r> Protos<'r> {
 
     fn ending_with(&self, import: &str) -> Vec<String> {
         let by_name = self.by_name.get_or_init(|| {
-            let mut by_name: HashMap<String, Vec<String>> = HashMap::new();
+            let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for path in super::walk(&[self.root.to_path_buf()]) {
                 let name = path.file_name().and_then(|name| name.to_str());
                 if let Some(name) = name.filter(|name| is_proto(name)) {
@@ -194,7 +194,9 @@ impl<'r> Protos<'r> {
                     by_name.entry(name.to_owned()).or_default().push(path);
                 }
             }
-            by_name.values_mut().for_each(|paths| paths.sort());
+            for paths in by_name.values_mut() {
+                paths.sort();
+            }
             by_name
         });
         let name = import.rsplit('/').next().unwrap_or(import);
