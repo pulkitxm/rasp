@@ -590,6 +590,12 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
 
 const SECRET_SHOWN_CHARS: usize = 4;
 
+const LINE_SHOWN_CHARS: usize = 240;
+
+pub(crate) fn shown_line(line: &str) -> String {
+    mask_secrets(line).chars().take(LINE_SHOWN_CHARS).collect()
+}
+
 pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     let patterns: &[(&str, Regex)] = if may_hold_a_secret(line) {
         &SECRET_PATTERNS
