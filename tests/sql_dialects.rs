@@ -3254,7 +3254,7 @@ fn the_reason_of_an_uncertain_file_is_that_of_the_dialect_in_the_note() {
     let text = "SELECT a::int, b FROM t WHERE c LIKE 'a\\' AND d = 'x';\nSELECT a FROM (;\nDROP TABLE t u v;\n";
     let dir = project(&[("mysql_x.sql", text)]);
     let output = rasp(dir.path(), &["lint"]);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(said.contains("rasp tried mysql"), "{said}");
     assert!(said.contains("ends elsewhere as mysql SQL"), "{said}");
