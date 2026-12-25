@@ -439,3 +439,23 @@ fn listed_cuda_sources_keep_their_toolkit_beside_one_without() {
     let errors = linted.errors();
     assert!(!errors.iter().any(|error| is_cuda(&error.1)), "{errors:?}");
 }
+
+#[test]
+fn a_header_that_calls_a_function_of_the_file_that_includes_it_is_no_error() {
+    let (_dir, root) = project(&[
+        ("a.h", b"static inline int outer(void) { return inner(); }\n"),
+        (
+            "main.c",
+            b"static int inner(void) { return 1; }\n#include \"a.h\"\nint main(void) { return outer(); }\n",
+        ),
+    ]);
+    for target in [".", "a.h"] {
+        let linted = lint(&root, &[target], None);
+        assert_eq!(linted.found, [], "{target}");
+        assert!(linted.failed.is_empty(), "{target} {:?}", linted.failed);
+    }
+    std::fs::remove_file(root.join("main.c")).unwrap();
+    let linted = lint(&root, &["."], None);
+    let rule = "clang-tidy/clang-diagnostic-implicit-function-declaration";
+    assert_eq!(linted.lines(rule, "a.h"), [1], "{:?}", linted.found);
+}

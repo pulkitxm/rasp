@@ -148,10 +148,17 @@ pub(crate) fn missing_headers(
         return None;
     }
     let files = crate::style::plural(files.len(), "file");
-    let linted = linted
-        .iter()
-        .filter(|file| is_c_family(&file.to_string_lossy()))
-        .count();
+    let mut together: BTreeMap<String, usize> = BTreeMap::new();
+    for file in linted {
+        let file = crate::engine::relative(root, file);
+        if is_c_family(&file)
+            && let Some(home) = home(&file)
+        {
+            let settings = format!("{:?}", home.config.lint.cpp);
+            *together.entry(settings).or_default() += 1;
+        }
+    }
+    let linted = together.into_values().max().unwrap_or_default();
     let search = if linted > SEARCHED {
         format!(
             "; rasp searches the project for them only when it lints at most {SEARCHED} C and C++ files, and this run has {}",
@@ -1021,6 +1028,7 @@ impl Tidy<'_> {
         }
         let mut tried = None;
         let mut failures = 0;
+        let mut stopped = false;
         for source in &sources {
             let whole = self.whole(source, rel, flags)?;
             let Some(whole) = whole.whole.get() else {
@@ -1049,6 +1057,7 @@ impl Tidy<'_> {
                     _ = tried.get_or_insert_with(|| (source, "it is left out there".to_owned()));
                 }
                 Err(reason) => {
+                    stopped |= whole.stopped;
                     if failures == 0 {
                         tried = Some((source, reason.to_owned()));
                     }
@@ -1066,11 +1075,16 @@ impl Tidy<'_> {
             own.first = None;
             return Ok(own);
         }
-        if !part {
+        if part {
+            own.found.clear();
+        } else if stopped {
+            own.drop_errors();
+        } else {
             return Ok(own);
         }
-        own.settled = flags == Flags::Alone;
-        own.found.clear();
+        own.settled = flags == Flags::Alone && !stopped;
+        own.stopped = stopped;
+        own.partial = false;
         own.failure = Some(match tried {
             Some((source, reason)) => {
                 format!("it does not compile on its own ({error}) or in {source} ({reason})")
@@ -1358,7 +1372,9 @@ impl Tidy<'_> {
         let placed = found
             .iter()
             .find(|item| {
-                item.rule == COMPILE_ERROR || (request.reach.is_some() && is_doubtful(&item.rule))
+                item.rule == COMPILE_ERROR
+                    || (request.reach.is_some() || is_header(request.rel))
+                        && is_doubtful(&item.rule)
             })
             .map(|item| format!("{}:{}: {}", item.path, item.line, item.message));
         let failed = !output.status.success();
