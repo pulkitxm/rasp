@@ -13,7 +13,6 @@ use super::site::{Kinds, Site};
 use super::{Case, advise, origins};
 use crate::audit::budget::{TargetResult, format_score, metric_label};
 use crate::audit::config::CATEGORIES;
-use crate::audit::discover::Folder;
 use crate::audit::run::progress;
 use crate::audit::summary::{Failure, Report};
 use crate::style::plural;
@@ -268,15 +267,13 @@ impl Ledger<'_> {
         taken
     }
 
-    fn changed_by_the_build(&self, pages: &[Folder]) -> Option<String> {
+    fn changed_by_the_build(&self) -> Option<String> {
         let changed: Vec<String> = self
             .now
             .iter()
             .filter(|(path, now)| {
                 self.originals.get(*path) != Some(*now)
                     && !self.lost.contains(*path)
-                    && (pages.is_empty()
-                        || pages.iter().any(|folder| path.starts_with(&folder.dir)))
                     && text_of(path).is_some_and(|found| {
                         found != now.as_bytes()
                             && self.originals.get(*path).map(String::as_bytes) != Some(&found)
@@ -660,12 +657,12 @@ impl<'a> Trial<'a> {
             if keep.is_empty() {
                 return Err(error);
             }
-            if let Some(changed) = self.ledger.changed_by_the_build(&[]) {
+            if let Some(changed) = self.ledger.changed_by_the_build() {
                 bail!("{error:#}\nand {changed}");
             }
             return Ok(failed(format!("{error:#}")));
         }
-        if let Some(changed) = self.ledger.changed_by_the_build(self.case.folders) {
+        if let Some(changed) = self.ledger.changed_by_the_build() {
             bail!(changed);
         }
         if let Some(gone) = self.ledger.deleted_by_the_build() {

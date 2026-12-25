@@ -259,6 +259,37 @@ impl Script {
         made.max(set) > urls.len() || urls.iter().any(|url| !only_measures(url))
     }
 
+    pub(crate) fn counts(&self, tag: &str) -> bool {
+        static LINKS: Shape = OnceLock::new();
+        static METAS: Shape = OnceLock::new();
+        let (known, more) = if tag == "link" {
+            (
+                &LINKS,
+                r"|\[(?:(?:href|rel|crossorigin)\]|href[*^]=|rel[~^*|]?=[^\]]*preconnect)[^)]*?",
+            )
+        } else {
+            (&METAS, "")
+        };
+        let chosen =
+            format!(r#"\(["'`](?i:(?:[^"'`]*[\s>,+~])?{tag}(?:\s*[,:][^"'`]*{more})?)["'`]\)"#);
+        let placed =
+            format!(r#"|\(["'`](?i:(?:[^"'`]*[\s>,+~])?{tag}:(?:first|last|eq|nth|only|lt|gt))"#);
+        let shape = [
+            r"(?s)\[[\w$,\s]+\]\s*=\s*(?:\[\.{3}|Array\.from\()?[\w$.]*(?:getElementsByTagName|querySelectorAll|\$|jQuery)",
+            &chosen,
+            r"|(?:getElementsByTagName|querySelectorAll|\$|jQuery|\.find)",
+            &chosen,
+            r"(?:\s*(?:(?:\?\.)?\[|\.slice\()|.*?(?:[\w$)\]]\[\d+\]|\.(?:item|eq|get|at)\(\d|\.(?:first|last)\(|\.forEach\((?:function)?\s*\(?\s*[\w$]+\s*,))",
+            "|querySelector",
+            &chosen,
+            &placed,
+            r#"|\bhead\b["'`)\[\]\d]*\.(?:children|childNodes)(?:\[|\.item\()"#,
+            r#"|(?:document\.|["'`])head["'`)\[\]\d]*\.firstElementChild\."#,
+        ]
+        .concat();
+        self.matches(known, &shape)
+    }
+
     pub(crate) fn selects(&self, attribute: &str) -> bool {
         static SELECTED: Shape = OnceLock::new();
         self.selected

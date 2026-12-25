@@ -12,8 +12,7 @@ use crate::style::plural;
 const RULES: usize = 5;
 
 pub(crate) fn print(root: &Path, linters: bool, out: &mut impl Write) -> Result<()> {
-    let config = crate::config::load(root, None)?.config;
-    let outcome = crate::agents::check(root, &config, Vec::new(), None, false)?;
+    let outcome = crate::agents::check(root, Vec::new(), None, false)?;
     write!(out, "{}", describe(&outcome))?;
     if linters {
         writeln!(

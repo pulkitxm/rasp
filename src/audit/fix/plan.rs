@@ -10,8 +10,8 @@ use super::page::Page;
 use super::remedies::{Advice, FIXES, Kind, Step, already};
 use super::site::Site;
 use super::sources::{
-    Elements, Located, Place, SourceFile, Sources, Wanted, fits, generated, key_of, keys_apply,
-    same_value,
+    Elements, Located, Place, SourceFile, Sources, Wanted, fits, generated, installed, key_of,
+    keys_apply, same_value,
 };
 use super::tags::{self, Dialect, Tag, Value};
 use super::words::{in_head, says_caption};
@@ -644,10 +644,11 @@ impl<'a> Planner<'a> {
         if !tracked.contains(&path) {
             return Err(Blocked::new("the file is not in git", vec![place]));
         }
-        let maker = self
-            .site
-            .home(step.page)
-            .and_then(|home| home.maker_of(&path));
+        let home = self.site.home(step.page);
+        if let Some(reason) = home.and_then(|home| installed(&path, &home.folder.dir)) {
+            return Err(Blocked::new(reason, vec![place]));
+        }
+        let maker = home.and_then(|home| home.maker_of(&path));
         if let Some(maker) = maker {
             return Err(Blocked::new(
                 format!("{maker}, so the fix belongs in its source"),
@@ -1447,10 +1448,16 @@ impl Plan {
                 }
             }
             Err(error) if format!("{error:#}").contains("not a git repository") => {}
-            Err(error) => {
-                let reason = format!("git cannot tell whether it ignores this file: {error:#}");
-                for path in paths.values() {
-                    self.forget(path, &reason);
+            Err(_) => {
+                for (shown, path) in &paths {
+                    match git::ignored(root, &[shown]) {
+                        Ok(ignored) if ignored.is_empty() => {}
+                        Ok(_) => self.forget(path, "git ignores this file"),
+                        Err(error) => self.forget(
+                            path,
+                            &format!("git cannot tell whether it ignores this file: {error:#}"),
+                        ),
+                    }
                 }
             }
         }

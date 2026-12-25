@@ -448,18 +448,21 @@ fn words_stay_apart_and_hidden_ones_stay_out() {
 
 #[test]
 fn a_viewport_gets_its_width_and_its_zoom_in_one_run() {
-    let page = whole("", "x").replace("width=device-width", "initial-scale=1, maximum-scale=1");
-    let dir = project(&[("site/index.html", &page)]);
-    track(dir.path());
-    let args = ["site", "--static-only", "--fix", "--unsafe"];
-    drop(rasp(dir.path(), &args, &[]));
-    let fixed = read(dir.path(), "site/index.html");
-    assert!(
-        fixed.contains("content=\"width=device-width, initial-scale=1\""),
-        "{fixed}"
-    );
-    drop(rasp(dir.path(), &args, &[]));
-    assert_eq!(read(dir.path(), "site/index.html"), fixed, "a second run");
+    for mark in ['"', '\''] {
+        let page = whole("", "x").replace(
+            "\"width=device-width\"",
+            &format!("{mark}initial-scale=1, maximum-scale=1{mark}"),
+        );
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        let args = ["site", "--static-only", "--fix", "--unsafe"];
+        drop(rasp(dir.path(), &args, &[]));
+        let fixed = read(dir.path(), "site/index.html");
+        let wanted = format!("content={mark}width=device-width, initial-scale=1{mark}");
+        assert!(fixed.contains(&wanted), "{fixed}");
+        drop(rasp(dir.path(), &args, &[]));
+        assert_eq!(read(dir.path(), "site/index.html"), fixed, "a second run");
+    }
 }
 
 const GARDEN_LAYOUT: &str = "---\nconst x = 1;\n---\n<html class=\"garden\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>x</title>\n<meta property=\"og:locale\" content=\"en\">\n</head>\n<body><slot /></body>\n</html>\n";
@@ -1347,6 +1350,53 @@ fn a_build_that_changes_a_page_in_place_is_named() {
 }
 
 #[test]
+fn a_build_that_changes_a_source_is_named_before_the_second_audit() {
+    let dir = astro();
+    let output = fix(
+        &dir,
+        "dist",
+        &format!("{ASTRO} && echo '<!-- stamp -->' >> src/layouts/Layout.astro"),
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("the build changes sources itself"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_repository_inside_the_project_is_left_alone_and_costs_no_other_fix() {
+    let rule = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    for is_registered in [false, true] {
+        let link = "<link rel=\"stylesheet\" href=\"/pen.css\"></head>";
+        let page = BUILT.replace("</head>", link);
+        let source =
+            "<a class=\"help\" href=\"https://help.example/\" target=\"_blank\">Get help</a>\n";
+        let dir = built(&[("src/Help.astro", source), ("dist/pen.css", rule)], &page);
+        let theme = dir.path().join("themes/t");
+        write(&theme, "pen.css", rule);
+        git(&theme, &["init", "-q"]);
+        track(&theme);
+        git(
+            &theme,
+            &["-c", "commit.gpgsign=false", "commit", "-qm", "x"],
+        );
+        if is_registered {
+            git(dir.path(), &["add", "themes/t"]);
+        }
+        let output = proposed(&dir, "dist");
+        let changed = files(&output);
+        assert!(!changed.is_empty(), "{}", said(&output));
+        assert!(
+            changed.iter().all(|path| !path.starts_with("themes")),
+            "{changed:?}"
+        );
+        assert_ne!(left(&output, "font-display"), "", "{}", said(&output));
+    }
+}
+
+#[test]
 fn an_edit_of_a_stopped_run_is_named_even_when_the_build_fails() {
     let dir = astro();
     let page = "src/pages/index.astro";
@@ -1453,6 +1503,383 @@ fn google_fonts_get_swap_and_an_early_connection() {
         "{}",
         said(&output)
     );
+}
+
+#[test]
+fn every_way_to_load_a_google_font_gets_swap() {
+    for address in [
+        "//fonts.googleapis.com/css?family=Lobster|Open+Sans:400,700",
+        "//fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;1,700&family=Roboto:wght@400;700",
+    ] {
+        gets_swap(address);
+    }
+}
+
+fn gets_swap(address: &str) {
+    let kept = [
+        "https://fonts.googleapis.com/css2?family=Lato:wght@400;700",
+        "&display=swap",
+    ];
+    for (line, sheet) in [
+        (
+            format!("<link rel=\"stylesheet\" href=\"{address}\">"),
+            String::new(),
+        ),
+        (
+            format!("<link rel='stylesheet' href='http:{address}'>"),
+            String::new(),
+        ),
+        (
+            format!(
+                "<style>.a{{background:url(data:image/png;base64,iV//8A)}}@import url(HTTPS:{address});</style>"
+            ),
+            String::new(),
+        ),
+        (
+            format!("<style>\n  @IMPORT \"{address}\" screen;\n</style>"),
+            String::new(),
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"s.css\">".to_owned(),
+            format!("/* ü */\r\n@import url( '{address}' );\r\nb{{color:red}}"),
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"s.css\">".to_owned(),
+            format!("@import url(\"{address}\");@import url({});", kept.concat()),
+        ),
+    ] {
+        let dir = project(&[
+            ("site/index.html", &whole(&line, "x")),
+            ("site/s.css", &sheet),
+        ]);
+        track(dir.path());
+        let args = ["site", "--static-only", "--fix"];
+        let output = rasp(dir.path(), &args, &[]);
+        let swapped = |text: &str| text.replace(address, &format!("{address}&display=swap"));
+        let page = read(dir.path(), "site/index.html");
+        assert!(
+            page.contains(&swapped(&line)),
+            "{line}: {page}\n{}",
+            said(&output)
+        );
+        assert_eq!(read(dir.path(), "site/s.css"), swapped(&sheet), "{line}");
+        drop(rasp(dir.path(), &args, &[]));
+        assert_eq!(read(dir.path(), "site/index.html"), page, "a second run");
+        assert_eq!(read(dir.path(), "site/s.css"), swapped(&sheet), "{line}");
+    }
+}
+
+#[test]
+fn an_imported_google_font_with_icons_or_a_choice_stays() {
+    for (more, reason) in [
+        ("css?family=Material+Icons", "icon font"),
+        (
+            "css2?family=Inter:wght@400;700&family=Material+Icons",
+            "icon font",
+        ),
+        ("css2?family=Inter&display=block", ""),
+        ("css2?family=Inter:ital,wght@0,400;1,700&display=block", ""),
+        ("css2?family=Inter:wght@400;700&display=swap", ""),
+    ] {
+        let line = format!("<style>@import url(https://fonts.googleapis.com/{more});</style>");
+        let page = whole(&line, "x");
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        let output = proposed(&dir, "site");
+        assert!(files(&output).is_empty(), "{}", said(&output));
+        let left = left(&output, "font-display");
+        assert!(left.contains(reason) && left.is_empty() == reason.is_empty());
+    }
+}
+
+#[test]
+fn a_quote_in_a_line_comment_does_not_hide_the_source() {
+    let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    let source = format!("// Don't move\r\n{face}\r\n$x: 1; // was {face}\r\n");
+    let dir = built(
+        &[("src/a.scss", &source), ("dist/a.css", face)],
+        &whole("<link rel=\"stylesheet\" href=\"a.css\">", "x"),
+    );
+    let output = proposed(&dir, "dist");
+    assert_eq!(files(&output), ["src/a.scss"], "{}", said(&output));
+    let diff = report(&output)["fixes"]["diff"].to_string();
+    assert!(diff.contains("+@font-face"), "{diff}");
+}
+
+#[test]
+fn two_slashes_in_an_address_do_not_hide_what_follows() {
+    for address in [
+        "data:font/woff2;base64,d09//8A",
+        "https://cdn.example/x//y.png",
+    ] {
+        let sheet = format!(
+            ".a{{background:url({address})}}@font-face{{font-family:Pen;src:url(a.woff2)}}"
+        );
+        let page = whole("<link rel=\"stylesheet\" href=\"a.css\">", "x");
+        let dir = project(&[("site/index.html", &page), ("site/a.css", &sheet)]);
+        track(dir.path());
+        let output = proposed(&dir, "site");
+        assert_eq!(files(&output), ["site/a.css"], "{}", said(&output));
+    }
+}
+
+#[test]
+fn an_imported_icon_font_does_not_vouch_for_another_one() {
+    let icons =
+        "@import url(https://fonts.googleapis.com/css?family=Material+Icons&display=block);";
+    let sheet = format!(
+        "{icons}@font-face{{font-family:Zed;src:url(zed.woff2)}}.social{{font-family:Zed}}.tw:before{{content:\"\\e600\"}}"
+    );
+    let page = whole("<link rel=\"stylesheet\" href=\"a.css\">", "x");
+    let dir = project(&[("site/index.html", &page), ("site/a.css", &sheet)]);
+    track(dir.path());
+    let output = proposed(&dir, "site");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    assert!(left(&output, "font-display").contains("icon font"));
+}
+
+#[test]
+fn a_print_style_that_sizes_the_image_needs_a_yes() {
+    let sheet = "img{max-width:100%}";
+    for (head, safe) in [
+        (
+            "<link rel=\"stylesheet\" href=\"p.css\" media=\"print\">",
+            false,
+        ),
+        ("<style media=\"print\">img{width:200px;}</style>", false),
+        ("<style media=\"print\">@import \"p.css\";</style>", false),
+        (
+            "<link rel=\"stylesheet\" href=\"q.css\" media=\"print\">",
+            false,
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"https://cdn.example/p.css\" media=\"print\">",
+            false,
+        ),
+        ("<style media=\"print\">nav{display:none;}</style>", true),
+        (
+            "<link rel=\"stylesheet\" href=\"gone.css\" media=\"print\">",
+            false,
+        ),
+    ] {
+        let page = whole(head, "<img src=\"a.png\" alt=\"x\">");
+        let dir = project(&[
+            ("site/index.html", &page),
+            ("site/p.css", sheet),
+            ("site/q.css", "@import 'p.css';"),
+        ]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+        let fixed = read(dir.path(), "site/index.html").contains("width=\"300\"");
+        assert_eq!(fixed, safe, "{head}");
+    }
+}
+
+#[test]
+fn a_page_in_another_encoding_names_its_fonts() {
+    let style = "<style>/* \u{fc} */@font-face{font-family:Pen;src:url(pen.woff2)}</style>";
+    let page: Vec<u8> = whole(style, "x").chars().map(|c| c as u8).collect();
+    let dir = project(&[]);
+    write(dir.path(), "site/index.html", &page);
+    track(dir.path());
+    let left = left(&proposed(&dir, "site"), "font-display");
+    assert_eq!(left, "Pen: its file is not valid UTF-8");
+}
+
+#[test]
+fn a_stylesheet_in_another_encoding_is_named() {
+    let face = "/* \u{fc} */@font-face{font-family:Pen;src:url(pen.woff2)}";
+    let latin: Vec<u8> = face.chars().map(|c| c as u8).collect();
+    let wide: Vec<u8> = std::iter::once(0xfeff)
+        .chain(face.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for sheet in [latin, wide] {
+        let page = whole("<link rel=\"stylesheet\" href=\"a.css\">", "x");
+        let dir = project(&[("site/index.html", &page)]);
+        write(dir.path(), "site/a.css", &sheet);
+        track(dir.path());
+        let output = proposed(&dir, "site");
+        assert!(files(&output).is_empty(), "{}", said(&output));
+        let left = left(&output, "font-display");
+        assert_eq!(left, "Pen: its file is not valid UTF-8");
+    }
+}
+
+#[test]
+fn a_style_in_a_line_comment_is_not_the_source() {
+    let address = "https://fonts.googleapis.com/css2?family=Lora";
+    let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    let dir = built(
+        &[(
+            "src/a.scss",
+            &format!(
+                "// @import url({address});\n// {face}\n@import url({address}&display=swap);\n"
+            ),
+        )],
+        &whole("<link rel=\"stylesheet\" href=\"a.css\">", "x"),
+    );
+    write(
+        dir.path(),
+        "dist/a.css",
+        format!("@import url({address});{face}"),
+    );
+    let output = proposed(&dir, "dist");
+    assert!(files(&output).is_empty(), "{}", said(&output));
+    assert!(
+        !left(&output, "font-display").is_empty(),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_stylesheet_above_the_page_is_fixed_once() {
+    let page = whole("<link rel=\"stylesheet\" href=\"../css/./a.css\">", "x");
+    let dir = project(&[
+        ("site/one/index.html", &page),
+        ("site/two/index.html", &page),
+        (
+            "site/css/a.css",
+            "@font-face{font-family:Pen;src:url(pen.woff2)}",
+        ),
+    ]);
+    track(dir.path());
+    let output = proposed(&dir, "site");
+    assert_eq!(files(&output), ["site/css/a.css"], "{}", said(&output));
+    assert_eq!(count(&output, "planned"), 1, "{}", said(&output));
+    assert_eq!(left(&output, "font-display"), "", "{}", said(&output));
+}
+
+#[test]
+fn copies_of_the_code_of_others_stay() {
+    let link = "<a href=\"https://x.example/\" target=\"_blank\">More</a>";
+    let page = whole("<link rel=\"stylesheet\" href=\"a.css\">", link);
+    let face = "@font-face{font-family:Pen;src:url(pen.woff2)}";
+    for folder in [
+        "bower_components/lib",
+        "node_modules/lib",
+        "assets/vendor/lib",
+    ] {
+        let dir = project(&[("site/index.html", &whole("", link))]);
+        write(dir.path(), &format!("site/{folder}/demo.html"), &page);
+        write(dir.path(), &format!("site/{folder}/a.css"), face);
+        git(dir.path(), &["add", "-Af"]);
+        let output = proposed(&dir, "site");
+        assert_eq!(files(&output), ["site/index.html"], "{}", said(&output));
+        for rule in ["noopener", "font-display"] {
+            let reason = left(&output, rule);
+            assert!(reason.contains("someone else's code"), "{rule}: {reason}");
+        }
+    }
+}
+
+#[test]
+fn links_that_a_script_finds_by_place_need_a_yes() {
+    let link = "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter\">";
+    for (script, held) in [
+        (
+            "document.getElementsByTagName('link')[1].href = 'dark.css'",
+            true,
+        ),
+        (
+            "const all = document.querySelectorAll('head > link'); all[1].remove()",
+            true,
+        ),
+        ("document.querySelector(\"link\").remove()", true),
+        (
+            "const [font, theme] = document.querySelectorAll('link'); theme.href = 'dark.css'",
+            true,
+        ),
+        (
+            "document.querySelector('link[href*=\"fonts\"]').media = 'all'",
+            true,
+        ),
+        (
+            "document.querySelector('link[rel=\"stylesheet\"]').media = 'all'",
+            false,
+        ),
+        ("$('head link:first').remove()", true),
+        (
+            "document.getElementsByTagName('head')[0].children[4].remove()",
+            true,
+        ),
+        (
+            "document.querySelectorAll('link').forEach((l, i) => { if (i === 1) l.remove() })",
+            true,
+        ),
+        (
+            "const [first] = Array.from(document.querySelectorAll('link')); first.remove()",
+            true,
+        ),
+        (
+            "for (const l of document.getElementsByTagName('link')) log(l.href); x.slice(1)",
+            false,
+        ),
+        (
+            "const n = 1; document.getElementsByTagName('link')[n].href = 'dark.css'",
+            true,
+        ),
+        (
+            "l = document.createElement('link'); s = document.getElementsByTagName('script')[0]; s.before(l)",
+            false,
+        ),
+        ("document.querySelector('.nav-link').click()", false),
+    ] {
+        needs_a_yes("preconnect", &whole(link, "x"), script, held);
+    }
+}
+
+#[test]
+fn meta_tags_that_a_script_finds_by_place_need_a_yes() {
+    let page = whole("", "x").replace("<meta charset=\"utf-8\">", "");
+    for (script, held) in [
+        (
+            "document.getElementsByTagName('meta')[0].content = 'width=320'",
+            true,
+        ),
+        (
+            "document.head.firstElementChild.content = 'width=320'",
+            true,
+        ),
+        (
+            "head.firstElementChild.focus(); document.head.insertBefore(x, document.head.firstElementChild)",
+            false,
+        ),
+        (
+            "for (const meta of document.getElementsByTagName('meta')) log(meta.name)",
+            false,
+        ),
+    ] {
+        needs_a_yes("charset", &page, script, held);
+    }
+}
+
+fn needs_a_yes(rule: &str, page: &str, script: &str, held: bool) {
+    let page = page.replace("</body>", &format!("<script>{script}</script></body>"));
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let arguments = [
+        "site",
+        "--static-only",
+        "--fix",
+        "--dry-run",
+        "--output-format",
+        "json",
+    ];
+    let output = rasp(dir.path(), &arguments, &[]);
+    let reason = left(&output, rule);
+    assert_eq!(reason.contains("by its place"), held, "{script}: {reason}");
+}
+
+#[test]
+fn an_image_on_another_server_says_so() {
+    let page = whole("", "<img src=\"https://cdn.example/x.png\" alt=\"x\">");
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let reason = left(&proposed(&dir, "site"), "image-dimensions");
+    assert!(reason.contains("on another server"), "{reason}");
 }
 
 #[test]
@@ -2196,6 +2623,57 @@ fn a_header_value_that_the_build_prints_is_hidden() {
     }
 }
 
+#[test]
+fn an_audit_waits_for_the_fixes_of_another_call() {
+    let page = whole(
+        "",
+        "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
+    );
+    let dir = project(&[
+        ("site/index.html", &page),
+        (
+            "rasp.toml",
+            "[audit.web]\nbuilt = false\nbuild = \"touch started && sleep 2\"\n",
+        ),
+    ]);
+    track(dir.path());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let call = |id: u8, name: &str| {
+        let arguments = serde_json::json!({ "target": "site", "static_only": true });
+        serde_json::json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}})
+    };
+    for request in [
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        call(2, "audit_fix"),
+    ] {
+        writeln!(stdin, "{request}").unwrap();
+    }
+    let asked = std::time::Instant::now();
+    while !dir.path().join("started").exists() {
+        assert!(asked.elapsed().as_secs() < 60, "the build never started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    writeln!(stdin, "{}", call(3, "audit")).unwrap();
+    let lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+    let answers: Vec<Value> = lines
+        .map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap())
+        .filter(|answer| answer["id"] == 2 || answer["id"] == 3)
+        .take(2)
+        .collect();
+    drop(stdin);
+    assert!(child.wait().unwrap().success(), "clean exit");
+    assert_eq!(answers[0]["id"], 2, "{answers:?}");
+    assert_eq!(answers[1]["id"], 3, "{answers:?}");
+}
+
 fn mcp(dir: &Path, arguments: &Value) -> Value {
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("mcp")
@@ -2289,6 +2767,7 @@ fn css_that_the_other_dimension_would_wake_up_is_seen() {
         ("img{width:50%;height:100}", image),
         ("img{width:50%;height:auto}.i{height:revert-layer}", image),
         (".i{content:url(a.png)}", image),
+        ("@media print{img{max-width:100% !important}}", image),
     ] {
         let page = whole(&format!("<style>{css}</style>\n"), body);
         assert_eq!(kept(&[], &page), None, "{css}");
@@ -4845,6 +5324,26 @@ fn a_script_that_finds_the_image_by_an_attribute_needs_a_yes() {
             false,
         ),
         ("id=\"big\"", "big.style.content=u", false),
+        ("id=\"big\"", "[big.src,o.src]=[o.src,big.src]", false),
+        ("id=\"big\"", "({u:big.src}=x)", false),
+        ("id=\"big\"", "seen[big.src]=true", true),
+        (
+            "id=\"big\"",
+            "const i=[big,o];[i[0].src,i[1].src]=[i[1].src,i[0].src]",
+            false,
+        ),
+        (
+            "id=\"big\"",
+            "if (on) [big.src, o.src] = [o.src, big.src]",
+            false,
+        ),
+        ("id=\"big\"", "[i[o[n][0]].src,big.src]=x", false),
+        (
+            "id=\"big\"",
+            "const all=[big];show([all[0].src]);on=1",
+            true,
+        ),
+        ("id=\"big\"", "const u=[big.src,1];open(u)", true),
         (":src=\"now\"", "start()", false),
         (
             "data-main",
@@ -5350,9 +5849,10 @@ fn an_unused_vertical_style_only_asks_for_unsafe() {
 fn an_image_that_is_not_there_is_named_so() {
     for (address, reason) in [
         ("gone.png", "its image file is not in the folder"),
+        ("blob:x", "rasp cannot read the size of the image file"),
         (
             "https://x.example/a.png",
-            "rasp cannot read the size of the image file",
+            "the image is on another server, so rasp cannot read its size",
         ),
     ] {
         let page = whole("", &format!("<img src=\"{address}\" alt=\"x\">"));

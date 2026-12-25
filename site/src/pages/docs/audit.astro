@@ -405,7 +405,10 @@ const S = {
           <code>charset</code>
         </td>
         <td>safe</td>
-        <td>Declare UTF-8 on a page that is UTF-8 and does not say so.</td>
+        <td>
+          Declare UTF-8 on a page that is UTF-8 and does not say so. Unsafe when
+          a script finds a meta tag of the page by its position.
+        </td>
       </tr>
       <tr>
         <td>
@@ -499,8 +502,9 @@ const S = {
         </td>
         <td>safe</td>
         <td>
-          Show text in a fallback font while the web font loads. An icon font
-          and a stylesheet that a page pins by its hash stay as they are.
+          Show text in a fallback font while the web font loads, also for Google
+          Fonts in a link or an <code>@import</code>. An icon font and a
+          stylesheet that a page pins by its hash stay as they are.
         </td>
       </tr>
       <tr>
@@ -510,7 +514,8 @@ const S = {
         <td>safe</td>
         <td>
           Connect early to another site that serves the fonts, or that
-          Lighthouse names.
+          Lighthouse names. Unsafe when a script finds a link of the page by its
+          position.
         </td>
       </tr>
       <tr>
@@ -553,19 +558,21 @@ const S = {
     comments do not count. When two tags could have made the element, or the
     same tag makes elements that need different values, rasp changes nothing and
     lists the places. It never edits generated files, ignored files, files
-    outside the project, symbolic links or read-only files. A page that names
-    its generator, such as Hugo or TypeDoc, counts as generated. A folder counts
-    as built when git ignores it, when a build script, a Makefile, a workflow or
-    another program of the project writes it, when its pages load scripts or
-    styles that a bundler names, when its pages have every tag and text of a
-    template outside it, apart from its optional parts, or when the text of its
-    pages is also in other files. rasp then needs the build command. Set{" "}
-    <code>built = false</code> when it takes pages for built that you write by
-    hand, and <code>built = true</code> when it misses a build. In a folder that
-    you write by hand, a part that a program writes, such as{" "}
-    <code>docs/api</code>, stays as it is. In a layout that other packages of a
-    monorepo use too, rasp sets no language, title, description, alt or image
-    size.
+    outside the project, files of another git repository inside it, such as a
+    submodule, copies of other people's code in folders such as{" "}
+    <code>node_modules</code> or <code>vendor</code>, symbolic links or
+    read-only files. A page that names its generator, such as Hugo or TypeDoc,
+    counts as generated. A folder counts as built when git ignores it, when a
+    build script, a Makefile, a workflow or another program of the project
+    writes it, when its pages load scripts or styles that a bundler names, when
+    its pages have every tag and text of a template outside it, apart from its
+    optional parts, or when the text of its pages is also in other files. rasp
+    then needs the build command. Set <code>built = false</code> when it takes
+    pages for built that you write by hand, and <code>built = true</code> when
+    it misses a build. In a folder that you write by hand, a part that a program
+    writes, such as <code>docs/api</code>, stays as it is. In a layout that
+    other packages of a monorepo use too, rasp sets no language, title,
+    description, alt or image size.
   </p>
   <p>
     Compression is a setting of your server or host, so rasp reports it and

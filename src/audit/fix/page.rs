@@ -1,7 +1,7 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use scraper::{ElementRef, Html, Node};
@@ -159,6 +159,43 @@ pub(super) fn has_scheme(reference: &str) -> bool {
         .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains(['/', '?', '#', '.']))
 }
 
+fn without_dots(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir if plain.file_name().is_some() => _ = plain.pop(),
+            _ => plain.push(part),
+        }
+    }
+    plain
+}
+
+pub(crate) fn google_styles(address: &str) -> Option<&str> {
+    let address = address.trim();
+    let rest = ["https:", "http:"]
+        .iter()
+        .find_map(|scheme| {
+            let (start, rest) = address.split_at_checked(scheme.len())?;
+            start.eq_ignore_ascii_case(scheme).then_some(rest)
+        })
+        .unwrap_or(address);
+    rest.strip_prefix("//fonts.googleapis.com/css")
+        .filter(|rest| rest.starts_with(['?', '2']))
+}
+
+pub(crate) fn asks_for_swap(address: &str) -> Option<&'static str> {
+    let more = google_styles(address)?;
+    if more.contains("display=") || more.contains('#') {
+        return None;
+    }
+    Some(if more.contains('?') {
+        "&display=swap"
+    } else {
+        "?display=swap"
+    })
+}
+
 pub(super) fn local_target(folder: &Folder, page: &Path, reference: &str) -> Option<PathBuf> {
     let reference = reference.trim();
     if has_scheme(reference) || reference.starts_with("//") {
@@ -176,14 +213,16 @@ pub(super) fn local_target(folder: &Folder, page: &Path, reference: &str) -> Opt
             .dir
             .join(below(&folder.mount, &decoded)?.trim_start_matches('/'))
     } else {
-        page.parent().unwrap_or(&folder.dir).join(&decoded)
+        without_dots(&page.parent().unwrap_or(&folder.dir).join(&decoded))
     };
     target.is_file().then_some(target)
 }
 
+type Loaded = HashMap<(PathBuf, bool), Option<Arc<Sheet>>>;
+
 #[derive(Debug, Default)]
 pub(crate) struct Sheets {
-    loaded: Mutex<HashMap<PathBuf, Option<Arc<Sheet>>>>,
+    loaded: Mutex<Loaded>,
 }
 
 const IMPORT_DEPTH: usize = 4;
@@ -194,29 +233,35 @@ impl Sheets {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter(|(_, sheet)| sheet.is_some())
-            .map(|(path, _)| path.clone())
+            .filter(|((_, print), sheet)| !print && sheet.is_some())
+            .map(|((path, _), _)| path.clone())
             .collect()
     }
 
-    fn load(&self, path: &Path) -> Option<Arc<Sheet>> {
+    fn load(&self, path: &Path, print: bool) -> Option<Arc<Sheet>> {
+        let key = (path.to_path_buf(), print);
         let known = self
             .loaded
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(path)
+            .get(&key)
             .cloned();
         if let Some(sheet) = known {
             return sheet;
         }
-        let sheet = std::fs::read(path)
-            .ok()
-            .map(|bytes| Arc::new(Sheet::parse(&String::from_utf8_lossy(&bytes))));
+        let sheet = std::fs::read(path).ok().map(|bytes| {
+            let css = String::from_utf8_lossy(&bytes);
+            Arc::new(if print {
+                printed(&css)
+            } else {
+                Sheet::parse(&css)
+            })
+        });
         drop(
             self.loaded
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert(path.to_path_buf(), sheet.clone()),
+                .insert(key, sheet.clone()),
         );
         sheet
     }
@@ -233,7 +278,7 @@ impl Sheets {
         for import in sheet.imports.iter().filter(|import| !only_fonts(import)) {
             let next = local_target(folder, from, import)
                 .filter(|_| depth < IMPORT_DEPTH)
-                .and_then(|path| self.load(&path).map(|sheet| (path, sheet)));
+                .and_then(|path| self.load(&path, sheet.print).map(|sheet| (path, sheet)));
             complete &= match next {
                 Some((path, sheet)) => self.follow(folder, &path, sheet, depth + 1, found),
                 None => false,
@@ -251,7 +296,12 @@ impl Sheets {
         for element in page.elements() {
             let value = element.value();
             match value.name() {
-                "style" if !only_for_print(value.attr("media")) => {
+                "style" if only_for_print(value.attr("media")) => {
+                    let css: String = element.text().collect();
+                    let sheet = Arc::new(printed(&css));
+                    complete &= self.follow(folder, path, sheet, 0, &mut found);
+                }
+                "style" => {
                     complete &= is_plain_css(&element);
                     complete &= for_every_screen(value.attr("media"));
                     let css: String = element.text().collect();
@@ -266,11 +316,22 @@ impl Sheets {
                     let sheet = value
                         .attr("href")
                         .and_then(|href| page.local(folder, path, href))
-                        .and_then(|file| self.load(&file).map(|sheet| (file, sheet)));
+                        .and_then(|file| self.load(&file, false).map(|sheet| (file, sheet)));
                     complete &= match sheet {
                         Some((file, sheet)) => self.follow(folder, &file, sheet, 0, &mut found),
                         None => value.attr("href").is_some_and(only_fonts),
                     };
+                }
+                "link" if is_stylesheet(&element) => {
+                    let href = value.attr("href").unwrap_or_default();
+                    complete &= page.local(folder, path, href).map_or_else(
+                        || only_fonts(href),
+                        |file| {
+                            self.load(&file, true).is_none_or(|sheet| {
+                                self.follow(folder, &file, sheet, 0, &mut found)
+                            })
+                        },
+                    );
                 }
                 _ => {}
             }
@@ -292,11 +353,7 @@ impl Sheets {
 }
 
 fn only_fonts(address: &str) -> bool {
-    let address = address.trim();
-    let address = address.strip_prefix("https:").unwrap_or(address);
-    address
-        .strip_prefix("//fonts.googleapis.com/css")
-        .is_some_and(|rest| rest.starts_with(['?', '2']))
+    google_styles(address).is_some()
 }
 
 pub(crate) fn has_a_print_sheet(page: &Page) -> bool {
@@ -304,6 +361,13 @@ pub(crate) fn has_a_print_sheet(page: &Page) -> bool {
         .filter(|element| element.value().name() == "style" || is_stylesheet(element))
         .filter(|element| only_for_print(element.attr("media")))
         .any(|element| !loads_styles(&element) && !element.attr("href").is_some_and(only_fonts))
+}
+
+fn printed(css: &str) -> Sheet {
+    let mut sheet = Sheet::parse(&format!("@media print{{{css}}}"));
+    sheet.imports = Sheet::parse(css).imports;
+    sheet.print = true;
+    sheet
 }
 
 fn only_for_print(media: Option<&str>) -> bool {

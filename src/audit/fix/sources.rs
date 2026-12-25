@@ -432,14 +432,31 @@ fn stand_in(component: &str) -> Option<&'static str> {
     })
 }
 
-struct Projects {
+pub(crate) fn installed(path: &Path, folder: &Path) -> Option<String> {
+    path.ancestors()
+        .skip(1)
+        .take_while(|dir| *dir != folder && dir.starts_with(folder))
+        .find(|dir| {
+            dir.file_name()
+                .is_some_and(|name| name == "node_modules" || name == "bower_components")
+                || crate::engine::is_vendored(dir)
+        })
+        .map(|dir| {
+            format!(
+                "it is a copy of someone else's code in {}",
+                crate::audit::discover::relative(dir, folder)
+            )
+        })
+}
+
+pub(crate) struct Projects {
     root: PathBuf,
     foreign: BTreeSet<PathBuf>,
     shared: BTreeSet<PathBuf>,
 }
 
 impl Projects {
-    fn of(root: &Path, folders: &[&Path], paths: &[PathBuf]) -> Self {
+    pub(crate) fn of(root: &Path, folders: &[&Path], paths: &[PathBuf]) -> Self {
         let mut packages: BTreeMap<&Path, (String, BTreeSet<String>)> = BTreeMap::new();
         let mut foreign: BTreeSet<PathBuf> = paths
             .iter()
@@ -530,7 +547,7 @@ impl Projects {
         path.ancestors().any(|dir| self.shared.contains(dir))
     }
 
-    fn has(&self, path: &Path) -> bool {
+    pub(crate) fn has(&self, path: &Path) -> bool {
         !path
             .ancestors()
             .skip(1)
