@@ -229,7 +229,7 @@ fn a_named_file_that_is_not_unicode_is_never_reported_as_clean() {
     std::fs::write(root.join(name(b"p\xff/a.sh")), "echo $1\n").unwrap();
     std::fs::write(root.join(name(b"p\xff/a.py")), "import os\n").unwrap();
     for (target, code, message) in [
-        (name(b"\xff.js"), 2, "\u{fffd}.js was not linted"),
+        (name(b"\xff.js"), 1, "debugger"),
         (name(b"\xff.sh"), 2, "\u{fffd}.sh was not linted"),
         (name(b"p\xff/a.sh"), 2, "p\u{fffd}/a.sh was not linted"),
         (name(b"d\xff/a.js"), 1, "debugger"),

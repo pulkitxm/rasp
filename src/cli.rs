@@ -1296,14 +1296,8 @@ fn refuse_lost_names(setup: &Setup) -> Result<()> {
 }
 
 fn loses_its_name(path: &Path, root: &Path) -> bool {
-    if path.to_str().is_some() || python::is_python(path) {
-        return false;
-    }
-    let shown = PathBuf::from(&*path.to_string_lossy());
-    if oxlint::is_lintable(&shown) {
-        return path.file_name().is_some_and(|name| name.to_str().is_none());
-    }
-    tools::linter(&shown).is_some() && path.strip_prefix(root).unwrap_or(path).to_str().is_none()
+    path.strip_prefix(root).unwrap_or(path).to_str().is_none()
+        && tools::takes_a_name(&PathBuf::from(&*path.to_string_lossy())).is_some()
 }
 
 fn lint_targets(setup: &Setup) -> Vec<PathBuf> {

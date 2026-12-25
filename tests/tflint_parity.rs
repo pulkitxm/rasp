@@ -500,25 +500,29 @@ fn a_module_that_calls_one_that_does_not_parse_is_not_reported_as_clean() {
         std::fs::write(root.join(rel), text).unwrap();
     }
     assert_eq!(module_findings(&tflint, &root, "caller"), BTreeSet::new());
-    for args in [&["."][..], &["caller"], &["caller/main.tf"]] {
+    for args in [&["caller"][..], &["caller/main.tf"]] {
         let failed = failures(&root, args);
         assert_eq!(failed.len(), 1, "{args:?}: {failed:?}");
         assert!(
-            failed[0].starts_with("tflint could not lint caller: broken/main.tf, line 1: "),
+            failed[0].starts_with(
+                "tflint could not lint caller/main.tf: it needs broken/main.tf, which has an error in line 1: "
+            ),
             "{args:?}: {failed:?}"
         );
     }
     assert_eq!(failures(&root, &["modules"]), Vec::<String>::new());
-
-    let stuck = "module \"n\" {\n  source = \"file:///%%BASE%%/child\"\n}\n";
-    std::fs::create_dir_all(root.join("caller/mid")).unwrap();
-    std::fs::write(root.join("caller/mid/main.tf"), stuck).unwrap();
-    let failed = failures(&root, &["caller"]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "concise", "."])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
+    let stderr = String::from_utf8_lossy(&output.stderr).replace('\\', "/");
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("broken/main.tf:1:"), "{stdout}{stderr}");
     assert!(
-        failed
-            .iter()
-            .any(|failure| failure.starts_with("tflint could not lint caller: ")),
-        "{failed:?}"
+        stderr.contains("warning: caller/main.tf was not linted completely: "),
+        "{stdout}{stderr}"
     );
 }
 
@@ -539,19 +543,23 @@ fn a_variable_file_that_does_not_parse_is_reported() {
 }
 
 #[test]
-fn a_module_in_a_folder_whose_name_starts_with_a_dot_is_linted() {
+fn a_module_in_a_folder_whose_name_starts_with_a_dot_is_named_or_linted() {
     let Some(tflint) = official() else {
         return;
     };
     let (_dir, root) = project(None);
-    std::fs::create_dir_all(root.join(".hidden/sub")).unwrap();
-    std::fs::write(root.join(".hidden/main.tf"), "variable \"a\" {}\n").unwrap();
-    std::fs::write(root.join(".hidden/sub/main.tf"), "x = \n").unwrap();
-    let downloaded = root.join(".terraform/modules/x");
-    std::fs::create_dir_all(&downloaded).unwrap();
-    std::fs::write(downloaded.join("main.tf"), "x = \n").unwrap();
-    assert!(!module_findings(&tflint, &root, ".hidden").is_empty());
-    for args in [&["."][..], &[".hidden"]] {
+    for (name, text) in [
+        (".hidden/main.tf", "variable \"a\" {}\n"),
+        (".own/main.tf", "variable \"b\" {}\n"),
+        (".own/.tflint.hcl", ""),
+        (".terraform/modules/x/main.tf", "x = \n"),
+    ] {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    assert!(!module_findings(&tflint, &root, ".own").is_empty());
+    for args in [&["."][..], &[".hidden", ".own"]] {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["lint", "--output-format", "concise"])
             .args(args)
@@ -559,43 +567,13 @@ fn a_module_in_a_folder_whose_name_starts_with_a_dot_is_linted() {
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
-        assert!(stdout.contains(".hidden/main.tf:1:1: "), "{stdout}");
-        assert!(stdout.contains(".hidden/sub/main.tf:1:"), "{stdout}");
-        assert!(!stdout.contains(".terraform"), "{stdout}");
+        let stderr = String::from_utf8_lossy(&output.stderr).replace('\\', "/");
+        assert!(stdout.contains(".own/main.tf:1:1: "), "{stdout}{stderr}");
+        assert!(!stdout.contains(".hidden"), "{stdout}{stderr}");
+        assert!(!stdout.contains(".terraform"), "{stdout}{stderr}");
+        assert!(
+            stderr.contains(".hidden/main.tf is not linted: "),
+            "{stdout}{stderr}"
+        );
     }
-}
-
-#[test]
-fn a_module_that_tflint_cannot_load_in_a_dot_folder_keeps_the_findings_of_the_others() {
-    let Some(_) = official() else {
-        return;
-    };
-    let (_dir, root) = project(None);
-    for (name, text) in [
-        ("a/main.tf", "variable \"a\" {}\n"),
-        (
-            ".hidden/main.tf",
-            "module \"n\" {\n  source = \"file:///%%BASE%%/child\"\n}\n",
-        ),
-        (".other/main.tf", "variable \"b\" {}\n"),
-    ] {
-        let path = root.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--output-format", "concise", "."])
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    for path in ["a/main.tf:1:1: ", ".other/main.tf:1:1: "] {
-        assert!(stdout.contains(path), "{stdout}{stderr}");
-    }
-    assert!(
-        stderr.contains("tflint could not lint .hidden: "),
-        "{stdout}{stderr}"
-    );
-    assert!(stdout.contains("incomplete"), "{stdout}{stderr}");
 }

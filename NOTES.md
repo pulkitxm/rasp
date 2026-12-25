@@ -6,7 +6,18 @@ Choices made while #748, #750 and #756 were combined with main.
   the branches share history that main has squashed. The merge commits keep both parents.
 - The Clippy and Terraform parts of #750: main (#929) already does most of them, so its versions of
   `src/tools/rust.rs` and `src/tools/terraform.rs` stay. From #750 come the cargo settings that keep
-  the output of cargo plain.
+  the output of cargo plain, one message for a broken workspace manifest instead of one for each
+  member, and compilers that were killed: they make the run incomplete and are named, also beside a
+  real error. A crate that waits for another one is told the place of the error that stops it.
+- `tests/lint_broken_workspaces.rs` of #750 follows main where the two differ: a file that no checked
+  target is known to hold is named instead of passed as clean, and a file that two workspaces hold is
+  not changed by `lint --fix`.
+- Terraform folders whose name starts with a dot stay as in main: they are linted when they have their
+  own TFLint config and named in a warning otherwise.
+- A file name that is not valid Unicode: #748 refuses it, #750 lints it. It is refused only for a tool
+  that cannot take such a name on its command line.
+- A large thread stack leaves 128 MiB for the work beside it instead of 64 MiB, because the lint of
+  this train needs more and `tests/memory_limits.rs` found limits where a larger one failed.
 - Java: main reads the reports of Checkstyle and PMD and names files that they did not finish. The
   settings of the build that #756 reads now choose the rules, excludes and severities for those runs.
   A rule that PMD cannot use is a `pmd/config` warning at the rule set, or at the build file when the

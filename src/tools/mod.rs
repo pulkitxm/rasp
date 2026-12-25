@@ -1309,14 +1309,15 @@ fn run_fixers(
 fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
     files.retain(|file| {
         file.to_str().is_some()
-            || match linter(file) {
-                None => true,
-                #[cfg(feature = "sql")]
-                Some(Linter::Sqruff) => true,
-                Some(linter) => readable(root, file, linter.tool()),
-            }
+            || takes_a_name(file)
+                .filter(|linter| *linter != Linter::Java)
+                .is_none_or(|linter| readable(root, file, linter.tool()))
     });
     files
+}
+
+pub(crate) fn takes_a_name(file: &Path) -> Option<Linter> {
+    linter(file).filter(|linter| !(cfg!(feature = "sql") && *linter == Linter::Sqruff))
 }
 
 pub(crate) fn readable(root: &Path, file: &Path, tool: impl std::fmt::Display) -> bool {
