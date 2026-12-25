@@ -38,6 +38,10 @@ fn a_directive_stays_above_the_member_it_is_for() {
         "foo().a. // @ts-ignore\n bar();\n",
         "foo()\n  .a // @ts-ignore\n  .bar();\n",
     );
+    assert_formats(
+        "(window as any // prettier-ignore\n// @ts-ignore\n).foo.bar(1);\n",
+        "(window as any // prettier-ignore\n// @ts-ignore\n).foo\n  .bar(1);\n",
+    );
 }
 
 #[test]

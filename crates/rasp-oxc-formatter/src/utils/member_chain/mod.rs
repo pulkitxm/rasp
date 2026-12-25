@@ -319,8 +319,9 @@ fn get_split_index_of_head_and_tail_groups(
 
 fn has_directive_before_property(member: &ChainMember<'_, '_>, comments: &Comments<'_>) -> bool {
     member.as_non_computed_member().is_some_and(|(object, property_span, _)| {
+        let end = comments.end_including_source_parens(object.span().end, property_span.start);
         comments
-            .comments_in_range(object.span().end, property_span.start)
+            .comments_in_range(end, property_span.start)
             .iter()
             .any(|comment| comments.is_next_line_directive(comment))
     })
