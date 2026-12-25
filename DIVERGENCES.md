@@ -796,8 +796,8 @@ project. It takes the first reading that succeeds, in this order:
    first that can read the whole file. When there is no sign at all, this step comes
    before the second.
 
-For a file in the migrations folder of Prisma, the `out` folder of Drizzle or a
-path of `sqlc.yaml`, rasp tries only the dialect of that setting and its close
+For a file in the migrations folder of Prisma, the `out` folder of Drizzle or
+directly in a folder that `sqlc.yaml` lists, rasp tries only the dialect of that setting and its close
 relatives, so a file in the wrong dialect still fails. It prints what it chose and
 why. A file that none of them can read keeps its findings as `ansi` and is named
 as one that could not be checked. The dialect of a `.sqruff` or `.sqlfluff` file
@@ -810,7 +810,17 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
 
 - `RF01` is left out for `oracle`, because sqruff does not find the table of
   `SELECT t.a FROM t` there and reports the correct reference. It still runs
-  when `rules` in the config of sqruff names `RF01`.
+  when `rules` in the config of sqruff names `RF01`, `references.from` or the
+  group `references`.
+- `CP03` and `CP05` are left out for `clickhouse` in the same way. The names of
+  its types, functions and engines have one valid case, such as `UInt64`,
+  `toDate` and `MergeTree`, and these rules ask for another.
+- `AM02` is left out for `sqlite` in the same way. It asks for `UNION DISTINCT`,
+  which SQLite cannot read.
+- A string with `\'` in it, such as `'say \'hi\' now'`, ends at another place in
+  dialects without backslash escapes. When both readings of the file are possible,
+  rasp does not choose a dialect, because a wrong one would change the string. The
+  file fails and is named.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
   one name with a quote in it, as two names. rasp does not choose them for such
   a file.
@@ -831,9 +841,13 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   - a comment with `//`, which divides in `duckdb`, or a command with `\`
   - an Oracle command such as `start x` whose file has no `.` and no `/`
 - `rasp lint --fix` only moves text and changes the case of keywords, literals,
-  known types and well-known functions. Every other rule reports, and does not
-  fix: with a wrong guess, `tags [i]` would become `tags AS [i]`, and `UNION` in
-  SQLite would become `UNION DISTINCT`, which SQLite cannot read.
+  known types and well-known functions. Every other rule reports, and does not fix: with a wrong guess, `tags [i]` would become
+  `tags AS [i]`, and `UNION` in SQLite would become `UNION DISTINCT`, which
+  SQLite cannot read. This also holds for a file that `ansi` can read when one of
+  the signs above points to another dialect, because `SELECT a NOTNULL FROM t` of
+  Postgres would become `SELECT a AS NOTNULL FROM t`, which is another query. A
+  type in mixed case, such as `String`, and `UUID` keep their case, because
+  ClickHouse knows them in that case alone.
 - `CP02` and, for functions that are not well-known ones such as `COUNT`, `CP03`
   report names and do not fix them, because in some databases `Orders` and
   `orders` are two names.
@@ -865,7 +879,7 @@ them. rasp adds the common forms of these to its grammar:
   `DECLARE a, b` in a procedure, and a function whose body is `RETURN`.
 - MySQL and MariaDB: the delimiters `//` and `$$`. At the end of a line they end a
   statement, also without a `DELIMITER` line. A space before one of them is not reported.
-- SQLite: `INDEXED BY` and `NOT INDEXED`.
+- SQLite: `INDEXED BY`, `NOT INDEXED` and `COLLATE` in an expression.
 
 ## SQL: a file that sqruff cannot parse gets a second reading
 
@@ -946,7 +960,9 @@ the form in which `pg_dump` writes every view, and reports each `a.x` and `b.x`
 with `RF01`. It does the same for `NEW` and `OLD` in the body of a trigger. rasp
 leaves out these findings. As `ansi`, sqruff reads the table of
 `SELECT a FROM ONLY t;` as an alias that nothing uses, and its fix removes the
-table. rasp neither reports nor removes it.
+table. rasp neither reports nor removes it. As `sqlite`, sqruff reads
+`ORDER BY coalesce(a, b)` as the name of a column, and rasp leaves out that `RF01`.
+The columns inside the call are still checked.
 
 ## SQL: a fix that would change the code is not written
 
@@ -1300,6 +1316,29 @@ Whether white space in a page can be seen depends on the styles of an element. P
 ```
 
 In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line` or `break-spaces`. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
+
+## HTML: Markdown inside an element stays as written
+
+Python-Markdown (`md_in_html`), kramdown and PHP Markdown Extra read the content of an element with the attribute `markdown` as Markdown. Prettier 3.10.3 formats that content as HTML text and joins its lines, also in the HTML code blocks of a Markdown page, so an example of a list no longer holds a list.
+
+With the source:
+
+```html
+<div class="grid cards" markdown>
+
+- one
+- two
+
+</div>
+```
+
+Prettier prints the following, which renders one paragraph:
+
+```text
+<div class="grid cards" markdown>- one - two</div>
+```
+
+rasp prints the source. This holds for `markdown` without a value and with the values `1`, `block`, `span` and `true`, in HTML files and in HTML code blocks.
 
 ## HTML: pages with server code stay as written
 
@@ -1837,29 +1876,6 @@ Prettier prints the following, a heading with the text `C`. rasp keeps the sourc
 ```text
 # C #
 ```
-
-## HTML: Markdown inside an element stays as written
-
-Python-Markdown (`md_in_html`), kramdown and PHP Markdown Extra read the content of an element with the attribute `markdown` as Markdown. Prettier 3.10.3 formats that content as HTML text and joins its lines, also in the HTML code blocks of a Markdown page, so an example of a list no longer holds a list.
-
-With the source:
-
-```html
-<div class="grid cards" markdown>
-
-- one
-- two
-
-</div>
-```
-
-Prettier prints the following, which renders one paragraph:
-
-```text
-<div class="grid cards" markdown>- one - two</div>
-```
-
-rasp prints the source. This holds for `markdown` without a value and with the values `1`, `block`, `span` and `true`, in HTML files and in HTML code blocks.
 
 ## MDX: a file is never formatted into something MDX reads differently
 
@@ -3153,3 +3169,11 @@ type Key =
 ```
 
 Prettier 3.10.3 moves the comment into the braces of the next type, in front of `Id`. rasp keeps it behind `Name`.
+
+## Python: stdin follows the config of a parent folder
+
+`ruff format --stdin-filename a.py` looks for a config only in the folder it runs in when the name is relative. A `ruff.toml` or a `requires-python` one folder up is skipped without a word, while `ruff format a.py` in the same folder follows it. An editor that sends the file through stdin then writes other code than the command line does. rasp uses the config of the parent folder in both cases, for `rasp fmt` and for `rasp lint`. A parent config with `fix = true` therefore also applies to `rasp lint --stdin-filename a.py -`.
+
+## Python: a file cannot be given beside stdin
+
+`ruff check --stdin-filename a.py b.py` checks only stdin, prints a warning about `b.py` and can still exit 0. rasp exits 2 and names `b.py`, because it was not checked.

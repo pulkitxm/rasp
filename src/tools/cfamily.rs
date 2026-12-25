@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, bail};
@@ -11,6 +11,14 @@ use rasp_cfamily::tool::Outcome;
 use twox_hash::XxHash3_128;
 
 use super::managed::{Archive, Asset, Tool};
+use super::tidy_commands::{
+    DATABASE, Database, FLAGS, Flags, Folders, Given, Refusal, flags_file, system_folders,
+    unknown_flags,
+};
+use super::tidy_sources::{
+    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, is_a_system_header, is_header,
+    other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
+};
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
 use crate::cache::{Lookup, ResultCache};
@@ -98,26 +106,29 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
         } else {
             path.parent().map(Path::to_path_buf).unwrap_or(path)
         };
-        if !dir.join("compile_commands.json").is_file() {
+        if !dir.join(DATABASE).is_file() {
             bail!("no compile_commands.json in {}", dir.display());
         }
         return Ok(Some(dir));
     }
-    if root.join("compile_commands.json").is_file() {
+    if root.join(DATABASE).is_file() {
         return Ok(Some(root.to_path_buf()));
     }
     let mut builds: Vec<PathBuf> = std::fs::read_dir(root)?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|dir| dir.join("compile_commands.json").is_file())
+        .filter(|dir| dir.join(DATABASE).is_file())
         .collect();
     builds.sort();
     Ok(builds.into_iter().next())
 }
 
+const SEARCHED: usize = 500;
+
 pub(crate) fn missing_headers(
     root: &Path,
-    home: impl Fn(&str) -> Option<std::sync::Arc<crate::config::Home>>,
+    home: impl Fn(&str) -> Option<Arc<crate::config::Home>>,
+    linted: &[PathBuf],
     found: &[Diagnostic],
 ) -> Option<String> {
     let files: BTreeSet<&str> = found
@@ -137,32 +148,27 @@ pub(crate) fn missing_headers(
         return None;
     }
     let files = crate::style::plural(files.len(), "file");
+    let linted = linted
+        .iter()
+        .filter(|file| is_c_family(&file.to_string_lossy()))
+        .count();
+    let search = if linted > SEARCHED {
+        format!(
+            "; rasp searches the project for them only when it lints at most {SEARCHED} C and C++ files, and this run has {}",
+            crate::style::thousands(linted)
+        )
+    } else {
+        String::new()
+    };
     Some(format!(
-        "clang-tidy could not find headers included in {files}, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does"
+        "clang-tidy could not find headers included in {files}, because there is no compile_commands.json with the include folders; CMake writes one with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON and Meson always does{search}"
     ))
 }
 
-fn unreadable_config(root: &Path, stderr: &str) -> Option<String> {
-    let config = stderr
-        .lines()
-        .find_map(|line| line.strip_prefix("Error parsing "))?
-        .rsplit_once(": ")?
-        .0;
-    let detail = stderr
-        .lines()
-        .filter_map(|line| line.strip_prefix(config))
-        .find_map(|rest| rest.split_once("error: "))
-        .map_or("it is not a valid configuration", |(_, message)| {
-            message.trim()
-        });
-    let shown = crate::engine::relative(root, Path::new(config));
-    Some(format!("{shown} could not be read: {detail}"))
-}
-
-fn has_config(folder: &Path) -> bool {
+fn config_folder(folder: &Path) -> Option<&Path> {
     folder
         .ancestors()
-        .any(|dir| dir.join(".clang-tidy").is_file() || dir.join("_clang-tidy").is_file())
+        .find(|dir| dir.join(".clang-tidy").is_file() || dir.join("_clang-tidy").is_file())
 }
 
 fn config_without_removed_key(folder: &Path) -> Option<String> {
@@ -182,102 +188,13 @@ fn config_without_removed_key(folder: &Path) -> Option<String> {
     (kept.len() < text.len() && !kept.trim().is_empty() && !inherits).then_some(kept)
 }
 
-pub(crate) fn tidy_args(root: &Path, options: &CppLint) -> Result<(Vec<String>, bool)> {
+fn tidy_args(options: &CppLint) -> Vec<String> {
     let mut args = vec!["--quiet".to_owned(), "--allow-no-checks".to_owned()];
     if let Some(checks) = &options.checks {
         args.push(format!("--checks={checks}"));
     }
-    let database = compile_commands(root, options)?;
-    if let Some(dir) = &database {
-        args.push("-p".to_owned());
-        args.push(dir.to_string_lossy().into_owned());
-    }
     args.push("--use-color=false".to_owned());
-    Ok((args, database.is_some()))
-}
-
-fn file_tail(file: &Path, tail: &[String], language: Option<&str>) -> Vec<String> {
-    let mut args = tail.to_vec();
-    if tail.is_empty() {
-        return args;
-    }
-    if let Some(language) = language {
-        args.extend(["-x".to_owned(), language.to_owned()]);
-    }
-    if is_cuda(file) {
-        args.extend(["-nogpulib", "-Wno-pragma-once-outside-header"].map(str::to_owned));
-    }
     args
-}
-
-fn is_cuda(file: &Path) -> bool {
-    file.extension()
-        .is_some_and(|extension| extension == "cu" || extension == "cuh")
-}
-
-fn languages(file: &Path) -> Vec<Option<&'static str>> {
-    let extension = file.extension().and_then(std::ffi::OsStr::to_str);
-    match extension {
-        Some("cuh") => vec![Some("cuda")],
-        Some("h++") => vec![Some("c++-header")],
-        Some("h") if is_cpp_header(file) => vec![Some("c++-header"), None],
-        _ => vec![None],
-    }
-}
-
-fn is_part(file: &Path) -> bool {
-    file.extension().is_some_and(|extension| extension == "h++")
-}
-
-fn is_cpp_header(file: &Path) -> bool {
-    let has_twin = |extensions: &[&str]| {
-        extensions
-            .iter()
-            .any(|extension| file.with_extension(extension).is_file())
-    };
-    if has_twin(&["c"]) {
-        return false;
-    }
-    has_twin(&["cc", "cpp", "cxx", "c++"])
-        || std::fs::read(file).is_ok_and(|bytes| reads_as_cpp(&String::from_utf8_lossy(&bytes)))
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
-static COMMENT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"(?s)/\*.*?\*/|//[^\n]*").expect("valid comment pattern")
-});
-
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
-static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(
-        r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
-    )
-    .expect("valid C++ pattern")
-});
-
-fn reads_as_cpp(text: &str) -> bool {
-    let code = COMMENT.replace_all(text, " ");
-    let mut conditions = Vec::new();
-    for line in code.lines() {
-        let directive = line
-            .trim_start()
-            .strip_prefix('#')
-            .map_or("", str::trim_start);
-        if directive.starts_with("if") {
-            conditions.push(directive.contains("__cplusplus"));
-        } else if directive.starts_with("endif") {
-            _ = conditions.pop();
-        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
-            return true;
-        }
-    }
-    false
 }
 
 fn sysroot() -> Option<&'static str> {
@@ -293,38 +210,54 @@ fn sysroot() -> Option<&'static str> {
     .as_deref()
 }
 
+const INCLUDES: [&str; 2] = ["--extra-arg=-Xclang", "--extra-arg=-H"];
+
+const DRIVER: &str = "--extra-arg=-v";
+
+const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
+
 pub(crate) fn lint(
     root: &Path,
     files: &[PathBuf],
     options: &CppLint,
     cache: bool,
 ) -> Result<super::lint_cache::Linted> {
-    let (base, database) = tidy_args(root, options)?;
-    let mut tail = Vec::new();
-    if !database {
-        tail.push("--".to_owned());
-        if let Some(sdk) = sysroot() {
-            tail.extend(["-isysroot".to_owned(), sdk.to_owned()]);
-        }
-    }
+    let base = tidy_args(options);
+    let database = compile_commands(root, options)?;
+    let flags = flags_file(root);
+    let given = Given::read(root, files, database.as_deref(), &flags);
     let results = if cache {
-        open_cache(root, files, options, &base)
+        open_cache(root, files, database.as_deref(), &(&base, &flags), &given)
     } else {
         ResultCache::off()
     };
+    let tidy = Tidy {
+        root,
+        base,
+        given,
+        flags,
+        database: Database::new(database),
+        watching: results.enabled(),
+        searching: files.len() <= SEARCHED,
+        views: Utf8Views::default(),
+        includers: Includers::default(),
+        whole: Mutex::default(),
+    };
     let merged = Merged::default();
     let failures = if results.enabled() {
-        lint_cached(root, files, &base, &tail, &results, &merged)?
+        lint_cached(&tidy, files, &results, &merged)?
     } else {
         bounded(files.iter().enumerate().collect(), |(at, file)| {
             let rel = crate::engine::relative(root, file);
-            let checked = check(root, file, &rel, &base, &tail, &[])?;
-            merged.add(at, checked.run.found);
-            Ok(checked.run.failure.or(checked.incomplete))
+            let run = tidy.check(&rel)?;
+            let failure = run.file_failure(&rel);
+            merged.add(at, run.found);
+            Ok(failure)
         })?
     };
     let mut linted = super::lint_cache::Linted::from(merged.into_found());
     linted.failed = one_for_cuda(failures.into_iter().flatten().collect());
+    tidy.database.report(root, CLANG_TIDY.name, &mut linted);
     Ok(linted)
 }
 
@@ -346,11 +279,21 @@ fn one_for_cuda(mut failures: Vec<FileFailure>) -> Vec<FileFailure> {
     failures
 }
 
-fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]) -> ResultCache {
-    let mut key = Key::new(format!("{base:?}{DEFAULT_CHECKS}{:?}", sysroot()));
-    if key.tool(&CLANG_TIDY).is_none()
+fn open_cache(
+    root: &Path,
+    files: &[PathBuf],
+    database: Option<&Path>,
+    settings: &(&Vec<String>, &Vec<String>),
+    given: &Given,
+) -> ResultCache {
+    let mut key = Key::new(format!(
+        "{settings:?}{database:?}{DEFAULT_CHECKS}{:?}",
+        sysroot()
+    ));
+    if given.reads_other_files()
+        || key.tool(&CLANG_TIDY).is_none()
         || key
-            .ancestors(files, &[".clang-tidy", "_clang-tidy"])
+            .ancestors(files, &[".clang-tidy", "_clang-tidy", FLAGS])
             .is_none()
     {
         return ResultCache::off();
@@ -361,9 +304,12 @@ fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]
         "CPLUS_INCLUDE_PATH",
         "OBJC_INCLUDE_PATH",
         "SDKROOT",
+        "INCLUDE",
     ]);
-    if let Ok(Some(dir)) = compile_commands(root, options) {
-        key.file(dir.join("compile_commands.json"));
+    if let Some(dir) = database {
+        for above in dir.ancestors() {
+            key.files([above.join(DATABASE), above.join(FLAGS)]);
+        }
     }
     key.finish("lint-clang-tidy", |_, _| false)
         .map_or_else(ResultCache::off, |namespace| {
@@ -371,43 +317,175 @@ fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]
         })
 }
 
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
+struct Watched {
+    deps: BTreeSet<PathBuf>,
+    inner: BTreeSet<PathBuf>,
+    bases: BTreeSet<PathBuf>,
+    missing: BTreeSet<String>,
+    run_in: BTreeSet<PathBuf>,
+}
+
+impl Watched {
+    fn read(
+        stderr: &str,
+        main: PathBuf,
+        folders: &Folders,
+        found: &[Found],
+        preincluding: bool,
+    ) -> Option<Self> {
+        if folders.known().is_empty() {
+            return None;
+        }
+        let mut watched = Self {
+            deps: BTreeSet::from([main]),
+            run_in: folders.known().iter().cloned().collect(),
+            ..Self::default()
+        };
+        let mut listing = false;
+        let mut search: BTreeSet<PathBuf> = BTreeSet::new();
+        for line in stderr.lines() {
+            if let Some(header) = header(line) {
+                watched.deps.extend(folders.each(&header));
+            } else if line.starts_with("#include ") && line.ends_with("search starts here:") {
+                listing = true;
+            } else if line == "End of search list." {
+                listing = false;
+            } else if let Some(missing) = line
+                .strip_prefix("ignoring nonexistent directory \"")
+                .and_then(|rest| rest.strip_suffix('"'))
+            {
+                search.extend(folders.each(missing));
+            } else if preincluding && !line.starts_with(' ') && !line.ends_with(':') {
+                let header = unescaped(line);
+                let headers = folders.each(&header).filter(|header| header.is_file());
+                watched.deps.extend(headers);
+            } else if listing && let Some(entry) = line.strip_prefix(' ') {
+                let entry = entry
+                    .strip_suffix(" (framework directory)")
+                    .or_else(|| entry.strip_suffix(" (headermap)"))
+                    .unwrap_or(entry);
+                search.extend(folders.each(entry));
+            }
+        }
+        watched.inner = watched
+            .deps
+            .iter()
+            .filter_map(|dep| dep.parent())
+            .flat_map(|folder| {
+                folder
+                    .ancestors()
+                    .filter(|base| search.contains(*base))
+                    .filter_map(|base| folder.strip_prefix(base).ok())
+            })
+            .filter(|inner| !inner.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .collect();
+        watched.deps = shortened(std::mem::take(&mut watched.deps));
+        watched.bases = shortened(search);
+        watched.bases.extend(
+            watched
+                .deps
+                .iter()
+                .filter_map(|dep| dep.parent().map(Path::to_path_buf)),
+        );
+        watched.missing = found
+            .iter()
+            .filter(|item| item.rule == COMPILE_ERROR)
+            .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
+            .map(|name| name.as_str().to_owned())
+            .collect();
+        Some(watched)
+    }
+
+    fn join(self, other: Self) -> Self {
+        let mut all = self;
+        all.deps.extend(other.deps);
+        all.inner.extend(other.inner);
+        all.bases.extend(other.bases);
+        all.missing.extend(other.missing);
+        all.run_in.extend(other.run_in);
+        all
+    }
+}
+
+fn shortened(paths: BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let mut folders: HashMap<PathBuf, PathBuf> = HashMap::new();
+    paths
+        .into_iter()
+        .map(|path| {
+            let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+                return path;
+            };
+            if !folder.components().any(|part| part == Component::ParentDir) {
+                return path;
+            }
+            folders
+                .entry(folder.to_path_buf())
+                .or_insert_with(|| {
+                    let short = cleaned(folder);
+                    let real = |path: &Path| std::fs::canonicalize(path).ok();
+                    if real(&short).is_some_and(|real_folder| real(folder) == Some(real_folder)) {
+                        short
+                    } else {
+                        folder.to_path_buf()
+                    }
+                })
+                .join(name)
+        })
+        .collect()
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Cached {
     found: Vec<Found>,
-    deps: Vec<PathBuf>,
-    bases: Vec<PathBuf>,
-    missing: Vec<String>,
-    digest: String,
+    watched: Watched,
+    includers: Option<Vec<String>>,
+    cpp: Option<Cpp>,
+    reach: BTreeMap<String, Reach>,
+    refusal: Option<Refusal>,
+    tree: Option<String>,
+    twin: Option<Twin>,
     incomplete: Option<String>,
+    digest: String,
 }
 
 fn lint_cached(
-    root: &Path,
+    tidy: &Tidy<'_>,
     files: &[PathBuf],
-    base: &[String],
-    tail: &[String],
     results: &ResultCache,
     merged: &Merged,
 ) -> Result<Vec<Option<FileFailure>>> {
+    let root = tidy.root;
     let stamps = Stamps::default();
     let mut misses = Vec::new();
     let mut known = Vec::new();
     for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
-        match results.lookup(file, &rel, |cached: &Cached| {
-            stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
+        let name = if tidy.searching {
+            rel.clone()
+        } else {
+            format!("{rel}:unsearched")
+        };
+        match results.lookup(file, &name, |cached: &Cached| {
+            stamps.digest(&cached.watched) == cached.digest
+                && twin(file) == cached.twin
+                && tidy.has_the_same_includes(&rel, cached)
         }) {
             Lookup::Hit(cached) => {
+                if let Some(refusal) = cached.refusal {
+                    tidy.database.refuse(&rel, refusal, false);
+                }
                 merged.add(at, cached.found);
-                known.push(
-                    cached
-                        .incomplete
-                        .map(|reason| failure_of(&rel, reason, false)),
-                );
+                known.push(cached.incomplete.map(|reason| FileFailure {
+                    tool: CLANG_TIDY.name,
+                    path: rel,
+                    reason,
+                    stopped: false,
+                }));
             }
             Lookup::Miss(pending) => misses.push((
                 at,
-                file,
                 rel,
                 pending.map(|mut pending| {
                     pending.release_bytes();
@@ -416,30 +494,27 @@ fn lint_cached(
             )),
         }
     }
-    let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
-    let failures = bounded(misses, |(at, file, rel, pending)| {
-        let Checked {
-            run,
-            missing,
-            incomplete,
-        } = check(root, file, &rel, base, tail, &extra)?;
-        if run.failure.is_some() {
+    let failures = bounded(misses, |(at, rel, pending)| {
+        let run = tidy.check(&rel)?;
+        let failure = run.file_failure(&rel);
+        if failure.is_some() && !(run.settled && run.refusal.is_none()) {
             merged.add(at, run.found);
-            return Ok(run.failure);
+            return Ok(failure);
         }
-        let found = match (
-            pending.filter(|_| !run.needs_cuda),
-            watched(&run.stderr, &root.join(&rel)),
-        ) {
-            (Some(pending), Some((deps, bases))) => {
-                let digest = stamps.digest(&deps, &bases, &missing);
+        let found = match (pending, run.watched) {
+            (Some(pending), Some(watched)) => {
                 let cached = Cached {
+                    digest: stamps.digest(&watched),
                     found: run.found,
-                    deps,
-                    bases,
-                    missing,
-                    digest,
-                    incomplete: incomplete.as_ref().map(|failure| failure.reason.clone()),
+                    watched,
+                    tree: (run.includers.is_some() || run.cpp.is_some() || !run.reach.is_empty())
+                        .then(|| tidy.includers.tree(root).to_owned()),
+                    includers: run.includers,
+                    cpp: run.cpp,
+                    reach: run.reach,
+                    refusal: run.refusal,
+                    twin: twin(&root.join(&rel)),
+                    incomplete: run.failure,
                 };
                 results.store(pending, &cached);
                 cached.found
@@ -447,7 +522,7 @@ fn lint_cached(
             _ => run.found,
         };
         merged.add(at, found);
-        Ok(incomplete)
+        Ok(failure)
     })?;
     drop(results.save());
     known.extend(failures);
@@ -458,334 +533,1044 @@ fn lint_cached(
     clippy::expect_used,
     reason = "the pattern is a constant exercised by the tests"
 )]
-static COMPILATION_DIR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r#""-fdebug-compilation-dir=([^"]*)""#)
-        .expect("valid compilation dir pattern")
-});
-
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
 static NOT_FOUND: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new("^'(.+?)' file not found").expect("valid missing include pattern")
 });
 
-fn watched(stderr: &str, main: &Path) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
-    let dir = PathBuf::from(COMPILATION_DIR.captures(stderr)?.get(1)?.as_str());
-    let mut bases = BTreeSet::new();
-    let mut deps = vec![main.to_path_buf()];
-    let mut listing = false;
-    for line in stderr.lines() {
-        if let Some(header) = line
-            .strip_prefix('.')
-            .map(|rest| rest.trim_start_matches('.'))
-            .and_then(|rest| rest.strip_prefix(' '))
-        {
-            deps.push(dir.join(header));
-        } else if line.starts_with("#include ") && line.ends_with("search starts here:") {
-            listing = true;
-        } else if line == "End of search list." {
-            listing = false;
-        } else if let Some(missing) = line
-            .strip_prefix("ignoring nonexistent directory \"")
-            .and_then(|rest| rest.strip_suffix('"'))
-        {
-            _ = bases.insert(dir.join(missing));
-        } else if listing && let Some(entry) = line.strip_prefix(' ') {
-            let entry = entry
-                .strip_suffix(" (framework directory)")
-                .or_else(|| entry.strip_suffix(" (headermap)"))
-                .unwrap_or(entry);
-            _ = bases.insert(dir.join(entry));
-        }
-    }
-    deps.sort();
-    deps.dedup();
-    bases.extend(
-        deps.iter()
-            .filter_map(|dep| dep.parent().map(Path::to_path_buf)),
-    );
-    Some((deps, bases.into_iter().collect()))
+#[derive(Default)]
+struct Stamps(Mutex<HashMap<PathBuf, Option<u128>>>);
+
+fn stamp(path: &Path) -> Option<u128> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    let state = format!("{}:{}", meta.len(), modified.as_nanos());
+    Some(XxHash3_128::oneshot(state.as_bytes()))
 }
 
-#[derive(Default)]
-struct Stamps(Mutex<HashMap<PathBuf, Option<(u64, u128)>>>);
+fn folder_stamp(path: &Path) -> Option<u128> {
+    let mut states = vec![format!("{:?}", stamp(path)?)];
+    let links = std::fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_symlink()))
+        .map(|entry| {
+            let link = entry.path();
+            format!(
+                "{}{:?}{:?}",
+                link.display(),
+                std::fs::read_link(&link).ok(),
+                stamp(&link)
+            )
+        });
+    states.extend(links);
+    states.sort_unstable();
+    Some(XxHash3_128::oneshot(states.concat().as_bytes()))
+}
 
 impl Stamps {
-    fn digest(&self, deps: &[PathBuf], bases: &[PathBuf], missing: &[String]) -> String {
-        let mut memo = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    fn write(
+        &self,
+        hasher: &mut XxHash3_128,
+        path: &Path,
+        read: fn(&Path) -> Option<u128>,
+    ) -> bool {
+        let known = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(path)
+            .copied();
+        let stamp = known.unwrap_or_else(|| {
+            let stamp = read(path);
+            _ = self
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(path.to_path_buf(), stamp);
+            stamp
+        });
+        hasher.write(&stamp.map_or([0; 16], u128::to_le_bytes));
+        stamp.is_some()
+    }
+
+    fn digest(&self, watched: &Watched) -> String {
+        let Watched {
+            deps,
+            inner,
+            bases,
+            missing,
+            run_in,
+        } = watched;
         let mut hasher = XxHash3_128::new();
-        let mut visit = |path: &Path| {
-            let stamp = memo.get(path).copied().unwrap_or_else(|| {
-                let stamp = std::fs::metadata(path).ok().and_then(|meta| {
-                    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-                    Some((meta.len(), modified.as_nanos()))
-                });
-                _ = memo.insert(path.to_path_buf(), stamp);
-                stamp
-            });
-            match stamp {
-                Some((len, modified)) => {
-                    hasher.write(&[1]);
-                    hasher.write(&len.to_le_bytes());
-                    hasher.write(&modified.to_le_bytes());
-                }
-                None => hasher.write(&[0]),
-            }
-        };
-        for path in deps.iter().chain(bases) {
-            visit(path);
-        }
         for dep in deps {
-            for base in bases {
-                let Ok(rest) = dep.strip_prefix(base) else {
-                    continue;
-                };
-                for shadow in bases {
-                    visit(&shadow.join(rest));
-                }
+            _ = self.write(&mut hasher, dep, stamp);
+        }
+        let mut starts: BTreeMap<Component<'_>, Vec<&Path>> = BTreeMap::new();
+        for folder in inner {
+            if let Some(first) = folder.components().next() {
+                starts.entry(first).or_default().push(folder);
             }
         }
-        for name in missing {
-            for base in bases {
-                visit(&base.join(name));
+        for base in bases {
+            _ = self.write(&mut hasher, base, folder_stamp);
+            for (first, folders) in &starts {
+                if self.write(&mut hasher, &base.join(first), folder_stamp) {
+                    for folder in folders {
+                        _ = self.write(&mut hasher, &base.join(folder), folder_stamp);
+                    }
+                }
             }
+            for name in missing {
+                _ = self.write(&mut hasher, &base.join(name), stamp);
+            }
+        }
+        for folder in run_in {
+            hasher.write(format!("{:?}", std::fs::canonicalize(folder).ok()).as_bytes());
         }
         format!("{:x}", hasher.finish_128())
     }
 }
 
-const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
-const MISSING_CODE: [&str; 3] = [
-    COMPILE_ERROR,
-    "clang-tidy/clang-diagnostic-implicit-function-declaration",
-    "clang-tidy/clang-diagnostic-implicit-int",
-];
-const AFTER_MISSING_CODE: [&str; 3] = [
-    "clang-tidy/clang-diagnostic-int-conversion",
-    "clang-tidy/clang-diagnostic-incompatible-pointer-types",
-    "clang-tidy/clang-diagnostic-incompatible-function-pointer-types",
-];
-const WITHOUT_CUDA: &str = "CUDA is not installed, so compile errors in CUDA code cannot be told from missing headers; install the CUDA toolkit or put its `ptxas` on PATH";
-const NO_CUDA: &str = "error: cannot find CUDA installation;";
-
-type CompileError = (String, usize, usize, String);
+#[derive(Clone, Copy)]
+struct Request<'a> {
+    rel: &'a str,
+    flags: Flags,
+    language: Option<&'static str>,
+    config_of: Option<&'a str>,
+    headers: bool,
+    reach: Option<&'a Reach>,
+}
 
 struct Run {
+    first: Option<Box<Self>>,
+    reach: BTreeMap<String, Reach>,
     found: Vec<Found>,
-    errors: BTreeSet<CompileError>,
-    needs_cuda: bool,
-    stderr: String,
-    failure: Option<FileFailure>,
+    files: BTreeSet<String>,
+    search: Vec<PathBuf>,
+    watched: Option<Watched>,
+    includers: Option<Vec<String>>,
+    cpp: Option<Cpp>,
+    refusal: Option<Refusal>,
+    error: Option<String>,
+    failure: Option<String>,
+    partial: bool,
+    stopped: bool,
+    settled: bool,
+    cuda: Cuda,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cuda {
+    Found,
+    Missing,
 }
 
 impl Run {
-    fn is_better_than(&self, other: &Self) -> bool {
-        self.errors.len() < other.errors.len() && self.errors.is_subset(&other.errors)
+    const fn failed(reason: String) -> Self {
+        Self {
+            first: None,
+            reach: BTreeMap::new(),
+            found: Vec::new(),
+            files: BTreeSet::new(),
+            search: Vec::new(),
+            watched: None,
+            includers: None,
+            cpp: None,
+            refusal: None,
+            error: None,
+            failure: Some(reason),
+            partial: false,
+            stopped: false,
+            settled: false,
+            cuda: Cuda::Found,
+        }
     }
 
-    fn missing(&self) -> Vec<String> {
-        self.errors
+    fn file_failure(&self, rel: &str) -> Option<FileFailure> {
+        self.failure.clone().map(|reason| FileFailure {
+            tool: CLANG_TIDY.name,
+            path: rel.to_owned(),
+            reason,
+            stopped: self.stopped,
+        })
+    }
+
+    fn errors(&self) -> usize {
+        self.found
             .iter()
-            .filter_map(|(.., message)| NOT_FOUND.captures(message)?.get(1))
-            .map(|name| name.as_str().to_owned())
-            .collect()
+            .filter(|item| item.rule == COMPILE_ERROR)
+            .count()
+    }
+
+    fn is_part_of(&self, other: &Self) -> bool {
+        let errors = |run: &Self| -> BTreeSet<(String, usize, usize, String)> {
+            let found = run.found.iter().filter(|item| {
+                item.rule == COMPILE_ERROR
+                    || item.severity == Severity::Error && is_doubtful(&item.rule)
+            });
+            found
+                .map(|item| {
+                    let message = item.message.clone();
+                    (item.path.clone(), item.line, item.column, message)
+                })
+                .collect()
+        };
+        let (own, all) = (errors(self), errors(other));
+        own.len() < all.len() && own.is_subset(&all)
     }
 
     fn drop_errors(&mut self) {
         self.found.retain(|item| {
-            !is_one_of(item, &MISSING_CODE) && !is_one_of(item, &AFTER_MISSING_CODE)
+            item.severity != Severity::Error
+                || item.rule != COMPILE_ERROR && !is_doubtful(&item.rule)
         });
+    }
+
+    fn is_worse(&self, other: &Self, likely: bool) -> bool {
+        match self.errors().cmp(&other.errors()) {
+            std::cmp::Ordering::Less => false,
+            std::cmp::Ordering::Equal => !likely,
+            std::cmp::Ordering::Greater => true,
+        }
+    }
+
+    fn compile_error(&self) -> Option<&str> {
+        self.error
+            .as_deref()
+            .filter(|_| self.partial || self.failure.is_none())
+    }
+
+    fn reads(&self) -> Result<(), &str> {
+        let failed = self.failure.as_deref().filter(|_| !self.partial);
+        failed.or(self.error.as_deref()).map_or(Ok(()), Err)
+    }
+
+    fn missing(&self) -> Option<&str> {
+        self.found
+            .iter()
+            .filter(|item| item.rule == COMPILE_ERROR)
+            .find_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
+            .map(|name| name.as_str())
+    }
+
+    fn only_lacks_headers(&self) -> bool {
+        self.missing().is_some()
+            && self
+                .found
+                .iter()
+                .filter(|item| item.rule == COMPILE_ERROR || is_doubtful(&item.rule))
+                .all(|item| NOT_FOUND.is_match(&item.message))
+    }
+
+    fn consulted(&mut self) -> Consulted {
+        Consulted {
+            watched: self.watched.take(),
+            reach: std::mem::take(&mut self.reach),
+        }
+    }
+
+    fn after(mut self, earlier: Consulted) -> Self {
+        self.watched = self
+            .watched
+            .zip(earlier.watched)
+            .map(|(this, other)| this.join(other));
+        self.reach.extend(earlier.reach);
+        self
+    }
+
+    fn or_first(mut self) -> Self {
+        let Some(mut first) = self.first.take().filter(|_| self.compile_error().is_some()) else {
+            return self;
+        };
+        first.includers = self.includers.take();
+        first.cpp = self.cpp;
+        first.after(self.consulted())
     }
 }
 
-fn is_one_of(item: &Found, errors: &[&str]) -> bool {
-    item.severity == Severity::Error && errors.contains(&item.rule.as_str())
+struct Consulted {
+    watched: Option<Watched>,
+    reach: BTreeMap<String, Reach>,
 }
 
-fn spot(item: &Found) -> CompileError {
-    (
-        item.path.clone(),
-        item.line,
-        item.column,
-        item.message.clone(),
+#[derive(Default)]
+struct Learned {
+    crashed: BTreeSet<String>,
+    unknown: BTreeSet<String>,
+    many_errors: bool,
+    no_cuda: bool,
+}
+
+#[derive(Default)]
+struct Once {
+    running: Mutex<()>,
+    whole: OnceLock<Run>,
+}
+
+const SOURCES_TRIED: usize = 3;
+
+type Slot = Arc<Once>;
+
+type Wholes = HashMap<(String, Option<PathBuf>, Flags), Slot>;
+
+struct Tidy<'a> {
+    root: &'a Path,
+    base: Vec<String>,
+    database: Database,
+    flags: Vec<String>,
+    watching: bool,
+    given: Given,
+    searching: bool,
+    views: Utf8Views,
+    includers: Includers,
+    whole: Mutex<Wholes>,
+}
+
+impl Tidy<'_> {
+    fn check(&self, rel: &str) -> Result<Run> {
+        if self.database.dir().is_none() {
+            return self.read_as(rel, Flags::Alone);
+        }
+        let refusal = if let Some(refusal) = self.database.unreadable() {
+            refusal
+        } else {
+            let mut run = self.read_as(rel, Flags::Listed)?;
+            let Some(refusal) = run.refusal.take() else {
+                return self.without_its_neighbour(rel, run);
+            };
+            refusal
+        };
+        let mut run = self.read_as(rel, Flags::Alone)?;
+        if let Some(error) = run.compile_error() {
+            run.failure = Some(format!(
+                "{DATABASE} {refusal}, and without a command it does not compile ({error})"
+            ));
+            run.found.clear();
+        }
+        if let (Refusal::Gone(folder), Some(watched)) = (&refusal, &mut run.watched) {
+            _ = watched.run_in.insert(PathBuf::from(folder));
+        }
+        self.database
+            .refuse(rel, refusal.clone(), run.failure.is_some());
+        run.refusal = Some(refusal);
+        Ok(run)
+    }
+
+    fn without_its_neighbour(&self, rel: &str, mut run: Run) -> Result<Run> {
+        let included = run.includers.as_ref().is_some_and(|all| !all.is_empty());
+        let error = if unknown_to_clang(rel).is_some() {
+            run.error.as_deref()
+        } else {
+            run.compile_error()
+        };
+        if error.is_none() || included || self.database.lists(self.root, rel) {
+            return Ok(run);
+        }
+        let mut alone = self.read_as(rel, Flags::Alone)?;
+        if alone.reads().is_ok() {
+            alone.includers = alone.includers.or_else(|| run.includers.take());
+            alone.cpp = alone.cpp.or(run.cpp);
+            return Ok(alone.after(run.consulted()));
+        }
+        run.cpp = run.cpp.or(alone.cpp);
+        run.includers = run.includers.or_else(|| alone.includers.take());
+        let consulted = alone.consulted();
+        Ok(run.after(consulted))
+    }
+
+    fn has_the_same_includes(&self, rel: &str, cached: &Cached) -> bool {
+        let root = self.root;
+        cached
+            .tree
+            .as_ref()
+            .is_none_or(|tree| tree == self.includers.tree(root))
+            || (cached
+                .includers
+                .as_ref()
+                .is_none_or(|known| *known == self.includers.of(root, rel))
+                && cached
+                    .cpp
+                    .is_none_or(|known| known == self.includers.cpp(root, rel))
+                && cached
+                    .reach
+                    .iter()
+                    .all(|(rel, known)| *known == self.includers.reach(root, rel)))
+    }
+
+    fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
+        let part = unknown_to_clang(rel).is_some();
+        let alone = flags == Flags::Alone;
+        let path = self.root.join(rel);
+        let cpp = (alone && starts_as_cpp(&path)).then(|| self.includers.cpp(self.root, rel));
+        let first_as_cpp = cpp.is_some_and(|cpp| cpp != Cpp::WhenClean);
+        let request = Request {
+            rel,
+            flags,
+            language: (alone && part)
+                .then(|| self.includers.language(self.root, rel))
+                .flatten()
+                .or_else(|| first_as_cpp.then_some("c++-header")),
+            config_of: None,
+            headers: false,
+            reach: None,
+        };
+        let mut own = self.reaching(request)?;
+        own.cpp = cpp;
+        if part && alone {
+            own.includers = Some(self.includers.of(self.root, rel));
+            own.cpp = Some(self.includers.cpp(self.root, rel));
+        }
+        if own.compile_error().is_none() || own.refusal.is_some() {
+            return Ok(own.or_first());
+        }
+        if first_as_cpp {
+            let mut run = self.reaching(Request {
+                language: None,
+                ..request
+            })?;
+            let is_better =
+                run.reads().is_ok() || run.compile_error().is_some() && run.is_part_of(&own);
+            if is_better {
+                std::mem::swap(&mut run, &mut own);
+            }
+            own = own.after(run.consulted());
+            own.cpp = cpp;
+            if own.reads().is_ok() {
+                return Ok(own);
+            }
+        } else if alone && !part {
+            let (mut languages, likely) = other_languages(&self.root.join(rel));
+            if !likely && !languages.is_empty() {
+                let cpp = self.includers.cpp(self.root, rel);
+                own.cpp = Some(cpp);
+                if cpp == Cpp::Never {
+                    languages = &[];
+                }
+            }
+            let cpp = own.cpp;
+            for language in languages {
+                let mut run = self.reaching(Request {
+                    language: Some(language),
+                    ..request
+                })?;
+                if run.reads().is_ok() {
+                    run.cpp = cpp;
+                    return Ok(run.after(own.consulted()));
+                }
+                if run.compile_error().is_some()
+                    && cpp != Some(Cpp::WhenClean)
+                    && !run.is_worse(&own, likely)
+                {
+                    own = run.after(own.consulted());
+                    own.cpp = cpp;
+                } else {
+                    let consulted = run.consulted();
+                    own = own.after(consulted);
+                }
+            }
+        }
+        self.read_in_a_source(own, rel, flags).map(Run::or_first)
+    }
+
+    fn reaching(&self, request: Request<'_>) -> Result<Run> {
+        let mut own = self.run(request)?;
+        if request.flags == Flags::Listed || !self.searching {
+            return Ok(own);
+        }
+        let Some(missing) = own.missing().map(str::to_owned) else {
+            return Ok(own);
+        };
+        let reach = self.includers.reach(self.root, request.rel);
+        drop(own.reach.insert(request.rel.to_owned(), reach.clone()));
+        let mut reach = reach;
+        reach
+            .names
+            .retain(|name| !own.search.iter().any(|folder| folder.join(name).is_file()));
+        if !reach.names.contains(&missing) {
+            return Ok(own);
+        }
+        let run = self.run(Request {
+            reach: Some(&reach),
+            ..request
+        })?;
+        let mut run = run.after(own.consulted());
+        if run.compile_error().is_some() && !run.only_lacks_headers() {
+            run.first = Some(Box::new(Run {
+                watched: run.watched.clone(),
+                reach: run.reach.clone(),
+                ..own
+            }));
+        }
+        Ok(run)
+    }
+
+    fn read_in_a_source(&self, mut own: Run, rel: &str, flags: Flags) -> Result<Run> {
+        let part = unknown_to_clang(rel).is_some();
+        let Some(error) = own.compile_error().map(str::to_owned) else {
+            return Ok(own);
+        };
+        let missing = flags == Flags::Alone && error.contains("file not found");
+        let sources = if missing {
+            Vec::new()
+        } else {
+            self.includers.of(self.root, rel)
+        };
+        if !missing {
+            own.includers = Some(sources.clone());
+        }
+        let mut tried = None;
+        let mut failures = 0;
+        for source in &sources {
+            let whole = self.whole(source, rel, flags)?;
+            let Some(whole) = whole.whole.get() else {
+                continue;
+            };
+            own = own.after(Consulted {
+                watched: whole.watched.clone(),
+                reach: whole.reach.clone(),
+            });
+            match whole.reads() {
+                Ok(()) if whole.files.contains(rel) => {
+                    let fragments = self.includers.fragments(self.root, rel);
+                    let mut found = whole.found.clone();
+                    found.retain(|item| item.path == rel || fragments.contains(&item.path));
+                    return Ok(Run {
+                        found,
+                        failure: whole.failure.clone(),
+                        partial: whole.partial,
+                        stopped: whole.stopped,
+                        error: None,
+                        first: None,
+                        ..own
+                    });
+                }
+                Ok(()) => {
+                    _ = tried.get_or_insert_with(|| (source, "it is left out there".to_owned()));
+                }
+                Err(reason) => {
+                    if failures == 0 {
+                        tried = Some((source, reason.to_owned()));
+                    }
+                    failures += 1;
+                    if failures == SOURCES_TRIED {
+                        break;
+                    }
+                }
+            }
+        }
+        if own.cuda == Cuda::Missing {
+            own.drop_errors();
+            own.failure = Some(WITHOUT_CUDA.to_owned());
+            own.error = None;
+            own.first = None;
+            return Ok(own);
+        }
+        if !part {
+            return Ok(own);
+        }
+        own.settled = flags == Flags::Alone;
+        own.found.clear();
+        own.failure = Some(match tried {
+            Some((source, reason)) => {
+                format!("it does not compile on its own ({error}) or in {source} ({reason})")
+            }
+            None if missing => format!("it does not compile on its own ({error})"),
+            None => {
+                format!(
+                    "it does not compile on its own ({error}) and no source file here includes it"
+                )
+            }
+        });
+        Ok(own)
+    }
+
+    fn whole(&self, source: &str, part: &str, flags: Flags) -> Result<Slot> {
+        let folder = |rel: &str| {
+            let path = self.root.join(rel);
+            path.parent().and_then(config_folder).map(Path::to_path_buf)
+        };
+        let config = folder(part);
+        let other = config != folder(source);
+        let slot = Arc::clone(
+            self.whole
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry((source.to_owned(), config, flags))
+                .or_default(),
+        );
+        let running = slot.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.whole.get().is_none() {
+            let mut run = self.reaching(Request {
+                rel: source,
+                flags,
+                language: None,
+                config_of: other.then_some(part),
+                headers: true,
+                reach: None,
+            })?;
+            run.first = None;
+            drop(slot.whole.set(run));
+        }
+        drop(running);
+        Ok(slot)
+    }
+
+    fn config_of(&self, rel: &str) -> Result<tempfile::NamedTempFile> {
+        let file = tempfile::NamedTempFile::new()?;
+        let folder = self.root.join(rel).parent().map(Path::to_path_buf);
+        let Some(folder) = folder.as_deref().and_then(config_folder) else {
+            std::fs::write(file.path(), format!("Checks: '{DEFAULT_CHECKS}'\n"))?;
+            return Ok(file);
+        };
+        let mut args = vec!["--dump-config".to_owned()];
+        args.extend(config_without_removed_key(folder).map(|config| format!("--config={config}")));
+        args.extend([rel.to_owned(), "--".to_owned()]);
+        let limits = crate::child::Limits::per_file(1);
+        let output = run_tool(&CLANG_TIDY, &args, None, Some(self.root), limits)?;
+        std::fs::write(file.path(), &output.stdout)?;
+        Ok(file)
+    }
+
+    fn args(
+        &self,
+        request: Request<'_>,
+        config: Option<&Path>,
+        found: Option<&Path>,
+        learned: &Learned,
+    ) -> Vec<String> {
+        let rel = request.rel;
+        let mut args = self.base.clone();
+        let folder = self.root.join(rel).parent().map(Path::to_path_buf);
+        if let Some(config) = config {
+            args.push(format!("--config-file={}", config.display()));
+        } else if let Some(config) = folder.as_deref().and_then(config_without_removed_key) {
+            args.push(format!("--config={config}"));
+        }
+        let set = args
+            .iter()
+            .position(|arg| arg.starts_with("--checks="))
+            .map(|at| args.remove(at));
+        let configured = config.is_some() || folder.as_deref().and_then(config_folder).is_some();
+        let checks = set.or_else(|| (!configured).then(|| format!("--checks={DEFAULT_CHECKS}")));
+        let checks: Vec<String> = checks
+            .into_iter()
+            .chain(learned.crashed.iter().map(|check| format!("-{check}")))
+            .collect();
+        if !checks.is_empty() {
+            let checks = checks.join(",");
+            args.push(if checks.starts_with("--checks=") {
+                checks
+            } else {
+                format!("--checks={checks}")
+            });
+        }
+        if learned.no_cuda {
+            args.extend(NO_CUDA.map(str::to_owned));
+        }
+        if let Some(overlay) = self.views.overlay() {
+            args.push(format!("--vfsoverlay={}", overlay.display()));
+        }
+        args.extend(
+            learned
+                .unknown
+                .iter()
+                .map(|flag| format!("--removed-arg={flag}")),
+        );
+        if learned.many_errors {
+            args.push("--extra-arg=-ferror-limit=0".to_owned());
+        }
+        if request.headers {
+            args.extend(["--header-filter=.*", "--exclude-header-filter="].map(str::to_owned));
+        }
+        if request.headers || self.watching {
+            args.extend(INCLUDES.map(str::to_owned));
+        }
+        if self.watching && self.given.includes_headers() {
+            let listing = ["-header-include-file", "-"];
+            args.extend(
+                listing
+                    .iter()
+                    .flat_map(|arg| ["-Xclang", arg])
+                    .map(|arg| format!("--extra-arg={arg}")),
+            );
+        }
+        args.push(DRIVER.to_owned());
+        let listed = self
+            .database
+            .dir()
+            .filter(|_| request.flags == Flags::Listed);
+        if let Some(dir) = listed {
+            if let Some(language) = unknown_to_clang(rel) {
+                args.push(format!("--extra-arg-before=-x{language}"));
+                args.extend(OUTSIDE_HEADER.map(|flag| format!("--extra-arg={flag}")));
+            }
+            args.extend(["-p".to_owned(), dir.to_string_lossy().into_owned()]);
+            args.push(rel.to_owned());
+            return args;
+        }
+        args.extend([rel.to_owned(), "--".to_owned()]);
+        if let Some(sdk) = sysroot() {
+            args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
+        }
+        args.extend(self.flags.iter().cloned());
+        args.extend(found.map(|file| format!("--config={}", file.display())));
+        if let Some(language) = request.language {
+            args.extend(["-x".to_owned(), language.to_owned()]);
+        }
+        if is_header(rel) {
+            args.extend(OUTSIDE_HEADER.map(str::to_owned));
+        }
+        args
+    }
+
+    fn run(&self, request: Request<'_>) -> Result<Run> {
+        let config = request
+            .config_of
+            .map(|part| self.config_of(part))
+            .transpose()?;
+        let config = config.as_ref().map(tempfile::NamedTempFile::path);
+        let found = request.reach.map(found_folders).transpose()?;
+        let found = found.as_ref().map(tempfile::NamedTempFile::path);
+        let mut unread = BTreeSet::new();
+        let mut learned = Learned::default();
+        loop {
+            let output = match run_tool(
+                &CLANG_TIDY,
+                &self.args(request, config, found, &learned),
+                None,
+                Some(self.root),
+                crate::child::Limits::per_file(1),
+            ) {
+                Ok(output) => output,
+                Err(error) => {
+                    let stopped = error.downcast::<Stopped>()?;
+                    return Ok(Run {
+                        stopped: true,
+                        ..Run::failed(stopped.to_string())
+                    });
+                }
+            };
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if request.flags == Flags::Listed
+                && let Some(refusal) = Refusal::read(&stderr)
+            {
+                return Ok(Run {
+                    refusal: Some(refusal),
+                    ..Run::failed(format!("{DATABASE} does not fit it"))
+                });
+            }
+            if !learned.no_cuda
+                && [&stdout, &stderr]
+                    .iter()
+                    .any(|text| text.contains(CUDA_MISSING))
+            {
+                learned.no_cuda = true;
+                continue;
+            }
+            let folders = Folders::read(self.root, &stderr);
+            let mut again = false;
+            for path in [&stdout, &stderr]
+                .into_iter()
+                .flat_map(|text| utf16_sources(&folders, text))
+            {
+                if unread.insert(path.clone()) {
+                    again |= self.views.add(&path)?;
+                }
+            }
+            for flag in [&stdout, &stderr]
+                .into_iter()
+                .flat_map(|text| unknown_flags(text))
+                .filter(|flag| !self.given.passes(flag, &stderr))
+            {
+                again |= learned.unknown.insert(flag);
+            }
+            if !self.given.passes_folders() {
+                for flag in folders.renamed(self.given.renames_folders()) {
+                    again |= learned.unknown.insert(flag);
+                }
+            }
+            if again {
+                continue;
+            }
+            if let Some(check) = crashed_in(&output)
+                && learned.crashed.insert(check)
+            {
+                continue;
+            }
+            let mut run = self.read(request, &output, &folders, &learned);
+            if !learned.many_errors
+                && run
+                    .failure
+                    .as_deref()
+                    .is_some_and(|reason| reason.contains("too many errors emitted"))
+            {
+                learned.many_errors = true;
+                continue;
+            }
+            if run.failure.is_none() && !learned.crashed.is_empty() {
+                run.partial = true;
+                run.failure = Some(left_out(&learned.crashed));
+            }
+            return Ok(run);
+        }
+    }
+
+    fn read(
+        &self,
+        request: Request<'_>,
+        output: &std::process::Output,
+        folders: &Folders,
+        learned: &Learned,
+    ) -> Run {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let mut found: Vec<Found> = stdout
+            .lines()
+            .filter_map(|line| finding(self.root, folders, line))
+            .collect();
+        let unread = unread_config(self.root, &stderr);
+        if unread.is_some() {
+            found.clear();
+        }
+        let unplaced = || {
+            stdout
+                .lines()
+                .chain(stderr.lines())
+                .filter(|line| !unknown_flags(line).any(|flag| self.given.passes(&flag, &stderr)))
+                .filter_map(|line| line.strip_prefix("error: "))
+                .find_map(|error| match error.rsplit_once(" [clang-diagnostic-") {
+                    Some((text, tag)) => tag.starts_with("error").then(|| text.to_owned()),
+                    None => Some(error.to_owned()),
+                })
+        };
+        let only_warned = || {
+            stdout
+                .lines()
+                .any(|line| line.starts_with("error: ") && line.contains(" [clang-diagnostic-"))
+        };
+        let crashed = || {
+            stderr
+                .contains(STACK_DUMP)
+                .then(|| "clang-tidy crashed on it".to_owned())
+        };
+        let placed = found
+            .iter()
+            .find(|item| {
+                item.rule == COMPILE_ERROR || (request.reach.is_some() && is_doubtful(&item.rule))
+            })
+            .map(|item| format!("{}:{}: {}", item.path, item.line, item.message));
+        let failed = !output.status.success();
+        let failure = if unread.is_some() {
+            unread
+        } else if failed && found.is_empty() {
+            unplaced()
+                .or_else(crashed)
+                .or_else(|| (!only_warned()).then(|| super::reason(output)))
+        } else if failed && placed.is_none() {
+            unplaced().or_else(crashed)
+        } else {
+            None
+        };
+        if request.reach.is_some() {
+            found.retain(|item| item.rule == COMPILE_ERROR || Path::new(&item.path).is_relative());
+        }
+        let files = if request.headers {
+            included(self.root, folders, &stderr, request.reach)
+        } else {
+            BTreeSet::new()
+        };
+        Run {
+            first: None,
+            reach: BTreeMap::new(),
+            watched: (self.watching && !learned.no_cuda && !is_cuda(request.rel))
+                .then(|| {
+                    let main = self.root.join(request.rel);
+                    Watched::read(
+                        &stderr,
+                        main,
+                        folders,
+                        &found,
+                        self.given.includes_headers(),
+                    )
+                })
+                .flatten(),
+            files,
+            search: searched(&stderr)
+                .map(|entry| self.root.join(entry))
+                .collect(),
+            includers: None,
+            cpp: None,
+            refusal: None,
+            error: placed.or_else(unplaced),
+            partial: failure.is_some() && !found.is_empty(),
+            stopped: false,
+            settled: false,
+            cuda: if learned.no_cuda {
+                Cuda::Missing
+            } else {
+                Cuda::Found
+            },
+            failure,
+            found,
+        }
+    }
+}
+
+fn unread_config(root: &Path, stderr: &str) -> Option<String> {
+    let line = stderr.lines().find_map(|line| {
+        line.strip_prefix("Error parsing ")
+            .or_else(|| line.strip_prefix("Can't read "))
+    })?;
+    let (config, _) = line.rsplit_once(": ")?;
+    let path = Path::new(config);
+    let detail = stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix(config))
+        .find_map(|rest| rest.split_once("error: "))
+        .map_or("it is not a valid configuration", |(_, message)| {
+            message.trim()
+        });
+    let shown = crate::engine::relative(root, path);
+    (path.file_name()?.to_string_lossy().ends_with("clang-tidy"))
+        .then(|| format!("{shown} could not be read: {detail}"))
+}
+
+const STACK_DUMP: &str = "Stack dump:";
+
+fn crashed_in(output: &std::process::Output) -> Option<String> {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let (_, dump) = stderr
+        .split_once(STACK_DUMP)
+        .filter(|_| !output.status.success())?;
+    let (_, matcher) = dump.split_once("ASTMatcher: ")?;
+    let (check, _) = matcher.split_once('\'')?.1.split_once('\'')?;
+    Some(check.to_owned())
+}
+
+fn left_out(crashed: &BTreeSet<String>) -> String {
+    let checks: Vec<&str> = crashed.iter().map(String::as_str).collect();
+    format!(
+        "clang-tidy crashes on it in {}, so only the other checks ran",
+        checks.join(", ")
     )
 }
 
-struct Checked {
-    run: Run,
-    missing: Vec<String>,
-    incomplete: Option<FileFailure>,
+const WITHOUT_CUDA: &str = "CUDA is not installed, so compile errors in CUDA code cannot be told from missing headers; install the CUDA toolkit or put its `ptxas` on PATH";
+
+const CUDA_MISSING: &str = "cannot find CUDA installation";
+
+const NO_CUDA: [&str; 2] = ["--extra-arg=-nocudainc", "--extra-arg=-nocudalib"];
+
+fn is_cuda(rel: &str) -> bool {
+    rel.rsplit_once('.')
+        .is_some_and(|(_, ext)| matches!(ext, "cu" | "cuh"))
 }
 
-fn failure_of(rel: &str, reason: String, stopped: bool) -> FileFailure {
-    FileFailure {
-        tool: CLANG_TIDY.name,
-        path: rel.to_owned(),
-        reason,
-        stopped,
-    }
-}
+const OUTSIDE_HEADER: [&str; 2] = [
+    "-Wno-pragma-once-outside-header",
+    "-Wno-pragma-system-header-outside-header",
+];
 
-fn check(
-    root: &Path,
-    file: &Path,
-    rel: &str,
-    base: &[String],
-    tail: &[String],
-    extra: &[String],
-) -> Result<Checked> {
-    let languages = if tail.is_empty() {
-        vec![None]
-    } else {
-        languages(file)
-    };
-    let tidied = |language| tidy(root, rel, base, &file_tail(file, tail, language), extra);
-    let mut run = tidied(languages.first().copied().flatten())?;
-    let mut missing = run.missing();
-    if let Some(other) = languages.get(1)
-        && !run.errors.is_empty()
-    {
-        let mut second = tidied(*other)?;
-        missing.extend(second.missing());
-        if second.failure.is_none() && second.is_better_than(&run) {
-            std::mem::swap(&mut run, &mut second);
-        }
-        run.stderr.push_str(&second.stderr);
-    }
-    let error = run
-        .errors
-        .iter()
-        .min_by_key(|(_, line, column, _)| (line, column));
-    let incomplete = error.and_then(|(.., message)| {
-        if run.needs_cuda {
-            return Some(WITHOUT_CUDA.to_owned());
-        }
-        (!tail.is_empty() && is_part(file))
-            .then(|| format!("it does not compile without the file that includes it: {message}"))
-    });
-    if incomplete.is_some() {
-        run.drop_errors();
-    }
-    Ok(Checked {
-        run,
-        missing,
-        incomplete: incomplete.map(|reason| failure_of(rel, reason, false)),
-    })
-}
-
-fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
-    let mut args = base.to_vec();
-    if let Some(config) = root.join(rel).parent().and_then(config_without_removed_key) {
-        args.push(format!("--config={config}"));
-    }
-    let has_checks = args.iter().any(|arg| arg.starts_with("--checks="))
-        || root.join(rel).parent().is_some_and(has_config);
-    if !has_checks {
-        args.push(format!("--checks={DEFAULT_CHECKS}"));
-    }
-    args.extend_from_slice(extra);
-    args.push(rel.to_owned());
-    args.extend_from_slice(tail);
-    let output = match run_tool(
-        &CLANG_TIDY,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(1),
-    ) {
-        Ok(output) => output,
-        Err(error) => {
-            let stopped = error.downcast::<Stopped>()?;
-            return Ok(Run {
-                found: Vec::new(),
-                errors: BTreeSet::new(),
-                needs_cuda: false,
-                stderr: String::new(),
-                failure: Some(failure_of(rel, stopped.to_string(), true)),
-            });
-        }
-    };
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    if let Some(reason) = unreadable_config(root, &stderr) {
-        return Ok(Run {
-            found: Vec::new(),
-            errors: BTreeSet::new(),
-            needs_cuda: false,
-            stderr,
-            failure: Some(failure_of(rel, reason, false)),
-        });
-    }
-    let needs_cuda = stdout.lines().any(|line| line.starts_with(NO_CUDA));
-    let mut found = Vec::new();
-    let mut errors = BTreeSet::new();
-    for line in stdout.lines() {
-        let Some(caps) = DIAGNOSTIC.captures(line) else {
-            continue;
-        };
-        let number = |i: usize| {
-            caps.get(i)
-                .and_then(|m| m.as_str().parse().ok())
-                .unwrap_or(1)
-        };
-        let (line, column) = (number(2), number(3));
-        let mut file = PathBuf::new();
-        for part in root
-            .join(caps.get(1).map_or("", |m| m.as_str()))
-            .components()
-        {
-            match part {
-                std::path::Component::ParentDir => _ = file.pop(),
-                std::path::Component::CurDir => {}
-                part => file.push(part),
-            }
-        }
-        found.push(Found {
-            rule: format!("clang-tidy/{}", caps.get(6).map_or("", |m| m.as_str())),
-            severity: if caps.get(4).is_some_and(|m| m.as_str() == "error") {
-                Severity::Error
-            } else {
-                Severity::Warn
-            },
-            path: crate::engine::relative(root, &file),
-            line,
-            column,
-            end_line: line,
-            end_column: column,
-            message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
-            fixes: Vec::new(),
-        });
-        errors.extend(
-            found
-                .last()
-                .filter(|item| is_one_of(item, &MISSING_CODE))
-                .map(spot),
-        );
-    }
-    let error = stdout
-        .lines()
-        .chain(stderr.lines())
-        .filter(|line| !line.starts_with(NO_CUDA))
-        .find_map(|line| line.strip_prefix("error: "));
-    let failed = !output.status.success() && (error.is_some() || !needs_cuda);
-    let reason = (found.is_empty() && failed).then(|| {
-        error.map_or_else(
-            || super::reason(&output),
-            |error| {
-                error
-                    .trim_end_matches(" [clang-diagnostic-error]")
-                    .to_owned()
-            },
+fn is_doubtful(rule: &str) -> bool {
+    matches!(
+        rule.strip_prefix("clang-tidy/clang-diagnostic-"),
+        Some(
+            "implicit-function-declaration"
+                | "implicit-int"
+                | "int-conversion"
+                | "incompatible-pointer-types"
+                | "incompatible-function-pointer-types"
+                | "return-mismatch"
         )
+    )
+}
+
+fn searched(stderr: &str) -> impl Iterator<Item = &str> {
+    stderr
+        .lines()
+        .skip_while(|line| !line.starts_with("#include "))
+        .take_while(|line| *line != "End of search list.")
+        .filter_map(|line| line.strip_prefix(' '))
+}
+
+fn found_folders(reach: &Reach) -> Result<tempfile::NamedTempFile> {
+    let quoted = |flag: &str| {
+        let flag = flag.replace('\\', r"\\").replace('"', "\\\"");
+        format!("\"{flag}\"\n")
+    };
+    let folders = reach.folders.iter().flat_map(|folder| {
+        let sign = if folder.starts_with(['@', '$']) {
+            "./"
+        } else {
+            ""
+        };
+        [quoted("-idirafter"), quoted(&format!("{sign}{folder}"))]
     });
-    Ok(Run {
-        found,
-        errors,
-        needs_cuda,
-        stderr,
-        failure: reason.map(|reason| failure_of(rel, reason, false)),
+    let names = reach
+        .names
+        .iter()
+        .map(|name| quoted(&format!("--no-system-header-prefix={name}")));
+    let file = tempfile::NamedTempFile::new()?;
+    std::fs::write(file.path(), folders.chain(names).collect::<String>())?;
+    Ok(file)
+}
+
+fn included(
+    root: &Path,
+    folders: &Folders,
+    stderr: &str,
+    reach: Option<&Reach>,
+) -> BTreeSet<String> {
+    let mut hidden: Vec<PathBuf> = system_folders(stderr)
+        .map(|folder| folders.find(&folder))
+        .collect();
+    for shown in reach.iter().flat_map(|reach| &reach.folders) {
+        let shown = cleaned(&root.join(shown));
+        hidden.retain(|folder| *folder != shown);
+    }
+    let is_shown = |header: &PathBuf| {
+        header.starts_with(root)
+            && !hidden.iter().any(|folder| header.starts_with(folder))
+            && !is_a_system_header(header)
+    };
+    stderr
+        .lines()
+        .filter_map(header)
+        .map(|header| folders.find(&header))
+        .filter(is_shown)
+        .map(|header| crate::engine::relative(root, &header))
+        .collect()
+}
+
+fn header(line: &str) -> Option<String> {
+    let escaped = line
+        .strip_prefix('.')?
+        .trim_start_matches('.')
+        .strip_prefix(' ')?;
+    Some(unescaped(escaped))
+}
+
+fn finding(root: &Path, folders: &Folders, line: &str) -> Option<Found> {
+    let caps = DIAGNOSTIC.captures(line)?;
+    let text = |i: usize| caps.get(i).map_or("", |m| m.as_str());
+    let number = |i: usize| text(i).parse().unwrap_or(1);
+    let (line, column) = (number(2), number(3));
+    Some(Found {
+        rule: format!("clang-tidy/{}", text(6)),
+        severity: if text(4) == "error" {
+            Severity::Error
+        } else {
+            Severity::Warn
+        },
+        path: crate::engine::relative(root, &folders.find(text(1))),
+        line,
+        column,
+        end_line: line,
+        end_column: column,
+        message: text(5).to_owned(),
+        fixes: Vec::new(),
     })
 }
 
@@ -903,11 +1688,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use super::{
-        Found, Merged, Severity, is_c_family, is_include_fragment, languages, reads_as_cpp,
-    };
+    use super::{Found, Merged, Severity, is_c_family, is_include_fragment};
 
     #[test]
     fn include_fragments_are_formatted_but_not_linted_on_their_own() {
@@ -942,6 +1723,17 @@ mod tests {
     }
 
     #[test]
+    fn a_header_is_read_the_way_clang_escapes_it() {
+        let read = |line| super::header(line).unwrap();
+        assert_eq!(read(". ./a.h"), "./a.h");
+        assert_eq!(read(r"... .\\sub\\a.inl"), r".\sub\a.inl");
+        assert_eq!(read(r". \\\\?\\C:\\work dir\\a.h"), r"\\?\C:\work dir\a.h");
+        assert_eq!(read(r#". ./odd\"name.h"#), r#"./odd"name.h"#);
+        assert_eq!(read(r". .\plain\a.h"), r".\plain\a.h");
+        assert!(super::header("warning: x").is_none());
+    }
+
+    #[test]
     fn a_shared_finding_is_held_once_with_the_severity_of_the_first_file() {
         let merged = Merged::default();
         merged.add(2, vec![found(7, Severity::Warn), found(3, Severity::Warn)]);
@@ -953,51 +1745,5 @@ mod tests {
             .map(|item| (item.line, item.severity))
             .collect();
         assert_eq!(kept, [(3, Severity::Warn), (7, Severity::Error)]);
-    }
-
-    #[test]
-    fn headers_clang_does_not_know_get_a_language() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("vec.hpp"), "").unwrap();
-        let (cpp, cuda) = (Some("c++-header"), Some("cuda"));
-        for (file, expected) in [
-            ("vec.h++", vec![cpp]),
-            ("vec.cuh", vec![cuda]),
-            ("vec.h", vec![None]),
-            ("table.h", vec![None]),
-            ("table.hpp", vec![None]),
-            ("table.c", vec![None]),
-        ] {
-            assert_eq!(
-                languages(&dir.path().join(Path::new(file))),
-                expected,
-                "{file}"
-            );
-        }
-        std::fs::write(dir.path().join("size.cpp"), "").unwrap();
-        assert_eq!(languages(&dir.path().join("size.h")), [cpp, None]);
-        std::fs::write(dir.path().join("size.c"), "").unwrap();
-        assert_eq!(languages(&dir.path().join("size.h")), [None]);
-    }
-
-    #[test]
-    fn headers_are_read_as_cpp_only_when_c_cannot_be() {
-        for text in [
-            "namespace demo {\n}\n",
-            "#include <vector>\nint size(void);\n",
-            "template <typename T> T twice(T v);\n",
-            "struct Point {\npublic:\n  int x;\n};\n",
-            "int size(const std::string &s);\n",
-        ] {
-            assert!(reads_as_cpp(text), "{text}");
-        }
-        for text in [
-            "#include <stdint.h>\nint size(void);\n",
-            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
-            "/*\nclass of service, see std::string\n*/\nint size(void);\n",
-            "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
-        ] {
-            assert!(!reads_as_cpp(text), "{text}");
-        }
     }
 }

@@ -177,7 +177,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--stdin-filepath <PATH>",
-              text: "Read the file from stdin, format it as if it lived at `PATH`, and print the result. The path picks the language and the config. `--stdin-filename` is an alias.",
+              text: "Read the file from stdin, format it as if it lived at `PATH`, and print the result. The path picks the language and the config. A path that no formatter handles is an error, unless ruff's `extension` setting maps it to Python. A `-` after it changes nothing, except that a name without an extension, like `SConstruct`, is then read as Python, as `ruff format` does. A file or a flag that chooses files cannot be given beside it. `--stdin-filename` is an alias.",
             },
             {
               flag: "--range <START-END>",

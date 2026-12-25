@@ -52,6 +52,15 @@ impl Unparsed {
         self.line
     }
 
+    pub(super) const fn of(reason: String) -> Self {
+        Self {
+            reason,
+            line: None,
+            hint: None,
+            too_large: false,
+        }
+    }
+
     pub(super) fn later(mut self, lines: usize) -> Self {
         self.line = self.line.map(|line| line + lines);
         self
@@ -603,6 +612,7 @@ impl Setup {
         rules::start_file(script.routines);
         let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
         if config::is_guess(&self.config)
+            && self.config.dialect_kind() != DialectKind::Ansi
             && let Some(tree) = &parsed.tree
             && let Some(misread) = dialect::misread(
                 kind,
