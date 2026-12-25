@@ -243,19 +243,29 @@ fn an_option_that_asks_for_corrections_never_makes_lint_write() {
 }
 
 #[test]
-fn an_option_that_changes_what_rubocop_does_leaves_fmt_and_fix_as_they_are() {
+fn an_option_that_changes_what_rubocop_does_is_named_and_leaves_fmt_and_fix_as_they_are() {
     for option in ["-A", "--diff", "-L", "--disable-uncorrectable"] {
         for command in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
-            let Some(project) = Project::new(&[&[
-                (".rubocop.yml", QUIET),
-                ("a.rb", UGLY),
-                (".rubocop", option),
-            ]]) else {
-                return;
-            };
-            let shown = project.rasp(command);
-            assert_eq!(shown.code, Some(0), "{option} {command:?}{}", shown.text);
-            assert_eq!(project.read("a.rb"), NEAT, "{option} {command:?}");
+            let is_named = option != "--diff";
+            let refused = if is_named { (2, UGLY) } else { (0, NEAT) };
+            for (settings, code, text) in [
+                ("", refused.0, refused.1),
+                ("[ruby]\nallow_unfollowed_settings = true\n", 0, NEAT),
+            ] {
+                let Some(project) = Project::new(&[&[
+                    (".rubocop.yml", QUIET),
+                    ("a.rb", UGLY),
+                    (".rubocop", option),
+                    ("rasp.toml", settings),
+                ]]) else {
+                    return;
+                };
+                let shown = project.rasp(command);
+                assert_eq!(shown.code, Some(code), "{option} {command:?}{}", shown.text);
+                assert_eq!(project.read("a.rb"), text, "{option} {command:?}");
+                let named = shown.text.contains("does not run with -");
+                assert_eq!(named, is_named, "{option} {command:?}{}", shown.text);
+            }
         }
     }
 }
@@ -373,8 +383,8 @@ fn a_config_that_rubocop_refuses_for_another_reason_is_not_bypassed_by_fmt() {
 #[test]
 fn a_shared_config_of_a_missing_plugin_is_not_taken_for_its_cops() {
     for keys in [
-        "inherit_gem:\n  rubocop-performance: config/style.yml\n",
-        "plugins: rubocop-performance\ninherit_gem:\n  rubocop-performance: config/style.yml\n",
+        "inherit_gem:\n  rubocop-rake: config/style.yml\n",
+        "plugins: rubocop-rake\ninherit_gem:\n  rubocop-rake: config/style.yml\n",
     ] {
         let Some(project) = with(&format!("{keys}{QUIET}")) else {
             return;

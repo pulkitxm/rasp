@@ -402,6 +402,47 @@ fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &st
             .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
 }
 
+fn loses_a_configured_import(before: &str, after: &str, reason: &str) -> bool {
+    let imports = |text: &str, attribute: &str| {
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        lines
+            .windows(2)
+            .filter(|pair| {
+                pair[0] == attribute
+                    && (pair[1].starts_with("use ") || pair[1].starts_with("pub use "))
+            })
+            .count()
+    };
+    matches!(reason_token(reason), Some("pub" | "use"))
+        && before
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("#[cfg("))
+            .any(|attribute| imports(after, attribute) < imports(before, attribute))
+}
+
+fn moves_a_comment(before: &str, after: &str, reason: &str) -> bool {
+    let behind = |line: &'_ str| -> Option<(String, String)> {
+        let (code, comment) = line.split_once(" // ")?;
+        let code = code.trim();
+        (!code.is_empty()).then(|| (code.to_owned(), comment.trim().to_owned()))
+    };
+    let kept: HashSet<(String, String)> = after.lines().filter_map(behind).collect();
+    let alone: HashSet<&str> = after
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("// "))
+        .collect();
+    let code: HashSet<&str> = after.lines().map(str::trim).collect();
+    reason_token(reason).is_some_and(|token| {
+        before.lines().filter_map(behind).any(|found| {
+            found.1.split_whitespace().next() == Some(token)
+                && !kept.contains(&found)
+                && code.contains(&*found.0)
+                && alone.contains(&*found.1)
+        })
+    })
+}
+
 fn turns_a_fence_beside_a_condition_into_a_comment(
     before: &str,
     after: &str,
@@ -449,6 +490,39 @@ fn differs_only_in_kept_strings(source: &str, got: &str, expected: &str) -> bool
                     && run.iter().all(|(_, (got, expected))| {
                         got.trim() == expected.trim() && written.contains(got)
                     })
+            })
+}
+
+const KEEP_THEIR_TOKENS: [&str; 7] = [
+    "stringify!",
+    "concat!",
+    "concat_bytes!",
+    "quote!",
+    "quote_spanned!",
+    "parse_quote!",
+    "parse_quote_spanned!",
+];
+
+fn differs_only_in_kept_numbers(source: &str, got: &str, expected: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        text.split_inclusive(|c: char| !c.is_alphanumeric())
+            .map(str::to_owned)
+            .collect()
+    };
+    let written: HashSet<String> = words(source).into_iter().collect();
+    got.lines().count() == expected.lines().count()
+        && got
+            .lines()
+            .zip(expected.lines())
+            .filter(|(got, expected)| got != expected)
+            .all(|(got, expected)| {
+                KEEP_THEIR_TOKENS.iter().any(|name| got.contains(name))
+                    && got.eq_ignore_ascii_case(expected)
+                    && words(got)
+                        .iter()
+                        .zip(words(expected))
+                        .filter(|(got, expected)| *got != expected)
+                        .all(|(got, _)| got.starts_with("0x") && written.contains(got))
             })
 }
 
@@ -735,6 +809,26 @@ fn only_kept_strings_may_differ_from_rustfmt() {
 }
 
 #[test]
+fn only_kept_numbers_of_a_macro_that_sees_them_may_differ() {
+    let source = "f(quote!([1,0xff]), 0xff);\n";
+    let kept = "f(quote!([1, 0xff]), 0xFF);\n";
+    let expected = "f(quote!([1, 0xFF]), 0xFF);\n";
+    assert!(differs_only_in_kept_numbers(source, kept, expected));
+    for (source, got, expected) in [
+        ("f(quote!(0xFF));\n", kept, expected),
+        ("m!(0xff);\n", "m!(0xff);\n", "m!(0xFF);\n"),
+        ("quote!(a);\n", "quote!(a);\n", "quote!(A);\n"),
+        (source, "f(quote!([1,0xff]), 0xFF);\n", expected),
+        (source, kept, "f(quote!([1, 0xFF]), 0xFF);\n\n"),
+    ] {
+        assert!(
+            !differs_only_in_kept_numbers(source, got, expected),
+            "{got}"
+        );
+    }
+}
+
+#[test]
 fn only_a_lost_attribute_is_a_reason_to_refuse() {
     let before = "#[cfg(a)]\nuse b;\n#[cfg(c)]\nuse b;\n";
     let after = "#[cfg(a)]\nuse b;\n";
@@ -783,6 +877,36 @@ fn only_a_lost_import_that_another_condition_keeps_is_a_reason_to_refuse() {
 }
 
 #[test]
+fn only_a_lost_configured_import_is_a_reason_to_refuse() {
+    let before = "#[cfg(a)]\npub use m::{X, Y};\n#[cfg(b)]\npub use m::X;\n";
+    let lost = "#[cfg(a)]\npub use m::X;\n#[cfg(a)]\npub use m::Y;\n";
+    let whole = "#[cfg(a)]\npub use m::X;\n#[cfg(a)]\npub use m::Y;\n#[cfg(b)]\npub use m::X;\n";
+    let reason =
+        |token: &str| format!("formatting would change the meaning of the code at `{token}`");
+    assert!(loses_a_configured_import(before, lost, &reason("pub")));
+    assert!(!loses_a_configured_import(before, lost, &reason("m")));
+    assert!(!loses_a_configured_import(before, lost, "expected `pub`"));
+    assert!(!loses_a_configured_import(before, whole, &reason("pub")));
+}
+
+#[test]
+fn only_a_moved_comment_is_a_reason_to_refuse() {
+    let before = "const B: u8 = 1; // TODO x\nconst A: u8 = 2;\n";
+    let moved = "// TODO x\nconst A: u8 = 2;\nconst B: u8 = 1;\n";
+    let reason =
+        |token: &str| format!("formatting would change the meaning of the code at `{token}`");
+    assert!(moves_a_comment(before, moved, &reason("TODO")));
+    assert!(!moves_a_comment(before, moved, &reason("x")));
+    assert!(!moves_a_comment(before, moved, "expected `TODO`"));
+    for after in [
+        "const A: u8 = 2;\nconst B: u8 = 1; // TODO x\n",
+        "const A: u8 = 2;\nconst B: u8 = 1;\n",
+    ] {
+        assert!(!moves_a_comment(before, after, &reason("TODO")), "{after}");
+    }
+}
+
+#[test]
 fn only_a_fence_beside_a_condition_is_a_reason_to_refuse() {
     let before = "#![cfg_attr(a, doc = \"```\")]\n//! # b\n#![doc = \"```\"]\n";
     let after = "#![cfg_attr(a, doc = \"```\")]\n//! # b\n//!```\n";
@@ -827,6 +951,7 @@ struct Found {
     changed: usize,
     comments: Vec<String>,
     strings: Vec<String>,
+    numbers: Vec<String>,
     refused: Vec<String>,
     left: Vec<String>,
     wrong: Vec<String>,
@@ -850,8 +975,10 @@ impl Found {
                     && (rewrites_a_string(got, expected, reason)
                         || loses_an_attribute(got, expected, reason)
                         || loses_an_import(got, expected, reason)
+                        || loses_a_configured_import(got, expected, reason)
                         || moves_a_comment_off_its_line(got, expected, reason)
                         || loses_an_import_with_another_condition(got, expected, reason)
+                        || moves_a_comment(got, expected, reason)
                         || turns_a_fence_beside_a_condition_into_a_comment(
                             got, expected, reason,
                         )) =>
@@ -860,6 +987,9 @@ impl Found {
             }
             (None, Some(expected)) if differs_only_in_kept_strings(text, got, expected) => {
                 self.strings.push(name);
+            }
+            (None, Some(expected)) if differs_only_in_kept_numbers(text, got, expected) => {
+                self.numbers.push(name);
             }
             (None, Some(expected))
                 if differs_only_in_kept_comments(text, got, expected)
@@ -885,6 +1015,7 @@ impl Found {
 struct Limits {
     comments: usize,
     strings: usize,
+    numbers: usize,
     refused: usize,
     left: usize,
 }
@@ -947,6 +1078,11 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
             "keep a string that it changes",
             named(|found| &found.strings),
             limits.strings,
+        ),
+        (
+            "keep a number that it changes",
+            named(|found| &found.numbers),
+            limits.numbers,
         ),
         (
             "are refused because it changes their code",
@@ -1041,6 +1177,7 @@ fn rust_files_match_rustfmt() {
         let limits = Limits {
             comments: 2,
             strings: 2,
+            numbers: 1,
             refused: 0,
             left: 0,
         };
@@ -1054,6 +1191,7 @@ fn unstable_options_match_nightly_rustfmt() {
         let limits = Limits {
             comments: 35,
             strings: 0,
+            numbers: 0,
             refused: 6,
             left: 6,
         };

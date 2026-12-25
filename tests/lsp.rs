@@ -1261,12 +1261,13 @@ fn a_saved_file_that_is_not_the_open_text_is_never_clean() {
 
 #[test]
 fn every_file_without_its_tool_says_so() {
-    let dir = project(&[("a.rb", "x = 1\n"), ("b.rb", "x = 1\n")]);
+    let dir = project(&[("a.kt", "val a = 1\n"), ("b.kt", "val a = 1\n")]);
     let nowhere = dir.path().join("nowhere");
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("PATH", &nowhere)]);
-    for name in ["a.rb", "b.rb"] {
+    let environment = ["PATH", "JAVA_HOME", "RASP_JAVA"].map(|name| (name, nowhere.as_path()));
+    let mut client = Client::start_with(dir.path(), &json!({}), &environment);
+    for name in ["a.kt", "b.kt"] {
         let path = dir.path().join(name);
-        client.open(&path, "x = 1\n");
+        client.open(&path, "val a = 1\n");
         client.save(&path);
         let found = client.wait(|message| {
             message["method"] == "textDocument/publishDiagnostics"
@@ -1275,7 +1276,7 @@ fn every_file_without_its_tool_says_so() {
         });
         let first = &found["params"]["diagnostics"][0];
         let text = first["message"].as_str().unwrap();
-        assert!(text.contains("RuboCop is not installed"), "{text}");
+        assert!(text.contains("Java is not installed"), "{text}");
         assert_eq!(first["severity"], 3);
     }
 }
@@ -1823,13 +1824,13 @@ fn python_in_markdown_is_formatted_like_the_command_line_does() {
 #[test]
 fn a_formatter_that_is_not_installed_is_named_as_missing() {
     let dir = project(&[]);
-    let none = Path::new("");
-    let mut client = Client::start_with(dir.path(), &json!({}), &[("PATH", none)]);
-    let path = dir.path().join("a.rb");
-    client.open(&path, "x  =  1\n");
+    let environment = ["PATH", "JAVA_HOME", "RASP_JAVA"].map(|name| (name, Path::new("")));
+    let mut client = Client::start_with(dir.path(), &json!({}), &environment);
+    let path = dir.path().join("a.kt");
+    client.open(&path, "val a=1\n");
     let refused = client.format(&path).unwrap_err();
     assert!(
-        refused["message"].as_str().unwrap().contains("a.rb"),
+        refused["message"].as_str().unwrap().contains("a.kt"),
         "{refused}"
     );
 }

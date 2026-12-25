@@ -105,6 +105,8 @@ const EXCLUDED_NAMES: &[&str] = &[
     "pdm.lock",
 ];
 
+const RUBY: Kind = Kind::External(crate::tools::Formatter::Rubocop);
+
 impl Kind {
     pub(crate) fn detect(rel: &str) -> Option<Self> {
         let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -882,7 +884,8 @@ pub(crate) fn format_file(
     text: &str,
     range: Option<Span>,
 ) -> Result<Option<String>> {
-    let Some(kind) = Kind::detect(rel) else {
+    let script = || crate::tools::ruby::is_script_text(path, text).then_some(RUBY);
+    let Some(kind) = Kind::detect(rel).or_else(script) else {
         match crate::tools::missing::formatter(path) {
             Some(Unavailable::Missing(missing)) if !is_off(resolver, path, missing.formatter) => {
                 bail!("{missing}")
@@ -1066,7 +1069,8 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
 
 pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
     let path = root.join(rel);
-    let Some(kind) = Kind::detect(rel) else {
+    let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
+    let Some(kind) = Kind::detect(rel).or_else(script) else {
         return crate::tools::missing::formatter(&path).is_none();
     };
     if kind == RUST {
@@ -1152,6 +1156,14 @@ fn is_small_enough(path: &Path) -> bool {
     !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
 }
 
+fn note_skipped_links(request: &Request<'_>, files: &[(PathBuf, String, Kind)]) -> Result<()> {
+    if request.only.is_some() {
+        return Ok(());
+    }
+    let checked = files.iter().map(|(path, _, _)| path.as_path()).collect();
+    crate::tools::ruby::note_skipped_links(request.root, &request.paths, &checked, request.tree)
+}
+
 fn to_format(
     request: &Request<'_>,
     groups: Vec<crate::config::Group>,
@@ -1216,7 +1228,8 @@ fn sorted_out(
     let mut unhandled = Vec::new();
     for path in scoped {
         let rel = engine::relative(request.root, &path);
-        match Kind::detect(&rel) {
+        let script = || crate::tools::ruby::is_script(&path).then_some(RUBY);
+        match Kind::detect(&rel).or_else(script) {
             Some(kind) if kind == RUST || !engine::skip_by_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
@@ -1235,6 +1248,7 @@ fn sorted_out(
             }
         }
     }
+    note_skipped_links(request, &files)?;
     Ok((files, unhandled))
 }
 

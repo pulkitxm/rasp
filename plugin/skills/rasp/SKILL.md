@@ -17,7 +17,7 @@ rasp check --fix --changed
 rasp fmt --changed
 ```
 
-All three write files and apply only safe fixes. Each command prints what is left.
+All three write files, apply only safe fixes and print what is left.
 
 ## Fix what is left
 
@@ -45,7 +45,7 @@ rasp lint --changed
 rasp check --changed
 ```
 
-rasp hooks report the same findings, and end with `+N more` when the list is cut. Fix every listed error, then run these commands to see the rest.
+rasp hooks report the same findings, and end with `+N more` when the list is cut. Fix every listed error, then run these commands again.
 
 ## Before a commit, a push or a release
 

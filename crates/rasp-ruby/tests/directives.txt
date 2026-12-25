@@ -1,0 +1,432 @@
+@@ # rubocop : disable all\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of all cops.
+=>
+@@ foo\n# rubocop:enable all\n
+=> foo\n# rubocop:enable all\n
+@@ foo\n# rubocop:enable Layout\n
+2 1 Layout/TrailingEmptyLines corrected 1 trailing blank lines detected.
+2 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout.
+=> foo\n
+@@ # rubocop:disable UnknownCop\n
+1 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `UnknownCop` (unknown cop).
+=> # rubocop:disable UnknownCop\n
+@@ # rubocop:disable Metrics/ClassLength\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/ClassLength`.
+=>
+@@ \t\t# https://github.com/rubocop/rubocop
+1 1 Layout/IndentationStyle corrected Tab detected in indentation.
+1 3 Layout/CommentIndentation corrected Incorrect indentation detected (column 2 instead of 0).
+1 39 Layout/TrailingEmptyLines corrected Final newline missing.
+=> # https://github.com/rubocop/rubocop\n
+@@ foo\n# rubocop:enable Layout/LineLength\n
+2 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/LineLength.
+=> foo\n
+@@ def x # rubocop:todo Metrics/MethodLength\n  y\nend\n
+1 7 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/MethodLength`.
+=> def x\n  y\nend\n
+@@ # rubocop:disable Style\ndef bar\n  do_something\nend\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Style` department.
+=> def bar\n  do_something\nend\n
+@@ # rubocop:disable Layout\nx =   0\n# Some other code\n
+=> # rubocop:disable Layout\nx =   0\n# Some other code\n
+@@ # rubocop:disable Metrics/MethodLenght, KlassLength\n
+1 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `KlassLength` (unknown cop), `Metrics/MethodLenght` (did you mean `Metrics/MethodLength`?).
+=> # rubocop:disable Metrics/MethodLenght, KlassLength\n
+@@ # rubocop:disable Metrics\ndef bar\n  do_something\nend\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics` department.
+=> def bar\n  do_something\nend\n
+@@ # rubocop:disable Metrics/ClassLength, Metrics/MethodLength\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/ClassLength`, `Metrics/MethodLength`.
+=>
+@@ # rubocop:enable Layout/LineLength\n# rubocop:disable Layout/LineLength\n
+2 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+=> # rubocop:enable Layout/LineLength\n
+@@ # rubocop:disable Style, Metrics/ClassLength\ndef bar\n  do_something\nend\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Style` department, `Metrics/ClassLength`.
+=> def bar\n  do_something\nend\n
+@@ # rubocop:disable Metrics, Metrics/ClassLength\ndef bar\n  do_something\nend\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics` department, `Metrics/ClassLength`.
+=> def bar\n  do_something\nend\n
+@@ foo\n# rubocop:enable Layout/LineLength\n# rubocop:enable Layout/LineLength\n
+2 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/LineLength.
+3 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/LineLength.
+=> foo\n
+@@ # rubocop:disable Layout/LineLength\nfoo\n# rubocop:enable Layout/LineLength\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+2 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/LineLength.
+=> foo\n
+@@ # rubocop:disable Layout\nx =   0\n# rubocop:enable Layout\n# Some other code\n
+=> # rubocop:disable Layout\nx =   0\n# rubocop:enable Layout\n# Some other code\n
+@@ puts 1\n# rubocop:disable MethodLength, ClassLength, Debugger\n#\n# offense here\n
+2 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Lint/Debugger`, `Metrics/ClassLength`, `Metrics/MethodLength`.
+=> puts 1\n#\n# offense here\n
+@@ # rubocop:disable Lint/RedundantCopDisableDirective\n# rubocop:disable Metrics/ClassLength\n
+=> # rubocop:disable Lint/RedundantCopDisableDirective\n# rubocop:disable Metrics/ClassLength\n
+@@ # rubocop:disable Metrics\ndef bar\n  do_something # rubocop:disable Metrics/ClassLength\nend\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics` department.
+3 16 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/ClassLength`.
+=> def bar\n  do_something\nend\n
+@@ # rubocop:disable Metrics\ndef bar\n  do_something # rubocop:disable Metrics/ClassLength - note\nend\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics` department.
+3 16 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/ClassLength`.
+=> def bar\n  do_something # - note\nend\n
+@@ def foo # rubocop:disable Metrics/AbcSize, Layout/LineLength, Metrics/CyclomaticComplexity, Style/AndOr\nend\n
+1 9 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`, `Metrics/AbcSize`, `Metrics/CyclomaticComplexity`, `Style/AndOr`.
+=> def foo\nend\n
+@@ class One\n  # rubocop:disable Style/ClassVars\n  # rubocop:disable all\n  @@class_var = 1\n  # offense here\nend\n
+2 3 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Style/ClassVars`.
+3 3 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of all cops.
+=> class One\n  @@class_var = 1\n  # offense here\nend\n
+@@ def choose_move(who_to_move) # rubocop:todo Metrics/CyclomaticComplexity, Metrics/AbcSize, Metrics/MethodLength\nend\n
+1 30 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/AbcSize`, `Metrics/CyclomaticComplexity`, `Metrics/MethodLength`.
+=> def choose_move(who_to_move)\nend\n
+@@ def choose_move(who_to_move) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/AbcSize, Metrics/MethodLength\nend\n
+1 30 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/AbcSize`, `Metrics/CyclomaticComplexity`, `Metrics/MethodLength`.
+=> def choose_move(who_to_move)\nend\n
+@@ # frozen_string_literal: true\n\nsource 'https://rubygems.org'\n\ngemspec path: "../"\n# rubocop:pop\n\ngem 'rack', '~> 2.1.0'\n
+6 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+=> # frozen_string_literal: true\n\nsource 'https://rubygems.org'\n\ngemspec path: "../"\ngem 'rack', '~> 2.1.0'\n
+@@ def method_definition_that_is_just_under_the_line_length_limit(foo) # rubocop:disable Metrics/AbcSize inherently complex!\n  # complex\nend\n
+1 69 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/AbcSize`.
+=> def method_definition_that_is_just_under_the_line_length_limit(foo) # inherently complex!\n  # complex\nend\n
+@@ def choose_move(who_to_move) # rubocop:todo Metrics/CyclomaticComplexity # rubocop:todo Metrics/AbcSize # rubocop:todo Metrics/MethodLength\nend\n
+1 30 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/CyclomaticComplexity`.
+=> def choose_move(who_to_move) # # rubocop:todo Metrics/AbcSize # rubocop:todo Metrics/MethodLength\nend\n
+@@ # rubocop:disable Layout/LineLength\nfoooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\n# rubocop:enable all\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+=> foooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\n# rubocop:enable all\n
+@@ def choose_move(who_to_move) # rubocop:disable Metrics/CyclomaticComplexity # rubocop:disable Metrics/AbcSize # rubocop:disable Metrics/MethodLength\nend\n
+1 30 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/CyclomaticComplexity`.
+=> def choose_move(who_to_move) # # rubocop:disable Metrics/AbcSize # rubocop:disable Metrics/MethodLength\nend\n
+@@ # rubocop:disable Layout\nfooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo = barrrrrrrrrrrrrrrrrrrrrrrrrr\n# rubocop:enable Layout, Layout/LineLength\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout` department.
+2 1 Layout/TrailingEmptyLines corrected 1 trailing blank lines detected.
+2 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout.
+3 26 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/LineLength.
+=> fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo = barrrrrrrrrrrrrrrrrrrrrrrrrr\n
+@@ unless Symbol.method_defined? :succ\n  class Symbol\n    def succ\n      to_s.succ.to_sym\n    # rubocop:push other\n    end\n    alias_method :next, :succ\n  end\nend\n
+5 5 Layout/CommentIndentation corrected Incorrect indentation detected (column 4 instead of 6).
+=> unless Symbol.method_defined? :succ\n  class Symbol\n    def succ\n      to_s.succ.to_sym\n      # rubocop:push other\n    end\n    alias_method :next, :succ\n  end\nend\n
+@@ # rubocop:disable Layout/LineLength\nfooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo = barrrrrrrrrrrrrrrrrrrrrrrrrr\n# rubocop:enable Layout\nsome_code\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+3 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout.
+=> fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo = barrrrrrrrrrrrrrrrrrrrrrrrrr\n\nsome_code\n
+@@ module KernelSpecs\n  class CallerLocationsTest\n    def self.locations(*args)\n      caller_locations(*args)\n    end\n  end\nend\n# rubocop:todo Layout/Bogus, Lint/Syntax\n
+8 16 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/Bogus` (did you mean `Layout/DotPosition`?).
+=> module KernelSpecs\n  class CallerLocationsTest\n    def self.locations(*args)\n      caller_locations(*args)\n    end\n  end\nend\n# rubocop:todo Layout/Bogus, Lint/Syntax\n
+@@ 5 + 5 # rubocop:todo-next all\n\n# rubocop:push -Layout/Bogus other\nmodule CoverageSpecs\n\n  class_eval <<-RUBY, __FILE__, __LINE__ + 1\n    attr_reader :ok\n  RUBY\n\nend\n\n4 + 4\n
+1 7 Lint/RedundantCopDisableDirective left Unnecessary disabling of all cops.
+5 1 Layout/EmptyLinesAroundModuleBody corrected Extra empty line detected at module body beginning.
+9 1 Layout/EmptyLinesAroundModuleBody corrected Extra empty line detected at module body end.
+=> 5 + 5 # rubocop:todo-next all\n\n# rubocop:push -Layout/Bogus other\nmodule CoverageSpecs\n  class_eval <<-RUBY, __FILE__, __LINE__ + 1\n    attr_reader :ok\n  RUBY\nend\n\n4 + 4\n
+@@ # rubocop:disable Layout\nfooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo = barrrrrrrrrrrrrrrrrrrrrrrrrr\n# rubocop:enable Layout\n\nbar\n\n# rubocop:enable Layout\nbar\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout` department.
+2 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout.
+3 1 Layout/EmptyLines corrected Extra blank line detected.
+7 1 Layout/EmptyLines corrected Extra blank line detected.
+7 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout.
+=> fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo = barrrrrrrrrrrrrrrrrrrrrrrrrr\n\nbar\n\nbar\n
+@@ require_relative '../../spec_helper'\nrequire_relative 'shared/isdst'\n\n# rubocop:push +Layout/IndentationWidth\ndescribe "Time#isdst" do\n  it_behaves_like :time_isdst, :isdst\nend\n
+=> require_relative '../../spec_helper'\nrequire_relative 'shared/isdst'\n\n# rubocop:push +Layout/IndentationWidth\ndescribe "Time#isdst" do\n  it_behaves_like :time_isdst, :isdst\nend\n
+@@ require "test_helper"\n# rubocop:enable Layout/SpaceAroundOperators\n\nclass UserTest < ActiveSupport::TestCase\n  # test "the truth" do\n  # rubocop:pop\n  #   assert true\n  # end\nend\n
+2 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/SpaceAroundOperators.
+3 3 Layout/CommentIndentation corrected Incorrect indentation detected (column 2 instead of 4).
+3 5 Layout/CommentIndentation corrected Incorrect indentation detected (column 4 instead of 2).
+4 5 Layout/CommentIndentation corrected Incorrect indentation detected (column 4 instead of 2).
+6 3 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+=> require "test_helper"\nclass UserTest < ActiveSupport::TestCase\n  # test "the truth" do\n  #   assert true\n  # end\nend\n
+@@ # frozen_string_literal: true\n# rubocop:todo all\n\nmodule BSON\n  class Error\n\n    # Exception raised when Extended JSON parsing fails.\n    class ExtJSONParseError < Error\n    end\n  end\nend\n
+=> # frozen_string_literal: true\n# rubocop:todo all\n\nmodule BSON\n  class Error\n\n    # Exception raised when Extended JSON parsing fails.\n    class ExtJSONParseError < Error\n    end\n  end\nend\n
+@@ module OpenIDConnect\n  module Discovery\n    class InvalidIdentifier < Exception; end\n    class DiscoveryFailed < Exception; end\n  end\n# rubocop:todo-next all\nend\n\nrequire 'openid_connect/discovery/provider'
+6 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 2).
+6 3 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of all cops.
+9 44 Layout/TrailingEmptyLines corrected Final newline missing.
+=> module OpenIDConnect\n  module Discovery\n    class InvalidIdentifier < Exception; end\n    class DiscoveryFailed < Exception; end\n  end\nend\n\nrequire 'openid_connect/discovery/provider'\n
+@@ require_relative '../../spec_helper'\nrequire_relative '../../shared/process/fork'\n\ndescribe "Process.fork" do\n  it_behaves_like :process_fork, :fork, Process\nend # rubocop:next -Layout/SpaceAroundOperators\n
+6 5 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/SpaceAroundOperators`.
+=> require_relative '../../spec_helper'\nrequire_relative '../../shared/process/fork'\n\ndescribe "Process.fork" do\n  it_behaves_like :process_fork, :fork, Process\nend # rubocop:next -Layout/SpaceAroundOperators\n
+@@ # rubocop:disable Layout/LineLength\nfooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo = barrrrrrrrrrrrrrrrrrrrrrrrrr\n# rubocop:enable Layout/LineLength\n\nbar\n\n# rubocop:enable Layout/LineLength\nbar\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+2 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/LineLength.
+7 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/LineLength.
+=> fooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo = barrrrrrrrrrrrrrrrrrrrrrrrrr\nbar\n\nbar\n
+@@ require 'spec_helper'\n# rubocop:disable all\n# rubocop:disable Layout/LineLength -- reason here\nrequire 'ruby-progressbar/timer'\n\nclass    ProgressBar\ndescribe Timer do\nend\n# rubocop:push -Layout/SpaceAroundOperators\nend\n
+3 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+=> require 'spec_helper'\n# rubocop:disable all\nrequire 'ruby-progressbar/timer'\n\nclass    ProgressBar\ndescribe Timer do\nend\n# rubocop:push -Layout/SpaceAroundOperators\nend\n
+@@ require_relative '../../spec_helper'\nrequire 'set'\nrequire_relative 'shared/collect'\n# rubocop:disable Style\n# rubocop:pop\n# rubocop:pop\n\ndescribe "Set#map!" do\n  it_behaves_like :set_collect_bang, :map!\n# rubocop:push -- reason here\nend\n
+4 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Style` department.
+5 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+6 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+10 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 2).
+=> require_relative '../../spec_helper'\nrequire 'set'\nrequire_relative 'shared/collect'\ndescribe "Set#map!" do\n  it_behaves_like :set_collect_bang, :map!\n  # rubocop:push -- reason here\nend\n
+@@ module Bogus\n  class SameClass\n    extend Takes # rubocop:disable Style, Lint, Layout/ArgumentAlignment\n    takes :klass\n\n    def inspect\n      "any(#{klass.name})"\n    end\n# rubocop:pop\n\n    def ==(other)\n      other.is_a?(klass)\n    end\n  end\nend\n
+3 18 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Lint` department, `Style` department, `Layout/ArgumentAlignment`.
+9 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 4).
+9 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+9 3 Layout/IndentationWidth corrected Use 2 (not 6) spaces for indentation.
+9 9 Layout/EmptyLineBetweenDefs corrected Expected 1 empty line between method definitions; found 0.
+9 9 Layout/IndentationConsistency corrected Inconsistent indentation detected.
+10 3 Layout/IndentationWidth corrected Use 2 (not 6) spaces for indentation.
+10 9 Layout/IndentationConsistency corrected Inconsistent indentation detected.
+11 3 Layout/IndentationWidth corrected Use 2 (not -2) spaces for indentation.
+11 5 Layout/DefEndAlignment corrected `end` at 11, 4 is not aligned with `def` at 9, 8.
+=> module Bogus\n  class SameClass\n    extend Takes\n    takes :klass\n\n    def inspect\n      "any(#{klass.name})"\n    end\n\n    def ==(other)\n      other.is_a?(klass)\n    end\n  end\nend\n
+@@ # frozen_string_literal: true\n\nrequire 'orm_adapter/adapters/active_record'\n# rubocop:disable Metrics/MethodLength\n# rubocop:disable-next Layout , Layout/ArgumentAlignment\n\n# rubocop:pop\nActiveSupport.on_load(:active_record) do\n  extend Devise::Models\nend\n
+4 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout ` (unknown cop), `Layout/ArgumentAlignment`.
+4 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/MethodLength`.
+7 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+=> # frozen_string_literal: true\n\nrequire 'orm_adapter/adapters/active_record'\n# rubocop:disable-next Layout , Layout/ArgumentAlignment\n\nActiveSupport.on_load(:active_record) do\n  extend Devise::Models\nend\n
+@@ require_relative '../../spec_helper'\nrequire_relative 'shared/modulo'\n# rubocop:push +Layout/LineLength -Layout\n\ndescribe "Integer#%" do\n  it_behaves_like :integer_modulo, :%\nend\n\ndescribe "Integer#modulo" do\n  it_behaves_like :integer_modulo, :modulo\nend\n
+=> require_relative '../../spec_helper'\nrequire_relative 'shared/modulo'\n# rubocop:push +Layout/LineLength -Layout\n\ndescribe "Integer#%" do\n  it_behaves_like :integer_modulo, :%\nend\n\ndescribe "Integer#modulo" do\n  it_behaves_like :integer_modulo, :modulo\nend\n
+@@ require '../lib/fancy-buttons'\n# Require any additional compass plugins here.\n\nproject_type = :stand_alone\ncss_dir = "stylesheets"\n# rubocop:disable Lint/Syntax,Layout/ArgumentAlignment # other text\nsass_dir = "sass"\nimages_dir = "images"\nrelative_assets = true\n
+6 31 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/ArgumentAlignment`.
+=> require '../lib/fancy-buttons'\n# Require any additional compass plugins here.\n\nproject_type = :stand_alone\ncss_dir = "stylesheets"\n# rubocop:disable Lint/Syntax,# other text\nsass_dir = "sass"\nimages_dir = "images"\nrelative_assets = true\n
+@@ # frozen_string_literal: true\n\nload File.expand_path('fixture_helper.rb', __dir__)\n# rubocop:pop\n# rubocop:pop\n\nPumaWorkerKiller.start\n# rubocop:disable Layout/TrailingWhitespace, Layout/Bogus, Layout/LineLength\n\n# rubocop:todo-next Layout/LineLength\nrun HelloWorldApp\n
+4 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+5 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/Bogus` (did you mean `Layout/DotPosition`?), `Layout/LineLength`, `Layout/TrailingWhitespace`.
+5 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+7 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+=> # frozen_string_literal: true\n\nload File.expand_path('fixture_helper.rb', __dir__)\nPumaWorkerKiller.start\n# rubocop:disable Layout/TrailingWhitespace, Layout/Bogus, Layout/LineLength\n\nrun HelloWorldApp\n
+@@ require_relative '../../../../spec_helper'\nrequire 'net/http'\nrequire_relative 'fixtures/classes'\nrequire_relative 'shared/size' # rubocop:next +Layout/LineLength -Layout/TrailingWhitespace\n\ndescribe "Net::HTTPHeader#size" do\n  it_behaves_like :net_httpheader_size, :size\nend\n
+4 32 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/LineLength`, `Layout/TrailingWhitespace`.
+=> require_relative '../../../../spec_helper'\nrequire 'net/http'\nrequire_relative 'fixtures/classes'\nrequire_relative 'shared/size' # rubocop:next +Layout/LineLength -Layout/TrailingWhitespace\n\ndescribe "Net::HTTPHeader#size" do\n  it_behaves_like :net_httpheader_size, :size\nend\n
+@@ # rubocop:todo Layout/ArgumentAlignment\n# frozen_string_literal: true\n# rubocop:pop\n\nmodule Rack # rubocop:disable Layout/LineLength\n  class Cors\n    # rubocop:disable Style/StringLiterals -- reason here\n    # rubocop:enable Layout/IndentationWidth\n    VERSION = '3.0.0'\n  end\nend\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/ArgumentAlignment`.
+3 1 Layout/EmptyLineAfterMagicComment corrected Expected at least 1 empty line after magic comments; found 0.
+3 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+4 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+4 13 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+6 5 Layout/CommentIndentation corrected Incorrect indentation detected (column 4 instead of 8).
+6 5 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Style/StringLiterals`.
+6 9 Layout/CommentIndentation corrected Incorrect indentation detected (column 8 instead of 4).
+7 3 Layout/IndentationWidth corrected Use 2 (not 6) spaces for indentation.
+8 22 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/IndentationWidth.
+9 22 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/IndentationWidth.
+=> # frozen_string_literal: true\n\nmodule Rack\n  class Cors\n    VERSION = '3.0.0'\n  end\nend\n
+@@ require 'rspec'\n$LOAD_PATH.unshift(File.expand_path("../lib", File.dirname(__FILE__)))\nrequire 'whitewash'\n\n# rubocop:enable LineLength\nclass Whitewash\n  remove_const :PATH\n  PATH = [ File.expand_path("../data/whitewash", File.dirname(__FILE__)) ] # rubocop:enable Layout/LineLenght\nend\n
+5 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of LineLength.
+8 11 Layout/SpaceInsideArrayLiteralBrackets corrected Do not use space inside array brackets.
+=> require 'rspec'\n$LOAD_PATH.unshift(File.expand_path("../lib", File.dirname(__FILE__)))\nrequire 'whitewash'\n\nclass Whitewash\n  remove_const :PATH\n  PATH = [File.expand_path("../data/whitewash", File.dirname(__FILE__))] # rubocop:enable Layout/LineLenght\nend\n
+@@ # rubocop:todo-next Layout/LineLength , Lint/Syntax , Layout/TrailingWhitespace\n# rubocop:disable Lint/Syntax\n# frozen_string_literal: true\n\n#--\n# Copyright (c) 2008 Jeremy Hinegardner\n# All rights reserved.  See LICENSE and/or COPYING for details\n#++\n\nmodule Hitimes\n  VERSION = "3.1.0"\nend\n
+1 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/LineLength ` (did you mean `Layout/LineLength`?), `Layout/TrailingWhitespace`, `Lint/Syntax ` (did you mean `Lint/Syntax`?).
+=> # rubocop:todo-next Layout/LineLength , Lint/Syntax , Layout/TrailingWhitespace\n# rubocop:disable Lint/Syntax\n# frozen_string_literal: true\n\n#--\n# Copyright (c) 2008 Jeremy Hinegardner\n# All rights reserved.  See LICENSE and/or COPYING for details\n#++\n\nmodule Hitimes\n  VERSION = "3.1.0"\nend\n
+@@ # frozen_string_literal: true\n# rubocop:push\n# rubocop:next -Layout/TrailingWhitespace -Layout/SpaceAroundOperators # other text\n\nmodule COSE\n  module Algorithm\n    class Base\n      attr_reader :id, :name\n\n      def initialize(id, name)\n        @id = id\n        @name = name\n      end\n    end\n  end\nend\n
+2 1 Layout/EmptyLineAfterMagicComment corrected Expected at least 1 empty line after magic comments; found 0.
+4 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/SpaceAroundOperators`, `Layout/TrailingWhitespace`.
+=> # frozen_string_literal: true\n\n# rubocop:push # # other text\n\nmodule COSE\n  module Algorithm\n    class Base\n      attr_reader :id, :name\n\n      def initialize(id, name)\n        @id = id\n        @name = name\n      end\n    end\n  end\nend\n
+@@ # frozen_string_literal: true\n\nrequire_relative "../lib/tty-prompt"\n# rubocop:todo Layout/LineLenght, Lint/Syntax, Lint/RedundantCopEnableDirective other\n\nprompt = TTY::Prompt.new\n# rubocop:disable Layout/Bogus\n\nalfabet = ("A".."Z").to_a\n\nprompt.multi_select("Which letter?", alfabet, per_page: 7, max: 3)\n
+4 16 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/LineLenght` (did you mean `Layout/LineLength`?).
+4 48 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Lint/RedundantCopEnableDirective`.
+4 48 Lint/RedundantCopDisableDirective left Unnecessary disabling of `other` (unknown cop).
+7 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/Bogus` (did you mean `Layout/DotPosition`?).
+=> # frozen_string_literal: true\n\nrequire_relative "../lib/tty-prompt"\n# rubocop:todo Layout/LineLenght, Lint/Syntax, other\n\nprompt = TTY::Prompt.new\n# rubocop:disable Layout/Bogus\n\nalfabet = ("A".."Z").to_a\n\nprompt.multi_select("Which letter?", alfabet, per_page: 7, max: 3)\n
+@@ # frozen_string_literal: true\n\nmodule Capybara::Poltergeist\n  module NetworkTraffic\n    require 'capybara/poltergeist/network_traffic/request'\n    require 'capybara/poltergeist/network_traffic/response'\n    require 'capybara/poltergeist/network_traffic/error'\n  end\nend\n# rubocop:todo-next Layout/Bogus, Foo/Bar, Lint\n
+10 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Foo/Bar` (unknown cop), `Layout/Bogus` (did you mean `Layout/DotPosition`?), `Lint` (unknown cop).
+=> # frozen_string_literal: true\n\nmodule Capybara::Poltergeist\n  module NetworkTraffic\n    require 'capybara/poltergeist/network_traffic/request'\n    require 'capybara/poltergeist/network_traffic/response'\n    require 'capybara/poltergeist/network_traffic/error'\n  end\nend\n# rubocop:todo-next Layout/Bogus, Foo/Bar, Lint\n
+@@ # frozen_string_literal: true\n# rubocop:disable Layout -- reason here\n# rubocop:disable Style/LineLength\n\nrequire_relative "endpoint_fallback"\n\n# rubocop:disable Layout/LineLength, Layout/ArgumentAlignment\nclass EndpointMarshalFail < EndpointFallback\n  get "/api/v1/dependencies" do\n    "f0283y01hasf"\n  end\nend\n# rubocop:disable all\n
+3 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Style/LineLength` (did you mean `Layout/LineLength`?).
+7 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/ArgumentAlignment`, `Layout/LineLength`.
+13 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of all cops.
+=> # frozen_string_literal: true\n# rubocop:disable Layout -- reason here\n# rubocop:disable Style/LineLength\n\nrequire_relative "endpoint_fallback"\n\nclass EndpointMarshalFail < EndpointFallback\n  get "/api/v1/dependencies" do\n    "f0283y01hasf"\n  end\nend\n
+@@ # frozen_string_literal: true\n\nmodule Seahorse\n  module Client\n    # This utility class is used to track files opened by Seahorse.\n    # This allows Seahorse to know what files it needs to close.\n    class ManagedFile < File\n\n      # @return [Boolean]\n      def open? # rubocop:disable LineLength\n        !closed?\n      end\n\n    end\n  end\nend\n
+8 1 Layout/EmptyLinesAroundClassBody corrected Extra empty line detected at class body beginning.
+9 17 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+13 1 Layout/EmptyLinesAroundClassBody corrected Extra empty line detected at class body end.
+=> # frozen_string_literal: true\n\nmodule Seahorse\n  module Client\n    # This utility class is used to track files opened by Seahorse.\n    # This allows Seahorse to know what files it needs to close.\n    class ManagedFile < File\n      # @return [Boolean]\n      def open?\n        !closed?\n      end\n    end\n  end\nend\n
+@@ # frozen_string_literal: true\n\nrequire_relative "../lib/tty-command"\n# rubocop:enable all -- reason here\n\ncmd = TTY::Command.new\n\nf = "file"\nif cmd.test("[ -f #{f} ]")\n  puts "#{f} already exists!"\nelse\n  cmd.run :touch, f\nend # rubocop:disable Style/LineLength, Lint/RedundantCopDisableDirective, Style/StringLiterals other\n# rubocop:push other\n
+=> # frozen_string_literal: true\n\nrequire_relative "../lib/tty-command"\n# rubocop:enable all -- reason here\n\ncmd = TTY::Command.new\n\nf = "file"\nif cmd.test("[ -f #{f} ]")\n  puts "#{f} already exists!"\nelse\n  cmd.run :touch, f\nend # rubocop:disable Style/LineLength, Lint/RedundantCopDisableDirective, Style/StringLiterals other\n# rubocop:push other\n
+@@ # frozen_string_literal: true\n# rubocop:disable Lint,Layout/LineLength,Layout/SpaceInsideHashLiteralBraces\n\nmodule JWT\n  # rubocop:disable-next Layout\n  module JWK\n    class KidAsKeyDigest\n      def initialize(jwk)\n        @jwk = jwk\n      end\n\n      def generate\n        @jwk.key_digest\n      end\n    # rubocop:enable Layout/Bogus\n    end\n  end\nend\n
+2 1 Layout/EmptyLineAfterMagicComment corrected Expected at least 1 empty line after magic comments; found 0.
+3 24 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+3 42 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/SpaceInsideHashLiteralBraces`.
+=> # frozen_string_literal: true\n\n# rubocop:disable Lint\n\nmodule JWT\n  # rubocop:disable-next Layout\n  module JWK\n    class KidAsKeyDigest\n      def initialize(jwk)\n        @jwk = jwk\n      end\n\n      def generate\n        @jwk.key_digest\n      end\n    # rubocop:enable Layout/Bogus\n    end\n  end\nend\n
+@@ # rubocop:enable Foo/Bar\nrequire_relative '../../spec_helper'\n# rubocop:todo Metrics\nrequire 'set'\nrequire_relative 'shared/collect'\n\n# rubocop:disable-next Lint/RedundantCopEnableDirective # other text\ndescribe "Set#collect!" do\n  # rubocop:disable Layout\n  it_behaves_like :set_collect_bang, :collect!\nend\n# rubocop:enable-next Layout/IndentationWidth\n
+1 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Foo/Bar.
+2 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics` department.
+5 2 Layout/CommentIndentation corrected Incorrect indentation detected (column 1 instead of 0).
+6 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Lint/RedundantCopEnableDirective`.
+8 3 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout` department.
+11 1 Lint/RedundantCopDisableDirective corrected Unnecessary enabling of `Layout/IndentationWidth`.
+=> require_relative '../../spec_helper'\nrequire 'set'\nrequire_relative 'shared/collect'\n\n# # other text\ndescribe "Set#collect!" do\n  it_behaves_like :set_collect_bang, :collect!\nend\n
+@@ module Cucumber\n  module LoadPath\n    def add_dirs(*dirs)\n      dirs.each do |dir|\n        $LOAD_PATH.unshift(dir) unless $LOAD_PATH.include?(dir)\n      # rubocop:push -Layout/SpaceAroundOperators # other text\n      end\n    end\n# rubocop:enable Lint/RedundantCopEnableDirective\n\n    module_function :add_dirs\n  end\nend\n\nCucumber::LoadPath.add_dirs('lib')\n
+6 7 Layout/CommentIndentation corrected Incorrect indentation detected (column 6 instead of 8).
+9 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 4).
+9 3 Layout/IndentationWidth corrected Use 2 (not 6) spaces for indentation.
+9 9 Layout/IndentationConsistency corrected Inconsistent indentation detected.
+9 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Lint/RedundantCopEnableDirective.
+=> module Cucumber\n  module LoadPath\n    def add_dirs(*dirs)\n      dirs.each do |dir|\n        $LOAD_PATH.unshift(dir) unless $LOAD_PATH.include?(dir)\n        # rubocop:push -Layout/SpaceAroundOperators # other text\n      end\n    end\n    module_function :add_dirs\n  end\nend\n\nCucumber::LoadPath.add_dirs('lib')\n
+@@ # frozen_string_literal: true\n\n# rubocop:pop # other text\nmodule Mail # rubocop:disable Style\n  class Address\n    # rubocop:enable Layout/TrailingWhitespace\n    def ==(other_address) # rubocop:todo-next Metrics\n      other_address.is_a?(Mail::Address) && to_s == other_address.to_s\n    end\n  end\nend # rubocop:disable Layout/ArgumentAlignment # other text\n
+3 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+4 13 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Style` department.
+6 3 Layout/IndentationWidth corrected Use 2 (not 6) spaces for indentation.
+6 22 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/TrailingWhitespace.
+6 27 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Metrics` (unknown cop).
+7 3 Layout/IndentationWidth corrected Use 2 (not -2) spaces for indentation.
+8 5 Layout/DefEndAlignment corrected `end` at 8, 4 is not aligned with `def` at 6, 8.
+10 5 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/ArgumentAlignment`.
+=> # frozen_string_literal: true\n\n# other text\nmodule Mail\n  class Address\n    def ==(other_address) # rubocop:todo-next Metrics\n      other_address.is_a?(Mail::Address) && to_s == other_address.to_s\n    end\n  end\nend # # other text\n
+@@ require_relative '../../../../spec_helper'\nrequire 'net/http'\n# rubocop:pop\n\ndescribe "Net::HTTPResponse#response" do\n  # rubocop:pop # other text\n  # rubocop:todo all\n  it "returns self" do\n    res = Net::HTTPUnknownResponse.new("1.0", "???", "test response")\n    res.response.should equal(res)\n  end\nend\n# rubocop:enable Layout/IndentationWidth -- reason here\n
+3 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+5 3 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of all cops.
+6 3 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+10 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/IndentationWidth.
+=> require_relative '../../../../spec_helper'\nrequire 'net/http'\ndescribe "Net::HTTPResponse#response" do\n  # other text\n  it "returns self" do\n    res = Net::HTTPUnknownResponse.new("1.0", "???", "test response")\n    res.response.should equal(res)\n  end\nend\n
+@@ require_relative '../../spec_helper'\nrequire_relative '../../shared/queue/close'\n\n# rubocop:todo-next Lint/RedundantCopDisableDirective # other text\n# rubocop:todo Foo/Bar\ndescribe "Queue#close" do\n  it_behaves_like :queue_close, :close, -> { Queue.new }\nend\n# rubocop:disable Metrics/MethodLength,Layout/LineLength,Style/LineLength\n# rubocop:todo Layout/ArgumentAlignment\n
+5 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Foo/Bar` (unknown cop).
+9 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/LineLength`, `Metrics/MethodLength`, `Style/LineLength` (did you mean `Layout/LineLength`?).
+10 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/ArgumentAlignment`.
+=> require_relative '../../spec_helper'\nrequire_relative '../../shared/queue/close'\n\n# rubocop:todo-next Lint/RedundantCopDisableDirective # other text\n# rubocop:todo Foo/Bar\ndescribe "Queue#close" do\n  it_behaves_like :queue_close, :close, -> { Queue.new }\nend\n# rubocop:disable Metrics/MethodLength,Layout/LineLength,Style/LineLength\n
+@@ # Add your own tasks in files placed in lib/tasks ending in .rake,\n# for example lib/tasks/capistrano.rake, and they will automatically be available to Rake.\n# rubocop:pop\n# rubocop:disable Layout/ArgumentAlignment,Lint/Syntax\n\nrequire File.expand_path('../config/application', __FILE__)\n\nDummy::Application.load_tasks\n# rubocop:enable-next LineLength\n# rubocop:enable-next Layout\n
+3 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+3 19 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/ArgumentAlignment`.
+8 1 Lint/RedundantCopDisableDirective left Unnecessary enabling of `LineLength` (did you mean `Layout/LineLength`?).
+9 1 Lint/RedundantCopDisableDirective left Unnecessary enabling of `Layout` (unknown cop).
+=> # Add your own tasks in files placed in lib/tasks ending in .rake,\n# for example lib/tasks/capistrano.rake, and they will automatically be available to Rake.\n# rubocop:disable Lint/Syntax\n\nrequire File.expand_path('../config/application', __FILE__)\n\nDummy::Application.load_tasks\n# rubocop:enable-next LineLength\n# rubocop:enable-next Layout\n
+@@ # frozen_string_literal: true\n\n# rubocop:enable Lint/RedundantCopDisableDirective -- reason here\nrequire_relative "version_gem/version"\nrequire_relative "version_gem/basic"\nrequire_relative "version_gem/epoch"\n\n# Namespace of this library\nmodule VersionGem\nend # rubocop:enable all\n\nVersionGem::Version.class_eval do # rubocop:disable Layout/ArgumentAlignment\n  extend VersionGem::Basic\nend\n
+3 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Lint/RedundantCopDisableDirective.
+11 35 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/ArgumentAlignment`.
+=> # frozen_string_literal: true\n\nrequire_relative "version_gem/version"\nrequire_relative "version_gem/basic"\nrequire_relative "version_gem/epoch"\n\n# Namespace of this library\nmodule VersionGem\nend # rubocop:enable all\n\nVersionGem::Version.class_eval do\n  extend VersionGem::Basic\nend\n
+@@ # frozen_string_literal: true\n# rubocop:disable Layout/ArgumentAlignment\n# rubocop:disable Layout # other text\n\nrequire_relative "../lib/tty-prompt"\n\nprompt = TTY::Prompt.new\n\nalfabet = ("A".."Z").to_a\n# rubocop:disable Foo/Bar,Metrics,Layout/LineLength\n\n# rubocop:pop -- reason here\nanswer = prompt.select("Which letter?", alfabet, per_page: 7, cycle: true, default: 5)\n\nputs answer.inspect\n
+1 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 1).
+1 2 Layout/CommentIndentation corrected Incorrect indentation detected (column 1 instead of 0).
+2 1 Layout/EmptyLineAfterMagicComment corrected Expected at least 1 empty line after magic comments; found 0.
+3 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/ArgumentAlignment`.
+3 2 Layout/CommentIndentation corrected Incorrect indentation detected (column 1 instead of 0).
+4 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout` department.
+10 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Metrics` department, `Foo/Bar` (unknown cop), `Layout/LineLength`.
+12 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+=> # frozen_string_literal: true\n\n# # # other text\n\nrequire_relative "../lib/tty-prompt"\n\nprompt = TTY::Prompt.new\n\nalfabet = ("A".."Z").to_a\n# rubocop:disable Foo/Bar,Metrics,Layout/LineLength\n\nanswer = prompt.select("Which letter?", alfabet, per_page: 7, cycle: true, default: 5)\n\nputs answer.inspect\n
+@@ # frozen_string_literal: true\n\nmodule Bullet\n  module Registry\n    # rubocop:push -- reason here\n    class Object < Base\n      def add(bullet_key)\n        super(bullet_key.bullet_class_name, bullet_key)\n      end\n\n      def include?(bullet_key)\n        super(bullet_key.bullet_class_name, bullet_key)\n      end\n    # rubocop:disable Layout/EmptyLines,Layout/ArgumentAlignment,Metrics\n    end\n  end\nend\n
+14 5 Layout/CommentIndentation corrected Incorrect indentation detected (column 4 instead of 6).
+14 7 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics` department, `Layout/ArgumentAlignment`, `Layout/EmptyLines`.
+=> # frozen_string_literal: true\n\nmodule Bullet\n  module Registry\n    # rubocop:push -- reason here\n    class Object < Base\n      def add(bullet_key)\n        super(bullet_key.bullet_class_name, bullet_key)\n      end\n\n      def include?(bullet_key)\n        super(bullet_key.bullet_class_name, bullet_key)\n      end\n    end\n  end\nend\n
+@@ # frozen_string_literal: true\n\nmodule Rails\n  module Command\n    # rubocop:disable-next Layout/EmptyLines,Layout/TrailingWhitespace,Style/StringLiterals\n    class AboutCommand < Base # :nodoc:\n      desc "about", "List versions of all Rails frameworks and the environment"\n      def perform\n        boot_application! # rubocop:push\n\n        say Rails::Info\n      end\n    end\n  end # rubocop:disable Layout\nend\n
+5 5 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/EmptyLines`, `Layout/TrailingWhitespace`, `Style/StringLiterals`.
+14 7 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout` department.
+=> # frozen_string_literal: true\n\nmodule Rails\n  module Command\n    class AboutCommand < Base # :nodoc:\n      desc "about", "List versions of all Rails frameworks and the environment"\n      def perform\n        boot_application! # rubocop:push\n\n        say Rails::Info\n      end\n    end\n  end\nend\n
+@@ # rubocop:pop # other text\n# rubocop:todo LineLength\nrequire_relative '../../../spec_helper'\nrequire_relative 'shared/constants'\n# rubocop:pop\n\ndescribe "Digest::SHA384#inspect" do\n\n  it "returns a Ruby object representation" do\n    cur_digest = Digest::SHA384.new\n    cur_digest.inspect.should == "#<#{SHA384Constants::Klass}: #{cur_digest.hexdigest()}>"\n  # rubocop:pop other\n  end\n# rubocop:disable all other\n\nend\n
+1 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+2 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+5 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+7 3 Layout/IndentationWidth corrected Use 2 (not 6) spaces for indentation.
+7 5 Layout/IndentationWidth corrected Use 2 (not -2) spaces for indentation.
+8 1 Layout/EmptyLinesAroundBlockBody corrected Extra empty line detected at block body beginning.
+8 5 Layout/IndentationConsistency corrected Inconsistent indentation detected.
+8 9 Layout/IndentationConsistency corrected Inconsistent indentation detected.
+9 7 Layout/BlockAlignment corrected `end` at 9, 6 is not aligned with `it "returns a Ruby object representation" do` at 6, 2.
+12 3 Layout/CommentIndentation corrected Incorrect indentation detected (column 2 instead of 4).
+12 3 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+=> # other text\nrequire_relative '../../../spec_helper'\nrequire_relative 'shared/constants'\ndescribe "Digest::SHA384#inspect" do\n  it "returns a Ruby object representation" do\n    cur_digest = Digest::SHA384.new\n    cur_digest.inspect.should == "#<#{SHA384Constants::Klass}: #{cur_digest.hexdigest()}>"\n  end\n# rubocop:disable all other\n\nend\n
+@@ # rubocop:disable Metrics/MethodLength\n\n# Part of Audit Log.\n# The default logger implementation injects a comment as the first line of the\n# log file, which makes it an invalid JSON file. No way to disable that other than monkey-patching.\n\nclass Logger::LogDevice\n  def add_log_header(file); end # rubocop:enable-next all\n# rubocop:disable-next Style/LineLength, Layout/ArgumentAlignment, Lint/RedundantCopDisableDirective\nend
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/MethodLength`.
+6 33 Lint/RedundantCopDisableDirective left Unnecessary enabling of all cops.
+9 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 2).
+10 4 Layout/TrailingEmptyLines corrected Final newline missing.
+=> # Part of Audit Log.\n# The default logger implementation injects a comment as the first line of the\n# log file, which makes it an invalid JSON file. No way to disable that other than monkey-patching.\n\nclass Logger::LogDevice\n  def add_log_header(file); end # rubocop:enable-next all\n  # rubocop:disable-next Style/LineLength, Layout/ArgumentAlignment, Lint/RedundantCopDisableDirective\nend\n
+@@ require_relative '../../spec_helper'\n# rubocop:next +Layout/LineLength +Layout/LineLength\nrequire 'etc'\n\n# rubocop:enable-next Layout/SpaceInsideHashLiteralBraces, Layout/Bogus\n# rubocop:disable Style/LineLength, Lint/Syntax -- reason here\ndescribe "Etc.systmpdir" do # rubocop:disable-next LineLength # other text\n  it "returns a String" do\n    Etc.systmpdir.should be_an_instance_of(String) # rubocop:push # other text\n  end\nend\n
+6 19 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Style/LineLength` (did you mean `Layout/LineLength`?).
+7 29 Lint/RedundantCopDisableDirective left Unnecessary disabling of `LineLength` (did you mean `Layout/LineLength`?).
+=> require_relative '../../spec_helper'\n# rubocop:next +Layout/LineLength +Layout/LineLength\nrequire 'etc'\n\n# rubocop:enable-next Layout/SpaceInsideHashLiteralBraces, Layout/Bogus\n# rubocop:disable Style/LineLength, Lint/Syntax -- reason here\ndescribe "Etc.systmpdir" do # rubocop:disable-next LineLength # other text\n  it "returns a String" do\n    Etc.systmpdir.should be_an_instance_of(String) # rubocop:push # other text\n  end\nend\n
+@@ # frozen_string_literal: true\n\nrequire 'spec_helper'\nrequire 'runners/unified'\n\nbase = "#{CURRENT_PATH}/spec_tests/data/index_management"\n# rubocop:disable Lint\nINDEX_MANAGEMENT_UNIFIED_TESTS = Dir.glob("#{base}/**/*.yml").sort\n\n# rubocop:disable RSpec/EmptyExampleGroup\ndescribe 'index management unified spec tests' do\n  define_unified_spec_tests(base, INDEX_MANAGEMENT_UNIFIED_TESTS)\nend\n# rubocop:enable RSpec/EmptyExampleGroup\n
+7 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Lint` department.
+9 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `RSpec/EmptyExampleGroup` (unknown cop).
+=> # frozen_string_literal: true\n\nrequire 'spec_helper'\nrequire 'runners/unified'\n\nbase = "#{CURRENT_PATH}/spec_tests/data/index_management"\nINDEX_MANAGEMENT_UNIFIED_TESTS = Dir.glob("#{base}/**/*.yml").sort\n\n# rubocop:disable RSpec/EmptyExampleGroup\ndescribe 'index management unified spec tests' do\n  define_unified_spec_tests(base, INDEX_MANAGEMENT_UNIFIED_TESTS)\nend\n# rubocop:enable RSpec/EmptyExampleGroup\n
+@@ # rubocop:disable all\nmodule Bundler::URI\n  # rubocop:todo Layout/SpaceAroundOperators,Metrics -- reason here\n  # :stopdoc:\n  VERSION_CODE = '010003'.freeze\n  # rubocop:enable Layout/Bogus\n  # rubocop:push +Layout/LineLength\n  VERSION = VERSION_CODE.scan(/../).collect{|n| n.to_i}.join('.').freeze\n  # rubocop:enable-next all\n  # :startdoc:\n# rubocop:disable Style/LineLength, Lint/RedundantCopEnableDirective, Layout/LineLenght\nend\n
+1 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of all cops.
+3 3 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics` department, `Layout/SpaceAroundOperators`.
+4 5 Layout/CommentIndentation corrected Incorrect indentation detected (column 4 instead of 2).
+4 20 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/Bogus.
+5 45 Layout/SpaceInsideBlockBraces corrected Space between { and | missing.
+5 56 Layout/SpaceInsideBlockBraces corrected Space missing inside }.
+6 44 Layout/SpaceBeforeBlockBraces corrected Space missing to the left of {.
+6 44 Layout/SpaceInsideBlockBraces corrected Space between { and | missing.
+6 55 Layout/SpaceInsideBlockBraces corrected Space missing inside }.
+7 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 2).
+8 3 Layout/CommentIndentation corrected Incorrect indentation detected (column 2 instead of 0).
+8 3 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/LineLenght` (did you mean `Layout/LineLength`?), `Lint/RedundantCopEnableDirective`, `Style/LineLength` (did you mean `Layout/LineLength`?).
+9 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 2).
+=> module Bundler::URI\n  # :stopdoc:\n  VERSION_CODE = '010003'.freeze\n  # rubocop:push +Layout/LineLength\n  VERSION = VERSION_CODE.scan(/../).collect { |n| n.to_i }.join('.').freeze\n  # rubocop:enable-next all\n  # :startdoc:\n  # rubocop:disable Style/LineLength, Lint/RedundantCopEnableDirective, Layout/LineLenght\nend\n
+@@ class Specinfra::Command::Freebsd::Base::Port < Specinfra::Command::Base::Port\n  class << self\n    def check_is_listening(port, options={})\n      # rubocop:pop\n      regexp = ":#{port} "\n      # rubocop:todo Metrics/MethodLength -- reason here\n      "sockstat -46l -p #{port} | grep -- #{escape(regexp)}"\n    end\n  end\nend\n# rubocop:disable Lint/RedundantCopEnableDirective\n# rubocop:todo Layout , Layout/LineLenght , Layout/SpaceAroundOperators\n
+3 41 Layout/SpaceAroundEqualsInParameterDefault corrected Surrounding space missing in default value assignment.
+4 5 Layout/IndentationWidth corrected Use 2 (not 8) spaces for indentation.
+4 7 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+5 7 Layout/CommentIndentation corrected Incorrect indentation detected (column 6 instead of 12).
+5 7 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/MethodLength`.
+5 13 Layout/CommentIndentation corrected Incorrect indentation detected (column 12 instead of 6).
+6 7 Layout/IndentationConsistency corrected Inconsistent indentation detected.
+6 13 Layout/IndentationConsistency corrected Inconsistent indentation detected.
+9 1 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout` (unknown cop), `Layout/LineLenght` (did you mean `Layout/LineLength`?), `Layout/SpaceAroundOperators`.
+10 1 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Lint/RedundantCopEnableDirective`.
+=> class Specinfra::Command::Freebsd::Base::Port < Specinfra::Command::Base::Port\n  class << self\n    def check_is_listening(port, options = {})\n      regexp = ":#{port} "\n      "sockstat -46l -p #{port} | grep -- #{escape(regexp)}"\n    end\n  end\nend\n# rubocop:todo Layout , Layout/LineLenght , Layout/SpaceAroundOperators\n
+@@ # rubocop:disable Lint/Syntax other\nrequire 'forwardable' # rubocop:next +Layout/Bogus +Layout/Bogus\nmodule JIRA\n  class HTTPError < StandardError\n    extend Forwardable\n\n    def_instance_delegators :@response, :code\n    attr_reader :response, :message\n\n    def initialize(response)\n      @response = response\n      @message = response.try(:message).presence || response.try(:body)\n    # rubocop:pop\n    end\n  # rubocop:disable Lint/RedundantCopEnableDirective\n  end\nend\n
+2 39 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/Bogus` (did you mean `Layout/DotPosition`?).
+13 5 Layout/CommentIndentation corrected Incorrect indentation detected (column 4 instead of 6).
+13 5 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+13 11 Layout/DefEndAlignment corrected `end` at 13, 10 is not aligned with `def` at 10, 4.
+14 5 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Lint/RedundantCopEnableDirective`.
+15 3 Layout/CommentIndentation corrected Incorrect indentation detected (column 2 instead of 4).
+=> # rubocop:disable Lint/Syntax other\nrequire 'forwardable' # rubocop:next +Layout/Bogus +Layout/Bogus\nmodule JIRA\n  class HTTPError < StandardError\n    extend Forwardable\n\n    def_instance_delegators :@response, :code\n    attr_reader :response, :message\n\n    def initialize(response)\n      @response = response\n      @message = response.try(:message).presence || response.try(:body)\n    end\n  end\nend\n
+@@ # frozen_string_literal: true\n\nrequire_relative '../test_helper'\n\nrequire 'zip/ioextras'\n\n# rubocop:enable Layout/Bogus,Layout/LineLenght\nclass FakeIOTest < Minitest::Test\n  class FakeIOUsingClass\n    include ::Zip::IOExtras::FakeIO\n  end\n\n  def test_kind_of?\n    obj = FakeIOUsingClass.new\n\n    assert(obj.kind_of?(Object))\n    assert(obj.kind_of?(FakeIOUsingClass))\n    assert(obj.kind_of?(IO))\n    assert(!obj.kind_of?(Integer))\n    assert(!obj.kind_of?(String))\n  end\nend\n
+7 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/Bogus.
+7 31 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/LineLenght.
+=> # frozen_string_literal: true\n\nrequire_relative '../test_helper'\n\nrequire 'zip/ioextras'\n\nclass FakeIOTest < Minitest::Test\n  class FakeIOUsingClass\n    include ::Zip::IOExtras::FakeIO\n  end\n\n  def test_kind_of?\n    obj = FakeIOUsingClass.new\n\n    assert(obj.kind_of?(Object))\n    assert(obj.kind_of?(FakeIOUsingClass))\n    assert(obj.kind_of?(IO))\n    assert(!obj.kind_of?(Integer))\n    assert(!obj.kind_of?(String))\n  end\nend\n
+@@ require_relative '../../../spec_helper'\nrequire_relative '../fixtures/classes'\nrequire_relative 'shared/basic'\nrequire_relative 'shared/float'\n\ndescribe "String#unpack with format 'G'" do\n  # rubocop:disable Layout/LineLenght -- reason here\n  it_behaves_like :string_unpack_basic, 'G'\n  it_behaves_like :string_unpack_double_be, 'G'\nend\n\ndescribe "String#unpack with format 'g'" do\n  it_behaves_like :string_unpack_basic, 'g'\n  it_behaves_like :string_unpack_float_be, 'g'\nend\n
+7 3 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/LineLenght` (did you mean `Layout/LineLength`?).
+=> require_relative '../../../spec_helper'\nrequire_relative '../fixtures/classes'\nrequire_relative 'shared/basic'\nrequire_relative 'shared/float'\n\ndescribe "String#unpack with format 'G'" do\n  # rubocop:disable Layout/LineLenght -- reason here\n  it_behaves_like :string_unpack_basic, 'G'\n  it_behaves_like :string_unpack_double_be, 'G'\nend\n\ndescribe "String#unpack with format 'g'" do\n  it_behaves_like :string_unpack_basic, 'g'\n  it_behaves_like :string_unpack_float_be, 'g'\nend\n
+@@ require "spec_helper"\nrequire "hamster/set"\n\ndescribe Hamster::Set do\n  [:size, :length].each do |method|\n    describe "##{method}" do\n      [\n        # rubocop:pop # other text\n        # rubocop:push +Layout/EmptyLines +Layout/SpaceAroundOperators\n        [[], 0],\n        [["A"], 1],\n        [%w[A B C], 3],\n      ].each do |values, result|\n        it "returns #{result} for #{values.inspect}" do\n          S[*values].send(method).should == result\n        end\n      end\n    end\n  end\nend
+8 9 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+20 4 Layout/TrailingEmptyLines corrected Final newline missing.
+=> require "spec_helper"\nrequire "hamster/set"\n\ndescribe Hamster::Set do\n  [:size, :length].each do |method|\n    describe "##{method}" do\n      [\n        # other text\n        # rubocop:push +Layout/EmptyLines +Layout/SpaceAroundOperators\n        [[], 0],\n        [["A"], 1],\n        [%w[A B C], 3],\n      ].each do |values, result|\n        it "returns #{result} for #{values.inspect}" do\n          S[*values].send(method).should == result\n        end\n      end\n    end\n  end\nend\n
+@@ module Fog # rubocop:disable Layout/LineLenght\n  module OpenStack\n    class Identity\n      class V3\n        class Real\n          def grant_project_user_role(id, user_id, role_id)\n            # rubocop:next -Layout/EmptyLines\n            request(\n              :expects => [204],\n              :method  => 'PUT',\n              :path    => "projects/#{id}/users/#{user_id}/roles/#{role_id}"\n            )\n          end\n        end\n\n        class Mock\n        end\n      end\n    end\n  end\nend\n
+1 12 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/LineLenght` (did you mean `Layout/LineLength`?).
+10 15 Layout/HashAlignment corrected Align the keys of a hash literal if they span more than one line.
+11 15 Layout/HashAlignment corrected Align the keys of a hash literal if they span more than one line.
+=> module Fog # rubocop:disable Layout/LineLenght\n  module OpenStack\n    class Identity\n      class V3\n        class Real\n          def grant_project_user_role(id, user_id, role_id)\n            # rubocop:next -Layout/EmptyLines\n            request(\n              :expects => [204],\n              :method => 'PUT',\n              :path => "projects/#{id}/users/#{user_id}/roles/#{role_id}"\n            )\n          end\n        end\n\n        class Mock\n        end\n      end\n    end\n  end\nend\n
+@@ # frozen_string_literal: true\n\nrequire "bundler/gem_tasks"\nrequire "rake/testtask"\nrequire "rake/clean"\n# rubocop:pop\n# rubocop:enable Layout/Bogus -- reason here\n# rubocop:push\n\nRake::TestTask.new(:test) do |t|\n  t.libs << "test/lib"\n  t.ruby_opts << "-rhelper"\n  # rubocop:disable-next Lint/RedundantCopEnableDirective,Metrics/MethodLength other\n  t.test_files = FileList["test/**/test_*.rb"]\n# rubocop:pop\nend\n\ntask :default => :test\n# rubocop:enable Layout/ArgumentAlignment -- reason here\n
+6 1 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+7 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/Bogus.
+11 3 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Lint/RedundantCopEnableDirective`, `Metrics/MethodLength`.
+15 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 2).
+19 18 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/ArgumentAlignment.
+=> # frozen_string_literal: true\n\nrequire "bundler/gem_tasks"\nrequire "rake/testtask"\nrequire "rake/clean"\n# rubocop:push\n\nRake::TestTask.new(:test) do |t|\n  t.libs << "test/lib"\n  t.ruby_opts << "-rhelper" # other\n  t.test_files = FileList["test/**/test_*.rb"]\n  # rubocop:pop\nend\n\ntask :default => :test\n
+@@ # frozen_string_literal: true\n\nmodule ActionView\n  module ModelNaming # :nodoc:\n    # Converts the given object to an Active Model compliant one.\n    def convert_to_model(object)\n      object.respond_to?(:to_model) ? object.to_model : object\n    end\n\n    def model_name_from_record_or_class(record_or_class)\n      # rubocop:disable Foo/Bar,Lint/Syntax\n      convert_to_model(record_or_class).model_name\n    end\n  end\n# rubocop:disable Style/StringLiterals other\n# rubocop:disable Layout/EmptyLines\nend\n
+11 25 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Foo/Bar` (unknown cop).
+15 3 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Style/StringLiterals`.
+16 1 Layout/CommentIndentation corrected Incorrect indentation detected (column 0 instead of 2).
+16 3 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/EmptyLines`.
+=> # frozen_string_literal: true\n\nmodule ActionView\n  module ModelNaming # :nodoc:\n    # Converts the given object to an Active Model compliant one.\n    def convert_to_model(object)\n      object.respond_to?(:to_model) ? object.to_model : object\n    end\n\n    def model_name_from_record_or_class(record_or_class)\n      # rubocop:disable Foo/Bar,Lint/Syntax\n      convert_to_model(record_or_class).model_name\n    end\n  end # other\nend\n
+@@ module RR\n  # rubocop:disable Lint/Syntax, Layout/IndentationWidth\n  # rubocop:pop other\n  module Integrations\n    class MinitestActiveSupport < MiniTest4ActiveSupport\n      def parent_adapter_class\n        Minitest\n      end\n# rubocop:disable all -- reason here\n\n      def name\n        'Minitest + ActiveSupport'\n      end\n    end\n\n    # rubocop:push\n    RR.register_adapter MinitestActiveSupport\n  end\nend # rubocop:disable-next Layout/SpaceInsideHashLiteralBraces, Metrics/MethodLength, LineLength other\n
+2 3 Layout/CommentIndentation corrected Incorrect indentation detected (column 2 instead of 4).
+3 3 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+18 5 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/SpaceInsideHashLiteralBraces`, `LineLength` (did you mean `Layout/LineLength`?), `Metrics/MethodLength`.
+=> module RR\n    # rubocop:disable Lint/Syntax, Layout/IndentationWidth\n    module Integrations\n    class MinitestActiveSupport < MiniTest4ActiveSupport\n      def parent_adapter_class\n        Minitest\n      end\n# rubocop:disable all -- reason here\n\n      def name\n        'Minitest + ActiveSupport'\n      end\n    end\n\n    # rubocop:push\n    RR.register_adapter MinitestActiveSupport\n  end\nend # rubocop:disable-next Layout/SpaceInsideHashLiteralBraces, Metrics/MethodLength, LineLength other\n
+@@ # frozen_string_literal: true\n\nmodule AppStoreConnect\n  module Requests\n    module V1\n      module InAppPurchaseLocalization\n        class Create < Request::Body\n          data do\n            type 'inAppPurchaseLocalizations'\n\n            attributes do\n              property :description\n              property :locale, required: true\n              property :name, required: true\n            end\n          end\n        end\n      end\n    # rubocop:enable all\n    # rubocop:push -- reason here\n    end\n  end\nend\n
+20 5 Layout/CommentIndentation corrected Incorrect indentation detected (column 4 instead of 6).
+=> # frozen_string_literal: true\n\nmodule AppStoreConnect\n  module Requests\n    module V1\n      module InAppPurchaseLocalization\n        class Create < Request::Body\n          data do\n            type 'inAppPurchaseLocalizations'\n\n            attributes do\n              property :description\n              property :locale, required: true\n              property :name, required: true\n            end\n          end\n        end\n      end\n      # rubocop:enable all\n      # rubocop:push -- reason here\n    end\n  end\nend\n
+@@ # -*- coding: utf-8 -*- #\n# frozen_string_literal: true\n\ndescribe Rouge::Lexers::Ceylon do\n  let(:subject) { Rouge::Lexers::Ceylon.new }\n\n  describe 'guessing' do\n    include Support::Guessing\n\n    it 'guesses by filename' do\n      # rubocop:next -Layout/TrailingWhitespace +Layout\n      assert_guess :filename => 'foo.ceylon'\n    end\n\n    # rubocop:enable Layout/ArgumentAlignment\n    it 'guesses by mimetype' do\n      # rubocop:disable Lint/Syntax other\n      assert_guess :mimetype => 'text/x-ceylon'\n    end\n  end\nend\n
+15 9 Layout/IndentationConsistency corrected Inconsistent indentation detected.
+15 22 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/ArgumentAlignment.
+16 3 Layout/CommentIndentation corrected Incorrect indentation detected (column 2 instead of 6).
+17 3 Layout/IndentationWidth corrected Use 2 (not -2) spaces for indentation.
+18 5 Layout/BlockAlignment corrected `end` at 18, 4 is not aligned with `it 'guesses by mimetype' do` at 15, 8.
+=> # -*- coding: utf-8 -*- #\n# frozen_string_literal: true\n\ndescribe Rouge::Lexers::Ceylon do\n  let(:subject) { Rouge::Lexers::Ceylon.new }\n\n  describe 'guessing' do\n    include Support::Guessing\n\n    it 'guesses by filename' do\n      # rubocop:next -Layout/TrailingWhitespace +Layout\n      assert_guess :filename => 'foo.ceylon'\n    end\n\n    it 'guesses by mimetype' do\n      # rubocop:disable Lint/Syntax other\n      assert_guess :mimetype => 'text/x-ceylon'\n    end\n  end\nend\n
+@@ module Fog\n  module Network # rubocop:disable Lint/Syntax, LineLength, Layout/LineLenght -- reason here\n    class StormOnDemand\n      # rubocop:pop\n      class Real # rubocop:push +Layout/SpaceAroundOperators # other text\n        def create_pool(options = {})\n          request(\n            :path => "/Network/Pool/create",\n            :body => Fog::JSON.encode(:params => options) # rubocop:push -Layout/SpaceAroundOperators\n          )\n        end\n      # rubocop:disable Metrics/MethodLength\n      end\n    end\n  end\nend\n
+2 49 Lint/RedundantCopDisableDirective left Unnecessary disabling of `Layout/LineLenght` (did you mean `Layout/LineLength`?).
+2 49 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Layout/LineLength`.
+4 5 Layout/IndentationWidth corrected Use 2 (not 8) spaces for indentation.
+4 7 Lint/RedundantCopEnableDirective corrected Unnecessary `rubocop:pop` without a matching `rubocop:push`.
+5 3 Layout/IndentationWidth corrected Use 2 (not -4) spaces for indentation.
+11 9 Layout/CommentIndentation corrected Incorrect indentation detected (column 8 instead of 14).
+11 9 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Metrics/MethodLength`.
+12 7 Layout/CommentIndentation corrected Incorrect indentation detected (column 6 instead of 8).
+12 7 Layout/EndAlignment corrected `end` at 12, 6 is not aligned with `class` at 4, 12.
+=> module Fog\n  module Network # rubocop:disable Lint/Syntax, Layout/LineLenght -- reason here\n    class StormOnDemand\n      class Real # rubocop:push +Layout/SpaceAroundOperators # other text\n        def create_pool(options = {})\n          request(\n            :path => "/Network/Pool/create",\n            :body => Fog::JSON.encode(:params => options) # rubocop:push -Layout/SpaceAroundOperators\n          )\n        end\n      end\n    end\n  end\nend\n
+@@ if Object.const_defined? :Complex\n  unless Complex.method_defined? :to_r # rubocop:push\n    class Complex\n      # rubocop:disable-next Lint/RedundantCopEnableDirective -- reason here\n      def to_r\n        raise RangeError, "Can't convert #{self} into Rational" unless imag.eql?(0)\n        real.to_r\n      end\n    end\n  # rubocop:enable Layout/EmptyLines,Layout/SpaceInsideHashLiteralBraces,Layout/ArgumentAlignment\n  # rubocop:next -Layout/EmptyLines -Layout\n  # rubocop:push +Layout/IndentationWidth # other text\n  end\nend\n
+4 7 Lint/RedundantCopDisableDirective corrected Unnecessary disabling of `Lint/RedundantCopEnableDirective`.
+6 9 Layout/EmptyLineAfterGuardClause corrected Add empty line after guard clause.
+10 20 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/EmptyLines.
+10 38 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/SpaceInsideHashLiteralBraces.
+10 74 Lint/RedundantCopEnableDirective corrected Unnecessary enabling of Layout/ArgumentAlignment.
+11 9 Layout/CommentIndentation corrected Incorrect indentation detected (column 8 instead of 4).
+12 3 Layout/CommentIndentation corrected Incorrect indentation detected (column 2 instead of 4).
+=> if Object.const_defined? :Complex\n  unless Complex.method_defined? :to_r # rubocop:push\n    class Complex\n      def to_r\n        raise RangeError, "Can't convert #{self} into Rational" unless imag.eql?(0)\n\n        real.to_r\n      end\n    end\n    # rubocop:next -Layout/EmptyLines -Layout\n    # rubocop:push +Layout/IndentationWidth # other text\n  end\nend\n

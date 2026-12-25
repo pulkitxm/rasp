@@ -31,16 +31,29 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn rasp(root: &Path, rubocop: &Path, args: &[&str]) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+    run(command(root, args).env("RASP_RUBOCOP", rubocop))
+}
+
+fn built_in(root: &Path, args: &[&str]) -> String {
+    run(command(root, args)
+        .env_remove("RASP_RUBOCOP")
+        .env("PATH", ""))
+}
+
+fn command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
         .args(args)
         .current_dir(root)
-        .env("RASP_RUBOCOP", rubocop)
         .env("RASP_NO_CACHE", "1")
         .env("RAYON_NUM_THREADS", "1")
         .env("NO_COLOR", "1")
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap();
+        .env_remove("GITHUB_ACTIONS");
+    command
+}
+
+fn run(command: &mut Command) -> String {
+    let output = command.output().unwrap();
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -416,25 +429,33 @@ fn options_of_the_project_do_not_change_what_formatting_does() {
     let Some(rubocop) = official() else {
         return;
     };
-    for options in [
-        "--display-only-correctable\n",
-        "--display-only-safe-correctable\n",
-        "--auto-gen-config\n",
-        "--auto-gen-config --exclude-limit 3\n",
-        "--regenerate-todo\n",
-        "--fail-fast\n",
-        "-A\n",
-        "--only Style\n",
+    let source = "if x\n  puts  \"b\"\nend\n";
+    for (options, is_followed) in [
+        ("--display-only-correctable\n", true),
+        ("--display-only-safe-correctable\n", true),
+        ("--auto-gen-config\n", true),
+        ("--auto-gen-config --exclude-limit 3\n", false),
+        ("--regenerate-todo\n", true),
+        ("--fail-fast\n", true),
+        ("-A\n", true),
+        ("--only Style\n", false),
     ] {
         for files in [&["a.rb"][..], &["a.rb", "b.rb"]] {
-            let texts = files
-                .iter()
-                .map(|name| (*name, "if x\n  puts  \"b\"\nend\n"));
+            let texts = files.iter().map(|name| (*name, source));
             let all: Vec<_> = texts.chain([(".rubocop", options)]).collect();
             let (_dir, root) = project(&all);
             let text = rasp(&root, &rubocop, &["fmt"]);
+            assert!(text.contains("out of .rubocop"), "{options}: {text}");
             for name in files {
-                let wanted = "if x\n  puts \"b\"\nend\n";
+                assert_eq!(read(&root, name), source, "{options}: {text}");
+            }
+            let text = built_in(&root, &["fmt"]);
+            let wanted = if is_followed {
+                "if x\n  puts \"b\"\nend\n"
+            } else {
+                source
+            };
+            for name in files {
                 assert_eq!(read(&root, name), wanted, "{options}: {text}");
             }
             assert!(!root.join(".rubocop_todo.yml").exists(), "{options}");

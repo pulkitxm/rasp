@@ -791,7 +791,7 @@ pub(crate) fn asks_git(folder: &Path) -> bool {
         .is_some_and(|name| OUTPUT_DIRS.iter().any(|output| name == *output))
 }
 
-fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
+pub(crate) fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
     is_pruned_name(start, dir, vendored) || is_virtualenv(dir)
 }
 
@@ -1127,6 +1127,12 @@ pub(crate) fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
         .ok()
 }
 
+pub(crate) fn is_stream(path: &Path) -> bool {
+    path == Path::new("/dev/stdin")
+        || path.starts_with("/dev/fd")
+        || path.starts_with("/proc/self/fd")
+}
+
 fn plainly_below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
     let below = path.to_str()?.strip_prefix(root.to_str()?)?;
     let below = below.strip_prefix('/')?;
@@ -1148,25 +1154,25 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
 }
 
 pub(crate) fn without_parents(path: &Path) -> PathBuf {
-    let is_parent = |part| part == Component::ParentDir;
-    let (true, Some(folder), Some(name)) = (
-        path.components().any(is_parent),
-        path.parent(),
-        path.file_name(),
-    ) else {
+    let parts: Vec<Component<'_>> = path.components().collect();
+    let Some(last) = parts.iter().rposition(|part| *part == Component::ParentDir) else {
         return path.to_path_buf();
     };
+    let (goes_up, below) = parts.split_at(last + 1);
     let mut plain = PathBuf::new();
-    for part in folder.components() {
-        if is_parent(part) {
+    for part in goes_up {
+        if *part == Component::ParentDir {
             _ = plain.pop();
         } else {
             plain.push(part);
         }
     }
-    let real = dunce::canonicalize(folder).unwrap_or_else(|_| plain.clone());
+    let folder: PathBuf = goes_up.iter().collect();
+    let real = dunce::canonicalize(&folder).unwrap_or_else(|_| plain.clone());
     let is_same = dunce::canonicalize(&plain).is_ok_and(|plain| plain == real);
-    if is_same { plain } else { real }.join(name)
+    let mut found = if is_same { plain } else { real };
+    found.extend(below);
+    found
 }
 
 pub(crate) fn skip_by_name(rel: &str) -> bool {

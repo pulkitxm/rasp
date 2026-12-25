@@ -135,6 +135,9 @@
     "daemon": {
       "$ref": "#/$defs/Daemon"
     },
+    "ruby": {
+      "$ref": "#/$defs/RubySettings"
+    },
     "check": {
       "$ref": "#/$defs/Gate"
     },
@@ -3353,6 +3356,16 @@
         "enabled": {
           "type": "boolean",
           "default": true
+        }
+      }
+    },
+    "RubySettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allow_unfollowed_settings": {
+          "type": "boolean",
+          "default": false
         }
       }
     },

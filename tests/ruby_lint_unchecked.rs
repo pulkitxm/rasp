@@ -155,7 +155,7 @@ fn a_ruby_file_that_rubocop_excludes_does_not_count_as_checked() {
 const ASKS_TO_STOP: (&str, &str) = (".rubocop", "--require ./node_modules/stop.rb\n");
 const STOPS_EARLY: (&str, &str) = (
     "node_modules/stop.rb",
-    "module StopsEarly\n  def initialize(options, store)\n    super(options.merge(fail_fast: true), store)\n  end\nend\nRuboCop::Runner.prepend(StopsEarly)\n",
+    "module StopsEarly\n  def initialize(options, store)\n    super(options.merge(fail_fast: true, parallel: false), store)\n  end\nend\nRuboCop::Runner.prepend(StopsEarly)\n",
 );
 
 #[test]
@@ -314,8 +314,8 @@ fn a_missing_plugin_invents_nothing_and_a_misspelled_cop_is_still_told() {
 fn a_local_cop_file_that_needs_a_missing_plugin_leaves_only_the_syntax_check() {
     for (text, told) in [
         (
-            "require 'rubocop-performance'\n",
-            "rubocop-performance and ./lib/cops.rb (cannot load such file -- rubocop-performance)",
+            "require 'rubocop-rake'\n",
+            "rubocop-rake and ./lib/cops.rb (cannot load such file -- rubocop-rake)",
         ),
         ("raise 'boom'\n", "rubocop-graphql and ./lib/cops.rb (boom)"),
     ] {
