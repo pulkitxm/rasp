@@ -66,12 +66,12 @@ fn sql_dialect<'de, D: serde::Deserializer<'de>>(
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn configure_sql(config: &SqlConfig) {
-    super::sql::configure(config.dialect.as_deref());
+pub(crate) fn configure_sql(root: &Path, only: Option<&SqlConfig>) {
+    super::sql::configure(root, only);
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn configure_sql(_: &SqlConfig) {}
+pub(crate) const fn configure_sql(_: &Path, _: Option<&SqlConfig>) {}
 
 #[cfg(feature = "sql")]
 pub(crate) fn say_sql_dialects() {
@@ -85,8 +85,7 @@ pub(crate) const fn say_sql_dialects() {}
 
 #[cfg(feature = "sql")]
 pub(crate) fn signs_of_sql_dialects(folder: &Path, files: &[String]) -> Option<String> {
-    let settings = crate::config::sql_settings(folder);
-    super::sql::signs_of(folder, files, settings.dialect.as_deref())
+    super::sql::signs_of(folder, files)
 }
 
 #[cfg(not(feature = "sql"))]

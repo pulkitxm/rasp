@@ -2226,6 +2226,41 @@ fn a_name_of_a_database_keeps_the_parser_from_choosing_another() {
 }
 
 #[test]
+fn the_dialect_of_a_config_in_a_folder_wins_there_and_nowhere_else() {
+    let mysql = "CREATE TABLE t (a int) ENGINE=InnoDB;\n";
+    let postgres = "CREATE EXTENSION a;\n";
+    let dir = project(&[
+        ("rasp.toml", "[sql]\ndialect = \"postgres\"\n"),
+        ("package.json", PG),
+        ("db/a.sql", postgres),
+        ("legacy/postgres/rasp.toml", "[sql]\ndialect = \"mysql\"\n"),
+        ("legacy/postgres/a.sql", mysql),
+        ("legacy/b.sql", postgres),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    assert_eq!(note(dir.path()), "");
+    let from_inside = dir.path().join("legacy/postgres");
+    assert_eq!(unread(&from_inside), Vec::<String>::new());
+    write(dir.path(), "legacy/b.sql", mysql);
+    write(dir.path(), "legacy/postgres/b.sql", postgres);
+    let failed = unread(dir.path());
+    assert_eq!(failed.len(), 2, "{failed:?}");
+    assert!(
+        failed.iter().all(|line| line.contains("/b.sql")),
+        "{failed:?}"
+    );
+
+    let dir = project(&[
+        ("package.json", PG),
+        ("db/a.sql", postgres),
+        ("old/rasp.toml", "[sql]\ndialect = \"mysql\"\n"),
+        ("old/a.sql", mysql),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    assert!(note(dir.path()).contains("chose postgres for 1 file ("));
+}
+
+#[test]
 fn a_kept_result_of_a_pipeline_follows_the_settings_around_the_package() {
     let sqruff = |name: &str| format!("[sqruff]\ndialect = {name}\n");
     let sqlfluff = |name: &str| format!("[sqlfluff]\ndialect = {name}\n");
@@ -2251,6 +2286,7 @@ fn a_kept_result_of_a_pipeline_follows_the_settings_around_the_package() {
         ("pep8.ini", both(&sqlfluff)),
         ("packages/rasp.toml", both(&sql)),
         ("packages/db/m/.sqruff", both(&sqruff)),
+        ("packages/db/m/rasp.toml", both(&sql)),
         (
             "drizzle.config.ts",
             [drizzle("postgresql"), drizzle("mysql")],
