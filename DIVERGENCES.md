@@ -3098,10 +3098,10 @@ The same goes for the type of an interface member, a named tuple member or a map
 ## SCSS: a sign behind a comment that touches the value stays an operator
 
 ```scss
-margin: 10px/* gap */ -$a;
+margin: 10px /* gap */ - $a;
 ```
 
-Sass subtracts here, because no space follows `10px`. The same goes for a `//` comment. Prettier 3.10.3 prints `10px /* gap */ -$a`, which Sass refuses as ambiguous. rasp prints `10px /* gap */ - $a`. In a custom property such as `--gap: 0/* gap */ -3px`, which Sass does not calculate, the sign stays at its number.
+This is what rasp prints for `margin: 10px/* gap */ -$a;`. Sass subtracts there, because no space follows `10px`. The same goes for a `//` comment. Prettier 3.10.3 prints `10px /* gap */ -$a`, which Sass refuses as ambiguous. In a custom property such as `--gap: 0/* gap */ -3px`, which Sass does not calculate, the sign stays at its number.
 
 ## CSS, SCSS and Less: a comment before the first path of an @import breaks the line
 
