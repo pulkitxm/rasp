@@ -101,8 +101,9 @@ pub(super) fn is_shader(text: &str) -> bool {
     if code.iter().any(|line| is_shellcheck_comment(line)) {
         return false;
     }
-    let (statements, others): (Vec<_>, Vec<_>) = code
+    let (statements, others): (Vec<&str>, Vec<&str>) = code
         .iter()
+        .copied()
         .partition(|line| is_statement(line) && !reads_a_variable(line));
     let scripts = others.iter().filter(|line| is_script(line)).count();
     scripts <= statements.len()
