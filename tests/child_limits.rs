@@ -87,21 +87,21 @@ fn a_formatter_past_the_time_limit_fails_the_run_after_the_other_files() {
 fn a_batched_format_past_the_time_limit_fails_the_run() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
-        std::fs::write(dir.path().join(format!("{name}.tf")), "a = 1\n")
+        std::fs::write(dir.path().join(format!("{name}.swift")), "let a = 1\n")
             .unwrap_or_else(|error| panic!("{error}"));
     }
     std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
     let started = Instant::now();
-    let output = rasp_with(dir.path(), "RASP_TERRAFORM", &slow)
+    let output = rasp_with(dir.path(), "RASP_SWIFT_FORMAT", &slow)
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!("{name}.tf  slow timed out after 1s")),
+            text.contains(&format!("{name}.swift  slow timed out after 1s")),
             "{text}"
         );
     }
@@ -250,4 +250,55 @@ fn a_pipeline_report_names_the_file_that_was_not_formatted() {
         .unwrap_or_default();
     assert!(named.contains("deploy.sh"), "{sarif}");
     assert!(read("out.md").contains("deploy.sh"), "{}", read("out.md"));
+}
+
+#[test]
+fn a_line_of_a_diff_is_not_a_file_that_was_not_formatted() {
+    let dir = project("[tasks.style]\nstep = \"fmt\"\nargs = [\"--diff\"]\n");
+    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    let yaml = "a:   1\nb: |\n  failed to open the file\n";
+    std::fs::write(dir.path().join("a.yaml"), yaml).unwrap_or_else(|error| panic!("{error}"));
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "style", "--report", "markdown=out.md"])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let text = text(&output);
+    assert!(text.contains("failed to open the file"), "{text}");
+    assert!(!text.contains("incomplete"), "{text}");
+    let report = std::fs::read_to_string(dir.path().join("out.md"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert!(!report.contains("Not checked"), "{report}");
+}
+
+#[test]
+fn a_folder_that_its_own_tflint_config_leaves_unchecked_fails_the_run() {
+    let dir = project("[limits]\ntimeout = 1\n");
+    let module = dir.path().join("modules/net");
+    std::fs::create_dir_all(&module).unwrap_or_else(|error| panic!("{error}"));
+    for (name, text) in [
+        ("main.tf", "locals {}\n"),
+        (".tflint.hcl", "plugin \"aws\" {\n  enabled = true\n}\n"),
+    ] {
+        std::fs::write(module.join(name), text).unwrap_or_else(|error| panic!("{error}"));
+    }
+    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let slow = fake(tools.path(), "tflint", slow_body());
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_TFLINT", &slow)
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let text = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("modules/net/.tflint.hcl"), "{text}");
+    assert!(text.contains("timed out after 1s"), "{text}");
 }

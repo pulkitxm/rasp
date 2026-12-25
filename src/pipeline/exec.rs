@@ -326,6 +326,9 @@ fn report(value: &Value, rebase: &mut Rebase, dir: &Path) -> Option<Vec<Diagnost
 }
 
 fn unformatted(code: Option<i32>, output: &str) -> Vec<ToolFailure> {
+    if code != Some(2) {
+        return Vec::new();
+    }
     let named = |marker: &str| -> Vec<ToolFailure> {
         output
             .lines()
@@ -338,7 +341,7 @@ fn unformatted(code: Option<i32>, output: &str) -> Vec<ToolFailure> {
             .collect()
     };
     let failed = named("failed ");
-    if failed.is_empty() && code == Some(2) {
+    if failed.is_empty() {
         return named("error: ");
     }
     failed

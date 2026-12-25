@@ -11,3 +11,6 @@ crates/rasp-java/tests/*_columns.txt -text
 plugin/** text eol=lf
 schema/audit-urls-v1.json text eol=lf
 schema/rasp.schema.json text eol=lf
+crates/rasp-infra/** text eol=lf
+LICENSE text eol=lf
+THIRD-PARTY-LICENSES.txt text eol=lf

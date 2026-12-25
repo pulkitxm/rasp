@@ -119,6 +119,7 @@ pub(crate) struct Linted {
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
     pub(crate) settings: BTreeMap<String, u128>,
+    pub(crate) lost: Vec<super::FileFailure>,
 }
 
 impl Linted {
@@ -126,6 +127,7 @@ impl Linted {
         self.found.extend(other.found);
         self.deps.extend(other.deps);
         self.failed.extend(other.failed);
+        self.lost.extend(other.lost);
     }
 }
 

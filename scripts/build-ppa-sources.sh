@@ -17,9 +17,10 @@ source="$work/rasp-$version"
 for arch in x86_64 aarch64; do
   install -D -m 755 "$work/bin/$arch-unknown-linux-musl/rasp" "$source/bin/$arch/rasp"
 done
-install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-NOTICES.txt" "$source/"
+install -m 644 "$root/LICENSE" "$root/THIRD-PARTY-LICENSES.txt" "$source"
 tar -C "$work" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cJf "$work/rasp_$version.orig.tar.xz" "rasp-$version"
 cp "$work/rasp_$version.orig.tar.xz" "$out/"
+python3 "$root/scripts/check-package-licenses.py" "$out/rasp_$version.orig.tar.xz"
 
 mkdir -p "$source/debian/source"
 echo "3.0 (quilt)" >"$source/debian/source/format"
@@ -57,9 +58,12 @@ override_dh_strip:
 
 override_dh_dwz:
 
+override_dh_compress:
+	dh_compress -XTHIRD-PARTY-LICENSES.txt
+
 override_dh_auto_install:
 	install -D -m 0755 bin/$(DEB_HOST_GNU_CPU)/rasp debian/rasp/usr/bin/rasp
-	install -D -m 0644 THIRD-PARTY-NOTICES.txt debian/rasp/usr/share/doc/rasp/THIRD-PARTY-NOTICES.txt
+	install -D -m 0644 THIRD-PARTY-LICENSES.txt debian/rasp/usr/share/doc/rasp/THIRD-PARTY-LICENSES.txt
 RULES
 chmod 755 "$source/debian/rules"
 {
@@ -71,6 +75,8 @@ chmod 755 "$source/debian/rules"
   echo "Copyright: 2026 Pulkit"
   echo "License: MIT"
   sed -e 's/^$/./' -e 's/^/ /' "$root/LICENSE"
+  echo "Comment: The licenses of the software inside rasp are in"
+  echo " /usr/share/doc/rasp/THIRD-PARTY-LICENSES.txt."
 } >"$source/debian/copyright"
 
 date="$(date -R -u)"

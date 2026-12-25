@@ -8,7 +8,7 @@ use crate::{
     utils::{
         call_expression::is_test_call_expression,
         member_chain::MemberChain,
-        statement_body::{FormatBeforeOpener, FormatCallee, FormatNewCallee},
+        statement_body::{FormatCallee, FormatConstructor},
         tailwindcss::tailwind_context_for_callee,
     },
     write,
@@ -68,12 +68,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, NewExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write!(f, ["new", space()]);
         if let Some(type_arguments) = self.type_arguments() {
-            write!(
-                f,
-                [FormatBeforeOpener(&self.callee(), b'<'), type_arguments, line_suffix_boundary()]
-            );
+            write!(f, [FormatConstructor(self), type_arguments, line_suffix_boundary()]);
+        } else if self.arguments.is_empty() {
+            write!(f, self.callee());
         } else {
-            write!(f, [FormatNewCallee(self)]);
+            write!(f, FormatConstructor(self));
         }
         write!(f, self.arguments());
     }

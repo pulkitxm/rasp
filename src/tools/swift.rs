@@ -24,15 +24,15 @@ pub(crate) static SWIFTLINT: Tool = Tool {
         Asset {
             target: "linux-x86_64",
             url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip",
-            sha256: "caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d",
-            archive: Archive::Zip,
+            sha256: "7daac8a329d1300f9d7c40626283fd2a19f58c10166de11affba798a5f0f3030",
+            archive: Archive::ZipSpans(&[(32_512_600, 67_120_536)], &[]),
             member: "swiftlint-static",
         },
         Asset {
             target: "linux-aarch64",
             url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_arm64.zip",
-            sha256: "9ffa52f478e6d8eb485d37d14715ffac90abc81c58f3370d598bf75be05605f8",
-            archive: Archive::Zip,
+            sha256: "ea6a0d7141584244897ad7c2de9f187fb8f8f655912310eec9a163e34f9bca57",
+            archive: Archive::ZipSpans(&[(31_525_689, 64_442_745)], &[]),
             member: "swiftlint-static",
         },
         Asset {
@@ -357,7 +357,7 @@ fn included(root: &Path) -> Option<GlobSet> {
         .matcher()
 }
 
-fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     let included = included(root);
     files
         .iter()

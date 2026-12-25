@@ -1,3 +1,4 @@
+use rasp_cfamily::budget::Spent;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -137,8 +138,8 @@ fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
-    time: Option<Duration>,
-    memory: Option<u64>,
+    pub(crate) time: Option<Duration>,
+    pub(crate) memory: Option<u64>,
 }
 
 static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
@@ -262,6 +263,10 @@ impl Limits {
         }
     }
 
+    pub(crate) const fn duration(self) -> Option<Duration> {
+        self.time
+    }
+
     pub(crate) fn seconds(self) -> Option<u64> {
         self.time.map(|time| time.as_secs())
     }
@@ -317,6 +322,18 @@ impl Stopped {
             reason: Reason::Depth,
         }
         .into()
+    }
+
+    pub(crate) fn new(tool: &str, spent: Spent) -> Option<Self> {
+        let reason = match spent {
+            Spent::Time(limit) => Reason::Time(limit),
+            Spent::Memory(limit) => Reason::Memory(limit),
+            Spent::Nesting => return None,
+        };
+        Some(Self {
+            tool: tool.to_owned(),
+            reason,
+        })
     }
 
     pub(crate) const fn ran_out_of_time(&self) -> bool {
@@ -1176,6 +1193,9 @@ pub(crate) fn watch_signals() {
                     let _idle = STARTING.close(LONGEST_START_AT_AN_END);
                     end_all();
                     let _written = rasp_write::wait_and_block();
+                    if std::process::id() == 1 {
+                        signal_hook::low_level::exit(128 + signal);
+                    }
                     drop(signal_hook::low_level::emulate_default_handler(signal));
                 }
             });

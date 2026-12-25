@@ -28,7 +28,7 @@ pub(crate) struct Timeouts {
     pub(crate) backoff: &'static [Duration],
 }
 
-const DOWNLOAD: Timeouts = Timeouts {
+pub(crate) const DOWNLOAD: Timeouts = Timeouts {
     connect: Duration::from_secs(10),
     response: Duration::from_secs(30),
     stall: Duration::from_secs(30),
@@ -36,7 +36,7 @@ const DOWNLOAD: Timeouts = Timeouts {
     backoff: &[Duration::from_secs(1), Duration::from_secs(3)],
 };
 
-const SILENT_FOR: Duration = Duration::from_mins(1);
+pub(crate) const SILENT_FOR: Duration = Duration::from_mins(1);
 
 pub(crate) type Silent = Mutex<BTreeMap<String, Instant>>;
 

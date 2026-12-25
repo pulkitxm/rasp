@@ -15,6 +15,7 @@ export const docsNav: NavGroup[] = [
       { href: "/docs/maintaining-config/", label: "Keeping config healthy" },
       { href: "/docs/raspignore/", label: ".raspignore" },
       { href: "/docs/languages/", label: "Languages" },
+      { href: "/docs/licenses/", label: "Licenses" },
     ],
   },
   {

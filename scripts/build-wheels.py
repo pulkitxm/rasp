@@ -59,8 +59,8 @@ def build(version: str, binary: Path, tag: str, out: Path) -> Path:
             0o644,
         ),
         *(
-            (f"{info}/licenses/{name}", (ROOT / name).read_bytes(), 0o644)
-            for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt")
+            (f"{info}/licenses/{file}", (ROOT / file).read_bytes(), 0o644)
+            for file in ("LICENSE", "THIRD-PARTY-LICENSES.txt")
         ),
     ]
     record = "".join(

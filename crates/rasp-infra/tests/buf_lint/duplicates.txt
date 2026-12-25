@@ -1,0 +1,109 @@
+-- a.proto --
+syntax = "proto2";
+
+package d;
+
+enum Mixed {
+  MIXED_ONE = 1;
+}
+
+message Mixed {}
+
+message Use {
+  optional Mixed a = 1 [default = MIXED_ONE];
+  optional Shared b = 2 [default = SHARED_ONE];
+  optional d.deep.Thing c = 3;
+}
+
+message deep {
+  message Thing {}
+}
+-- b.proto --
+syntax = "proto2";
+
+package d;
+
+import "c.proto";
+import "e.proto";
+
+message Other {
+  optional Shared b = 2 [default = SHARED_ONE];
+}
+-- buf.yaml --
+version: v2
+lint:
+  use: [MINIMAL]
+-- c.proto --
+syntax = "proto2";
+
+package d;
+
+message Shared {}
+-- e.proto --
+syntax = "proto2";
+
+package d;
+
+enum Shared {
+  SHARED_ONE = 1;
+}
+-- f.proto --
+syntax = "proto2";
+
+package d.deep;
+
+message Thing {}
+-- g.proto --
+syntax = "proto2";
+
+package d;
+
+import "h.proto";
+
+message twice {
+  optional d.twice.Inner a = 1;
+}
+-- h.proto --
+syntax = "proto2";
+
+package d.twice;
+
+message Inner {}
+-- i.proto --
+syntax = "proto2";
+
+package d;
+
+import "j.proto";
+
+message Late {}
+
+message UsesLate {
+  optional Late a = 1 [default = LATE_ONE];
+  optional Kind.Name b = 2;
+}
+
+message Kind {
+  optional int32 Name = 1;
+  message Name {}
+}
+-- j.proto --
+syntax = "proto2";
+
+package d;
+
+enum Late {
+  LATE_ONE = 1;
+}
+-- want --
+a.proto:9:9-9:14: COMPILE: `Mixed` declared multiple times
+a.proto:12:35-12:44: COMPILE: mismatched types
+a.proto:13:12-13:18: COMPILE: cannot find `Shared` in this scope
+a.proto:13:36-13:46: COMPILE: cannot find `SHARED_ONE` in this scope
+a.proto:18:11-18:16: COMPILE: `Thing` declared multiple times
+b.proto:9:36-9:46: COMPILE: mismatched types
+c.proto:5:9-5:15: COMPILE: `Shared` declared multiple times
+h.proto:3:1-3:17: COMPILE: `d.twice` declared multiple times
+i.proto:7:9-7:13: COMPILE: `Late` declared multiple times
+i.proto:10:34-10:42: COMPILE: mismatched types
+i.proto:16:11-16:15: COMPILE: `Name` declared multiple times

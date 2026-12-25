@@ -426,19 +426,21 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     , <code>.next</code>, <code>coverage</code>, <code>__pycache__</code>,{" "}
     <code>site-packages</code> and Python virtualenvs of any name (a folder with{" "}
     <code>pyvenv.cfg</code> beside an interpreter, an activate script or a{" "}
-    <code>site-packages</code> folder under <code>lib</code>). Vendored folders
-    are skipped too unless <code>vendored = true</code>.
+    <code>site-packages</code> folder under <code>lib</code>). A build folder
+    that holds source, such as a Rust crate or a Python package, is checked.
+    Vendored folders are skipped too unless <code>vendored = true</code>.
   </p>
 
   <h2 id="limits">limits</h2>
   <p>
-    rasp runs official tools such as clang-format, shfmt, SwiftLint and
-    clang-tidy as child processes. A pathological input can make one of them run
-    for hours or grow without bound, so each one is watched and stopped when it
-    passes a limit. The file is then reported as{" "}
-    <code>failed path clang-format timed out after 120s</code>, the other files
-    are still done, and the run exits with <code>2</code>, because a file that
-    was not checked must not pass. In <code>rasp lint</code>, the file is listed
+    rasp runs official tools such as shfmt, SwiftLint and clang-tidy as child
+    processes. A pathological input can make one of them run for hours or grow
+    without bound, so each one is watched and stopped when it passes a limit.
+    The file is then reported as{" "}
+    <code>failed path shfmt timed out after 120s</code>, the other files are
+    still done, and the run exits with <code>2</code>, because a file that was
+    not checked must not pass. The built-in C formatter keeps to{" "}
+    <code>timeout</code> and <code>memory</code> for each file. In <code>rasp lint</code>, the file is listed
     under <code>failed</code>, so the run is incomplete, and a linter that
     checks a batch reruns the batch's other files one at a time, with{" "}
     <code>--fix</code> too. When the first eight files run alone all pass the
@@ -463,10 +465,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     </dt>
     <dd>
       Seconds a tool may run per file. A tool that checks a batch of files gets
-      that many seconds for each file in the batch. The Java and Kotlin tools,
-      buf and terraform share the time of a batch instead: one{" "}
-      <code>timeout</code> and a 64th of it for each file. Default{" "}
-      <code>120</code>; <code>0</code> turns the limit off.
+      that many seconds for each file in the batch. The Java and Kotlin tools
+      share the time of a batch instead: one <code>timeout</code> and a 64th of
+      it for each file. Default <code>120</code>; <code>0</code> turns the limit
+      off.
     </dd>
     <dt>
       <code>memory</code>
@@ -702,8 +704,8 @@ level = "warn"`}</code></pre>
         <td>
           <code>[lint.python]</code>, written like a <code>ruff.toml</code>,
           plus <code>[lint.cpp]</code>, <code>[lint.java]</code>,{" "}
-          <code>[lint.terraform]</code> and <code>[lint.links]</code> for those
-          engines.
+          <code>[lint.terraform]</code>, <code>[lint.protobuf]</code> and{" "}
+          <code>[lint.links]</code> for those engines.
         </td>
       </tr>
       <tr>

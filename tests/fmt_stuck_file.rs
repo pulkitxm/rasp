@@ -7,14 +7,17 @@ use std::time::{Duration, Instant};
 
 const FORMATTER: &str = r#"#!/bin/sh
 case "$*" in
-  *" -")
+  *--in-place*)
+    for file in "$@"; do
+      case "$file" in *.swift) ;; *) continue ;; esac
+      if grep -q slow "$file"; then sleep 60; fi
+      echo formatted > "$file"
+    done
+    ;;
+  *)
     text=$(cat)
     case "$text" in *slow*) sleep 60 ;; esac
     echo formatted
-    ;;
-  *)
-    if grep -q slow ./*.tf; then sleep 60; fi
-    for file in ./*.tf; do echo formatted > "$file"; done
     ;;
 esac
 "#;
@@ -42,7 +45,7 @@ fn fmt(files: &[(&str, &str)]) -> Run {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(dir.path())
-        .env("RASP_TERRAFORM", &formatter)
+        .env("RASP_SWIFT_FORMAT", &formatter)
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
         .output()
         .unwrap();
@@ -60,11 +63,11 @@ fn fmt(files: &[(&str, &str)]) -> Run {
 #[test]
 fn a_file_that_the_formatter_never_finishes_fails_alone() {
     let run = fmt(&[
-        ("a.tf", "x\n"),
-        ("b.tf", "x\n"),
-        ("stuck.tf", "slow\n"),
-        ("y.tf", "x\n"),
-        ("z.tf", "x\n"),
+        ("a.swift", "x\n"),
+        ("b.swift", "x\n"),
+        ("stuck.swift", "slow\n"),
+        ("y.swift", "x\n"),
+        ("z.swift", "x\n"),
     ]);
     assert_eq!(
         run.texts,
@@ -80,7 +83,7 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
     );
     assert!(
         run.report
-            .contains("stuck.tf  formatter timed out after 2s"),
+            .contains("stuck.swift  formatter timed out after 2s"),
         "{}",
         run.report
     );

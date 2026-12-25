@@ -27,8 +27,12 @@ fn script(path: PathBuf, text: &str) -> PathBuf {
 
 fn is_running(pid: &Path) -> bool {
     let pid = std::fs::read_to_string(pid).unwrap_or_else(|error| panic!("{error}"));
-    let pid = pid.trim().parse().unwrap_or_else(|error| panic!("{error}"));
-    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
+    let output = Command::new("ps")
+        .args(["-o", "stat=", "-p", pid.trim()])
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let state = String::from_utf8_lossy(&output.stdout);
+    !state.trim().is_empty() && !state.trim().starts_with('Z')
 }
 
 #[test]

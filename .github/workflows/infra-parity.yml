@@ -1,0 +1,97 @@
+name: Terraform and Protocol Buffers parity
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      target: x86_64-unknown-linux-musl
+
+  compare:
+    name: Shard ${{ matrix.shard }} of 4
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      TERRAFORM_VERSION: 1.17.3
+      TERRAFORM_SHA256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+      TFLINT_VERSION: 0.66.0
+      TFLINT_SHA256: 22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e
+      BUF_VERSION: 1.76.0
+      BUF_SHA256: a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rasp-x86_64-unknown-linux-musl
+          path: ${{ runner.temp }}/rasp
+      - name: Install rasp and the official tools
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          tar -xf rasp/rasp-x86_64-unknown-linux-musl.tar.xz -C rasp rasp
+          fetch() {
+            curl -sSfL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 -o "$1" "$2"
+            echo "$3  $1" | sha256sum -c -
+          }
+          fetch terraform.zip "https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION/terraform_${TERRAFORM_VERSION}_linux_amd64.zip" "$TERRAFORM_SHA256"
+          fetch tflint.zip "https://github.com/terraform-linters/tflint/releases/download/v$TFLINT_VERSION/tflint_linux_amd64.zip" "$TFLINT_SHA256"
+          fetch buf "https://github.com/bufbuild/buf/releases/download/v$BUF_VERSION/buf-Linux-x86_64" "$BUF_SHA256"
+          unzip -q terraform.zip terraform -d tools
+          unzip -q tflint.zip tflint -d tools
+          install -m 755 buf tools/buf
+          {
+            echo "RASP_PARITY_TERRAFORM=$RUNNER_TEMP/tools/terraform"
+            echo "RASP_PARITY_TFLINT=$RUNNER_TEMP/tools/tflint"
+            echo "RASP_PARITY_BUF=$RUNNER_TEMP/tools/buf"
+          } >> "$GITHUB_ENV"
+      - name: Compare on the pinned repositories
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: python3 scripts/infra-parity.py "$RUNNER_TEMP/work" --rasp "$RUNNER_TEMP/rasp/rasp" --shard "$SHARD/4" --report "$RUNNER_TEMP/report-$SHARD.json"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: infra-parity-${{ matrix.shard }}
+          path: ${{ runner.temp }}/report-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  summary:
+    name: Summary
+    needs: compare
+    if: ${{ !cancelled() && needs.compare.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: infra-parity-*
+          path: ${{ runner.temp }}/reports
+          merge-multiple: true
+      - name: Add up the shards
+        shell: bash
+        run: |
+          set -o pipefail
+          status=0
+          python3 scripts/infra-parity.py --merge "$RUNNER_TEMP"/reports/*.json | tee "$RUNNER_TEMP/summary.txt" || status=$?
+          {
+            echo '```text'
+            cat "$RUNNER_TEMP/summary.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

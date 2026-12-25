@@ -22,7 +22,9 @@ use super::FormatWrite;
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ComputedMemberExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, self.object());
+        let object = self.object();
+        write!(f, object);
+        write_boundary_after_object(object.span(), f);
         FormatComputedMemberExpressionWithoutObject(self).fmt(f);
     }
 }
@@ -37,6 +39,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, StaticMemberExpression<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, PrivateFieldExpression<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         write_non_computed_member(self.object(), self.optional(), self.field(), f);
+    }
+}
+
+/// A line comment behind the object ends its line, the property follows on the next one.
+fn write_boundary_after_object(object: Span, f: &mut JsFormatter<'_, '_>) {
+    if f.comments()
+        .printed_comments()
+        .last()
+        .is_some_and(|comment| comment.is_line() && comment.span.end > object.start)
+    {
+        write!(f, line_suffix_boundary());
     }
 }
 
@@ -57,6 +70,7 @@ fn write_non_computed_member<'b, 'a, P: GetSpan>(
         f.elements()[start..].has_label(LabelId::of(JsLabels::MemberChain))
             && !has_non_null_assertion(&object, f)
     };
+    write_boundary_after_object(object.span(), f);
     let property_start = property.span().start;
     // The member expression itself
     let member = property.parent();
@@ -196,6 +210,7 @@ fn layout<'a>(
         _ => parent.is_member_expression() && !is_cast_target(member.span(), f),
     };
 
+    // `a.b` stays together unless it is the object of another member; `this.b`, `super.b` and `a.#b` can break.
     if !is_nested
         && !object_is_cast_target
         && matches!(object, Expression::Identifier(_))
