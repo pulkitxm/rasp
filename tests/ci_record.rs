@@ -345,7 +345,7 @@ fn only_a_whole_run_of_a_clean_commit_is_recorded() {
 #[test]
 fn a_file_that_was_not_checked_is_no_pass_to_record() {
     let shop = Shop::new("[pipelines.ci]\ntasks = [\"fmt\"]\n");
-    std::fs::write(shop.root().join("menu.md"), b"caf\xe9\n").unwrap();
+    std::fs::write(shop.root().join("menu.md"), b"\xfcber\n").unwrap();
     shop.commit("a file that is not UTF-8");
     drop(shop.records(&["ci"]));
     let strict = shop.rasp(&["ci", "--record"], &[]);
