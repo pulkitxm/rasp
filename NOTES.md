@@ -44,7 +44,7 @@ Found on the way and not changed:
 - A regular expression with a class that starts with `]` keeps its whitespace, because Ruby takes a `#` in it for a comment.
 - These cases look clean to cargo but are not, and rasp tells them: a file that only a crate that never built reads, a test module whose test build never started, a library that never built with the other features its workspace asks for, an error without a place in a file, an error that a second crate denies in a shared file, and members behind a link.
 - cargo builds a library twice when a build script asks for more features. When one of the two builds never started, its files are counted as skipped with that reason, but only those that name a `feature`: the others were linted.
-- cargo and rustup never download without `--online`.
+- cargo and rustup never download without `--online`. Every call of cargo and rustc in `rasp lint` turns off rustup's own installation of a toolchain, also the calls that only ask cargo for the packages.
 - The wide sweep reports a download that the network cut short as a failure of its own, because the tools then check less. A download that the repo itself makes impossible, such as a version that no longer exists, is only printed.
 - `rasp lint --fix` keeps a clippy fix when every target that holds the file was checked in the run after it, the test build included. It does not wait for other targets of the crate, such as `tests/`, because a denied lint that has no fix would then block every other fix of the crate. A crate that only its own denied lints stopped counts as checked.
 - A target is known by its package and its first file, because two packages can share that file.

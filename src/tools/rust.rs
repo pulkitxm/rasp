@@ -533,6 +533,14 @@ impl Dependency {
     }
 }
 
+fn from_toolchain(program: &Path, online: bool) -> Command {
+    let mut command = Command::new(program);
+    if !online {
+        _ = command.env("RUSTUP_AUTO_INSTALL", "0");
+    }
+    command
+}
+
 struct Platform {
     triple: String,
     settings: BTreeSet<String>,
@@ -540,27 +548,30 @@ struct Platform {
 }
 
 impl Platform {
-    fn here(root: &Path) -> Option<Self> {
-        let mut here = Self::told(root, None, &[])?;
+    fn here(root: &Path, online: bool) -> Option<Self> {
+        let mut here = Self::told(root, online, None, &[])?;
         let configs = settings::configs(root);
         let target = settings::target(&configs);
         if let Some(target) = &target {
             here = Self {
                 host: Some(Box::new(here)),
-                ..Self::told(root, Some(target), &[])?
+                ..Self::told(root, online, Some(target), &[])?
             };
         }
         let flags = settings::rust_flags(&configs, |name| here.meets(name));
         if !flags.is_empty() {
-            here.settings = Self::told(root, target.as_deref(), &flags)?.settings;
+            here.settings = Self::told(root, online, target.as_deref(), &flags)?.settings;
         }
         Some(here)
     }
 
-    fn told(root: &Path, target: Option<&str>, flags: &[String]) -> Option<Self> {
+    fn told(root: &Path, online: bool, target: Option<&str>, flags: &[String]) -> Option<Self> {
         let rustc = program("RUSTC", "rustc")?;
         let run = |args: &[&str]| {
-            let output = Command::new(&rustc).args(args).current_dir(root).output();
+            let output = from_toolchain(&rustc, online)
+                .args(args)
+                .current_dir(root)
+                .output();
             let output = output.ok().filter(|output| output.status.success())?;
             String::from_utf8(output.stdout).ok()
         };
@@ -679,9 +690,9 @@ impl Target {
     }
 }
 
-fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
+fn metadata(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspace> {
     let manifest = std::path::absolute(manifest)?;
-    let mut found = metadata_from(cargo, &manifest)?;
+    let mut found = metadata_from(cargo, &manifest, online)?;
     let root = canonical(&found.root);
     let configured = |dir: &Path| {
         ["config.toml", "config"]
@@ -702,14 +713,14 @@ fn metadata(cargo: &Path, manifest: &Path) -> Result<Workspace> {
     .filter_map(std::env::var_os)
     .any(|folder| Path::new(&folder).is_relative());
     if below_root || is_relative {
-        let above = metadata_from(cargo, &root.join("Cargo.toml"))?;
+        let above = metadata_from(cargo, &root.join("Cargo.toml"), online)?;
         (found.target, found.build) = (above.target, above.build);
     }
     Ok(found)
 }
 
-fn told_by_cargo(cargo: &Path, manifest: &Path) -> Result<Workspace> {
-    let output = Command::new(cargo)
+fn told_by_cargo(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspace> {
+    let output = from_toolchain(cargo, online)
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .arg("--manifest-path")
         .arg(manifest)
@@ -742,9 +753,14 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-fn behind_a_link(cargo: &Path, manifest: &Path, error: &anyhow::Error) -> Option<Workspace> {
+fn behind_a_link(
+    cargo: &Path,
+    manifest: &Path,
+    online: bool,
+    error: &anyhow::Error,
+) -> Option<Workspace> {
     let root = error.downcast_ref::<Refused>()?.workspace.as_ref()?;
-    let found = told_by_cargo(cargo, root).ok()?;
+    let found = told_by_cargo(cargo, root, online).ok()?;
     let manifest = canonical(manifest);
     found
         .packages
@@ -753,9 +769,9 @@ fn behind_a_link(cargo: &Path, manifest: &Path, error: &anyhow::Error) -> Option
         .then_some(found)
 }
 
-fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
-    let mut found = told_by_cargo(cargo, manifest)
-        .or_else(|error| behind_a_link(cargo, manifest, &error).ok_or(error))?;
+fn metadata_from(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspace> {
+    let mut found = told_by_cargo(cargo, manifest, online)
+        .or_else(|error| behind_a_link(cargo, manifest, online, &error).ok_or(error))?;
     for target in found.packages.iter_mut().flat_map(|p| &mut p.targets) {
         let resolved = canonical(&target.src_path);
         target.written = std::mem::replace(&mut target.src_path, resolved);
@@ -773,7 +789,7 @@ fn metadata_from(cargo: &Path, manifest: &Path) -> Result<Workspace> {
         .flat_map(|package| &package.targets)
         .any(|target| !target.required_features.is_empty());
     let platform = (conditions && gated)
-        .then(|| Platform::here(&found.root))
+        .then(|| Platform::here(&found.root, online))
         .flatten();
     let joins = gated && joins_build_features(&found.root);
     let enabled = asked_features(&found.packages, platform.as_ref(), |_| joins);
@@ -951,7 +967,7 @@ fn told_path(root: &Path, workspace: &Path, name: &str) -> String {
 
 type Broken = Vec<(PathBuf, anyhow::Error)>;
 
-fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
+fn workspaces(cargo: &Path, files: &[PathBuf], online: bool) -> (Vec<Workspace>, Broken) {
     let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest_of(file)).collect();
     let mut known = BTreeSet::new();
     let mut workspaces = Vec::new();
@@ -960,7 +976,7 @@ fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
         if known.contains(&canonical(&manifest)) {
             continue;
         }
-        match metadata(cargo, &manifest) {
+        match metadata(cargo, &manifest, online) {
             Ok(found) => {
                 known.extend(found.packages.iter().map(|p| canonical(&p.manifest_path)));
                 _ = known.insert(canonical(&found.root.join("Cargo.toml")));
@@ -1220,7 +1236,7 @@ impl Run {
                 .iter()
                 .flat_map(|package| &package.dependencies)
                 .any(|dep| dep.target.is_some())
-                .then(|| Platform::here(&workspace.root))
+                .then(|| Platform::here(&workspace.root, online))
                 .flatten();
             self.asked = asked_features(
                 packages,
@@ -1711,7 +1727,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let locked = had_lock && !ignored(root, &lock);
     let target = private_target(root, &workspace.root, &workspace.target);
     let command = |selection: &[&str]| {
-        let mut command = Command::new(cargo);
+        let mut command = from_toolchain(cargo, online);
         _ = command
             .arg("clippy")
             .args(selection)
@@ -1846,7 +1862,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     };
     let mut by_manifest = by_manifest(files);
     let mut checked = Vec::new();
-    for workspace in workspaces(&cargo, files).0 {
+    for workspace in workspaces(&cargo, files, online).0 {
         let own = files_of(&workspace, &mut by_manifest);
         let offered = (!own.is_empty())
             .then(|| check(&cargo, root, &workspace, &own, online).ok())
@@ -2116,7 +2132,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         bail!("cargo is not installed");
     };
     let mut left = by_manifest(files);
-    let (workspaces, broken) = workspaces(&cargo, files);
+    let (workspaces, broken) = workspaces(&cargo, files, online);
     let mut told = HashSet::new();
     for (manifest, error) in broken {
         let sources = left.remove(&canonical(&manifest)).unwrap_or_default();
