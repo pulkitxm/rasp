@@ -685,6 +685,13 @@ fn a_header_for_c_and_cpp_gets_the_warnings_of_c_next_to_a_cpp_file() {
         ("cpp.h", format!("#pragma once\n{hidden}\n")),
         ("only.h", guarded("int twice(int value = 2);")),
         ("lost.h", guarded("#include \"nowhere.h\"")),
+        (
+            "more.h",
+            format!(
+                "{}#ifdef __cplusplus\ninline int size(int *p) {{ return sizeof(p) / sizeof(int *); }}\n#endif\n",
+                guarded("int run(void);")
+            ),
+        ),
     ] {
         std::fs::write(root.join(rel), text).unwrap();
         std::fs::write(
@@ -713,6 +720,7 @@ fn a_header_for_c_and_cpp_gets_the_warnings_of_c_next_to_a_cpp_file() {
                 ("both.h", 5, "clang-tidy/clang-diagnostic-visibility"),
                 ("lines.h", 5, "clang-tidy/clang-diagnostic-visibility"),
                 ("lost.h", 5, "clang-tidy/clang-diagnostic-error"),
+                ("more.h", 10, "clang-tidy/bugprone-sizeof-expression"),
             ]),
             "cached {cached}: {value}"
         );

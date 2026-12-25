@@ -138,6 +138,15 @@ class JudgeTest(unittest.TestCase):
             verdict = gate.judge(list(results), known, planned)
             self.assertEqual(len(verdict["gone"]), gone)
 
+    def test_a_command_that_was_not_compared_keeps_only_its_own_entries(self):
+        known = [
+            {"repo": "a/a", **LOST, "command": command, "issue": 7}
+            for command in ("check", "lint")
+        ]
+        error = {"class": "gate error", "command": "lint", "detail": gate.NO_BASELINE}
+        verdict = gate.judge([result("a/a", error)], known, ["a/a"])
+        self.assertEqual([entry["command"] for entry in verdict["gone"]], ["check"])
+
     def test_a_known_failure_of_some_repos_covers_no_other_repo(self):
         known = [{**LOST, "repos": ["a/a", "b/b"], "reason": "unread before"}]
         swept = [result("a/a", LOST), result("c/c", LOST)]

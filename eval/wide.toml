@@ -4584,6 +4584,15 @@ issue = 784
 reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
 
 [[known]]
+repo = "swiftlang/swift"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/llvm-include-order"
+count = 1
+issue = 784
+reason = "clang-tidy gives these only when it reads a C++ or CUDA file as C, as 0.1.6 did"
+
+[[known]]
 repo = "ggml-org/llama.cpp"
 class = "lost finding"
 command = "lint"

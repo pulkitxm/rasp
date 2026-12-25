@@ -246,7 +246,7 @@ fn header_languages(file: &Path) -> Vec<Option<&'static str>> {
         vec![cpp, None]
     } else if !has_twin(&["cc", "cpp", "cxx", "c++"]) {
         vec![None]
-    } else if C_LINKAGE.is_match(&code) {
+    } else if is_for_c_too(&code) {
         vec![None, cpp]
     } else {
         vec![cpp, None]
@@ -272,31 +272,38 @@ static CPP_ONLY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
     .expect("valid C++ pattern")
 });
 
-#[expect(
-    clippy::expect_used,
-    reason = "the pattern is a constant exercised by the tests"
-)]
-static C_LINKAGE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r#"#\s*if[^\n]*__cplusplus[^\n]*\n\s*extern\s+"C""#)
-        .expect("valid C linkage pattern")
-});
-
-fn reads_as_cpp(code: &str) -> bool {
+fn in_cpp_part(code: &str) -> impl Iterator<Item = (bool, &str)> {
     let mut conditions = Vec::new();
-    for line in code.lines() {
-        let directive = line
-            .trim_start()
-            .strip_prefix('#')
-            .map_or("", str::trim_start);
+    code.lines().filter_map(move |line| {
+        let Some(directive) = line.trim_start().strip_prefix('#').map(str::trim_start) else {
+            return Some((conditions.contains(&true), line));
+        };
         if directive.starts_with("if") {
             conditions.push(directive.contains("__cplusplus"));
         } else if directive.starts_with("endif") {
             _ = conditions.pop();
-        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
-            return true;
+        } else if !directive.starts_with("el") {
+            return Some((conditions.contains(&true), line));
         }
-    }
-    false
+        None
+    })
+}
+
+fn is_for_c_too(code: &str) -> bool {
+    let mut has_linkage = false;
+    in_cpp_part(code)
+        .filter(|(in_cpp, _)| *in_cpp)
+        .all(|(_, line)| {
+            let line: String = line.split_whitespace().collect();
+            let is_linkage = line.starts_with("extern\"C\"");
+            has_linkage |= is_linkage;
+            matches!(line.trim_start_matches("extern\"C\""), "" | "{" | "}")
+        })
+        && has_linkage
+}
+
+fn reads_as_cpp(code: &str) -> bool {
+    in_cpp_part(code).any(|(in_cpp, line)| !in_cpp && CPP_ONLY.is_match(line))
 }
 
 fn sysroot() -> Option<&'static str> {
@@ -668,12 +675,12 @@ fn check(
     {
         let mut second = tidied(*other)?;
         missing.extend(second.missing());
-        let is_second_better = if other.is_some() {
-            !run.is_better_than(&second)
+        let takes_second = if other.is_some() {
+            second.failure.is_some() || !run.is_better_than(&second)
         } else {
-            second.is_better_than(&run)
+            second.failure.is_none() && second.is_better_than(&run)
         };
-        if second.failure.is_none() && is_second_better {
+        if takes_second {
             std::mem::swap(&mut run, &mut second);
         }
         run.stderr.push_str(&second.stderr);
@@ -1003,18 +1010,15 @@ mod tests {
         let guarded = "#ifdef __cplusplus\r\nextern \"C\" {\r\n#endif\r\nint size(void);\r\n";
         std::fs::write(dir.path().join("size.h"), guarded).unwrap();
         assert_eq!(languages(&dir.path().join("size.h")), [None, cpp]);
-        std::fs::write(
-            dir.path().join("size.h"),
+        for text in [
             format!("{guarded}namespace demo {{}}\n"),
-        )
-        .unwrap();
-        assert_eq!(languages(&dir.path().join("size.h")), [cpp, None]);
-        std::fs::write(
-            dir.path().join("size.h"),
             format!("// {}", guarded.replace("\r\n", "\r\n// ")),
-        )
-        .unwrap();
-        assert_eq!(languages(&dir.path().join("size.h")), [cpp, None]);
+            format!("{guarded}#ifdef __cplusplus\n}}\nint size(long of);\n#endif\n"),
+            guarded.replace("#endif", "#else\r\nint more(void);\r\n#endif"),
+        ] {
+            std::fs::write(dir.path().join("size.h"), &text).unwrap();
+            assert_eq!(languages(&dir.path().join("size.h")), [cpp, None], "{text}");
+        }
         std::fs::write(dir.path().join("size.c"), "").unwrap();
         assert_eq!(languages(&dir.path().join("size.h")), [None]);
     }

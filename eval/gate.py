@@ -185,7 +185,7 @@ def judge(results, known, planned):
                     {**row, **{key: entry[key] for key in WHY if key in entry}}
                 )
     unfinished = {
-        row["repo"]
+        (row["repo"], row["command"])
         for row in [*new, *expected]
         if row["class"] in ("gate error", "no result")
         or row.get("detail") == UNREADABLE
@@ -210,11 +210,13 @@ def judge(results, known, planned):
 
 
 def concerns(entry, planned, unfinished):
+    commands = ("gate", entry["command"])
+    stopped = {name for name, command in unfinished if command in commands}
     repos = entry.get("repos", [entry.get("repo")])
     if repos == [None]:
-        return not unfinished
+        return not stopped
     swept = set(repos) & set(planned)
-    return bool(swept) and not swept & unfinished
+    return bool(swept) and not swept & stopped
 
 
 def place(entry):
