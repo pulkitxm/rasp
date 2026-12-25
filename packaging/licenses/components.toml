@@ -330,7 +330,10 @@ version = "2.0.0"
 commit = "246202f548df50e63159e95912d42ddb5411a93a"
 license = "Apache-2.0"
 paths = ["crates/rasp-java"]
-files = ["crates/rasp-java/LICENSE-google-java-format", "crates/rasp-java/NOTICE"]
+files = [
+  "crates/rasp-java/LICENSE-google-java-format",
+  "crates/rasp-java/NOTICE",
+]
 
 [[component]]
 name = "PMD"
