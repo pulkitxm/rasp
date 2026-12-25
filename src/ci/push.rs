@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use crate::hooks::git;
-use crate::hooks::run::PUSHES_NOTHING;
+use crate::hooks::run::{PUSH_REMOTE, PUSHES_NOTHING};
 use crate::pipeline::Loaded;
 use crate::pipeline::config::DEFAULT_PIPELINE;
 use crate::workspaces::Workspace;
@@ -80,20 +80,25 @@ fn merge_base(top: &Path, commits: &[&str]) -> Option<String> {
 
 fn base(top: &Path, pushed: &Ref) -> Option<String> {
     if !is_zero(&pushed.remote_sha) && commit(top, &pushed.remote_sha).is_some() {
-        return merge_base(top, &[&pushed.remote_sha, &pushed.sha]);
-    }
-    let listed = git::text(
-        top,
-        &[
-            "rev-list",
-            "--boundary",
+        let is_ancestor = [
+            "merge-base",
+            "--is-ancestor",
+            &pushed.remote_sha,
             &pushed.sha,
-            "--not",
-            "--remotes",
-            "--",
-        ],
-    )
-    .ok()?;
+        ];
+        return git::text(top, &is_ancestor)
+            .is_ok()
+            .then(|| pushed.remote_sha.clone());
+    }
+    let there = std::env::var(PUSH_REMOTE).map_or_else(
+        |_| "--remotes".to_owned(),
+        |remote| format!("--remotes={remote}"),
+    );
+    let new = |option: &str| {
+        let args = ["rev-list", option, &pushed.sha, "--not", &there, "--"];
+        git::text(top, &args).ok()
+    };
+    let listed = new("--boundary")?;
     if listed.is_empty() {
         return Some(pushed.sha.clone());
     }
@@ -101,21 +106,7 @@ fn base(top: &Path, pushed: &Ref) -> Option<String> {
         .lines()
         .filter_map(|line| line.strip_prefix('-'))
         .collect();
-    let has_a_new_root = git::text(
-        top,
-        &[
-            "rev-list",
-            "--max-parents=0",
-            &pushed.sha,
-            "--not",
-            "--remotes",
-            "--",
-        ],
-    )
-    .ok()?
-    .lines()
-    .next()
-    .is_some();
+    let has_a_new_root = !new("--max-parents=0")?.is_empty();
     match (known.as_slice(), has_a_new_root) {
         ([], _) | (_, true) => None,
         ([one], _) => Some((*one).to_owned()),
@@ -207,10 +198,7 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
             continue;
         }
         runs_here = true;
-        if [&pushed.local, &pushed.remote]
-            .iter()
-            .any(|name| name.starts_with("refs/tags/"))
-        {
+        if pushed.remote.starts_with("refs/tags/") {
             if has_release {
                 releases = true;
             } else {

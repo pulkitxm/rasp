@@ -388,6 +388,60 @@ fn a_tag_without_a_local_name_is_a_tag() {
 }
 
 #[test]
+fn a_force_push_that_takes_commits_away_checks_what_comes_back() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    write(
+        &root,
+        "rasp.toml",
+        &(read(&root, "rasp.toml") + "\n[tasks.solo]\nrun = \"true\"\n"),
+    );
+    write(&root, "tea.txt", "cold\n");
+    commit(&root, "bad");
+    write(&root, "tea.txt", "hot\n");
+    commit(&root, "good again");
+    let out = git(&root, &["push", "-u", "origin", "main"]);
+    assert!(out.contains("1 passed"), "{out}");
+    drop(git(&root, &["reset", "-q", "--hard", "HEAD^"]));
+    let out = refused(&root, &["push", "--force", "origin", "main"]);
+    assert!(!out.contains("affected since"), "{out}");
+    assert!(out.contains("the push is stopped"), "{out}");
+}
+
+#[test]
+fn a_new_branch_is_compared_with_the_remote_it_goes_to() {
+    let config = "[tasks.test]\nrun = \"echo ran >> ../../ran.log\"\nworkspaces = [\"packages/*\"]\n\n[pipelines.ci]\ntasks = [\"test\"]\n";
+    let dir = shop(config);
+    let root = dir.path().join("shop");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"shop\", \"private\": true, \"workspaces\": [\"packages/*\"] }\n",
+    );
+    for name in ["tea", "cups"] {
+        let text = format!("{{ \"name\": \"{name}\", \"version\": \"1.0.0\" }}\n");
+        write(&root, &format!("packages/{name}/package.json"), &text);
+    }
+    write(&root, "package-lock.json", "{}\n");
+    drop(rasp(&root, &["fmt"]));
+    commit(&root, "start");
+    drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    commit(&root, "hooks");
+    drop(git(&root, &["push", "-q", "origin", "main"]));
+    let before = runs(&root);
+    write(&root, "packages/tea/index.js", "one();\n");
+    commit(&root, "tea");
+    drop(git(dir.path(), &["init", "-q", "--bare", "fork.git"]));
+    drop(git(&root, &["remote", "add", "fork", "../fork.git"]));
+    drop(git(&root, &["push", "-q", "fork", "main"]));
+    assert_eq!(runs(&root) - before, 2, "the fork has nothing yet");
+    drop(git(&root, &["push", "-q", "origin", "main:tea"]));
+    assert_eq!(runs(&root) - before, 3, "origin has all but one commit");
+}
+
+#[test]
 fn a_push_with_nothing_to_push_runs_nothing() {
     let dir = shop(CONFIG);
     let root = dir.path().join("shop");
@@ -437,10 +491,28 @@ fn uninstalling_keeps_what_the_user_wrote() {
     assert!(config.contains("DEBUG"), "{config}");
     assert!(config.contains("# slow"), "{config}");
     assert!(!config.contains("rasp fmt"), "{config}");
+
+    let own = "[hooks]\npre-push = { commands = [{ run = \"npm test\" }] } # in\n\n[hooks.pre-commit] # mine\nfail_fast = false\n";
+    write(&root, "rasp.toml", own);
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    assert!(
+        read(&root, "rasp.toml").contains("# in"),
+        "after the install"
+    );
+    drop(rasp(&root, &["hooks", "uninstall", "--local-ci"]));
+    let config = read(&root, "rasp.toml");
+    for text in [
+        "npm test",
+        "# in",
+        "[hooks.pre-commit] # mine",
+        "fail_fast = false",
+    ] {
+        assert!(config.contains(text), "{text}:\n{config}");
+    }
 }
 
 #[test]
-fn projects_that_share_a_repository_share_its_checks() {
+fn projects_that_share_a_repository_keep_their_own_checks() {
     let dir = shop("");
     let root = dir.path().join("shop");
     std::fs::remove_file(root.join("rasp.toml")).unwrap();
@@ -448,10 +520,22 @@ fn projects_that_share_a_repository_share_its_checks() {
         write(&root, &format!("{name}/rasp.toml"), CONFIG);
         drop(rasp(&root.join(name), &["hooks", "install", "--local-ci"]));
     }
+    write(
+        &root,
+        "web/rasp.toml",
+        &format!("[fmt]\ntab_width = 4\n\n{CONFIG}"),
+    );
+    write(&root, "web/ok.js", "if (a) {\n    b();\n}\n");
+    write(&root, "api/ok.js", "if (a) {\n  b();\n}\n");
+    commit(&root, "each with its own settings");
+    write(&root, "api/ok.js", "if (a) {\n    b();\n}\n");
+    drop(git(&root, &["add", "-A"]));
+    let out = refused(&root, &["commit", "-q", "-m", "wide"]);
+    assert!(out.contains("ok.js"), "{out}");
     let said = rasp(&root.join("api"), &["hooks", "uninstall", "--local-ci"]);
     assert!(said.contains("belongs to the project in web"), "{said}");
     let config = read(&root, "rasp.toml");
-    assert!(config.contains("rasp fmt --check"), "{config}");
+    assert_eq!(config.matches("rasp fmt --check").count(), 1, "{config}");
     assert!(config.contains("root = \"web\""), "{config}");
     assert!(!config.contains("root = \"api\""), "{config}");
     drop(rasp(

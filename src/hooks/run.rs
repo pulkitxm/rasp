@@ -622,6 +622,11 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Proces
     if ctx.pushes_nothing {
         _ = command.env(PUSHES_NOTHING, "1");
     }
+    if ctx.hook == "pre-push"
+        && let Some(remote) = ctx.args.first()
+    {
+        _ = command.env(PUSH_REMOTE, remote);
+    }
     if let Some(path) = path_with_rasp() {
         _ = command.env("PATH", path);
     }
@@ -851,6 +856,7 @@ fn restage_files(top: &Path, candidates: &[String], dirty: &BTreeSet<String>) ->
 }
 
 const FIRST_BYTE: Duration = Duration::from_secs(30);
+pub(crate) const PUSH_REMOTE: &str = "RASP_PUSH_REMOTE";
 pub(crate) const PUSHES_NOTHING: &str = "RASP_PUSHES_NOTHING";
 const BY_HAND: Duration = Duration::from_millis(500);
 

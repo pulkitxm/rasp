@@ -195,16 +195,7 @@ pub(super) fn comment_lines(text: Option<&toml_edit::RawString>) -> String {
         .fold(String::new(), |all, line| all + line + "\n")
 }
 
-pub(super) fn table<'a>(
-    document: &'a mut DocumentMut,
-    key: &str,
-    file: &str,
-) -> Result<&'a mut Table> {
-    let item = document.entry(key).or_insert_with(|| {
-        let mut table = Table::new();
-        table.set_implicit(true);
-        Item::Table(table)
-    });
+pub(super) fn expand(item: &mut Item) {
     if let Some(inline) = item.as_inline_table() {
         let comment = comment_lines(inline.decor().suffix());
         let mut table = inline.clone().into_table();
@@ -216,6 +207,19 @@ pub(super) fn table<'a>(
         }
         *item = Item::Table(table);
     }
+}
+
+pub(super) fn table<'a>(
+    document: &'a mut DocumentMut,
+    key: &str,
+    file: &str,
+) -> Result<&'a mut Table> {
+    let item = document.entry(key).or_insert_with(|| {
+        let mut table = Table::new();
+        table.set_implicit(true);
+        Item::Table(table)
+    });
+    expand(item);
     item.as_table_mut()
         .with_context(|| format!("{key} in {file} is not a table"))
 }

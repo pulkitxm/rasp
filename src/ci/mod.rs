@@ -193,6 +193,17 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs, records: bool) -> Result<
         &args.selection,
         args.options.stops_early(),
     )?;
+    if let Some(base) = args
+        .selection
+        .affected
+        .as_deref()
+        .filter(|_| graph.nodes.is_empty())
+    {
+        writeln!(
+            pipeline::stdout(),
+            "no package with a task in {target} changed since {base}, so nothing runs; `rasp ci` runs everything"
+        )?;
+    }
     let detail = if args.verbose {
         Detail::Everything
     } else {

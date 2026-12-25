@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::{Context as _, Result};
 use toml_edit::{ArrayOfTables, Item, RawString, Table, TableLike, Value};
 
-use super::settings::{File, notes_above, put_at_end, table};
+use super::settings::{File, expand, notes_above, put_at_end, table};
 use crate::config::FILE_NAMES;
 use crate::hooks::config::HookConfig;
 use crate::hooks::git;
@@ -53,28 +53,34 @@ const HOOKS: &[&str] = &["pre-commit", "pre-push"];
 const DEFAULTS: &[&str] = &["fail_fast", "stage_fixed"];
 
 fn does(command: &str, verb: &str) -> bool {
-    command.split(['&', '|', ';', '\n']).any(|part| {
-        let mut words = part.split_whitespace().skip_while(|word| *word != "rasp");
-        let given: Vec<&str> = words.by_ref().skip(1).collect();
-        if verb == "ci" {
-            return match given.as_slice() {
-                ["ci", rest @ ..] => {
-                    !rest.iter().any(|word| word.starts_with("--job"))
-                        && rest.first().is_none_or(|word| word.starts_with('-'))
-                }
-                ["run", rest @ ..] => rest.contains(&"ci"),
-                _ => false,
+    const OTHERWISE: &[&str] = &["-h", "--help", "--plan"];
+    !command.contains("||")
+        && command.split(['&', '|', ';', '\n']).any(|part| {
+            let mut words = part.split_whitespace();
+            let first = words.find(|word| !word.contains('='));
+            let given: Vec<&str> = words.collect();
+            if first != Some("rasp") || given.iter().any(|word| OTHERWISE.contains(word)) {
+                return false;
+            }
+            if verb == "ci" {
+                return match given.as_slice() {
+                    ["ci", rest @ ..] => {
+                        !rest.iter().any(|word| word.starts_with("--job"))
+                            && rest.first().is_none_or(|word| word.starts_with('-'))
+                    }
+                    ["run", rest @ ..] => rest.contains(&"ci"),
+                    _ => false,
+                };
+            }
+            let Some((first, rest)) = given.split_first() else {
+                return false;
             };
-        }
-        let Some((first, rest)) = given.split_first() else {
-            return false;
-        };
-        let rest = rest.strip_prefix(&["validate"]).unwrap_or(rest);
-        *first == verb
-            && rest
-                .iter()
-                .all(|word| word.starts_with('-') || word.starts_with('{'))
-    })
+            let rest = rest.strip_prefix(&["validate"]).unwrap_or(rest);
+            *first == verb
+                && rest
+                    .iter()
+                    .all(|word| word.starts_with('-') || word.starts_with('{'))
+        })
 }
 
 impl Check {
@@ -88,8 +94,7 @@ impl Check {
                     || [&command.glob, &command.shebang, &command.exclude]
                         .iter()
                         .any(|list| !list.is_empty());
-                let wanted = if self.verb == "ci" { place } else { "" };
-                does(&command.run, self.verb) && !is_narrowed && root == wanted
+                does(&command.run, self.verb) && !is_narrowed && root == place
             })
         })
     }
@@ -97,9 +102,11 @@ impl Check {
     fn table(&self, place: &str) -> Table {
         let mut table = Table::new();
         drop(table.insert("name", toml_edit::value(self.name)));
-        if self.verb == "ci" && !place.is_empty() {
+        if !place.is_empty() {
             drop(table.insert("root", toml_edit::value(place)));
-            drop(table.insert("always_run", toml_edit::value(true)));
+            if self.verb == "ci" {
+                drop(table.insert("always_run", toml_edit::value(true)));
+            }
         }
         drop(table.insert("run", toml_edit::value(self.run)));
         table
@@ -163,9 +170,7 @@ pub(crate) fn add(root: &Path, from: &Path) -> Result<()> {
             let hook = hooks
                 .entry(check.hook)
                 .or_insert_with(|| Item::Table(new_hook(check.hook)));
-            if let Some(inline) = hook.as_inline_table().cloned() {
-                *hook = Item::Table(inline.into_table());
-            }
+            expand(hook);
             let hook = hook
                 .as_table_mut()
                 .with_context(|| format!("hooks.{} is not a table", check.hook))?;
@@ -187,10 +192,10 @@ pub(crate) fn add(root: &Path, from: &Path) -> Result<()> {
     }
     for check in CHECKS {
         let is_new = missing.iter().any(|new| new.run == check.run);
-        let within = if check.verb == "ci" && !place.is_empty() {
-            format!(" in {place}")
-        } else {
+        let within = if place.is_empty() {
             String::new()
+        } else {
+            format!(" in {place}")
         };
         writeln!(
             out,
@@ -206,7 +211,7 @@ pub(crate) fn add(root: &Path, from: &Path) -> Result<()> {
 fn without(commands: &mut Item, checks: &[&Check], place: &str, kept: &mut String) -> bool {
     if let Some(list) = commands.as_array_of_tables_mut() {
         list.retain(|table| {
-            let text = table.to_string();
+            let text = table.to_string() + &text_of(table.decor().suffix());
             let is_ours = checks.iter().any(|check| check.wrote(table, &text, place));
             if is_ours {
                 kept.push_str(&notes_above(table));
@@ -265,46 +270,16 @@ fn joined(above: &str, below: &str) -> String {
     }
 }
 
-fn pushes_of_others(hooks: &Table, place: &str) -> Vec<String> {
-    let Some(commands) = hooks.get("pre-push").and_then(|hook| hook.get("commands")) else {
-        return Vec::new();
-    };
-    let mut entries: Vec<&dyn TableLike> = Vec::new();
-    if let Some(list) = commands.as_array_of_tables() {
-        entries.extend(list.iter().map(|table| -> &dyn TableLike { table }));
-    }
-    if let Some(list) = commands.as_array() {
-        let tables = list.iter().filter_map(Value::as_inline_table);
-        entries.extend(tables.map(|table| -> &dyn TableLike { table }));
-    }
-    let field = |entry: &dyn TableLike, key: &str| {
-        let value = entry.get(key).and_then(Item::as_str);
-        value.unwrap_or_default().to_owned()
-    };
-    entries
-        .into_iter()
-        .filter(|entry| does(&field(*entry, "run"), "ci"))
-        .map(|entry| field(entry, "root"))
-        .filter(|root| root != place)
-        .collect()
-}
-
 pub(crate) fn remove(root: &Path, from: &Path) -> Result<bool> {
     let place = &place_of(root, from);
     let file = File::read(root)?;
     let mut kept = String::new();
-    let mut others = Vec::new();
     let change = file.edited(|document| {
         let Some(hooks) = document.get_mut("hooks").and_then(Item::as_table_mut) else {
             return Ok(());
         };
-        others = pushes_of_others(hooks, place);
         for name in HOOKS {
-            let checks: Vec<&Check> = CHECKS
-                .iter()
-                .filter(|check| check.hook == *name)
-                .filter(|check| check.verb == "ci" || others.is_empty())
-                .collect();
+            let checks: Vec<&Check> = CHECKS.iter().filter(|check| check.hook == *name).collect();
             let Some(hook) = hooks.get_mut(name).and_then(Item::as_table_mut) else {
                 continue;
             };
@@ -317,8 +292,11 @@ pub(crate) fn remove(root: &Path, from: &Path) -> Result<bool> {
             if is_empty {
                 drop(hook.remove("commands"));
             }
+            let text = hook.to_string() + &text_of(hook.decor().suffix());
+            let is_new = hook.len() == DEFAULTS.len() || hook.is_empty() && hook.is_implicit();
             let is_gone = is_empty
-                && !hook.to_string().contains('#')
+                && is_new
+                && !text.contains('#')
                 && hook
                     .iter()
                     .all(|(key, value)| DEFAULTS.contains(&key) && value.as_bool() == Some(false));
@@ -356,14 +334,10 @@ pub(crate) fn remove(root: &Path, from: &Path) -> Result<bool> {
         });
         for command in commands {
             let folder = command.root.as_deref().unwrap_or_default();
-            let why = if others
-                .iter()
-                .any(|other| check.verb != "ci" || other == folder)
-            {
-                let names: Vec<&str> = others.iter().map(|name| shown(name)).collect();
-                format!("it belongs to the project in {}", names.join(", "))
-            } else {
+            let why = if folder == place {
                 "it has settings or comments of your own; delete it by hand".to_owned()
+            } else {
+                format!("it belongs to the project in {}", shown(folder))
             };
             writeln!(out, "kept `{}` in {}: {why}", check.run, check.hook)?;
         }
@@ -388,6 +362,7 @@ mod tests {
         for (command, verb) in [
             ("rasp ci", "ci"),
             ("rasp ci --push", "ci"),
+            ("CI=1 rasp ci", "ci"),
             ("npm test && rasp run ci --affected main", "ci"),
             ("rasp fmt --staged", "fmt"),
             ("rasp lint {staged_files}", "lint"),
@@ -399,7 +374,10 @@ mod tests {
             ("rasp run docs", "ci"),
             ("rasp ci --job unit", "ci"),
             ("rasp ci import", "ci"),
-            ("echo rasp ci-notes", "ci"),
+            ("echo rasp ci", "ci"),
+            ("rasp ci || true", "ci"),
+            ("rasp ci --plan", "ci"),
+            ("rasp ci -h", "ci"),
             ("rasp lint docs", "lint"),
             ("rasp fmt", "lint"),
         ] {

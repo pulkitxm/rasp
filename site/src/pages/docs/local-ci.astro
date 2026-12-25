@@ -114,13 +114,17 @@ jobs:
     In a monorepo, a change inside a package runs the tasks of that package and
     of those that depend on it. A change outside every package, such as a root{" "}
     <code>jest.config.js</code>, runs the whole pipeline. Only Markdown files
-    are left out of that rule.
+    are left out of that rule. A cached task with <code>workspaces</code> still
+    looks only at the files of its own package, so leave <code>cache</code> off
+    when it reads files outside it. A push that takes commits away from the
+    remote runs everything, too.
   </p>
   <p>
-    git keeps one set of hooks for each repository. For a project in a
-    subfolder, run the install there: the hooks go into the{" "}
-    <code>rasp.toml</code> at the top of the repository, and{" "}
-    <code>pre-push</code> runs the pipeline of the subfolder.
+    git keeps one set of hooks for each repository. For a project in a subfolder
+    with a <code>rasp.toml</code> of its own, run the install there: the hooks
+    go into the <code>rasp.toml</code> at the top of the repository, each with{" "}
+    <code>root</code> set to the subfolder, and use the settings and the
+    pipeline of the subfolder.
   </p>
   <p>
     Cached tasks are not run again, so pushing the same files a second time
