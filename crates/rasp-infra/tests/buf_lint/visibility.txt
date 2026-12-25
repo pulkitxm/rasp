@@ -1,0 +1,168 @@
+-- buf.yaml --
+version: v2
+lint:
+  use: [MINIMAL]
+-- m.proto --
+edition = "2024";
+
+package v;
+
+import "n.proto";
+
+message UsesNew {
+  One a = 1;
+  Two b = 2;
+  Two.Plain c = 3;
+  SpaceTwo.Kind d = 4;
+}
+-- n.proto --
+edition = "2026";
+
+package v;
+
+import "google/protobuf/descriptor.proto";
+
+message One {}
+export message Two {
+  enum Plain {
+    PLAIN_ZERO = 0;
+  }
+}
+
+local message SpaceOne {
+  export enum Kind {
+    KIND_ZERO = 0;
+  }
+  reserved 1 to 10, 11 to max;
+}
+
+message SpaceTwo {
+  export enum Kind {
+    KIND_ZERO = 0;
+  }
+  reserved 2 to max;
+}
+
+message SpaceThree {
+  export enum Kind {
+    KIND_ZERO = 0;
+  }
+}
+
+message SpaceFour {
+  export enum Kind {
+    KIND_ZERO = 0;
+  }
+  reserved 1 to max;
+  reserved 1 to 5;
+}
+-- u.proto --
+syntax = "proto3";
+
+package v;
+
+import "google/protobuf/descriptor.proto";
+
+message Texts {
+  string one = 1;
+  repeated string many = 2;
+  Texts inner = 3;
+  map<string, string> map = 4;
+  bytes raw = 5;
+}
+
+extend google.protobuf.FieldOptions {
+  Texts texts = 50011;
+  repeated string list = 50012;
+}
+
+message Has {
+  string a = 1 [(texts) = {one: "é\377" inner {many: "\xc3(" raw: "\xff"}}];
+  string b = 2 [(texts).inner.one = "a" "\xfe" "b", (list) = "x", (list) = '\xf0y'];
+  string c = 3 [(texts).map = {key: "\xff" value: "\xfd"}];
+  string d = 4 [(texts) = {map {key: "k" value: "\xfb"}}, default = "\xff"];
+}
+-- v.proto --
+edition = "2024";
+
+package v;
+
+import "google/protobuf/descriptor.proto";
+
+option features.default_symbol_visibility = STRICT;
+
+export message Top {
+  export message Inner {}
+  local message Hidden {}
+  export enum Kind {
+    KIND_ZERO = 0;
+  }
+  message Plain {
+    export message Deep {}
+  }
+}
+
+local message Space {
+  export enum Kind {
+    SPACE_ZERO = 0;
+  }
+  reserved 1 to max;
+}
+
+message Loose {
+  export message In {}
+}
+
+extend google.protobuf.FileOptions {
+  string text = 50001;
+  bytes raw = 50002;
+}
+
+option (text) = "a\xff";
+option (raw) = "a\xff";
+option java_package = "\xff";
+
+message D {
+  string a = 1 [default = "\xff"];
+  bytes b = 2 [default = "\xff"];
+  string c = 3 [json_name = "\xff"];
+}
+-- w.proto --
+edition = "2024";
+
+package v;
+
+import "v.proto";
+
+message W {
+  Top.Inner a = 1;
+  Top.Plain.Deep b = 2;
+  Loose c = 3;
+  Loose.In d = 4;
+  Space.Kind e = 5;
+}
+-- want --
+m.proto:8:3-8:6: COMPILE: found unexported message type `v.One`
+m.proto:10:3-10:12: COMPILE: found unexported enum type `v.Two.Plain`
+m.proto:11:3-11:16: COMPILE: cannot find `SpaceTwo.Kind` in this scope
+n.proto:15:3-15:9: COMPILE: expected exactly one reserved range
+n.proto:22:3-22:9: COMPILE: message type `v.SpaceTwo` does not reserve all field numbers
+n.proto:29:3-29:9: COMPILE: message type `v.SpaceThree` does not reserve all field numbers
+n.proto:35:3-35:9: COMPILE: expected exactly one reserved range
+n.proto:39:12-39:18: COMPILE: overlapping field number ranges
+u.proto:21:36-21:40: COMPILE: non-UTF-8 string literal
+u.proto:21:56-21:60: COMPILE: non-UTF-8 string literal
+u.proto:22:42-22:46: COMPILE: non-UTF-8 string literal
+u.proto:22:77-22:81: COMPILE: non-UTF-8 string literal
+u.proto:23:38-23:42: COMPILE: non-UTF-8 string literal
+u.proto:23:52-23:56: COMPILE: non-UTF-8 string literal
+u.proto:24:50-24:54: COMPILE: non-UTF-8 string literal
+u.proto:24:59-24:75: COMPILE: custom default in "proto3"
+v.proto:10:3-10:9: COMPILE: nested message type marked as exported
+v.proto:12:3-12:9: COMPILE: nested enum type marked as exported
+v.proto:16:5-16:11: COMPILE: nested message type marked as exported
+v.proto:28:3-28:9: COMPILE: nested message type marked as exported
+v.proto:36:19-36:23: COMPILE: non-UTF-8 string literal
+w.proto:10:3-10:8: COMPILE: found unexported message type `v.Loose`
+w.proto:11:3-11:11: COMPILE: cannot find `Loose.In` in this scope
+w.proto:12:3-12:13: COMPILE: cannot find `Space.Kind` in this scope

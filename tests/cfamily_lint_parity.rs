@@ -581,7 +581,7 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
     )
     .unwrap();
     std::fs::write(
-        root.join("src/table.cuh"),
+        root.join("src/table.c"),
         "static const int table[] = {1, 2, 3};\n",
     )
     .unwrap();
@@ -616,6 +616,51 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
             ),
             "{value}"
         );
+    }
+}
+
+#[test]
+fn headers_are_linted_in_the_language_of_their_project() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let size = "  int size(int *p) { return sizeof(p) / sizeof(int *); }\n";
+    let class = format!("namespace demo {{\nclass Vec {{\n{size}}};\n}} // namespace demo\n");
+    let shared = "#ifdef __cplusplus\nextern \"C\" {\n#endif\nstatic inline int size(int *new) { return sizeof(new) / sizeof(int *); }\n#ifdef __cplusplus\n}\n#endif\n";
+    let twin =
+        "#pragma once\nstatic inline bool same(int *p) { return sizeof(p) / sizeof(int *); }\n";
+    let files = [
+        ("vec.h", class.as_str(), 3),
+        ("vec.h++", &class, 3),
+        ("shared.h", shared, 4),
+        ("twin.h", twin, 2),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text, _) in files {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    std::fs::write(root.join("twin.cc"), "#include \"twin.h\"\n").unwrap();
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        assert_eq!(value["summary"]["complete"], true, "{value}");
+        let found: BTreeSet<(&str, u64, &str)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                (
+                    d["path"].as_str().unwrap(),
+                    d["line"].as_u64().unwrap(),
+                    d["rule"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        let want: BTreeSet<(&str, u64, &str)> = files
+            .iter()
+            .map(|(rel, _, line)| (*rel, *line, "clang-tidy/bugprone-sizeof-expression"))
+            .collect();
+        assert_eq!(found, want, "cached {cached}: {value}");
     }
 }
 
@@ -660,6 +705,357 @@ fn a_nested_clang_tidy_file_that_disables_every_check_silences_only_its_folder()
                 "root config {root_config:?}, cached {cached}: {value}"
             );
         }
+    }
+}
+
+#[test]
+fn cuda_files_get_no_error_when_cuda_is_missing() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let size = "__device__ inline int size(int *p) { return sizeof(p) / sizeof(int *); }\n";
+    std::fs::write(root.join("size.cuh"), format!("#pragma once\n{size}")).unwrap();
+    std::fs::write(root.join("kernel.cu"), size).unwrap();
+    std::fs::write(
+        root.join("host.c"),
+        "int size(int *p) { return sizeof(p) / sizeof(int *); }\n",
+    )
+    .unwrap();
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "json", "."])
+            .current_dir(&root)
+            .env("RASP_CLANG_TIDY", &tidy)
+            .env("PATH", "/usr/bin:/bin")
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found: Vec<(String, String)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                let text = |key: &str| d[key].as_str().unwrap().to_owned();
+                (text("path"), text("rule"))
+            })
+            .collect();
+        (found, String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let wanted = |paths: &[&str]| -> Vec<(String, String)> {
+        paths
+            .iter()
+            .map(|path| {
+                (
+                    (*path).to_owned(),
+                    "clang-tidy/bugprone-sizeof-expression".to_owned(),
+                )
+            })
+            .collect()
+    };
+    let note =
+        "warning: clang-tidy could not lint kernel.cu and 1 more file: CUDA is not installed,";
+    for _ in 0..2 {
+        let (found, stderr) = run();
+        assert_eq!(
+            found,
+            wanted(&["host.c", "kernel.cu", "size.cuh"]),
+            "{stderr}"
+        );
+        assert_eq!(stderr.matches(note).count(), 1, "{stderr}");
+    }
+    let command = |file: &str| {
+        serde_json::json!({
+            "directory": root,
+            "file": file,
+            "arguments": [
+                "clang", "-x", "cuda", "-nocudainc", "-nocudalib",
+                "-D__device__=__attribute__((device))",
+                "-Wno-pragma-once-outside-header", "-c", file,
+            ],
+        })
+    };
+    let commands = serde_json::json!([
+        command("size.cuh"),
+        command("kernel.cu"),
+        {"directory": root, "file": "host.c", "arguments": ["clang", "-c", "host.c"]},
+    ]);
+    std::fs::write(root.join("compile_commands.json"), commands.to_string()).unwrap();
+    let (found, stderr) = run();
+    assert_eq!(
+        found,
+        wanted(&["host.c", "kernel.cu", "size.cuh"]),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("CUDA"), "{stderr}");
+}
+
+#[test]
+fn cuda_files_that_compile_without_cuda_keep_every_finding() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        ("clean.cu", "int one() { return 1; }\n"),
+        (
+            "empty.cuh",
+            "#pragma once\ninline int two(int x) {\n  if (x == 1); { return 2; }\n  return x;\n}\n",
+        ),
+        ("wrong.cu", "int three() { return undefined_thing; }\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    let value = lint_json(&root, &tidy, true);
+    let found: Vec<(&str, &str)> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["path"].as_str().unwrap(), d["rule"].as_str().unwrap()))
+        .collect();
+    assert!(
+        found.contains(&("empty.cuh", "clang-tidy/clang-diagnostic-empty-body")),
+        "{value}"
+    );
+    assert!(
+        found.iter().all(|(path, _)| *path == "empty.cuh"),
+        "{value}"
+    );
+    assert_eq!(value["summary"]["complete"], false, "{value}");
+    let failed = value["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{value}");
+    assert!(
+        failed[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("wrong.cu: CUDA is not installed"),
+        "{value}"
+    );
+}
+
+#[test]
+fn a_correct_header_gets_no_compile_error_from_its_neighbours() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let size = "static inline int size(int *p) { return sizeof(p) / sizeof(int *); }\n";
+    let c =
+        "static inline int *made(void *restrict new) {\n  int *class = new;\n  return class;\n}\n";
+    for (rel, text) in [
+        (
+            "vec.h",
+            "#pragma once\n#include <cstddef>\nclass Vec {\n  float x = 0;\npublic:\n  float length() const;\n};\n#include \"vec.inl\"\n",
+        ),
+        (
+            "vec.inl",
+            "inline float Vec::length() const { return x; }\n",
+        ),
+        (
+            "tail.ipp",
+            "inline float Tail::length() const { return x; }\n",
+        ),
+        ("own.h", size),
+        (
+            "ring.h",
+            "static inline int *ring(void *from) {\n  int *p = from;\n  int namespace;\n  namespace = 1;\n  return namespace ? p : 0;\n}\n",
+        ),
+        ("ring.hpp", "class Ring {};\n"),
+        (
+            "calls.inl",
+            "static inline void put(int a) { log_it(a); }\n",
+        ),
+        (
+            "calls.c",
+            "static void log_it(int a) { (void)a; }\n#include \"calls.inl\"\nvoid run(void) { put(1); }\n",
+        ),
+        ("table.h++", "Row rows[] = {{1, 2}};\n"),
+        ("twin.h", c),
+        ("twin.cpp", "int twin();\n"),
+        (
+            "bom.h",
+            &format!(
+                "\u{feff}#ifdef __cplusplus\nextern \"C\" {{\n#endif\n{c}#ifdef __cplusplus\n}}\n#endif\n"
+            ),
+        ),
+        (
+            "glob.h",
+            &format!(
+                "static const char *const all = \"src/*\";\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n/* c */\n{c}#ifdef __cplusplus\n}}\n#endif\n"
+            ),
+        ),
+        (
+            "elif.h",
+            &format!("#if 0\n#elif defined(__cplusplus)\nclass A;\n#endif\n{c}"),
+        ),
+        (
+            "off.h",
+            &format!("#if 0\nclass A {{\npublic:\n}};\n#endif\n{c}"),
+        ),
+        (
+            "text.h",
+            &format!("static const char *const name = \"std::move\";\n{c}"),
+        ),
+        ("label.h", &format!("enum mode {{\n  private\n}};\n{c}")),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found: Vec<(&str, &str)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (d["path"].as_str().unwrap(), d["rule"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            found,
+            [("own.h", "clang-tidy/bugprone-sizeof-expression")],
+            "{value}"
+        );
+        let failed: Vec<&str> = value["failed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["message"].as_str().unwrap())
+            .collect();
+        assert_eq!(failed.len(), 1, "{value}");
+        assert!(
+            failed[0].contains("table.h++")
+                && failed[0].contains("without the file that includes it"),
+            "{failed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_broken_header_keeps_the_errors_of_its_own_language() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "bar.h",
+            "#pragma once\n#include <string>\nMissing first();\nAlsoMissing second();\n",
+        ),
+        ("bar.cpp", "int bar() { return 1; }\n"),
+        (
+            "part.h++",
+            "#include <vector>\nMissing first();\nAlsoMissing second();\n",
+        ),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for cached in [true, true, false] {
+        let value = lint_json(&root, &tidy, cached);
+        let found: Vec<(&str, u64)> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (d["path"].as_str().unwrap(), d["line"].as_u64().unwrap()))
+            .collect();
+        assert_eq!(found, [("bar.h", 3), ("bar.h", 4)], "{value}");
+        let failed = value["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{value}");
+        let message = failed[0]["message"].as_str().unwrap();
+        assert!(
+            message.contains("part.h++") && message.contains("'Missing'"),
+            "{message}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_part_that_does_not_compile_alone_is_checked_once() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let (fake, log) = (tools.path().join("tidy"), tools.path().join("log"));
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *part.h++*) echo run >> '{}';; esac\nexec '{}' \"$@\"\n",
+            log.display(),
+            tidy.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        root.join("part.h++"),
+        "inline int Vec::size() const { return 1; }\n",
+    )
+    .unwrap();
+    let runs = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let first = lint_json(&root, &fake, true);
+    let cold = runs();
+    assert!(cold > 0, "{first}");
+    let second = lint_json(&root, &fake, true);
+    assert_eq!(second["failed"], first["failed"]);
+    assert_eq!(second["failed"].as_array().unwrap().len(), 1, "{second}");
+    assert_eq!(runs(), cold, "the second run started clang-tidy again");
+}
+
+#[test]
+fn a_warning_that_the_project_makes_an_error_is_still_reported() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let unused = "inline int half(int a) { int unused; return a / 2; }\n";
+    let pragma = "#pragma clang diagnostic error \"-Wunused-variable\"\n";
+    for (config, start) in [
+        (
+            "Checks: \"clang-diagnostic-*\"\nExtraArgs: [\"-Wall\", \"-Werror\"]\n",
+            "",
+        ),
+        (
+            "Checks: \"clang-diagnostic-*\"\nExtraArgs: [\"-Wall\"]\nWarningsAsErrors: \"*\"\n",
+            "",
+        ),
+        ("Checks: \"clang-diagnostic-*\"\n", pragma),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join(".clang-tidy"), config).unwrap();
+        for rel in ["a.h++", "b.cu", "c.h", "d.hpp"] {
+            std::fs::write(root.join(rel), format!("{start}{unused}")).unwrap();
+        }
+        let cast = "static inline int cut(double d) { return (int)d; }\n";
+        let old_style = start.replace("unused-variable", "old-style-cast");
+        std::fs::write(root.join("e.h"), format!("{old_style}{cast}")).unwrap();
+        std::fs::write(root.join("e.cpp"), "int e() { return 1; }\n").unwrap();
+        let value = lint_json(&root, &tidy, true);
+        let found: Vec<&str> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["severity"] == "error")
+            .map(|d| d["path"].as_str().unwrap())
+            .collect();
+        let mut wanted = vec!["a.h++", "b.cu", "c.h", "d.hpp"];
+        if !start.is_empty() {
+            wanted.push("e.h");
+        }
+        assert_eq!(found, wanted, "{config}{start}: {value}");
+        assert_eq!(value["failed"].as_array().unwrap().len(), 0, "{value}");
     }
 }
 

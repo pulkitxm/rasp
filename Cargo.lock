@@ -4436,6 +4436,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-cfamily"
+version = "0.1.6"
+dependencies = [
+ "regex",
+ "rustc-hash",
+ "tempfile",
+ "typed-arena",
+]
+
+[[package]]
 name = "rasp-cli"
 version = "0.1.6"
 dependencies = [
@@ -4501,8 +4511,10 @@ dependencies = [
  "process-wrap",
  "proptest",
  "quick-xml",
+ "rasp-cfamily",
  "rasp-go",
  "rasp-grep",
+ "rasp-infra",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",
  "rasp-oxc-formatter-css",
@@ -4590,6 +4602,18 @@ dependencies = [
  "serde_json",
  "termcolor",
  "textwrap",
+]
+
+[[package]]
+name = "rasp-infra"
+version = "0.1.6"
+dependencies = [
+ "regex",
+ "serde_json",
+ "serde_yaml_ng",
+ "unicode-ident",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]

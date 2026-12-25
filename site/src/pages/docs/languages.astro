@@ -141,17 +141,17 @@ const overview: string[][] = [
   ],
   [
     "Terraform",
-    "terraform fmt 1.17.3",
-    "tflint 0.66.0",
-    "managed",
+    "built in, as terraform fmt 1.17.3",
+    "built in, as tflint 0.66.0",
+    "compiled in",
     "`.tflint.hcl`, `[lint.terraform]`",
     "`tflint/terraform_required_version`",
   ],
   [
     "C, C++, CUDA, Objective-C++",
-    "clang-format 23.1.8",
+    "rasp's port of clang-format 23.1.8",
     "clang-tidy 23.1.7",
-    "managed",
+    "formatter built in, clang-tidy managed",
     "`.clang-format`, `.clang-tidy`, `compile_commands.json`, `[lint.cpp]`",
     "`clang-tidy/bugprone-branch-clone`",
   ],
@@ -165,9 +165,9 @@ const overview: string[][] = [
   ],
   [
     "Protocol Buffers",
-    "buf format 1.76.0",
-    "buf lint 1.76.0",
-    "managed",
+    "built in, as buf format 1.76.0",
+    "built in, as buf lint 1.76.0",
+    "compiled in",
     "`buf.yaml`",
     "`buf/PACKAGE_DEFINED`",
   ],
@@ -221,11 +221,15 @@ const sections: Section[] = [
               "Cache managed tools in this directory instead of the user cache. Point it at a folder your CI caches.",
             ],
             [
+              "`RASP_TOOLS_MIRROR`",
+              "Download managed tools from this address instead, for a network that cannot reach GitHub or PyPI. rasp adds the host and path of the official download, so with `https://mirror.example.com/tools` it asks for `https://mirror.example.com/tools/github.com/mvdan/sh/releases/download/...`. The checksums stay the ones built into rasp.",
+            ],
+            [
               "`RASP_OFFLINE`",
               "Never download. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_TERRAFORM`, `RASP_TFLINT`, `RASP_CLANG_FORMAT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_BUF`, `RASP_MAGO`, `RASP_LYCHEE`",
+              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",
               "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
             ],
             [
@@ -238,11 +242,11 @@ const sections: Section[] = [
       { h3: "Install tools ahead of time" },
       "`rasp init` with no flags lists the ecosystems it finds, downloads their managed tools, and names the toolchain each of the others needs. Run it in a CI setup step so the tools land in the cache before the real work:",
       {
-        code: "$ rasp init\ngo: uses gofmt built into rasp, go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: terraform 1.17.3 at ~/.cache/rasp/tools/terraform-1.17.3/terraform\nterraform: tflint 0.66.0 at ~/.cache/rasp/tools/tflint-0.66.0/tflint\nc-family: clang-format 23.1.8 at ~/.cache/rasp/tools/clang-format-23.1.8/clang-format\nc-family: clang-tidy 23.1.7 at ~/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nprotobuf: buf 1.76.0 at ~/.cache/rasp/tools/buf-1.76.0/buf\nphp: mago 1.66.3 at ~/.cache/rasp/tools/mago-1.66.3/mago\nSet up 6 ecosystems in 3.4s",
+        code: "$ rasp init\ngo: uses gofmt built into rasp, go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: uses a Terraform formatter and linter, compiled into rasp\nprotobuf: uses a Protocol Buffers formatter and linter, compiled into rasp\nc-family: clang-tidy 23.1.7 at ~/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nphp: mago 1.66.3 at ~/.cache/rasp/tools/mago-1.66.3/mago\nSet up 6 ecosystems in 3.4s",
       },
       { h3: "Downloads and offline use" },
-      "A managed tool is downloaded once and then read from the cache, so a machine without a network keeps working with every tool it has already used, every engine compiled into rasp and every toolchain tool. A download that cannot connect within 10 seconds, stops sending data for 30 seconds, cannot find the host or gets a 429 or 5xx answer is retried twice, 1 and 3 seconds apart, with a line such as `rasp: retrying download of shfmt 3.15.0 (attempt 2 of 3): ...` on stderr. With `RASP_OFFLINE=1` rasp does not try at all and the error is `shfmt 3.15.0 is not installed and RASP_OFFLINE is set`.",
-      "When a tool cannot be had, only its files fail. `rasp fmt` reports them as `failed a.sh  shfmt 3.15.0 could not be installed: shfmt 3.15.0 is not installed and RASP_OFFLINE is set`, formats the rest and ends with `1 file could not be formatted because shfmt could not be installed`. `rasp lint` prints the other tools' findings and `✗ incomplete: shellcheck could not be installed` instead of `✓ no problems`, with the error on stderr; its JSON report sets `summary.complete` to `false` and lists each tool under `failed`, SARIF marks the run unsuccessful, and JUnit counts each tool as an error. `rasp fmt` and `rasp lint` exit `2`. When a tool fails, the message is the line that says why, with its place in the file, so it is the same on every run; `--verbose` prints everything the tool wrote. `rasp run` marks the task `lint incomplete, exit 2` and fails the pipeline with exit `1`. A tools directory rasp cannot write fails before any download and says to set `RASP_TOOLS_DIR` to a writable directory. A tool whose only build needs glibc is reported the same way on a system without it, such as Alpine, with the variable to set to your own binary. When the home folder cannot be written, the tools get a cache folder below `RASP_CACHE_DIR`, `RASP_TOOLS_DIR` or the temporary folder. To work offline, run `rasp init` once with a network, or restore `RASP_TOOLS_DIR` from a CI cache. `rasp schema validate` downloads schemas, not tools, and has its own `--offline` flag.",
+      "A managed tool is downloaded once and then read from the cache. The tools a run needs are downloaded at the same time, each in several parts, and a download that was stopped goes on where it was on the next run. When several runs need the same tool, one downloads it and the others wait. A machine without a network keeps working with every tool it has already used, every engine compiled into rasp and every toolchain tool. A download that cannot connect within 10 seconds, stops sending data for 30 seconds, cannot find the host or gets a 429 or 5xx answer is retried twice, 1 and 3 seconds apart, with a line such as `rasp: retrying download of shfmt 3.15.0 (attempt 2 of 3): ...` on stderr. With `RASP_OFFLINE=1` rasp does not try at all and the error is `shfmt 3.15.0 is not installed and RASP_OFFLINE is set`.",
+      "When a tool cannot be had, only its files fail. `rasp fmt` reports them as `failed a.sh  shfmt 3.15.0 could not be installed: shfmt 3.15.0 is not installed and RASP_OFFLINE is set`, formats the rest and ends with `1 file could not be formatted because shfmt could not be installed`. `rasp lint` prints the other tools' findings and `✗ incomplete: shellcheck could not be installed` instead of `✓ no problems`, with the error on stderr; its JSON report sets `summary.complete` to `false` and lists each tool under `failed`, SARIF marks the run unsuccessful, and JUnit counts each tool as an error. `rasp fmt` and `rasp lint` exit `2`. When a tool fails, the message is the line that says why, with its place in the file, so it is the same on every run; `--verbose` prints everything the tool wrote. `rasp run` marks the task `lint incomplete, exit 2` and fails the pipeline with exit `1`. When the user cache directory cannot be written, runs no programs or has a full disk, tools go to a private folder in the temporary directory, `/tmp/rasp-tools-<user id>` on Linux, and one line says so. The tools themselves then get a cache folder below `RASP_CACHE_DIR`, `RASP_TOOLS_DIR` or the temporary folder. A directory in `RASP_TOOLS_DIR` that rasp cannot write fails before any download and says to set it to a writable directory. rasp reads `HTTPS_PROXY`, `NO_PROXY` and the certificates your system trusts, or those in `SSL_CERT_FILE`. On Linux without glibc, such as Alpine, rasp takes the musl builds. A tool whose only build needs glibc is reported the same way there, with the variable to set to your own binary. clang-tidy needs the loader of musl, which distroless images and NixOS do not have, and has no musl build for arm64; the message then says what is missing and the run exits `2`. To work offline, run `rasp init` once with a network, or restore `RASP_TOOLS_DIR` from a CI cache. `rasp schema validate` downloads schemas, not tools, and has its own `--offline` flag.",
       { h3: "Rule levels" },
       "Findings from managed and toolchain linters, and from sqruff, take their level from `[rules]` in `rasp.toml`, per rule or per tool, and `[[overrides]]` sets them per glob:",
       {
@@ -382,24 +386,33 @@ const sections: Section[] = [
   {
     title: "Dart and Flutter",
     blocks: [
-      "With the Dart SDK on `PATH`, or `RASP_DART`, `rasp fmt` formats `.dart` files as `dart format` does. `rasp lint` runs `dart analyze` in every package (a folder with `pubspec.yaml`) that holds a linted file, honors `analysis_options.yaml`, and reports findings as `dart/<code>`. `rasp lint --fix` applies the fixes of `dart fix` to the linted files and never changes `pubspec.yaml`. A package with dependencies needs `dart pub get` or `flutter pub get` first, and rasp says so when it is missing. Without the SDK, Dart files are not formatted.",
+      "With the Dart SDK on `PATH`, or `RASP_DART`, `rasp fmt` formats `.dart` files as `dart format` does. `rasp lint` runs `dart analyze` in every package (a folder with `pubspec.yaml`) that holds a linted file, honors `analysis_options.yaml`, and reports findings as `dart/<code>`, also those in `pubspec.yaml` and `analysis_options.yaml`. When `analysis_options.yaml` includes the rules of a package and `dart pub get` has not run, rasp checks without those rules and one warning says so. `rasp lint --fix` applies the fixes of `dart fix` to the linted files and never changes `pubspec.yaml`. A package with dependencies needs `dart pub get` or `flutter pub get` first, and rasp says so when it is missing. Without the SDK, Dart files are not formatted.",
     ],
   },
   {
     title: "Terraform",
     blocks: [
-      "`rasp fmt` formats `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files with `terraform fmt` from Terraform 1.17.3. `rasp lint` runs tflint 0.66.0 over every module (`tflint --recursive`) and reports findings as `tflint/<rule>`. A module with its own `.tflint.hcl` is linted with that file, and the others with the one in the project root. A file set in `[lint.terraform]` applies to every module. When a config declares `plugin` blocks, rasp runs `tflint --init` first:",
-      { code: '[lint.terraform]\nconfig = "ci/tflint.hcl"' },
+      '`rasp fmt` formats `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files itself, with the output of `terraform fmt` from Terraform 1.17.3 and without the Terraform binary. It differs only where `terraform fmt` breaks a file: it keeps a block label that holds a `%` or a `$`, a comment before a label, and an index that is only `true`, `false` or `null`, all of which `terraform fmt` deletes. A file that does not parse is left as it is and reported with its line and column. `rasp lint` checks every module, `.tf.json` files included, with the rules of tflint 0.66.0 and its bundled Terraform ruleset 0.17.0, built into rasp, and reports findings as `tflint/<rule>`. Each folder uses its own `.tflint.hcl` or `.tflint.json`, or else the one in the project root, and `config` in `[lint.terraform]` replaces them. rasp reads the `config`, `rule` and `plugin "terraform"` blocks and `tflint-ignore` comments. When one file of a module does not parse, the other files of the module cannot be checked, and rasp names them and the file they need. rasp has no rules of other plugins, such as the AWS ruleset. When `.tflint.hcl` enables one, rasp runs the tflint in `RASP_TFLINT` or on `PATH` for the rules of that plugin and installs the plugin with `tflint --init` when it is missing. Without tflint the run fails with exit `2` and names the plugins. `skip_plugins` accepts that these rules do not run, and a warning still names them:',
       {
-        code: 'main.tf:1:1: warning [tflint/terraform_required_providers] Missing version constraint for provider "null" in `required_providers`\nmain.tf:1:1: warning [tflint/terraform_required_version] terraform "required_version" attribute is required',
+        code: '[lint.terraform]\nconfig = "ci/tflint.hcl"\nskip_plugins = true',
       },
+      {
+        code: "main.tf:1:1: warning [tflint/terraform_required_providers] the provider `null` is not in `required_providers`\nmain.tf:1:1: warning [tflint/terraform_required_version] set `required_version` in the `terraform` block",
+      },
+      "rasp always formats Terraform and Protocol Buffers files with its own formatters, so `RASP_TERRAFORM` and `RASP_BUF` do not choose another one. When one of them is set for formatting, rasp says that it is not used; `RASP_BUF` still names the buf that runs the plugins of `buf.yaml`, and `RASP_TFLINT` the tflint for plugin rules. A tflint config that rasp cannot read fails the run with exit `2`, and rasp names it, where earlier versions went on with a warning.",
+      "To format or lint with the official tools instead, for example to pin another version, leave these files to them and run them in a task:",
+      {
+        code: '[files]\nexclude = [\n  "*.tf",\n  "*.tfvars",\n  "*.tftest.hcl",\n  "*.tfmock.hcl",\n  "*.tfquery.hcl",\n  "*.proto",\n]\n\n[rules]\ntflint = "off"\nbuf = "off"\n\n[lint.terraform]\nskip_plugins = true\n\n[lint.protobuf]\nskip_plugins = true\n\n[tasks.official]\nrun = "terraform fmt -check -recursive && tflint --recursive && buf format --diff --exit-code && buf lint"',
+      },
+      "Keep the commands of the task for the files that the project has. `exclude` keeps `rasp fmt` and the policy checks off these files, and `rasp run official` checks them with the official tools. `rasp lint` still reads them with its built-in linters, where `[rules]` only drops the findings, so a tflint config or a `buf.yaml` that it cannot read still fails it. `skip_plugins` keeps `rasp lint` from running tflint and buf for plugins, and it warns that it does not.",
     ],
   },
   {
     title: "C and C++",
     blocks: [
-      "`rasp fmt` formats `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.ipp`, `.inl`, `.mm`, `.cu` and `.cuh` files with clang-format 23.1.8 and the nearest `.clang-format`.",
-      "`rasp lint` runs clang-tidy 23.1.7 and reports checks as `clang-tidy/<check>`. A `.clang-tidy` file applies as usual. Without one, rasp enables `clang-diagnostic-*,bugprone-*`, since clang-tidy enables nothing by default; the static analyzer, `clang-analyzer-*`, is several times slower on large files, so it is opt-in through `checks`. rasp also leaves out `bugprone-easily-swappable-parameters`, which spent over nine minutes on one file of swift-nio's macro-heavy C atomics; `checks` or a `.clang-tidy` file can turn it back on. rasp runs one clang-tidy per file, one per core, fewer while the running tools fill `[limits] total_memory`. A file clang-tidy cannot process, such as an `.h++` file that compiles neither alone nor in a file that includes it, or one that runs past `[limits] timeout`, is listed under `failed` and is linted again on the next run; the other files keep their findings. Compile flags come from `compile_commands.json` in the project root or a top-level folder such as `build/`, or the folder named in `[lint.cpp]`:",
+      "`rasp fmt` formats `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.ipp`, `.inl`, `.mm`, `.cu` and `.cuh` files the way clang-format 23.1.8 does, with a Rust port compiled into rasp and the nearest `.clang-format`. Nothing is downloaded.",
+      "A file whose `__LINE__` would move to another line is reported and left as it is, because the program would change. Put `// clang-format off` before the first line that formatting would add or remove above it, or list the file in `.clang-format-ignore` to skip it.",
+      "`rasp lint` runs clang-tidy 23.1.7 and reports checks as `clang-tidy/<check>`. A `.clang-tidy` file applies as usual. Without one, rasp enables `clang-diagnostic-*,bugprone-*`, since clang-tidy enables nothing by default; the static analyzer, `clang-analyzer-*`, is several times slower on large files, so it is opt-in through `checks`. rasp also leaves out `bugprone-easily-swappable-parameters`, which spent over nine minutes on one file of swift-nio's macro-heavy C atomics; `checks` or a `.clang-tidy` file can turn it back on. rasp runs one clang-tidy per file, one per core, fewer while the running tools fill `[limits] total_memory`. A file clang-tidy cannot process, such as an `.h++` file that compiles neither alone nor in a file that includes it, or one that runs past `[limits] timeout`, is listed under `failed` and is linted again on the next run; the other files keep their findings. Compile flags come from `compile_commands.json` in the project root or a top-level folder such as `build/`, or the folder named in `[lint.cpp]`.:",
       {
         code: '[lint.cpp]\ncompile_commands = "cmake-build-debug"\nchecks = "-*,bugprone-*,performance-*"',
       },
@@ -422,8 +435,9 @@ const sections: Section[] = [
   {
     title: "Protocol Buffers, PHP and Ruby",
     blocks: [
-      "`.proto` files go through buf 1.76.0. `rasp fmt` matches `buf format`, and `rasp lint` runs `buf lint` in the module that holds each file, honoring `buf.yaml`, with findings named `buf/<rule>`.",
-      "Without a `buf.yaml`, the module is the folder that the package and the imports of the file start from, such as `src/main/proto` in a Maven or Gradle project. An import that is not in that folder is looked up in the rest of the project. One that is not there either, because the build takes it from a dependency, leaves the file unchecked: rasp names it and fails.",
+      "`rasp fmt` formats `.proto` files itself, with the output of `buf format` 1.76.0 and without buf. A file with a syntax error is left as it is and reported with its line and column, also where `buf format` would delete code from it, and a file that `buf format` changes again on a second run gets the settled result at once. `rasp lint` checks the module that holds each file with the rules of `buf lint` 1.76.0, built into rasp, honoring `buf.yaml`, with findings named `buf/<rule>`. rasp never downloads modules from the Buf registry: names from a dependency that is not in the workspace are treated as unknown, and rasp says so in a warning. A file that does not compile hides no findings of the files beside it: only the files that import it are not checked, and rasp names them. Links are followed once, and folders that `.gitignore` leaves out are read only for imports. For plugins and policies in `buf.yaml` rasp runs the buf in `RASP_BUF` or on `PATH`. Without buf the run fails with exit `2`, unless `skip_plugins = true` under `[lint.protobuf]` accepts that they do not run.",
+      "Formatting and linting of Terraform and Protocol Buffers files stop at `[limits] timeout`, and rasp names the file that took too long.",
+      "Without a `buf.yaml`, the module is the folder that the package and the imports of the file start from, such as `src/main/proto` in a Maven or Gradle project. An import that is not in that folder, because the build takes it from a dependency, gives a warning instead of errors.",
       "`.php` files go through mago 1.66.3. `rasp fmt` matches `mago fmt`, `rasp lint` reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual.",
       "With RuboCop installed, on `PATH` or as `RASP_RUBOCOP`, `rasp fmt` applies RuboCop's layout corrections only, `rasp lint` reports offenses as `rubocop/<Department>/<Cop>`, and `rasp lint --fix` runs RuboCop's safe autocorrect. `.rubocop.yml` applies unchanged. `rasp fmt` runs RuboCop for a file in the nearest folder above it that has a RuboCop config, and `rasp lint` in the nearest one that has a config and a `Gemfile`, or else in the project root, so that an `Exclude` of a shared or plugin config counts from there, as it does when you run `rubocop` in that folder. The search stops at the folder holding `.git` and before your home folder. A file with no config above it is formatted from its own folder. Without RuboCop, Ruby files are not formatted.",
     ],

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use super::dart::BYTES_PER_RUN;
 use crate::child::Stopped;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,8 +43,6 @@ pub(super) fn dot_folder(package: &Path, file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-const LONGEST: usize = if cfg!(windows) { 7_500 } else { 24_000 };
-
 const GIVE_UP: usize = 8;
 
 fn fits(run: &[Target]) -> bool {
@@ -51,7 +50,7 @@ fn fits(run: &[Target]) -> bool {
         .iter()
         .map(|target| target.path.as_os_str().len() + 3)
         .sum();
-    run.len() < 2 || long <= LONGEST
+    run.len() < 2 || long <= BYTES_PER_RUN
 }
 
 const PLUGINS: &str = "; the analyzer plugins that its analysis_options.yaml turns on need the whole folder in one run";

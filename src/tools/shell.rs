@@ -297,14 +297,18 @@ fn keeps_meaning(code: u32, text: &str) -> bool {
     }
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let scripts: Vec<PathBuf> = files
+pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
+    files
         .iter()
         .filter(|file| {
             !std::fs::read(file).is_ok_and(|text| is_shader(&String::from_utf8_lossy(&text)))
         })
         .cloned()
-        .collect();
+        .collect()
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let scripts = scripts(files);
     let rels: Vec<String> = scripts
         .iter()
         .map(|file| crate::engine::relative(root, file))
@@ -332,10 +336,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         return Err(error);
     }
     for (script, error) in crashed {
+        let cause = Cause::from(&error);
         linted.failed.push(FileFailure {
             tool: SHELLCHECK.name,
             path: script.clone(),
-            reason: Cause::from(&error).reason,
+            reason: cause.reason,
+            stopped: cause.stopped,
         });
     }
     let scripts: BTreeSet<String> = rels.into_iter().collect();
@@ -355,6 +361,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 #[derive(Clone)]
 struct Cause {
     reason: String,
+    stopped: bool,
     lasting: bool,
 }
 
@@ -363,6 +370,7 @@ impl From<&anyhow::Error> for Cause {
         let stopped = error.downcast_ref::<crate::child::Stopped>();
         Self {
             reason: stopped.map_or_else(|| format!("{error:#}"), ToString::to_string),
+            stopped: stopped.is_some(),
             lasting: stopped.is_some_and(|stopped| !stopped.ran_out_of_time()),
         }
     }
@@ -483,8 +491,8 @@ fn lint_apart<'a>(
         let blocked = heavy.iter().find(|(heavy, _)| reached.contains(**heavy));
         if let Some((heavy, cause)) = blocked {
             let reason = format!("it reads {heavy}, and {}", cause.reason);
-            let lasting = cause.lasting;
-            drop(causes.insert(script, Cause { reason, lasting }));
+            let cause = cause.clone();
+            drop(causes.insert(script, Cause { reason, ..cause }));
         } else if reached.is_empty() {
             linted.found.extend(found);
         } else {
@@ -522,6 +530,7 @@ fn lint_apart<'a>(
             tool: SHELLCHECK.name,
             path: script.clone(),
             reason: cause.reason,
+            stopped: cause.stopped,
         });
     }
     Ok(Vec::new())
