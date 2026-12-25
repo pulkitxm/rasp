@@ -90,24 +90,33 @@ fn a_formatter_past_the_time_limit_fails_the_run_after_the_other_files() {
 }
 
 #[test]
-fn a_batched_java_format_past_the_time_limit_fails_the_run() {
+fn a_batched_kotlin_format_past_the_time_limit_fails_the_run() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
         std::fs::write(
-            dir.path().join(format!("{name}.java")),
-            format!("class {name} {{ }}\n"),
+            dir.path().join(format!("{name}.kt")),
+            format!("class {name}\n"),
         )
         .unwrap_or_else(|error| panic!("{error}"));
     }
     std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let slow = fake(tools.path(), "slowjava", slow_body());
-    let output =
-        output_before_the_tool_ends(&mut rasp_with(dir.path(), "RASP_GOOGLE_JAVA_FORMAT", &slow));
+    let slow = fake(
+        tools.path(),
+        "slowjava",
+        &if cfg!(windows) {
+            format!("if \"%1\"==\"-version\" exit /b 0\r\n{}", slow_body())
+        } else {
+            format!("[ \"$1\" = -version ] && exit 0\n{}", slow_body())
+        },
+    );
+    let output = output_before_the_tool_ends(
+        rasp_with(dir.path(), "RASP_JAVA", &slow).env("RASP_KTLINT", &slow),
+    );
     let text = text(&output);
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!("{name}.java  slowjava timed out after 1s")),
+            text.contains(&format!("{name}.kt  slowjava timed out after 1s")),
             "{text}"
         );
     }

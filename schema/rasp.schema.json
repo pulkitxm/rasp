@@ -894,16 +894,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "runtime": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Runtime"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "style": {
           "anyOf": [
             {
@@ -931,13 +921,6 @@
           "default": true
         }
       }
-    },
-    "Runtime": {
-      "type": "string",
-      "enum": [
-        "native",
-        "jvm"
-      ]
     },
     "Style": {
       "type": "string",

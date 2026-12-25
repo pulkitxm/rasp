@@ -15,6 +15,18 @@ fn parity(var: &str) -> Option<PathBuf> {
     None
 }
 
+struct Official {
+    java: PathBuf,
+    tool: PathBuf,
+}
+
+fn official(tool: &str) -> Option<Official> {
+    Some(Official {
+        java: parity("RASP_PARITY_JAVA")?,
+        tool: parity(tool)?,
+    })
+}
+
 const FILES: &[(&str, &str)] = &[
     (
         "src/main/java/demo/App.java",
@@ -26,7 +38,31 @@ const FILES: &[(&str, &str)] = &[
     ),
 ];
 
-fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
+fn cases(folder: &str) -> Vec<(String, Vec<u8>)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/rasp-java/tests")
+        .join(folder);
+    let mut found: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "java")
+        })
+        .map(|path| {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            (format!("cases/{name}"), std::fs::read(&path).unwrap())
+        })
+        .collect();
+    found.extend(
+        FILES
+            .iter()
+            .map(|(name, text)| ((*name).to_owned(), text.as_bytes().to_vec())),
+    );
+    found
+}
+
+fn project(files: &[(String, Vec<u8>)], config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     _ = Command::new("git")
@@ -34,7 +70,7 @@ fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
         .current_dir(&root)
         .status()
         .unwrap();
-    for (rel, text) in FILES {
+    for (rel, text) in files {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -43,6 +79,14 @@ fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
         std::fs::write(root.join("rasp.toml"), config).unwrap();
     }
     (dir, root)
+}
+
+fn demo(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
+    let files = FILES
+        .iter()
+        .map(|(name, text)| ((*name).to_owned(), text.as_bytes().to_vec()))
+        .collect::<Vec<_>>();
+    project(&files, config)
 }
 
 fn rasp(root: &Path, java: &Path, args: &[&str]) -> std::process::Output {
@@ -61,7 +105,6 @@ fn rasp_with(
         .env("RASP_JAVA", java)
         .env_remove("RASP_CHECKSTYLE")
         .env_remove("RASP_PMD")
-        .env_remove("RASP_GOOGLE_JAVA_FORMAT_JAR")
         .env_remove("GITHUB_ACTIONS")
         .envs(envs.iter().copied())
         .output()
@@ -113,7 +156,19 @@ fn relative(root: &Path, path: &str) -> String {
         .replace('\\', "/")
 }
 
-fn official(root: &Path, output: &std::process::Output) -> BTreeSet<Key> {
+fn checkstyle(official: &Official, root: &Path, config: &str, names: &[String]) -> BTreeSet<Key> {
+    let output = Command::new(&official.java)
+        .arg("-jar")
+        .arg(&official.tool)
+        .args(["-c", config])
+        .args(names)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    reported(root, &output)
+}
+
+fn reported(root: &Path, output: &std::process::Output) -> BTreeSet<Key> {
     let pattern =
         regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[([^\]]+)\]$")
             .unwrap();
@@ -131,91 +186,12 @@ fn official(root: &Path, output: &std::process::Output) -> BTreeSet<Key> {
         .collect()
 }
 
-#[test]
-fn lint_matches_checkstyle() {
-    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
-    else {
-        return;
-    };
-    let (_dir, root) = project(None);
-    let output = Command::new(&java)
-        .arg("-jar")
-        .arg(&jar)
-        .args(["-c", "/google_checks.xml"])
-        .args(FILES.iter().map(|(rel, _)| *rel))
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let want = official(&root, &output);
-    assert!(want.len() >= 5, "{want:?}");
-    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
-}
-
-#[test]
-fn lint_over_many_chunks_matches_one_checkstyle_run() {
-    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
-    else {
-        return;
-    };
-    let (_dir, root) = project(None);
-    let names: Vec<String> = (0..600)
-        .map(|n| format!("src/main/java/demo/many/Item{n}.java"))
-        .collect();
-    std::fs::create_dir_all(root.join("src/main/java/demo/many")).unwrap();
-    for (n, name) in names.iter().enumerate() {
-        std::fs::write(
-            root.join(name),
-            format!(
-                "package demo.many;\nimport java.util.List;\npublic class Item{n} {{\n  int Value{n};\n  void set(int v){{ if(v==1){{}} Value{n}=v; }}\n}}\n"
-            ),
-        )
-        .unwrap();
-    }
-    let output = Command::new(&java)
-        .arg("-jar")
-        .arg(&jar)
-        .args(["-c", "/google_checks.xml"])
-        .args(FILES.iter().map(|(rel, _)| *rel))
-        .args(&names)
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let want = official(&root, &output);
-    let files: BTreeSet<&str> = want.iter().map(|key| key.0.as_str()).collect();
-    assert_eq!(
-        files.len(),
-        names.len() + FILES.len(),
-        "every file has findings"
-    );
-    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
-}
-
-#[test]
-fn lint_matches_pmd() {
-    let (Some(java), Some(pmd)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_PMD")) else {
-        return;
-    };
-    let (_dir, root) = project(Some("[lint.java]\nengine = \"pmd\"\n"));
-    let output = Command::new(&pmd)
-        .args([
-            "check",
-            "--no-cache",
-            "--no-progress",
-            "-f",
-            "json",
-            "-R",
-            "rulesets/java/quickstart.xml",
-            "-d",
-        ])
-        .arg(
-            FILES
-                .iter()
-                .map(|(rel, _)| *rel)
-                .collect::<Vec<_>>()
-                .join(","),
-        )
-        .current_dir(&root)
-        .env("JAVA_HOME", java.parent().unwrap().parent().unwrap())
+fn pmd(official: &Official, root: &Path, rules: &str, names: &[String]) -> BTreeSet<Key> {
+    let output = Command::new(&official.tool)
+        .args(["check", "--no-cache", "--no-progress", "-f", "json", "-R"])
+        .args([rules, "-d", &names.join(",")])
+        .current_dir(root)
+        .env("JAVA_HOME", official.java.ancestors().nth(2).unwrap())
         .output()
         .unwrap();
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
@@ -224,52 +200,244 @@ fn lint_matches_pmd() {
             String::from_utf8_lossy(&output.stderr)
         )
     });
-    let mut want = BTreeSet::new();
+    let mut found = BTreeSet::new();
     for file in report["files"].as_array().unwrap() {
         for violation in file["violations"].as_array().unwrap() {
-            _ = want.insert((
-                relative(&root, file["filename"].as_str().unwrap()),
+            _ = found.insert((
+                relative(root, file["filename"].as_str().unwrap()),
                 violation["beginline"].as_u64().unwrap(),
                 violation["begincolumn"].as_u64().unwrap(),
                 format!("pmd/{}", violation["rule"].as_str().unwrap()),
             ));
         }
     }
-    assert!(want.len() >= 3, "{want:?}");
-    assert_eq!(rasp_findings(&root, &java, "pmd/"), want);
+    found
+}
+
+fn names(files: &[(String, Vec<u8>)]) -> Vec<String> {
+    files.iter().map(|(name, _)| name.clone()).collect()
+}
+
+fn assert_same(found: &BTreeSet<Key>, want: &BTreeSet<Key>) {
+    let missing: Vec<&Key> = want.difference(found).take(20).collect();
+    let extra: Vec<&Key> = found.difference(want).take(20).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:#?}\nextra {extra:#?}"
+    );
 }
 
 #[test]
-fn jvm_format_matches_the_native_build() {
-    let (Some(java), Some(native)) = (
-        parity("RASP_PARITY_JAVA"),
-        parity("RASP_PARITY_GOOGLE_JAVA_FORMAT"),
-    ) else {
+fn built_in_rules_match_checkstyle() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
         return;
     };
-    let (_dir, root) = project(Some("[fmt.java]\nruntime = \"jvm\"\n"));
-    let output = rasp(&root, &java, &["fmt", "."]);
-    assert!(
-        output.status.success(),
-        "rasp fmt failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+    let files = cases("checkstyle");
+    let (_dir, root) = project(&files, None);
+    let want = checkstyle(&official, &root, "/google_checks.xml", &names(&files));
+    assert!(want.len() >= 1000, "{}", want.len());
+    let found = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
+    assert_same(&found, &want);
+}
+
+#[test]
+fn built_in_rules_match_pmd() {
+    let Some(official) = official("RASP_PARITY_PMD") else {
+        return;
+    };
+    let files = cases("pmd");
+    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
+    let want = pmd(
+        &official,
+        &root,
+        "rulesets/java/quickstart.xml",
+        &names(&files),
     );
-    for (rel, original) in FILES {
-        let expected = Command::new(&native)
-            .arg("-")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .and_then(|mut child| {
-                use std::io::Write as _;
-                child.stdin.take().unwrap().write_all(original.as_bytes())?;
-                child.wait_with_output()
-            })
-            .unwrap();
-        let got = std::fs::read_to_string(root.join(rel)).unwrap();
-        assert_ne!(got, *original, "{rel} was reformatted");
-        assert_eq!(got, String::from_utf8(expected.stdout).unwrap(), "{rel}");
+    assert!(want.len() >= 300, "{}", want.len());
+    let found = rasp_findings(&root, Path::new("no-java-here"), "pmd/");
+    assert_same(&found, &want);
+}
+
+const OWN_CHECKSTYLE: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+  "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <property name="severity" value="warning"/>
+  <module name="SuppressionFilter">
+    <property name="file" value="config/suppressions.xml"/>
+  </module>
+  <module name="LineLength">
+    <property name="max" value="90"/>
+  </module>
+  <module name="JavadocPackage"/>
+  <module name="TreeWalker">
+    <module name="NeedBraces">
+      <property name="severity" value="error"/>
+    </module>
+    <module name="MagicNumber"/>
+    <module name="MethodLength">
+      <property name="max" value="20"/>
+      <property name="countEmpty" value="false"/>
+    </module>
+    <module name="FinalParameters">
+      <property name="id" value="Parameters"/>
+    </module>
+  </module>
+</module>
+"#;
+
+const SUPPRESSIONS: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+  "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+<suppressions>
+  <suppress checks="MagicNumber" files="Box\.java"/>
+  <suppress id="Parameters" files="cases" lines="1-60"/>
+</suppressions>
+"#;
+
+#[test]
+fn built_in_rules_match_checkstyle_with_a_file_of_the_project() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
+        return;
+    };
+    let mut files = cases("checkstyle");
+    let mut sources = names(&files);
+    sources.sort();
+    for (name, text) in [
+        ("checkstyle.xml", OWN_CHECKSTYLE),
+        ("config/suppressions.xml", SUPPRESSIONS),
+    ] {
+        files.push((name.to_owned(), text.as_bytes().to_vec()));
     }
+    let (_dir, root) = project(&files, None);
+    let want = checkstyle(&official, &root, "checkstyle.xml", &sources);
+    assert!(want.len() >= 100, "{}", want.len());
+    let found = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
+    assert_same(&found, &want);
+}
+
+const OFFICIAL_CHECKSTYLE: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+  "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="FileTabCharacter"/>
+  <module name="TreeWalker">
+    <module name="JavadocMethod">
+      <property name="violateExecutionOnNonTightHtml" value="true"/>
+    </module>
+    <module name="WhitespaceAround"/>
+  </module>
+</module>
+"#;
+
+#[test]
+fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
+        return;
+    };
+    let mut files = cases("checkstyle");
+    files.extend((0..600).map(|n| {
+        let text = format!("package demo.many;\n\nclass Item{n} {{\n\tint value;\n}}\n");
+        (format!("many/Item{n}.java"), text.into_bytes())
+    }));
+    let sources = names(&files);
+    files.push((
+        "checkstyle.xml".to_owned(),
+        OFFICIAL_CHECKSTYLE.as_bytes().to_vec(),
+    ));
+    let (_dir, root) = project(&files, None);
+    let want = checkstyle(&official, &root, "checkstyle.xml", &sources);
+    assert!(want.len() >= 600, "{}", want.len());
+    assert_same(&rasp_findings(&root, &official.java, "checkstyle/"), &want);
+}
+
+const PMD_RULES: &str = r#"<?xml version="1.0"?>
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Own rules</description>
+  <rule ref="rulesets/java/quickstart.xml">
+    <exclude name="ControlStatementBraces"/>
+  </rule>
+  <rule ref="category/java/errorprone.xml/AssignmentInOperand">
+    <priority>1</priority>
+    <properties>
+      <property name="allowIncrementDecrement" value="true"/>
+    </properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/ShortVariable"/>
+  <rule ref="category/java/bestpractices.xml/SystemPrintln"/>
+  <exclude-pattern>.*/Naming.*</exclude-pattern>
+</ruleset>
+"#;
+
+const OWN_PMD_RULE: &str = r#"<?xml version="1.0"?>
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Own rules</description>
+  <rule name="OwnRule" language="java" message="A method"
+    class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+    <priority>3</priority>
+    <properties>
+      <property name="xpath"><value>//MethodDeclaration</value></property>
+    </properties>
+  </rule>
+</ruleset>
+"#;
+
+fn pmd_file(rules: &str) -> (String, Vec<u8>) {
+    ("pmd.xml".to_owned(), rules.as_bytes().to_vec())
+}
+
+#[test]
+fn built_in_rules_match_pmd_with_a_ruleset_of_the_project() {
+    let Some(official) = official("RASP_PARITY_PMD") else {
+        return;
+    };
+    let mut files = cases("pmd");
+    let sources = names(&files);
+    files.push(pmd_file(PMD_RULES));
+    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
+    let want = pmd(&official, &root, "pmd.xml", &sources);
+    assert!(want.len() >= 300, "{}", want.len());
+    let found = rasp_findings(&root, Path::new("no-java-here"), "pmd/");
+    assert_same(&found, &want);
+}
+
+#[test]
+fn a_pmd_file_of_the_project_runs_pmd() {
+    let Some(official) = official("RASP_PARITY_PMD") else {
+        return;
+    };
+    let mut files = cases("pmd");
+    let sources = names(&files);
+    files.push(pmd_file(OWN_PMD_RULE));
+    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
+    let want = pmd(&official, &root, "pmd.xml", &sources);
+    assert!(want.len() >= 10, "{}", want.len());
+    assert_same(&rasp_findings(&root, &official.java, "pmd/"), &want);
+}
+
+#[test]
+fn pmd_reads_a_path_with_a_comma() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let named = "src/main/java/demo/a,b/Box.java";
+    let files = [
+        (FILES[1].0.to_owned(), FILES[1].1.as_bytes().to_vec()),
+        (named.to_owned(), FILES[1].1.as_bytes().to_vec()),
+        pmd_file(OWN_PMD_RULE),
+    ];
+    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
+    let found = rasp_findings(&root, &java, "pmd/");
+    let at = |path: &str| -> BTreeSet<(u64, u64, String)> {
+        found
+            .iter()
+            .filter(|key| key.0 == path)
+            .map(|key| (key.1, key.2, key.3.clone()))
+            .collect()
+    };
+    let want = at("src/main/java/demo/Box.java");
+    assert!(!want.is_empty(), "PMD reports the plain path");
+    assert_eq!(at(named), want);
 }
 
 const NAMED_RULES: &str = r#"<?xml version="1.0"?>
@@ -332,14 +500,12 @@ fn pom(plugin: &str) -> String {
 
 #[test]
 fn lint_uses_the_checkstyle_config_named_in_the_pom() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
-        return;
-    };
+    let java = Path::new("no-java-here");
     let plain =
         "<configuration><configLocation>${style.dir}/rules.xml</configLocation></configuration>";
     let suppressed = "<executions><execution><configuration><configLocation>${project.basedir}/etc/style/rules.xml</configLocation><suppressionsLocation>etc/style/quiet.xml</suppressionsLocation></configuration></execution></executions>";
     for (plugin, want) in [(plain, all_named()), (suppressed, empty_blocks())] {
-        let (_dir, root) = project(None);
+        let (_dir, root) = demo(None);
         write(
             &root,
             &[
@@ -348,15 +514,13 @@ fn lint_uses_the_checkstyle_config_named_in_the_pom() {
                 ("etc/style/quiet.xml", NAMED_SUPPRESSIONS),
             ],
         );
-        assert_eq!(checkstyle_rules(&root, &java), want, "{plugin}");
+        assert_eq!(checkstyle_rules(&root, java), want, "{plugin}");
     }
 }
 
 #[test]
 fn lint_uses_the_checkstyle_config_named_in_a_gradle_file() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
-        return;
-    };
+    let java = Path::new("no-java-here");
     for (script, text) in [
         (
             "build.gradle",
@@ -371,21 +535,19 @@ fn lint_uses_the_checkstyle_config_named_in_a_gradle_file() {
             "checkstyle {\n    configDirectory.set(rootProject.file(\"etc/style\"))\n}\n",
         ),
     ] {
-        let (_dir, root) = project(None);
+        let (_dir, root) = demo(None);
         write(
             &root,
             &[(script, text), ("etc/style/checkstyle.xml", NAMED_RULES)],
         );
-        assert_eq!(checkstyle_rules(&root, &java), all_named(), "{script}");
+        assert_eq!(checkstyle_rules(&root, java), all_named(), "{script}");
     }
 }
 
 #[test]
 fn a_checkstyle_config_in_rasp_toml_wins_over_the_build_file() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
-        return;
-    };
-    let (_dir, root) = project(Some("[lint.java]\nconfig = \"own.xml\"\n"));
+    let java = Path::new("no-java-here");
+    let (_dir, root) = demo(Some("[lint.java]\nconfig = \"own.xml\"\n"));
     let own = NAMED_RULES.replace("    <module name=\"MemberName\"/>\n", "");
     write(
         &root,
@@ -400,7 +562,7 @@ fn a_checkstyle_config_in_rasp_toml_wins_over_the_build_file() {
             ("own.xml", &own),
         ],
     );
-    assert_eq!(checkstyle_rules(&root, &java), empty_blocks());
+    assert_eq!(checkstyle_rules(&root, java), empty_blocks());
 }
 
 const OLD_RULES: &str = r#"<?xml version="1.0"?>
@@ -434,11 +596,39 @@ const OLD_RULES: &str = r#"<?xml version="1.0"?>
 "#;
 
 #[test]
-fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+fn suppression_files_of_the_google_style_count() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
         return;
     };
-    let (_dir, root) = project(None);
+    let (_dir, root) = demo(None);
+    let files: Vec<String> = FILES.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let all = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
+    let xpath = r#"<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC "-//Checkstyle//DTD SuppressionXpathFilter Experimental Configuration 1.2//EN" "https://checkstyle.org/dtds/suppressions_1_2_xpath_experimental.dtd">
+<suppressions>
+  <suppress-xpath checks="Indentation" files="Box\.java" query="//*"/>
+</suppressions>
+"#;
+    let plain = NAMED_SUPPRESSIONS.replace("MemberName", "Indentation");
+    for (name, text) in [
+        ("checkstyle-suppressions.xml", plain.as_str()),
+        ("checkstyle-xpath-suppressions.xml", xpath),
+    ] {
+        write(&root, &[(name, text)]);
+        let want = checkstyle(&official, &root, "/google_checks.xml", &files);
+        assert!(want.len() < all.len(), "{name}");
+        assert_same(
+            &rasp_findings(&root, Path::new("no-java-here"), "checkstyle/"),
+            &want,
+        );
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+}
+
+#[test]
+fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
+    let java = Path::new("no-java-here");
+    let (_dir, root) = demo(None);
     write(
         &root,
         &[
@@ -446,7 +636,7 @@ fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
             ("config/checkstyle/suppressions.xml", NAMED_SUPPRESSIONS),
         ],
     );
-    let found: Vec<(String, u64, String)> = rasp_findings(&root, &java, "checkstyle/")
+    let found: Vec<(String, u64, String)> = rasp_findings(&root, java, "checkstyle/")
         .into_iter()
         .map(|(path, line, _, rule)| (path, line, rule))
         .collect();
@@ -489,7 +679,8 @@ fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
-    let (_dir, root) = project(None);
+    let (_dir, root) = demo(None);
+    write(&root, &[("checkstyle.xml", OFFICIAL_CHECKSTYLE)]);
     let all = rasp_findings(&root, &java, "checkstyle/");
     for (rel, text) in [
         (
@@ -536,11 +727,16 @@ fn java_files_with_non_ascii_names_are_linted_without_a_utf8_locale() {
     };
     let source = FILES[1].1;
     let named = "src/main/java/demo/Caf\u{e9}.java";
-    for (config, prefix) in [
-        ("", "checkstyle/"),
-        ("[lint.java]\nengine = \"pmd\"\n", "pmd/"),
+    for (config, rules, prefix) in [
+        ("", ("checkstyle.xml", OFFICIAL_CHECKSTYLE), "checkstyle/"),
+        (
+            "[lint.java]\nengine = \"pmd\"\n",
+            ("pmd.xml", OWN_PMD_RULE),
+            "pmd/",
+        ),
     ] {
-        let (_dir, root) = project(Some(config));
+        let (_dir, root) = demo(Some(config));
+        write(&root, &[rules]);
         std::fs::write(root.join(named), source).unwrap();
         let output = rasp_with(
             &root,
@@ -573,7 +769,7 @@ fn a_java_file_is_linted_although_the_locale_of_the_machine_is_not_installed() {
         ("", "checkstyle/"),
         ("[lint.java]\nengine = \"pmd\"\n", "pmd/"),
     ] {
-        let (_dir, root) = project(Some(config));
+        let (_dir, root) = demo(Some(config));
         std::fs::write(root.join(named), FILES[1].1).unwrap();
         let output = rasp_with(
             &root,
@@ -592,7 +788,7 @@ fn a_broken_java_file_is_named_whatever_the_encoding_of_the_console() {
         return;
     };
     let named = "src/main/java/demo/Caf\u{e9}.java";
-    let (_dir, root) = project(None);
+    let (_dir, root) = demo(None);
     std::fs::write(root.join(named), "class A {\n").unwrap();
     let output = rasp_with(
         &root,
@@ -630,7 +826,7 @@ fn a_file_that_the_config_leaves_out_is_not_called_unchecked() {
         )
     };
     let basedir = "<property name=\"basedir\" value=\"${config_loc}/src/main/java\"/>";
-    let (_dir, root) = project(None);
+    let (_dir, root) = demo(None);
     write(
         &root,
         &[
@@ -667,7 +863,7 @@ fn the_broken_file_is_named_and_not_one_whose_name_holds_the_words_of_the_error(
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
-    let (_dir, root) = project(None);
+    let (_dir, root) = demo(None);
     let source = FILES[1].1;
     write(
         &root,
@@ -695,7 +891,7 @@ fn a_checkstyle_basedir_does_not_change_the_paths_of_findings() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
-    let (_dir, root) = project(None);
+    let (_dir, root) = demo(None);
     let config = |basedir: &str| {
         checker(&format!(
             "{basedir}<property name=\"haltOnException\" value=\"false\"/>"
@@ -763,7 +959,7 @@ fn pmd_findings_are_read_whatever_the_encoding_of_the_machine() {
     let Some(java) = parity("RASP_PARITY_JAVA") else {
         return;
     };
-    let (_dir, root) = project(Some("[lint.java]\nengine = \"pmd\"\n"));
+    let (_dir, root) = demo(Some("[lint.java]\nengine = \"pmd\"\n"));
     write(
         &root,
         &[(
@@ -786,10 +982,8 @@ fn pmd_findings_are_read_whatever_the_encoding_of_the_machine() {
 
 #[test]
 fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
-        return;
-    };
-    let (_dir, root) = project(None);
+    let java = Path::new("no-java-here");
+    let (_dir, root) = demo(None);
     let config = root.join("config/checkstyle");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
@@ -802,7 +996,7 @@ fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
         "<?xml version=\"1.0\"?>\n<!DOCTYPE suppressions PUBLIC \"-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN\" \"https://checkstyle.org/dtds/suppressions_1_2.dtd\">\n<suppressions>\n  <suppress checks=\"MemberName\" files=\"Box\\.java\"/>\n</suppressions>\n",
     )
     .unwrap();
-    let rules: BTreeSet<(String, String)> = rasp_findings(&root, &java, "checkstyle/")
+    let rules: BTreeSet<(String, String)> = rasp_findings(&root, java, "checkstyle/")
         .into_iter()
         .map(|(path, _, _, rule)| (path, rule))
         .collect();
@@ -816,25 +1010,143 @@ fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
 }
 
 #[test]
-fn pmd_reads_a_path_with_a_comma() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
+fn a_query_that_rasp_cannot_decide_runs_checkstyle() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
         return;
     };
-    let (_dir, root) = project(Some("[lint.java]\nengine = \"pmd\"\n"));
-    let named = "src/main/java/demo/a,b/Box.java";
-    std::fs::create_dir_all(root.join("src/main/java/demo/a,b")).unwrap();
-    std::fs::write(root.join(named), FILES[1].1).unwrap();
-    let found = rasp_findings(&root, &java, "pmd/");
-    let at = |path: &str| -> BTreeSet<(u64, u64, String)> {
-        found
+    let rules = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="TreeWalker">
+    <module name="Indentation"><property name="basicOffset" value="6"/></module>
+    <module name="SuppressionXpathSingleFilter">
+      <property name="checks" value="Indentation"/>
+      <property name="query" value="//METHOD_DEF"/>
+    </module>
+  </module>
+</module>
+"#;
+    let (_dir, root) = demo(None);
+    write(&root, &[("checkstyle.xml", rules)]);
+    let files: Vec<String> = FILES.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let want = checkstyle(&official, &root, "checkstyle.xml", &files);
+    assert!(!want.is_empty());
+    let found = rasp(
+        &root,
+        &official.java,
+        &["lint", "--output-format", "json", "."],
+    );
+    assert_same(&findings(&found, "checkstyle/"), &want);
+    let shown = rasp(&root, &official.java, &["lint", "."]);
+    let notes = String::from_utf8_lossy(&shown.stderr);
+    assert!(notes.contains("ran the official checkstyle"), "{notes}");
+}
+
+const MISPLACED_RULES: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="EmptyBlock">
+    <property name="tokens" value="LITERAL_IF, NOT_A_TOKEN"/>
+  </module>
+  <module name="TreeWalker">
+    <module name="LineLength">
+      <property name="max" value="60"/>
+    </module>
+    <module name="RegexpHeader">
+      <property name="headerFile" value="missing.header"/>
+    </module>
+    <module name="ImportControl">
+      <property name="file" value="${style.imports}"/>
+    </module>
+    <module name="MemberName">
+      <property name="format" value="^Val"/>
+      <property name="format" value="^val"/>
+    </module>
+    <module name="NewRuleOfTomorrow"/>
+  </module>
+</module>
+"#;
+
+#[test]
+fn a_checkstyle_config_with_faults_runs_without_java() {
+    let (_dir, root) = demo(None);
+    write(&root, &[("checkstyle.xml", MISPLACED_RULES)]);
+    let found: BTreeSet<(String, u64, String)> =
+        rasp_findings(&root, Path::new("no-java-here"), "checkstyle/")
+            .into_iter()
+            .map(|(path, line, _, rule)| (path, line, rule))
+            .collect();
+    let of =
+        |path: &str, line: u64, rule: &str| (path.to_owned(), line, format!("checkstyle/{rule}"));
+    let app = "src/main/java/demo/App.java";
+    let box_file = "src/main/java/demo/Box.java";
+    let want = BTreeSet::from([
+        of("checkstyle.xml", 5, "config"),
+        of("checkstyle.xml", 11, "config"),
+        of("checkstyle.xml", 14, "config"),
+        of("checkstyle.xml", 21, "config"),
+        of(app, 4, "EmptyBlock"),
+        of(app, 4, "LineLength"),
+        of(box_file, 4, "MemberName"),
+        of(box_file, 5, "LineLength"),
+    ]);
+    assert_eq!(found, want);
+}
+
+#[test]
+fn java_files_of_every_shape_are_linted_alike() {
+    let plain = "package demo;\n\nclass Shape {\n    int Bad;\n    String s = \"é日本\";\n    void set(int Value) {}\n}\n";
+    let files: Vec<(String, Vec<u8>)> = [
+        ("plain/Shape.java", plain.to_owned()),
+        ("crlf/Shape.java", plain.replace('\n', "\r\n")),
+        ("bom/Shape.java", format!("\u{feff}{plain}")),
+        ("no newline/Shape.java", plain.trim_end().to_owned()),
+        (
+            "long/Shape.java",
+            format!("{plain}{}", "// line\n".repeat(60_000)),
+        ),
+        ("empty/Empty.java", String::new()),
+        ("blank/Blank.java", "\n\n".to_owned()),
+        ("broken/Broken.java", "class Broken { int Bad;".to_owned()),
+    ]
+    .into_iter()
+    .map(|(name, text)| (name.to_owned(), text.into_bytes()))
+    .collect();
+    for engine in ["checkstyle", "pmd"] {
+        let (_dir, root) = project(
+            &files,
+            Some(&format!("[lint.java]\nengine = \"{engine}\"\n")),
+        );
+        let output = rasp(
+            &root,
+            Path::new("no-java-here"),
+            &["lint", "--output-format", "json", "."],
+        );
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(errors.contains("Broken.java"), "{errors}");
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let rule = if engine == "checkstyle" {
+            "checkstyle/ParameterName"
+        } else {
+            "pmd/FormalParameterNamingConventions"
+        };
+        let found: BTreeSet<&str> = value["diagnostics"]
+            .as_array()
+            .unwrap()
             .iter()
-            .filter(|key| key.0 == path)
-            .map(|key| (key.1, key.2, key.3.clone()))
-            .collect()
-    };
-    let want = at("src/main/java/demo/Box.java");
-    assert!(!want.is_empty(), "PMD reports the plain path");
-    assert_eq!(at(named), want);
+            .filter(|one| one["rule"] == rule)
+            .map(|one| one["path"].as_str().unwrap())
+            .collect();
+        let reads_marks = engine == "pmd";
+        assert_eq!(errors.contains("bom/Shape.java"), !reads_marks, "{errors}");
+        let want = ["bom", "crlf", "long", "no newline", "plain"];
+        let want: BTreeSet<String> = want
+            .iter()
+            .filter(|name| reads_marks || **name != "bom")
+            .map(|name| format!("{name}/Shape.java"))
+            .collect();
+        assert_eq!(found, want.iter().map(String::as_str).collect(), "{engine}");
+    }
 }
 
 #[test]
@@ -843,7 +1155,7 @@ fn checkstyle_reads_the_newest_java_syntax() {
     else {
         return;
     };
-    let (_dir, root) = project(None);
+    let (_dir, root) = demo(None);
     let new = "sealed interface Shape permits Dot, Pair {}\n\nrecord Dot(int x) implements Shape {\n  Dot {\n    int Wrong = 1;\n  }\n}\n\nrecord Pair(Dot a, Dot b) implements Shape {}\n\nclass Use {\n  int f(Shape s) {\n    return switch (s) {\n      case Dot(int x) when x > 3 -> x;\n      case Pair(Dot(var x), _) -> x;\n      case Dot _ -> 0;\n    };\n  }\n\n  void g() {\n    String Wrong = \"\"\"\n        é \"quoted\"\n        \"\"\";\n    try (var _ = open()) {\n      run(_ -> stop());\n    }\n  }\n}\n";
     for (folder, text) in [
         ("lf", new.to_owned()),
@@ -861,7 +1173,7 @@ fn checkstyle_reads_the_newest_java_syntax() {
         .current_dir(&root)
         .output()
         .unwrap();
-    let want = official(&root, &output);
+    let want = reported(&root, &output);
     for folder in ["lf", "cr lf", "open"] {
         let path = format!("{folder}/Shape.java");
         let named = |line| {
@@ -883,7 +1195,7 @@ fn a_java_file_with_a_byte_order_mark_is_named_because_checkstyle_refuses_it() {
     else {
         return;
     };
-    let (_dir, root) = project(None);
+    let (_dir, root) = demo(None);
     let plain = "class Mark {}\n";
     let marked = format!("\u{feff}{plain}");
     write(&root, &[("Mark.java", &marked), ("Plain.java", plain)]);
@@ -895,7 +1207,7 @@ fn a_java_file_with_a_byte_order_mark_is_named_because_checkstyle_refuses_it() {
         .output()
         .unwrap();
     assert_ne!(output.status.code(), Some(0));
-    assert!(official(&root, &output).is_empty());
+    assert!(reported(&root, &output).is_empty());
     let run = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
     let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
     assert_eq!(report["summary"]["complete"], false, "{report}");
@@ -935,7 +1247,7 @@ fn a_config_that_goes_on_after_a_broken_file_still_names_it() {
             "Java specific (TreeWalker-based) modules are skipped due to an exception during parsing - IllegalStateException occurred while parsing file ",
         ),
     ] {
-        let (_dir, root) = project(None);
+        let (_dir, root) = demo(None);
         write(
             &root,
             &[
@@ -1004,7 +1316,7 @@ fn findings_with_their_own_id_or_a_message_of_several_lines_are_kept() {
     else {
         return;
     };
-    let (_dir, root) = project(None);
+    let (_dir, root) = demo(None);
     let rel = "src/own words/\u{e9}/Own.java";
     let block = "\"\"\"\r\n      a\tb \u{1f600}\r\n      c\"\"\"";
     let text =
@@ -1059,7 +1371,7 @@ fn java_is_linted_the_same_in_every_language_of_the_machine() {
         (&clean, "pmd"),
     ] {
         let toml = format!("[lint.java]\nengine = \"{engine}\"\n");
-        let (_dir, root) = project(Some(&toml));
+        let (_dir, root) = demo(Some(&toml));
         write(
             &root,
             &[
@@ -1117,7 +1429,7 @@ fn an_old_config_with_its_own_language_loses_no_more_than_without_one() {
         1,
     );
     let run = |config: &str, options: &[(&str, &str)]| {
-        let (_dir, root) = project(None);
+        let (_dir, root) = demo(None);
         write(&root, &[("checkstyle.xml", config)]);
         let output = rasp_with(
             &root,
@@ -1156,7 +1468,7 @@ fn java_files_with_odd_names_are_linted() {
         ("checkstyle", "checkstyle/EmptyBlock"),
         ("pmd", "pmd/EmptyControlStatement"),
     ] {
-        let (_dir, root) = project(Some(&format!("[lint.java]\nengine = \"{engine}\"\n")));
+        let (_dir, root) = demo(Some(&format!("[lint.java]\nengine = \"{engine}\"\n")));
         let text = "class T {\n  void f(int x) { if (x == 1) {} }\n}\n";
         let old = "class T {\n  void f(java.util.Enumeration enum) { if (enum.hasMoreElements()) {} }\n}\n";
         let odd = ["-d.java", "@T.java", "@old/T.java", "a & b/#x9;.java"];

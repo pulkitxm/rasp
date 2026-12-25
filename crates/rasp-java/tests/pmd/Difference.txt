@@ -1,0 +1,10 @@
+10 16 10 121 UselessParentheses 4 Useless parentheses around `new Parts<>(Sets.difference(left, right)...)`.
+14 16 14 85 UselessParentheses 4 Useless parentheses around `new Changes<>(List.of(), List.of()...)`.
+17 18 17 23 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+18 23 18 33 LooseCoupling 3 Avoid using implementation types like 'SetView'; use the interface instead
+18 34 18 39 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'first'.
+18 41 18 51 LooseCoupling 3 Avoid using implementation types like 'SetView'; use the interface instead
+18 52 18 58 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'second'.
+18 60 18 70 LooseCoupling 3 Avoid using implementation types like 'SetView'; use the interface instead
+18 71 18 77 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'shared'.
+22 9 22 16 UncommentedEmptyConstructor 3 Document empty constructor

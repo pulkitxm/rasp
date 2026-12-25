@@ -1,0 +1,53 @@
+12 9 12 83 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+13 9 13 81 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+14 9 14 86 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+15 9 15 91 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+17 9 17 91 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+18 9 18 86 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+19 9 19 81 ControlStatementBraces 3 This statement should have braces
+19 9 19 81 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+20 9 20 86 ControlStatementBraces 3 This statement should have braces
+20 9 20 86 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+21 9 21 100 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+22 9 22 89 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+22 74 22 75 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+24 9 24 55 ForLoopShouldBeWhileLoop 3 This for loop could be simplified to a while loop
+24 40 24 41 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+26 9 26 93 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+26 22 26 25 UselessParentheses 4 Useless parentheses around `0`.
+26 27 26 46 UselessParentheses 4 Useless parentheses around `i < list.size()`.
+26 32 26 38 UselessParentheses 4 Useless parentheses around `list`.
+26 74 26 80 UselessParentheses 4 Useless parentheses around `list`.
+26 85 26 88 UselessParentheses 4 Useless parentheses around `i`.
+27 9 27 87 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+28 9 28 83 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+29 9 29 51 EmptyControlStatement 3 Empty for statement
+29 9 29 51 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+30 9 30 49 ControlStatementBraces 3 This statement should have braces
+30 9 30 49 EmptyControlStatement 3 Empty for statement
+30 9 30 49 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+31 9 31 81 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+32 9 32 67 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+53 9 53 78 EmptyControlStatement 3 Empty for statement
+53 9 53 78 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+56 9 56 88 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+57 48 57 58 CollectionTypeMismatch 3 Object of type 'int' cannot be in collection expecting 'java.lang.String'
+57 48 57 58 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+58 63 58 88 UnusedReturnValue 3 Result of 'java.util.List.get()' is ignored.
+59 9 59 23 EmptyControlStatement 3 Empty for statement
+60 9 60 35 EmptyControlStatement 3 Empty for statement
+61 46 61 57 UnusedReturnValue 3 Result of 'java.util.List.get()' is ignored.
+62 49 62 77 UnusedReturnValue 3 Result of 'java.util.List.get()' is ignored.
+63 9 63 84 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+63 50 63 67 UnusedReturnValue 3 Result of 'java.lang.String.length()' is ignored.
+65 46 65 63 UnusedReturnValue 3 Result of 'java.lang.String.length()' is ignored.
+66 59 66 76 UnusedReturnValue 3 Result of 'java.lang.String.length()' is ignored.
+68 9 68 66 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+70 9 70 127 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+71 9 71 26 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+72 9 72 59 ForLoopCanBeForeach 3 This for loop can be replaced by a foreach loop
+72 47 72 56 UnusedReturnValue 3 Result of 'java.util.ArrayList.get()' is ignored.
+74 9 74 12 LooseCoupling 3 Avoid using implementation types like 'Own'; use the interface instead
+80 48 80 54 UnusedReturnValue 3 Result of 'java.util.ArrayList.get()' is ignored.
+81 53 81 64 UnusedReturnValue 3 Result of 'java.util.ArrayList.get()' is ignored.
+82 54 82 66 UnusedReturnValue 3 Result of 'java.util.ArrayList.get()' is ignored.

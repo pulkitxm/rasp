@@ -31,6 +31,13 @@ done
 echo "</checkstyle>"
 "#;
 
+const OWN_CHECK: &str = r#"<module name="Checker">
+  <module name="TreeWalker">
+    <module name="org.example.OwnCheck"/>
+  </module>
+</module>
+"#;
+
 fn fake_java(dir: &Path) -> PathBuf {
     let path = dir.join("java");
     std::fs::write(&path, JAVA).unwrap();
@@ -62,6 +69,7 @@ fn lint_within(limit: u64, files: &[(&str, &str)]) -> (serde_json::Value, String
         format!("[limits]\ntimeout = {limit}\n"),
     )
     .unwrap();
+    std::fs::write(dir.path().join("checkstyle.xml"), OWN_CHECK).unwrap();
     for (rel, text) in files {
         std::fs::write(dir.path().join(rel), text).unwrap();
     }

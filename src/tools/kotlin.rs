@@ -231,10 +231,10 @@ fn without_split_semicolons(path: &Path, before: &str, after: &str) -> Result<St
 }
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
-    super::format_groups(
+    super::format_chosen(
         files,
-        |path| super::project_formatter::formats_kotlin(path).then_some(()),
-        |files, ()| format_all_with_ktlint(files),
+        super::project_formatter::formats_kotlin,
+        format_all_with_ktlint,
     )
 }
 

@@ -1,0 +1,6 @@
+Hidden.java 10 10 10 20 LinguisticNaming 3
+Hidden.java 12 10 12 16 LinguisticNaming 3
+Hidden.java 14 9 14 15 LinguisticNaming 3
+Hidden.java 2 10 2 16 LinguisticNaming 3
+Hidden.java 5 13 5 22 LocalVariableNamingConventions 1
+Hidden.java 6 13 6 15 ShortVariable 3

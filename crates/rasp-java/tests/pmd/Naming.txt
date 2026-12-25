@@ -1,0 +1,74 @@
+1 9 1 27 PackageCase 3 Package name contains upper case characters
+7 7 7 16 ClassNamingConventions 1 The class name 'lowerCase' doesn't match '^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$'
+7 41 7 57 TypeParameterNamingConventions 4 The type parameter name 'Item' doesn't match '[A-Z]'
+9 9 9 21 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+9 9 9 21 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+9 23 9 36 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+11 6 11 12 TypeParameterNamingConventions 4 The type parameter name 'Result' doesn't match '[A-Z]'
+11 36 11 41 FormalParameterNamingConventions 1 The method parameter name 'Value' doesn't match '[a-z][a-zA-Z0-9]*'
+11 53 11 64 FormalParameterNamingConventions 1 The final method parameter name 'FINAL_PARAM' doesn't match '[a-z][a-zA-Z0-9]*'
+11 73 11 82 FormalParameterNamingConventions 1 The method parameter name 'Rest_Args' doesn't match '[a-z][a-zA-Z0-9]*'
+12 13 12 22 UnusedLocalVariable 3 Avoid unused local variables such as 'Local_One'.
+12 13 12 22 LocalVariableNamingConventions 1 The local variable name 'Local_One' doesn't match '[a-z][a-zA-Z0-9]*'
+12 13 12 22 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+12 28 12 39 UnusedLocalVariable 3 Avoid unused local variables such as 'local_two'.
+12 28 12 39 LocalVariableNamingConventions 1 The local variable name 'local_two' doesn't match '[a-z][a-zA-Z0-9]*'
+12 47 12 51 UnusedLocalVariable 3 Avoid unused local variables such as 'fine'.
+13 19 13 32 UnusedLocalVariable 3 Avoid unused local variables such as 'CONSTANT_LIKE'.
+13 19 13 32 LocalVariableNamingConventions 1 The final local variable name 'CONSTANT_LIKE' doesn't match '[a-z][a-zA-Z0-9]*'
+14 13 14 25 UnusedLocalVariable 3 Avoid unused local variables such as 'Inferred_One'.
+14 13 14 25 LocalVariableNamingConventions 1 The local variable name 'Inferred_One' doesn't match '[a-z][a-zA-Z0-9]*'
+15 18 15 19 LocalVariableNamingConventions 1 The local variable name 'I' doesn't match '[a-z][a-zA-Z0-9]*'
+15 25 15 28 LocalVariableNamingConventions 1 The local variable name 'J_J' doesn't match '[a-z][a-zA-Z0-9]*'
+19 13 19 28 UnusedReturnValue 3 Result of 'java.lang.String.trim()' is ignored.
+23 38 23 48 LocalVariableNamingConventions 1 The exception block parameter name 'Caught_One' doesn't match '[a-z][a-zA-Z0-9]*'
+26 40 26 50 FormalParameterNamingConventions 1 The lambda parameter name 'Lambda_One' doesn't match '[a-z][a-zA-Z0-9]*'
+27 47 27 48 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+27 60 27 69 FormalParameterNamingConventions 1 The explicitly-typed lambda parameter name 'Typed_One' doesn't match '[a-z][a-zA-Z0-9]*'
+27 85 27 94 FormalParameterNamingConventions 1 The explicitly-typed lambda parameter name 'Typed_Two' doesn't match '[a-z][a-zA-Z0-9]*'
+28 47 28 48 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+28 56 28 63 FormalParameterNamingConventions 1 The lambda parameter name 'Var_One' doesn't match '[a-z][a-zA-Z0-9]*'
+28 69 28 76 FormalParameterNamingConventions 1 The lambda parameter name 'Var_Two' doesn't match '[a-z][a-zA-Z0-9]*'
+30 33 30 42 UnusedLocalVariable 3 Avoid unused local variables such as 'Bound_One'.
+36 17 36 30 MethodNamingConventions 1 The static method name 'Static_Method' doesn't match '[a-z][a-zA-Z0-9]*'
+36 33 37 6 UncommentedEmptyMethodBody 3 Document empty method body
+39 17 39 30 MethodNamingConventions 1 The native method name 'Native_Method' doesn't match '[a-z][a-zA-Z0-9]*'
+41 10 41 25 MethodNamingConventions 1 The instance method name 'Instance_Method' doesn't match '[a-z][a-zA-Z0-9]*'
+41 28 42 6 UncommentedEmptyMethodBody 3 Document empty method body
+50 17 50 27 MethodNamingConventions 1 The JUnit 4 test method name 'Junit_Four' doesn't match '[a-z][a-zA-Z0-9]*'
+50 30 51 6 UncommentedEmptyMethodBody 3 Document empty method body
+53 10 53 21 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+53 10 53 21 MethodNamingConventions 1 The instance method name 'with$dollar' doesn't match '[a-z][a-zA-Z0-9]*'
+53 26 53 36 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+53 26 53 36 FormalParameterNamingConventions 1 The method parameter name 'param$eter' doesn't match '[a-z][a-zA-Z0-9]*'
+53 38 54 6 UncommentedEmptyMethodBody 3 Document empty method body
+56 5 56 14 UncommentedEmptyConstructor 3 Document empty constructor
+56 19 56 29 FormalParameterNamingConventions 1 The method parameter name 'Ctor_Param' doesn't match '[a-z][a-zA-Z0-9]*'
+60 7 60 19 ClassNamingConventions 1 The utility class name 'helper_class' doesn't match '[A-Z][a-zA-Z0-9]*'
+60 7 60 19 ClassWithOnlyPrivateConstructorsShouldBeFinal 1 This class has only private constructors and may be final
+71 16 71 30 ClassNamingConventions 1 The class name 'abstract_class' doesn't match '[A-Z][a-zA-Z0-9]*'
+72 19 72 34 MethodNamingConventions 1 The instance method name 'Abstract_Method' doesn't match '[a-z][a-zA-Z0-9]*'
+75 11 75 24 ClassNamingConventions 1 The interface name 'bad_interface' doesn't match '[A-Z][a-zA-Z0-9]*'
+76 10 76 26 MethodNamingConventions 1 The instance method name 'Interface_Method' doesn't match '[a-z][a-zA-Z0-9]*'
+79 6 79 14 ClassNamingConventions 1 The enum name 'bad_enum' doesn't match '[A-Z][a-zA-Z0-9]*'
+80 27 80 38 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+83 12 83 26 ClassNamingConventions 1 The annotation name 'bad_annotation' doesn't match '[A-Z][a-zA-Z0-9]*'
+84 12 84 24 MethodNamingConventions 1 The instance method name 'Element_Name' doesn't match '[a-z][a-zA-Z0-9]*'
+87 8 87 18 ClassNamingConventions 1 The record name 'bad_record' doesn't match '[A-Z][a-zA-Z0-9]*'
+87 45 87 58 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+88 12 88 24 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+88 12 88 24 ClassNamingConventions 1 The record name 'Inner$Record' doesn't match '[A-Z][a-zA-Z0-9]*'
+92 7 92 17 ClassNamingConventions 1 The class name 'Junit3Case' doesn't match '^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$'
+93 17 93 26 MethodNamingConventions 1 The JUnit 3 test method name 'testlower' doesn't match 'test[A-Z0-9][a-zA-Z0-9]*'
+93 29 94 6 UncommentedEmptyMethodBody 3 Document empty method body
+96 29 97 6 UncommentedEmptyMethodBody 3 Document empty method body
+99 17 99 27 MethodNamingConventions 1 The JUnit 3 test method name 'test_under' doesn't match 'test[A-Z0-9][a-zA-Z0-9]*'
+99 30 100 6 UncommentedEmptyMethodBody 3 Document empty method body
+103 7 103 17 ClassNamingConventions 1 The class name 'NamedBadly' doesn't match '^(Test|IT).*$|^[A-Z][a-zA-Z0-9]*(Test|Tests|TestCase|IT|ITCase)$'
+105 25 106 6 UncommentedEmptyMethodBody 3 Document empty method body
+111 25 112 6 UncommentedEmptyMethodBody 3 Document empty method body
+115 7 115 16 ClassNamingConventions 1 The class name 'UTF_École' doesn't match '[A-Z][a-zA-Z0-9]*'
+115 17 115 18 TypeParameterNamingConventions 4 The type parameter name 'É' doesn't match '[A-Z]'
+116 10 116 13 MethodNamingConventions 1 The instance method name 'été' doesn't match '[a-z][a-zA-Z0-9]*'
+116 18 116 19 FormalParameterNamingConventions 1 The method parameter name 'É' doesn't match '[a-z][a-zA-Z0-9]*'
+116 21 117 6 UncommentedEmptyMethodBody 3 Document empty method body

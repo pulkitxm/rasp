@@ -19,6 +19,7 @@ members = [
   "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-infra",
+  "crates/rasp-java",
   "crates/rasp-svelte-fmt",
   "crates/rasp-oxc-config",
   "crates/rasp-oxc-formatter",
@@ -67,6 +68,7 @@ rasp-cfamily = { version = "=0.1.6", path = "crates/rasp-cfamily" }
 rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
 rasp-infra = { version = "=0.1.6", path = "crates/rasp-infra" }
+rasp-java = { version = "=0.1.6", path = "crates/rasp-java" }
 rasp-write = { version = "=0.1.6", path = "crates/rasp-write" }
 ignore = "0.4"
 indicatif = "0.18"
