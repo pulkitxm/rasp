@@ -381,13 +381,23 @@ enum Kept {
     Nothing,
     Page,
     Part,
+    #[cfg(feature = "js")]
+    Comments,
 }
 
 impl Kept {
+    const fn leaves_file(self) -> bool {
+        !matches!(self, Self::Nothing | Self::Part)
+    }
+
     fn note(self, path: &str) -> Option<String> {
         match self {
             Self::Nothing => None,
             Self::Page => Some(template_note(path)),
+            #[cfg(feature = "js")]
+            Self::Comments => Some(format!(
+                "{path} holds only comments, so it was left unformatted"
+            )),
             Self::Part => Some(format!(
                 "{path} holds code that does not parse, so that code stays as written"
             )),
@@ -446,6 +456,10 @@ fn format_or_leave(
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
             }
+            if matches!(language, oxc::Language::Graphql) && holds_only_comments(text) {
+                kept.set(Kept::Comments);
+                return Ok(text.to_owned());
+            }
             if matches!(language, oxc::Language::Yaml)
                 && let Some(json) = json_in_yaml_config(path, options, text)
             {
@@ -469,6 +483,17 @@ fn format_or_leave(
             markup::format_svelte(text, options, &|| kept.set(Kept::Part))
         }
     }
+}
+
+#[cfg(feature = "js")]
+fn holds_only_comments(text: &str) -> bool {
+    let mut lines = text
+        .trim_start_matches('\u{feff}')
+        .split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .peekable();
+    lines.peek().is_some() && lines.all(|line| line.starts_with('#'))
 }
 
 fn is_machine_description(path: &Path, text: &str) -> bool {
@@ -1028,7 +1053,7 @@ fn native(
         .map(|settled| left_for_template(kind, text, options, settled));
     let note = kept.get().note(rel);
     match settled {
-        Ok(Settled::Clean) if kept.get() == Kept::Page => {
+        Ok(Settled::Clean) if kept.get().leaves_file() => {
             (note.map_or(FileOutcome::Clean, FileOutcome::Left), None)
         }
         Ok(settled) => {
