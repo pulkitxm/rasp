@@ -333,6 +333,19 @@ fn an_unreadable_folder_in_an_ignore_file_of_the_formatter_does_not_fail_the_che
 }
 
 #[test]
+fn a_file_over_the_size_limit_fails_the_check_until_the_raspignore_leaves_it_out() {
+    for name in ["big.js", "big.rs"] {
+        let dir = project();
+        write(dir.path(), name, &b"// a\n".repeat(2_200_000));
+        let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+        assert_eq!(code, Some(2), "{name}: {text}");
+        write(dir.path(), ".raspignore", name.as_bytes());
+        let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+        assert_eq!(code, Some(0), "{name}: {text}");
+    }
+}
+
+#[test]
 fn a_large_file_that_the_config_leaves_out_does_not_fail_the_check() {
     let dir = project();
     write(
