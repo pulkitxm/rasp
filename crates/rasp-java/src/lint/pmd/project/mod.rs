@@ -10,7 +10,7 @@ use crate::lint::checkstyle::project::{Options, Pattern};
 use crate::token::SyntaxError;
 use hiding::Hiding;
 use rules::builder;
-use table::{ENTRIES, QUICKSTART};
+use table::{ENTRIES, quickstart};
 
 const LISTED: &str = "rulesets/java/quickstart.xml";
 const LISTED_OPTIONS: [(&str, &str, &str); 2] = [
@@ -129,7 +129,7 @@ impl Config {
             return;
         }
         let all: Option<Vec<&'static Entry>> = if path == LISTED {
-            Some(QUICKSTART.iter().copied().filter_map(listed).collect())
+            Some(quickstart().filter_map(listed).collect())
         } else {
             category(path).map(|category| {
                 let of_category = |entry: &&Entry| entry.category == category;
@@ -147,7 +147,7 @@ impl Config {
         }
         let (file, name) = path.rsplit_once('/').unwrap_or(("", path));
         let found = if file == LISTED {
-            listed(name).filter(|entry| QUICKSTART.contains(&entry.name))
+            listed(name).filter(|entry| quickstart().any(|name| name == entry.name))
         } else {
             category(file).and_then(|category| entry(category, name))
         };

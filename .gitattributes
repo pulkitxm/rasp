@@ -1,5 +1,6 @@
 tests/fixtures/** -text
 crates/rasp-java/src/javadoc/markdown/entities.txt -text
+crates/rasp-oxc-formatter-markdown/src/parser/syntax/entities.txt -text
 crates/rasp-java/tests/fixtures/** -text
 crates/rasp-java/tests/checkstyle/** -text
 crates/rasp-java/tests/doc_references.tsv -text

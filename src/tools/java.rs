@@ -542,7 +542,7 @@ fn checkstyle_rules(
     root: &Path,
     prepared: &Prepared,
 ) -> Result<(checkstyle::project::Config, Vec<Found>), Vec<String>> {
-    let folder = prepared.source.parent().unwrap_or(root);
+    let folder = dunce::simplified(prepared.source.parent().unwrap_or(root));
     let bytes = std::fs::read(&prepared.config).unwrap_or_default();
     let text = checkstyle_compat::decoded(&bytes);
     let value = |name: &str| {

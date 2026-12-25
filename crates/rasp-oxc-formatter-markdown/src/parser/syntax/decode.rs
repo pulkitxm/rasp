@@ -81,7 +81,7 @@ pub fn entity(raw: &str, at: usize) -> Option<(Cow<'static, str>, usize)> {
     }
     let name = std::str::from_utf8(&rest[..len]).ok()?;
     let value = entities::lookup(name)?;
-    Some((Cow::Borrowed(value), at + 1 + len + 1))
+    Some((Cow::Owned(value), at + 1 + len + 1))
 }
 
 /// The cooked value of a link or definition title held as line pieces:

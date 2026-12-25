@@ -557,7 +557,8 @@ fn ask(files: &[Source<'_>], scratch: &Path) -> Option<()> {
             _ = path.to_str()?;
             let dir = folder(path);
             let whole = std::path::absolute(dir).ok()?;
-            Some((name_in(dir, path), *text, whole.to_str()?.to_owned()))
+            let whole = dunce::simplified(&whole).to_str()?.to_owned();
+            Some((name_in(dir, path), *text, whole))
         })
         .collect::<Option<_>>()?;
     let seconds = crate::child::Limits::per_file(1).seconds();
@@ -666,7 +667,7 @@ fn command(scratch: &Path, mode: Mode, args: &[String], dir: &Path) -> Result<Co
         .arg("--require")
         .arg(&script)
         .args(args)
-        .current_dir(dir);
+        .current_dir(dunce::simplified(dir));
     Ok(command)
 }
 
