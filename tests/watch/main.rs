@@ -385,8 +385,7 @@ fn a_file_that_strict_mode_could_not_check_is_named_and_hides_nothing() {
         "rasp.toml",
         "[check]\nstrict = true\n[rules]\ndebug-leftovers = \"off\"\n",
     );
-    let fixed = watch.next();
-    assert!(fixed.has(" 0 remaining"), "{fixed:?}");
+    let fixed = watch.until(|summary| summary.has(" 0 remaining"));
     assert!(fixed.has("1 check not finished"), "{fixed:?}");
     std::fs::write(project.path("b.js"), "let a = 1;\n").unwrap();
     drop(watch.until(|summary| !summary.has("not finished")));

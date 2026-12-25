@@ -8,6 +8,7 @@ use crate::style::plural;
 
 pub(crate) const VARIABLE: &str = "RASP_STRICT";
 pub(crate) const SKIPPED_FILE: &str = "RASP_SKIPPED_FILE";
+pub(crate) const REFUSED: &str = "strict mode: ";
 const NAMED: usize = 20;
 
 pub(crate) fn requested(flag: bool, configured: bool) -> bool {
@@ -37,7 +38,7 @@ pub(crate) fn conclude(skipped: &[Skipped], strict: bool, quiet: bool) -> Result
         let mut err = std::io::stderr().lock();
         writeln!(
             err,
-            "rasp: strict mode: {} not checked: {}",
+            "rasp: {REFUSED}{} not checked: {}",
             count_were(unexpected.len()),
             crate::skipped::by_reason(&unexpected)
         )?;
