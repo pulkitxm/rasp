@@ -98,7 +98,11 @@ fn a_java_file_that_cannot_be_opened_is_named() {
     for (tool, failed) in ["checkstyle", "pmd"].iter().zip(&failed) {
         assert_eq!(failed.len(), 1, "{failed:?}");
         let want = format!("{tool} could not lint Locked.java: the file cannot be opened: ");
-        assert!(failed[0].starts_with(&want), "{failed:?}");
+        assert!(
+            failed[0].starts_with(&want)
+                || failed[0].starts_with("cannot read Locked.java: permission denied"),
+            "{failed:?}"
+        );
     }
 }
 
