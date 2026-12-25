@@ -376,6 +376,10 @@ runs:
       env:
         MAGO_VERSION: 1.66.3
         RUBOCOP_VERSION: 1.93.0
+        RUBOCOP_AST_VERSION: 1.54.0
+        PARSER_VERSION: 3.3.14.0
+        RUBOCOP_PERFORMANCE_VERSION: 1.27.0
+        STANDARD_CUSTOM_VERSION: 1.0.2
         LYCHEE_VERSION: 0.24.2
       run: |
         case "$RUNNER_OS" in
@@ -392,7 +396,8 @@ runs:
         curl -sSfL --retry 4 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 180 -o "lychee.$ext" "https://github.com/lycheeverse/lychee/releases/download/lychee-v$LYCHEE_VERSION/lychee-$target.$ext"
         case "$ext" in zip) 7z x -y "lychee.$ext" > /dev/null ;; *) tar xzf "lychee.$ext" ;; esac
         echo "RASP_PARITY_LYCHEE=$dir/lychee-$target/lychee$exe" >> "$GITHUB_ENV"
-        gem install rubocop -v "$RUBOCOP_VERSION" --no-document
+        gem install "rubocop-ast:$RUBOCOP_AST_VERSION" "parser:$PARSER_VERSION" "rubocop:$RUBOCOP_VERSION" --no-document
+        gem install "rubocop-performance:$RUBOCOP_PERFORMANCE_VERSION" "standard-custom:$STANDARD_CUSTOM_VERSION" --no-document --conservative
         rubocop=$(command -v rubocop)
         if [ "$RUNNER_OS" = Windows ]; then rubocop="$(cygpath -w "$(dirname "$rubocop")")\\rubocop.bat"; fi
         echo "RASP_PARITY_RUBOCOP=$rubocop" >> "$GITHUB_ENV"
