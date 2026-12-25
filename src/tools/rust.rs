@@ -1943,7 +1943,7 @@ fn blame(
             |package| package.manifest_path.clone(),
         );
         let path = crate::engine::relative(root, &manifest);
-        match cause(workspace, run, &sections, package, &targets) {
+        match cause(&holders, run, &sections, package, &targets) {
             Cause::Said(reason) => _ = failures.entry(path).or_insert(reason),
             Cause::Errors(errors) => {
                 let told: Vec<&CrateError> = errors
@@ -2001,12 +2001,13 @@ fn errors_of<'a>(run: &'a Run, targets: &[&Target]) -> Vec<&'a CrateError> {
 }
 
 fn cause<'a>(
-    workspace: &Workspace,
+    holders: &Holders<'_>,
     run: &'a Run,
     sections: &[String],
     package: Option<&Package>,
     targets: &[&Target],
 ) -> Cause<'a> {
+    let workspace = holders.workspace;
     let names = needed_by(workspace, package);
     let of = |is_wanted: &dyn Fn(&Package, &Target) -> bool| -> Vec<&'a CrateError> {
         let wanted: Vec<&Target> = workspace
@@ -2021,14 +2022,10 @@ fn cause<'a>(
     let is_own = |other: &Package| package.is_some_and(|package| package.id == other.id);
     let comes_first = |target: &Target| target.is_library() || target.is(&["custom-build"]);
     let from_outside = || -> Vec<&'a CrateError> {
-        let packages = workspace.packages.iter();
-        let members: BTreeSet<PathBuf> = packages
-            .map(|package| canonical(&package.manifest_path))
-            .collect();
+        let is_member =
+            |error: &&CrateError| holders.members.contains_key(&canonical(&error.manifest));
         let errors = run.errors.iter();
-        errors
-            .filter(|error| !members.contains(&canonical(&error.manifest)))
-            .collect()
+        errors.filter(|error| !is_member(error)).collect()
     };
     let known: [&dyn Fn() -> Vec<&'a CrateError>; 4] = [
         &|| errors_of(run, targets),
