@@ -977,7 +977,7 @@ fn a_rule_that_an_override_turns_off_again_does_not_keep_the_tool_on() {
     let project = Bare::new(&[("a.kt", "a = 1\n"), ("rasp.toml", config)]);
     let ran = project.rasp(&["lint"]);
     assert_eq!(ran.code, Some(0), "{}", ran.both());
-    project.write("ba.kt", "a = 1\n");
+    project.write("b.kt", "a = 1\n");
     let ran = project.rasp(&["lint"]);
     assert_eq!(ran.code, Some(2), "{}", ran.both());
 }
