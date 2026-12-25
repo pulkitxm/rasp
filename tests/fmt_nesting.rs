@@ -63,8 +63,8 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
         format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
     };
     vec![
-        ("styles.css", wrap("a{", "color:red;", "}") + "\n"),
-        ("styles.scss", wrap("a{", "color:red;", "}") + "\n"),
+        ("styles.css", wrap("a {", "color:red;", "}") + "\n"),
+        ("styles.scss", wrap("a {", "color:red;", "}") + "\n"),
         ("quotes.md", format!("{} x\n", ">".repeat(depth))),
         ("quotes.mdx", format!("{} x\n", ">".repeat(depth))),
         ("array.mdx", format!("{{{}}}\n", brackets(depth - 1))),
@@ -174,6 +174,19 @@ fn generate(count: usize, line: impl Fn(usize) -> String) -> String {
     })
 }
 
+fn assert_only_quotes_left(output: &Output) {
+    let text = printed(output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    let failed: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("failed "))
+        .collect();
+    assert!(
+        matches!(failed[..], [line] if line.starts_with("failed quotes.mdx ")),
+        "{text}"
+    );
+}
+
 fn assert_next_check_passes(root: &Path) {
     let left = rasp(root, &["fmt", "--check", "quotes.mdx"]);
     let text = printed(&left);
@@ -189,7 +202,7 @@ fn every_language_formats_1000_levels_and_rejects_1001() {
     let files = nested(1000);
     let (_dir, root) = project(&files);
     let output = rasp(&root, &["fmt", "."]);
-    assert!(output.status.success(), "{}", printed(&output));
+    assert_only_quotes_left(&output);
     assert_same_content(&root, &files);
     assert_next_check_passes(&root);
 
@@ -214,7 +227,7 @@ fn formatted_files_above_500_levels_pass_the_next_check_at_any_tab_width() {
         all.push((".prettierrc", format!("tabWidth: {tab_width}\n")));
         let (_dir, root) = project(&all);
         let output = rasp(&root, &["fmt", "."]);
-        assert!(output.status.success(), "{}", printed(&output));
+        assert_only_quotes_left(&output);
         assert_same_content(&root, &files);
         assert_next_check_passes(&root);
     }

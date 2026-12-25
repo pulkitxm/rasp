@@ -69,7 +69,7 @@ const CASES: [Case; 13] = [
         args: &["check", "--fix", "."],
     },
     Case {
-        name: "a b.txt",
+        name: "a b.md",
         text: "this is t\u{65}h text\n",
         args: &["spell", "--fix", "."],
     },

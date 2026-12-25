@@ -126,6 +126,22 @@ fn sets_output_format(args: &[std::ffi::OsString]) -> bool {
     })
 }
 
+pub(crate) fn use_json(args: &mut [std::ffi::OsString]) {
+    const REPORTS: [&str; 4] = ["sarif", "github", "junit", "gitlab"];
+    let mut follows = false;
+    for arg in args {
+        let text = arg.to_str().unwrap_or_default().to_owned();
+        if follows && REPORTS.contains(&text.as_str()) {
+            *arg = "json".into();
+        } else if let Some(value) = text.strip_prefix("--output-format=")
+            && REPORTS.contains(&value)
+        {
+            *arg = "--output-format=json".into();
+        }
+        follows = text == "--output-format";
+    }
+}
+
 pub(crate) fn run_captured(
     invocation: &crate::python::Invocation,
     terse: bool,

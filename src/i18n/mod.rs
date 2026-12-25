@@ -471,6 +471,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             .function
             .as_deref()
             .or(i18n.extract.function.as_deref()),
+        writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
     let mut out = std::io::stdout().lock();
@@ -523,6 +524,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 "no source locale file found; pass --catalog or set [i18n.extract] catalog"
             );
         };
+        crate::keep::refuse_now([&path])?;
         write::apply(&path, kind, &locale, separator, &plan.additions, None)?;
         let files = extract::rewrite(&plan)?;
         if !args.json {
@@ -535,7 +537,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 discover::normalize(path.strip_prefix(&ctx.root).unwrap_or(&path))
             )?;
         }
-    } else if !args.json {
+    } else if !args.json && !plan.has_left {
         if plan.findings.is_empty() {
             writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
         } else {
@@ -632,6 +634,9 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
     } else {
         std::collections::HashMap::new()
     };
+    if args.remove && !args.dry_run {
+        crate::keep::refuse_now(&targets)?;
+    }
     let mut out = std::io::stdout().lock();
     let style = Style::stdout();
     for target in &targets {
@@ -724,6 +729,7 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
     let before = if is_stream || args.dry_run {
         None
     } else {
+        crate::keep::refuse_now([&out_path])?;
         crate::write::text_before(&out_path)
             .with_context(|| format!("cannot read {}", out_path.display()))?
     };

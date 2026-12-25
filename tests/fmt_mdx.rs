@@ -100,16 +100,18 @@ fn formatted(text: &str) -> String {
 
 fn assert_kept(text: &str, reason: &str) {
     let dir = project(&[("page.mdx", text)]);
-    for (args, code, outcome) in [
-        (&["page.mdx"][..], 0, "so it was left unformatted"),
-        (&["--no-cache", "page.mdx"], 0, "so it was left unformatted"),
-        (&["--check", "page.mdx"], 2, "so it was not checked"),
+    for args in [
+        &["page.mdx"][..],
+        &["--no-cache", "page.mdx"],
+        &["--check", "page.mdx"],
     ] {
         let output = rasp(dir.path(), args);
         let shown = both(&output);
-        assert_eq!(output.status.code(), Some(code), "{args:?}: {shown}");
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {shown}");
         assert!(
-            shown.contains("page.mdx") && shown.contains(outcome) && shown.contains(reason),
+            shown.contains("page.mdx")
+                && shown.contains("so it was left unformatted")
+                && shown.contains(reason),
             "{args:?}: {shown}"
         );
         assert_eq!(
@@ -346,7 +348,7 @@ fn a_file_that_crashes_the_mdx_parser_is_left_alone() {
     assert_kept(text, "the MDX parser failed on it");
     let dir = project(&[("page.mdx", text), ("other.mdx", "*  a\n")]);
     let output = rasp(dir.path(), &[]);
-    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+    assert_eq!(output.status.code(), Some(2), "{}", both(&output));
     assert!(!both(&output).contains("panicked"), "{}", both(&output));
     assert_eq!(
         std::fs::read_to_string(dir.path().join("other.mdx")).unwrap(),
@@ -361,10 +363,10 @@ fn stdin_prints_a_kept_file_unchanged() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "# Title\n");
     let text = "#   Title\n\n<Note>\n\ntext\n";
     let output = rasp_stdin(dir.path(), &[], text);
-    assert_eq!(output.status.code(), Some(0), "{}", both(&output));
+    assert_eq!(output.status.code(), Some(2), "{}", both(&output));
     assert_eq!(String::from_utf8_lossy(&output.stdout), text);
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("page.mdx is not safe to format"),
+        String::from_utf8_lossy(&output.stderr).contains("page.mdx: is not safe to format"),
         "{}",
         both(&output)
     );

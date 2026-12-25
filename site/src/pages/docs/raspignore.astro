@@ -164,16 +164,22 @@ openapi.json`}</code></pre>
   </ul>
   <p>
     <code>rasp check</code> and <code>rasp spell</code> also never read
-    lockfiles, minified files, source maps, snapshots, binary files and files
-    that are not valid UTF-8. Hidden files such as{" "}
-    <code>.github/workflows/ci.yml</code> are checked.
+    lockfiles, files named <code>*.min.*</code>, source maps, snapshots and
+    binary files. Hidden files such as <code>.github/workflows/ci.yml</code> are
+    checked.
   </p>
   <p>
     <code>rasp fmt</code>, <code>rasp lint</code> and <code>rasp doctor</code>{" "}
-    leave out files over 10 MiB, such as a generated bundle. A file or folder
-    rasp cannot read, for example one without read permission, is skipped too.
-    In both cases rasp carries on with the rest of the project and prints one
-    line per path:
+    leave out files over 10 MiB, such as a generated bundle; ruff still reads
+    Python files of that size. A file or folder rasp cannot read, for example
+    one without read permission, is skipped too. In both cases rasp carries on
+    with the rest of the project and prints one line per path.{" "}
+    <code>rasp check</code>, <code>rasp fmt</code>, <code>rasp lint</code>,{" "}
+    <code>rasp spell</code> and <code>rasp deadcode</code> then exit{" "}
+    <code>2</code>, because they did not check every file. To leave a path out
+    on purpose, list it in <code>.raspignore</code>, and for JavaScript and
+    TypeScript in <code>rasp lint</code> in the <code>ignorePatterns</code> of
+    your oxlint config:
   </p>
   <pre data-lang="text"><code>warning: skipped assets/bundle.js: 212 MiB is over the 10 MiB limit
 warning: skipped secrets: Permission denied (os error 13)</code></pre>

@@ -571,6 +571,10 @@ pub(crate) fn render(
                     .collect();
                 drop(root.insert((*lang).to_owned(), Json::Array(list)));
             }
+            let failed = crate::skipped::failures();
+            if !failed.is_empty() {
+                drop(root.insert("failed".to_owned(), serde_json::to_value(failed)?));
+            }
             writeln!(
                 out,
                 "{}",
