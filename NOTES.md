@@ -11,8 +11,9 @@ Choices:
 - A gem that is installed but is no plugin gets advice about its version or about the `require` key.
 - An entry for a RuboCop failure in `eval/wide.toml` names the cause in its message, so another RuboCop failure in the same repository is still new.
 - An installed gem that needs something missing is named with the reason that Ruby gives, and without an install command for the gem itself.
-- `rasp fmt` keeps no cached result of a Ruby file when it cannot tell what RuboCop reads: a config that is a template, that rasp cannot read or that inherits by a pattern, a `.rubocop` file or `RUBOCOP_OPTS` that names another config or code, and code of the project's own cops that finds other files by itself outside a folder that rasp reads whole.
+- `rasp fmt` keeps no cached result of a Ruby file when it cannot tell what RuboCop reads: a config that is a template, that rasp cannot read or that inherits by a pattern, a `.rubocop` file or `RUBOCOP_OPTS` that names another config or code, and code of the project's own cops that finds other files by itself, unless they are below the folder of the code that the config names. rasp reads that code line by line to tell, so a cop that only looks as if it did is slower, and one that hides the load in an unusual way, such as behind a method of its own, can still leave an old result.
 - `rasp lint` puts a Ruby file that RuboCop's config or defaults exclude, such as one in `tmp/`, in the `skipped` list as left out on purpose. It was counted as checked before.
+- Layout cops that undo each other's corrections on a file count as a failure of RuboCop too: `rasp fmt` leaves the file, names the cops and exits 2.
 - A layout cop that crashes on a file makes `rasp fmt` leave that file, name it with the cop and exit 2, as `rasp lint` does.
 
 Found on the way and not changed:

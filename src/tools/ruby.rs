@@ -247,7 +247,12 @@ fn run_folder(path: &Path) -> (&Path, String) {
         .filter(|_| !globbed)
         .unwrap_or(parent);
     let name = format!("./{}", crate::engine::relative(dir, path));
-    (dir, if globbed { escaped(&name) } else { name })
+    let name = match name.contains('*') {
+        true if path.exists() => escaped(&name),
+        true => name.replace('*', "_"),
+        false => name,
+    };
+    (dir, name)
 }
 
 fn escaped(name: &str) -> String {
@@ -297,9 +302,13 @@ fn format_alone(path: &Path, text: &str, plugins: Plugins) -> Result<String> {
     let partial = plugins.partial()?;
     let own = tempfile::tempdir()?;
     let output = run_correction(&args, Some(text), dir, partial.as_ref(), limits, own.path())?;
-    if output.status.code().is_none_or(|code| code > 1) {
-        let told = String::from_utf8_lossy(&output.stderr);
-        let reason = lacks_a_gem(&told).map_or_else(
+    let told = String::from_utf8_lossy(&output.stderr);
+    let noted = told
+        .lines()
+        .find_map(|line| line.strip_prefix(SYNTAX_ERROR));
+    let lacks = lacks_a_gem(&told);
+    if output.status.code().is_none_or(|code| code > 1) && (noted.is_none() || lacks.is_some()) {
+        let reason = lacks.map_or_else(
             || super::reason(&output),
             |marker| super::reason_from(&output, marker),
         );
@@ -309,10 +318,7 @@ fn format_alone(path: &Path, text: &str, plugins: Plugins) -> Result<String> {
     if let Some(reason) = missing.and_then(|missing| missing.unformatted()) {
         bail!("{reason}");
     }
-    if let Some(error) = String::from_utf8_lossy(&output.stderr)
-        .lines()
-        .find_map(|line| line.strip_prefix(SYNTAX_ERROR))
-    {
+    if let Some(error) = noted {
         return Err(syntax_error(error));
     }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
@@ -370,6 +376,9 @@ fn syntax_error(error: &str) -> anyhow::Error {
     }
     if let Some(cop) = error.strip_prefix("crashed: ") {
         return anyhow!("{CRASHED}{cop}, so that cop did not finish");
+    }
+    if let Some(cops) = error.strip_prefix("looped: ") {
+        return anyhow!("RuboCop never finishes correcting it, because of {cops}");
     }
     anyhow!("rubocop cannot parse it: {error}")
 }

@@ -415,6 +415,7 @@ module SyntaxErrors
   OTHER = 'needs Ruby '.freeze
   UNREADABLE = 'unreadable: '.freeze
   CRASHED = 'crashed: '.freeze
+  LOOPED = 'looped: '.freeze
 
   class << self
     attr_accessor :first
@@ -436,10 +437,15 @@ module SyntaxErrors
       warn "#{MARK}#{first}"
     end
 
-    def note_crash(message)
-      return if first || message.nil?
+    def note_crash(error)
+      return if first || error.nil?
 
-      self.first = "#{CRASHED}#{message[/while (\S+) cop/, 1] || 'a cop'}"
+      message = error.to_s.gsub(/\s+/, ' ')
+      self.first = if error.is_a?(RuboCop::Runner::InfiniteCorrectionLoop)
+                     "#{LOOPED}#{message[/.* caused by (.+)/, 1] || 'a cop'}"
+                   else
+                     "#{CRASHED}#{message[/while (\S+) cop/, 1] || 'a cop'}"
+                   end
       warn "#{MARK}#{first}"
     end
 
@@ -464,6 +470,9 @@ module NoteSyntaxErrors
     result = super
     SyntaxErrors.note_crash(errors.first) if @options[:fix_layout]
     result
+  rescue RuboCop::Runner::InfiniteCorrectionLoop => e
+    SyntaxErrors.note_crash(e)
+    raise
   end
 
   private

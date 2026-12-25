@@ -1305,16 +1305,37 @@ fn an_edit_to_code_that_a_loader_beside_the_config_finds_ends_the_cached_result(
         )
     };
     let fixes = "comment = processed_source.comments.first\n          comment && add_offense(comment) { |corrector| corrector.remove(comment) }";
-    for loader in [
-        "Dir[File.join(__dir__, 'cops', '*.rb')].each { |file| require file }\n",
-        "require File.expand_path('cops/one', __dir__)\n",
-        "%w[cops/one].each { |name| require_relative name }\n",
-        "path = 'cops'\nrequire_relative \"#{path}/one\"\n",
+    let globs = "Dir[File.join(__dir__, 'cop', '*.rb')].each { |file| require file }\n";
+    for (place, loader) in [
+        (
+            "rubocop_ext.rb",
+            "Dir[File.join(__dir__, 'cops', '*.rb')].each { |file| require file }\n",
+        ),
+        (
+            "rubocop_ext.rb",
+            "require File.expand_path('cops/one', __dir__)\n",
+        ),
+        (
+            "rubocop_ext.rb",
+            "%w[cops/one].each { |name| require_relative name }\n",
+        ),
+        ("rubocop_ext.rb", "load 'cops/one.rb'\n"),
+        (
+            "rubocop_ext.rb",
+            "$LOAD_PATH.unshift('cops')\nrequire 'one'\n",
+        ),
+        ("rubocop/ext.rb", "require './cops/one'\n"),
+        (
+            "rubocop/ext.rb",
+            "Dir['cops/*.rb'].each { |file| require File.expand_path(file) }\n",
+        ),
+        ("rubocop/ext.rb", globs),
     ] {
-        let config = format!("require: ./rubocop_ext.rb\n{QUIET}");
+        let config = format!("require: ./{place}\n{QUIET}");
         let Some(cached) = Cached::new(&[
             (".rubocop.yml", &config),
-            ("rubocop_ext.rb", loader),
+            (place, loader),
+            ("rubocop/cop/one.rb", "require_relative '../../cops/one'\n"),
             ("cops/one.rb", &cop("nil")),
             ("a.rb", "puts 1 # x\n"),
         ]) else {

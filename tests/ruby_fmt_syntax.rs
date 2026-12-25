@@ -493,7 +493,14 @@ fn a_space_after_the_end_mark_does_not_turn_code_into_data() {
 #[cfg(unix)]
 #[test]
 fn a_name_that_reads_like_a_pattern_is_formatted() {
-    let names = ["back\\s*.rb", "one[1]*.rb", "{a,b}*.rb", "o*.rb"];
+    let names = [
+        "back\\s*.rb",
+        "one[1]*.rb",
+        "{a,b}*.rb",
+        "o*.rb",
+        "d[1]*/x.rb",
+        "{z}*/x.rb",
+    ];
     let mut files = vec![(".rubocop.yml", QUIET), ("one.rb", "x = 1\n")];
     files.extend(names.map(|name| (name, "x  =  1\n")));
     let Some(project) = Project::new(&files) else {
@@ -505,5 +512,29 @@ fn a_name_that_reads_like_a_pattern_is_formatted() {
     assert_eq!(output.status.code(), Some(0), "{}", told(&output));
     for name in names {
         assert_eq!(project.read(name), "x = 1\n", "{name}");
+    }
+}
+
+#[test]
+fn cops_that_undo_each_other_are_named_and_the_file_is_left_alone() {
+    let text = "class A\n\n  private\n\nend\n";
+    for quiet in ["", "AllCops:\n  NewCops: disable\n"] {
+        let config = format!(
+            "{quiet}Layout/EmptyLinesAroundAccessModifier:\n  EnforcedStyle: only_before\nLayout/EmptyLinesAroundClassBody:\n  EnforcedStyle: empty_lines\n"
+        );
+        let Some(project) = Project::new(&[(".rubocop.yml", &config), ("a.rb", text)]) else {
+            return;
+        };
+        let output = project.fmt(&["."]);
+        let told = told(&output);
+        assert_eq!(output.status.code(), Some(2), "{told}");
+        let line = told.lines().find(|line| line.contains("a.rb"));
+        assert!(
+            line.is_some_and(
+                |line| line.contains("never finishes correcting it, because of Layout/EmptyLines")
+            ),
+            "{told}"
+        );
+        assert_eq!(project.read("a.rb"), text);
     }
 }

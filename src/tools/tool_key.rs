@@ -6,6 +6,7 @@ use std::time::UNIX_EPOCH;
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
+use super::ruby_loads::{self, Loads};
 
 const MOST_INHERITED: usize = 4096;
 
@@ -159,56 +160,52 @@ impl Key {
     }
 
     fn ruby_code(&mut self, dir: &Path, reference: &str) -> Option<()> {
-        let Some(code) = ruby_file(dir, reference) else {
+        let Some(code) = ruby_file(dir, reference).and_then(|code| code.canonicalize().ok()) else {
             return Some(());
         };
-        let folder = code.parent().and_then(|folder| folder.canonicalize().ok());
-        let own = dir.canonicalize().is_ok_and(|dir| {
-            folder
-                .as_ref()
-                .is_some_and(|folder| dir.starts_with(folder))
+        let own = dir.canonicalize().ok();
+        let folder = code
+            .parent()
+            .map(Path::to_path_buf)
+            .filter(|folder| own.as_ref().is_none_or(|own| !own.starts_with(folder)));
+        let beside: Vec<PathBuf> = folder.as_ref().map_or_default(|folder| {
+            ignore::WalkBuilder::new(folder)
+                .standard_filters(false)
+                .follow_links(true)
+                .build()
+                .flatten()
+                .map(ignore::DirEntry::into_path)
+                .collect()
         });
-        let folder = folder.filter(|_| !own);
-        self.required_code(code, folder.as_deref())?;
-        let Some(folder) = folder else {
-            return Some(());
-        };
-        let beside = ignore::WalkBuilder::new(folder)
-            .standard_filters(false)
-            .follow_links(true)
-            .build()
-            .flatten()
-            .map(ignore::DirEntry::into_path)
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|ext| ["rb", "yml", "yaml"].iter().any(|read| ext == *read))
-            });
-        self.files(beside);
-        Some(())
-    }
-
-    fn required_code(&mut self, named: PathBuf, walked: Option<&Path>) -> Option<()> {
-        let mut found = vec![named];
-        let mut next = 0;
-        while let Some(path) = found.get(next).cloned() {
-            next += 1;
+        let is = |path: &PathBuf, wanted: &str| path.extension().is_some_and(|ext| ext == wanted);
+        let mut finds_others = false;
+        let mut queue = vec![code];
+        let mut read = BTreeSet::new();
+        while let Some(path) = queue.pop() {
+            if !read.insert(path.clone()) {
+                continue;
+            }
             let text = std::fs::read(&path).unwrap_or_default();
             let text = String::from_utf8_lossy(&text);
-            let is_walked = !text.contains("..")
-                && walked.is_some_and(|walked| {
-                    path.canonicalize()
-                        .is_ok_and(|path| path.starts_with(walked))
-                });
-            if !is_walked && loads_what_it_does_not_name(&text) {
-                return None;
+            match ruby_loads::of(&text) {
+                Loads::Named => {}
+                Loads::Beside if folder.as_ref().is_some_and(|dir| path.starts_with(dir)) => {
+                    if !finds_others {
+                        finds_others = true;
+                        let code = beside.iter().filter(|path| is(path, "rb"));
+                        queue.extend(code.filter_map(|path| path.canonicalize().ok()));
+                    }
+                }
+                Loads::Beside | Loads::Elsewhere => return None,
             }
-            let folder = path.parent().unwrap_or_else(|| Path::new(""));
-            for name in required_beside(&text) {
-                let code = ruby_file(folder, name).and_then(|code| code.canonicalize().ok());
-                found.extend(code.filter(|code| !found.contains(code)));
-            }
+            let own = path.parent().unwrap_or_else(|| Path::new(""));
+            let named = ruby_loads::required_beside(&text);
+            let named = named.filter_map(|name| ruby_file(own, name)?.canonicalize().ok());
+            queue.extend(named);
         }
-        self.files(found);
+        self.files(read);
+        let is_read = |path: &PathBuf| ["rb", "yml", "yaml"].iter().any(|ext| is(path, ext));
+        self.files(beside.into_iter().filter(is_read));
         Some(())
     }
 
@@ -258,44 +255,6 @@ const RUBY_CODE: [&str; 2] = ["require", "plugins"];
 fn ruby_file(dir: &Path, name: &str) -> Option<PathBuf> {
     let named = [dir.join(format!("{name}.rb")), dir.join(name)];
     named.into_iter().find(|path| path.is_file())
-}
-
-fn required_beside(code: &str) -> impl Iterator<Item = &str> {
-    code.split("require_relative").skip(1).filter_map(|after| {
-        let after = after.trim_start_matches([' ', '\t', '(']);
-        let quote = after.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
-        after.get(1..)?.split(quote).next()
-    })
-}
-
-fn loads_what_it_does_not_name(code: &str) -> bool {
-    let is_word = |letter: char| letter.is_alphanumeric() || letter == '_';
-    let loads = |line: &str, word: &str| {
-        line.match_indices(word).any(|(at, _)| {
-            let (before, after) = (line.get(..at), line.get(at + word.len()..));
-            let after = after.unwrap_or_default();
-            if before.is_some_and(|before| before.ends_with(is_word)) || after.starts_with(is_word)
-            {
-                return false;
-            }
-            let named = after.trim_start_matches([' ', '\t', '(']);
-            let quote = named.chars().next().filter(|c| matches!(c, '\'' | '"'));
-            let name = quote.and_then(|quote| named.get(1..)?.split(quote).next());
-            name.is_none_or(|name| {
-                name.contains("#{") || (word != "require_relative" && name.starts_with(['.', '/']))
-            })
-        })
-    };
-    code.lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .any(|line| {
-            ["__dir__", "__FILE__", "Dir[", "Dir.glob"]
-                .iter()
-                .any(|own| line.contains(own))
-                || ["require", "require_relative", "load", "autoload"]
-                    .iter()
-                    .any(|word| loads(line, word))
-        })
 }
 
 fn reference(item: &serde_yaml_ng::Value) -> Option<String> {

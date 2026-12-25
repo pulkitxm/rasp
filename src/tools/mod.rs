@@ -32,6 +32,7 @@ mod proto_names;
 mod proto_roots;
 pub(crate) mod relative;
 pub(crate) mod ruby;
+mod ruby_loads;
 pub(crate) mod rust;
 pub(crate) mod rust_format;
 mod rust_modules;
