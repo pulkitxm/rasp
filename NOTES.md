@@ -28,3 +28,8 @@ main and this branch both changed how rasp handles Java. main made every missing
 
 - `packaging/licenses/components.toml` lists google-java-format, PMD, commonmark-java and the Unicode data for `crates/rasp-java`. The Unicode version, 16.0.0, comes from comparing the tables with the assignments of each version. No upstream commit ids are recorded.
 - `crates/rasp-java/tests/notices.rs` reads the license texts from `THIRD-PARTY-LICENSES.txt` and the acknowledgement from `licenses.json`, because the licenses page of main is made from them.
+
+## Second merge of main
+
+- The Rust, Swift, Dockerfile and workflow tools that main rewrote stay as on main. The Java parts stay as on this branch.
+- `a_killed_download_goes_on_where_it_stopped` downloads ktlint now. It used google-java-format, which rasp no longer downloads.

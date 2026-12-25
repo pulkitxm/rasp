@@ -105,17 +105,17 @@ Measured the cache in 3ms`;
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
-    ShellCheck, hadolint or actionlint, several at a time: a quarter of the CPU
-    cores, at least one and at most four. Set <code>RASP_LINT_JOBS</code> to
-    change the limit, for example <code>RASP_LINT_JOBS=1</code> on a busy
-    laptop. A value that is not a whole number above 0 prints one warning and
-    the default is used. The output is the same either way, and if one tool
-    crashes, the others still report their findings.
+    ShellCheck, PMD or ktlint, several at a time: a quarter of the CPU cores, at
+    least one and at most four. Set <code>RASP_LINT_JOBS</code> to change the
+    limit, for example <code>RASP_LINT_JOBS=1</code> on a busy laptop. A value
+    that is not a whole number above 0 prints one warning and the default is
+    used. The output is the same either way, and if one tool crashes, the others
+    still report their findings.
   </p>
   <p>
     Files are handed to the official tools many at a time, split over the CPU
-    cores: ktlint, mago, rustfmt and <code>dart format</code> start once for a
-    batch of files, not once for each. When a batch runs past a{" "}
+    cores: ktlint, mago and <code>dart format</code> start once for a batch of
+    files, not once for each. When a batch runs past a{" "}
     <a href="/docs/configuration/#limits">limit</a>, its files are tried again
     alone or in smaller batches, so the others keep their result.
     <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts
@@ -186,7 +186,7 @@ rasp check src/payments`}</code></pre>
     <li>
       <code>rasp fmt</code>: whether each file is already formatted, for the
       languages rasp formats in process, and for files formatted by a downloaded
-      or toolchain tool such as shfmt or rustfmt, their formatted text too,
+      or toolchain tool such as shfmt, and for Rust, their formatted text too,
       keyed by the tool's version, its config files and the environment
       variables it reads. Python, SQL and Go files and runs with{" "}
       <code>--range</code> are not cached yet.
@@ -375,8 +375,8 @@ rasp check src/payments`}</code></pre>
     more than finding its stored result. <code>rasp check</code> is already
     fast, so the cache mostly saves reading files. The <code>rasp fmt</code> and{" "}
     <code>rasp lint</code> numbers were measured before rasp cached the results
-    of external formatters such as rustfmt and shfmt and of linters such as
-    shellcheck and hadolint, as{" "}
+    of external formatters such as shfmt and clang-format and of linters such as
+    shellcheck and ktlint, as{" "}
     <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
     explains; a repeat run now skips those too. oxlint, ruff and clippy still
     run every time, but in Rust projects rasp keeps clippy's build directory

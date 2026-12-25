@@ -119,8 +119,10 @@ impl Project {
         for name in [
             "RASP_SHFMT",
             "RASP_SHELLCHECK",
-            "RASP_HADOLINT",
             "RASP_BUF",
+            "RASP_CLANG_TIDY",
+            "RASP_KTLINT",
+            "RASP_MAGO",
             "RASP_OFFLINE",
             "GITHUB_ACTIONS",
         ] {
@@ -191,12 +193,8 @@ fn a_wrong_download_is_tried_once_for_all_files() {
 fn the_tools_of_a_project_are_asked_for_together() {
     let project = Project::new(&[
         ("run.sh", SCRIPT),
-        ("Dockerfile", "FROM alpine:3.20\n"),
+        ("main.cpp", "int main() { return 0; }\n"),
         ("app.php", "<?php\n\necho 1;\n"),
-        (
-            ".github/workflows/ci.yml",
-            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ls\n",
-        ),
     ]);
     let together = Arc::new((Mutex::new(0), Condvar::new()));
     let mirror = Mirror::start(move |stream, _, _, _| {
@@ -205,11 +203,11 @@ fn the_tools_of_a_project_are_asked_for_together() {
         changed.notify_all();
         let all = *changed
             .wait_timeout_while(count.lock().unwrap(), Duration::from_secs(20), |count| {
-                *count < 4
+                *count < 3
             })
             .unwrap()
             .0;
-        if all < 4 {
+        if all < 3 {
             return;
         }
         refuse(stream);
@@ -218,7 +216,7 @@ fn the_tools_of_a_project_are_asked_for_together() {
     let output = command.env("RASP_LINT_JOBS", "1").output().unwrap();
     let text = all(&output);
     let asked = mirror.asked();
-    for tool in ["shellcheck", "hadolint", "actionlint", "mago"] {
+    for tool in ["shellcheck", "clang_tidy", "mago"] {
         let is_asked = asked.iter().any(|(path, _)| path.contains(tool));
         assert!(is_asked, "{tool}: {asked:?} {text}");
     }
@@ -226,7 +224,7 @@ fn the_tools_of_a_project_are_asked_for_together() {
         text.contains("404"),
         "the tools were not asked for together: {text}"
     );
-    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert_eq!(asked.len(), 3, "{asked:?}");
 }
 
 #[test]
@@ -278,11 +276,13 @@ fn a_home_that_holds_tools_leaves_the_temporary_folder_empty() {
 
 #[test]
 fn a_killed_download_goes_on_where_it_stopped() {
-    let Some(hadolint) = official("RASP_PARITY_HADOLINT") else {
+    let (Some(formatter), Some(java)) =
+        (official("RASP_PARITY_KTLINT"), official("RASP_PARITY_JAVA"))
+    else {
         return;
     };
-    let project = Project::new(&[("Dockerfile", "FROM alpine:3.20\nRUN cd /tmp\n")]);
-    let bytes = std::fs::read(&hadolint).unwrap();
+    let project = Project::new(&[("a.kt", "val a=1\n")]);
+    let bytes = std::fs::read(&formatter).unwrap();
     let blocks = bytes.len().div_ceil(4 << 20);
     let slow = Mirror::start(move |stream, _, from, to| {
         if from >= 20 << 20 {
@@ -290,7 +290,11 @@ fn a_killed_download_goes_on_where_it_stopped() {
         }
         send(stream, &bytes, from, to);
     });
-    let mut run = project.command(&slow, &["lint", "."]).spawn().unwrap();
+    let mut run = project
+        .command(&slow, &["fmt", "--check", "."])
+        .env("RASP_JAVA", &java)
+        .spawn()
+        .unwrap();
     let saved = || {
         let progress = std::fs::read_dir(project.tools())
             .into_iter()
@@ -308,10 +312,12 @@ fn a_killed_download_goes_on_where_it_stopped() {
     run.kill().unwrap();
     assert!(!run.wait().unwrap().success());
     assert_eq!(saved(), 6, "one line for the file and one for every block");
-    let mirror = Mirror::of(vec![("hadolint", hadolint)]);
-    let output = project.run(&mirror, &["lint", "."]);
+    let mirror = Mirror::of(vec![("ktlint", formatter)]);
+    let mut again = project.command(&mirror, &["fmt", "--check", "."]);
+    let output = again.env("RASP_JAVA", &java).output().unwrap();
     let text = all(&output);
-    assert!(text.contains("hadolint/DL3003"), "{text}");
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("a.kt"), "{text}");
     assert_eq!(mirror.asked().len(), blocks - 5, "{:?}", mirror.asked());
 }
 

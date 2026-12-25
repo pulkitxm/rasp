@@ -1,0 +1,30 @@
+[
+{"config": "only_rules:\n  - switch_case_on_newline\n", "examples": [
+{"path": "1.swift", "source": "/*case 1: */return true", "findings": []},
+{"path": "2.swift", "source": "//case 1:\n return true", "findings": []},
+{"path": "3.swift", "source": "let x = [caseKey: value]", "findings": []},
+{"path": "4.swift", "source": "let x = [key: .default]", "findings": []},
+{"path": "5.swift", "source": "if case let .someEnum(value) = aFunction([key: 2]) { }", "findings": []},
+{"path": "8.swift", "source": "enum Environment {\n case development\n}", "findings": []},
+{"path": "9.swift", "source": "enum Environment {\n case development(url: URL)\n}", "findings": []},
+{"path": "10.swift", "source": "enum Environment {\n case development(url: URL) // staging\n}", "findings": []},
+{"path": "11.swift", "source": "switch foo {\n    case 1:\n return true\n}", "findings": []},
+{"path": "12.swift", "source": "switch foo {\n    default:\n return true\n}", "findings": []},
+{"path": "13.swift", "source": "switch foo {\n    case let value:\n return true\n}", "findings": []},
+{"path": "14.swift", "source": "switch foo {\n    case .myCase: // error from network\n return true\n}", "findings": []},
+{"path": "15.swift", "source": "switch foo {\n    case let .myCase(value) where value > 10:\n return false\n}", "findings": []},
+{"path": "16.swift", "source": "switch foo {\n    case let .myCase(value)\n where value > 10:\n return false\n}", "findings": []},
+{"path": "17.swift", "source": "switch foo {\n    case let .myCase(code: lhsErrorCode, description: _)\n where lhsErrorCode > 10:\nreturn false\n}", "findings": []},
+{"path": "18.swift", "source": "switch foo {\n    case #selector(aFunction(_:)):\n return false\n}", "findings": []},
+{"path": "19.swift", "source": "do {\n  let loadedToken = try tokenManager.decodeToken(from: response)\n  return loadedToken\n} catch { throw error }", "findings": []},
+{"path": "20.swift", "source": "switch foo {\n    case 1: return true\n}", "findings": ["2:5 warning: Cases inside a switch should always be on a newline"]},
+{"path": "21.swift", "source": "switch foo {\n    case let value: return true\n}", "findings": ["2:5 warning: Cases inside a switch should always be on a newline"]},
+{"path": "22.swift", "source": "switch foo {\n    default: return true\n}", "findings": ["2:5 warning: Cases inside a switch should always be on a newline"]},
+{"path": "23.swift", "source": "switch foo {\n    case \"a string\": return false\n}", "findings": ["2:5 warning: Cases inside a switch should always be on a newline"]},
+{"path": "24.swift", "source": "switch foo {\n    case .myCase: return false // error from network\n}", "findings": ["2:5 warning: Cases inside a switch should always be on a newline"]},
+{"path": "25.swift", "source": "switch foo {\n    case let .myCase(value) where value > 10: return false\n}", "findings": ["2:5 warning: Cases inside a switch should always be on a newline"]},
+{"path": "26.swift", "source": "switch foo {\n    case #selector(aFunction(_:)): return false\n}", "findings": ["2:5 warning: Cases inside a switch should always be on a newline"]},
+{"path": "27.swift", "source": "switch foo {\n    case let .myCase(value)\n where value > 10: return false\n}", "findings": ["2:5 warning: Cases inside a switch should always be on a newline"]},
+{"path": "28.swift", "source": "switch foo {\n    case .first,\n .second: return false\n}", "findings": ["2:5 warning: Cases inside a switch should always be on a newline"]}
+]}
+]

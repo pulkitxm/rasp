@@ -326,20 +326,18 @@ fn crates_that_are_not_downloaded_skip_and_a_broken_build_script_fails() {
 
 #[test]
 fn a_format_in_the_hadolint_config_does_not_hide_its_findings() {
-    let project = Project::new(&[("Dockerfile", b"FROM debian:12\nRUN cd /tmp && echo hi\n")]);
-    let found = r#"[{"code":"DL3003","column":1,"file":"Dockerfile","level":"warning","line":2,"message":"Use WORKDIR"}]"#;
-    let hadolint = project.tool(
-        "hadolint",
-        &format!("echo 'Dockerfile:2 DL3003 warning: Use WORKDIR'\necho '{found}'\nexit 1"),
-    );
-    let ran = project.lint(Some(("RASP_HADOLINT", &hadolint)));
+    let project = Project::new(&[
+        ("Dockerfile", b"FROM debian:12\nRUN cd /tmp && echo hi\n"),
+        (".hadolint.yaml", b"format: tty\n"),
+    ]);
+    let ran = project.lint(None);
     assert_eq!(ran.rules(), ["hadolint/DL3003"], "{}", ran.text);
     assert_eq!(ran.failed(), [""; 0], "{}", ran.text);
 }
 
 type Files = &'static [(&'static str, &'static str)];
 
-const LINTERS: [(&str, &str, Files); 17] = [
+const LINTERS: [(&str, &str, Files); 14] = [
     ("JAVA", "ktlint", &[("a.kt", "val a = 1\n")]),
     (
         "JAVA",
@@ -365,21 +363,10 @@ const LINTERS: [(&str, &str, Files); 17] = [
         ],
     ),
     (
-        "HADOLINT",
-        "hadolint",
-        &[("Dockerfile", "FROM debian:12\n")],
-    ),
-    (
         "SHELLCHECK",
         "shellcheck",
         &[("a.sh", "#!/bin/sh\necho hi\n")],
     ),
-    (
-        "ACTIONLINT",
-        "actionlint",
-        &[(".github/workflows/a.yml", "on: push\njobs: {}\n")],
-    ),
-    ("SWIFTLINT", "swiftlint", &[("a.swift", "let a = 1\n")]),
     (
         "BUF",
         "buf",
