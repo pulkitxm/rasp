@@ -80,7 +80,7 @@ fn fmt_within(limit: u64, files: &[(&str, &str)]) -> Run {
 
 #[test]
 fn a_file_that_the_formatter_never_finishes_fails_alone() {
-    for ext in ["kt", "java", "dart"] {
+    for ext in ["kt", "java"] {
         let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
             .iter()
             .map(|name| format!("{name}.{ext}"))

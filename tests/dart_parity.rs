@@ -962,8 +962,8 @@ fn lint_uses_the_syntax_rules_without_a_dart_sdk() {
         + &String::from_utf8_lossy(&output.stderr);
     assert!(
         text.contains(
-            "warning: the Dart SDK is not installed, so Dart files were only checked with the \
-             syntax rules built into rasp; install it or set RASP_DART"
+            "rasp: the Dart SDK is not installed, so dart analyze only ran the rules that need no \
+             types on 1 file; install it or set RASP_DART"
         ),
         "{text}"
     );
@@ -974,7 +974,7 @@ fn lint_uses_the_syntax_rules_without_a_dart_sdk() {
 }
 
 #[test]
-fn problems_without_a_dart_sdk_name_rasp_and_not_dart() {
+fn fixes_without_a_dart_sdk_and_skips_a_file_that_is_not_text() {
     let (_dir, root) = project();
     let source = "Object made() => new Object();\n";
     std::fs::write(root.join("lib/latin.dart"), b"var a = 1; // \xff\n").unwrap();
@@ -990,12 +990,12 @@ fn problems_without_a_dart_sdk_name_rasp_and_not_dart() {
     let output = rasp(&root, None, &["lint", "--fix", "."]);
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
-    assert!(text.contains("rasp could not lint every file"), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(
-        text.contains("rasp could not lint lib/latin.dart"),
+        text.contains("incomplete: the Dart SDK is not installed"),
         "{text}"
     );
-    assert!(!text.contains("dart analyze"), "{text}");
+    assert!(text.contains("1 not UTF-8 text"), "{text}");
     if is_locked {
         assert!(text.contains("could not save every fix"), "{text}");
         assert_eq!(std::fs::read_to_string(&locked).unwrap(), source);
