@@ -930,10 +930,9 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
     let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
         bail!("rubocop {}", failure(dir, &output));
     };
-    if output.status.code().is_none_or(|code| code > 1) {
-        if !(report.is_whole() && note_broken_cops(&output)) {
-            bail!("rubocop {}", failure(dir, &output));
-        }
+    let has_failed = output.status.code().is_none_or(|code| code > 1);
+    if has_failed && !(report.is_whole() && note_broken_cops(&output)) {
+        bail!("rubocop {}", failure(dir, &output));
     }
     for file in report.files {
         let path = crate::engine::relative(root, &dir.join(&file.path));
