@@ -55,7 +55,8 @@ impl Project {
             .env("RASP_CACHE_DIR", self.dir.path().join("cache"))
             .env_remove("GITHUB_ACTIONS")
             .env_remove("CARGO_TARGET_DIR")
-            .env_remove("RUSTC_WRAPPER");
+            .env_remove("RUSTC_WRAPPER")
+            .env_remove("RUSTUP_AUTO_INSTALL");
         for (key, value) in env {
             _ = command.env(key, value);
         }
@@ -1943,4 +1944,58 @@ fn an_error_that_no_finding_shows_names_its_crate() {
         report.failed
     );
     assert_eq!(report.code, Some(2));
+}
+
+#[cfg(unix)]
+#[test]
+fn rustup_installs_no_toolchain_unless_asked() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let recorder = |name: &str| {
+        format!(
+            "#!/bin/sh\necho \"{name} ${{RUSTUP_AUTO_INSTALL-unset}}\" >> \"$SEEN\"\nexec \"$REAL_{name}\" \"$@\"\n"
+        )
+    };
+    let gated = "[features]\nextra = []\n\n[target.'cfg(unix)'.dependencies]\nb = { path = \"b\" }\n\n[[bin]]\nname = \"gated\"\npath = \"src/gated.rs\"\nrequired-features = [\"extra\"]\n\n[workspace]\nmembers = [\"b\"]\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("a", gated)),
+        ("src/lib.rs", String::new()),
+        ("src/gated.rs", "fn main() {}\n".to_owned()),
+        ("b/Cargo.toml", package("b", "")),
+        ("b/src/lib.rs", String::new()),
+        ("cargo.sh", recorder("CARGO")),
+        ("rustc.sh", recorder("RUSTC")),
+    ]);
+    let root = project.root();
+    let (cargo, rustc) = (root.join("cargo.sh"), root.join("rustc.sh"));
+    for script in [&cargo, &rustc] {
+        std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let seen = root.join("seen.txt");
+    let real_cargo = Path::new(env!("CARGO"));
+    let real_rustc = real_cargo.with_file_name("rustc");
+    let env: [(&str, &Path); 5] = [
+        ("RASP_CARGO", &cargo),
+        ("RUSTC", &rustc),
+        ("REAL_CARGO", real_cargo),
+        ("REAL_RUSTC", &real_rustc),
+        ("SEEN", &seen),
+    ];
+    for (args, wanted) in [
+        (&["src", "b"][..], "0"),
+        (&["--fix", "src", "b"], "0"),
+        (&["--online", "src", "b"], "unset"),
+    ] {
+        let report = project.lint_paths(args, &env);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        let calls = std::fs::read_to_string(&seen).unwrap();
+        for program in ["CARGO", "RUSTC"] {
+            assert!(calls.contains(program), "{args:?}: {calls}");
+        }
+        assert!(
+            calls.lines().all(|call| call.ends_with(wanted)),
+            "{args:?}: {calls}"
+        );
+        std::fs::remove_file(&seen).unwrap();
+    }
 }
