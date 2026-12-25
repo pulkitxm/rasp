@@ -458,6 +458,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                     path => path,
                 },
                 reason: format!("{error:#}"),
+                stopped: super::hit_a_limit(&error),
             }),
         }
     }

@@ -59,12 +59,15 @@ mod checker {
 
     impl Locales {
         fn new(config: &typos_cli::config::Config) -> Self {
+            let default = config.default.dict.locale();
             Self {
-                default: config.default.dict.locale(),
+                default,
                 by_type: config
                     .type_
                     .patterns()
-                    .map(|(name, options)| (name.to_string(), options.engine.dict.locale()))
+                    .filter_map(|(name, options)| {
+                        Some((name.to_string(), options.engine.dict.locale?))
+                    })
                     .collect(),
             }
         }

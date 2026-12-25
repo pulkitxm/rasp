@@ -219,6 +219,7 @@ fn together(version: Option<&str>, files: &[&Path]) -> Vec<(PathBuf, String)> {
 }
 
 const FILES_PER_RUN: usize = 2000;
+const BYTES_PER_RUN: usize = if cfg!(windows) { 24_000 } else { 200_000 };
 
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
@@ -235,14 +236,16 @@ struct Analyzer {
 
 pub(super) fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
     let mut runs: Vec<Vec<PathBuf>> = Vec::new();
-    let mut size = 0;
+    let (mut size, mut length) = (0, 0);
     for (target, files) in targets {
+        let bytes = target.as_os_str().len() + 3;
         size += files;
+        length += bytes;
         match runs.last_mut() {
-            Some(run) if size <= FILES_PER_RUN => run.push(target),
+            Some(run) if size <= FILES_PER_RUN && length <= BYTES_PER_RUN => run.push(target),
             _ => {
                 runs.push(vec![target]);
-                size = files;
+                (size, length) = (files, bytes);
             }
         }
     }
@@ -347,20 +350,28 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
     };
     let line_no: usize = line_no.parse().ok()?;
     let column: usize = column.parse().ok()?;
-    Some(Found {
+    let path = locate(root, file);
+    let is_uninstalled =
+        code == "INCLUDE_FILE_NOT_FOUND" && message.contains("'package:") && !has_packages(&path);
+    let found = Found {
         rule: format!("dart/{}", code.to_ascii_lowercase()),
         severity: if severity == "INFO" {
             Severity::Warn
         } else {
             Severity::Error
         },
-        path: crate::engine::relative(root, &locate(root, file)),
+        path: crate::engine::relative(root, &path),
         line: line_no,
         column,
         end_line: line_no,
         end_column: column,
         message: message.clone(),
         fixes: Vec::new(),
+    };
+    Some(if is_uninstalled {
+        super::unchecked::dart_rules(found)
+    } else {
+        found
     })
 }
 
@@ -464,31 +475,21 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             text.lines()
                 .filter(|line| seen.insert((*line).to_owned()))
                 .filter_map(|line| finding(root, line))
-                .filter(|item| wanted.contains(&item.path)),
+                .filter_map(|mut item| {
+                    if wanted.contains(&item.path) {
+                        return Some(item);
+                    }
+                    let folder = Path::new(&item.path).parent()?;
+                    let is_above = super::unchecked::is_marker(&item)
+                        && wanted
+                            .iter()
+                            .any(|file| Path::new(file).starts_with(folder));
+                    item.message.clear();
+                    is_above.then_some(item)
+                }),
         );
     }
     Ok(found)
-}
-
-pub(super) fn uninstalled_rules(root: &Path, found: &mut Vec<Found>) -> Option<String> {
-    let mut files = BTreeSet::new();
-    found.retain(|item| {
-        let uninstalled = item.rule == "dart/include_file_not_found"
-            && item.message.contains("'package:")
-            && !has_packages(&root.join(&item.path));
-        if uninstalled {
-            _ = files.insert(item.path.clone());
-        }
-        !uninstalled
-    });
-    let first = files.first()?;
-    let more = match files.len() - 1 {
-        0 => String::new(),
-        more => format!(" (and {more} more)"),
-    };
-    Some(format!(
-        "{first}{more} includes the rules of a package that is not installed, so its Dart files were checked without them; run `dart pub get`"
-    ))
 }
 
 #[cfg(test)]
@@ -496,8 +497,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        FILES_PER_RUN, available, format, format_all, is_the_same_in_every_folder, lower_bound,
-        runs, together,
+        BYTES_PER_RUN, FILES_PER_RUN, available, format, format_all, is_the_same_in_every_folder,
+        lower_bound, runs, together,
     };
 
     #[test]
@@ -542,6 +543,19 @@ mod tests {
             names,
             [vec!["a", "b"], vec!["c"], vec!["d"], vec!["e", "f"]]
         );
+    }
+
+    #[test]
+    fn the_paths_of_one_run_fit_in_a_command_line() {
+        let folder = "folder/".repeat(20);
+        let targets = (0..4000).map(|at| (format!("{folder}{at:04}.dart").into(), 0));
+        let runs = runs(targets.collect());
+        assert_eq!(runs.iter().map(Vec::len).sum::<usize>(), 4000);
+        assert!(runs.len() > 1, "one run got every path");
+        for run in &runs {
+            let bytes: usize = run.iter().map(|path| path.as_os_str().len() + 3).sum();
+            assert!(bytes <= BYTES_PER_RUN, "{bytes}");
+        }
     }
 
     #[test]

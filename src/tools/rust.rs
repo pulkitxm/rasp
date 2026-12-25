@@ -1031,6 +1031,7 @@ fn unchecked_files(
                     "{}, line {}: {}{others}",
                     error.path, error.line, error.message
                 ),
+                stopped: false,
             })
         })
         .collect()
@@ -1275,6 +1276,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             tool: Linter::Clippy.tool(),
             path: crate::engine::relative(root, &manifest),
             reason,
+            stopped: false,
         }));
     for workspace in roots {
         let run = clippy(&cargo, root, &workspace, online, &mut Fixes::default())?;
@@ -1295,6 +1297,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             tool: Linter::Clippy.tool(),
             path: crate::engine::relative(root, &workspace.join("Cargo.toml")),
             reason,
+            stopped: false,
         }));
     }
     Ok(linted)

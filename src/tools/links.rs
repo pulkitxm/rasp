@@ -127,7 +127,7 @@ struct Span {
     column: usize,
 }
 
-const NO_ROOT_DIR: &str = "Cannot resolve root-relative link";
+const NEEDS_SITE_ROOT: &str = "Cannot resolve root-relative link";
 
 fn rule(status: &str) -> &'static str {
     if status.starts_with("File not found") {
@@ -348,15 +348,17 @@ pub(crate) fn lint(
             let path = crate::engine::relative(root, &root.join(&input));
             for entry in entries {
                 let rule = rule(&entry.status.text);
-                if entry.status.text.contains(NO_ROOT_DIR)
-                    || rule == "links/missing-fragment" && is_heading(&entry.url, &mut headings)
-                {
+                if rule == "links/missing-fragment" && is_heading(&entry.url, &mut headings) {
                     continue;
                 }
                 let (line, column) = entry
                     .span
                     .as_ref()
                     .map_or((1, 1), |span| (span.line, span.column));
+                if entry.status.text.contains(NEEDS_SITE_ROOT) {
+                    found.push(super::unchecked::site_link(path.clone(), line, column));
+                    continue;
+                }
                 found.push(Found {
                     rule: rule.to_owned(),
                     severity: Severity::Error,
@@ -395,6 +397,6 @@ pub(crate) fn lint(
     Ok(Linted {
         found,
         deps,
-        failed: Vec::new(),
+        ..Linted::default()
     })
 }

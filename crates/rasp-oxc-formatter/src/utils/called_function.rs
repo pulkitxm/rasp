@@ -12,7 +12,7 @@ use crate::{
     print::FormatWrite,
     utils::{
         suppressed::FormatSuppressedNode,
-        typecast::{TypeCast, classify_type_cast},
+        typecast::{TypeCast, classify_type_cast, is_cast_target},
     },
     write,
 };
@@ -43,7 +43,7 @@ where
         }
         _ => return false,
     };
-    if !matches!(classify_type_cast(span, f), TypeCast::None) {
+    if is_cast_target(span, f) || !matches!(classify_type_cast(span, f), TypeCast::None) {
         return false;
     }
     let trailing_end = trailing_comments_end(span, comments_end, has_following, f);

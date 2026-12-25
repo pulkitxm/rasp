@@ -1,0 +1,29 @@
+-- a.proto --
+syntax = "proto3";
+package a;
+import "missing.proto";
+import "b.proto";
+message M {
+  Nope nope = 1;
+  int32 a = 2 [deprecated = 3];
+  int32 a = 2;
+  /* 日本 */ int32 b = 19500;
+  map<double, int32> c = 5;
+}
+message bad_name {}
+-- b.proto --
+syntax = "proto3";
+package a;
+import "a.proto";
+enum M { ONE = 1; }
+-- want --
+a.proto:3:1-3:24: COMPILE: imported file does not exist
+a.proto:4:1-4:18: COMPILE: detected cyclic import while importing "b.proto"
+a.proto:5:9-5:10: COMPILE: `M` declared multiple times
+a.proto:6:3-6:7: COMPILE: cannot find `Nope` in this scope
+a.proto:7:9-7:10: COMPILE: `a` declared multiple times
+a.proto:7:29-7:30: COMPILE: mismatched types
+a.proto:8:13-8:14: COMPILE: field number `2` used more than once
+a.proto:9:26-9:31: COMPILE: field number out of range
+a.proto:10:7-10:13: COMPILE: expected map key type, found scalar type `double`
+b.proto:4:16-4:17: COMPILE: first value of open enum must be zero
