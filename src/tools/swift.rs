@@ -248,7 +248,7 @@ fn fix_file(file: &Path, relative: &str, text: &str, config: &Configuration) -> 
     if fixed == text {
         return Ok(false);
     }
-    crate::write::replace(file, fixed).map_err(|error| Unsaved::new(file, error))?;
+    crate::write::update(file, text, fixed).map_err(|error| Unsaved::new(file, error))?;
     Ok(true)
 }
 
@@ -378,5 +378,25 @@ fn finding(
         end_column: column,
         message,
         fixes: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rasp_swift::lint::config::Configuration;
+
+    use super::fix_file;
+
+    #[test]
+    fn a_file_edited_while_it_is_fixed_keeps_the_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.swift");
+        let (read, edited) = ("let a = 1;\n", "let edited = 2;\n");
+        let config = Configuration::default();
+        std::fs::write(&file, edited).unwrap();
+        drop(fix_file(&file, "a.swift", read, &config).unwrap_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), edited);
+        assert!(fix_file(&file, "a.swift", edited, &config).unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "let edited = 2\n");
     }
 }

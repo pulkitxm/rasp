@@ -849,29 +849,11 @@ fn a_file_that_the_config_excludes_says_so() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn an_image_file_that_was_empty_is_linted_after_its_first_save() {
-    use std::os::unix::fs::PermissionsExt as _;
     let dir = project(&[("Containerfile.dev", "")]);
-    let tools = tempfile::tempdir().unwrap();
-    let tool = tools.path().join("hadolint");
-    let cache = tools.path().join("cache");
-    let finding = r#"[{"code":"DL3006","column":1,"file":"Containerfile.dev","level":"warning","line":1,"message":"Always tag the version of an image explicitly"}]"#;
-    std::fs::write(
-        &tool,
-        format!(
-            "#!/bin/sh\nif [ -s Containerfile.dev ]; then echo '{finding}'; else echo '[]'; fi\n"
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = dir.path().join("Containerfile.dev");
-    let mut client = Client::start_with(
-        dir.path(),
-        &json!({}),
-        &[("RASP_HADOLINT", &tool), ("RASP_CACHE_DIR", &cache)],
-    );
+    let mut client = Client::start(dir.path(), &json!({}));
     client.open(&path, "");
     assert_eq!(client.published(&path, 1), Vec::<Value>::new());
     let text = "FROM debian\n";
@@ -946,6 +928,17 @@ fn a_reply_that_says_nothing_does_not_end_the_server() {
     client.open(&small, "a( 1 )\n");
     assert_eq!(client.format(&small), Ok(json!([])));
     drop(client.wait(logs("a.min.js is not formatted")));
+    assert_eq!(client.stop(), Some(0));
+}
+
+#[test]
+fn a_rust_file_with_an_unusual_name_is_formatted() {
+    let text = "fn  a() {}\n";
+    let dir = project(&[("a.min.rs", text)]);
+    let path = dir.path().join("a.min.rs");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, text);
+    assert_ne!(client.format(&path).unwrap(), json!([]));
     assert_eq!(client.stop(), Some(0));
 }
 

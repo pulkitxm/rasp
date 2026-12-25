@@ -1014,18 +1014,21 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
         Formatter::SwiftFormat | Formatter::Ktlint => "val    probe    =    1\n",
         Formatter::Dart | Formatter::GoogleJavaFormat => "class    Probe    {}\n",
         Formatter::Terraform => "probe    =    1\n",
-        Formatter::Rustfmt => "fn    probe()    {}\n",
         Formatter::ClangFormat => "int    probe    ;\n",
         Formatter::Buf => "syntax    =    \"proto3\"    ;\n",
         #[cfg(feature = "php")]
         Formatter::Mago => {
             return Some(["<?php\n$probe    =    1    ;\n", "<?php\n)))    (((\n"]);
         }
-        Formatter::Rubocop => return None,
+        Formatter::Rubocop | Formatter::Rustfmt => return None,
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
     };
     Some([untidy, BROKEN])
+}
+
+pub(crate) fn skips_the_name(rel: &str) -> bool {
+    engine::skip_by_name(rel) && Kind::detect(rel) != Some(RUST)
 }
 
 pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
@@ -1175,7 +1178,7 @@ fn sorted_out(
     for path in scoped {
         let rel = engine::relative(request.root, &path);
         match Kind::detect(&rel) {
-            Some(kind) if kind == RUST || !engine::skip_by_name(&rel) => {
+            Some(kind) if !skips_the_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
                 } else if kind.native() {
@@ -1778,7 +1781,7 @@ fn external(
     };
     let Some(text) = source(tool, path, rel) else {
         let is_rust = tool == crate::tools::Formatter::Rustfmt;
-        if !is_rust && engine::skip_by_name(rel) {
+        if skips_the_name(rel) {
             return None;
         }
         return Some(if is_rust && crate::tools::rustfmt::is_opted_out(path) {

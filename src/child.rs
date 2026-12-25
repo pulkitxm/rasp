@@ -640,9 +640,10 @@ fn run_within(
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
         let timer = crate::timings::Timer::start();
-        let started = Instant::now();
         let attempted = attempt(command, stdin, confined, limits, slot, &tool);
-        let running = started.elapsed();
+        let spent = attempted
+            .as_ref()
+            .map_or(Duration::ZERO, |attempted| attempted.spent);
         if attempted.is_ok() {
             timer.tool(&tool, command);
         }
@@ -651,6 +652,7 @@ fn run_within(
                 ended: Ok(status),
                 stdout,
                 stderr,
+                ..
             }) => Ok(Output {
                 status,
                 stdout,
@@ -675,7 +677,7 @@ fn run_within(
             .into()),
             Err(error) => Err(error.into()),
         };
-        return (result, running);
+        return (result, spent);
     }
 }
 
@@ -760,6 +762,7 @@ pub(crate) fn converse<T: Send>(
                 answered: Some(&answered),
                 heard: None,
             },
+            &mut Busy::default(),
         );
         child.kill();
         (waited, talking.join().ok().flatten())
@@ -851,7 +854,8 @@ fn attempt(
         answered: None,
         heard: heard.as_deref(),
     };
-    let waited = supervise(&mut child, limits, slot, tool, watch);
+    let mut spent = Busy::default();
+    let waited = supervise(&mut child, limits, slot, tool, watch, &mut spent);
     if !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
@@ -863,6 +867,7 @@ fn attempt(
     let stderr = stderr.join().unwrap_or_default();
     Ok(Attempted {
         ended: waited?,
+        spent: spent.total,
         stdout,
         stderr,
     })
@@ -870,6 +875,7 @@ fn attempt(
 
 struct Attempted {
     ended: Result<ExitStatus, End>,
+    spent: Duration,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
@@ -905,6 +911,7 @@ fn supervise(
     slot: u64,
     tool: &str,
     watch: Watch<'_>,
+    spent: &mut Busy,
 ) -> std::io::Result<Result<ExitStatus, End>> {
     let started = Instant::now();
     let mut silent = None;
@@ -913,9 +920,9 @@ fn supervise(
     let mut turn = limits
         .time
         .map(|limit| Turn::new(limit, watch.since(started)));
-    let mut spent = Busy::default();
     loop {
         if let Some(status) = child.try_wait()? {
+            spent.add_the_end(measured.elapsed());
             return Ok(Ok(status));
         }
         if watch
@@ -934,6 +941,7 @@ fn supervise(
                 .as_mut()
                 .and_then(|turn| turn.ran_out(since, look, busy))
             {
+                spent.total = busy.max(limits.time.unwrap_or_default());
                 return Ok(Err(End::Stopped(reason)));
             }
             record(slot, tool, rss);
@@ -968,6 +976,10 @@ impl Busy {
             self.total = self.total.saturating_add(time.saturating_sub(before));
         }
         self.total
+    }
+
+    fn add_the_end(&mut self, unseen: Duration) {
+        self.total = self.total.saturating_add(unseen.min(MEMORY_EVERY));
     }
 }
 

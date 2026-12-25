@@ -45,4 +45,6 @@
 - `rasp fmt --check` exits 2 when a Rust file is not UTF-8. The tests of main expected 0 or 1 there, but a file that was not checked must not pass.
 - The new linters read a file through `rasp_write`, so they see the text of an editor and the file on disk in the same way as the rest of rasp.
 - The table of the wide benchmark has a page of its own, `/benchmarks/wide/`. With it the benchmarks page scored 94 on mobile, below the budget of 95.
-- `rasp-ci` and `rasp-swift` ask for Rust 1.100, like every other crate of the workspace.
+- The scripts of one workflow or Dockerfile share a limit of four times `timeout`. It counts the processor time of shellcheck, as every other limit of rasp does, so a busy machine does not change the result.
+- `rasp lint --fix` leaves a Swift file alone that was edited while rasp fixed it. The port of main wrote over the edit.
+- `rasp-ci` and `rasp-swift` ask for Rust 1.100, like rasp itself.

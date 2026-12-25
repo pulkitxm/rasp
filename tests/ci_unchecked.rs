@@ -353,7 +353,8 @@ fn the_scripts_of_one_file_share_a_time_limit() {
         ("c/Dockerfile", "FROM debian:12\nRUN make 1\n"),
     ]);
     let started = Instant::now();
-    let run = project.lint("sleep 0.4\necho '[]'\n", &[]);
+    let busy = "i=0\nwhile [ $i -lt 200000 ]; do i=$((i + 1)); done\necho '[]'\n";
+    let run = project.lint(busy, &[]);
     let shown = format!("{:?} {}{}", started.elapsed(), run.stdout, run.stderr);
     assert!(started.elapsed() < Duration::from_secs(20), "{shown}");
     assert_eq!(run.code, Some(2), "{shown}");
@@ -443,7 +444,7 @@ fn a_file_does_not_pay_for_the_scripts_of_another() {
             ("b/Dockerfile", &runs(&mut (0..quick), "quick")),
         ]);
         let shellcheck = format!(
-            "{start}\nfor file; do\n  [ -f \"$file\" ] || continue\n  while read -r line || [ -n \"$line\" ]; do\n    case $line in *slow*) sleep 0.9 ;; *hang*) sleep 30 ;; esac\n  done < \"$file\"\ndone\necho '[]'\n"
+            "{start}\nfor file; do\n  [ -f \"$file\" ] || continue\n  while read -r line || [ -n \"$line\" ]; do\n    case $line in *slow*) i=0; while [ $i -lt 1000000 ]; do i=$((i + 1)); done ;; *hang*) sleep 30 ;; esac\n  done < \"$file\"\ndone\necho '[]'\n"
         );
         let run = project.lint(&shellcheck, &[]);
         assert_eq!(run.code, Some(2), "{}", run.stderr);
