@@ -1017,14 +1017,26 @@ fn a_name_that_is_not_utf8_is_counted_and_fixes_no_other_file() {
     let name = std::ffi::OsStr::from_bytes(b"caf\xe9.swift");
     let dir = project(&[("a.swift", text.as_bytes()), ("b.py", b"b = 1\n")]);
     std::fs::write(dir.path().join(name), text).unwrap();
-    for arguments in [&["lint", "--strict"][..], &["lint", "--strict", "--fix"]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+    let github = [None, Some("true")];
+    let ways = github.map(|value| {
+        [
+            (value, &["lint", "--strict"][..]),
+            (value, &["lint", "--strict", "--fix"]),
+        ]
+    });
+    for (value, arguments) in ways.into_iter().flatten() {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
             .args(arguments)
             .arg(name)
             .current_dir(dir.path())
             .env("RASP_NO_CACHE", "1")
-            .output()
-            .unwrap();
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("GITHUB_STEP_SUMMARY");
+        if let Some(value) = value {
+            _ = command.env("GITHUB_ACTIONS", value);
+        }
+        let output = command.output().unwrap();
         assert_eq!(output.status.code(), Some(2), "{}", said(&output));
         assert!(
             said(&output).contains("its name is not UTF-8"),
