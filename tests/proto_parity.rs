@@ -390,7 +390,7 @@ fn proto_files_of_a_maven_or_gradle_module_match_buf_lint_in_their_source_folder
 }
 
 #[test]
-fn a_proto_import_that_only_the_build_provides_is_a_warning() {
+fn a_file_with_an_import_that_only_the_build_provides_is_named_as_unchecked() {
     let broken = "syntax = \"proto3\";\n\npackage demo;\n\nimport \"validate/validate.proto\";\n\nmessage Person {\n  validate.Rules rules = 1;\n}\n";
     let (_dir, root) = project(&[
         ("pom.xml", "<project></project>\n"),
@@ -399,7 +399,7 @@ fn a_proto_import_that_only_the_build_provides_is_a_warning() {
     let output = rasp(&root, &["lint", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(proto_findings(&root), []);
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
     assert!(
         stderr.contains(
             "buf could not lint src/main/proto/demo/person.proto: line 5 imports a file that is not in src/main/proto"

@@ -53,8 +53,7 @@ fn a_file_that_does_not_compile_hides_no_findings_of_its_neighbours() {
     let (found, failed) = lint(root, &["."]);
     let expected = [&["x/broken.proto buf/COMPILE"], &good[..]].concat();
     assert_eq!(found, expected);
-    let unchecked = "buf could not lint x/uses.proto: it needs x/broken.proto, which has an error in line 3: imported file does not exist";
-    assert_eq!(failed, [unchecked]);
+    assert!(failed.is_empty(), "{failed:?}");
 
     let (found, failed) = lint(root, &["x/good.proto"]);
     assert_eq!(found, good);
@@ -65,7 +64,10 @@ fn a_file_that_does_not_compile_hides_no_findings_of_its_neighbours() {
     let [message] = &failed[..] else {
         panic!("{failed:?}")
     };
-    assert_eq!(message, unchecked);
+    assert_eq!(
+        message,
+        "buf could not lint x/uses.proto: it needs x/broken.proto, which has an error in line 3: imported file does not exist"
+    );
 }
 
 #[test]

@@ -301,16 +301,17 @@ fn lint_module(
         note(format!("{}: {}", notice.path, notice.message));
     }
     note_outside(wanted, &report.checked, folder);
-    let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
+    let mut unresolved: BTreeMap<String, String> = BTreeMap::new();
     for finding in report.findings.iter().filter(|it| it.rule == buf::COMPILE) {
-        let line = if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
-            finding.range.start_line
-        } else if let Some(line) = report.borrowing.get(&finding.path) {
-            *line
+        let (line, message) = (finding.range.start_line, &finding.message);
+        let reason = if module.build_adds_imports && message == buf::MISSING_IMPORT {
+            format!("line {line} imports a file that is not in {folder}")
+        } else if report.borrowing.contains(&finding.path) {
+            format!("with the imports found in the project, line {line} has an error: {message}")
         } else {
             continue;
         };
-        _ = unresolved.entry(finding.path.clone()).or_insert(line);
+        _ = unresolved.entry(finding.path.clone()).or_insert(reason);
     }
     for finding in report.findings {
         if wanted.contains(&finding.path) && !unresolved.contains_key(&finding.path) {
@@ -333,6 +334,7 @@ fn lint_module(
             continue;
         }
         let (line, message) = (unchecked.line, &unchecked.message);
+        let is_borrowing = report.borrowing.contains(&unchecked.path);
         if unchecked.path == unchecked.cause {
             let reason = format!("line {line}: {message}");
             run.linted.lost.push(lost(unchecked.path, reason));
@@ -345,7 +347,7 @@ fn lint_module(
                 unchecked.cause
             ),
         );
-        if unresolved.contains_key(&unchecked.cause) {
+        if is_borrowing || unresolved.contains_key(&unchecked.cause) {
             run.linted.failed.push(failure);
         } else if wanted.contains(&unchecked.cause) {
             *waiting.entry(unchecked.cause).or_default() += 1;
@@ -358,12 +360,7 @@ fn lint_module(
         unresolved
             .into_iter()
             .filter(|(path, _)| wanted.contains(path))
-            .map(|(path, line)| {
-                lost(
-                    path,
-                    format!("line {line} imports a file that is not in {folder}"),
-                )
-            }),
+            .map(|(path, reason)| lost(path, reason)),
     );
     for config in &report.plugins {
         run.plugins = true;

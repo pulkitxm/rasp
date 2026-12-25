@@ -158,6 +158,7 @@ These have no note:
 - A repository with its own copy of `cpp_features.proto`, `java_features.proto` or `go_features.proto` in another folder defines the numbers in it twice. buf reports that in its embedded file, which is not in the repository. rasp names the files that need the embedded file as not checked, with the same reason.
 - buf crashes with `assigning invalid type int32` for an example value of an enum or a wrapper type inside `repeated.items` or `map.values`. rasp checks the value.
 - buf prints an example value of a message type as Go memory, with an address that changes from run to run. rasp prints the fields.
+- Without a `buf.yaml`, files in different folders that no file imports together can declare the same name or extension number. buf reads the whole folder as one module and reports copies of a file as duplicates. With a `buf.yaml` rasp does the same.
 - A folder that is reached through more than one link is read once. buf reads it again for each link, and reports the names in it as duplicates.
 - The text of an error in the YAML syntax of a configuration is our own. When `except` removes every rule, buf reports a bug in itself, and rasp says that no rules are left.
 - Limits: 64 MB for a file, 40 nested folders, 200000 folders, 64 nested levels in option values, 100 MB for all names of a file.

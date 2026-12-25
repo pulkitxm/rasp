@@ -121,7 +121,7 @@ fn a_shellcheck_that_breaks_on_found_files_fails_the_run() {
         .unwrap();
     let text = String::from_utf8_lossy(&output.stderr);
     assert!(text.contains("shellcheck could not run"), "{text}");
-    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_eq!(output.status.code(), Some(1), "{text}");
 }
 
 fn managed_shellcheck() -> PathBuf {
@@ -207,7 +207,7 @@ exec "{}" "$@"
             .env_remove("GITHUB_ACTIONS")
             .output()
             .unwrap();
-        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(output.status.code(), Some(2));
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         let texts = |list: &str, keys: [&str; 2]| -> Vec<String> {
             let items = report[list].as_array().unwrap().iter();

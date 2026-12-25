@@ -54,7 +54,11 @@ fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
         let fresh = support::lint_with(&root, &["."], None, &env);
         assert_eq!(cached.found, fresh.found);
         assert_eq!(cached.failed, fresh.failed);
-        assert!(cached.errors().is_empty(), "{:?}", cached.found);
+        if cached.failed.is_empty() {
+            assert_eq!(cached.found.len(), 1, "{:?}", cached.found);
+        } else {
+            assert!(cached.found.is_empty(), "{:?}", cached.found);
+        }
         seen.push(cached.failed);
     }
     assert_eq!(seen[0].len(), 1, "{:?}", seen[0]);

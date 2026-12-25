@@ -31,7 +31,7 @@ mod wkt;
 mod workspace;
 mod yaml;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
 use check::Scope;
@@ -80,7 +80,7 @@ pub struct Report {
     pub checked: BTreeSet<String>,
     pub unchecked: Vec<Unchecked>,
     pub plugins: Vec<String>,
-    pub borrowing: BTreeMap<String, usize>,
+    pub borrowing: BTreeSet<String>,
 }
 
 fn names(list: &[&str]) -> String {
@@ -173,15 +173,15 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         broken: &broken,
         unknown,
     };
+    let borrows = |unit: &Unit<'_>| {
+        let mut imports = unit.imports.iter();
+        imports.any(|import| borrowed.contains(&import_key(&import.path)))
+    };
     let borrowing = units
         .iter()
         .zip(&parsed)
-        .filter_map(|(unit, parsed)| {
-            let mut imports = unit.imports.iter();
-            let import = imports.find(|import| borrowed.contains(&import_key(&import.path)))?;
-            let range = unit.lines.byte_range(import.decl.span(unit.tokens()));
-            Some((parsed.slot.external.clone(), range.start_line))
-        })
+        .filter(|(unit, _)| borrows(unit))
+        .map(|(_, parsed)| parsed.slot.external.clone())
         .collect();
     let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
     let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();

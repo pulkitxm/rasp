@@ -20,7 +20,7 @@ if [ -n "$greedy" ]; then
 fi
 for target; do
   case "$target" in
-  *analysis_options.yaml) grep -q '\[$' "$target" && echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target|2|1|0|Expected a key." ;;
+  *analysis_options.yaml) cat "$target" "${target%/*}/base.yaml" 2>/dev/null | grep -q '\[$' && echo "ERROR|COMPILE_TIME_ERROR|PARSE_ERROR|$target|2|1|0|Expected a key." ;;
   esac
   for options in $(cd "$target" && find . -name analysis_options.yaml); do
     if grep -q broken "$target/$options"; then
@@ -272,7 +272,14 @@ fn options_that_dart_cannot_read_are_an_error() {
         ("app/fixture/analysis_options.yaml", "broken:\n"),
     ]);
     assert!(failed.is_empty(), "{failed:?}");
-    assert_eq!(found, ["app/analysis_options.yaml", "app/lib/a.dart"]);
+    let expected = [
+        "app/analysis_options.yaml",
+        "app/analysis_options.yaml",
+        "app/fixture/analysis_options.yaml",
+        "app/fixture/analysis_options.yaml",
+        "app/lib/a.dart",
+    ];
+    assert_eq!(found, expected);
     let (found, failed, runs) = lint(&[
         ("app/pubspec.yaml", "name: demo\n"),
         ("app/analysis_options.yaml", "broken: [\n"),
