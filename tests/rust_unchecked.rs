@@ -1818,7 +1818,8 @@ fn conditions_of_dependencies_follow_the_settings_of_cargo() {
     assert!(report.skipped.is_empty(), "{:?}", report.skipped);
     let flags = Path::new("--cfg other");
     let report = project.lint_paths(&["b"], &[("RUSTFLAGS", flags)]);
-    assert_eq!(report.unchecked(), ["b"], "{:?}", report.failed);
+    assert_eq!(report.code, Some(0), "{:?}", report.failed);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
 }
 
 #[test]
