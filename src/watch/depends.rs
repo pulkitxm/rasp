@@ -446,6 +446,7 @@ pub(super) fn dependents(root: &Path, files: &[PathBuf], delta: &Delta) -> Depen
         search.follow_config(&config);
     }
     search.follow_sources(delta);
+    #[cfg(feature = "sql")]
     search.follow_sql(delta);
     search.follow_links(delta);
     search.cover_manifests();
@@ -581,6 +582,7 @@ impl Search<'_> {
         }
     }
 
+    #[cfg(feature = "sql")]
     fn follow_sql(&mut self, delta: &Delta) {
         let sql = Language::Other(Linter::Sqruff);
         if delta

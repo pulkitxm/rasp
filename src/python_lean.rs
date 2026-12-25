@@ -23,6 +23,7 @@ pub(crate) struct Invocation {
     pub(crate) stdin_name: Option<PathBuf>,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
+    pub(crate) only_shows: bool,
     pub(crate) one_config: bool,
 }
 

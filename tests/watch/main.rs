@@ -377,7 +377,7 @@ fn a_file_that_strict_mode_could_not_check_is_named_and_hides_nothing() {
         first
             .errors
             .iter()
-            .any(|error| error.contains("b.js was not checked: ")),
+            .any(|error| error.contains("1 file not checked: b.js")),
         "{first:?}"
     );
     assert!(first.has("1 check not finished"), "{first:?}");
@@ -408,11 +408,14 @@ fn findings_in_a_crate_that_stops_compiling_are_not_called_fixed() {
     assert!(first.has(" 2 remaining"), "{first:?}");
     project.write("src/b.rs", broken);
     let stopped = watch.until(|summary| summary.names("rustc/E0308"));
-    assert!(stopped.has("1 new, 0 fixed, 3 remaining"), "{stopped:?}");
+    assert!(stopped.has("1 new, 1 fixed, 2 remaining"), "{stopped:?}");
     watch.until_said("not checked: src/a.rs");
+    project.write("src/a.rs", "pub fn one() -> i32 {\n    1\n}\n");
+    let proven = watch.until(|summary| summary.has(" 1 fixed"));
+    assert!(proven.has("0 new, 1 fixed, 1 remaining"), "{proven:?}");
     project.write("src/b.rs", "pub fn two() -> i32 {\n    2\n}\n");
-    let again = watch.until(|summary| summary.has(" 1 remaining"));
-    assert!(again.has("0 new, 2 fixed"), "{again:?}");
+    let again = watch.until(|summary| summary.has(" 0 remaining"));
+    assert!(again.has("0 new, 1 fixed"), "{again:?}");
 }
 
 #[test]

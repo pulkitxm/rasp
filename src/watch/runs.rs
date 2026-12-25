@@ -20,7 +20,7 @@ use crate::skipped::Skipped;
 use crate::style::plural;
 
 const MOST_LINES_OF_AN_ERROR: usize = 3;
-const MOST_FILES_OF_A_NOTE: usize = 3;
+const MOST_FILES_OF_A_NOTE: usize = 5;
 const GO_SCRATCH: &str = "GOTMPDIR";
 
 #[derive(Debug, Clone, Copy)]
@@ -35,7 +35,8 @@ pub(super) struct Answer {
     pub(super) covered: Covered,
     pub(super) found: Vec<Diagnostic>,
     pub(super) failed: Vec<Failure>,
-    pub(super) not_reached: BTreeSet<String>,
+    pub(super) left_out: Vec<Failure>,
+    pub(super) not_reached: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Answer {
@@ -256,7 +257,8 @@ impl Runner<'_> {
             covered: covered.clone(),
             found,
             failed,
-            not_reached: BTreeSet::new(),
+            left_out: Vec::new(),
+            not_reached: BTreeMap::new(),
         };
         let failure = |message: String, certain: bool| Failure {
             message,
@@ -298,23 +300,19 @@ impl Runner<'_> {
             ));
             return Some(answer(Vec::new(), failed));
         };
-        let not_reached = not_reached(&report);
+        let not_reached = not_reached(&report, self.root);
         failed.extend(
             report
                 .failed
                 .into_iter()
                 .map(|tool| failure(tool.message, true)),
         );
-        if said
+        let refused = said
             .errors
             .iter()
-            .any(|error| error.starts_with(crate::strict::REFUSED))
-        {
-            failed.extend(unchecked(&report.skipped));
-        } else if !fix {
-            failed.extend(left_out(&report.skipped, &failed));
-        }
-        let is_told = failed.iter().any(|failure| failure.certain);
+            .any(|error| error.starts_with(crate::strict::REFUSED));
+        let left_out = left_out(&report.skipped, &failed, refused);
+        let is_told = failed.iter().chain(&left_out).any(|told| told.certain);
         if !is_told && finished.status.code().is_none_or(|code| code > 1) {
             failed.push(failure(
                 broken(engine.name(), &finished, &said.errors),
@@ -322,6 +320,7 @@ impl Runner<'_> {
             ));
         }
         Some(Answer {
+            left_out,
             not_reached,
             ..answer(report.diagnostics, failed)
         })
@@ -383,7 +382,8 @@ impl Runner<'_> {
                     files: Covered::Everything,
                 })
                 .collect(),
-            not_reached: BTreeSet::new(),
+            left_out: Vec::new(),
+            not_reached: BTreeMap::new(),
         };
         let finished = match self.start(&args, &folder) {
             Ok(finished) => finished?,
@@ -403,7 +403,7 @@ impl Runner<'_> {
     }
 }
 
-fn not_reached(report: &Report) -> BTreeSet<String> {
+fn not_reached(report: &Report, root: &Path) -> BTreeMap<String, BTreeSet<String>> {
     let broken = report
         .diagnostics
         .iter()
@@ -411,28 +411,27 @@ fn not_reached(report: &Report) -> BTreeSet<String> {
             found.severity == Severity::Error && crate::tools::stops_the_build(&found.rule)
         })
         .map(|found| &found.path);
-    report
+    let paths: BTreeSet<&String> = report
         .skipped
         .iter()
         .filter(|file| crate::tools::waits_for_the_build(&file.reason))
         .map(|file| &file.path)
         .chain(broken)
-        .cloned()
+        .collect();
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(root.join(path)).ok()?;
+            let lines = text
+                .lines()
+                .map(|line| crate::rules::shown_line(line).trim().to_owned())
+                .collect();
+            Some((path.clone(), lines))
+        })
         .collect()
 }
 
-fn unchecked(skipped: &[Skipped]) -> impl Iterator<Item = Failure> {
-    skipped
-        .iter()
-        .filter(|file| !file.by_design)
-        .map(|file| Failure {
-            message: format!("{} was not checked: {}", file.path, file.reason),
-            certain: true,
-            files: Covered::Files(BTreeSet::from([file.path.clone()])),
-        })
-}
-
-fn left_out(skipped: &[Skipped], told: &[Failure]) -> Vec<Failure> {
+fn left_out(skipped: &[Skipped], told: &[Failure], certain: bool) -> Vec<Failure> {
     let mut reasons: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for file in skipped.iter().filter(|file| !file.by_design) {
         let start = format!("skipped {}: ", file.path);
@@ -463,7 +462,7 @@ fn left_out(skipped: &[Skipped], told: &[Failure]) -> Vec<Failure> {
                     "{} not checked: {named}{more} ({reason})",
                     plural(files.len(), "file")
                 ),
-                certain: false,
+                certain,
                 files: Covered::Files(files.into_iter().map(str::to_owned).collect()),
             }
         })

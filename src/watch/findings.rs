@@ -136,9 +136,11 @@ impl Findings {
             source,
             covered,
             found,
-            failed,
+            mut failed,
+            left_out,
             not_reached,
         } = answer;
+        failed.extend(left_out);
         let files = self.by_file.entry(source.clone()).or_default();
         let stale: Vec<String> = match &covered {
             Covered::Everything => files.keys().cloned().collect(),
@@ -166,8 +168,14 @@ impl Findings {
             }
         }
         keep_unproven(files, &mut before, |known| {
-            let is_waiting =
-                not_reached.contains(&known.path) && !crate::tools::stops_the_build(&known.rule);
+            let still_there = |lines: &BTreeSet<String>| {
+                known
+                    .source
+                    .as_ref()
+                    .is_none_or(|line| lines.contains(line.trim()))
+            };
+            let is_waiting = !crate::tools::stops_the_build(&known.rule)
+                && not_reached.get(&known.path).is_some_and(still_there);
             is_waiting
                 || failed
                     .iter()
@@ -378,7 +386,8 @@ mod tests {
                 covered: covered.clone(),
                 found,
                 failed: Vec::new(),
-                not_reached: BTreeSet::new(),
+                left_out: Vec::new(),
+                not_reached: BTreeMap::new(),
             },
             &BTreeSet::new(),
             &mut difference,
@@ -445,7 +454,8 @@ mod tests {
                     certain: true,
                     files: files(&["a"]),
                 }],
-                not_reached: BTreeSet::new(),
+                left_out: Vec::new(),
+                not_reached: BTreeMap::new(),
             },
             &BTreeSet::new(),
             &mut difference,
@@ -472,7 +482,12 @@ mod tests {
         drop(apply(
             &mut state,
             &Covered::Everything,
-            vec![finding("a", 1, "x"), error(2), finding("b", 1, "y")],
+            vec![
+                finding("a", 1, "x"),
+                finding("a", 4, "z"),
+                error(2),
+                finding("b", 1, "y"),
+            ],
         ));
         let mut difference = Difference::default();
         state.replace(
@@ -481,13 +496,20 @@ mod tests {
                 covered: Covered::Everything,
                 found: Vec::new(),
                 failed: Vec::new(),
-                not_reached: BTreeSet::from(["a".to_owned()]),
+                left_out: Vec::new(),
+                not_reached: BTreeMap::from([(
+                    "a".to_owned(),
+                    BTreeSet::from(["source of x".to_owned()]),
+                )]),
             },
             &BTreeSet::new(),
             &mut difference,
         );
         let changes = difference.changes();
-        assert_eq!(changes.fixed, [error(2), finding("b", 1, "y")]);
+        assert_eq!(
+            changes.fixed,
+            [error(2), finding("a", 4, "z"), finding("b", 1, "y")]
+        );
         assert_eq!(state.remaining(), [&finding("a", 1, "x")]);
     }
 
@@ -507,7 +529,8 @@ mod tests {
                 covered: files(&["b"]),
                 found: vec![finding("b", 1, "x")],
                 failed: Vec::new(),
-                not_reached: BTreeSet::new(),
+                left_out: Vec::new(),
+                not_reached: BTreeMap::new(),
             },
             &BTreeSet::new(),
             &mut difference,
@@ -546,7 +569,8 @@ mod tests {
                     covered: covered.clone(),
                     found: Vec::new(),
                     failed,
-                    not_reached: BTreeSet::new(),
+                    left_out: Vec::new(),
+                    not_reached: BTreeMap::new(),
                 },
                 &BTreeSet::new(),
                 &mut difference,
