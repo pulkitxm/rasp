@@ -466,8 +466,8 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     to <code>timeout</code> and <code>memory</code> for each file. In{" "}
     <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
     run is incomplete, and a linter that checks a batch runs parts of the batch
-    again until the file is found, so the other files are still checked. sqruff is compiled
-    in, but it also runs in a process of its own, with the same{" "}
+    again until the file is found, so the other files are still checked. sqruff
+    is compiled in, but it also runs in a process of its own, with the same{" "}
     <code>timeout</code> and <code>memory</code> for each file. A SQL file that
     passes a limit or crashes sqruff is named, stays as it was and makes{" "}
     <code>rasp fmt</code> and <code>rasp lint</code> end with exit code{" "}
@@ -497,9 +497,9 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       stopped too: when it has used less than a hundredth of the limit over that
       many seconds, and in any case after thirty times the limit. A tool that
       checks a batch of files gets that much time for each file in the batch.
-      The Java and Kotlin tools, shellcheck and shfmt share the time of
-      a batch instead: one <code>timeout</code> and a 64th of it for each file.
-      The scripts of one workflow or Dockerfile may take shellcheck four times as
+      The Java and Kotlin tools, shellcheck and shfmt share the time of a batch
+      instead: one <code>timeout</code> and a 64th of it for each file. The
+      scripts of one workflow or Dockerfile may take shellcheck four times as
       long together, and a file over that limit fails the run. Default{" "}
       <code>120</code>; <code>0</code> turns these limits off.
     </dd>

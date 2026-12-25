@@ -1,6 +1,6 @@
 # Benchmark notes
 
-`eval/wide.py` times every rasp command on the pinned public repositories of `eval/repos.toml`, on the whole repository, one package and one file, with a cold and a warm cache, next to the tool it replaces. [The benchmarks page](https://rasp.pulkit.page/benchmarks/) shows the results.
+`eval/wide.py` times every rasp command on the pinned public repositories of `eval/repos.toml`, on the whole repository, one package and one file, with a cold and a warm cache, next to the tool it replaces. [The wide benchmark page](https://rasp.pulkit.page/benchmarks/wide/) shows the results.
 
 ## Results
 

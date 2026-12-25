@@ -91,23 +91,23 @@ fn a_config_above_the_temporary_directory_is_not_applied() {
 fn a_file_edited_while_its_batch_runs_keeps_the_edit() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let before = "void  main( ){}\n";
-    let (_dir, root) = project(&[("a.dart", before), ("b.dart", before)]);
+    let before = "echo  a\n";
+    let (_dir, root) = project(&[("a.sh", before), ("b.sh", before)]);
     let tools = tempfile::tempdir().unwrap();
-    let fake = tools.path().join("dart");
+    let fake = tools.path().join("shfmt");
     std::fs::write(
         &fake,
         format!(
-            "#!/bin/sh\necho 'void edited() {{}}' > '{}'\ncase \"$*\" in *--output=json*) exit 1 ;; esac\ncat > /dev/null\necho 'void main() {{}}'\n",
-            root.join("a.dart").display()
+            "#!/bin/sh\necho 'echo edited' > '{}'\nfor file; do case \"$file\" in *.sh) echo 'echo a' > \"$file\" ;; esac; done\n",
+            root.join("a.sh").display()
         ),
     )
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let printed = fmt(&root, &[("RASP_DART", &fake)]);
+    let printed = fmt(&root, &[("RASP_SHFMT", &fake)]);
     let read = |name| std::fs::read_to_string(root.join(name)).unwrap();
-    assert_eq!(read("a.dart"), "void edited() {}\n", "{printed}");
-    assert_eq!(read("b.dart"), "void main() {}\n", "{printed}");
+    assert_eq!(read("a.sh"), "echo edited\n", "{printed}");
+    assert_eq!(read("b.sh"), "echo a\n", "{printed}");
     assert!(
         printed.contains("the file changed while rasp was running"),
         "{printed}"

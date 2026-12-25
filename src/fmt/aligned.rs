@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+use super::range::{only_ending, push_with_endings, usual_ending};
+
 type Pair = (Range<usize>, Range<usize>);
 
 const LONGEST_GAP: usize = 256;
@@ -127,18 +129,23 @@ fn part(text: &str, formatted: &str, (first, last): (usize, usize), sure: usize)
     cut(old.ends.len(), new.ends.len());
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let changed: Vec<&str> = formatted.split_inclusive('\n').collect();
+    let mixed = only_ending(text).is_none().then(|| usual_ending(&lines));
     let mut out = String::with_capacity(text.len());
     for (before, after) in pairs {
         let is_chosen = is_touched(&before, first, last);
         if is_chosen && is_swapped(&before, &after, first, last) {
             return None;
         }
-        let picked = if is_chosen {
-            changed.get(after)
-        } else {
-            lines.get(before)
-        };
-        out.extend(picked?.iter().copied());
+        let old = lines.get(before)?;
+        if !is_chosen {
+            out.extend(old.iter().copied());
+            continue;
+        }
+        let new = changed.get(after)?;
+        match mixed {
+            Some(usual) => push_with_endings(&mut out, old, new, usual),
+            None => out.extend(new.iter().copied()),
+        }
     }
     Some(out)
 }

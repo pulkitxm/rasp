@@ -41,7 +41,7 @@ fn plain(line: &str) -> &str {
     line.strip_suffix('\r').unwrap_or(line)
 }
 
-fn usual_ending(lines: &[&str]) -> &'static str {
+pub(super) fn usual_ending(lines: &[&str]) -> &'static str {
     let with = |ending: &str| lines.iter().filter(|line| line.ends_with(ending)).count();
     if with("\r\n") * 2 > with("\n") {
         "\r\n"
@@ -60,6 +60,14 @@ fn push(out: &mut String, line: &str, ending: &str) {
     out.push_str(plain(line));
     if line.ends_with('\n') {
         out.push_str(ending);
+    }
+}
+
+pub(super) fn push_with_endings(out: &mut String, old: &[&str], new: &[&str], usual: &str) {
+    let is_paired = old.len() == new.len();
+    for (at, line) in new.iter().enumerate() {
+        let kept = old.get(at).filter(|_| is_paired);
+        push(out, line, kept.map_or(usual, |old| ending_of(old, usual)));
     }
 }
 
@@ -205,7 +213,7 @@ pub(super) struct Printer<F> {
     pub(super) format: F,
 }
 
-fn only_ending(text: &str) -> Option<&'static str> {
+pub(super) fn only_ending(text: &str) -> Option<&'static str> {
     let ends = text.matches('\n').count();
     match text.matches("\r\n").count() {
         _ if ends == 0 => None,
