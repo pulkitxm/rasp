@@ -37,7 +37,6 @@ Found on the way and not changed:
 - `rasp lint --fix` keeps a clippy fix when every target that holds the file was checked in the run after it, the test build included. It does not wait for other targets of the crate, such as `tests/`, because a denied lint that has no fix would then block every other fix of the crate.
 - A target is known by its package and its first file, because two packages can share that file.
 - When a crate has a compile error that rasp shows, the targets that waited for it are not named one by one. The run fails with that error either way.
-- The count of instructions for `spell` in ci.yml can move by up to 4% when nothing about `spell` changed. The typos library looks up characters in a constant string, and the cost of that depends on the address the linker gives the string.
 
 Known limits:
 

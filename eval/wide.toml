@@ -1127,6 +1127,7 @@ issue = 794
 repo = "ethereum/go-ethereum"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "clang-tidy needs more than 4096 MiB for the 2.4 MB table of constants in crypto/secp256k1/libsecp256k1/src/precomputed_ecmult.c"
 issue = 794
 
@@ -1213,6 +1214,7 @@ issue = 794
 repo = "facebookresearch/faiss"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "the .cuh headers need the CUDA toolkit and the include paths of the build"
 issue = 794
 
@@ -1236,6 +1238,7 @@ issue = 794
 repo = "FFmpeg/FFmpeg"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "libavfilter/cuda/vector_helpers.cuh compiles neither alone nor through the file that includes it without the CUDA toolkit"
 issue = 794
 
@@ -1385,6 +1388,7 @@ issue = 794
 repo = "ggml-org/llama.cpp"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "the .cuh headers need the CUDA toolkit and the include paths of the build, and clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on 7 sources, where every other check runs"
 issue = 794
 
@@ -1496,6 +1500,7 @@ issue = 794
 repo = "ggml-org/whisper.cpp"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "the .cuh headers need the CUDA toolkit and the include paths of the build, and clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on 6 sources, where every other check runs"
 issue = 794
 
@@ -1559,6 +1564,7 @@ issue = 794
 repo = "github-linguist/linguist"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "the sample scalarProd_kernel.cuh is a part of another project and does not compile alone"
 issue = 794
 
@@ -1997,6 +2003,7 @@ issue = 794
 repo = "microsoft/PowerToys"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "rnnoise_data_little.c is a 30 MB table of numbers, for which clang-tidy 23.1.7 needs about the limit of 120 s"
 issue = 794
 
@@ -2083,6 +2090,7 @@ issue = 794
 repo = "mudler/LocalAI"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "the .cuh header includes a file that the build copies from another project"
 issue = 794
 
@@ -2385,6 +2393,7 @@ issue = 794
 repo = "ollama/ollama"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on llama-ollama-compat-util.cpp and llama-ollama-compat.cpp; every other check runs"
 issue = 794
 
@@ -2408,6 +2417,7 @@ issue = 794
 repo = "opencv/opencv"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object on 3rdparty/protobuf/src/google/protobuf/generated_message_reflection.h while the headers it includes are not found; every other check runs"
 issue = 794
 
@@ -2703,6 +2713,7 @@ issue = 794
 repo = "qbittorrent/qBittorrent"
 class = "tool failure"
 command = "lint"
+tools = ["clang-tidy"]
 reason = "clang-tidy 23.1.7 crashes in bugprone-pointer-arithmetic-on-polymorphic-object, also under its name cert-ctr56-cpp, on plugin.cpp; every other check runs"
 issue = 794
 

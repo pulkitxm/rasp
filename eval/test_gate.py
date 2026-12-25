@@ -360,8 +360,8 @@ class RunTest(unittest.TestCase):
         for entry in known:
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertTrue(entry.get("reason") or entry.get("issue"))
-            if entry["class"] == "tool failure" and "issue" not in entry:
-                self.assertTrue(entry["message"])
+            if entry["class"] == "tool failure":
+                self.assertTrue(entry.get("message") or entry.get("issue"))
                 self.assertTrue(entry.get("files") or entry.get("tools"))
         keys = [
             json.dumps({**entry, "files": None, "reason": None, "issue": None})
