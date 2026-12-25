@@ -1387,11 +1387,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         script = None;
     }
     let found = setup.languages(&lint_targets(&setup));
-    let has_other_files = || -> Result<bool> {
-        let files = external_files(&setup)?;
-        Ok(!files.is_empty() || !crate::skipped::reported(&setup.root).is_empty())
-    };
-    if !found.python && !found.scripts && has_other_files()? {
+    if !found.python && !found.scripts && has_other_files(&setup)? {
         return finish_lint(setup, None, None, to_file);
     }
     if ruff_parsed && let Some(scripts) = &script {
@@ -1513,6 +1509,11 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
         targets.push(cwd.to_path_buf());
     }
     targets
+}
+
+fn has_other_files(setup: &Setup) -> Result<bool> {
+    let files = external_files(setup)?;
+    Ok(!files.is_empty() || !crate::skipped::reported(&setup.root).is_empty())
 }
 
 fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
