@@ -4518,13 +4518,20 @@ version = "0.1.6"
 dependencies = [
  "anyhow",
  "bstr",
+ "crossbeam-channel",
+ "crossbeam-deque",
+ "globset",
  "grep",
- "ignore",
  "lexopt",
  "log",
+ "memchr",
+ "regex-automata",
+ "same-file",
  "serde_json",
  "termcolor",
  "textwrap",
+ "walkdir",
+ "winapi-util",
 ]
 
 [[package]]

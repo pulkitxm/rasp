@@ -130,3 +130,4 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - Known limit: a client that goes away without cancelling leaves the `ci` tool running to its end.
 - A Windows program hands its own output to every program it starts. So rasp gives itself a copy that is not handed on before it starts the process that posts after a push; else `git push` would wait for that process.
 - Whatever goes wrong while verifying (no token, an API error, an unknown author, a bot) means that hosted CI runs the work.
+- A recorded pass is one of the settings of that machine. A file that rasp could not check fails a strict run and only shows in the output of another, so a project whose hosted CI is strict sets `strict = true` in `rasp.toml` as well.

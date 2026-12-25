@@ -387,9 +387,24 @@ enum Kept {
     Nothing,
     Page,
     Part,
+    #[cfg(feature = "js")]
+    Comments,
+}
+
+impl Kept {
+    const fn whole_file(self) -> Option<&'static str> {
+        match self {
+            Self::Nothing | Self::Part => None,
+            Self::Page => Some(TEMPLATE),
+            #[cfg(feature = "js")]
+            Self::Comments => Some(ONLY_COMMENTS),
+        }
+    }
 }
 
 const TEMPLATE: &str = "holds template code that a new layout could break";
+#[cfg(feature = "js")]
+const ONLY_COMMENTS: &str = "holds only comments";
 const UNPARSED: &str = "holds code that does not parse";
 
 pub(crate) fn is_partly_formatted(file: &Skipped) -> bool {
@@ -451,6 +466,10 @@ fn format_or_leave(
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
             }
+            if matches!(language, oxc::Language::Graphql) && holds_only_comments(text) {
+                kept.set(Kept::Comments);
+                return Ok(text.to_owned());
+            }
             if matches!(language, oxc::Language::Yaml)
                 && let Some(json) = json_in_yaml_config(path, options, text)
             {
@@ -474,6 +493,17 @@ fn format_or_leave(
             markup::format_svelte(text, options, &|| kept.set(Kept::Part))
         }
     }
+}
+
+#[cfg(feature = "js")]
+fn holds_only_comments(text: &str) -> bool {
+    let mut lines = text
+        .trim_start_matches('\u{feff}')
+        .split(['\n', '\r'])
+        .map(|line| line.trim_matches([' ', '\t']))
+        .filter(|line| !line.is_empty())
+        .peekable();
+    lines.peek().is_some() && lines.all(|line| line.starts_with('#'))
 }
 
 fn is_machine_description(path: &Path, text: &str) -> bool {
@@ -852,15 +882,13 @@ pub(crate) fn format_file(
         };
         let settled = stable::settle(text, &printer.format)
             .map(|settled| left_for_template(kind, text, &settings.options, settled))?;
-        match kept.get() {
-            Kept::Part => {
-                resolver.keep(UNPARSED);
-                resolver.warn(partly_formatted(rel));
-            }
-            Kept::Page if matches!(settled, Settled::Clean) => {
-                resolver.skip(rel, TEMPLATE);
-            }
-            Kept::Page | Kept::Nothing => {}
+        if kept.get() == Kept::Part {
+            resolver.keep(UNPARSED);
+            resolver.warn(partly_formatted(rel));
+        } else if matches!(settled, Settled::Clean)
+            && let Some(reason) = kept.get().whole_file()
+        {
+            resolver.skip(rel, reason);
         }
         settled_text(resolver, rel, text, settled, |formatted| {
             chosen_lines(path, text, formatted, range, &printer)
@@ -1372,9 +1400,11 @@ fn native(
     let settled = stable::settle(text, &printer.format)
         .map(|settled| left_for_template(kind, text, options, settled));
     match settled {
-        Ok(Settled::Clean) if kept.get() == Kept::Page => {
-            FileOutcome::Skipped(Skipped::new(rel, TEMPLATE))
-        }
+        Ok(Settled::Clean) => match kept.get().whole_file() {
+            Some(reason) => FileOutcome::Skipped(Skipped::new(rel, reason)),
+            None if kept.get() == Kept::Part => FileOutcome::Clean.partly(rel),
+            None => FileOutcome::Clean,
+        },
         Ok(settled) => {
             let outcome = finish(path, rel, text, &settled, mode, &printer);
             if kept.get() == Kept::Part {

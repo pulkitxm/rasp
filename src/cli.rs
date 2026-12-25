@@ -35,6 +35,7 @@ use crate::tools;
 use crate::workspaces;
 
 mod again;
+mod alone;
 
 use again::Python;
 
@@ -308,6 +309,9 @@ pub(crate) struct Finished {
 }
 
 pub(crate) fn run() -> Result<Finished> {
+    if let Some(done) = alone::run() {
+        return done.map(|code| Finished { code, gate: false });
+    }
     let cli = Cli::parse();
     let gate = cli.command.as_ref().is_none_or(Command::is_gate);
     dispatch(cli).map(|code| Finished { code, gate })

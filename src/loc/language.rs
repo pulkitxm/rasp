@@ -1,8 +1,6 @@
-use std::collections::HashMap;
 use std::fmt;
 use std::io::Read;
 use std::path::Path;
-use std::sync::OnceLock;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -22,11 +20,6 @@ pub(crate) struct Definition {
     pub(crate) nested: bool,
     pub(crate) literate: bool,
     pub(crate) extensions: &'static [&'static str],
-    pub(crate) filenames: &'static [&'static str],
-    pub(crate) path_suffixes: &'static [&'static str],
-    pub(crate) mime: &'static [&'static str],
-    pub(crate) shebangs: &'static [&'static str],
-    pub(crate) env: &'static [&'static str],
 }
 
 pub(crate) static LANGUAGES: &[Definition] = include!(concat!(env!("OUT_DIR"), "/languages.rs"));
@@ -34,62 +27,20 @@ pub(crate) static LANGUAGES: &[Definition] = include!(concat!(env!("OUT_DIR"), "
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Lang(u16);
 
-struct Index {
-    keys: HashMap<&'static str, Lang>,
-    names: HashMap<&'static str, Lang>,
-    lower_names: HashMap<String, Lang>,
-    extensions: HashMap<&'static str, Lang>,
-    filenames: HashMap<&'static str, Lang>,
-    mimes: HashMap<&'static str, Lang>,
-    shebangs: HashMap<&'static str, Lang>,
-    suffixes: Vec<(&'static str, Lang)>,
-    envs: Vec<(Lang, &'static [&'static str])>,
+include!(concat!(env!("OUT_DIR"), "/language_lookup.rs"));
+
+fn find(table: &[(&str, u16)], name: &str) -> Option<Lang> {
+    let at = table
+        .binary_search_by(|(known, _)| (*known).cmp(name))
+        .ok()?;
+    table.get(at).map(|(_, lang)| Lang(*lang))
 }
 
-fn index() -> &'static Index {
-    static INDEX: OnceLock<Index> = OnceLock::new();
-    INDEX.get_or_init(|| {
-        let mut index = Index {
-            keys: HashMap::new(),
-            names: HashMap::new(),
-            lower_names: HashMap::new(),
-            extensions: HashMap::new(),
-            filenames: HashMap::new(),
-            mimes: HashMap::new(),
-            shebangs: HashMap::new(),
-            suffixes: Vec::new(),
-            envs: Vec::new(),
-        };
-        for lang in Lang::all() {
-            let def = lang.def();
-            _ = index.keys.entry(def.key).or_insert(lang);
-            _ = index.names.entry(def.name).or_insert(lang);
-            _ = index.names.entry(def.key).or_insert(lang);
-            _ = index
-                .lower_names
-                .entry(def.name.to_lowercase())
-                .or_insert(lang);
-            for ext in def.extensions {
-                _ = index.extensions.entry(ext).or_insert(lang);
-            }
-            for name in def.filenames {
-                _ = index.filenames.entry(name).or_insert(lang);
-            }
-            for mime in def.mime {
-                _ = index.mimes.entry(mime).or_insert(lang);
-            }
-            for shebang in def.shebangs {
-                _ = index.shebangs.entry(shebang).or_insert(lang);
-            }
-            for suffix in def.path_suffixes {
-                index.suffixes.push((suffix, lang));
-            }
-            if !def.env.is_empty() {
-                index.envs.push((lang, def.env));
-            }
-        }
-        index
-    })
+fn first(table: &[(&str, u16)], wanted: impl Fn(&str) -> bool) -> Option<Lang> {
+    table
+        .iter()
+        .find(|(known, _)| wanted(known))
+        .map(|(_, lang)| Lang(*lang))
 }
 
 impl Lang {
@@ -112,7 +63,7 @@ impl Lang {
     }
 
     pub(crate) fn key(key: &str) -> Option<Self> {
-        index().keys.get(key).copied()
+        find(KEYS, key)
     }
 
     pub(crate) fn named(key: &str) -> Self {
@@ -120,34 +71,28 @@ impl Lang {
     }
 
     pub(crate) fn from_name(name: &str) -> Option<Self> {
-        index().names.get(name).copied()
+        find(NAMES, name)
     }
 
     pub(crate) fn parse(text: &str) -> Option<Self> {
-        index().lower_names.get(&text.to_lowercase()).copied()
+        find(LOWER_NAMES, &text.to_lowercase())
     }
 
     pub(crate) fn from_extension(ext: &str) -> Option<Self> {
-        index().extensions.get(ext).copied()
+        find(EXTENSIONS, ext)
     }
 
     pub(crate) fn from_mime(mime: &str) -> Option<Self> {
-        index().mimes.get(mime).copied()
+        find(MIMES, mime)
     }
 
     pub(crate) fn from_path(path: &Path) -> Option<Self> {
-        let index = index();
         if let Some(file_name) = path.file_name() {
             let file_name = file_name.to_string_lossy().to_lowercase();
-            if let Some(lang) = index.filenames.get(file_name.as_str()) {
-                return Some(*lang);
-            }
-            if let Some((_, lang)) = index
-                .suffixes
-                .iter()
-                .find(|(suffix, _)| file_name.ends_with(suffix))
-            {
-                return Some(*lang);
+            let by_name = find(FILENAMES, &file_name)
+                .or_else(|| first(PATH_SUFFIXES, |end| file_name.ends_with(end)));
+            if by_name.is_some() {
+                return by_name;
             }
         }
         path.extension().map_or_else(
@@ -160,22 +105,19 @@ impl Lang {
         let mut buf = [0_u8; 128];
         let len = std::fs::File::open(path).ok()?.read(&mut buf).ok()?;
         let head = buf.get(..len)?;
-        let first = head.split(|b| *b == b'\n').next()?;
-        let first = std::str::from_utf8(first).ok()?;
-        let mut words = first.split_whitespace();
+        let line = head.split(|b| *b == b'\n').next()?;
+        let line = std::str::from_utf8(line).ok()?;
+        let mut words = line.split_whitespace();
         let word = words.next()?;
-        if let Some(lang) = index().shebangs.get(word) {
-            return Some(*lang);
+        let lang = find(SHEBANGS, word);
+        if lang.is_some() {
+            return lang;
         }
         if word != "#!/usr/bin/env" {
             return None;
         }
         let program = words.next()?;
-        index()
-            .envs
-            .iter()
-            .find(|(_, envs)| envs.iter().any(|env| program.starts_with(env)))
-            .map(|(lang, _)| *lang)
+        first(ENVS, |env| program.starts_with(env))
     }
 }
 
@@ -193,11 +135,6 @@ static FALLBACK_DEFINITION: Definition = Definition {
     nested: false,
     literate: false,
     extensions: &[],
-    filenames: &[],
-    path_suffixes: &[],
-    mime: &[],
-    shebangs: &[],
-    env: &[],
 };
 
 impl fmt::Display for Lang {
@@ -238,7 +175,9 @@ impl JsonSchema for Lang {
 mod tests {
     use std::path::Path;
 
-    use super::{LANGUAGES, Lang};
+    use super::{
+        EXTENSIONS, FILENAMES, KEYS, LANGUAGES, LOWER_NAMES, Lang, MIMES, NAMES, SHEBANGS,
+    };
 
     #[test]
     fn table_is_sorted_by_key() {
@@ -247,6 +186,60 @@ mod tests {
             "keys sorted"
         );
         assert!(LANGUAGES.len() > 300, "every tokei language");
+    }
+
+    #[test]
+    fn a_name_that_several_languages_share_finds_the_first() {
+        type Names = fn(&super::Definition) -> &[&'static str];
+        type Find = fn(&str) -> Option<Lang>;
+        let tables: [(Names, Find); 2] = [
+            (|def| def.extensions, Lang::from_extension),
+            (|def| std::slice::from_ref(&def.key), Lang::key),
+        ];
+        for (names, find) in tables {
+            for name in LANGUAGES.iter().flat_map(names) {
+                let first = Lang::all().find(|lang| names(lang.def()).contains(name));
+                assert_eq!(find(name), first, "{name}");
+            }
+        }
+        for lang in Lang::all() {
+            let first = |wanted: &dyn Fn(&super::Definition) -> bool| {
+                Lang::all().find(|lang| wanted(lang.def()))
+            };
+            let name = lang.name();
+            assert_eq!(
+                Lang::from_name(name),
+                first(&|def| def.name == name || def.key == name),
+                "{name}"
+            );
+            let lower = name.to_lowercase();
+            assert_eq!(
+                Lang::parse(name),
+                first(&|def| def.name.to_lowercase() == lower),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_searched_table_is_sorted() {
+        for table in [
+            EXTENSIONS,
+            FILENAMES,
+            MIMES,
+            SHEBANGS,
+            KEYS,
+            NAMES,
+            LOWER_NAMES,
+        ] {
+            assert!(table.len() > 5);
+            assert!(table.is_sorted_by(|one, two| one.0 < two.0));
+            assert!(
+                table
+                    .iter()
+                    .all(|(_, at)| usize::from(*at) < LANGUAGES.len())
+            );
+        }
     }
 
     #[test]
