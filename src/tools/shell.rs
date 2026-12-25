@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use rayon::prelude::*;
 use serde::Deserialize;
 
@@ -292,7 +292,7 @@ fn format_together(
                     },
                     |place| {
                         let told = format!("{}:{place}", path.display());
-                        Err(anyhow!("{}", super::message::message(&told)))
+                        Err(rejected(&super::message::message(&told)))
                     },
                 )
             });
@@ -346,6 +346,14 @@ fn needs_bash_but_asks_for_posix(reason: &str) -> bool {
         .is_some_and(|(_, shells)| shells.split('/').any(|shell| shell == "bash"))
 }
 
+fn rejected(reason: &str) -> anyhow::Error {
+    if needs_bash_but_asks_for_posix(reason) {
+        anyhow!("{reason}; {BASH_ADVICE}")
+    } else {
+        anyhow!("{reason}")
+    }
+}
+
 fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
     let mut args = shfmt_args(options);
     if apply_ignore {
@@ -360,11 +368,7 @@ fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool)
         crate::child::Limits::per_file(1),
     )?;
     if !output.status.success() {
-        let reason = super::reason(&output);
-        if needs_bash_but_asks_for_posix(&reason) {
-            bail!("{reason}; {BASH_ADVICE}");
-        }
-        bail!("{reason}");
+        return Err(rejected(&super::reason(&output)));
     }
     Ok(String::from_utf8(output.stdout)?)
 }

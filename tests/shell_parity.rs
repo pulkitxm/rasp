@@ -517,6 +517,33 @@ fn a_script_without_a_first_line_for_a_shell_is_read_as_bash() {
 }
 
 #[test]
+fn many_bash_scripts_that_ask_for_sh_each_say_what_to_change() {
+    if official("RASP_PARITY_SHFMT", "shfmt").is_none() {
+        return;
+    }
+    let dir = project();
+    let root = dir.path();
+    let text = "#!/bin/sh\n\n[[ -s $HOME/env.sh ]] && . $HOME/env.sh\n";
+    std::fs::create_dir_all(root.join("my bash")).unwrap();
+    for name in ["one.sh", "my bash/two.sh"] {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    std::fs::write(root.join("fine.sh"), "#!/bin/sh\necho   done\n").unwrap();
+    let output = rasp(root, &["fmt", "."]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let shown = String::from_utf8_lossy(&output.stdout);
+    let advice = "start the script with #!/usr/bin/env bash if it needs bash";
+    assert_eq!(shown.matches(advice).count(), 2, "{shown}");
+    for name in ["one.sh", "my bash/two.sh"] {
+        assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), text);
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.join("fine.sh")).unwrap(),
+        "#!/bin/sh\necho done\n"
+    );
+}
+
+#[test]
 fn a_bash_script_that_asks_for_sh_fails_and_says_what_to_change() {
     if official("RASP_PARITY_SHFMT", "shfmt").is_none() {
         return;
