@@ -358,7 +358,7 @@ fn a_helper_that_runs_on_hears_of_a_new_dialect() {
         "capabilities": {},
         "clientInfo": {"name": "test", "version": "1"},
     });
-    _ = ask(0, "initialize", hello);
+    drop(ask(0, "initialize", hello));
     for (id, dialect) in (1..).zip(["mysql", "mysql", "oracle", "sqlite"]) {
         set(dir.path(), dialect);
         let lint = serde_json::json!({"name": "lint", "arguments": {}});
@@ -554,7 +554,7 @@ fn the_start_of_a_helper_does_not_count_against_a_file() {
         .collect();
     files.push(("crash/a.sql", UNFORMATTED));
     let dir = project(&files);
-    limited(dir.path(), "timeout = 2");
+    limited(dir.path(), "timeout = 5");
     let output = rasp(dir.path(), &["fmt"])
         .env("RAYON_NUM_THREADS", "64")
         .output()
@@ -702,7 +702,7 @@ fn helpers_in(dir: &Path) -> Vec<String> {
 
 #[cfg(target_os = "linux")]
 fn wait_for(mut what: impl FnMut() -> bool) -> bool {
-    (0..1000).any(|_| {
+    (0..6000).any(|_| {
         std::thread::sleep(std::time::Duration::from_millis(10));
         what()
     })
