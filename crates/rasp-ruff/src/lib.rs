@@ -24,7 +24,7 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
-pub use crate::findings::{Finding, Position};
+pub use crate::findings::{Finding, Position, Repair, Replacement};
 pub use crate::logging::repeatable_warnings;
 use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;

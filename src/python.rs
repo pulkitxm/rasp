@@ -23,6 +23,7 @@ use crate::config::Config;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Found, ToolFailure};
 use crate::fmt::depth;
+use crate::lsp::details;
 use crate::ruff_capture::CHILD;
 
 static SOURCE_PREFIX: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
@@ -980,7 +981,7 @@ fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
             let place = |at: Option<ruff::Position>| at.map_or((1, 1), |at| (at.line, at.column));
             let (line, column) = place(finding.start);
             let (end_line, end_column) = place(finding.end);
-            Diagnostic {
+            let diagnostic = Diagnostic {
                 rule: format!("ruff/{}", finding.code.as_deref().unwrap_or("syntax")),
                 severity: Severity::Error,
                 path: rebase.path(finding.path.as_deref().unwrap_or_default(), root),
@@ -991,7 +992,16 @@ fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
                 message: finding.message,
                 source: None,
                 fixable: finding.fixable,
-            }
+            };
+            details::record(&diagnostic, || {
+                details::ruff(
+                    Path::new(finding.path.as_deref().unwrap_or_default()),
+                    (line, column),
+                    (end_line, end_column),
+                    finding.repair,
+                )
+            });
+            diagnostic
         })
         .collect()
 }

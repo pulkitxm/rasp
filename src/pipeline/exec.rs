@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -461,14 +462,13 @@ struct Document<'a> {
 }
 
 #[derive(Deserialize)]
-struct RuffItem<'a> {
+struct RuffItem {
     code: Option<String>,
     filename: Option<String>,
     location: Option<Position>,
     end_location: Option<Position>,
     message: Option<String>,
-    #[serde(borrow)]
-    fix: Option<&'a RawValue>,
+    fix: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -532,7 +532,7 @@ pub(crate) fn parse_lint(
     for document in documents {
         let text = document.get();
         if text.starts_with('[') {
-            let items: Vec<RuffItem<'_>> = serde_json::from_str(text).ok()?;
+            let items: Vec<RuffItem> = serde_json::from_str(text).ok()?;
             found.extend(items.into_iter().map(|item| ruff(item, root, &mut rebase)));
             continue;
         }
@@ -559,10 +559,10 @@ pub(crate) fn parse_lint(
     Some((found, failed))
 }
 
-fn ruff(item: RuffItem<'_>, root: &Path, rebase: &mut Rebase) -> Diagnostic {
+fn ruff(item: RuffItem, root: &Path, rebase: &mut Rebase) -> Diagnostic {
     let location = item.location.as_ref();
     let end = item.end_location.as_ref();
-    let diagnostic = Diagnostic {
+    Diagnostic {
         rule: format!("ruff/{}", item.code.as_deref().unwrap_or("syntax")),
         severity: Severity::Error,
         path: rebase.path(item.filename.as_deref().unwrap_or_default(), root),
@@ -573,16 +573,7 @@ fn ruff(item: RuffItem<'_>, root: &Path, rebase: &mut Rebase) -> Diagnostic {
         message: item.message.unwrap_or_default(),
         source: None,
         fixable: item.fix.is_some(),
-    };
-    details::record(&diagnostic, || {
-        details::ruff(
-            &root.join(item.filename.as_deref().unwrap_or_default()),
-            (diagnostic.line, diagnostic.column),
-            (diagnostic.end_line, diagnostic.end_column),
-            item.fix,
-        )
-    });
-    diagnostic
+    }
 }
 
 fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {

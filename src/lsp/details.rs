@@ -4,7 +4,6 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
 
 use super::text::MARK;
 use crate::diagnostic::{Diagnostic, Fix};
@@ -119,26 +118,6 @@ pub(crate) fn record(diagnostic: &Diagnostic, detail: impl FnOnce() -> Detail) {
         });
 }
 
-#[derive(Deserialize)]
-struct RuffFix {
-    applicability: String,
-    message: Option<String>,
-    edits: Vec<RuffEdit>,
-}
-
-#[derive(Deserialize)]
-struct RuffEdit {
-    content: String,
-    location: RuffPlace,
-    end_location: RuffPlace,
-}
-
-#[derive(Deserialize)]
-struct RuffPlace {
-    row: usize,
-    column: usize,
-}
-
 struct Lines {
     text: String,
     mark: usize,
@@ -178,7 +157,7 @@ pub(crate) fn ruff(
     path: &Path,
     start: (usize, usize),
     end: (usize, usize),
-    fix: Option<&RawValue>,
+    repair: Option<ruff::Repair>,
 ) -> Detail {
     if !rasp_write::is_held(path) {
         return Detail::default();
@@ -194,27 +173,20 @@ pub(crate) fn ruff(
         .offset(start.0, start.1)
         .zip(lines.offset(end.0, end.1))
         .map(|(start, end)| start..end.max(start));
-    let repair = fix
-        .and_then(|fix| serde_json::from_str::<RuffFix>(fix.get()).ok())
-        .filter(|fix| matches!(fix.applicability.as_str(), "safe" | "unsafe"))
-        .and_then(|fix| {
-            let edits = fix
-                .edits
-                .into_iter()
-                .map(|edit| {
-                    Some(Fix {
-                        start: lines.offset(edit.location.row, edit.location.column)?,
-                        end: lines.offset(edit.end_location.row, edit.end_location.column)?,
-                        replacement: edit.content,
-                    })
-                })
-                .collect::<Option<Vec<Fix>>>()?;
-            Some(Repair {
-                title: fix.message,
-                safe: fix.applicability == "safe",
-                edits,
+    let repair = repair.and_then(|repair| {
+        let edits = repair.edits.into_iter().map(|edit| {
+            Some(Fix {
+                start: lines.offset(edit.start.line, edit.start.column)?,
+                end: lines.offset(edit.end.line, edit.end.column)?,
+                replacement: edit.text,
             })
         });
+        Some(Repair {
+            title: repair.title,
+            safe: repair.safe,
+            edits: edits.collect::<Option<Vec<Fix>>>()?,
+        })
+    });
     Detail {
         range,
         repairs: repair.into_iter().collect(),
