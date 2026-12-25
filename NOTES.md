@@ -11,7 +11,7 @@ Decisions on this branch that somebody may want to change.
 ## Shell
 
 - shfmt already reads a script without a `#!` line as bash, and says nothing about it. rasp does the same and prints no note, because nothing had to be tried again.
-- The two scripts of mattermost-mobile that fail start with `#!/bin/sh` and use `[[ ]]`. They still fail, as with shfmt. The message now says which line to change.
+- The two scripts of mattermost-mobile that fail start with `#!/bin/sh` and use `[[ ]]`. They still fail, as with shfmt. When the same script parses with a first line for bash, the message says to change that line.
 
 ## GraphQL
 
@@ -19,6 +19,8 @@ Decisions on this branch that somebody may want to change.
 
 ## Startup
 
+- `grep`, `files` and `loc` have their own copy of the parallel folder walk of the `ignore` crate 0.4.35, in `crates/rasp-grep/src/ignore`. The walk of the crate starts all threads at once and lets idle ones sleep for 1 ms at a time, which costs more than reading a small project. The copy starts a thread only when work waits for one. `fmt`, `lint` and the other commands still use the crate.
 - `rasp loc` still reads `rasp.toml`, because `[loc]` lives there.
-- The test counts the memory pages that a run touches, on Linux only. `rasp fmt` touches many more than `rasp files`, `rasp loc` and `rasp grep`, which must stay close to `rasp --version`.
+- The test in `tests/startup.rs` that counts memory pages, on Linux only, holds that the fast commands load no formatter and no linter. It does not notice small costs. Those have their own tests: the arguments in `src/cli/alone.rs`, the file types in `hiargs.rs` and the threads in `walk.rs`.
 - Most of what is left before `main` in a glibc build is the dynamic loader, which applies 204,000 relocations. The released Linux builds are linked statically without them, so this is not changed here.
+- Not done: on macOS, rasp links CoreServices only for `rasp lint --watch`, and Foundation, IOKit and libobjc without a use. Dropping them may save time before `main`. That needs a measurement on a Mac, and `--watch` would have to look at the files again and again instead of being told about changes.
