@@ -1386,6 +1386,10 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         bail!("no such path {}", path.display());
     }
     tell_unlintable(&setup)?;
+    if let Some(script) = &mut script {
+        let inside = |path: &PathBuf| crate::canonical::inside(&setup.root, path.clone());
+        script.replace_paths(script.paths().iter().map(inside).collect());
+    }
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
