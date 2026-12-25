@@ -778,7 +778,7 @@ fn data_at(text: &str) -> Option<usize> {
         let start = at;
         at += line.len();
         if line.trim_end_matches(['\r', '\n']) == "__END__" {
-            let program = Source::new("", text.get(..start)?.to_owned());
+            let program = Source::new("", text.get(..start)?.to_owned()).with_heredocs_like_ruby();
             if parse(&program, NEWEST_RUBY).is_valid() {
                 return Some(at);
             }
@@ -814,7 +814,7 @@ fn absolute(path: &Path) -> PathBuf {
 
 fn is_same_program(before: &str, after: &str) -> bool {
     let meaning = |text: &str| {
-        let source = Source::new("", text.to_owned());
+        let source = Source::new("", text.to_owned()).with_heredocs_like_ruby();
         let parsed = parse(&source, NEWEST_RUBY);
         parsed
             .is_valid()
@@ -862,16 +862,17 @@ fn without_rubocop(
     record(path, false);
     match fallback {
         Ok(_) if rubocop::is_chosen() => Err(Err(error)),
-        Ok(config) => configs
-            .shortfall(path, &config)
-            .filter(|_| !configs.leaves_alone(&config, path, text))
-            .map_or_else(
-                || {
+        Ok(config) => {
+            let shortfall = configs.shortfall(path, &config);
+            match shortfall.filter(|_| !configs.leaves_alone(&config, path, text)) {
+                None => {
                     note_fallback(&error);
                     Ok(config)
-                },
-                |shortfall| Err(Err(with_failure(&shortfall, &error).into())),
-            ),
+                }
+                Some(_) if error.is::<rubocop::Unparsable>() => Err(Err(error)),
+                Some(shortfall) => Err(Err(with_failure(&shortfall, &error).into())),
+            }
+        }
         Err(_) if error.is::<ConfigError>() || rubocop::is_chosen() => Err(Err(error)),
         Err(refused) => Err(Err(refused.into())),
     }

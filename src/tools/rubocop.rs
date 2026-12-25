@@ -459,6 +459,17 @@ fn retry_without_gems(files: &[Source<'_>], results: &mut [Result<Formatted>]) {
 
 const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
 
+#[derive(Debug)]
+pub(crate) struct Unparsable(String);
+
+impl std::fmt::Display for Unparsable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "rubocop cannot parse it: {}", self.0)
+    }
+}
+
+impl std::error::Error for Unparsable {}
+
 fn syntax_error(error: &str) -> anyhow::Error {
     if let Some(version) = error.strip_prefix("needs Ruby ") {
         return crate::fmt::LeftAlone::new(format!(
@@ -468,7 +479,7 @@ fn syntax_error(error: &str) -> anyhow::Error {
     }
     if let Some(reason) = error.strip_prefix("unreadable: ") {
         return crate::fmt::LeftAlone::new(format!(
-            "holds characters that RuboCop cannot read ({reason})"
+            "holds text that RuboCop cannot read ({reason})"
         ))
         .into();
     }
@@ -478,7 +489,7 @@ fn syntax_error(error: &str) -> anyhow::Error {
     if let Some(cops) = error.strip_prefix("looped: ") {
         return anyhow!("RuboCop never finishes correcting it, because of {cops}");
     }
-    anyhow!("rubocop cannot parse it: {error}")
+    Unparsable(error.to_owned()).into()
 }
 
 fn undo_text_mode(piped: String) -> String {

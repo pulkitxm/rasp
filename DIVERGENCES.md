@@ -1444,6 +1444,7 @@ result.should
   - `Performance/DoubleStartEndWith` for a receiver that is a call, such as `io.gets`, and `Performance/RedundantMatch` for `value.match(/a/)`, which raises an error without a value, and for a pattern with named groups, which would assign local variables.
 - A correction of a plugin cop that would delete a comment is left out as well.
 - `Standard/BlockSingleLineBraces` writes a block with `do` and `end` on one line with braces. A block with its own `rescue` or `ensure` cannot have braces, so the result of standard-custom 1.0.2 does not parse. rasp reports such a block and leaves it.
+- RuboCop reads some heredocs in another way than Ruby does. For a target below Ruby 3.3 it ends `<<A` at an indented `A`, and it takes the marker `' B'` for `B`. `fmt` and `lint --fix` read a heredoc like Ruby, and keep the text of one that two versions of Ruby read differently, such as a `<<~` with white space in an empty line that is wider than the rest. An installed RuboCop leaves alone a file with a heredoc that it misreads. `rasp lint` still reports what RuboCop reports.
 - A comment such as `# encoding: iso-8859-1` that becomes active because an empty line above it would go away leaves the file as it is. The line ends after `__END__` stay as they are, since the program can read them.
 - When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
 

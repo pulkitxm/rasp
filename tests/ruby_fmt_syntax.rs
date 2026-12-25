@@ -225,7 +225,22 @@ fn a_class_after_a_control_character_keeps_its_text() {
     }
 }
 
-const READ_BY_RUBY: [(&str, &str, &str); 24] = [
+const READ_BY_RUBY: [(&str, &str, &str); 27] = [
+    (
+        "plain/indented_end.rb",
+        "p <<A\n  A\nx  = 5\nA\n   p  1\n",
+        "p <<A\n  A\nx  = 5\nA\np 1\n",
+    ),
+    (
+        "plain/indented_raw_end.rb",
+        "p  <<'A', <<\"B\"\n\tA\nx  = 5\nA\n B\ny  = 5\nB\n",
+        "p <<'A', <<\"B\"\n\tA\nx  = 5\nA\n B\ny  = 5\nB\n",
+    ),
+    (
+        "plain/end_with_spaces.rb",
+        "p <<' A'\n A\np  1\n",
+        "p <<' A'\n A\np 1\n",
+    ),
     (
         "plain/tabs.rb",
         "def m\n  p <<~A\n\t x\n\t\ty\n  A\nend\n",
@@ -545,5 +560,35 @@ fn cops_that_undo_each_other_are_named_and_the_file_is_left_alone() {
             "{told}"
         );
         assert_eq!(project.read("a.rb"), text);
+    }
+}
+
+#[test]
+fn a_heredoc_that_rubocop_ends_too_early_is_named_and_left_alone() {
+    let sources = [
+        "puts <<SQL\nselect #{<<SQL} from t\n  a,\n  b\nSQL\n  where x\nSQL\n",
+        "p <<A\n#{<<A}\n  A\nA\n  A\nA\n   p  1\n",
+        "puts(<<A )\nin #{<<A} after\n  A\nx y z)\nA\n  b\nA\n",
+        "puts <<-A\n  in #{<<' A'}\n x\n A\n  b\n   A\n   p  1\n",
+        "p <<A\n#{<<B}\nA\nB\n   x\nA\n   p  1\n",
+        "p <<~A\n\tin #{<<~'B'  }\n \t#{1+1} q\nB\n    a\nA\n",
+    ];
+    for source in sources {
+        let config =
+            "AllCops:\n  NewCops: enable\n  SuggestExtensions: false\n  TargetRubyVersion: 2.7\n";
+        let Some(project) = Project::new(&[(".rubocop.yml", config), ("a.rb", source)]) else {
+            return;
+        };
+        let output = project.fmt(&["."]);
+        let shown = told(&output);
+        assert!(
+            shown.contains(
+                "a.rb holds text that RuboCop cannot read (a heredoc inside another one)"
+            ),
+            "{shown}"
+        );
+        assert_eq!(project.read("a.rb"), source);
+        drop(project.rasp(&["lint", "--fix", "."]));
+        assert_eq!(project.read("a.rb"), source);
     }
 }

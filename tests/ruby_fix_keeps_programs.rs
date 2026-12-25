@@ -12,14 +12,16 @@ fn rubocop() -> Option<PathBuf> {
     None
 }
 
-fn fixed(source: &str) -> Option<String> {
+fn fixed(source: &str, new_cops: &str) -> Option<String> {
     let rubocop = rubocop()?;
     let dir = tempfile::tempdir().unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
     write("a.rb", source);
     write(
         ".rubocop.yml",
-        "require: ./cops.rb\nAllCops:\n  NewCops: disable\n",
+        &format!(
+            "require: ./cops.rb\nAllCops:\n  NewCops: {new_cops}\nStyle/EmptyHeredoc:\n  AutoCorrect: always\n"
+        ),
     );
     write(
         "cops.rb",
@@ -50,7 +52,7 @@ end
 }
 
 fn assert_fixed(source: &str, expected: &str) {
-    if let Some(fixed) = fixed(source) {
+    if let Some(fixed) = fixed(source, "disable") {
         assert_eq!(fixed, expected);
     }
 }
@@ -74,7 +76,7 @@ fn a_fix_that_breaks_the_syntax_is_left_out() {
 #[test]
 fn a_fix_that_breaks_the_syntax_is_left_out_with_windows_line_ends() {
     let source = "# frozen_string_literal: true\r\n\r\nputs \"a\"\r\nold 1\r\n";
-    if let Some(fixed) = fixed(source) {
+    if let Some(fixed) = fixed(source, "disable") {
         assert_eq!(
             fixed.replace("\r\n", "\n"),
             "# frozen_string_literal: true\n\nputs 'a'\nold 1\n"
@@ -91,6 +93,27 @@ fn a_fix_keeps_the_text_of_a_heredoc() {
         &format!("{head}text = <<~TEXT\n  a\n \t \t\n  b\nTEXT\nputs text\n"),
         &format!("{head}text = <<~TEXT\n  a\n \t#{{' \t'}}\n  b\nTEXT\nputs text\n"),
     );
+    assert_fixed(
+        &format!("{head}text = <<TEXT\n  TEXT\nx  = 5;  y\nTEXT\nputs  text\n"),
+        &format!("{head}text = <<TEXT\n  TEXT\nx  = 5;  y\nTEXT\nputs text\n"),
+    );
+}
+
+#[test]
+fn a_new_cop_keeps_the_text_of_a_heredoc() {
+    let head = "# frozen_string_literal: true\n\n";
+    for (before, after) in [
+        ("<<\" A\"\ntext\n A\n", ""),
+        ("<<\" A\"\n A\n", ""),
+        ("<<~A\n  in #{<<'N'}\nN \nN\n  b\nA\n", ""),
+        ("<<\"A\"\ntext\nA\n", "<<~A\n  text\nA\n"),
+        ("<<~A\nA\n", "''\n"),
+    ] {
+        let after = if after.is_empty() { before } else { after };
+        if let Some(fixed) = fixed(&format!("{head}text = {before}puts text\n"), "enable") {
+            assert_eq!(fixed, format!("{head}text = {after}puts text\n"));
+        }
+    }
 }
 
 #[test]
@@ -208,7 +231,7 @@ fn a_call_after_a_top_level_return_stays() {
 #[test]
 fn the_line_ends_after_the_end_mark_stay() {
     let source = "# frozen_string_literal: true\r\n\r\nputs( DATA.read )\r\n__END__\r\nfoo  \r\n";
-    if let Some(fixed) = fixed(source) {
+    if let Some(fixed) = fixed(source, "disable") {
         assert!(fixed.contains("puts(DATA.read)"), "{fixed:?}");
         assert!(fixed.ends_with("foo  \r\n"), "{fixed:?}");
     }
