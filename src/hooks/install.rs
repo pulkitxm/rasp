@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::config::{GIT_HOOKS, Hooks};
 use super::git;
-use super::run::{CALLED_BY_GIT, quote};
+use super::run::quote;
 use crate::config;
 
 pub(crate) const MARKER: &str = ": rasp-managed-hook";
@@ -23,7 +23,7 @@ pub(crate) fn script(hook: &str) -> String {
             path.strip_prefix("//?/")
                 .map_or_else(|| path.clone(), str::to_owned)
         });
-    let mut text = format!("#!/bin/sh\n{MARKER}\n{CALLED_BY_GIT}=1\nexport {CALLED_BY_GIT}\n");
+    let mut text = format!("#!/bin/sh\n{MARKER}\n");
     _ = writeln!(
         text,
         "if [ -n \"$RASP_BIN\" ]; then exec \"$RASP_BIN\" hooks run {hook} \"$@\"; fi"

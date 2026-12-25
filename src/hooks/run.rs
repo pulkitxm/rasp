@@ -85,7 +85,7 @@ struct Context<'a> {
     hook: &'a str,
     args: &'a [String],
     stdin: Option<Vec<u8>>,
-    pushes_nothing: bool,
+    has_no_refs: bool,
     all_files: bool,
 }
 
@@ -619,9 +619,9 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Proces
         .args(ctx.args)
         .current_dir(&prepared.dir)
         .env("RASP_HOOK", ctx.hook)
-        .env_remove(CALLED_BY_GIT);
-    if ctx.pushes_nothing {
-        _ = command.env(PUSHES_NOTHING, "1");
+        .env_remove(NO_REFS);
+    if ctx.has_no_refs {
+        _ = command.env(NO_REFS, "1");
     }
     if ctx.hook == "pre-push"
         && let Some(remote) = ctx.args.first()
@@ -858,8 +858,7 @@ fn restage_files(top: &Path, candidates: &[String], dirty: &BTreeSet<String>) ->
 
 const FIRST_BYTE: Duration = Duration::from_secs(30);
 pub(crate) const PUSH_REMOTE: &str = "RASP_PUSH_REMOTE";
-pub(crate) const PUSHES_NOTHING: &str = "RASP_PUSHES_NOTHING";
-pub(crate) const CALLED_BY_GIT: &str = "RASP_CALLED_BY_GIT";
+pub(crate) const NO_REFS: &str = "RASP_PUSH_NO_REFS";
 const BY_HAND: Duration = Duration::from_millis(500);
 
 #[derive(Debug)]
@@ -896,9 +895,8 @@ fn read_stdin(hook: &str, args: &[String]) -> (Option<Vec<u8>>, bool) {
         Piped::Terminal => (None, false),
         Piped::Silent => (Some(Vec::new()), false),
         Piped::Data(data) => {
-            let is_first = by_git && std::env::var_os(CALLED_BY_GIT).is_some();
-            let is_nothing = is_first && data.is_empty() && hook == "pre-push";
-            (Some(data), is_nothing)
+            let has_no_refs = by_git && data.is_empty() && hook == "pre-push";
+            (Some(data), has_no_refs)
         }
     }
 }
@@ -941,13 +939,13 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     let Some(hook) = loaded.config.hooks.get(&options.hook) else {
         return Ok(ExitCode::SUCCESS);
     };
-    let (stdin, pushes_nothing) = read_stdin(&options.hook, &options.args);
+    let (stdin, has_no_refs) = read_stdin(&options.hook, &options.args);
     let ctx = Context {
         top: &top,
         hook: &options.hook,
         args: &options.args,
         stdin,
-        pushes_nothing,
+        has_no_refs,
         all_files: options.all_files,
     };
     let leftover = unstaged::dir(&top)?;

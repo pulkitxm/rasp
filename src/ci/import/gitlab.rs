@@ -51,7 +51,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     };
     let stages = reader.stages();
     let mut images = BTreeSet::new();
-    let mut made: Vec<(usize, Option<Vec<String>>, bool, Job)> = Vec::new();
+    let mut made: Vec<(usize, Option<Vec<String>>, Job)> = Vec::new();
     let mut listed: Vec<(String, usize, Option<Vec<String>>)> = Vec::new();
     for (name, job) in yaml::entries(Some(&config)) {
         if name.starts_with('.') || KEYWORDS.contains(&name.as_str()) || !job.is_mapping() {
@@ -70,21 +70,25 @@ pub(super) fn find(root: &Root) -> Result<Found> {
                 .map(|need| format!("{FILE}#{need}"))
                 .collect()
         });
-        listed.push((format!("{FILE}#{name}"), stage, needs.clone()));
+        let source = format!("{FILE}#{name}");
+        let has_artifacts = job
+            .get("artifacts")
+            .is_some_and(|artifacts| artifacts.get("paths").is_some());
+        if has_artifacts {
+            _ = found.gives.insert(source.clone());
+        }
+        listed.push((source, stage, needs.clone()));
         if let Some(why) = refused(&name, &job) {
             found.leave_out(&name, "", why);
             continue;
         }
-        let has_artifacts = job
-            .get("artifacts")
-            .is_some_and(|artifacts| artifacts.get("paths").is_some());
         images.extend(
             reader
                 .inherited(&job, "image")
                 .and_then(|image| yaml::scalar(image).or_else(|| yaml::text(image, "name"))),
         );
         for built in reader.legs(&name, &job, &mut found) {
-            made.push((stage, needs.clone(), has_artifacts, built));
+            made.push((stage, needs.clone(), built));
         }
     }
     if !images.is_empty() {
@@ -93,10 +97,10 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             images.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
-    let earlier: Vec<(usize, String)> = made
+    let earlier: Vec<(usize, String)> = listed
         .iter()
-        .filter(|(_, _, has_artifacts, _)| *has_artifacts)
-        .map(|(stage, _, _, job)| (*stage, job.source.clone()))
+        .filter(|(source, ..)| found.gives.contains(source))
+        .map(|(source, stage, _)| (*stage, source.clone()))
         .collect();
     let waits_for = |needs: Option<Vec<String>>, stage: usize| {
         needs.unwrap_or_else(|| {
@@ -113,7 +117,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         .collect();
     found.jobs = made
         .into_iter()
-        .map(|(stage, needs, _, job)| Job {
+        .map(|(stage, needs, job)| Job {
             needs: waits_for(needs, stage),
             ..job
         })
@@ -679,6 +683,7 @@ impl Reader<'_> {
             }],
             env,
             outputs,
+            takes: true,
             uncached: loses_outputs || outside.is_some(),
             outside,
             ..Job::default()

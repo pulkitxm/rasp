@@ -252,6 +252,7 @@ struct Built {
     toolchain: Option<String>,
     unchecked: Option<String>,
     lost: Lost,
+    downloads: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -265,6 +266,14 @@ struct Place<'a> {
     depth: usize,
 }
 
+fn gives_artifacts(job: &Yaml) -> bool {
+    let steps = job.get("steps").and_then(Yaml::as_sequence);
+    job.get("uses").is_some()
+        || steps.into_iter().flatten().any(|step| {
+            yaml::text(step, "uses").is_some_and(|uses| uses.contains("upload-artifact"))
+        })
+}
+
 impl Reader<'_> {
     fn jobs(&mut self) -> Result<()> {
         let workflow = self.workflow;
@@ -274,6 +283,9 @@ impl Reader<'_> {
                 .map(|need| format!("{}#{}{need}", self.file, self.prefix))
                 .collect();
             let source = format!("{}#{}{id}", self.file, self.prefix);
+            if gives_artifacts(job) {
+                _ = self.found.gives.insert(source.clone());
+            }
             drop(self.found.waits.insert(source, needs));
             self.job(&id, job)?;
         }
@@ -554,6 +566,7 @@ impl Reader<'_> {
             env: env.known,
             outputs: built.outputs,
             uncached: built.loses_outputs,
+            takes: built.downloads,
             toolchain: built.toolchain,
             outside: built.unchecked,
             ..Job::default()
@@ -608,6 +621,7 @@ impl Reader<'_> {
                     None if only_on.is_some() => {}
                     None if is_quiet => continue,
                     Some(false) | None => {
+                        built.lost.skip(&label, &run);
                         self.found.leave_out(place.job, label, only_if(&text));
                         continue;
                     }
@@ -727,6 +741,7 @@ impl Reader<'_> {
             let path = path.trim().trim_start_matches("./").trim_end_matches('/');
             let download = (place.job.to_owned(), path.trim_matches('.').to_owned());
             _ = self.found.downloads.insert(download);
+            built.downloads = true;
         }
         let is_checkout = uses.starts_with("actions/checkout@");
         if is_checkout && (with("path").is_some() || with("repository").is_some()) {
@@ -766,11 +781,14 @@ impl Reader<'_> {
                 }
             }
             Action::Refuse(why) => self.found.leave_out(place.job, label, why),
-            Action::Unknown => self.found.leave_out(
-                place.job,
-                label,
-                format!("the action {uses} has no local equivalent rasp knows"),
-            ),
+            Action::Unknown => {
+                built.lost.skip_action(label, uses);
+                self.found.leave_out(
+                    place.job,
+                    label,
+                    format!("the action {uses} has no local equivalent rasp knows"),
+                );
+            }
         }
         Ok(())
     }

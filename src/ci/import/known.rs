@@ -1845,11 +1845,12 @@ pub(super) fn edits_sources(name: &str, rest: &[String]) -> bool {
             ]);
     let edits = EDIT
         .iter()
-        .any(|(program, verbs)| *program == name && verbs.contains(&verb));
+        .any(|(program, verbs)| *program == name && verbs.contains(&verb))
+        && !(verb == "dedupe" && has(&["--check", "-c"]));
     let adds = ADD_WHAT_THEY_ARE_GIVEN.contains(&name)
         && matches!(verb, "install" | "i")
         && given.len() > 1
-        && !has(&["--no-save"]);
+        && !has(&["--no-save", "-g", "--global"]);
     let locks =
         LOCK.contains(&name) && verb == "lock" && !has(&["--check", "--locked", "--frozen"]);
     let fixes = matches!(name, "npm" | "pnpm") && verb == "audit" && (given.contains(&"fix"));

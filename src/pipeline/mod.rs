@@ -1252,7 +1252,7 @@ pub(crate) fn execute(
                     progressed |= !matches!(next, Next::Wait);
                     if matches!(next, Next::Start) {
                         let node = graph.nodes.get(index).context("missing task")?;
-                        work.before(node.spec.source.as_deref());
+                        work.before(node.spec.source.as_deref(), &mut out)?;
                         let _worker = scope.spawn(worker(index, node, &ctx, sender.clone()));
                     }
                 }

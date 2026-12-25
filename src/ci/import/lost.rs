@@ -3,10 +3,11 @@ use std::path::Path;
 use super::commands::only_prepares;
 use super::risk::is_an_install;
 use super::script::Step;
-use super::shell::{commands, program};
+use super::shell::{Command, commands, program};
 
 const BUILD: &[&str] = &[
     "assemble",
+    "bake",
     "bootstrap",
     "build",
     "bundle",
@@ -16,29 +17,119 @@ const BUILD: &[&str] = &[
     "codegen",
     "compile",
     "configure",
+    "dist",
     "g++",
     "gcc",
     "generate",
+    "grunt",
+    "gulp",
+    "mage",
     "make",
     "meson",
     "ninja",
+    "package",
     "prepare",
     "rollup",
     "tsc",
+    "wasm",
     "webpack",
 ];
 const CHECK: &[&str] = &[
-    "check", "clean", "deploy", "doc", "docs", "fmt", "format", "lint", "publish", "test", "tests",
+    "audit",
+    "bench",
+    "check",
+    "clean",
+    "clippy",
+    "coverage",
+    "deploy",
+    "doc",
+    "docs",
+    "e2e",
+    "fmt",
+    "format",
+    "lint",
+    "publish",
+    "scan",
+    "spec",
+    "test",
+    "tests",
+    "typecheck",
     "upload",
+    "verify",
 ];
-const FETCH: &[&str] = &["add", "ci", "get", "i", "install"];
-const SAYS: &[&str] = &["echo", "printf"];
+const FETCH: &[&str] = &["add", "ci", "get", "i", "install", "update", "upgrade"];
+const CHECKERS: &[&str] = &[
+    "actionlint",
+    "ansible-lint",
+    "biome",
+    "black",
+    "codecov",
+    "codespell",
+    "coveralls",
+    "ctest",
+    "curl",
+    "docker",
+    "eslint",
+    "flake8",
+    "gh",
+    "git",
+    "golangci-lint",
+    "gpg",
+    "hadolint",
+    "isort",
+    "jest",
+    "jq",
+    "kill",
+    "killall",
+    "markdownlint",
+    "mocha",
+    "mypy",
+    "nox",
+    "oxfmt",
+    "oxlint",
+    "phpcs",
+    "phpstan",
+    "phpunit",
+    "playwright",
+    "pre-commit",
+    "prettier",
+    "ps",
+    "psalm",
+    "pylint",
+    "pyright",
+    "pytest",
+    "rm",
+    "rspec",
+    "rubocop",
+    "ruff",
+    "rustfmt",
+    "semgrep",
+    "shellcheck",
+    "shfmt",
+    "sleep",
+    "sudo",
+    "tox",
+    "trivy",
+    "typos",
+    "vitest",
+    "vulture",
+    "wget",
+    "yamllint",
+    "zizmor",
+];
 const BUILD_BY_THEMSELVES: &[&str] = &["cargo", "go"];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Builds,
+    Checks,
+    Unknown,
+}
 
 #[derive(Debug)]
 struct Script {
     label: String,
-    builds: bool,
+    may_build: bool,
 }
 
 #[derive(Debug, Default)]
@@ -54,28 +145,58 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '+'))
 }
 
-fn builds(run: &str) -> bool {
-    commands(run).iter().any(|command| {
-        let Some((first, rest)) = command.words.split_first() else {
-            return false;
-        };
-        let name = program(first);
-        let given = || {
-            rest.iter()
-                .filter(|word| !word.starts_with('-') && !word.contains('='))
-        };
-        let names = |wanted: &[&str]| {
-            given()
-                .take(3)
-                .any(|word| words(word).any(|part| wanted.contains(&part)))
-        };
-        let is_a_maker = words(name).any(|part| BUILD.contains(&part));
-        let fetches = !is_a_maker && given().take(3).any(|word| FETCH.contains(&word.as_str()));
-        !fetches
-            && !BUILD_BY_THEMSELVES.contains(&name)
-            && !SAYS.contains(&name)
-            && (is_a_maker && !names(CHECK) || names(BUILD))
+fn kind_of_word(word: &str) -> Option<Kind> {
+    words(word).find_map(|part| {
+        if BUILD.contains(&part) {
+            Some(Kind::Builds)
+        } else {
+            CHECK.contains(&part).then_some(Kind::Checks)
+        }
     })
+}
+
+fn kind_of_command(command: &Command) -> Kind {
+    let Some((first, rest)) = command.words.split_first() else {
+        return Kind::Checks;
+    };
+    let name = program(first);
+    let given: Vec<&str> = rest
+        .iter()
+        .map(String::as_str)
+        .filter(|word| !word.starts_with('-') && !word.contains('='))
+        .take(3)
+        .collect();
+    let by_name = kind_of_word(name);
+    let fetches = given.iter().any(|word| FETCH.contains(word));
+    let told: Vec<Kind> = given.iter().filter_map(|word| kind_of_word(word)).collect();
+    let is_a_checker = CHECKERS.contains(&name) && name != "docker";
+    if is_a_checker
+        || by_name != Some(Kind::Builds) && fetches
+        || BUILD_BY_THEMSELVES.contains(&name)
+    {
+        Kind::Checks
+    } else if told.contains(&Kind::Builds) {
+        Kind::Builds
+    } else if !told.is_empty() || given.iter().any(|word| CHECKERS.contains(word)) {
+        Kind::Checks
+    } else {
+        by_name.unwrap_or(Kind::Unknown)
+    }
+}
+
+fn kind_of(run: &str) -> Kind {
+    let mut kind = Kind::Checks;
+    for command in commands(run) {
+        match kind_of_command(&command) {
+            Kind::Builds => return Kind::Builds,
+            Kind::Unknown => kind = Kind::Unknown,
+            Kind::Checks => {}
+        }
+    }
+    if kind == Kind::Unknown && only_prepares(run) {
+        return Kind::Checks;
+    }
+    kind
 }
 
 fn runs_what_is_built(step: &Step, root: &Path) -> bool {
@@ -90,18 +211,36 @@ fn runs_what_is_built(step: &Step, root: &Path) -> bool {
 
 impl Lost {
     pub(super) fn add(&mut self, label: &str, run: &str, why: &str) {
-        let builds = builds(run);
-        if builds || is_work(why) {
+        let kind = kind_of(run);
+        if kind == Kind::Builds || is_work(why) {
             self.scripts.push(Script {
                 label: label.to_owned(),
-                builds,
+                may_build: kind != Kind::Checks,
+            });
+        }
+    }
+
+    pub(super) fn skip(&mut self, label: &str, run: &str) {
+        if kind_of(run) == Kind::Builds {
+            self.scripts.push(Script {
+                label: label.to_owned(),
+                may_build: true,
+            });
+        }
+    }
+
+    pub(super) fn skip_action(&mut self, label: &str, uses: &str) {
+        if words(uses).any(|part| ["bake", "build", "compile", "wasm"].contains(&part)) {
+            self.scripts.push(Script {
+                label: label.to_owned(),
+                may_build: true,
             });
         }
     }
 
     pub(super) fn needed_by(&self, step: &Step, root: &Path) -> Option<String> {
         let last = self.scripts.last().filter(|_| !only_prepares(&step.run))?;
-        let builds = self.scripts.iter().rfind(|script| script.builds);
+        let builds = self.scripts.iter().rfind(|script| script.may_build);
         let script = builds.or_else(|| runs_what_is_built(step, root).then_some(last))?;
         Some(format!(
             "`{}` is left out, and a later step may need what it builds",
@@ -112,7 +251,7 @@ impl Lost {
 
 #[cfg(test)]
 mod tests {
-    use super::builds;
+    use super::{Kind, kind_of};
 
     #[test]
     fn a_step_that_builds_is_told_from_one_that_checks() {
@@ -127,8 +266,12 @@ mod tests {
             "cmake --build out",
             "gcc -o app app.c",
             "sudo apt-get install -y gcc && make build",
+            "npm run dist",
+            "npx gulp",
+            "make test build",
+            "node scripts/build.js",
         ] {
-            assert!(builds(run), "{run}");
+            assert!(kind_of(run) == Kind::Builds, "{run}");
         }
         for run in [
             "make lint",
@@ -141,9 +284,12 @@ mod tests {
             "pip install build",
             "npm install -g webpack",
             "make deploy",
+            "frob check-build-files",
+            "go get -v -t -d ./...",
+            "npx eslint src/build",
             "prettier --write src",
         ] {
-            assert!(!builds(run), "{run}");
+            assert!(kind_of(run) == Kind::Checks, "{run}");
         }
     }
 }

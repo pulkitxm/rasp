@@ -945,6 +945,43 @@ fn work_an_imported_task_overwrites_is_kept() {
 }
 
 #[test]
+fn files_git_was_told_to_overlook_are_kept_too() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo new > settings.txt\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n",
+    );
+    write(root, "settings.txt", "committed\n");
+    drop(git(root, &["add", "-A"]));
+    drop(git(root, &["commit", "-q", "-m", "start"]));
+    drop(git(
+        root,
+        &["update-index", "--skip-worktree", "settings.txt"],
+    ));
+    write(root, "settings.txt", "mine\n");
+    let said = exits(root, &["ci"], 0);
+    assert!(said.contains("settings.txt (as it was before:"), "{said}");
+}
+
+#[test]
+fn work_that_cannot_be_kept_is_said_before_the_run() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.docs]\nsource = \".github/workflows/ci.yml#docs\"\nrun = \"echo fine\"\n\n[pipelines.ci]\ntasks = [\"docs\"]\n",
+    );
+    let said = exits(root, &["ci"], 0);
+    assert!(
+        said.contains("rasp cannot keep copies of your files here"),
+        "{said}"
+    );
+}
+
+#[test]
 fn work_that_no_task_touches_leaves_no_copies() {
     let dir = repo();
     let root = dir.path();

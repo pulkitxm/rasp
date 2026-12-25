@@ -19,6 +19,7 @@ const MOST_NAMED: usize = 10;
 struct Kept {
     name: String,
     is_copied: bool,
+    link: Option<PathBuf>,
     stamp: Option<(u64, SystemTime)>,
 }
 
@@ -46,16 +47,27 @@ impl<'a> Guard<'a> {
         }
     }
 
-    pub(crate) fn before(&mut self, source: Option<&str>) {
+    pub(crate) fn before(&mut self, source: Option<&str>, out: &mut dyn Write) -> Result<()> {
         if source.is_some() && !self.is_asked {
             self.is_asked = true;
             self.work = Work::keep(self.root);
+            if self.work.is_none() {
+                warn(out)?;
+            }
         }
+        Ok(())
     }
 
     pub(crate) fn compare(self, out: &mut dyn Write) -> Result<()> {
         self.work.map_or(Ok(()), |work| work.compare(out))
     }
+}
+
+fn warn(out: &mut dyn Write) -> Result<()> {
+    Ok(writeln!(
+        out,
+        "note: rasp cannot keep copies of your files here (no git repository, or the cache folder cannot be written), so commit or save your work before imported tasks run"
+    )?)
 }
 
 fn stamp(path: &Path) -> Option<(u64, SystemTime)> {
@@ -70,6 +82,16 @@ fn differing(top: &Path) -> Result<BTreeSet<String>> {
         &["diff", "--cached", "--name-only", "-z", "--no-renames"],
     )?);
     Ok(names.into_iter().collect())
+}
+
+fn hidden_from_git(top: &Path) -> Result<Vec<String>> {
+    let listed = git::paths(top, &["ls-files", "-z", "-v"])?;
+    Ok(listed
+        .into_iter()
+        .filter(|line| line.starts_with(|tag: char| tag == 'S' || tag.is_ascii_lowercase()))
+        .filter_map(|line| Some(line.get(2..)?.to_owned()))
+        .filter(|name| top.join(name).symlink_metadata().is_ok())
+        .collect())
 }
 
 fn is_same(one: &Path, other: &Path) -> bool {
@@ -102,22 +124,26 @@ impl Work {
         let cache = pipeline::prepared_cache(root).ok()?.join(FOLDER);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
         let folder = cache.join(format!("{:015}-{}", now.as_millis(), std::process::id()));
+        std::fs::create_dir_all(&cache).ok()?;
         prune(&cache);
         let is_new = |name: &String| !changed.contains(name);
-        let new = new.into_iter().filter(is_new).take(MOST_NEW_FILES);
+        let hidden = hidden_from_git(&top).ok()?;
+        let new = hidden.into_iter().chain(new).filter(is_new);
         let mut left = MOST_BYTES;
         let kept = changed
             .iter()
             .cloned()
             .chain(new)
-            .filter_map(|name| {
+            .enumerate()
+            .filter_map(|(position, name)| {
                 let path = top.join(&name);
                 let found = path.symlink_metadata().ok()?;
                 if found.is_dir() {
                     return None;
                 }
                 let stamp = stamp(&path);
-                let is_copied = found.is_file() && found.len() <= left && {
+                let is_wanted = position < changed.len() + MOST_NEW_FILES;
+                let is_copied = is_wanted && found.is_file() && found.len() <= left && {
                     let copy = folder.join(&name);
                     copy.parent()
                         .is_some_and(|parent| std::fs::create_dir_all(parent).is_ok())
@@ -129,6 +155,7 @@ impl Work {
                 Some(Kept {
                     name,
                     is_copied,
+                    link: path.read_link().ok(),
                     stamp,
                 })
             })
@@ -178,6 +205,8 @@ impl Work {
                     "as it was before: {}",
                     self.folder.join(&kept.name).display()
                 )
+            } else if let Some(link) = &kept.link {
+                format!("it was a link to {}", link.display())
             } else {
                 "no copy of it was kept".to_owned()
             };

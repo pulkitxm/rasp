@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use crate::hooks::git;
-use crate::hooks::run::{PUSH_REMOTE, PUSHES_NOTHING};
+use crate::hooks::run::{NO_REFS, PUSH_REMOTE};
 use crate::pipeline::Loaded;
 use crate::pipeline::config::DEFAULT_PIPELINE;
 use crate::workspaces::Workspace;
@@ -78,6 +78,13 @@ fn merge_base(top: &Path, commits: &[&str]) -> Option<String> {
         .and_then(|text| text.lines().next().map(str::to_owned))
 }
 
+fn remotes() -> String {
+    std::env::var(PUSH_REMOTE).map_or_else(
+        |_| "--remotes".to_owned(),
+        |remote| format!("--remotes={remote}"),
+    )
+}
+
 fn base(top: &Path, pushed: &Ref) -> Option<String> {
     if !is_zero(&pushed.remote_sha) && commit(top, &pushed.remote_sha).is_some() {
         let is_ancestor = [
@@ -90,10 +97,7 @@ fn base(top: &Path, pushed: &Ref) -> Option<String> {
             .is_ok()
             .then(|| pushed.remote_sha.clone());
     }
-    let there = std::env::var(PUSH_REMOTE).map_or_else(
-        |_| "--remotes".to_owned(),
-        |remote| format!("--remotes={remote}"),
-    );
+    let there = remotes();
     let new = |option: &str| {
         let args = ["rev-list", option, &pushed.sha, "--not", &there, "--"];
         git::text(top, &args).ok()
@@ -156,6 +160,11 @@ fn reaches_everything(top: &Path, root: &Path, base: &str) -> bool {
         })
 }
 
+fn is_on_a_remote(top: &Path) -> bool {
+    let missing = ["rev-list", "--max-count=1", "HEAD", "--not", &remotes()];
+    git::text(top, &missing).is_ok_and(|found| found.trim().is_empty())
+}
+
 pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
     let mut out = std::io::stdout().lock();
     let Ok(top) = git::toplevel(&loaded.root) else {
@@ -164,8 +173,11 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
             base: None,
         }]);
     };
-    if std::env::var_os(PUSHES_NOTHING).is_some() {
-        writeln!(out, "git has nothing to push, so there is nothing to run")?;
+    if std::env::var_os(NO_REFS).is_some() && is_on_a_remote(&top) {
+        writeln!(
+            out,
+            "git named nothing to push and this commit is on a remote already, so there is nothing to run"
+        )?;
         return Ok(Vec::new());
     }
     let patience = if std::env::var_os("RASP_HOOK").is_some() {

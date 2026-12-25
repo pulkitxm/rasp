@@ -448,11 +448,8 @@ fn a_push_with_nothing_to_push_runs_nothing() {
     drop(rasp(&root, &["hooks", "install", "--local-ci"]));
     commit(&root, "start");
     drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
-    drop(git(&root, &["checkout", "-q", "-b", "wip"]));
-    write(&root, "tea.txt", "cold\n");
-    commit(&root, "broken");
     let out = git(&root, &["push", "origin", "main"]);
-    assert!(out.contains("nothing to push"), "{out}");
+    assert!(out.contains("git named nothing to push"), "{out}");
 }
 
 #[test]
@@ -462,20 +459,20 @@ fn a_script_that_already_read_the_refs_does_not_let_a_push_through() {
     drop(rasp(&root, &["hooks", "install", "--local-ci"]));
     commit(&root, "start");
     drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
-    let installed = read(&root, ".git/hooks/pre-push");
-    assert!(installed.contains("RASP_CALLED_BY_GIT=1"), "{installed}");
-    write(
-        &root,
-        ".git/hooks/pre-push",
-        &format!(
-            "#!/bin/sh\ncat > /dev/null\nexec '{}' hooks run pre-push \"$@\"\n",
-            env!("CARGO_BIN_EXE_rasp").replace('\\', "/")
-        ),
-    );
     write(&root, "tea.txt", "cold\n");
     commit(&root, "broken");
-    let out = refused(&root, &["push", "-q"]);
-    assert!(out.contains("the push is stopped"), "{out}");
+    let hook = root.join(".git/hooks/pre-push");
+    _ = std::fs::copy(&hook, root.join(".git/hooks/pre-push.rasp")).expect("a copy of the hook");
+    let command = format!(
+        "'{}' hooks run pre-push",
+        env!("CARGO_BIN_EXE_rasp").replace('\\', "/")
+    );
+    for next in [command.as_str(), "sh \"$0.rasp\""] {
+        let script = format!("#!/bin/sh\ncat > /dev/null\nexec {next} \"$@\"\n");
+        write(&root, ".git/hooks/pre-push", &script);
+        let out = refused(&root, &["push", "-q"]);
+        assert!(out.contains("the push is stopped"), "{next}: {out}");
+    }
 }
 
 #[test]

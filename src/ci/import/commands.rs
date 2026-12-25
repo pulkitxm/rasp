@@ -172,10 +172,21 @@ fn is_a_download(command: &Command) -> bool {
     command.words.get(2).is_some_and(|word| word == "download")
 }
 
+pub(super) fn only_reports(script: &str) -> bool {
+    commands(script).iter().all(|command| {
+        let name = command.words.first().map_or("", |word| program(word));
+        matches!(
+            name,
+            "" | ":" | "[" | "[[" | "echo" | "exit" | "false" | "jq" | "printf" | "test" | "true"
+        )
+    })
+}
+
 pub(super) fn only_prepares(script: &str) -> bool {
     const LOOK: &[&str] = &[
-        "", ":", "cat", "cd", "command", "date", "echo", "env", "export", "gdb", "hash", "lldb",
-        "ls", "mkdir", "printenv", "pwd", "set", "true", "type", "uname", "which",
+        "", ":", "cat", "cd", "chmod", "command", "cp", "date", "echo", "env", "export", "gdb",
+        "hash", "lldb", "ls", "mkdir", "mv", "printenv", "pwd", "rm", "set", "tar", "touch",
+        "true", "type", "uname", "unzip", "which",
     ];
     commands(script).iter().all(|command| {
         let name = command.words.first().map_or("", |word| program(word));
@@ -186,6 +197,21 @@ pub(super) fn only_prepares(script: &str) -> bool {
         command.writes.is_empty() && asks_version(command)
             || installs
             || LOOK.contains(&name)
+            || matches!(
+                (name, verb),
+                (
+                    "git",
+                    "branch"
+                        | "config"
+                        | "describe"
+                        | "fetch"
+                        | "log"
+                        | "rev-parse"
+                        | "show"
+                        | "status"
+                ) | ("deno", "install")
+                    | ("exit", "0")
+            )
             || matches!(
                 name,
                 "autogen.sh" | "autoreconf" | "bootstrap" | "bootstrap.sh" | "config" | "configure"

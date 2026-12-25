@@ -97,6 +97,7 @@ struct Job {
     env: BTreeMap<String, String>,
     pass_env: Vec<String>,
     needs: Vec<String>,
+    takes: bool,
     outputs: Vec<String>,
     uncached: bool,
     toolchain: Option<String>,
@@ -122,6 +123,7 @@ struct Found {
     computed: BTreeMap<String, BTreeSet<String>>,
     waits: BTreeMap<String, Vec<String>>,
     downloads: BTreeSet<(String, String)>,
+    gives: BTreeSet<String>,
 }
 
 impl Found {
@@ -602,6 +604,64 @@ fn note_needs_outside(found: &mut Found) {
     }
 }
 
+fn without_what_it_needs(
+    job: &Job,
+    runs: &BTreeSet<String>,
+    gives: &BTreeSet<String>,
+) -> Option<String> {
+    let lacks = |need: &&String| !runs.contains(*need);
+    let named = |need: &String| {
+        need.split_once('#')
+            .map_or(need.as_str(), |(_, name)| name)
+            .to_owned()
+    };
+    let gave = job
+        .needs
+        .iter()
+        .filter(|need| gives.contains(*need))
+        .find(lacks);
+    if let Some(need) = gave.filter(|_| job.takes) {
+        return Some(format!(
+            "uses what {} makes, which is not in the ci pipeline",
+            named(need)
+        ));
+    }
+    let need = job.needs.iter().find(lacks)?;
+    let only_reports = job
+        .steps
+        .iter()
+        .all(|step| commands::only_reports(&step.run));
+    only_reports.then(|| {
+        format!(
+            "only reports on other jobs, and {} is not in the ci pipeline",
+            named(need)
+        )
+    })
+}
+
+fn leave_out_what_lacks_its_needs(found: &mut Found, own: &BTreeMap<String, String>) {
+    loop {
+        let runs: BTreeSet<String> = found
+            .jobs
+            .iter()
+            .filter(|job| job.outside.is_none())
+            .map(|job| job.source.clone())
+            .chain(own.keys().cloned())
+            .collect();
+        let mut has_changed = false;
+        for job in found.jobs.iter_mut().filter(|job| job.outside.is_none()) {
+            if let Some(why) = without_what_it_needs(job, &runs, &found.gives) {
+                job.outside = Some(why);
+                job.uncached = true;
+                has_changed = true;
+            }
+        }
+        if !has_changed {
+            return;
+        }
+    }
+}
+
 fn wait_past_what_is_left_out(found: &mut Found, own: &BTreeMap<String, String>) {
     let runs: BTreeSet<String> = found
         .jobs
@@ -653,6 +713,7 @@ fn note_missing_needs(found: &mut Found, own: &BTreeMap<String, String>) {
 fn assemble(root: &Root, found: &mut Found, target: &merge::Target) -> Imported {
     let own = keep_own(found, &target.own());
     folders::keep_builds_apart(found, root);
+    leave_out_what_lacks_its_needs(found, &own);
     wait_past_what_is_left_out(found, &own);
     keep_apart(found);
     one_install_per_folder(found);

@@ -2104,6 +2104,51 @@ fn a_build_lost_to_a_secret_or_an_install_is_a_lost_build() {
 }
 
 #[test]
+fn a_job_never_tests_what_a_job_that_is_left_out_would_build() {
+    let github = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: frob build\n      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n  smoke:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/download-artifact@v4\n        with:\n          path: dist\n      - run: npm test\n";
+    let gitlab = "stages: [build, test]\nbuild:\n  stage: build\n  script: [frob build]\n  artifacts:\n    paths: [dist]\nsmoke:\n  stage: test\n  script: [npm test]\n";
+    for (file, text) in [
+        (".github/workflows/ci.yml", github),
+        (".gitlab-ci.yml", gitlab),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(
+            root,
+            "package.json",
+            "{ \"scripts\": { \"test\": \"node test.js\" } }\n",
+        );
+        write(root, file, text);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains("uses what build makes, which is not in the ci pipeline"),
+            "{said}"
+        );
+        assert!(!read(root, "rasp.toml").contains("cache = true"), "{file}");
+    }
+}
+
+#[test]
+fn a_job_that_says_all_passed_needs_the_others() {
+    let text = |run: &str| {
+        format!(
+            "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {run}\n  passed:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo \"all passed\"\n"
+        )
+    };
+    for (run, is_outside) in [("frob test", true), ("cargo test", false)] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, ".github/workflows/ci.yml", &text(run));
+        let said = ok(root, &["ci", "import"]);
+        assert_eq!(
+            said.contains("only reports on other jobs, and test is not in the ci pipeline"),
+            is_outside,
+            "{said}"
+        );
+    }
+}
+
+#[test]
 fn a_verbose_test_run_is_no_look_at_versions() {
     for run in ["pytest -v", "ctest -V", "tox -v"] {
         let dir = project(".");
