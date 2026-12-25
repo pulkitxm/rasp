@@ -299,6 +299,13 @@ jobs:
             org.opencontainers.image.source=https://github.com/pulkitxm/rasp
             org.opencontainers.image.licenses=${{ steps.stage.outputs.licenses }}
             org.opencontainers.image.version=${{ steps.stage.outputs.version }}
+      - name: Check the notices in the published image
+        env:
+          TAGS: ${{ steps.hub.outputs.tags }}
+        run: |
+          container="$(docker create "${TAGS%%,*}")"
+          docker cp "$container:/usr/share/licenses/rasp/THIRD-PARTY-LICENSES.txt" - | tar -xO | cmp - THIRD-PARTY-LICENSES.txt
+          docker rm "$container"
       - name: Run the published image
         env:
           TAGS: ${{ steps.hub.outputs.tags }}

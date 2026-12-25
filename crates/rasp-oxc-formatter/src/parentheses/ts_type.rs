@@ -13,7 +13,7 @@ use crate::{
 /// `(| number)[]`) don't exist — the parser unwraps them. In oxc's AST, they do exist, so inner
 /// types need to "see through" them when checking `needs_parentheses` to get the correct parent
 /// context.
-pub fn effective_parent<'b, 'a>(parent: &'b AstNodes<'b, 'a>) -> &'b AstNodes<'b, 'a> {
+fn effective_parent<'b, 'a>(parent: &'b AstNodes<'b, 'a>) -> &'b AstNodes<'b, 'a> {
     match parent {
         AstNodes::TSUnionType(union) if union.types.len() <= 1 => effective_parent(union.parent()),
         AstNodes::TSIntersectionType(intersection) if intersection.types.len() <= 1 => {
@@ -140,12 +140,12 @@ fn function_like_type_needs_parentheses<'a>(
     match parent {
         // In conditional types
         AstNodes::TSConditionalType(conditional) => {
-            let is_check_type = conditional.check_type().span().contains_inclusive(span);
+            let is_check_type = conditional.check_type().span() == span;
             if is_check_type {
                 return true;
             }
 
-            let is_extends_type = conditional.extends_type().span().contains_inclusive(span);
+            let is_extends_type = conditional.extends_type().span() == span;
             if is_extends_type {
                 // Need parentheses if the return type, or the type that a predicate names, is TSInferType with constraint
                 let returned = return_type.and_then(|it| match &it.type_annotation {
@@ -177,9 +177,7 @@ fn operator_type_or_higher_needs_parens(span: Span, parent: &AstNodes) -> bool {
         | AstNodes::TSRestType(_)
         | AstNodes::TSOptionalType(_) => true,
         // Indexed access requires parens if this is the object type
-        AstNodes::TSIndexedAccessType(indexed) => {
-            indexed.object_type.span().contains_inclusive(span)
-        }
+        AstNodes::TSIndexedAccessType(indexed) => indexed.object_type.span() == span,
         _ => false,
     }
 }
@@ -203,14 +201,13 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSConditionalType<'_>> {
         let parent = effective_parent(self.parent());
         match parent {
             AstNodes::TSConditionalType(ty) => {
-                ty.extends_type().span().contains_inclusive(self.span())
-                    || ty.check_type().span().contains_inclusive(self.span())
+                ty.extends_type().span() == self.span() || ty.check_type().span() == self.span()
             }
             // A conditional type is not allowed bare in a type parameter's constraint position:
             // `<T extends (A extends B ? C : D)>` requires the parentheses.
             // The default position (`= ...`) does not.
             AstNodes::TSTypeParameter(param) => {
-                param.constraint().is_some_and(|c| c.span().contains_inclusive(self.span()))
+                param.constraint().is_some_and(|c| c.span() == self.span())
             }
             AstNodes::TSUnionType(union) => union.types.len() > 1,
             AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,
@@ -241,7 +238,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSTypeQuery<'_>> {
             AstNodes::TSIndexedAccessType(indexed) => {
                 // The typeof operator only needs parens if it's the object of the indexed access.
                 // If it's the index_type, then the braces already act as the visual precedence.
-                indexed.object_type().span().contains_inclusive(self.span())
+                indexed.object_type().span() == self.span()
             }
             _ => false,
         }

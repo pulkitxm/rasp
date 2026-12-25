@@ -11,9 +11,9 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
-    print::{host_pipe, sole_member},
+    print::host_pipe,
     utils::format_node_without_trailing_comments::{
-        FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments, write_type_behind_keyword,
+        FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
     },
     write,
 };
@@ -120,16 +120,18 @@ fn format_trailing_comments<'a>(
 ) {
     let mut get_comments = |f: &mut JsFormatter<'_, 'a>| -> &'a [Comment] {
         let comments = f.context().comments().unprinted_comments();
-        let Some(first) = comments.first() else {
+        if comments.is_empty() {
             return &[];
-        };
-        start = start.min(first.span.start);
+        }
 
         let source_text = f.context().source_text();
         let mut index_before_operator = None;
         for (index, comment) in comments.iter().enumerate() {
-            // This comment is after the `end` position, so we stop here and return the comments before this comment
-            if comment.span.end > end {
+            // This comment is after the `end` position, or a type cast comment that stays with its parentheses,
+            // so we stop here and return the comments before this comment
+            if comment.span.end > end
+                || f.comments().is_type_cast_comment_followed_by_paren(comment)
+            {
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
 
@@ -347,19 +349,20 @@ impl<'a> FormatConditionalLike<'a, '_> {
                     (conditional.test.span().end, conditional.consequent.span().start)
                 }
                 ConditionalLike::TSConditionalType(conditional) => {
-                    let check_type = FormatBeforeSameLineToken {
-                        node: &conditional.check_type(),
-                        node_end: sole_member(&conditional.check_type).span().end,
-                        next_start: conditional.extends_type.span().start,
-                        keeps_comments_in_parentheses: false,
-                    };
-                    let extends_type = conditional.extends_type();
-                    let extends_type = FormatNodeWithoutTrailingComments(&extends_type);
-                    if check_type.leaves_line_comments_to(&conditional.extends_type, f) {
-                        write!(f, [check_type, space(), "extends", space(), extends_type]);
-                    } else {
-                        write_type_behind_keyword(&check_type, "extends", &extends_type, f);
-                    }
+                    write!(
+                        f,
+                        [
+                            FormatBeforeSameLineToken {
+                                node: &conditional.check_type(),
+                                next_start: conditional.extends_type.span().start,
+                                keeps_comments_in_parentheses: false,
+                            },
+                            space(),
+                            "extends",
+                            space(),
+                            FormatNodeWithoutTrailingComments(&conditional.extends_type())
+                        ]
+                    );
                     (conditional.extends_type.span().end, conditional.true_type.span().start)
                 }
             };

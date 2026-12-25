@@ -38,7 +38,7 @@ mod template;
 mod yaml_quotes;
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -560,7 +560,9 @@ impl Failed {
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
-            message: format!("{error:#}"),
+            message: error
+                .downcast_ref::<crate::child::Stopped>()
+                .map_or_else(|| format!("{error:#}"), ToString::to_string),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
@@ -595,7 +597,6 @@ enum FileOutcome {
     Config(ConfigError),
     NotText(String),
     Left(String),
-    Stopped(String, String),
 }
 
 impl FileOutcome {
@@ -603,10 +604,7 @@ impl FileOutcome {
         if let Some(config) = error.downcast_ref::<ConfigError>() {
             return Self::Config(config.clone());
         }
-        error.downcast_ref::<crate::child::Stopped>().map_or_else(
-            || Self::Failed(Failed::external(rel, error)),
-            |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
-        )
+        Self::Failed(Failed::external(rel, error))
     }
 }
 
@@ -780,11 +778,6 @@ fn unsupported(parser: Parser) -> String {
 
 fn unchecked_failure(root: &Path, outcome: FileOutcome, resolver: &Resolver) -> FileOutcome {
     let failed = match outcome {
-        FileOutcome::Stopped(path, reason) => Failed {
-            path,
-            message: format!("{reason}, so the file was not checked"),
-            missing: None,
-        },
         FileOutcome::NotText(path) if left_out(root, &path, resolver) => {
             return FileOutcome::Skipped;
         }
@@ -929,8 +922,8 @@ pub(crate) fn run(
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
+    fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
-    let (c_family, files) = split_small_c_family(files);
     let (php, files) = split_php(files);
     let results = result_cache(request.root, view);
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
@@ -957,11 +950,6 @@ pub(crate) fn run(
                     }
                     uncached(resolver, view, path, rel, *kind)
                 })
-                .chain(clang_format_batches(&c_family).flat_map_iter(|batch| {
-                    progress(done.fetch_add(batch.len(), Ordering::Relaxed) + batch.len());
-                    let tool = crate::tools::Formatter::ClangFormat;
-                    format_batch(tool, batch, view, &caches, resolver.external())
-                }))
                 .chain(
                     php_batches(&php)
                         .into_par_iter()
@@ -1031,10 +1019,6 @@ fn tally(root: &Path, resolver: &Resolver, mode: &Mode, outcomes: Outcomes) -> R
                 report
                     .notes
                     .extend(not_text_reason(root, &path).map(|reason| stable::left(&path, reason)));
-                continue;
-            }
-            FileOutcome::Stopped(path, reason) => {
-                report.notes.push(format!("skipped: {path} ({reason})"));
                 continue;
             }
             FileOutcome::Left(note) => {
@@ -1302,6 +1286,26 @@ fn external_caches(
     external_cache::Caches::open(root, external, resolver.external())
 }
 
+fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Caches) {
+    let mut wanted = BTreeMap::new();
+    for (path, rel, kind) in files {
+        if let Kind::External(formatter) = kind
+            && let Some(tool) = crate::tools::formatter_tool(*formatter)
+            && !*wanted
+                .entry(tool.name)
+                .or_insert_with(|| tool.is_installed())
+            && matches!(
+                caches.lookup(*formatter, path, rel),
+                external_cache::Cached::Miss(_)
+            )
+            && source(*formatter, path, rel).is_some()
+        {
+            _ = wanted.insert(tool.name, true);
+            crate::tools::managed::prefetch([tool]);
+        }
+    }
+}
+
 fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
     engine::read_source(path, rel).filter(|text| !crate::tools::is_encoded(tool, text))
 }
@@ -1365,22 +1369,7 @@ fn result_cache(root: &Path, mode: &Mode) -> Option<crate::cache::ResultCache> {
 
 type Files = Vec<(PathBuf, String, Kind)>;
 
-const CLANG_FORMAT_BATCHED_SIZE: u64 = 64 * 1024;
 const PHP_BATCH_BYTES: u64 = 1024 * 1024;
-
-fn split_small_c_family(files: Files) -> (Files, Files) {
-    files.into_iter().partition(|(path, _, kind)| {
-        *kind == Kind::External(crate::tools::Formatter::ClangFormat)
-            && std::fs::metadata(path).is_ok_and(|meta| meta.len() <= CLANG_FORMAT_BATCHED_SIZE)
-    })
-}
-
-fn clang_format_batches(
-    files: &[(PathBuf, String, Kind)],
-) -> rayon::slice::Chunks<'_, (PathBuf, String, Kind)> {
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    files.par_chunks(files.len().div_ceil(cores * 4).clamp(1, 32))
-}
 
 fn split_php(files: Files) -> (Files, Files) {
     #[cfg(feature = "php")]

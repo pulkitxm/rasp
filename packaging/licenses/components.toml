@@ -37,6 +37,76 @@ license = "BSD-3-Clause AND MIT AND Apache-2.0"
 files = ["crates/rasp-dart/LICENSE-lint-sets"]
 
 [[component]]
+name = "protocompile"
+url = "https://github.com/bufbuild/protocompile"
+version = "v0.14.2-0.20261126171244-e0dc630fbef2"
+commit = "e0dc630fbef26bc2cd853c5aa506decbf65129e6"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "buf"
+url = "https://github.com/bufbuild/buf"
+version = "v1.76.0"
+commit = "494aebd61a97f37ecc89458445b1a659d9d23633"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "cel-go"
+url = "https://github.com/cel-expr/cel-go"
+version = "v0.33.4"
+commit = "720ee4f684072e71fb506e773052214711c7eb99"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "protovalidate-go"
+url = "https://github.com/bufbuild/protovalidate-go"
+version = "v1.4.1"
+commit = "273faf71a492b34d1e0a3ddee57ad0d6f1965811"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "protovalidate"
+url = "https://github.com/bufbuild/protovalidate"
+version = "v1.2.0"
+commit = "db025da6a327e2860b48cee1d03911d7ad6f9578"
+license = "Apache-2.0"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-APACHE", "crates/rasp-infra/NOTICE"]
+
+[[component]]
+name = "Protocol Buffers"
+url = "https://github.com/protocolbuffers/protobuf"
+version = "v36.2"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE"]
+
+[[component]]
+name = "ANTLR runtime for Go"
+url = "https://github.com/antlr4-go/antlr"
+version = "4.13.1"
+commit = "4d7e18847d8881a176db3d7cca909e3f3942a05f"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE"]
+
+[[component]]
+name = "regexp/syntax of Go"
+url = "https://github.com/golang/go"
+version = "1.27"
+license = "BSD-3-Clause"
+paths = ["crates/rasp-infra"]
+files = ["crates/rasp-infra/LICENSE-BSD-3-CLAUSE"]
+
+[[component]]
 name = "ripgrep"
 url = "https://github.com/BurntSushi/ripgrep"
 version = "16.0.0"
@@ -57,6 +127,22 @@ commit = "183298a9e3eabed84f7801ee6d39822384008a5b"
 license = "MIT"
 paths = ["crates/rasp-svelte-fmt"]
 files = ["crates/rasp-svelte-fmt/LICENSE"]
+
+[[component]]
+name = "clang-format"
+url = "https://github.com/llvm/llvm-project"
+version = "llvmorg-23.1.8"
+license = "Apache-2.0 WITH LLVM-exception"
+paths = ["crates/rasp-cfamily"]
+files = ["crates/rasp-cfamily/LICENSE-LLVM"]
+
+[[component]]
+name = "POSIX regular expressions of LLVM"
+url = "https://github.com/llvm/llvm-project/tree/llvmorg-23.1.8/llvm/lib/Support"
+version = "llvmorg-23.1.8"
+license = "BSD-3-Clause AND Spencer-94"
+paths = ["crates/rasp-cfamily"]
+files = ["crates/rasp-cfamily/LICENSE-REGEX"]
 
 [[component]]
 name = "oxc"

@@ -1742,6 +1742,8 @@ impl External {
                 requested.contains(linter)
                     || (*linter == tools::Linter::Dart && error.is::<tools::FileFailure>())
                     || error.is::<engine::Unsaved>()
+                    || tools::hit_a_limit(error)
+                    || error.is::<tools::LostCheck>()
                     || tools::is_refused_fix(error)
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()

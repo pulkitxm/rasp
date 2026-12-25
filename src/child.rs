@@ -1,3 +1,4 @@
+use rasp_cfamily::budget::Spent;
 use std::collections::BTreeMap;
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
@@ -130,8 +131,8 @@ fn wait(child: &mut Child, limit: Duration) -> Result<Option<ExitStatus>, String
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
-    time: Option<Duration>,
-    memory: Option<u64>,
+    pub(crate) time: Option<Duration>,
+    pub(crate) memory: Option<u64>,
     since_output: bool,
 }
 
@@ -313,10 +314,6 @@ impl Limits {
         }
     }
 
-    pub(crate) const fn time_limit(self) -> Option<Duration> {
-        self.time
-    }
-
     pub(crate) fn memory_bytes(self) -> Option<u64> {
         self.memory.map(|mib| mib.saturating_mul(MIB))
     }
@@ -331,6 +328,10 @@ impl Limits {
             time: shared,
             ..all
         }
+    }
+
+    pub(crate) const fn duration(self) -> Option<Duration> {
+        self.time
     }
 
     pub(crate) fn seconds(self) -> Option<u64> {
@@ -377,6 +378,19 @@ enum Reason {
 }
 
 impl Stopped {
+    pub(crate) fn new(tool: &str, spent: Spent) -> Option<Self> {
+        let reason = match spent {
+            Spent::Time(limit) => Reason::Time(limit),
+            Spent::Memory(limit) => Reason::Memory(limit),
+            Spent::Nesting => return None,
+        };
+        Some(Self {
+            tool: tool.to_owned(),
+            reason,
+            stdout: Vec::new(),
+        })
+    }
+
     pub(crate) fn after(tool: &str, limit: Duration) -> Self {
         Self {
             tool: tool.to_owned(),
@@ -625,7 +639,7 @@ fn supervise(
     let mut turn = limits
         .time
         .map(|limit| Turn::new(limit, watch.since(started)));
-    let mut spent = Spent::default();
+    let mut spent = Busy::default();
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
@@ -668,12 +682,12 @@ const BUSY_PART: u32 = 100;
 const HUNG_AFTER: u32 = 30;
 
 #[derive(Default)]
-struct Spent {
+struct Busy {
     seen: BTreeMap<u32, Duration>,
     total: Duration,
 }
 
-impl Spent {
+impl Busy {
     fn add(&mut self, running: Vec<(u32, Duration)>) -> Duration {
         for (pid, time) in running {
             let before = self.seen.insert(pid, time).unwrap_or_default();
@@ -1205,6 +1219,9 @@ pub(crate) fn watch_signals() {
                         companions.keys().copied().for_each(kill_group);
                         companions.values().for_each(|folder| clear(folder));
                         let _written = rasp_write::wait_and_block();
+                        if std::process::id() == 1 {
+                            signal_hook::low_level::exit(128 + signal);
+                        }
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         drop(companions);
                     }
@@ -1218,7 +1235,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
 
-    use super::{Clock, LEAST_JAVA, Look, MIB, Reason, Spent, Turn, fits, half_available, pause};
+    use super::{Busy, Clock, LEAST_JAVA, Look, MIB, Reason, Turn, fits, half_available, pause};
 
     fn stopped(looks: &[(u64, u64)]) -> Vec<&'static str> {
         let mut clock = Clock::new(Duration::from_secs(100));
@@ -1306,7 +1323,7 @@ mod tests {
 
     #[test]
     fn the_time_of_processes_that_ended_still_counts() {
-        let mut spent = Spent::default();
+        let mut spent = Busy::default();
         let seconds = Duration::from_secs;
         assert_eq!(spent.add(vec![(1, seconds(3))]), seconds(3));
         assert_eq!(

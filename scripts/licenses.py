@@ -25,6 +25,7 @@ PREFERRED = [
     "Zlib",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    "Spencer-94",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "Unicode-3.0",
@@ -49,6 +50,10 @@ MARKS = {
     "BSD-3-Clause": [
         "redistributions in binary form must reproduce",
         "endorse or promote",
+    ],
+    "Spencer-94": [
+        "henry spencer",
+        "origin of this software must not be misrepresented",
     ],
     "Apache-2.0": ["apache license", "version 2.0"],
     "Apache-2.0 WITH LLVM-exception": ["apache license", "llvm exceptions"],
@@ -379,7 +384,7 @@ def manifest():
             fail(f"{label} has unknown keys {sorted(unknown)}")
         required = ["name", "url", "license", "files"]
         if component.get("paths"):
-            required += ["version", "commit"]
+            required.append("version")
         for key in required:
             if not component.get(key):
                 fail(f"{label} has no {key}")

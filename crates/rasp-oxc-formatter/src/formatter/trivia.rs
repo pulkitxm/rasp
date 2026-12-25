@@ -151,9 +151,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatLeadingComments<'a> {
         ) {
             let mut leading_comments_iter = comments.into_iter().peekable();
             while let Some(comment) = leading_comments_iter.next() {
-                f.context_mut().comments_mut().increment_printed_count(comment);
+                f.context_mut().comments_mut().increment_printed_leading_count(comment);
                 write!(f, format_comment_text(comment));
 
+                let terminator_limit =
+                    terminator_limit.map(|limit| f.comments().empty_line_limit(comment, limit));
                 let lines_after = f
                     .source_text()
                     .lines_after_skipping_terminators(comment.span.end, terminator_limit);
@@ -175,7 +177,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatLeadingComments<'a> {
                         write!(f, [maybe_space(!should_nestle)]);
                     }
                     1 if is_block => {
-                        if f.lines_before(comment.span) == 0 {
+                        if f.lines_before_comment(comment) == 0 {
                             write!(f, [soft_line_break_or_space()]);
                         } else {
                             write!(f, [hard_line_break()]);
@@ -255,26 +257,23 @@ pub enum FormatTrailingComments<'a> {
     // (enclosing_span, preceding_span, following_span_start)
     Node((Span, Span, u32)),
     Comments(&'a [Comment]),
-    TypeOperand(&'a [Comment]),
 }
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        fn format_trailing_comments_impl<'a>(
-            comments: &'a [Comment],
-            tokens: &[u8],
-            f: &mut JsFormatter<'_, 'a>,
-        ) {
+        fn format_trailing_comments_impl<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
             let mut total_lines_before = 0;
-            let mut previous_comment = comments
-                .first()
-                .and_then(|first| line_comment_before_token(first.span.start, tokens, f));
-            let starts_on_new_line = previous_comment.is_some();
+            let mut previous_comment: Option<&Comment> = None;
+            let mut has_line_suffix = false;
 
             for comment in comments {
+                let is_behind_line_comment = previous_comment.map_or_else(
+                    || f.comments().is_behind_printed_line_comment(comment.span.start),
+                    Comment::is_line,
+                );
                 f.context_mut().comments_mut().increment_printed_count(comment);
 
-                let lines_before = f.lines_before(comment.span);
+                let lines_before = f.lines_before_comment(comment);
                 total_lines_before += lines_before;
 
                 let should_nestle = previous_comment.is_some_and(|previous_comment| {
@@ -290,10 +289,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                 // has no next sibling inside the block to defer to,
                 // so the last node's trailing pass RENDERS it (own-line style, detected by its lines-before)
                 // instead of letting it escape the block.
-                if total_lines_before > 0
-                    || starts_on_new_line
-                    || previous_comment.is_some_and(Comment::is_line)
-                {
+                if total_lines_before > 0 || is_behind_line_comment || has_line_suffix {
+                    has_line_suffix = true;
                     write!(
                         f,
                         [line_suffix(&format_with(|f| {
@@ -308,7 +305,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                                     //   [>*
                                     //    * docs
                                     //   */ [> still on the same line <]
-                                    if previous_comment.is_some_and(Comment::is_line) {
+                                    if is_behind_line_comment {
                                         write!(f, [hard_line_break()]);
                                     } else {
                                         write!(f, [space()]);
@@ -337,39 +334,29 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
             }
         }
 
-        let (comments, tokens): (_, &[u8]) = match self {
-            Self::Node((enclosing_span, preceding_span, following_span_start)) => (
-                f.context().comments().get_trailing_comments(
+        match self {
+            Self::Node((enclosing_span, preceding_span, following_span_start)) => {
+                let comments = f.context().comments().get_trailing_comments(
                     *enclosing_span,
                     *preceding_span,
                     *following_span_start,
-                ),
-                b"|&(",
-            ),
-            Self::Comments(comments) => (*comments, b"|&("),
-            Self::TypeOperand(comments) => (*comments, b"|&()"),
-        };
-        if !comments.is_empty() {
-            format_trailing_comments_impl(comments, tokens, f);
+                );
+
+                if comments.is_empty() {
+                    return;
+                }
+
+                format_trailing_comments_impl(comments, f);
+            }
+            Self::Comments(comments) => {
+                if comments.is_empty() {
+                    return;
+                }
+
+                format_trailing_comments_impl(comments, f);
+            }
         }
     }
-}
-
-fn line_comment_before_token<'a>(
-    position: u32,
-    tokens: &[u8],
-    f: &JsFormatter<'_, 'a>,
-) -> Option<&'a Comment> {
-    let comment = f.context().comments().printed_comments().last()?;
-    (comment.is_line()
-        && !comment.preceded_by_newline()
-        && comment.span.end < position
-        && !f.comments().has_semicolon_in_place_between(comment.span.end, position)
-        && (f.source_text().slice_range(comment.span.end, position).trim() == ";"
-            || f.source_text().all_bytes_match(comment.span.end, position, |b| {
-                b.is_ascii_whitespace() || tokens.contains(&b)
-            })))
-    .then_some(comment)
 }
 
 /// Formats the dangling comments of `node`.
@@ -473,7 +460,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatDanglingComments<'a> {
 
                     // A blank line between them is kept, as between statements
                     let separator = (previous_comment.is_some() && !should_nestle).then(|| {
-                        if f.lines_before(comment.span) > 1 {
+                        if f.lines_before_comment(comment) > 1 {
                             empty_line()
                         } else {
                             hard_line_break()
@@ -531,6 +518,10 @@ const fn format_comment_text(comment: &Comment) -> FormatCommentText<'_> {
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let comment = self.0;
+        // A pending comment would print at the end of the first line of this one.
+        if comment.is_line() || comment.is_multiline_block() {
+            write!(f, line_suffix_boundary());
+        }
         // Wrap every emitted comment with `JsLabels::Comment` when `sort_imports` is enabled.
         // So the IR transform can identify comments structurally (without textual prefix checks)
         // and suppress any internal line breaks (e.g. multi-line block / JSDoc).
