@@ -72,7 +72,7 @@ fn untidy(root: &Path, module: &Path) -> Found {
 }
 
 fn is_vetted(module: &Path, dir: &Path) -> bool {
-    dir.strip_prefix(module).is_ok_and(|dir| {
+    dir.strip_prefix(module).map_or(true, |dir| {
         dir.components().all(|part| {
             let name = part.as_os_str().to_string_lossy();
             !name.starts_with(['.', '_']) && name != "testdata" && name != "vendor"

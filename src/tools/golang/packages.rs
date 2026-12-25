@@ -33,7 +33,7 @@ impl Package {
     }
 
     fn is_test_variant(&self) -> bool {
-        self.import_path.contains(" [")
+        self.import_path.contains(" [") || is_test_program(&self.import_path)
     }
 
     fn tests(&self) -> impl Iterator<Item = PathBuf> {
@@ -98,7 +98,9 @@ impl Packages {
                 .into_iter::<Package>()
                 .map_while(Result::ok)
                 .filter(|package| {
-                    !is_test_program(&package.import_path) && !package.dir.as_os_str().is_empty()
+                    let is_named =
+                        package.is_unloadable() || !is_test_program(&package.import_path);
+                    is_named && !package.dir.as_os_str().is_empty()
                 })
                 .collect(),
         )
