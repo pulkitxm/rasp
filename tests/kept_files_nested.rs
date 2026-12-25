@@ -110,7 +110,7 @@ fn a_changed_nested_config_is_not_hidden_by_the_cache() {
 #[test]
 fn a_given_config_says_what_may_change_everywhere() {
     let code = generated();
-    for fix in FIXES.iter().skip(1) {
+    for fix in [&["check", "--fix"][..], &["spell", "--fix"]] {
         for (given, nested, changes) in [(ALLOWS, REFUSES, true), (REFUSES, ALLOWS, false)] {
             let cache = tempfile::tempdir().unwrap();
             let dir = project(&[

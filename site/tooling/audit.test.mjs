@@ -109,6 +109,10 @@ ${widgets}${widgetScript(false)}`,
     kinds: ["focus on hidden element"],
     body: '<a href="/clean/" style="position:absolute;left:-9999px">off screen</a><p>text</p>',
   },
+  latefocus: {
+    kinds: [],
+    body: '<a href="/clean/" style="position:absolute;left:-9999px" onfocus="setTimeout(() => { this.style.left = 0 }, 700)">comes into view late</a><p>text</p>',
+  },
   obscured: {
     kinds: ["focus obscured"],
     body: '<div style="position:fixed;top:0;left:0;right:0;height:120px;background:#ddd;color:#111;text-align:right">Bar</div><p style="margin-top:70px"><a href="/clean/">under the bar</a></p>',
@@ -220,6 +224,12 @@ describe("audit", () => {
     expect(result.faults.filter((fault) => fault.route === "/late/")).toEqual(
       [],
     );
+  });
+
+  test("waits for a focused link that comes into view late", () => {
+    expect(
+      result.faults.filter((fault) => fault.route === "/latefocus/"),
+    ).toEqual([]);
   });
 
   for (const [name, { kinds }] of Object.entries(fixtures)) {

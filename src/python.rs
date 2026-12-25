@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) use crate::ruff_excludes::Unreadable;
 use rayon::prelude::*;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
-use ruff_python_ast::{Expr, Stmt};
+use ruff_python_ast::{Expr, SourceType, Stmt};
 use ruff_text_size::Ranged;
 use ruff_workspace::pyproject::find_user_settings_toml;
 use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
@@ -65,6 +65,7 @@ pub(crate) struct Invocation {
     pub(crate) overrides: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
+    pub(crate) stdin_name: Option<PathBuf>,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
     pub(crate) one_config: bool,
@@ -657,17 +658,51 @@ fn excluding_markdown(user_args: &[OsString]) -> Vec<OsString> {
     args
 }
 
-fn discover<T>(
+fn format_command(
     format_args: &[OsString],
     overrides: &[String],
-    pick: impl FnOnce(&[ResolvedFile], &Resolver<'_>) -> T,
-) -> Result<T> {
+) -> Result<(ruff::args::FormatArguments, ruff::args::ConfigArguments)> {
     let matches = matches(Mode::Format, format_args, overrides)?;
     let global = ruff::args::GlobalConfigArgs::from_arg_matches(&matches)?;
     let sub = matches
         .subcommand_matches(Mode::Format.subcommand())
         .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;
-    let (cli, config) = ruff::args::FormatCommand::from_arg_matches(sub)?.partition(global)?;
+    ruff::args::FormatCommand::from_arg_matches(sub)?.partition(global)
+}
+
+fn check_config(
+    check_args: &[OsString],
+    overrides: &[String],
+) -> Result<ruff::args::ConfigArguments> {
+    let matches = matches(Mode::Check, check_args, overrides)?;
+    let global = ruff::args::GlobalConfigArgs::from_arg_matches(&matches)?;
+    let sub = matches
+        .subcommand_matches(Mode::Check.subcommand())
+        .ok_or_else(|| clap::Error::new(clap::error::ErrorKind::MissingSubcommand))?;
+    ruff::args::CheckCommand::from_arg_matches(sub)?.config_arguments(global)
+}
+
+impl Invocation {
+    pub(crate) fn maps(&self, path: &Path) -> Result<bool> {
+        let config = match self.mode {
+            Mode::Format => format_command(&self.user_args, &self.overrides)?.1,
+            Mode::Check => check_config(&self.user_args, &self.overrides)?,
+        };
+        let project = ruff::resolve::resolve(&config, Some(path))?;
+        let mapping = &project.project.settings.formatter.extension;
+        let is_mapped = path
+            .extension()
+            .is_some_and(|ext| mapping.extensions().any(|known| ext == known.as_str()));
+        Ok(is_mapped && matches!(mapping.get_source_type(path), SourceType::Python(_)))
+    }
+}
+
+fn discover<T>(
+    format_args: &[OsString],
+    overrides: &[String],
+    pick: impl FnOnce(&[ResolvedFile], &Resolver<'_>) -> T,
+) -> Result<T> {
+    let (cli, config) = format_command(format_args, overrides)?;
     let root = ruff::resolve::resolve(&config, None)?;
     let roots = if cli.files.is_empty() {
         vec![PathBuf::from(".")]
@@ -790,8 +825,8 @@ pub(crate) fn parse(
     let files: Vec<PathBuf> = sub
         .get_many::<PathBuf>("files")
         .map_or_default(|values| values.cloned().collect());
-    let stdin = sub.get_one::<PathBuf>("stdin_filename").is_some()
-        || files.iter().any(|file| file.as_os_str() == "-");
+    let stdin_name = sub.get_one::<PathBuf>("stdin_filename").cloned();
+    let stdin = stdin_name.is_some() || files.iter().any(|file| file.as_os_str() == "-");
     let explicit = |id: &str| {
         matches!(
             sub.value_source(id),
@@ -815,8 +850,8 @@ pub(crate) fn parse(
         Mode::Format => user_args.to_vec(),
         Mode::Check => selection_args(sub, &files),
     };
-    let notebook_stdout = sub
-        .get_one::<PathBuf>("stdin_filename")
+    let notebook_stdout = stdin_name
+        .as_ref()
         .is_some_and(|name| name.extension().is_some_and(|ext| ext == "ipynb"))
         && !diff
         && match mode {
@@ -832,6 +867,7 @@ pub(crate) fn parse(
         overrides: overrides.to_vec(),
         files,
         stdin,
+        stdin_name,
         range,
         standalone,
         one_config,
@@ -911,7 +947,7 @@ impl Invocation {
 
 pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     if invocation.notebook_stdout && std::env::var_os(CHILD).is_none() {
-        return relay(invocation.mode, &invocation.user_args);
+        return relay(&invocation);
     }
     if cfg!(windows) && invocation.mode == Mode::Format && !invocation.stdin {
         let captured = crate::ruff_capture::run_captured(&invocation, false)?;
@@ -946,8 +982,8 @@ fn ruff_run(args: Args) -> Result<ruff::ExitStatus> {
     }
 }
 
-fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
-    let command = match mode {
+fn relay(invocation: &Invocation) -> Result<u8> {
+    let command = match invocation.mode {
         Mode::Check => "lint",
         Mode::Format => "fmt",
     };
@@ -955,7 +991,7 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
     _ = std::io::stdin().lock().read_to_end(&mut input)?;
     let mut child = crate::child::rasp()?
         .arg(command)
-        .args(user_args)
+        .args(&invocation.user_args)
         .env(CHILD, "1")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -968,7 +1004,19 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
     if output.status.code().is_none_or(|code| code > 1) {
         crate::skipped::mark_unchecked();
     }
-    let stdout = ruff::notebook::in_order(&input, output.stdout);
+    let is_refused = output.stdout.starts_with(&input)
+        && invocation.stdin_name.as_ref().is_some_and(|name| {
+            let change = match invocation.mode {
+                Mode::Check => crate::keep::Change::Content,
+                Mode::Format => crate::keep::Change::Layout,
+            };
+            crate::keep::of(name, &String::from_utf8_lossy(&input), change).is_some()
+        });
+    let stdout = if is_refused {
+        output.stdout
+    } else {
+        ruff::notebook::in_order(&input, output.stdout)
+    };
     std::io::stdout().lock().write_all(&stdout)?;
     Ok(output
         .status

@@ -22,6 +22,8 @@ mod child;
 mod cli;
 mod comments;
 mod config;
+#[cfg(windows)]
+mod cradle;
 mod deadcode;
 mod diagnostic;
 mod doctor;

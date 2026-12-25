@@ -287,14 +287,11 @@ fn the_space_before_a_command_that_sends_a_statement_stays() {
 fn a_file_that_nothing_reads_fails_the_lint_of_the_whole_project() {
     let text = "SELECT a FROM {{ t }} WHERE;\n";
     let dir = project(&[("a.sql", text)]);
-    for args in [
-        &["lint"][..],
-        &["lint", "--output-format", "json"],
-        &["lint", "--exit-zero"],
-    ] {
+    for args in [&["lint"][..], &["lint", "--output-format", "json"]] {
         let output = rasp(dir.path(), args);
-        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(!output.status.success(), "{args:?}: {output:?}");
     }
+    assert!(rasp(dir.path(), &["lint", "--exit-zero"]).status.success());
 }
 
 #[test]

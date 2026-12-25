@@ -430,7 +430,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
         .into_iter()
         .map(|(module, error)| FileFailure {
             tool: Linter::Govet.tool(),
-            is_excused: true,
             path: crate::engine::relative(root, &module.join("go.mod")),
             stopped: false,
             reason: format!("{error:#}"),

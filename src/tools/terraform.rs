@@ -95,7 +95,6 @@ const fn shown(folder: &str) -> &str {
 const fn lost(path: String, reason: String) -> FileFailure {
     FileFailure {
         tool: NAME,
-        is_excused: false,
         path,
         reason,
         stopped: false,

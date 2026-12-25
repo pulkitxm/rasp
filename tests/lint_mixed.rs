@@ -290,7 +290,7 @@ fn a_tool_killed_by_a_signal_says_so() {
         stderr.contains("shellcheck failed: killed by signal 9"),
         "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
 }
 
 #[cfg(unix)]

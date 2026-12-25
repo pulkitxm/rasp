@@ -434,16 +434,18 @@ fn the_default_locale_holds_for_every_type_the_config_does_not_name() {
             typos_findings(&binary, dir.path(), &[]),
             "{config}"
         );
-        let misspelt = ["// this is my favo", "rit song of all\n"].concat();
+        let misspelt = ["// we saw the behav", "our in the house here\n"].concat();
+        let spelt = if *fixed == british {
+            ["behav", "iour"]
+        } else {
+            ["behav", "ior"]
+        };
         std::fs::write(dir.path().join("us/a.go"), misspelt).unwrap();
         for _ in 0..2 {
             drop(rasp_findings(dir.path(), &["--fix"]));
             assert_eq!(
                 std::fs::read_to_string(dir.path().join("us/a.go")).unwrap(),
-                format!(
-                    "// this is my {} song of all\n",
-                    fixed.split(' ').next().unwrap()
-                ),
+                format!("// we saw the {} in the house here\n", spelt.concat()),
                 "{config}"
             );
         }

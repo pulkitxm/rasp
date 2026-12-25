@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result, anyhow};
 use rayon::prelude::*;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
+use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::config::{Settings, settings};
 pub(crate) use self::dialect::{configure, take_note};
@@ -261,9 +262,22 @@ fn rewrite(file: &Path) -> Result<Outcome> {
 }
 
 fn fix_file(file: &Path, text: &str) -> Result<(Rewritten, Option<guard::Difference>)> {
-    let settings = settings(file)?;
+    let mut settings = settings(file)?;
     if Limits::new(&settings, Use::Fix)?.require(text).is_err() {
         return Ok((Rewritten::Text(text.to_owned()), None));
+    }
+    let is_set = config::sets_dialect(&settings) || config::names_dialect(text);
+    if !is_set {
+        let signs = dialect::choices(file, text).choices;
+        if !signs.is_empty() {
+            settings = config::as_a_guess(settings);
+        }
+        if signs
+            .iter()
+            .any(|sign| sign.dialect == DialectKind::Clickhouse)
+        {
+            settings = config::as_perhaps_clickhouse(settings);
+        }
     }
     let reader = Reader {
         path: file,
@@ -331,7 +345,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
                 if let Err(error) = lint_file(file, &path, &mut linted) {
                     linted.failed.push(FileFailure {
                         tool: "sqruff",
-                        is_excused: false,
                         path,
                         reason: format!("{error:#}"),
                         stopped: false,
@@ -383,7 +396,6 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     let chosen = dialect::remembered(file);
     linted.failed.extend(failed.map(|reason| FileFailure {
         tool: "sqruff",
-        is_excused: false,
         path: rel.to_owned(),
         reason: format!("it {reason}"),
         stopped: false,

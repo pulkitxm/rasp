@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -6,6 +7,7 @@ use serde_yaml_ng::Value;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
+use super::workflow_uses::{Kind, Uses, quotes};
 use super::{FileFailure, Found, run_bounded, run_tool, shell};
 use crate::diagnostic::Severity;
 
@@ -85,7 +87,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
         linted.failed.push(FileFailure {
             tool: ACTIONLINT.name,
-            is_excused: true,
             path: rel.clone(),
             reason: "a script of about 64 KiB or more is too long for ShellCheck, so the file was linted without it"
                 .to_owned(),
@@ -97,11 +98,17 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             Ok(found) => linted.found.extend(found),
             Err(error) => {
                 let stopped = error.downcast::<crate::child::Stopped>()?;
+                let reason = match lint_one(root, rel, None) {
+                    Ok(found) => {
+                        linted.found.extend(found);
+                        format!("{stopped}, so the file was linted without ShellCheck")
+                    }
+                    Err(_) => stopped.to_string(),
+                };
                 linted.failed.push(FileFailure {
                     tool: ACTIONLINT.name,
-                    is_excused: false,
                     path: rel.clone(),
-                    reason: stopped.to_string(),
+                    reason,
                     stopped: true,
                 });
             }
@@ -167,10 +174,8 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
     }
     let findings: Vec<Finding> =
         serde_json::from_slice(&output.stdout).context("actionlint printed invalid JSON")?;
-    let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
-    Ok(findings
+    Ok(at_first_use(root, rel, without_repeats(findings))
         .into_iter()
-        .map(|finding| at_first_use(&text, finding))
         .map(|finding| Found {
             rule: format!("actionlint/{}", finding.kind),
             severity: Severity::Error,
@@ -185,49 +190,72 @@ fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Fou
         .collect())
 }
 
-fn local_use(line: &str) -> Option<(usize, &str)> {
-    let value = line
-        .trim_start_matches([' ', '-'])
-        .strip_prefix("uses:")?
-        .trim_start();
-    let column = line.len() - value.len() + 1;
-    let value = value.split(" #").next()?.trim();
-    value
-        .trim_matches(['"', '\''])
-        .starts_with("./")
-        .then_some((column, value))
+fn broken_call(message: &str) -> Option<&str> {
+    message
+        .strip_prefix("could not read reusable workflow file for ")
+        .or_else(|| message.strip_prefix("error while parsing reusable workflow "))
+}
+
+fn malformed_call(message: &str) -> Option<String> {
+    let call = message.strip_prefix("reusable workflow call ")?;
+    quotes(call)
+        .next()
+        .filter(|_| call.contains(" at \"uses\" is not following the format "))
+}
+
+fn without_repeats(findings: Vec<Finding>) -> Vec<Finding> {
+    let malformed: HashSet<String> = findings
+        .iter()
+        .filter_map(|finding| malformed_call(&finding.message))
+        .collect();
+    findings
+        .into_iter()
+        .filter(|finding| {
+            broken_call(&finding.message)
+                .and_then(|broken| quotes(broken).next())
+                .is_none_or(|call| !malformed.contains(&call))
+        })
+        .collect()
 }
 
 fn is_about_one_use(message: &str) -> bool {
-    message.starts_with("missing input ")
-        || message.contains("\" is not defined in ")
-        || message.contains("\" is required by ")
+    message.contains(" defined at \"./")
 }
 
-fn at_first_use(text: &str, finding: Finding) -> Finding {
-    if !matches!(finding.kind.as_str(), "action" | "workflow-call")
-        || is_about_one_use(&finding.message)
-    {
-        return finding;
-    }
-    let Some((_, reported)) = text
-        .lines()
-        .nth(finding.line.saturating_sub(1))
-        .and_then(local_use)
-    else {
-        return finding;
-    };
-    let first = text.lines().enumerate().find_map(|(index, line)| {
-        let (column, value) = local_use(line)?;
-        (value == reported).then_some((index + 1, column))
-    });
-    let Some((line, column)) = first else {
-        return finding;
-    };
-    Finding {
-        line,
-        column,
-        end_column: column + finding.end_column.saturating_sub(finding.column),
-        ..finding
-    }
+fn last_shown(line: &str, column: usize) -> usize {
+    let shown = line
+        .chars()
+        .skip(column.saturating_sub(1))
+        .take_while(|c| !matches!(c, ' ' | '\t'))
+        .count();
+    column + shown.saturating_sub(1)
+}
+
+fn at_first_use(root: &Path, rel: &str, findings: Vec<Finding>) -> Vec<Finding> {
+    let text = crate::engine::read_text(root.join(rel)).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut uses = None;
+    findings
+        .into_iter()
+        .map(|mut finding| {
+            let kind = if broken_call(&finding.message).is_some() {
+                "workflow-call".clone_into(&mut finding.kind);
+                Kind::Workflow
+            } else if finding.kind == "action" && !is_about_one_use(&finding.message) {
+                Kind::Action
+            } else {
+                return finding;
+            };
+            if let Some((line, column)) = uses
+                .get_or_insert_with(|| Uses::read(root, rel, &text))
+                .first(kind, &finding.message)
+            {
+                finding.line = line;
+                finding.column = column;
+                let shown = lines.get(line.saturating_sub(1)).copied();
+                finding.end_column = last_shown(shown.unwrap_or(""), column);
+            }
+            finding
+        })
+        .collect()
 }
