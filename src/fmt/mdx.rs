@@ -477,9 +477,11 @@ impl Marks {
             }
             let (line, after) = rest.split_at(rest.find('\n').map_or(rest.len(), |at| at + 1));
             starts = line.trim().is_empty();
-            match admonitions.read(line)? {
+            let read = admonitions.read(line)?;
+            let line = &*admonitions.dedented(line);
+            match read {
                 Line::Marker { before, text } => {
-                    out.extend([&before, "###### "]);
+                    out.extend([&*admonitions.dedented(&before), "###### "]);
                     out.push(self.marker);
                     out.push_str(&self.attributes(text));
                 }

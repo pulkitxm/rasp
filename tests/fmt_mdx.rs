@@ -769,7 +769,6 @@ fn an_admonition_that_would_move_or_break_leaves_the_file_alone() {
         "*  x\n\n:::note\n---\nHello\n:::\n",
         "- one\n- two\n:::note\nHello.\n:::\n",
         "1. a\n   - b\n   :::note\n   c\n   :::\n",
-        "[^1]: a\n:::note\nb\n:::\n",
         "- :::note\n  a\n:::\n",
         "- :::note\n  a\nb\n  :::\n",
         "- :::note\n  :::\n:::\n",
@@ -779,15 +778,17 @@ fn an_admonition_that_would_move_or_break_leaves_the_file_alone() {
         "-\n  :::note Title\n  x\n  :::\n",
         ":::tip *Title\nx*\n:::\n",
         "> :::note\n> a\nb\n> :::\n",
+        "<Tabs>\n  :::note\n\n  ```yaml\n  a:\n    b: c\n  ```\n\n  :::\n</Tabs>\n",
+        "[^1]: a\n:::note\nb\n:::\n",
+        "<Tabs>\n  :::note\n\n  text[^1]\n\n  [^1]: foot\n  :::\n</Tabs>\n",
+        "x  y\n\n   :::note\n1. b\n\n\tc\n",
+        "<Tabs>\n  :::note\n\n  - a\n    - b\n\n  :::\n</Tabs>\n",
+        "> <Tabs>\n>   :::note\n>\n>   ```yaml\n>   a:\n>     b: c\n>   ```\n>   :::\n> </Tabs>\n",
     ] {
         assert_kept(text, "change what MDX reads");
     }
     for (text, reason) in [
         ("*  x\n\n:::note\n```js\nx\n:::\n", "inside of a code block"),
-        (
-            "x  y\n\n   :::note\n1. b\n\n\tc\n",
-            "not in line with the block",
-        ),
         ("-\t  a\n    - b\n", "not in line with the block"),
     ] {
         assert_kept(text, reason);
@@ -838,6 +839,21 @@ fn an_admonition_that_stays_in_its_block_is_formatted() {
             ":::note\n2. a\n\n- b\n  :::\n",
         ),
         ("{\"proseWrap\":\"never\"}", "[!a](b)\nc\n", "[!a](b) c\n"),
+        (
+            "{}",
+            "  [^1]: foot\n\n    :::note\n    a\n    :::\n",
+            "[^1]: foot\n\n    :::note\n    a\n    :::\n",
+        ),
+        (
+            "{}",
+            "<Tabs>\n  :::note\n\n  Hello\n\n  - a\n\n  - b\n\n  :::\n</Tabs>\n",
+            "<Tabs>\n  :::note\n\nHello\n\n- a\n\n- b\n\n:::\n\n</Tabs>\n",
+        ),
+        (
+            "{}",
+            "<Tabs>\n  <TabItem>\n    :::note\n\n    ```yaml\n    a:\n      b: c\n    ```\n\n    :::\n  </TabItem>\n</Tabs>\n",
+            "<Tabs>\n  <TabItem>\n    :::note\n\n    ```yaml\n    a:\n      b: c\n    ```\n\n    :::\n\n  </TabItem>\n</Tabs>\n",
+        ),
     ] {
         assert_eq!(formatted_with(config, text), expected);
     }

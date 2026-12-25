@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::fmt::markdown_lines::fence_marker;
 use oxc_formatter_markdown::mdx::{Marker, marker};
 
@@ -38,6 +40,8 @@ pub(super) struct Admonitions {
 
 struct Place<'l> {
     prefix: &'l str,
+    before: &'l str,
+    inside: &'l str,
     content: &'l str,
     quotes: usize,
     indent: usize,
@@ -56,11 +60,15 @@ impl<'l> Place<'l> {
         let inside = prefix.rsplit_once('>').map_or(prefix, |(_, after)| {
             after.strip_prefix(' ').unwrap_or(after)
         });
+        let before = prefix.strip_suffix(inside).unwrap_or_default();
+        let start = width_from(0, before);
         Self {
             prefix,
+            before,
+            inside,
             content,
             quotes: prefix.matches('>').count(),
-            indent: width_from(0, inside),
+            indent: width_from(start, inside) - start,
         }
     }
 }
@@ -70,6 +78,24 @@ pub(super) fn width_from(start: usize, text: &str) -> usize {
         '\t' => width + 4 - width % 4,
         _ => width + 1,
     })
+}
+
+fn without_columns(place: &Place<'_>, columns: usize, keeps_tabs: bool) -> String {
+    let mut column = width_from(0, place.before);
+    let end = column + columns;
+    let mut rest = place.inside.chars();
+    while column < end
+        && let Some(c) = rest.next()
+    {
+        column = width_from(column, c.encode_utf8(&mut [0; 4]));
+    }
+    let mut out = " ".repeat(column.saturating_sub(end));
+    if keeps_tabs {
+        out.push_str(rest.as_str());
+    } else {
+        out.push_str(&" ".repeat(width_from(column, rest.as_str()) - column));
+    }
+    out
 }
 
 fn is_rule(text: &str) -> bool {
@@ -101,6 +127,20 @@ fn item(text: &str, indent: usize) -> Option<(Item, &str)> {
     };
     let least = if start > marker + 4 { least } else { start };
     Some((Item { start, least }, content))
+}
+
+fn footnote(text: &str, container: usize) -> Option<(Item, &str)> {
+    let (label, after) = text.strip_prefix("[^")?.split_once(']')?;
+    let content = after.strip_prefix(':')?.trim_start();
+    let is_label = !label.is_empty() && !label.contains(|c: char| c == '[' || c.is_whitespace());
+    let start = container + 4;
+    is_label.then_some((
+        Item {
+            start,
+            least: start,
+        },
+        content,
+    ))
 }
 
 fn is_titled_in_place(before: &str) -> bool {
@@ -162,6 +202,33 @@ impl Admonitions {
         self.fence.is_some()
     }
 
+    pub(super) fn dedented<'l>(&self, line: &'l str) -> Cow<'l, str> {
+        if self.open.iter().all(|open| open.column <= open.indent) {
+            return Cow::Borrowed(line);
+        }
+        let most_quotes = self.fence.as_ref().map_or(usize::MAX, |fence| fence.quotes);
+        let place = Place::of(line, most_quotes);
+        let mut indent = 0;
+        let mut dedent = 0;
+        let mut most = 0;
+        for open in &self.open {
+            if open.quotes != place.quotes || open.indent > place.indent {
+                continue;
+            }
+            if open.indent != indent {
+                dedent += most;
+                (indent, most) = (open.indent, 0);
+            }
+            most = most.max(open.column.saturating_sub(open.indent));
+        }
+        dedent += most.min(place.indent.saturating_sub(indent));
+        if dedent == 0 {
+            return Cow::Borrowed(line);
+        }
+        let inside = without_columns(&place, dedent, self.is_in_code());
+        Cow::Owned(format!("{}{inside}{}", place.before, place.content))
+    }
+
     fn stays_in_code(&mut self, line: &str) -> Result<bool, String> {
         let Some(fence) = &self.fence else {
             return Ok(false);
@@ -201,6 +268,12 @@ impl Admonitions {
         left.is_some()
     }
 
+    fn container(&self, quotes: usize) -> usize {
+        let item = self.items.last().map_or(0, |item| item.start);
+        let open = self.open.last().filter(|open| open.quotes == quotes);
+        open.map_or(item, |open| item.max(open.column))
+    }
+
     fn enter<'l>(&mut self, place: &Place<'l>) -> (&'l str, usize) {
         let (mut text, mut quotes, mut indent) = (place.content, place.quotes, place.indent);
         loop {
@@ -210,11 +283,9 @@ impl Admonitions {
                 text = after.trim_start();
                 let blank = after.strip_suffix(text).unwrap_or_default();
                 indent = width_from(0, blank.strip_prefix(' ').unwrap_or(blank));
-            } else if let Some((item, content)) = item(text, indent) {
-                self.is_unclear |= self
-                    .open
-                    .iter()
-                    .any(|open| open.quotes == quotes && open.column > indent);
+            } else if let Some((item, content)) =
+                item(text, indent).or_else(|| footnote(text, self.container(quotes)))
+            {
                 indent = item.start;
                 self.items.push(item);
                 text = content;
@@ -232,7 +303,7 @@ impl Admonitions {
         }
         let read = self.read_text(line);
         if self.is_unclear {
-            return Err("a list is not in line with the block around it".to_owned());
+            return Err("a list or a footnote is not in line with the block around it".to_owned());
         }
         Ok(read)
     }
