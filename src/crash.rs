@@ -496,8 +496,8 @@ pub(crate) fn failures() -> impl Iterator<Item = ToolFailure> {
     files.chain(engines)
 }
 
-pub(crate) fn name_every_file() {
-    UNNAMED.store(true, Ordering::Release);
+pub(crate) fn name_every_file(is_silent: bool) {
+    UNNAMED.store(is_silent, Ordering::Release);
 }
 
 pub(crate) fn settle(code: ExitCode) -> ExitCode {

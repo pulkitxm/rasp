@@ -3480,9 +3480,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     unreadable.retain(|config| stdin || python::is_reached(config, ruff_args, overrides));
     let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
-    if flags.level() < LogLevel::Error {
-        crash::name_every_file();
-    }
+    crash::name_every_file(flags.level() < LogLevel::Error);
     let mut codes = Vec::new();
     let unreadable = prepared.unreadable.clone();
     prepared.unreadable.retain(|config| config.holds_python);
