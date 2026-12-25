@@ -320,6 +320,7 @@
     {
       "name": "typos",
       "url": "https://github.com/crate-ci/typos",
+      "version": "v1.53.0",
       "license": "MIT"
     },
     {
