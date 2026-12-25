@@ -725,11 +725,11 @@ fn staged_on_disk(
         }
         let replaced = file.symlink_metadata().is_ok();
         let reason = if replaced {
-            "is staged as a file, but a link or a folder is in its place"
+            "as a file, but a link or a folder is in its place"
         } else {
-            "is staged but not on disk"
+            "but not on disk"
         };
-        crate::skipped::report(&file, &format!("it {reason}"));
+        crate::skipped::report(&file, &format!("{}{reason}", crate::skipped::STAGED));
         let certain = missed.is_none()
             && matches!(command, Gone::Check)
             && !entry.absent_on_purpose
@@ -737,7 +737,10 @@ fn staged_on_disk(
             && !hooks::git::ignored_or_filtered(&top, &file)?
             && hooks::git::staged(&top, &file).is_ok_and(|bytes| engine::decode(bytes).is_some());
         if certain {
-            missed = Some(format!("{} {reason}", crate::skipped::shown(&file)));
+            missed = Some(format!(
+                "{} is staged {reason}",
+                crate::skipped::shown(&file)
+            ));
         }
     }
     if let Some(file) = missed {

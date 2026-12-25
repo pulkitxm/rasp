@@ -101,7 +101,7 @@ fn a_dart_file_that_cannot_be_read_as_text_fails_lint() {
     std::fs::create_dir_all(root.join("lib")).unwrap();
     std::fs::write(root.join("lib/latin.dart"), b"var a = '\xe9';\n").unwrap();
     write(root, "lib/small.dart", TIDY);
-    let output = rasp(root, &["lint", "."]);
+    let output = rasp(root, &["lint", "--output-format", "json", "."]);
     let said = said(&output);
     assert_ne!(output.status.code(), Some(0), "{said}");
     assert!(said.contains("lib/latin.dart"), "{said}");

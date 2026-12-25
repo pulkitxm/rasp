@@ -54,6 +54,7 @@ pub(crate) const TURNED_OFF: &str = "turned off in the config";
 pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
 
 pub(crate) const OWNED: &str = "belongs to ";
+pub(crate) const STAGED: &str = "it is staged ";
 
 pub(crate) const NO_PRAGMA: &str = "has no `@format` comment, which `requirePragma` asks for";
 pub(crate) const XML: &str = "holds XML, not TypeScript";
@@ -100,8 +101,8 @@ impl Skipped {
         }
     }
 
-    pub(crate) fn has_its_own_formatter(&self) -> bool {
-        self.reason.starts_with(OWNED)
+    pub(crate) fn passes_a_check(&self) -> bool {
+        self.reason.starts_with(OWNED) || self.reason.starts_with(STAGED)
     }
 
     pub(crate) fn by_design(path: &str, reason: impl Into<String>) -> Self {

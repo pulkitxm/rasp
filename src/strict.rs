@@ -47,7 +47,7 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
     let unexpected: Vec<Skipped> = skipped
         .iter()
         .filter(|file| !file.by_design)
-        .filter(|file| gate == Gate::Strict || !file.has_its_own_formatter())
+        .filter(|file| gate == Gate::Strict || !file.passes_a_check())
         .cloned()
         .collect();
     let fails = gate != Gate::Open && !unexpected.is_empty();

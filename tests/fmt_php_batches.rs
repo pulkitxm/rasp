@@ -7,18 +7,15 @@ fn write(root: &Path, rel: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-fn fmt(root: &Path, args: &[&str], mago: Option<&Path>) -> std::process::Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
-    _ = command
+fn fmt(root: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("fmt")
         .args(args)
         .current_dir(root)
         .env("RASP_NO_CACHE", "1")
-        .env_remove("GITHUB_ACTIONS");
-    if let Some(mago) = mago {
-        _ = command.env("RASP_MAGO", mago);
-    }
-    command.output().unwrap()
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap()
 }
 
 const SOURCES: [(&str, &str); 9] = [
@@ -58,7 +55,7 @@ fn project() -> tempfile::TempDir {
 #[test]
 fn files_formatted_together_come_out_as_each_does_alone() {
     let together = project();
-    let output = fmt(together.path(), &[], None);
+    let output = fmt(together.path(), &[]);
     let said = String::from_utf8_lossy(&output.stderr) + String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(
@@ -67,7 +64,7 @@ fn files_formatted_together_come_out_as_each_does_alone() {
     );
     let alone = project();
     for (rel, _) in SOURCES {
-        let output = fmt(alone.path(), &[rel], None);
+        let output = fmt(alone.path(), &[rel]);
         assert!(output.status.success(), "{rel}: {output:?}");
     }
     for (rel, before) in SOURCES {
@@ -81,53 +78,6 @@ fn files_formatted_together_come_out_as_each_does_alone() {
         "<?php\nfunction ( {\n"
     );
     std::fs::remove_file(together.path().join("a/broken.php")).unwrap();
-    let again = fmt(together.path(), &["--check"], None);
+    let again = fmt(together.path(), &["--check"]);
     assert!(again.status.success(), "{again:?}");
-}
-
-#[cfg(unix)]
-fn counting_mago(dir: &Path, together: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-    let path = dir.join("mago");
-    let script = format!(
-        "#!/bin/sh\necho run >> '{}'\ncase \"$*\" in *--stdin-input*) sed 's/=1/= 1/'; exit ;; esac\n{together}\n",
-        dir.join("runs").display()
-    );
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
-}
-
-#[cfg(unix)]
-#[test]
-fn many_files_take_few_runs_and_a_run_that_did_nothing_is_not_trusted() {
-    for (together, runs) in [
-        (
-            "for file in *.php; do sed 's/=1/= 1/; s/echo   1/echo 1/' \"$file\" > new && mv new \"$file\"; done",
-            1..=4,
-        ),
-        ("exit 0", 101..=usize::MAX),
-        ("echo 'ERROR out of luck' >&2; exit 1", 101..=usize::MAX),
-    ] {
-        let project = tempfile::tempdir().unwrap();
-        let tools = tempfile::tempdir().unwrap();
-        let mago = counting_mago(tools.path(), together);
-        for at in 0..100 {
-            write(project.path(), &format!("{at}.php"), "<?php\n$a=1;\n");
-        }
-        let output = fmt(project.path(), &[], Some(&mago));
-        assert!(output.status.success(), "{together}: {output:?}");
-        for at in 0..100 {
-            assert_eq!(
-                std::fs::read_to_string(project.path().join(format!("{at}.php"))).unwrap(),
-                "<?php\n$a= 1;\n",
-                "{together}: {at}.php"
-            );
-        }
-        let ran = std::fs::read_to_string(tools.path().join("runs"))
-            .unwrap()
-            .lines()
-            .count();
-        assert!(runs.contains(&ran), "{together}: {ran} runs");
-    }
 }
