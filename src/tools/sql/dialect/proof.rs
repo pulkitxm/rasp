@@ -5,8 +5,9 @@ use sqruff_lib_core::dialects::syntax::{SyntaxKind, SyntaxSet};
 use sqruff_lib_core::parser::segments::ErasedSegment;
 
 use super::super::fixed::Setup;
+use super::Choice;
 
-const EXTENSIONS: &[&str] = &[
+pub(super) const EXTENSIONS: &[&str] = &[
     "ALTER TABLE IF EXISTS",
     "ALTER INDEX",
     "ALTER SYSTEM",
@@ -58,9 +59,45 @@ const EXTENSIONS: &[&str] = &[
     "ILIKE",
     "LAMBDA",
     "RETURNING",
+    "ON CONFLICT",
+    "CREATE TYPE x AS ENUM (",
+    "UNIQUE KEY x",
+    "AFTER x",
     "REINDEX",
     "VACUUM",
     "CALL",
+    "ADD COLUMN IF NOT EXISTS",
+    "DROP INDEX",
+    "DROP KEY",
+    "PARTITION BY RANGE",
+    "PARTITION BY LIST",
+    "PARTITION BY HASH",
+    "PARTITION OF",
+    "ENABLE TRIGGER",
+    "DISABLE TRIGGER",
+    "SIMILAR TO",
+    "DELETE FROM x USING",
+    "INSERT INTO x SET",
+    "FOR SHARE",
+    "FULLTEXT",
+    "IDENTIFIED BY",
+    "GENERATED ALWAYS AS (",
+    "RENAME TABLE",
+    "OPTIMIZE TABLE",
+    "FLUSH",
+    "SHOW",
+    "DESCRIBE",
+    "LISTEN",
+    "NOTIFY",
+    "ANALYZE",
+    "LOCK TABLE",
+    "ATTACH",
+    "DETACH",
+    "STRICT",
+    "->",
+    "->>",
+    "@@",
+    "@ @",
 ];
 
 const HOLDS_OTHERS: &[&str] = &["BEGIN", "SET"];
@@ -72,7 +109,7 @@ pub(super) fn is_of_a_database(tree: &ErasedSegment) -> bool {
 }
 
 fn is_standard(text: &str) -> bool {
-    let ansi = Setup::plain(DialectKind::Ansi, false);
+    let ansi = Setup::plain(&Choice::plain(DialectKind::Ansi, false));
     ansi.is_some_and(|ansi| ansi.reads(Path::new("standard.sql"), text))
 }
 

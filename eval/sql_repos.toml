@@ -1,0 +1,999 @@
+[[repo]]
+name = "openclaw/openclaw"
+stars = 396685
+commit = "04c8447d08a55b028b6cbf1138d374b44aceec3d"
+
+[[repo]]
+name = "affaan-m/ECC"
+stars = 327498
+commit = "88e768f5966094ce7ee163d205ce61c0a566ae31"
+
+[[repo]]
+name = "deepseek-ai/deepseek-harness"
+stars = 299301
+commit = "e018ed8b99eca2bef24dcd5299146e4e9ab002c4"
+
+[[repo]]
+name = "anomalyco/opencode"
+stars = 235684
+commit = "f42d8a81d8ea5dae011e3d0b71b0e7e48208dc5c"
+
+[[repo]]
+name = "firecrawl/firecrawl"
+stars = 223479
+commit = "25528c1c5e872a67638ddabebeffc331f6d77db2"
+
+[[repo]]
+name = "n8n-io/n8n"
+stars = 215133
+commit = "80e3a7fbf735e0f727592d6aed420b399dfca50b"
+
+[[repo]]
+name = "stablyai/orca"
+stars = 207820
+commit = "406652bb81a0075e264136b26f8317b9b02048b3"
+
+[[repo]]
+name = "microsoft/vscode"
+stars = 194558
+commit = "dd131e0a25ea0aba8eff7aeb305bde323beeed40"
+
+[[repo]]
+name = "ollama/ollama"
+stars = 191215
+commit = "e26e8ad74e547a85e3c723c7410cee2ffe87cedf"
+
+[[repo]]
+name = "Significant-Gravitas/AutoGPT"
+stars = 188694
+commit = "ca9a0ce44d4ea8a0285ca7144ee1144d1cb8ecd6"
+
+[[repo]]
+name = "jackfrued/Python-100-Days"
+stars = 188215
+commit = "44b2575bf42a02d0a38d9dada3f60335c95c5ec2"
+
+[[repo]]
+name = "f/prompts.chat"
+stars = 180708
+commit = "0b5fb18b0302d9d49e22eb5b7c9ab071885bf468"
+
+[[repo]]
+name = "Graphify-Labs/graphify"
+stars = 164379
+commit = "93060102f482ff4c757344187fe51b0192bdc3ad"
+
+[[repo]]
+name = "langgenius/dify"
+stars = 163601
+commit = "25481273b1d9d87618b5ecd6089163187d53f9a3"
+
+[[repo]]
+name = "langflow-ai/langflow"
+stars = 157460
+commit = "b5ba8b0c219808e92c3d3478fd21886f049a8e8e"
+
+[[repo]]
+name = "Shubhamsaboo/awesome-llm-apps"
+stars = 149149
+commit = "4e7cb56c5d241f000c744a4cbb7246666c8b5f09"
+
+[[repo]]
+name = "garrytan/gstack"
+stars = 145564
+commit = "225af3000430af6e11444301a2f7144c9fbe424b"
+
+[[repo]]
+name = "yangshun/tech-interview-handbook"
+stars = 144110
+commit = "54acdfaf4024a4b8075af35ca5f1635e33194ad5"
+
+[[repo]]
+name = "openai/codex"
+stars = 139797
+commit = "c38deaad741577294d6fc4769532ec6c3d07dc79"
+
+[[repo]]
+name = "shadcn-ui/ui"
+stars = 131420
+commit = "b37b8de86abf8da35698ac8a0249118959330ed6"
+
+[[repo]]
+name = "JuliusBrussee/caveman"
+stars = 128445
+commit = "95227c7c981aa64e97c2398cb3d704e2612fe4b7"
+
+[[repo]]
+name = "thedotmack/claude-mem"
+stars = 123973
+commit = "00409a219aa8f9a432a217f4818b4981084eb908"
+
+[[repo]]
+name = "paperclipai/paperclip"
+stars = 123959
+commit = "06e379fdf19e609369e43763a9fd44e4facc3ecf"
+
+[[repo]]
+name = "immich-app/immich"
+stars = 123760
+commit = "85f70ad871b60e01142c2cb24b626e4c8292b557"
+
+[[repo]]
+name = "supabase/supabase"
+stars = 116253
+commit = "cec5000c3091dc780a90d3821cbc1cb678996cf4"
+
+[[repo]]
+name = "ruvnet/RuView"
+stars = 110057
+commit = "ac573401e290f894bae13bf01d4b7cbda71b5995"
+
+[[repo]]
+name = "pingdotgg/t3code"
+stars = 109896
+commit = "2ca367bff85e59f778f6c581af2f5358d63bc9f1"
+
+[[repo]]
+name = "denoland/deno"
+stars = 109078
+commit = "6f5e8eb1a04c12ef91d19ae31d4e1bd148302392"
+
+[[repo]]
+name = "NationalSecurityAgency/ghidra"
+stars = 103851
+commit = "c5dfd33d93f7368e8a8b569c18a5d33af834e4f8"
+
+[[repo]]
+name = "Stirling-Tools/Stirling-PDF"
+stars = 99637
+commit = "0d61fc372087f659eccd67e75ebbabaac71dabbd"
+
+[[repo]]
+name = "zed-industries/zed"
+stars = 97502
+commit = "61d40031a8a0ff4e5ed3cdecdcdc406c4a4336c5"
+
+[[repo]]
+name = "oven-sh/bun"
+stars = 97484
+commit = "f4d77acea0cafb126149762d7b155707ac7d99ec"
+
+[[repo]]
+name = "koala73/worldmonitor"
+stars = 96100
+commit = "6a684da7f7104be1b76cceb623419b9b587a855f"
+
+[[repo]]
+name = "cheaper-inference/OmniRoute"
+stars = 95936
+commit = "75cc6eb1b9a5a4f1848dc422ec18eeab2ab4391d"
+
+[[repo]]
+name = "louislam/uptime-kuma"
+stars = 95879
+commit = "90ad84f78c9f4ae9a00b0dc38cc90496694e6b73"
+
+[[repo]]
+name = "infiniflow/ragflow"
+stars = 95832
+commit = "b37e4bbaa1f662820e257ed7a7ea768ec2e20af1"
+
+[[repo]]
+name = "iluwatar/java-design-patterns"
+stars = 95002
+commit = "4cabb204f240240bea319605a5ffa46ded728001"
+
+[[repo]]
+name = "syncthing/syncthing"
+stars = 92063
+commit = "3875bc41607eb4843d7d95deb607ac5fe5d6efde"
+
+[[repo]]
+name = "datawhalechina/hello-agents"
+stars = 90794
+commit = "8e7cfaac1449512e12d85d8bf10271bfa39a8b9e"
+
+[[repo]]
+name = "lobehub/lobehub"
+stars = 86879
+commit = "e29cbafc76ea68deb513f230b7812a09edecbd9d"
+
+[[repo]]
+name = "bytedance/deer-flow"
+stars = 86740
+commit = "0eff549b3ab6c64f05158a2d5572f1adbac4c601"
+
+[[repo]]
+name = "opendatalab/MinerU"
+stars = 85629
+commit = "6ce7fe5cfc206092ffbec36634a947b68a9dc80c"
+
+[[repo]]
+name = "macrozheng/mall"
+stars = 85120
+commit = "dcaa93b3150352e5044708d7211b5bed0af4509f"
+
+[[repo]]
+name = "ruvnet/ruflo"
+stars = 85070
+commit = "497369ce8b090225285708bc6aaa2e2f89926465"
+
+[[repo]]
+name = "unslothai/unsloth"
+stars = 85055
+commit = "808d61968da799437c29dc51af94b9ac2b3a8c6b"
+
+[[repo]]
+name = "toeverything/AFFiNE"
+stars = 83250
+commit = "376e3df4bae67b1ae9de8f2f70d3ea5fb620d00f"
+
+[[repo]]
+name = "headroomlabs-ai/headroom"
+stars = 82516
+commit = "28b03933cebde35596cd806410e61ea5d577f54a"
+
+[[repo]]
+name = "spring-projects/spring-boot"
+stars = 82050
+commit = "4f153f065644f55e201867b43911c63b482cc8ea"
+
+[[repo]]
+name = "netdata/netdata"
+stars = 82028
+commit = "c630ca0345742310da5ed9ae72baf1e00b5933fc"
+
+[[repo]]
+name = "Alishahryar1/free-claude-code"
+stars = 81754
+commit = "7ac42fb426c2a488036ff965f074b70a1710ab79"
+
+[[repo]]
+name = "hoppscotch/hoppscotch"
+stars = 81205
+commit = "f690151d3f262c97305f87ddf141c6c39699b21e"
+
+[[repo]]
+name = "colbymchenry/codegraph"
+stars = 80979
+commit = "6b9839fe13e62d8ea2836f49dbd043b0ef05b398"
+
+[[repo]]
+name = "AppFlowy-IO/AppFlowy"
+stars = 80835
+commit = "8fcee27d9bd93aad4ee0191d5d8d915d6a9a4e93"
+
+[[repo]]
+name = "elastic/elasticsearch"
+stars = 79551
+commit = "fc3eecea2f9a9c324a741b4b89260b816c888b69"
+
+[[repo]]
+name = "openai/openai-cookbook"
+stars = 78664
+commit = "8bbc04b102898ee15da3a67cf46d4fdd1059acc6"
+
+[[repo]]
+name = "grafana/grafana"
+stars = 78561
+commit = "377c1a81724a1a9033056708e914593a3427a0cc"
+
+[[repo]]
+name = "nestjs/nest"
+stars = 77380
+commit = "4f555bf9f80a5ca229f84780bdea7d0196f8d514"
+
+[[repo]]
+name = "thedaviddias/Front-End-Checklist"
+stars = 75072
+commit = "4bab469fa87246679a299596e619e730a174e1f9"
+
+[[repo]]
+name = "twitter/the-algorithm"
+stars = 74151
+commit = "c54bec0d4e029fe34926ef3258a86ccacc0d0182"
+
+[[repo]]
+name = "unionlabs/union"
+stars = 73680
+commit = "031785bb6dc6b957c624e62bc64c184409c97d7b"
+
+[[repo]]
+name = "pallets/flask"
+stars = 73614
+commit = "49943b5a94413a530761350f04e896f76e8d620e"
+
+[[repo]]
+name = "dani-garcia/vaultwarden"
+stars = 73187
+commit = "113e7addf507d7b538059d5ee29d05ef26b7f139"
+
+[[repo]]
+name = "code-yeongyu/oh-my-openagent"
+stars = 71632
+commit = "425fa09b6aff6dde7a93d802c29567a7aed5509d"
+
+[[repo]]
+name = "ccch1mneyyy/dsh-Go"
+stars = 71612
+commit = "da15c4d81b3c56b58c070838898fcb7a3df33d73"
+
+[[repo]]
+name = "bilawalsidhu/gods-eye-view"
+stars = 70070
+commit = "80e203496bdd224ce8849c638108e85e17312185"
+
+[[repo]]
+name = "Mintplex-Labs/anything-llm"
+stars = 69552
+commit = "14df84ade8d8e830a5f1b15e99245c87d312e586"
+
+[[repo]]
+name = "openinterpreter/openinterpreter"
+stars = 69124
+commit = "60fe0c1209337e5b38000907ee2ea8139923c303"
+
+[[repo]]
+name = "coollabsio/coolify"
+stars = 68616
+commit = "28de2d2097845284b28138e28c0683b8d73a10cb"
+
+[[repo]]
+name = "warpdotdev/warp"
+stars = 66415
+commit = "8d8c6aaa2055b581cbfde79a76819257913f072a"
+
+[[repo]]
+name = "nocodb/nocodb"
+stars = 65810
+commit = "bdf95372eccb04f77fcba61dc44765f5aa53dec2"
+
+[[repo]]
+name = "BerriAI/litellm"
+stars = 65616
+commit = "cfa410ce5459ba3d2ecd552fc3327759e8a46310"
+
+[[repo]]
+name = "usememos/memos"
+stars = 65264
+commit = "9e197910e3220245b5cce73e0a4aefae22cdff84"
+
+[[repo]]
+name = "withastro/astro"
+stars = 64840
+commit = "0101b4b7a77f747cfa61b72d4dcbe4b5ec2fd74d"
+
+[[repo]]
+name = "sansan0/TrendRadar"
+stars = 64722
+commit = "93c400e791d70cade2d1be46f4f9aace9e6efac2"
+
+[[repo]]
+name = "penpot/penpot"
+stars = 63712
+commit = "12884efec8a41ab2c7fd9288cf5a0c4065ad7b53"
+
+[[repo]]
+name = "pi-hole/pi-hole"
+stars = 63002
+commit = "f961c0b318cbfdb2e3e628e2f60c35952a915968"
+
+[[repo]]
+name = "twentyhq/twenty"
+stars = 62645
+commit = "37ae4462e1b8843ea9e92c6d2eccf2d532a2d8b0"
+
+[[repo]]
+name = "bojieli/ai-agent-book"
+stars = 62025
+commit = "2531d2b58129fb6d625ddcb6f924e068b8fcd076"
+
+[[repo]]
+name = "sharkdp/bat"
+stars = 61855
+commit = "61398f0338a76f4d0295ef0abe0b326b514322a9"
+
+[[repo]]
+name = "pathwaycom/pathway"
+stars = 61835
+commit = "ae49bb47492f3a9d5717c638ee008bec58dcaca2"
+
+[[repo]]
+name = "multica-ai/multica"
+stars = 61524
+commit = "75449ef0847e3fecc83496b623058f0be7dac63d"
+
+[[repo]]
+name = "MemPalace/mempalace"
+stars = 61120
+commit = "cf4cbcad042e71bc20333d6afe71ee164ae92ef6"
+
+[[repo]]
+name = "spring-projects/spring-framework"
+stars = 60392
+commit = "6774ccd8e29d35898ef2fa47073e86ade0fc0501"
+
+[[repo]]
+name = "appwrite/appwrite"
+stars = 59216
+commit = "02528f2e322dc7727919b73e4d46ae1219405825"
+
+[[repo]]
+name = "rails/rails"
+stars = 59175
+commit = "3fff4049fcbed33978550f2a8153ab2bd12e5ccf"
+
+[[repo]]
+name = "Zie619/n8n-workflows"
+stars = 57690
+commit = "94007c1445d9258a7da116646b79473e7c7c3282"
+
+[[repo]]
+name = "odoo/odoo"
+stars = 56648
+commit = "b8cc3143076fb17bee0976f564d41551dacc47c3"
+
+[[repo]]
+name = "gatsbyjs/gatsby"
+stars = 55889
+commit = "41ef41a76c8bd4fe3cddecac347fcb20a105fcee"
+
+[[repo]]
+name = "CherryHQ/cherry-studio"
+stars = 54751
+commit = "910d1bdfdb8b51760ceb2d559d7f8312ecc42630"
+
+[[repo]]
+name = "sickn33/agentic-awesome-skills"
+stars = 54695
+commit = "b1f2faafe4493431ea42b85ca1172bef8d63f47f"
+
+[[repo]]
+name = "QuantumNous/new-api"
+stars = 54104
+commit = "bce0802e6b02de1c062065ae7a0284d184977898"
+
+[[repo]]
+name = "dbeaver/dbeaver"
+stars = 52796
+commit = "59794911c51b4b21fb926d4988b6eabc6db9f6b3"
+
+[[repo]]
+name = "moeru-ai/airi"
+stars = 52559
+commit = "964dcdd3f67de5ed8941d409af81836c9950fe56"
+
+[[repo]]
+name = "tldraw/tldraw"
+stars = 51949
+commit = "4ef85f2787670b6eaaf5e4f94786dac1bac9bd93"
+
+[[repo]]
+name = "ClickHouse/ClickHouse"
+stars = 51734
+commit = "bd6b2c68d706f2ff24f5a2ba1753adbae90b2413"
+
+[[repo]]
+name = "yetone/magpie"
+stars = 51632
+commit = "9aff10c9757f71e22ff22182b30342fc6c89b589"
+
+[[repo]]
+name = "justjavac/wechat-miniapp-radar"
+stars = 51120
+commit = "c2242c99e8bfb77f28875e0e08794c86e6f421ac"
+
+[[repo]]
+name = "metabase/metabase"
+stars = 51102
+commit = "ac763c95978c9f8df26c89aeb3ac497fb2b394a9"
+
+[[repo]]
+name = "calcom/cal.diy"
+stars = 51060
+commit = "ae027bb70e694e2d2c44569f398d6cbcee0389b1"
+
+[[repo]]
+name = "HKUDS/nanobot"
+stars = 50952
+commit = "19e58cc5bb5c7185b9c19b21fa578e6c42e1c90c"
+
+[[repo]]
+name = "mastodon/mastodon"
+stars = 50833
+commit = "aa681189f3ef03f319cdb8674c3bdb623f6da4f1"
+
+[[repo]]
+name = "BaaRai/ARTEX"
+stars = 50825
+commit = "b750e3f2b4c3ceb1ba9eae572e23b9df638911f5"
+
+[[repo]]
+name = "usebruno/bruno"
+stars = 48985
+commit = "02976c322438efe34dafe7cf229016b6ca51ea72"
+
+[[repo]]
+name = "jeecgboot/JeecgBoot"
+stars = 48859
+commit = "909c80430912d03b9ebd090b64919a3e187cf183"
+
+[[repo]]
+name = "AstrBotDevs/AstrBot"
+stars = 48743
+commit = "642a12c0a8cdb5724cb724a9c7d6f20585e85422"
+
+[[repo]]
+name = "LibreChat-AI/LibreChat"
+stars = 48540
+commit = "f445c04b73675af84b80c66b4fa9c62a919620a8"
+
+[[repo]]
+name = "discourse/discourse"
+stars = 48217
+commit = "50fce1b15af0180333f3934c6dbd94dffe25d5d9"
+
+[[repo]]
+name = "gogs/gogs"
+stars = 48060
+commit = "43bf2190ee540967c0564fddfd9ae8168a37d0c1"
+
+[[repo]]
+name = "apache/airflow"
+stars = 48059
+commit = "f1879d626372f0d51f861f41e35fcd3cda7cb984"
+
+[[repo]]
+name = "Wei-Shaw/sub2api"
+stars = 48017
+commit = "7c874acaf2f58dda0652ede6d23d3a707f2a5554"
+
+[[repo]]
+name = "prisma/orm"
+stars = 47750
+commit = "a992a9c81c819eea2717e98f1047eca9644e1bcf"
+
+[[repo]]
+name = "DataTalksClub/data-engineering-zoomcamp"
+stars = 47585
+commit = "9330f3c08632c737d1ca6b069d12539745cec59e"
+
+[[repo]]
+name = "helix-editor/helix"
+stars = 47398
+commit = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4"
+
+[[repo]]
+name = "juanfont/headscale"
+stars = 47279
+commit = "69349bdcd3f301592a8c364491109876859ac257"
+
+[[repo]]
+name = "juspay/hyperswitch"
+stars = 47085
+commit = "86afd82d5e00076c80c83e836174df01169ff170"
+
+[[repo]]
+name = "milvus-io/milvus"
+stars = 46941
+commit = "3a15bcb4bff43a44fa279aa83f6f8e60d8a81758"
+
+[[repo]]
+name = "docker/awesome-compose"
+stars = 46895
+commit = "2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959"
+
+[[repo]]
+name = "reactive-resume/reactive-resume"
+stars = 46846
+commit = "e4918189f72fdbfab9b3b4a0f4b17e60f8d2e6eb"
+
+[[repo]]
+name = "gkd-kit/gkd"
+stars = 46771
+commit = "301e7e0a2aeb6ede954dcb93dbf53e56ae45a57d"
+
+[[repo]]
+name = "logseq/logseq"
+stars = 46042
+commit = "c3470ebf10900344e92bbcabc0fc01b56672cce4"
+
+[[repo]]
+name = "DataExpert-io/data-engineer-handbook"
+stars = 45602
+commit = "d34b38e0db0da267ce32626d48efbff7cab930b7"
+
+[[repo]]
+name = "ccxt/ccxt"
+stars = 45352
+commit = "d2065a66613890ac3acd6604b80b5ca78e6066db"
+
+[[repo]]
+name = "apache/spark"
+stars = 44851
+commit = "b9790887656b4550edf50751c808fe48dc25fb44"
+
+[[repo]]
+name = "ray-project/ray"
+stars = 44625
+commit = "c2733e63e7849485cb2fd34fb35d93976d7b4d98"
+
+[[repo]]
+name = "Kong/kong"
+stars = 44538
+commit = "a9e130eed433e73c5a9be242b9b1d6717f6925c1"
+
+[[repo]]
+name = "HeyPuter/puter"
+stars = 44404
+commit = "2b188c40c07b30d1071a0a6fa20c7a89ad684225"
+
+[[repo]]
+name = "duckdb/duckdb"
+stars = 44357
+commit = "5b661ff8e667588a116d806a71af2db925c53e12"
+
+[[repo]]
+name = "storytold/artcraft"
+stars = 44211
+commit = "1f3977c6a8d1245c6406e8dc9e2f191b4de5ddd1"
+
+[[repo]]
+name = "volcengine/OpenViking"
+stars = 44027
+commit = "3953c7d0a075265cf7102db228a2c4c9fd2de3b2"
+
+[[repo]]
+name = "astaxie/build-web-application-with-golang"
+stars = 43821
+commit = "c294b087b96d99d2593ad8f470151af5354bb57f"
+
+[[repo]]
+name = "agno-agi/agno"
+stars = 43602
+commit = "9e592534ac610099476f37b0f8a1a7fd3332a54f"
+
+[[repo]]
+name = "chatwoot/chatwoot"
+stars = 41859
+commit = "6241add48e2caad8f203ebca0c1d5277b6f44435"
+
+[[repo]]
+name = "PostHog/posthog"
+stars = 41743
+commit = "91bf421c3992a75773e7b2a5194978f76b57fa22"
+
+[[repo]]
+name = "outline/outline"
+stars = 41670
+commit = "4f09d6c2c0ea82d8d35af314a4b3d6527bba467a"
+
+[[repo]]
+name = "QSCTech/zju-icicles"
+stars = 41589
+commit = "ed653c62efb2f8e2803ba30103b73131fd88628b"
+
+[[repo]]
+name = "ToolJet/ToolJet"
+stars = 41404
+commit = "a1b83608832aa97efa12106be428e0b90f36abc5"
+
+[[repo]]
+name = "appsmithorg/appsmith"
+stars = 41401
+commit = "5b4c5aa95c1f212468cc958b2fb2edeae4adc124"
+
+[[repo]]
+name = "codewhale-hq/Codewhale"
+stars = 41314
+commit = "fa58dbc148ce8bd8a88aa304790739492f121b03"
+
+[[repo]]
+name = "YunaiV/ruoyi-vue-pro"
+stars = 41136
+commit = "a7aa39b73f98c2d3d7b9171b7834995bcc667d9c"
+
+[[repo]]
+name = "trpc/trpc"
+stars = 41079
+commit = "cc244082da130563811707d8d3bd0bbfef1c99dd"
+
+[[repo]]
+name = "umami-software/umami"
+stars = 41016
+commit = "71b7be542490e6b7b342e4cf6873af592fbc1833"
+
+[[repo]]
+name = "pingcap/tidb"
+stars = 40888
+commit = "fba6dd2aa6988ead62d87dee551af7296095573d"
+
+[[repo]]
+name = "pola-rs/polars"
+stars = 40867
+commit = "c03d504a460ca34709fded06d22159a8cff2c3d3"
+
+[[repo]]
+name = "halo-dev/halo"
+stars = 40836
+commit = "3fd965b50396d1f1cef4fb344e100da579c5f18c"
+
+[[repo]]
+name = "photoprism/photoprism"
+stars = 40568
+commit = "e5c37a4aee9f40b52eda20592a385664d78032ef"
+
+[[repo]]
+name = "novuhq/novu"
+stars = 40539
+commit = "56d6337aa3d2a7d1117dfc969aa5ddff67fac368"
+
+[[repo]]
+name = "mattermost/mattermost"
+stars = 39940
+commit = "2b8ad742a8e50962754c241d35ee27d53e33f682"
+
+[[repo]]
+name = "Tencent/WeKnora"
+stars = 39911
+commit = "3d8a814284a4622f48c9353df37044d3c8265142"
+
+[[repo]]
+name = "google-research/google-research"
+stars = 39889
+commit = "b58316bfe718ba898b4a6f332624186b17140061"
+
+[[repo]]
+name = "The-Vibe-Company/quivr"
+stars = 39718
+commit = "f3db6062445656c6353f635a9c1cdcd620dc6693"
+
+[[repo]]
+name = "TriliumNext/Trilium"
+stars = 39647
+commit = "65e74b02b5182a1e76122594ea7f816b903560a7"
+
+[[repo]]
+name = "RSSNext/Folo"
+stars = 39551
+commit = "0da9abaa2eb88e354ba5ddb927631f4ac3592496"
+
+[[repo]]
+name = "CopilotKit/CopilotKit"
+stars = 39392
+commit = "371568556658d7884da0f4cb124585129ee37a92"
+
+[[repo]]
+name = "sqlmapproject/sqlmap"
+stars = 39315
+commit = "b0291e7ea474a0c30b1a3862e0ab5cc122d810cc"
+
+[[repo]]
+name = "Dokploy/dokploy"
+stars = 39178
+commit = "009a8705440ab60e0d8c6b748add077ff3524066"
+
+[[repo]]
+name = "harness/harness"
+stars = 39153
+commit = "a181a73c037c46afd44e8d93a1a13c12cb254642"
+
+[[repo]]
+name = "langfuse/langfuse"
+stars = 38990
+commit = "6e96cfb3bb70f01f0e02550ae960cca9917d9f4b"
+
+[[repo]]
+name = "webadderallorg/Recordly"
+stars = 38834
+commit = "d6efddf035b7ab7b4470c78f39d6d680cabbf41b"
+
+[[repo]]
+name = "agentscope-ai/QwenPaw"
+stars = 38698
+commit = "de4cd949b1bb9ec78ffa25da43d13b0100dfa164"
+
+[[repo]]
+name = "ItzCrazyKns/Vane"
+stars = 38655
+commit = "81b04e803e4b286f5be6b4a937d4d5904542b298"
+
+[[repo]]
+name = "istio/istio"
+stars = 38638
+commit = "43a028f4e2e57ef67adbde32691726717cfcc26b"
+
+[[repo]]
+name = "keycloak/keycloak"
+stars = 38582
+commit = "ce60841c614732531770409d53d214b48e085335"
+
+[[repo]]
+name = "vlang/v"
+stars = 38301
+commit = "3862f8d493a9ade78e5ab21efd15ccc5f8f73c0d"
+
+[[repo]]
+name = "block/buzz"
+stars = 38211
+commit = "091d026fea013d7d579da064528bde2e29afaa00"
+
+[[repo]]
+name = "songquanpeng/one-api"
+stars = 37609
+commit = "8df4a2670b98266bd287c698243fff327d9748cf"
+
+[[repo]]
+name = "rustfs/rustfs"
+stars = 37502
+commit = "9fbae8f85669a9fa83146e55e45fab3ae6da49a0"
+
+[[repo]]
+name = "pnpm/pnpm"
+stars = 37341
+commit = "71bb004ea8747dab90ef53c8d09353e90671c0ce"
+
+[[repo]]
+name = "LAION-AI/Open-Assistant"
+stars = 37335
+commit = "f1e6ed9526f5817531f3ab85441a40b3671ddccb"
+
+[[repo]]
+name = "eugenp/tutorials"
+stars = 37292
+commit = "8c5c5b628b3c265a456ed645a16a91a8761199f1"
+
+[[repo]]
+name = "freestylefly/awesome-gpt-image-2"
+stars = 36847
+commit = "1622bb6547f7044acfcc7391af548e72d1b47029"
+
+[[repo]]
+name = "doocs/leetcode"
+stars = 36830
+commit = "93c00af89a95735f373f51f12c86e0469c9cc255"
+
+[[repo]]
+name = "vxcontrol/pentagi"
+stars = 36808
+commit = "bfe9bf15a5748c71d265cad6c1ef8eab293ce98b"
+
+[[repo]]
+name = "seaweedfs/seaweedfs"
+stars = 36744
+commit = "13a742eb8b48313a647c45e3d33e462a9b3155eb"
+
+[[repo]]
+name = "typeorm/typeorm"
+stars = 36726
+commit = "a68efbacdfceca3f2b76ffcbdf7de7c1ab8b09a5"
+
+[[repo]]
+name = "continuedev/continue"
+stars = 36724
+commit = "5522c6f44ca0ac3528b37244818fbfa39b5af470"
+
+[[repo]]
+name = "drizzle-team/drizzle-orm"
+stars = 36689
+commit = "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d"
+
+[[repo]]
+name = "reworkd/AgentGPT"
+stars = 36260
+commit = "18b073ab05b2902e1d052c3d2799786d8623b5e5"
+
+[[repo]]
+name = "esengine/DeepSeek-Reasonix"
+stars = 35882
+commit = "cd20bb50be3b1eac5fad0648373a158c35767ae4"
+
+[[repo]]
+name = "laravel/framework"
+stars = 35432
+commit = "140cabc12ca4dacf61c87e63390694dafa89ff8f"
+
+[[repo]]
+name = "davila7/claude-code-templates"
+stars = 35205
+commit = "4db90de4b8d0d853e265bad4395258049dcd5cc0"
+
+[[repo]]
+name = "NginxProxyManager/nginx-proxy-manager"
+stars = 35100
+commit = "04832b3f30fecdcf1d866deab894a8c0936831b7"
+
+[[repo]]
+name = "garrytan/gbrain"
+stars = 34628
+commit = "efac76ce2df574c784e4c88039b1ed2700186f38"
+
+[[repo]]
+name = "t8y2/dbx"
+stars = 34409
+commit = "c20aadb9bcbe86dc87cef12fe3e741905e7fa7c5"
+
+[[repo]]
+name = "topoteretes/cognee"
+stars = 34155
+commit = "8cbd05c2780a4855a10419054de1f81e15f8f3a1"
+
+[[repo]]
+name = "SerenityOS/serenity"
+stars = 34107
+commit = "e9aaa75208509e77435b1ed9f1996336746cb38f"
+
+[[repo]]
+name = "xkcoding/spring-boot-demo"
+stars = 33995
+commit = "87a142f9604c1a5365b4d24d22c2c11c26a9d5ab"
+
+[[repo]]
+name = "TabbyML/tabby"
+stars = 33919
+commit = "21b29048d7bcf6b94f9f482f2d0fd05efadfd19f"
+
+[[repo]]
+name = "ankitects/anki"
+stars = 33688
+commit = "fd8bcb46cefe2f8178b28b181c06e73e36d994ec"
+
+[[repo]]
+name = "Zackriya-Solutions/meetily"
+stars = 33663
+commit = "82e72c28362254831c2bdf3bf6f4af3111196ba8"
+
+[[repo]]
+name = "alibaba/nacos"
+stars = 33599
+commit = "9bd54266dd0ca7a850aabdb02acecbb181946df0"
+
+[[repo]]
+name = "remix-run/remix"
+stars = 33536
+commit = "28ad6c994d52a862484341a0626d96fe1bef71fc"
+
+[[repo]]
+name = "zeromicro/go-zero"
+stars = 33488
+commit = "b79cfead4c7f03e2cb510c232958ef1e21a87e1b"
+
+[[repo]]
+name = "surrealdb/surrealdb"
+stars = 33483
+commit = "1b73f91bc12f462ba6eb9cd792d3e8f3336fb619"
+
+[[repo]]
+name = "mckaywrigley/chatbot-ui"
+stars = 33290
+commit = "81328b61d2a4ab597a7a057be70e785cf756d9f8"
+
+[[repo]]
+name = "tirth8205/code-review-graph"
+stars = 33276
+commit = "b4e03b7244b1e0d3098f784b2e1ddc8b81666423"
+
+[[repo]]
+name = "milind-soni/OpenMausBot"
+stars = 33205
+commit = "2a3b6b63c47347c960027a5053ad21f9a2e15718"
+
+[[repo]]
+name = "atuinsh/atuin"
+stars = 33094
+commit = "1c0ee691f91544d0debcaef1bf234ca9e5eb602d"
+
+[[repo]]
+name = "feder-cr/Jobs_Applier_AI_Agent"
+stars = 32941
+commit = "5684a4c53dbb0ba78a7c62ad9d15d2abca2b0d00"
+
+[[repo]]
+name = "cockroachdb/cockroach"
+stars = 32743
+commit = "11147ab57483aac4cbd8bf18193ff0492f409db6"
+
+[[repo]]
+name = "nautechsystems/nautilus_trader"
+stars = 32707
+commit = "27df3f13bd840e1917f4a4e1a485b6e18744a1da"

@@ -862,13 +862,22 @@ pub(crate) fn schema_settings(
     explicit: Option<&Path>,
 ) -> Result<(crate::schema::SchemaConfig, PathBuf)> {
     let Layers { root, files } = layers(start, explicit)?;
-    let tables = merged(files.into_iter().filter_map(|(_, table)| table.ok()));
-    let settings = tables
-        .get("schema")
-        .cloned()
-        .and_then(|schema| schema.try_into().ok())
-        .unwrap_or_default();
-    Ok((settings, root))
+    Ok((section(files, "schema"), root))
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn root_of(folder: &Path) -> PathBuf {
+    layers(folder, None).map_or_else(|_| folder.to_path_buf(), |found| found.root)
+}
+
+fn section<T: Default + serde::de::DeserializeOwned>(
+    files: Vec<(PathBuf, Result<toml::Table>)>,
+    name: &str,
+) -> T {
+    merged(files.into_iter().filter_map(|(_, table)| table.ok()))
+        .remove(name)
+        .and_then(|section| section.try_into().ok())
+        .unwrap_or_default()
 }
 
 fn one_line(error: &toml::de::Error) -> String {

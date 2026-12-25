@@ -16,7 +16,7 @@ use sqruff_lib_core::parser::segments::Tables;
 use super::client::{self, Script};
 use super::config::{self, Settings};
 use super::cover::{self, Covers, Unread};
-use super::dialect;
+use super::dialect::{self, Choice, Guess, Sign};
 use super::engine::{self, Fixer};
 use super::grammar;
 use super::guard::{self, Allowed, Case, Difference};
@@ -30,6 +30,8 @@ use crate::fmt::Left;
 
 pub(super) const UNPARSABLE: &str = "Unparsable section";
 const TOO_LARGE: &str = "Maximum parse";
+pub(super) const UNCLEAR_HASH: &str =
+    "a `#` in it may start a comment or mean something else, so set the dialect";
 pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Debug, Clone)]
@@ -50,6 +52,15 @@ pub(super) struct Piece<'a> {
 impl Unparsed {
     pub(super) const fn line(&self) -> Option<usize> {
         self.line
+    }
+
+    pub(super) const fn of(reason: String) -> Self {
+        Self {
+            reason,
+            line: None,
+            hint: None,
+            too_large: false,
+        }
     }
 
     pub(super) fn later(mut self, lines: usize) -> Self {
@@ -252,7 +263,9 @@ const MOST_KNOWN: usize = 64;
 
 type Plain = Arc<OnceLock<Option<Arc<Setup>>>>;
 
-static PLAIN: Mutex<BTreeMap<(DialectKind, bool), Plain>> = Mutex::new(BTreeMap::new());
+type PlainOf = (DialectKind, bool, Option<DialectKind>);
+
+static PLAIN: Mutex<BTreeMap<PlainOf, Plain>> = Mutex::new(BTreeMap::new());
 
 impl Setup {
     pub(super) fn of(settings: Settings, text: &str, used_for: Use) -> Result<Arc<Self>> {
@@ -501,15 +514,15 @@ impl Setup {
         }
     }
 
-    pub(super) fn plain(dialect: DialectKind, only_the_parser_chose: bool) -> Option<Arc<Self>> {
+    pub(super) fn plain(choice: &Choice) -> Option<Arc<Self>> {
+        let of = (choice.dialect, choice.sign == Sign::Parser, choice.shown);
         let plain = {
             let mut known = PLAIN.lock().unwrap_or_else(PoisonError::into_inner);
-            Arc::clone(known.entry((dialect, only_the_parser_chose)).or_default())
+            Arc::clone(known.entry(of).or_default())
         };
         plain
             .get_or_init(|| {
-                let settings =
-                    config::guess_dialect(Settings::new(), dialect, only_the_parser_chose);
+                let settings = config::guess(Settings::new(), choice);
                 let config = FluffConfig::new(settings, None, None);
                 Self::new(config, Use::Lint).ok().map(Arc::new)
             })
@@ -553,6 +566,11 @@ impl Setup {
         })
     }
 
+    pub(super) fn parses(&self, path: &Path, statement: &str) -> bool {
+        self.parsed(&Tables::default(), path, statement)
+            .is_ok_and(|read| read.file.tree.is_some() && read.file.violations.is_empty())
+    }
+
     fn linter_of_covers(&self) -> Result<&Linter> {
         if let Some(linter) = self.covered.get() {
             return Ok(linter);
@@ -574,7 +592,7 @@ impl Setup {
         })
     }
 
-    fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<Read> {
+    fn parsed(&self, tables: &Tables, path: &Path, text: &str) -> Result<Read> {
         let name = path.to_string_lossy().into_owned();
         let mut rendered = self
             .linter
@@ -601,22 +619,7 @@ impl Setup {
             rendered.templated_file = file;
         }
         rules::start_file(script.routines);
-        let mut parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
-        if config::is_guess(&self.config)
-            && let Some(tree) = &parsed.tree
-            && let Some(misread) = dialect::misread(
-                kind,
-                tree,
-                self.reads_more,
-                config::only_the_parser_chose(&self.config),
-            )
-        {
-            let error = SQLParseError {
-                description: misread.to_owned(),
-                segment: None,
-            };
-            parsed.violations.push(error.into());
-        }
+        let parsed = engine::parse(&self.linter, &self.dialect, tables, name, rendered);
         match script.problem {
             Some(problem) if engine::unread_line(&parsed).is_none() => Err(Left(problem).into()),
             _ => Ok(Read {
@@ -625,6 +628,35 @@ impl Setup {
                 has_commands,
             }),
         }
+    }
+
+    fn parse(&self, tables: &Tables, path: &Path, text: &str) -> Result<Read> {
+        let mut read = self.parsed(tables, path, text)?;
+        let problem = read.file.tree.as_ref().and_then(|tree| {
+            if config::has_no_dialect(&self.config) {
+                let has_no_comments = config::has_no_comments_with_a_hash(&self.config);
+                dialect::hides_an_operator(tree, has_no_comments).then_some(UNCLEAR_HASH)
+            } else if config::is_guess(&self.config) {
+                let guess = Guess {
+                    dialect: self.config.dialect_kind(),
+                    only_the_parser_chose: config::only_the_parser_chose(&self.config),
+                    shown: config::shown(&self.config),
+                    hash: config::hash(&self.config),
+                    reads_more: self.reads_more,
+                };
+                dialect::misread(guess, tree)
+            } else {
+                None
+            }
+        });
+        if let Some(misread) = problem {
+            let error = SQLParseError {
+                description: misread.to_owned(),
+                segment: None,
+            };
+            read.file.violations.push(error.into());
+        }
+        Ok(read)
     }
 
     pub(super) fn splits_a_tag(&self, text: &str) -> bool {
@@ -716,7 +748,13 @@ impl Setup {
             {
                 return Ok(Rewritten::Refused(difference));
             }
-            Ok(match trail.finish(&fixed) {
+            let checked = trail.finish(&fixed).and_then(|()| {
+                if config::may_be_postgres(&self.config) && text.contains('#') {
+                    return guard::keeps_order(text, &fixed);
+                }
+                Ok(())
+            });
+            Ok(match checked {
                 Ok(()) => Rewritten::Text([mark, &fixed].concat()),
                 Err(difference) => Rewritten::Refused(difference),
             })

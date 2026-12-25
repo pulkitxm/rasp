@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -6,11 +7,12 @@ use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::config::{self, Settings};
 use super::dialect::{self, Choice, Sign, Signs};
-use super::fixed::{Setup, Unparsed, Use};
-use super::{pieces, template};
+use super::fixed::{BYTE_ORDER_MARK, Setup, Unparsed, Use};
+use super::{lexer, pieces, template};
 use crate::fmt::Left;
 
 const MOST_OTHERS: usize = 4;
+const LARGEST_READ_ANOTHER_WAY: usize = 64 * 1024;
 
 pub(super) struct Reader<'a> {
     pub(super) path: &'a Path,
@@ -21,10 +23,14 @@ pub(super) struct Reader<'a> {
 
 struct Attempts<'a, T> {
     reader: &'a Reader<'a>,
+    settings: Settings,
+    signs: &'a Signs,
     read: &'a dyn Fn(&Setup, &Settings) -> Result<T>,
     failure: &'a dyn Fn(&Setup, &T) -> Option<Unparsed>,
     is_set: bool,
     is_a_guess: bool,
+    certain: RefCell<HashMap<DialectKind, bool>>,
+    other_readings: RefCell<HashMap<DialectKind, bool>>,
     reasons: HashMap<DialectKind, Unparsed>,
     furthest: Option<Furthest>,
 }
@@ -43,6 +49,13 @@ pub(super) fn with_parameters(path: &Path, text: &str, settings: &Settings) -> O
         .then(|| config::with_at_parameters(settings.clone()))
 }
 
+fn ends_strings_elsewhere(dialect: DialectKind) -> Unparsed {
+    Unparsed::of(format!(
+        "could not be read with certainty: a string with `\\'` or `\\\"` in it ends elsewhere as {} SQL than in other dialects",
+        dialect.as_ref()
+    ))
+}
+
 type Attempt<T> = std::result::Result<T, Unparsed>;
 
 type Found<T> = Option<(T, Option<Choice>)>;
@@ -56,13 +69,84 @@ impl<T> Attempts<'_, T> {
         })
     }
 
+    fn is_certain(&self, dialect: DialectKind) -> bool {
+        let known = self.certain.borrow().get(&dialect).copied();
+        known.unwrap_or_else(|| {
+            let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
+            let is_certain = !lexer::with_other_strings(text, dialect).any(|(other, string)| {
+                !lexer::has_only_whole_strings(text, dialect)
+                    || lexer::has_a_stray_backslash(text, other)
+                    || self.can_be_read_as(other, text, string)
+            });
+            _ = self.certain.borrow_mut().insert(dialect, is_certain);
+            is_certain
+        })
+    }
+
+    fn can_be_read_as(&self, dialect: DialectKind, text: &str, string: usize) -> bool {
+        let known = self.other_readings.borrow().get(&dialect).copied();
+        known.unwrap_or_else(|| {
+            let line = 1 + text.get(..string).unwrap_or_default().matches('\n').count();
+            let text = &lexer::with_plain_strings(text, dialect);
+            let choice = Choice::plain(dialect, false);
+            let more = || {
+                let settings = config::guess(Settings::new(), &choice);
+                Setup::of(config::read_more(settings), text, Use::Lint).ok()
+            };
+            let reads = |setup: &Setup| {
+                let statement = pieces::statement_at(text, setup.syntax(), line);
+                let parses = |text: &str| setup.parses(self.reader.path, text);
+                let is_small = |text: &str| text.len() <= LARGEST_READ_ANOTHER_WAY;
+                !is_small(statement) || (parses(statement) && (!is_small(text) || parses(text)))
+            };
+            let can = lexer::closes_its_brackets(text, dialect)
+                && (Setup::plain(&choice).is_some_and(|setup| reads(&setup))
+                    || more().is_some_and(|setup| reads(&setup)));
+            _ = self.other_readings.borrow_mut().insert(dialect, can);
+            can
+        })
+    }
+
+    fn dialect_of(&self, choice: Option<&Choice>) -> Option<DialectKind> {
+        let as_ansi = self.is_a_guess.then_some(DialectKind::Ansi);
+        choice.map(|choice| choice.dialect).or(as_ansi)
+    }
+
+    fn is_certain_with_covers(&self, choice: Option<&Choice>) -> bool {
+        let text = self.reader.text.trim_start_matches(BYTE_ORDER_MARK);
+        let is_settled = choice.is_some() && dialect::is_settled(self.signs);
+        is_settled
+            || self
+                .dialect_of(choice)
+                .is_none_or(|dialect| !lexer::has_strings_of_another_dialect(text, dialect))
+    }
+
+    fn settings_for(&self, choice: Option<&Choice>) -> Settings {
+        let Some(choice) = choice else {
+            return self.settings.clone();
+        };
+        let settings = config::guess(self.reader.settings.clone(), choice);
+        let settings = config::with_signs_of_a_hash(settings, self.signs);
+        if self.reader.used_for == Use::Fix {
+            return config::with_signs_of_clickhouse(settings, self.signs);
+        }
+        settings
+    }
+
     fn read_more(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
-        let settings = config::read_more(self.reader.settings_for(choice));
+        let settings = config::read_more(self.settings_for(choice));
+        let dialect = self.dialect_of(choice);
+        if dialect.is_some_and(|dialect| !self.is_certain(dialect)) {
+            return Ok(None);
+        }
         self.read_further(choice, settings, |_, _| true)
     }
 
     fn read_with_covers(&mut self, choice: Option<&Choice>) -> Result<Option<T>> {
-        let settings = config::with_covers(self.reader.settings_for(choice));
+        let settings = config::with_covers(self.settings_for(choice));
+        if !self.is_certain_with_covers(choice) {
+            return Ok(None);
+        }
         self.read_further(choice, settings, Setup::has_covers)
     }
 
@@ -102,8 +186,9 @@ impl<T> Attempts<'_, T> {
         Ok(None)
     }
 
-    fn search(&mut self, signs: &Signs, failed: &Unparsed) -> Result<Found<T>> {
-        if let Some(found) = self.search_whole(signs, failed)? {
+    fn search(&mut self, failed: &Unparsed) -> Result<Found<T>> {
+        let signs = self.signs;
+        if let Some(found) = self.search_whole(failed)? {
             return Ok(Some(found));
         }
         if failed.too_large {
@@ -122,9 +207,15 @@ impl<T> Attempts<'_, T> {
         Ok(None)
     }
 
-    fn search_whole(&mut self, signs: &Signs, failed: &Unparsed) -> Result<Found<T>> {
+    fn search_whole(&mut self, failed: &Unparsed) -> Result<Found<T>> {
+        let signs = self.signs;
         for choice in &signs.choices {
-            match self.read(&self.reader.settings_for(Some(choice)))? {
+            if !self.is_certain(choice.dialect) {
+                let reason = ends_strings_elsewhere(choice.dialect);
+                drop(self.reasons.insert(choice.dialect, reason));
+                continue;
+            }
+            match self.read(&self.settings_for(Some(choice)))? {
                 Ok(result) => return Ok(Some((result, Some(choice.clone())))),
                 Err(reason) => drop(self.reasons.insert(choice.dialect, reason)),
             }
@@ -134,7 +225,7 @@ impl<T> Attempts<'_, T> {
         let has_signs = !signs.choices.is_empty();
         if tries_others
             && !has_signs
-            && let Some(found) = self.read_as_another(signs, line)?
+            && let Some(found) = self.read_as_another(line)?
         {
             return Ok(Some(found));
         }
@@ -150,7 +241,7 @@ impl<T> Attempts<'_, T> {
         }
         if tries_others
             && has_signs
-            && let Some(found) = self.read_as_another(signs, line)?
+            && let Some(found) = self.read_as_another(line)?
         {
             return Ok(Some(found));
         }
@@ -170,9 +261,12 @@ impl<T> Attempts<'_, T> {
         Ok(None)
     }
 
-    fn read_as_another(&self, signs: &Signs, line: usize) -> Result<Found<T>> {
-        for choice in self.reader.others(signs, line) {
-            if let Ok(result) = self.read(&self.reader.settings_for(Some(&choice)))? {
+    fn read_as_another(&self, line: usize) -> Result<Found<T>> {
+        for choice in self.reader.others(self.signs, line) {
+            if !self.is_certain(choice.dialect) {
+                continue;
+            }
+            if let Ok(result) = self.read(&self.settings_for(Some(&choice)))? {
                 return Ok(Some((result, Some(choice))));
             }
         }
@@ -207,40 +301,54 @@ impl Reader<'_> {
             path,
             text,
             settings,
-            ..
+            used_for,
         } = self;
         dialect::forget(path);
-        let (result, failed) = self.once(settings, &read, &failure)?;
         let is_set = config::sets_dialect(settings) || config::names_dialect(text);
+        let is_early =
+            !is_set && (*used_for == Use::Fix || memchr::memchr(b'#', text.as_bytes()).is_some());
+        let early = is_early.then(|| dialect::choices(path, text));
+        let settings = if is_set {
+            settings.clone()
+        } else {
+            config::without_a_dialect(settings.clone(), early.as_ref(), *used_for)
+        };
+        let (result, failed) = self.once(&settings, &read, &failure)?;
+        let signs = match early {
+            Some(signs) => signs,
+            None if is_set || failed.is_none() => Signs::none(),
+            None => dialect::choices(path, text),
+        };
         let mut attempts = Attempts {
             reader: self,
+            settings,
+            signs: &signs,
             read: &read,
             failure: &failure,
             is_set,
             is_a_guess: false,
+            certain: RefCell::default(),
+            other_readings: RefCell::default(),
             reasons: HashMap::new(),
             furthest: None,
         };
         let Some(failed) = failed else {
-            let is_misread = Setup::of(settings.clone(), text, self.used_for)?.splits_a_tag(text);
+            let is_misread =
+                Setup::of(attempts.settings.clone(), text, *used_for)?.splits_a_tag(text);
             let covered = is_misread.then(|| attempts.read_with_covers(None));
             return Ok((covered.transpose()?.flatten().unwrap_or(result), None));
-        };
-        let signs = if is_set {
-            Signs::none()
-        } else {
-            dialect::choices(path, text)
         };
         let first = signs.choices.first();
         let sign = first.map_or(Sign::Syntax, |choice| choice.sign);
         attempts.is_a_guess = !is_set && sign != Sign::Proof;
-        if let Some((result, choice)) = attempts.search(&signs, &failed)? {
+        if let Some((result, choice)) = attempts.search(&failed)? {
             if let Some(choice) = choice {
                 dialect::remember(path, choice);
             }
             return Ok((result, None));
         }
-        let tried = attempts.tried(first);
+        let uncertain = first.filter(|first| !attempts.is_certain(first.dialect));
+        let tried = uncertain.map_or_else(|| attempts.tried(first), |first| Some(first.dialect));
         if !is_set {
             dialect::remember_failure(path, tried, first);
         }
@@ -277,14 +385,6 @@ impl Reader<'_> {
         Ok((result, failed))
     }
 
-    fn settings_for(&self, choice: Option<&Choice>) -> Settings {
-        let settings = self.settings.clone();
-        let Some(Choice { dialect, sign, .. }) = choice else {
-            return settings;
-        };
-        config::guess_dialect(settings, *dialect, *sign == Sign::Parser)
-    }
-
     fn is_too_large_as_a_whole(&self) -> bool {
         self.used_for == Use::Format && self.text.len() > pieces::LARGEST_WHOLE
     }
@@ -292,9 +392,14 @@ impl Reader<'_> {
     fn others(&self, signs: &Signs, line: usize) -> impl Iterator<Item = Choice> {
         let reads_the_statement = move |choice: &Choice| {
             let setup = if config::sets_templater(&self.settings) {
-                Setup::of(self.settings_for(Some(choice)), self.text, Use::Lint).ok()
+                Setup::of(
+                    config::guess(self.settings.clone(), choice),
+                    self.text,
+                    Use::Lint,
+                )
+                .ok()
             } else {
-                Setup::plain(choice.dialect, choice.sign == Sign::Parser)
+                Setup::plain(choice)
             };
             setup.is_some_and(|setup| {
                 let statement = pieces::statement_at(self.text, setup.syntax(), line);

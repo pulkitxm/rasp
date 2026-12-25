@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr as _;
 
-use super::fixed::BYTE_ORDER_MARK;
+use super::dialect::Hash;
+use super::fixed::{BYTE_ORDER_MARK, Use};
 use anyhow::{Result, anyhow, bail};
 use hashbrown::HashMap;
 use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
@@ -12,10 +14,40 @@ use sqruff_lib_core::dialects::syntax::SyntaxKind;
 pub(super) type Settings = HashMap<String, Value>;
 
 const GUESS: &str = "rasp_chose_the_dialect";
+const ONLY_PARSED: &str = "rasp_only_parsed_the_dialect";
+const NO_DIALECT_IS_SET: &str = "rasp_found_no_dialect";
+const NO_HASH_COMMENTS: &str = "rasp_found_no_comments_with_a_hash";
+const POSTGRES_IS_POSSIBLE: &str = "rasp_found_signs_of_postgres";
+const SHOWS_MYSQL: &str = "rasp_found_clear_signs_of_mysql";
+const SHOWN: &str = "rasp_found_a_sign_of";
 const MORE: &str = "rasp_reads_more";
 const COVERS: &str = "rasp_covers_what_it_cannot_read";
 const AT_PARAMETERS: &str = "rasp_reads_at_parameters";
-const MISFIRES_IN_ORACLE: &str = "RF01";
+const CLICKHOUSE: &str = "rasp_may_read_clickhouse";
+
+struct Misfire {
+    dialect: DialectKind,
+    names: [&'static str; 3],
+}
+
+const MISFIRES: &[Misfire] = &[
+    Misfire {
+        dialect: DialectKind::Oracle,
+        names: ["RF01", "references.from", "references"],
+    },
+    Misfire {
+        dialect: DialectKind::Clickhouse,
+        names: ["CP03", "capitalisation.functions", "capitalisation"],
+    },
+    Misfire {
+        dialect: DialectKind::Clickhouse,
+        names: ["CP05", "capitalisation.types", "capitalisation"],
+    },
+    Misfire {
+        dialect: DialectKind::Sqlite,
+        names: ["AM02", "ambiguous.union", "ambiguous"],
+    },
+];
 
 pub(super) fn settings(path: &Path) -> Result<Settings> {
     let mut settings = ConfigLoader
@@ -33,6 +65,17 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
     Ok(settings)
 }
 
+pub(super) fn sorted(settings: &Settings) -> BTreeMap<&str, String> {
+    let written = |value: &Value| match value {
+        Value::Map(section) => format!("{:?}", sorted(section)),
+        value => format!("{value:?}"),
+    };
+    let settings = settings.iter();
+    settings
+        .map(|(key, value)| (key.as_str(), written(value)))
+        .collect()
+}
+
 pub(super) fn sets_dialect(settings: &Settings) -> bool {
     core(settings, "dialect").is_some_and(|dialect| !dialect.is_none())
 }
@@ -47,9 +90,7 @@ pub(super) fn reads_postgres(settings: &Settings) -> bool {
 }
 
 pub(super) fn with_at_parameters(mut settings: Settings) -> Settings {
-    if let Some(Value::Map(core)) = settings.get_mut("core") {
-        drop(core.insert(AT_PARAMETERS.to_owned(), Value::Bool(true)));
-    }
+    mark(&mut settings, AT_PARAMETERS);
     settings
 }
 
@@ -66,29 +107,117 @@ pub(super) fn set_dialect(settings: &mut Settings, dialect: DialectKind) {
     }
 }
 
-pub(super) fn choose_dialect(settings: Settings, dialect: DialectKind) -> Settings {
-    guess_dialect(settings, dialect, false)
-}
-
-pub(super) fn guess_dialect(
-    mut settings: Settings,
-    dialect: DialectKind,
-    only_the_parser_chose: bool,
-) -> Settings {
+pub(super) fn choose_dialect(mut settings: Settings, dialect: DialectKind) -> Settings {
     set_dialect(&mut settings, dialect);
-    if let Some(Value::Map(core)) = settings.get_mut("core") {
-        drop(core.insert(GUESS.to_owned(), Value::Bool(only_the_parser_chose)));
-    }
+    mark(&mut settings, GUESS);
     settings
 }
 
-pub(super) fn read_more(mut settings: Settings) -> Settings {
+fn mark(settings: &mut Settings, name: &str) {
+    note(settings, name, Value::Bool(true));
+}
+
+fn note(settings: &mut Settings, name: &str, value: Value) {
     let core = settings
         .entry("core".to_owned())
         .or_insert_with(|| Value::Map(Settings::new()));
     if let Value::Map(core) = core {
-        drop(core.insert(MORE.to_owned(), Value::Bool(true)));
+        drop(core.insert(name.to_owned(), value));
     }
+}
+
+pub(super) fn without_a_dialect(
+    mut settings: Settings,
+    signs: Option<&super::dialect::Signs>,
+    used_for: Use,
+) -> Settings {
+    mark(&mut settings, NO_DIALECT_IS_SET);
+    let Some(signs) = signs else {
+        return settings;
+    };
+    if used_for == Use::Fix && !signs.choices.is_empty() {
+        mark(&mut settings, GUESS);
+    }
+    if used_for == Use::Fix {
+        settings = with_signs_of_clickhouse(settings, signs);
+    }
+    with_signs_of_a_hash(settings, signs)
+}
+
+pub(super) fn with_signs_of_a_hash(
+    mut settings: Settings,
+    signs: &super::dialect::Signs,
+) -> Settings {
+    if super::dialect::has_no_comments_with_a_hash(signs) {
+        mark(&mut settings, NO_HASH_COMMENTS);
+    }
+    if super::dialect::shows_mysql(signs) {
+        mark(&mut settings, SHOWS_MYSQL);
+    }
+    if super::dialect::may_be_postgres(signs) {
+        mark(&mut settings, POSTGRES_IS_POSSIBLE);
+    }
+    settings
+}
+
+pub(super) fn with_signs_of_clickhouse(
+    mut settings: Settings,
+    signs: &super::dialect::Signs,
+) -> Settings {
+    if super::dialect::may_be_clickhouse(signs) {
+        mark(&mut settings, CLICKHOUSE);
+    }
+    settings
+}
+
+pub(super) fn may_be_clickhouse(config: &FluffConfig) -> bool {
+    config.dialect_kind() == DialectKind::Clickhouse || core(&config.raw, CLICKHOUSE).is_some()
+}
+
+pub(super) fn has_no_comments_with_a_hash(config: &FluffConfig) -> bool {
+    core(&config.raw, NO_HASH_COMMENTS).is_some()
+}
+
+pub(super) fn hash(config: &FluffConfig) -> Hash {
+    if has_no_comments_with_a_hash(config) {
+        Hash::StartsNoComment
+    } else if core(&config.raw, SHOWS_MYSQL).is_some() {
+        Hash::StartsAComment
+    } else {
+        Hash::Unknown
+    }
+}
+
+pub(super) fn may_be_postgres(config: &FluffConfig) -> bool {
+    core(&config.raw, POSTGRES_IS_POSSIBLE).is_some()
+}
+
+pub(super) fn shown(config: &FluffConfig) -> Option<DialectKind> {
+    let shown = core(&config.raw, SHOWN)?.as_string()?;
+    DialectKind::from_str(shown).ok()
+}
+
+pub(super) fn has_no_dialect(config: &FluffConfig) -> bool {
+    core(&config.raw, NO_DIALECT_IS_SET).is_some()
+}
+
+pub(super) fn guess(settings: Settings, choice: &super::dialect::Choice) -> Settings {
+    let mut settings = choose_dialect(settings, choice.dialect);
+    if choice.sign == super::dialect::Sign::Parser {
+        mark(&mut settings, ONLY_PARSED);
+    }
+    if let Some(shown) = choice.shown {
+        note(&mut settings, SHOWN, Value::String(shown.as_ref().into()));
+    }
+    settings
+}
+
+pub(super) fn only_the_parser_chose(config: &FluffConfig) -> bool {
+    core(&config.raw, ONLY_PARSED).is_some()
+}
+
+pub(super) fn read_more(mut settings: Settings) -> Settings {
+    mark(&mut settings, MORE);
     settings
 }
 
@@ -98,9 +227,7 @@ pub(super) fn reads_more(config: &FluffConfig) -> bool {
 
 pub(super) fn with_covers(settings: Settings) -> Settings {
     let mut settings = read_more(settings);
-    if let Some(Value::Map(core)) = settings.get_mut("core") {
-        drop(core.insert(COVERS.to_owned(), Value::Bool(true)));
-    }
+    mark(&mut settings, COVERS);
     settings
 }
 
@@ -112,15 +239,25 @@ pub(super) fn is_guess(config: &FluffConfig) -> bool {
     core(&config.raw, GUESS).is_some()
 }
 
-pub(super) fn only_the_parser_chose(config: &FluffConfig) -> bool {
-    core(&config.raw, GUESS).and_then(Value::as_bool) == Some(true)
-}
-
-pub(super) fn misfires(rule: &str, dialect: DialectKind, settings: &Settings, text: &str) -> bool {
-    if dialect != DialectKind::Oracle || rule != MISFIRES_IN_ORACLE {
+pub(super) fn misfires(
+    rule: &str,
+    choice: &super::dialect::Choice,
+    settings: &Settings,
+    text: &str,
+) -> bool {
+    let is_shown = choice.sign != super::dialect::Sign::Parser;
+    if choice.dialect == DialectKind::Clickhouse && !is_shown {
         return false;
     }
-    let names = |rules: &str| rules.split(',').any(|name| name.trim() == rule);
+    let is_of = |misfire: &&Misfire| misfire.dialect == choice.dialect && misfire.names[0] == rule;
+    let Some(misfire) = MISFIRES.iter().find(is_of) else {
+        return false;
+    };
+    let names = |rules: &str| {
+        rules
+            .split(',')
+            .any(|name| misfire.names.contains(&name.trim()))
+    };
     let is_named = core(settings, "rules").is_some_and(|rules| match rules {
         Value::Array(rules) => rules.iter().filter_map(Value::as_string).any(names),
         rules => rules.as_string().is_some_and(names),

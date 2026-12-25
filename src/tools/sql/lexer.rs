@@ -112,6 +112,17 @@ impl Syntax {
         matches!(self.dialect, DialectKind::Mysql | DialectKind::Mariadb)
     }
 
+    pub(super) const fn may_hide_code_behind_a_hash(self) -> bool {
+        !matches!(
+            self.dialect,
+            DialectKind::Postgres
+                | DialectKind::Greenplum
+                | DialectKind::Materialize
+                | DialectKind::Redshift
+                | DialectKind::Tsql
+        )
+    }
+
     pub(super) const fn dialect(self) -> DialectKind {
         self.dialect
     }
@@ -274,6 +285,150 @@ fn is_sqlplus_command(word: &str, rest: &str) -> bool {
         among(LINE_COMMANDS) || next.is_empty() && among(LINE_COMMANDS_ALONE)
     };
     is_command && !statement && rest.bytes().next().is_none_or(|byte| byte <= b' ')
+}
+
+const WITH_ESCAPES: &[DialectKind] = &[
+    DialectKind::Mysql,
+    DialectKind::Clickhouse,
+    DialectKind::Bigquery,
+    DialectKind::Sparksql,
+    DialectKind::Snowflake,
+];
+
+const WITHOUT_ESCAPES: &[DialectKind] = &[
+    DialectKind::Postgres,
+    DialectKind::Sqlite,
+    DialectKind::Tsql,
+];
+
+pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -> bool {
+    let own = Syntax::new(dialect, false);
+    let flipped = Syntax {
+        escapes: !own.escapes,
+        ..own
+    };
+    string_that_ends_elsewhere(text, own, flipped).is_some()
+        || with_other_strings(text, dialect).next().is_some()
+}
+
+pub(super) fn with_other_strings(
+    text: &str,
+    dialect: DialectKind,
+) -> impl Iterator<Item = (DialectKind, usize)> {
+    let own = Syntax::new(dialect, false);
+    let others = if own.escapes {
+        WITHOUT_ESCAPES
+    } else {
+        WITH_ESCAPES
+    };
+    let mut others = others.iter().copied();
+    std::iter::from_fn(move || {
+        others.find_map(|other| {
+            let string = string_that_ends_elsewhere(text, own, Syntax::new(other, false))?;
+            Some((other, string))
+        })
+    })
+}
+
+fn string_that_ends_elsewhere(text: &str, own: Syntax, other: Syntax) -> Option<usize> {
+    let escaped = [&b"\\'"[..], b"\\\""];
+    let is_there = |escaped: &&[u8]| memchr::memmem::find(text.as_bytes(), escaped).is_some();
+    if !escaped.iter().any(is_there) || !is_whole(text, other) {
+        return None;
+    }
+    let strings = |syntax: Syntax| {
+        Lexer::new(text, syntax)
+            .filter(|token| token.kind == Kind::Quoted && token.text.contains('\\'))
+            .map(|token| (token.start, token.text.len()))
+    };
+    let known: Vec<_> = strings(own).collect();
+    let ends_elsewhere = |&(start, length): &(usize, usize)| {
+        known
+            .binary_search_by_key(&start, |known| known.0)
+            .is_ok_and(|at| known.get(at).is_some_and(|known| known.1 != length))
+    };
+    strings(other).find(ends_elsewhere).map(|(start, _)| start)
+}
+
+pub(super) fn has_only_whole_strings(text: &str, dialect: DialectKind) -> bool {
+    is_whole(text, Syntax::new(dialect, false))
+}
+
+pub(super) fn with_plain_strings(text: &str, dialect: DialectKind) -> String {
+    let syntax = Syntax::new(dialect, false);
+    let mut plain = String::with_capacity(text.len());
+    let mut at = 0;
+    for token in Lexer::new(text, syntax) {
+        if token.kind != Kind::Quoted || !token.text.contains('\\') {
+            continue;
+        }
+        plain.push_str(text.get(at..token.start).unwrap_or_default());
+        let mut letters = token.text.chars();
+        while let Some(letter) = letters.next() {
+            if letter != '\\' {
+                plain.push(letter);
+                continue;
+            }
+            plain.push('_');
+            if syntax.escapes {
+                let escaped = letters.next();
+                plain.extend(escaped.map(|letter| if letter == '\n' { '\n' } else { '_' }));
+            }
+        }
+        at = token.start + token.text.len();
+    }
+    plain.push_str(text.get(at..).unwrap_or_default());
+    plain
+}
+
+pub(super) fn closes_its_brackets(text: &str, dialect: DialectKind) -> bool {
+    let mut open = 0_usize;
+    for token in Lexer::new(text, Syntax::new(dialect, false)) {
+        match token.text {
+            "(" => open += 1,
+            ")" if open == 0 => return false,
+            ")" => open -= 1,
+            _ => {}
+        }
+    }
+    open == 0
+}
+
+pub(super) fn has_a_stray_backslash(text: &str, dialect: DialectKind) -> bool {
+    Lexer::new(text, Syntax::new(dialect, false)).any(|token| token.text.starts_with('\\'))
+}
+
+fn is_whole(text: &str, syntax: Syntax) -> bool {
+    let mut from = 0;
+    while let Some(rest) = text.get(from..) {
+        let mut stray = None;
+        for token in Lexer::new(rest, syntax) {
+            if token.text.starts_with('\\') {
+                stray = Some(token);
+                break;
+            }
+            if !(token.complete || syntax.escapes && token.text.starts_with('`')) {
+                return false;
+            }
+        }
+        let Some(stray) = stray else {
+            return true;
+        };
+        let after = stray.text.trim_start_matches('\\');
+        if !syntax.escapes || after.starts_with(['\'', '"']) {
+            return false;
+        }
+        let start = from + stray.start;
+        let before = text.get(..start).unwrap_or_default();
+        let before = before.trim_end_matches([' ', '\t']);
+        let is_a_command = before.is_empty() || before.ends_with(['\n', ';']);
+        from = start + stray.text.len();
+        if !is_a_command {
+            let letter = after.chars().next().map_or(0, char::len_utf8);
+            from -= after.len() - letter;
+        }
+    }
+    true
 }
 
 type OpenTag = (usize, &'static str);

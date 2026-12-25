@@ -9,7 +9,7 @@ use sqruff_lib_core::parser::grammar::Ref;
 use sqruff_lib_core::parser::grammar::anyof::{AnyNumberOf, one_of};
 use sqruff_lib_core::parser::grammar::delimited::Delimited;
 use sqruff_lib_core::parser::grammar::sequence::{Bracketed, Sequence};
-use sqruff_lib_core::parser::lexer::Matcher;
+use sqruff_lib_core::parser::lexer::{Cursor, Matcher, Pattern};
 use sqruff_lib_core::parser::matchable::{Matchable, MatchableTrait as _, MatchableTraitImpl};
 use sqruff_lib_core::parser::parsers::{RegexParser, StringParser};
 use sqruff_lib_core::parser::segments::meta::MetaSegment;
@@ -34,6 +34,7 @@ const POSTGRES: &[Forms] = &[
             "CREATE ACCESS METHOD ObjectReferenceSegment TYPE { INDEX | TABLE } HANDLER ObjectReferenceSegment",
             "DROP ACCESS METHOD [ IfExistsGrammar ] ObjectReferenceSegment [ CascadeRestrictGrammar ]",
             "CREATE OPERATOR FAMILY ObjectReferenceSegment USING IndexAccessMethodSegment",
+            "ALTER OPERATOR { CLASS | FAMILY } ObjectReferenceSegment USING IndexAccessMethodSegment { OWNER TO ObjectReferenceSegment | RENAME TO ObjectReferenceSegment | SET SCHEMA ObjectReferenceSegment }",
             "ALTER OPERATOR FAMILY ObjectReferenceSegment USING IndexAccessMethodSegment ADD , { OPERATOR NumericLiteralSegment @ [ ( DatatypeSegment CommaSegment DatatypeSegment ) ] [ FOR { SEARCH | ORDER BY ObjectReferenceSegment } ] | FUNCTION NumericLiteralSegment [ ( , DatatypeSegment ) ] FunctionNameSegment FunctionParameterListGrammar }",
             "CREATE OPERATOR CLASS ObjectReferenceSegment [ DEFAULT ] FOR TYPE DatatypeSegment USING IndexAccessMethodSegment [ FAMILY ObjectReferenceSegment ] AS , { OPERATOR NumericLiteralSegment @ [ ( DatatypeSegment CommaSegment DatatypeSegment ) ] [ FOR { SEARCH | ORDER BY ObjectReferenceSegment } ] | FUNCTION NumericLiteralSegment [ ( , DatatypeSegment ) ] FunctionNameSegment FunctionParameterListGrammar | STORAGE DatatypeSegment }",
             "DROP OPERATOR { CLASS | FAMILY } [ IfExistsGrammar ] ObjectReferenceSegment USING IndexAccessMethodSegment [ CascadeRestrictGrammar ]",
@@ -58,6 +59,12 @@ const POSTGRES: &[Forms] = &[
     (
         "ShowStatementSegment",
         &["SHOW QualifiedParameterNameGrammar"],
+    ),
+    (
+        "CreateOperatorStatementSegment",
+        &[
+            "CREATE OPERATOR @ ( , { { LEFTARG | RIGHTARG } EqualsSegment DatatypeSegment | { COMMUTATOR | NEGATOR } EqualsSegment @ | { RESTRICT | JOIN | PROCEDURE | FUNCTION } EqualsSegment FunctionNameSegment | HASHES | MERGES } )",
+        ],
     ),
     (
         "TableConstraintSegment",
@@ -130,6 +137,10 @@ const MYSQL: &[Forms] = &[
 
 const SQLITE: &[Forms] = &[
     (
+        "CollateGrammar",
+        &["COLLATE { ~ | CollationReferenceSegment }"],
+    ),
+    (
         "PostTableExpressionGrammar",
         &["NOT INDEXED | INDEXED BY SingleIdentifierGrammar"],
     ),
@@ -151,7 +162,10 @@ pub(super) fn add_missing_forms(dialect: &mut Dialect) {
             add_delimiters(dialect);
             MYSQL
         }
-        DialectKind::Sqlite => SQLITE,
+        DialectKind::Sqlite => {
+            end_comments_at_their_first_end(dialect);
+            SQLITE
+        }
         _ => return,
     };
     for (name, forms) in added {
@@ -164,6 +178,37 @@ pub(super) fn add_missing_forms(dialect: &mut Dialect) {
         let forms = known.into_iter().chain(forms).collect();
         dialect.replace_grammar(name, one_of(forms).to_matchable());
     }
+}
+
+fn flat_comment(cursor: &mut Cursor<'_>) -> bool {
+    if (cursor.shift(), cursor.shift()) != ('/', '*') {
+        return false;
+    }
+    loop {
+        match cursor.shift() {
+            '\0' => return true,
+            '*' if cursor.peek() == '/' => {
+                _ = cursor.shift();
+                return true;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn end_comments_at_their_first_end(dialect: &mut Dialect) {
+    let line_end = Pattern::legacy("newline", |_| true, r"\r\n|\n", SyntaxKind::Newline);
+    let blanks = Pattern::legacy(
+        "whitespace",
+        |_| true,
+        r"[^\S\r\n]+",
+        SyntaxKind::Whitespace,
+    );
+    let comment = Matcher::native("block_comment", flat_comment, SyntaxKind::BlockComment)
+        .subdivider(line_end)
+        .post_subdivide(blanks);
+    dialect.patch_lexer_matchers(vec![comment]);
+    dialect.expand();
 }
 
 pub(super) fn add_at_parameters(dialect: &mut Dialect) {
@@ -224,7 +269,8 @@ fn sequence(words: &mut Peekable<SplitWhitespace<'_>>) -> Matchable {
                 parts.push(Delimited::new(vec![listed]).to_matchable());
                 break;
             }
-            "@" => operator(),
+            "@" => named_operator(),
+            "~" => collation(),
             ">" => MetaSegment::indent().to_matchable(),
             "<" => MetaSegment::dedent().to_matchable(),
             "*" | "+" => {
@@ -255,6 +301,22 @@ fn optional(grammar: Matchable) -> Matchable {
     found.max_times(1);
     found.optional();
     found.to_matchable()
+}
+
+fn collation() -> Matchable {
+    let name = RegexParser::new(r"^[\p{L}_][\p{L}\p{N}_]*$", SyntaxKind::CollationReference);
+    one_of(vec![name.to_matchable()]).to_matchable()
+}
+
+fn named_operator() -> Matchable {
+    let schema = || {
+        let name = Ref::new("SingleIdentifierGrammar").to_matchable();
+        optional(Sequence::new(vec![name, Ref::new("DotSegment").to_matchable()]).to_matchable())
+    };
+    let plain = Sequence::new(vec![schema(), operator()]).to_matchable();
+    let inside = Bracketed::new(vec![schema(), operator()]).to_matchable();
+    let written_out = Sequence::new(vec![Ref::keyword("OPERATOR").to_matchable(), inside]);
+    one_of(vec![plain, written_out.to_matchable()]).to_matchable()
 }
 
 fn operator() -> Matchable {

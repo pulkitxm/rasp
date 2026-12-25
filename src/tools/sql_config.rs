@@ -1,5 +1,6 @@
 #[cfg(feature = "sql")]
 use std::io::Write as _;
+use std::path::Path;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -65,12 +66,12 @@ fn sql_dialect<'de, D: serde::Deserializer<'de>>(
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn configure_sql(root: &std::path::Path, only: Option<&SqlConfig>) {
+pub(crate) fn configure_sql(root: &Path, only: Option<&SqlConfig>) {
     super::sql::configure(root, only);
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn configure_sql(_: &std::path::Path, _: Option<&SqlConfig>) {}
+pub(crate) const fn configure_sql(_: &Path, _: Option<&SqlConfig>) {}
 
 #[cfg(feature = "sql")]
 pub(crate) fn say_sql_dialects() {
@@ -81,3 +82,13 @@ pub(crate) fn say_sql_dialects() {
 
 #[cfg(not(feature = "sql"))]
 pub(crate) const fn say_sql_dialects() {}
+
+#[cfg(feature = "sql")]
+pub(crate) fn signs_of_sql_dialects(folder: &Path, files: &[String]) -> Option<String> {
+    super::sql::signs_of(folder, files)
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn signs_of_sql_dialects(_: &Path, _: &[String]) -> Option<String> {
+    None
+}

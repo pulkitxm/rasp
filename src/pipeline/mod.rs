@@ -20,6 +20,7 @@ use clap::Args;
 use serde_json::json;
 
 use self::cache::{Cache, KeyParts, Record};
+use self::config::Step;
 use self::exec::Finished;
 use self::graph::{Graph, Node};
 use crate::cli::git_toplevel;
@@ -209,17 +210,21 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
-    let inputs_hash = if inputs.is_empty() {
-        String::new()
+    let (inputs_hash, files) = if inputs.is_empty() {
+        Default::default()
     } else {
-        cache::hash_inputs(&node.dir, &inputs, &node.spec.outputs)?.0
+        cache::hash_inputs(&node.dir, &inputs, &node.spec.outputs)?
     };
+    let reads_sql = matches!(node.spec.step, Some(Step::Check | Step::Lint | Step::Fmt));
+    let signs = reads_sql
+        .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &files))
+        .flatten();
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
         inputs: inputs_hash,
         config: loaded.config_text.clone(),
-        extra: base.into_iter().cloned().collect(),
+        extra: base.cloned().into_iter().chain(signs).collect(),
     })?))
 }
 
