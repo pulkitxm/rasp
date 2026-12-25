@@ -12,6 +12,7 @@ mod config;
 mod eval;
 mod features;
 mod files;
+mod guess;
 mod lines;
 mod link;
 mod load;
@@ -31,16 +32,18 @@ mod wkt;
 mod workspace;
 mod yaml;
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
 use check::Scope;
 use compile::{Compiled, Compiler};
 use eval::{Evaluated, evaluate};
 pub use files::{Disk, Entry, Files, Memory};
+use guess::{Attempt, Edge, Refused};
+pub use guess::{EndingWith, Guess, Reason, Unresolved};
 pub use lines::Range;
 use link::{Linked, Program, Target};
-use load::{Extra, Loader, Parsed, slots};
+use load::{Extra, Loader, Parsed, Slot, slots};
 pub use rules::has_rule;
 use rules::known_rules;
 use unit::Unit;
@@ -48,7 +51,7 @@ pub use workspace::Inputs;
 use workspace::Workspace;
 
 pub const COMPILE: &str = "COMPILE";
-pub const MISSING_IMPORT: &str = "imported file does not exist";
+const MISSING_IMPORT: &str = "imported file does not exist";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Finding {
@@ -80,6 +83,7 @@ pub struct Report {
     pub checked: BTreeSet<String>,
     pub unchecked: Vec<Unchecked>,
     pub plugins: Vec<String>,
+    pub unresolved: Vec<Unresolved>,
 }
 
 fn names(list: &[&str]) -> String {
@@ -132,14 +136,43 @@ pub fn inputs(files: &impl Files) -> Vec<String> {
 pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     let input = path::normalize(input)?;
     let mut workspace = Workspace::find(files, &input)?;
+    let slots = slots(&workspace);
+    let notices = std::mem::take(&mut workspace.notices);
+    attempt(files, &workspace, &slots, notices, None).map(|attempt| attempt.report)
+}
+
+pub fn lint_guessing(
+    files: &impl Files,
+    input: &str,
+    guess: &Guess<'_>,
+) -> Result<Report, String> {
+    let input = path::normalize(input)?;
+    let mut workspace = Workspace::find(files, &input)?;
+    let notices = std::mem::take(&mut workspace.notices);
+    guess::lint(files, &workspace, notices, guess)
+}
+
+fn attempt(
+    files: &impl Files,
+    workspace: &Workspace,
+    slots: &[Slot],
+    mut found_notices: Vec<Notice>,
+    guess: Option<(&Guess<'_>, &Refused)>,
+) -> Result<Attempt, String> {
     let mut notices = Vec::new();
     let mut plugins = Vec::new();
-    let unknown = config_notices(&workspace, &mut notices, &mut plugins);
-    notices.append(&mut workspace.notices);
-    let (slots, extra) = (slots(&workspace), Extra::default());
-    let mut loader = Loader::new(files, &workspace, &slots, &extra);
-    loader.all(&slots)?;
-    let Loader { known, parsed, .. } = loader;
+    let unknown = config_notices(workspace, &mut notices, &mut plugins);
+    notices.append(&mut found_notices);
+    let extra = Extra::default();
+    let mut loader = Loader::new(files, workspace, slots, &extra, guess.map(|(guess, _)| guess));
+    loader.all(slots)?;
+    let Loader {
+        known,
+        parsed,
+        borrowed,
+        several,
+        ..
+    } = loader;
     let mut broken: Vec<Option<(Range, String)>> =
         parsed.iter().map(|parsed| parsed.broken.clone()).collect();
     let externals: Vec<&str> = parsed
@@ -166,9 +199,23 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         known: &known,
         broken: &broken,
         unknown,
+        guess,
+        several: &several,
+        borrowed: &borrowed,
     };
-    let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
-    let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
+    let named = || units.iter().zip(&parsed);
+    let needs: Vec<Vec<usize>> = named()
+        .map(|(unit, parsed)| resolver.needs(unit, parsed.slot))
+        .collect();
+    let targets: Vec<Vec<Target>> = named()
+        .map(|(unit, parsed)| resolver.targets(unit, parsed.slot))
+        .collect();
+    let unresolved: Vec<Unresolved> = named()
+        .flat_map(|(unit, parsed)| resolver.unresolved(unit, parsed.slot))
+        .collect();
+    let edges: Vec<Vec<Edge>> = named()
+        .map(|(unit, parsed)| resolver.edges(unit, parsed.slot))
+        .collect();
     let program = Program::new(units, targets, bytes);
     let links = limit::spread(
         bytes,
@@ -183,7 +230,7 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         |at, _| evaluate(&program, &links, at).filter(|_| !limit::look()),
     );
     let mut run = Run {
-        workspace: &workspace,
+        workspace,
         parsed: &parsed,
         program: &program,
         links: &links,
@@ -194,11 +241,14 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         report: Report {
             notices,
             plugins,
+            unresolved,
             ..Report::default()
         },
     };
-    let errors = run.compile(&known, &broken)?;
+    let errors = run.compile(&known, &broken, guess.is_some())?;
     let causes = causes(&needs, &errors);
+    let blamed = blamed(&needs, &edges, &errors, &externals);
+    let named_errors = blamed.keys().cloned().collect();
     run.add_errors(errors);
     run.rules(&causes)?;
     let report = run.finish();
@@ -206,7 +256,53 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     limit::discard(bytes, links);
     limit::discard(bytes, program.units);
     limit::discard(bytes, parsed);
-    Ok(report)
+    let borrowed = edges
+        .into_iter()
+        .flatten()
+        .filter_map(|edge| {
+            let candidate = borrowed.get(&edge.1)?.clone();
+            Some((edge, candidate))
+        })
+        .collect();
+    Ok(Attempt {
+        report,
+        errors: named_errors,
+        borrowed,
+        blamed,
+    })
+}
+
+fn blamed(
+    needs: &[Vec<usize>],
+    edges: &[Vec<Edge>],
+    errors: &BTreeSet<CompileError>,
+    externals: &[&str],
+) -> BTreeMap<guess::Error, BTreeSet<Edge>> {
+    let mut known: HashMap<usize, BTreeSet<Edge>> = HashMap::new();
+    let is_sure = edges.iter().all(Vec::is_empty);
+    let mut output = BTreeMap::new();
+    for (at, range, message) in errors {
+        let found = known.entry(*at).or_insert_with(|| {
+            if is_sure {
+                return BTreeSet::new();
+            }
+            let mut seen = BTreeSet::from([*at]);
+            let mut waiting = vec![*at];
+            let mut found = BTreeSet::new();
+            while let Some(at) = waiting.pop() {
+                if limit::step() {
+                    break;
+                }
+                found.extend(edges.get(at).into_iter().flatten().cloned());
+                let next = needs.get(at).into_iter().flatten();
+                waiting.extend(next.filter(|next| seen.insert(**next)));
+            }
+            found
+        });
+        let path = externals.get(*at).map_or("", |path| path).to_owned();
+        output.insert((path, *range, message.clone()), found.clone());
+    }
+    output
 }
 
 type CompileError = (usize, Range, String);
@@ -233,12 +329,14 @@ impl Run<'_, '_> {
         &mut self,
         known: &HashMap<String, usize>,
         broken: &[Option<(Range, String)>],
+        is_guessed: bool,
     ) -> Result<BTreeSet<CompileError>, String> {
         let mut compiler = Compiler {
             program: self.program,
             links: self.links,
             evaluated: self.evaluated,
             broken,
+            is_guessed,
             externals: self.externals,
             issues: HashMap::new(),
         };

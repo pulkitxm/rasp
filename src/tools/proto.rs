@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use anyhow::{Result, anyhow, bail};
 use etcetera::BaseStrategy as _;
-use rasp_infra::buf::{self, Disk, Inputs};
+use rasp_infra::buf::{self, Disk, Guess, Inputs, Reason, Unresolved};
 use regex::Regex;
 use serde::Deserialize;
 
@@ -44,6 +44,7 @@ pub(crate) fn format(text: &str) -> Result<String> {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Module {
     dir: PathBuf,
+    is_guessed: bool,
     build_adds_imports: bool,
 }
 
@@ -65,6 +66,7 @@ fn configured(inputs: &mut Inputs<'_, Disk>, root: &Path, dir: &Path) -> Option<
 fn module(root: &Path, file: &Path, configured: Option<&PathBuf>) -> Module {
     Module {
         dir: configured.map_or_else(|| source_folder(root, file), PathBuf::clone),
+        is_guessed: configured.is_none(),
         build_adds_imports: configured.is_none() && has_build_file(root, file),
     }
 }
@@ -145,15 +147,15 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         }
     };
     let shown = Arc::new(shown(root, &modules));
+    let protos = Protos::new(root);
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut linted = Linted::default();
     let mut plugins = false;
     for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
-        lint_module(root, &module, &wanted, &shown, options)
+        lint_module(root, &module, &wanted, &shown, &protos, options)
     }) {
         let run = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))?;
         linted.found.extend(run.linted.found);
-        linted.failed.extend(run.linted.failed);
         linted.lost.extend(run.linted.lost);
         plugins |= run.plugins;
     }
@@ -161,6 +163,97 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         BUF.unused("rasp runs the rules of buf itself, and no buf.yaml has plugins or policies");
     }
     Ok(linted)
+}
+
+struct Protos<'r> {
+    root: &'r Path,
+    by_name: OnceLock<HashMap<String, Vec<String>>>,
+}
+
+impl<'r> Protos<'r> {
+    const fn new(root: &'r Path) -> Self {
+        Self {
+            root,
+            by_name: OnceLock::new(),
+        }
+    }
+
+    fn ending_with(&self, import: &str) -> Vec<String> {
+        let by_name = self.by_name.get_or_init(|| {
+            let mut by_name: HashMap<String, Vec<String>> = HashMap::new();
+            for path in super::walk(&[self.root.to_path_buf()]) {
+                let name = path.file_name().and_then(|name| name.to_str());
+                if let Some(name) = name.filter(|name| is_proto(name)) {
+                    let path = crate::engine::relative(self.root, &path);
+                    by_name.entry(name.to_owned()).or_default().push(path);
+                }
+            }
+            by_name.values_mut().for_each(|paths| paths.sort());
+            by_name
+        });
+        let name = import.rsplit('/').next().unwrap_or(import);
+        let ends = |path: &&String| {
+            path.strip_suffix(import)
+                .is_some_and(|folder| folder.is_empty() || folder.ends_with('/'))
+        };
+        let found = by_name.get(name).into_iter().flatten();
+        found.filter(ends).cloned().collect()
+    }
+}
+
+const NAMED_CANDIDATES: usize = 3;
+
+fn listed(paths: &[String]) -> String {
+    let named: Vec<&str> = paths
+        .iter()
+        .take(NAMED_CANDIDATES)
+        .map(String::as_str)
+        .collect();
+    let named = named.join(", ");
+    match paths.len().saturating_sub(NAMED_CANDIDATES) {
+        0 => named,
+        others => format!("{named} and {others} more"),
+    }
+}
+
+fn why_unresolved(import: &str, reason: &Reason) -> String {
+    match reason {
+        Reason::Absent => format!("imports {import}, which is not in the project"),
+        Reason::Several(paths) => format!(
+            "imports {import}, which could be any of {}; a buf.yaml says which",
+            listed(paths)
+        ),
+        Reason::Misfit {
+            candidate,
+            path,
+            line,
+            message,
+        } => format!(
+            "imports {import}, which does not seem to be {candidate}: with it, line {line} of {path} has an error: {message}"
+        ),
+    }
+}
+
+fn note_unresolved(unresolved: &[Unresolved], wanted: &BTreeSet<String>) {
+    let mut groups: BTreeMap<String, BTreeMap<&str, usize>> = BTreeMap::new();
+    for item in unresolved.iter().filter(|item| wanted.contains(&item.path)) {
+        let why = why_unresolved(&item.import, &item.reason);
+        let line = groups.entry(why).or_default().entry(&item.path);
+        _ = line.or_insert(item.line);
+    }
+    for (why, files) in groups {
+        let Some((path, line)) = files.first_key_value() else {
+            continue;
+        };
+        let also = match files.len() {
+            1 => String::new(),
+            2 => " (1 more file does too)".to_owned(),
+            count => format!(" ({} more files do too)", count - 1),
+        };
+        note(format!(
+            "the names that {path} takes from an import are not checked: line {line} {why}{also}"
+        ));
+    }
 }
 
 fn shown(root: &Path, modules: &BTreeMap<Module, BTreeSet<String>>) -> HashSet<String> {
@@ -225,6 +318,7 @@ fn lint_module(
     module: &Module,
     wanted: &BTreeSet<String>,
     shown: &Arc<HashSet<String>>,
+    protos: &Protos<'_>,
     options: &ProtobufLint,
 ) -> Run {
     let folder = crate::engine::relative(root, &module.dir);
@@ -237,7 +331,18 @@ fn lint_module(
     let shown = Arc::clone(shown);
     let disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
     let limits = Limits::per_file(wanted.len());
-    let report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
+    let checked = within(NAME, Limits::per_file(1), || {
+        if module.is_guessed {
+            let guess = Guess {
+                build_adds_imports: module.build_adds_imports,
+                ending_with: &|import| protos.ending_with(import),
+            };
+            buf::lint_guessing(&disk, input, &guess)
+        } else {
+            buf::lint(&disk, input)
+        }
+    });
+    let report = match checked {
         Ok(Ok(report)) => report,
         Ok(Err(reason)) => {
             run.linted.lost.push(lost(folder.to_owned(), reason));
@@ -254,16 +359,9 @@ fn lint_module(
         note(format!("{}: {}", notice.path, notice.message));
     }
     note_outside(wanted, &report.checked, folder);
-    let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
-    for finding in &report.findings {
-        if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
-            _ = unresolved
-                .entry(finding.path.clone())
-                .or_insert(finding.range.start_line);
-        }
-    }
+    note_unresolved(&report.unresolved, wanted);
     for finding in report.findings {
-        if wanted.contains(&finding.path) && !unresolved.contains_key(&finding.path) {
+        if wanted.contains(&finding.path) {
             run.linted.found.push(Found {
                 rule: format!("buf/{}", finding.rule),
                 severity: Severity::Error,
@@ -295,26 +393,13 @@ fn lint_module(
                 unchecked.cause
             ),
         );
-        if unresolved.contains_key(&unchecked.cause) {
-            run.linted.failed.push(failure);
-        } else if wanted.contains(&unchecked.cause) {
+        if wanted.contains(&unchecked.cause) {
             *waiting.entry(unchecked.cause).or_default() += 1;
         } else {
             run.linted.lost.push(failure);
         }
     }
     waiting.into_iter().for_each(note_waiting);
-    run.linted.failed.extend(
-        unresolved
-            .into_iter()
-            .filter(|(path, _)| wanted.contains(path))
-            .map(|(path, line)| {
-                lost(
-                    path,
-                    format!("line {line} imports a file that is not in {folder}"),
-                )
-            }),
-    );
     for config in &report.plugins {
         run.plugins = true;
         if options.skip_plugins {

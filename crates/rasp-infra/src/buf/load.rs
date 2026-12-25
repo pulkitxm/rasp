@@ -5,16 +5,17 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::sync::OnceLock;
 
 use super::compile::import_key;
 use super::files::Files;
+use super::guess::{Elsewhere, Guess};
 use super::lines::{Lines, Range};
 use super::unit::Unit;
 use super::wkt;
-use super::workspace::{Hidden, Workspace};
+use super::workspace::{Hidden, Workspace, is_searched, read_hidden};
 use crate::limit;
 use crate::proto::Span;
 use crate::proto::tree::File;
@@ -25,6 +26,7 @@ pub(super) struct Slot {
     pub(super) path: String,
     pub(super) external: String,
     pub(super) is_hidden: bool,
+    pub(super) is_borrowed: bool,
     real: String,
     is_target: bool,
     known: Option<&'static str>,
@@ -91,6 +93,9 @@ pub(super) struct Loader<'s, F> {
     reals: HashMap<&'s str, &'s Slot>,
     extra: &'s Extra,
     missing: HashSet<String>,
+    guess: Option<&'s Guess<'s>>,
+    pub(super) borrowed: BTreeMap<String, String>,
+    pub(super) several: BTreeMap<String, Vec<String>>,
     pub(super) known: HashMap<String, usize>,
     pub(super) parsed: Vec<Parsed<'s>>,
 }
@@ -103,6 +108,7 @@ pub(super) fn slots(workspace: &Workspace) -> Vec<Slot> {
             path: path.clone(),
             external: found.external.clone(),
             is_hidden: false,
+            is_borrowed: false,
             real: found.real.clone(),
             is_target: workspace.targets.contains(&found.module),
             known: None,
@@ -115,6 +121,7 @@ pub(super) fn slots(workspace: &Workspace) -> Vec<Slot> {
                 path: (*path).to_owned(),
                 external: (*path).to_owned(),
                 is_hidden: true,
+                is_borrowed: false,
                 real: String::new(),
                 is_target: false,
                 known: Some(text),
@@ -147,6 +154,7 @@ impl<'s, F: Files> Loader<'s, F> {
         workspace: &'s Workspace,
         slots: &'s [Slot],
         extra: &'s Extra,
+        guess: Option<&'s Guess<'s>>,
     ) -> Self {
         let named = |slot: &'s Slot| (slot.path.clone(), slot);
         let real = |slot: &'s Slot| (slot.real.as_str(), slot);
@@ -161,6 +169,9 @@ impl<'s, F: Files> Loader<'s, F> {
                 .collect(),
             extra,
             missing: HashSet::new(),
+            guess,
+            borrowed: BTreeMap::new(),
+            several: BTreeMap::new(),
             known: HashMap::new(),
             parsed: Vec::new(),
         }
@@ -173,7 +184,8 @@ impl<'s, F: Files> Loader<'s, F> {
         if self.missing.contains(path) {
             return None;
         }
-        let Some(hidden) = self.workspace.hidden(self.files, path) else {
+        let hidden = self.workspace.hidden(self.files, path);
+        let Some(hidden) = hidden.or_else(|| self.elsewhere(path)) else {
             self.missing.insert(path.to_owned());
             return None;
         };
@@ -183,6 +195,22 @@ impl<'s, F: Files> Loader<'s, F> {
         };
         self.index.insert(path.to_owned(), slot);
         Some(slot)
+    }
+
+    fn elsewhere(&mut self, path: &str) -> Option<Hidden> {
+        let guess = self.guess.filter(|_| is_searched(path))?;
+        match guess.find(self.files, path) {
+            Elsewhere::One(external) => {
+                let hidden = read_hidden(self.files, external.clone())?;
+                self.borrowed.insert(path.to_owned(), external);
+                Some(hidden)
+            }
+            Elsewhere::Several(found) => {
+                self.several.insert(path.to_owned(), found);
+                None
+            }
+            Elsewhere::Nowhere => None,
+        }
     }
 
     fn add(&mut self, path: &str, hidden: Hidden) -> &'s Slot {
@@ -199,6 +227,7 @@ impl<'s, F: Files> Loader<'s, F> {
             path: path.to_owned(),
             external,
             is_hidden: true,
+            is_borrowed: self.borrowed.contains_key(path),
             real,
             is_target: false,
             known: None,

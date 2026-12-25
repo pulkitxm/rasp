@@ -247,7 +247,7 @@ impl Workspace {
     }
 
     pub(super) fn hidden(&self, files: &impl Files, path: &str) -> Option<Hidden> {
-        if extension(path) != ".proto" || path.starts_with('/') || path.starts_with("../") {
+        if !is_searched(path) {
             return None;
         }
         let roots = self.modules.iter().flat_map(|placed| {
@@ -257,24 +257,28 @@ impl Workspace {
                 .map(|root| join(&placed.dir, &root.path))
         });
         for base in roots {
-            let external = join(&base, path);
-            let bytes = match files.read(&external) {
-                Ok(None) => continue,
-                Ok(Some(bytes)) => Ok(bytes),
-                Err(error) => Err(error),
-            };
-            let real = files.real(&external).unwrap_or_else(|_| external.clone());
-            if real != external && real.eq_ignore_ascii_case(&external) {
-                continue;
+            let found = read_hidden(files, join(&base, path));
+            if found.is_some() {
+                return found;
             }
-            return Some(Hidden {
-                external,
-                real,
-                bytes,
-            });
         }
         None
     }
+}
+
+pub(super) fn is_searched(path: &str) -> bool {
+    extension(path) == ".proto" && !path.starts_with('/') && !path.starts_with("../")
+}
+
+pub(super) fn read_hidden(files: &impl Files, external: String) -> Option<Hidden> {
+    let bytes = files.read(&external).transpose()?;
+    let real = files.real(&external).unwrap_or_else(|_| external.clone());
+    let other_case = real != external && real.eq_ignore_ascii_case(&external);
+    (!other_case).then_some(Hidden {
+        external,
+        real,
+        bytes,
+    })
 }
 
 fn once(targets: &[usize], found: Vec<Vec<Proto>>) -> Vec<(usize, Option<Proto>)> {
