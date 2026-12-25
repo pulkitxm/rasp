@@ -469,15 +469,21 @@ fn utf16(text: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_rust_file_that_is_not_utf8_fails_the_run() {
+fn a_rust_file_that_is_not_utf8_is_skipped_and_named() {
     let latin = b"fn  main( ) {\n    let a = \"\xe9\";\n}\n".to_vec();
     for bytes in [latin, utf16(SPREAD)] {
         let (_dir, root) = project(&[("ok.rs", SPREAD), ("README.md", "")]);
         std::fs::write(root.join("bad.rs"), &bytes).unwrap();
         std::fs::write(root.join("README.md"), utf16("# a\n")).unwrap();
-        for args in [&["--check"][..], &[], &["--check"], &["--quiet"], &["-l"]] {
+        for (args, wanted) in [
+            (&["--check"][..], 1),
+            (&[], 0),
+            (&["--check"], 0),
+            (&["--check", "--strict"], 2),
+            (&["-l"], 0),
+        ] {
             let (code, printed) = fmt(&root, args);
-            assert_eq!(code, Some(2), "{args:?} {printed}");
+            assert_eq!(code, Some(wanted), "{args:?} {printed}");
             let named = printed.lines().any(|line| {
                 line.contains("bad.rs")
                     && line.contains("could not be read as UTF-8 text, so it was left unformatted")
@@ -496,9 +502,10 @@ fn a_rust_file_that_is_not_utf8_fails_the_run() {
         std::io::Write::write_all(&mut child.stdin.take().unwrap(), &bytes).unwrap();
         let output = child.wait_with_output().unwrap();
         let errors = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(2), "{errors}");
+        assert_eq!(output.status.code(), Some(0), "{errors}");
+        assert_eq!(output.stdout, bytes);
         assert!(
-            errors.contains("error: bad.rs could not be read as UTF-8 text"),
+            errors.contains("warning: bad.rs could not be read as UTF-8 text"),
             "{errors}"
         );
 
@@ -901,7 +908,7 @@ fn a_path_through_a_parent_folder_means_the_same_file() {
 }
 
 #[test]
-fn a_rust_file_over_the_size_limit_is_named_and_fails_the_check() {
+fn a_rust_file_over_the_size_limit_is_skipped_and_named() {
     let big = format!("fn a() {{}}\n// {}\n", "x".repeat(10 << 20));
     let (_dir, root) = project(&[("big.rs", &big), ("left/big.rs", &big)]);
     std::fs::write(
@@ -910,10 +917,10 @@ fn a_rust_file_over_the_size_limit_is_named_and_fails_the_check() {
     )
     .unwrap();
     std::fs::write(root.join("rust-toolchain"), "nightly\n").unwrap();
-    let reason = "is 11 MiB, over the 10 MiB limit";
-    let (code, printed) = fmt(&root, &["--check"]);
+    let reason = "11 MiB is over the 10 MiB limit";
+    let (code, printed) = fmt(&root, &["--check", "--strict"]);
     assert_eq!(code, Some(2), "{printed}");
-    assert_eq!(printed.matches(reason).count(), 1, "{printed}");
+    assert_eq!(printed.matches(reason).count(), 2, "{printed}");
     assert!(printed.contains("big.rs"), "{printed}");
     let (code, printed) = fmt(&root, &[]);
     assert_eq!(code, Some(0), "{printed}");

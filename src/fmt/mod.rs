@@ -755,7 +755,7 @@ pub(crate) fn not_text(rel: &str, bytes: &[u8]) -> Option<&'static str> {
         return Some("could not be read as UTF-8 text");
     };
     let kind = Kind::detect(rel)?;
-    if kind == Kind::External(crate::tools::Formatter::Rustfmt) {
+    if kind == RUST {
         return None;
     }
     if engine::is_binary(bytes) {
@@ -1037,7 +1037,7 @@ pub(crate) fn run(
     for path in scoped {
         let rel = engine::relative(request.root, &path);
         match Kind::detect(&rel) {
-            Some(kind) if !engine::skip_by_name(&rel) => {
+            Some(kind) if kind == RUST || !engine::skip_by_name(&rel) => {
                 if matches!(kind, Kind::External(tool) if is_off(resolver, &path, tool)) {
                     skipped.push(by_config(&rel, OFF));
                 } else if kind.native() {
@@ -1131,6 +1131,8 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
 }
 
 const OFF: &str = "is turned off under [fmt]";
+
+const RUST: Kind = Kind::External(crate::tools::Formatter::Rustfmt);
 
 fn is_text(path: &Path) -> bool {
     std::fs::read(path).ok().and_then(engine::decode).is_some()
@@ -1584,12 +1586,11 @@ fn external(
         external_cache::Cached::Miss(pending) => pending,
     };
     let Some(text) = source(tool, path, rel) else {
-        if engine::skip_by_name(rel) {
+        let is_rust = tool == crate::tools::Formatter::Rustfmt;
+        if !is_rust && engine::skip_by_name(rel) {
             return None;
         }
-        let is_opted_out =
-            tool == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::is_opted_out(path);
-        return Some(if is_opted_out {
+        return Some(if is_rust && crate::tools::rustfmt::is_opted_out(path) {
             FileOutcome::Clean
         } else {
             FileOutcome::unread(path, rel)
