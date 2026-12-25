@@ -15,8 +15,8 @@ const guide: CommandGuide = {
         "`--config path/to/rasp.toml` skips the search, reads only that file and makes its directory the root.",
         { h3: "Choosing files" },
         "rasp walks the root, or the paths you pass, in parallel. It honors `.gitignore`, `.ignore`, `.git/info/exclude` and [`.raspignore`](/docs/raspignore/) files, even outside a git repository, plus `files.exclude` from `rasp.toml`. It always skips dependency folders such as `node_modules` and `.venv`, and build output folders such as `target`, `dist`, `build`, `out` and `.next`. A `build`, `dist`, `out`, `target` or `coverage` folder inside a `src` tree is source, like the Java package `src/main/java/org/acme/build`, so rasp checks it. So is an `out`, `target` or `coverage` folder with files git tracks, such as `video/out` in a C project, unless it sits next to a `package.json`, and a `build` folder with files git tracks, unless the `package.json` beside it publishes it. A `build`, `dist`, `out`, `target` or `coverage` folder that holds an `__init__.py` is a Python package, so rasp checks it too, even when git does not track it or a `package.json` sits beside it. `rasp lint` and `rasp fmt` still skip the Python files of a `dist` folder unless you name them, because ruff excludes `dist` by default. rasp also checks any of these folders that is a Rust crate or directly holds one, and any that directly holds a Rust, Swift or Dart file that git tracks, like the modules of a `build.rs`. These crate, package and Rust, Swift or Dart rules leave out a folder with a `CACHEDIR.TAG`, which cargo writes into its output. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are skipped too unless `[files] vendored = true`. A folder whose Java or Kotlin files declare it as their package, like `org/acme/external`, is source and is checked. Hidden files like `.github/workflows/ci.yml` are checked; `.git` is not.",
-        "Some files are never read: lockfiles (`package-lock.json`, `Cargo.lock`, `go.sum` and the like), files with a minified name (`*.min.*`), `.map` files, snapshots, encrypted files (`.enc`, `.encrypted`, `.gpg`, `.pgp`, `.age`), binary formats by extension, and files of an unknown format with a NUL byte in the first 8 KiB.",
-        "A text file in another encoding, such as Latin-1 or UTF-16 with a byte order mark, is checked too, but `--fix` never writes it: a problem that it would fix is reported with `(not fixed: a file in another encoding than UTF-8)`, and `check --fix` exits `1`. A source file with a NUL byte, and a text file that is over both 10 MiB and its size budget, cannot be checked: rasp names it in a warning and exits `2`.",
+        "Some files are never read: lockfiles (`package-lock.json`, `Cargo.lock`, `go.sum` and the like), files with a minified name (`*.min.*`), `.map` files, snapshots, encrypted files (`.enc`, `.encrypted`, `.gpg`, `.pgp`, `.age`), binary formats by extension, and files of an unknown format with a NUL byte in the first 8 KiB. The summary counts them, as in `Skipped 5 files: 3 binary, 2 lock file`, and `--format json` names each with its reason.",
+        "A text file in another encoding, such as Latin-1 or UTF-16 with a byte order mark, is checked too, but `--fix` never writes it: a problem that it would fix is reported with `(not fixed: a file in another encoding than UTF-8)`, and `check --fix` exits `1`. A source file with a NUL byte cannot be checked: rasp names it and exits `2`.",
         { h3: "Running the rules" },
         "Each file is read once, matched to a language by its name, and every enabled rule runs on it. Some rules only apply to some files: `json-syntax` to JSON, `toml-syntax` to TOML, `debug-leftovers` to JavaScript, TypeScript, Vue, Svelte, Astro, Python, Rust and Ruby, and `no-smart-quotes` to code. A file larger than the `max-file-size` budget is reported, and the other rules read it up to 10 MiB. `lockfile-conflict` looks at the whole file list once.",
         "With `--fix`, rasp applies every safe fix to the file, writes it, runs the rules again and reports only what is left. Fixes never overlap: when two fixes touch the same text, the first one wins and the other is reported. [Some files and values](#what-a-fix-leaves-alone) are never changed.",
@@ -70,6 +70,15 @@ const guide: CommandGuide = {
     {
       title: "Options",
       blocks: [
+        { h3: "Strict runs" },
+        {
+          options: [
+            {
+              flag: "--strict",
+              text: "Exit `2` when a file that should have been checked was not, such as one over the size limit. Also `strict = true` under `[check]` in `rasp.toml`, or `RASP_STRICT=1`. Files left out on purpose, such as lockfiles and binary files, do not fail the run. Under GitHub Actions, rasp adds one warning annotation for each reason.",
+            },
+          ],
+        },
         { h3: "Choosing what to check" },
         {
           options: [
@@ -198,7 +207,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`json`",
-                "An object with `version`, `root`, `filesChecked`, `durationMs`, a `summary` of errors, warnings, fixable and fixes applied, and a `diagnostics` array with rule, severity, path, line, column, end position, message, source line and `fixable`.",
+                "An object with `version`, `root`, `filesChecked`, `durationMs`, a `summary` of errors, warnings, fixable and fixes applied, a `failed` array of what could not be checked, a `skipped` array with the path and reason of each file left out, and a `diagnostics` array with rule, severity, path, line, column, end position, message, source line and `fixable`.",
                 "Your own tooling.",
               ],
               [
@@ -238,7 +247,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "A file or folder could not be read, or rasp could not run: an invalid `rasp.toml`, a path that does not exist, `--changed` or `--staged` outside git, a staged file that is missing from the disk, or `--affected` outside a workspace. The reason is printed on stderr after `rasp:`.",
+                "rasp could not run: an invalid `rasp.toml`, a path that does not exist, `--changed` or `--staged` outside git, a staged file that is missing from the disk, `--affected` outside a workspace, or a file or folder that cannot be read. The reason is printed on stderr after `rasp:`.",
               ],
             ],
           },
@@ -343,7 +352,7 @@ const guide: CommandGuide = {
                 "Every rule",
                 "A conflict marker in a file of 2 MiB, over the `max-file-size` budget",
                 "Only the size was reported.",
-                "Both are reported. A text file over 10 MiB is named in a warning, and the exit code is `2`.",
+                "Both are reported. Of a file over 10 MiB, only the size is.",
               ],
               [
                 "`trailing-whitespace`",

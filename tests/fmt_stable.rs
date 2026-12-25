@@ -159,22 +159,29 @@ fn every_pass_is_cached() {
     assert_eq!(project.runs(), runs);
 }
 
-const REASON: &str =
-    "its formatter still changes its own output after 16 runs, so it was left unformatted";
-
 #[test]
 fn a_file_that_never_settles_is_left_alone_and_fails() {
     for cached in [false, true] {
         let project = Project::new(GROWING, cached);
         project.write("x\n");
-        for args in [&["--check", "."][..], &["."], &["."]] {
+        for args in [&["--check", "."][..], &["."], &["."], &["--check", "."]] {
             let (code, text) = project.fmt(args);
+            let expected = if args.contains(&"--check") {
+                "still changes after 16 runs of its formatter, so it was not checked"
+            } else {
+                "still changes after 16 runs of its formatter, so it was left unformatted"
+            };
             assert_eq!(code, Some(2), "{args:?}: {text}");
-            assert!(text.contains("a.sh") && text.contains(REASON), "{text}");
+            assert!(text.contains("a.sh") && text.contains(expected), "{text}");
             assert_eq!(project.read(), "x\n");
         }
         let (out, err) = project.stdin("x\n");
         assert_eq!(out, "x\n");
-        assert!(err.contains("a.sh") && err.contains(REASON), "{err}");
+        assert!(
+            err.contains(
+                "a.sh still changes after 16 runs of its formatter, so it was left unformatted"
+            ),
+            "{err}"
+        );
     }
 }

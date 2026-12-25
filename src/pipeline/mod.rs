@@ -5,7 +5,7 @@ mod graph;
 pub(crate) mod init;
 mod report;
 
-pub(crate) use exec::{parse_lint, resolve_links};
+pub(crate) use exec::{Rebase, parse_lint, resolve_links};
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -113,6 +113,7 @@ pub(crate) struct Outcome {
     pub(crate) failed: Vec<crate::engine::ToolFailure>,
     pub(crate) duration: Duration,
     pub(crate) reason: Option<String>,
+    pub(crate) skipped_files: bool,
 }
 
 #[derive(Debug)]
@@ -123,7 +124,7 @@ struct Loaded {
 }
 
 fn load(selection: &Selection) -> Result<Loaded> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, selection.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let config_text = crate::config::FILE_NAMES
@@ -383,7 +384,7 @@ impl Printer {
     fn print(self, out: &mut dyn std::io::Write, outcome: &Outcome) -> Result<()> {
         let style = self.style;
         let mark = match outcome.status {
-            Status::Passed | Status::Cached => style.green("✓"),
+            Status::Passed | Status::Cached => style.passed(outcome.skipped_files),
             Status::Failed => style.red("✗"),
             Status::Skipped => style.dim("-"),
         };
@@ -491,6 +492,7 @@ impl Scheduler<'_> {
             failed: Vec::new(),
             duration: Duration::ZERO,
             reason: Some(reason),
+            skipped_files: false,
         }
     }
 
@@ -531,6 +533,7 @@ impl Scheduler<'_> {
             failed: Vec::new(),
             duration: Duration::from_millis(u64::try_from(record.duration_ms).unwrap_or(u64::MAX)),
             reason: None,
+            skipped_files: record.skipped,
         }))
     }
 
@@ -592,9 +595,12 @@ impl Scheduler<'_> {
             log: format!("{error:#}"),
             diagnostics: Vec::new(),
             failed: Vec::new(),
+            waits: false,
+            skipped: false,
             duration: Duration::ZERO,
         });
         if finished.success
+            && !finished.waits
             && let Some(key) = self.keys.get(message.index).cloned().flatten()
         {
             let mut record = Record {
@@ -604,6 +610,7 @@ impl Scheduler<'_> {
                 log: finished.log.clone(),
                 diagnostics: finished.diagnostics.clone(),
                 outputs: Vec::new(),
+                skipped: finished.skipped,
                 folder: None,
             };
             if let Err(error) = self.cache.store(node, &mut record) {
@@ -634,6 +641,7 @@ impl Scheduler<'_> {
             failed: finished.failed,
             duration: finished.duration,
             reason: None,
+            skipped_files: finished.skipped,
         };
         self.finish(out, message.index, outcome)
     }
@@ -792,7 +800,7 @@ pub(crate) fn run(args: &RunArgs) -> Result<ExitCode> {
     let mark = if failed > 0 {
         style.red("✗")
     } else {
-        style.green("✓")
+        style.passed(outcomes.iter().any(|outcome| outcome.skipped_files))
     };
     writeln!(out, "{mark} {summary}")?;
     if github {
@@ -817,7 +825,7 @@ pub(crate) fn clean(root: &Path) -> Result<(PathBuf, bool)> {
 }
 
 pub(crate) fn list() -> Result<ExitCode> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, None)?;
     let (pipelines, tasks) = graph::known_targets(&loaded.config);
     let style = Style::stdout();

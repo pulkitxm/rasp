@@ -212,7 +212,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--max-issues <N>",
-              text: "Exit `0` while the number of issues is at most `N`. Use it to hold a baseline while you clean up.",
+              text: "Exit `0` while the number of issues is at most `N` and rasp could read every file. Use it to hold a baseline while you clean up.",
             },
           ],
         },
@@ -428,7 +428,7 @@ const guide: CommandGuide = {
           code: "Unused files (1)\nsrc/legacy.ts: src/legacy.ts\nUnused dependencies (1)\npackage.json: left-pad\nUnlisted dependencies (1)\nsrc/index.ts: chalk\nUnused exports (1)\nsrc/price.ts: parsePrice, Region\nUnused exported types (1)\nsrc/price.ts: Currency",
         },
         { h3: "json" },
-        "One object with a key per language. The `js` value has knip's JSON shape: an `issues` array with one row per file and a list per issue type, each item with `name`, `line`, `col` and `pos`. The `python` and `rust` values are arrays of findings:",
+        "One object with a key per language. The `js` value has knip's JSON shape: an `issues` array with one row per file and a list per issue type, each item with `name`, `line`, `col` and `pos`. The `python` and `rust` values are arrays of findings. When rasp cannot read a file or a folder, `failed` lists one message for each:",
         {
           code: '{\n  "rust": [\n    {\n      "file": "Cargo.toml",\n      "line": 8,\n      "col": null,\n      "last_line": 8,\n      "code": "unused-dependency",\n      "kind": "dependencies",\n      "name": "serde",\n      "message": "unused dependency \'serde\' in [dependencies]",\n      "confidence": null\n    }\n  ]\n}',
         },
@@ -469,12 +469,12 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. `--fix` then removes nothing, because the file may use what looks unused. `--no-exit-code` does not change this exit code.",
+                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file or folder, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. `--fix` then removes nothing, because the file may use what looks unused. `--no-exit-code` does not change this exit code.",
               ],
             ],
           },
         },
-        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0` unless rasp left a file alone.",
+        "With `--fix`, the report still lists what was found before the fix, rasp prints a line such as `rasp deadcode: removed 3 exports, 1 dependencies and 0 files` to stderr, and the exit code is `0` unless rasp left a file alone. A file or folder that rasp cannot read may use what looks unused, so `--fix` then removes nothing from that project, says so, and rasp exits `2`.",
       ],
     },
     {

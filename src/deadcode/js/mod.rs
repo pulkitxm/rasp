@@ -213,7 +213,7 @@ fn find_manifest(start: &Path, root: &Path, package: &str) -> Option<Json> {
             .join("node_modules")
             .join(package)
             .join("package.json");
-        if let Ok(text) = crate::engine::read_text(&path) {
+        if let Ok(text) = crate::deadcode::read_text(&path) {
             return serde_json::from_str(&text).ok();
         }
         if current == root {
@@ -602,7 +602,7 @@ impl Graph<'_> {
                 .unwrap_or("")
                 .trim_start_matches('/');
             if sub.is_empty() {
-                let manifest = crate::engine::read_text(dir.join("package.json"))
+                let manifest = crate::deadcode::read_text(dir.join("package.json"))
                     .ok()
                     .and_then(|t| serde_json::from_str::<Json>(&t).ok())
                     .unwrap_or(Json::Null);

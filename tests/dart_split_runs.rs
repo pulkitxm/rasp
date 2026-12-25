@@ -438,9 +438,9 @@ fn a_dart_file_that_is_not_utf8_is_named() {
     std::fs::write(root.join("pubspec.yaml"), "name: demo\n").unwrap();
     std::fs::write(root.join("out.dart"), b"int c = 1; // \xe9\n").unwrap();
     let tools = tempfile::tempdir().unwrap();
-    for (target, code) in [("bad.dart", 2), (".", 1)] {
+    for target in ["bad.dart", "."] {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["lint", target])
+            .args(["lint", "--output-format", "json", target])
             .current_dir(&root)
             .env("RASP_DART", fake_dart(tools.path()))
             .env("RUNS", tools.path().join("runs"))
@@ -449,11 +449,17 @@ fn a_dart_file_that_is_not_utf8_is_named() {
             .env_remove("GITHUB_ACTIONS")
             .output()
             .unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let expected = "dart could not lint bad.dart: it is not UTF-8 text";
-        assert!(stderr.contains(expected), "{stderr}");
-        assert!(!stderr.contains("good.dart"), "{stderr}");
-        assert!(!stderr.contains("out.dart"), "{stderr}");
-        assert_eq!(output.status.code(), Some(code), "{stderr}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let skipped = report["skipped"].as_array().unwrap().iter();
+        let bad: Vec<&str> = skipped
+            .filter(|file| file["path"] != "out.dart")
+            .map(|file| {
+                assert_eq!(file["reason"], "not UTF-8 text", "{report}");
+                file["path"].as_str().unwrap()
+            })
+            .collect();
+        assert_eq!(bad, ["bad.dart"], "{report}");
+        assert_eq!(report["failed"].as_array().unwrap().len(), 0, "{report}");
+        assert_eq!(output.status.code(), Some(0), "{report}");
     }
 }

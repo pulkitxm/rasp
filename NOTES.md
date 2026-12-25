@@ -2,12 +2,17 @@
 
 Choices made where the task left room.
 
-- A file that `buf`, `dart analyze`, clang-tidy, a Java linter, ShellCheck,
-  actionlint or sqruff cannot check ends `rasp lint` with `1`, as it does on
-  main. Any other file that cannot be read or is in the wrong encoding, and a
-  fixer that fails, end it with `2`, also with `--exit-zero`.
-- A file that cannot be opened is named once by rasp before any linter runs, so
-  the message is the same for every language and ends the run with `2`.
+- A tool that runs and fails, and a file that cannot be read, end `rasp lint` with
+  `2`, as they do on main.
+- main counts a file as skipped, and passes unless the run is strict, when its
+  formatter never settles, when only ERB completes the YAML, when its Prettier
+  `parser` is unknown to rasp, and when it is not UTF-8 text. Here `rasp fmt` fails
+  with `2` for these in every mode, because nobody chose to leave them out. A file
+  over 10 MiB is skipped as on main, because it is mostly a generated bundle.
+- A source file with a NUL byte ends `rasp check` and `rasp spell` with `2`. On
+  main it is counted as skipped.
+- rasp does not answer from memory after a run that left a refused file, so the
+  next run names it too.
 - `--exit-zero` is the only way to forgive a refused file. The run still names
   it.
 - `rasp fmt` formats generated files, licence texts and test data, because it
@@ -56,8 +61,7 @@ Not done, and the same on main:
   read every file.
 
 - A cop that crashes is not named when RuboCop itself goes on. When RuboCop
-  cannot start in any project, `rasp lint` warns, as the docs say for a tool that
-  cannot run.
+  cannot start in any project, `rasp lint` names the first reason and exits `2`.
 
 Not done, and new:
 

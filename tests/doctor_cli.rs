@@ -547,7 +547,7 @@ fn a_swiftlint_that_is_installed_but_fails_exits_2() {
     assert_eq!(out.status.code(), Some(2));
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(engine(&report, "swiftlint")["status"], "failed");
-    assert_eq!(report["partial"], false);
+    assert_eq!(report["partial"], true);
     assert!(String::from_utf8_lossy(&out.stderr).contains("swiftlint failed"));
 }
 

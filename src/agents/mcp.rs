@@ -43,6 +43,22 @@ pub(super) fn answer(method: &str, params: &Value, cancelled: &AtomicBool) -> An
     })
 }
 
+pub(super) fn failed_schema(about: &str) -> Value {
+    json!({ "type": "array", "items": { "type": "string" }, "description": about })
+}
+
+pub(super) fn skipped_schema() -> Value {
+    json!({
+        "type": "array",
+        "description": "Files that were left out on purpose, with the reason",
+        "items": {
+            "type": "object",
+            "properties": { "path": { "type": "string" }, "reason": { "type": "string" } },
+            "required": ["path", "reason"]
+        }
+    })
+}
+
 pub(super) fn diagnostic_schema() -> Value {
     json!({
         "type": "object",
@@ -119,9 +135,10 @@ fn tools() -> Value {
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
                     "files_checked": { "type": "integer" },
-                    "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" }
+                    "failed": failed_schema("What could not be read; these files were not checked"),
+                    "skipped": skipped_schema()
                 },
-                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "failed", "skipped"]
             },
             "annotations": read_only()
         },
@@ -151,15 +168,7 @@ fn tools() -> Value {
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
                     "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files a fix may not touch, such as signed or generated files, with the reason" },
-                    "failed": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": { "path": { "type": "string" }, "message": { "type": "string" } },
-                            "required": ["path", "message"]
-                        },
-                        "description": "Files that could not be read or written"
-                    }
+                    "failed": failed_schema("What could not be read; these files were not fixed")
                 },
                 "required": ["dry_run", "files", "omitted", "left_alone", "failed"]
             },
@@ -227,9 +236,10 @@ fn tools() -> Value {
                     "diagnostics": { "type": "array", "items": diagnostic_schema() },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
-                    "locales": { "type": "array", "items": { "type": "object" } }
+                    "locales": { "type": "array", "items": { "type": "object" } },
+                    "failed": failed_schema("What could not be read, so it was not checked")
                 },
-                "required": ["diagnostics", "errors", "warnings", "locales"]
+                "required": ["diagnostics", "errors", "warnings", "locales", "failed"]
             },
             "annotations": read_only()
         },
@@ -251,9 +261,10 @@ fn tools() -> Value {
                 "properties": {
                     "items": { "type": "array", "items": { "type": "object" } },
                     "total": { "type": "integer" },
-                    "plural_categories": { "type": "object" }
+                    "plural_categories": { "type": "object" },
+                    "failed": failed_schema("What could not be read, so `items` can lack messages")
                 },
-                "required": ["items", "total", "plural_categories"]
+                "required": ["items", "total", "plural_categories", "failed"]
             },
             "annotations": read_only()
         },
@@ -276,9 +287,10 @@ fn tools() -> Value {
                     "written": { "type": "integer" },
                     "files": { "type": "array", "items": { "type": "string" } },
                     "rejected": { "type": "array", "items": { "type": "object" } },
-                    "skipped": { "type": "array", "items": { "type": "object" } }
+                    "skipped": { "type": "array", "items": { "type": "object" } },
+                    "failed": failed_schema("Locale files that could not be read, so nothing in them was applied")
                 },
-                "required": ["written", "files", "rejected", "skipped"]
+                "required": ["written", "files", "rejected", "skipped", "failed"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         }
@@ -418,10 +430,18 @@ pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolE
         .collect()
 }
 
+static CHECKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_check() -> std::sync::MutexGuard<'static, ()> {
+    let guard = CHECKING.lock().unwrap_or_else(PoisonError::into_inner);
+    crate::skipped::start_afresh();
+    guard
+}
+
 fn tool_check(args: &Value) -> ToolResult {
+    let _checking = one_check();
     let _alone = FILES.write().unwrap_or_else(PoisonError::into_inner);
     crate::keep::forget();
-    crate::skipped::forget();
     let (root, _) = project()?;
     let paths = path_args(args, &root)?;
     let only = if bool_arg(args, "changed")? {
@@ -441,21 +461,26 @@ fn tool_check(args: &Value) -> ToolResult {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| fail(&anyhow!(e)))?;
     let (diagnostics, omitted) = limited(found);
-    let failed = [outcome.failed.clone(), crate::skipped::failures()].concat();
+    let skipped = outcome
+        .skipped
+        .iter()
+        .map(|file| json!({ "path": file.path, "reason": file.reason }))
+        .collect();
     Ok(json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
         "errors": outcome.count(Severity::Error),
         "warnings": outcome.count(Severity::Warn),
         "files_checked": outcome.files_checked,
-        "failed": failed
+        "failed": super::unchecked(&outcome),
+        "skipped": limited(skipped).0
     }))
 }
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
+    let _checking = one_check();
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     crate::keep::forget();
-    crate::skipped::forget();
     let (root, _) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
@@ -484,7 +509,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             && let Err(error) =
                 engine::overwrite(&path, &before, &after, crate::keep::Change::Content)
         {
-            failed.push(json!({ "path": rel, "message": format!("cannot write it: {error}") }));
+            failed.push(format!("cannot write {rel}: {error}"));
             continue;
         }
         let diff = similar::TextDiff::from_lines(&before, &after)
@@ -496,9 +521,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         changed.push(json!({ "path": rel, "diff": diff }));
     }
     let (changed, omitted) = limited(changed);
-    for (path, message) in crate::skipped::unread() {
-        failed.push(json!({ "path": engine::relative(&root, &path), "message": message }));
-    }
+    failed.extend(crate::skipped::unread_so_far());
     Ok(json!({
         "dry_run": dry_run,
         "files": changed,
@@ -549,6 +572,7 @@ fn i18n_project(args: &Value) -> Result<(PathBuf, config::Config), ToolError> {
 }
 
 fn tool_i18n_check(args: &Value) -> ToolResult {
+    let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = i18n_project(args)?;
     let usage = match args.get("usage") {
@@ -560,11 +584,13 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
         "diagnostics": report.outcome.diagnostics,
         "errors": report.outcome.count(Severity::Error),
         "warnings": report.outcome.count(Severity::Warn),
-        "locales": report.stats
+        "locales": report.stats,
+        "failed": crate::skipped::unread_so_far()
     }))
 }
 
 fn tool_i18n_missing(args: &Value) -> ToolResult {
+    let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = i18n_project(args)?;
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
@@ -590,7 +616,8 @@ fn tool_i18n_missing(args: &Value) -> ToolResult {
     Ok(json!({
         "items": items.iter().take(limit).collect::<Vec<_>>(),
         "total": items.len(),
-        "plural_categories": categories
+        "plural_categories": categories,
+        "failed": crate::skipped::unread_so_far()
     }))
 }
 
@@ -608,9 +635,9 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         )
     })?;
     let dry_run = bool_arg(args, "dry_run")?;
+    let _checking = one_check();
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     crate::keep::forget();
-    crate::skipped::forget();
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
         untranslated: true,
@@ -625,7 +652,11 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             .map_err(|e| fail(&e))?;
     let mut applied = applied;
     applied.skipped.clear();
-    serde_json::to_value(applied).map_err(|e| fail(&anyhow!(e)))
+    let mut result = serde_json::to_value(applied).map_err(|e| fail(&anyhow!(e)))?;
+    if let Some(result) = result.as_object_mut() {
+        drop(result.insert("failed".to_owned(), json!(crate::skipped::unread_so_far())));
+    }
+    Ok(result)
 }
 
 fn resources() -> Value {
@@ -756,10 +787,19 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
             } else {
                 None
             };
+            let _checking = one_check();
             let outcome = check(&root, paths.unwrap_or_default(), only, false)
                 .map_err(|e| format!("{e:#}"))?;
             let found = super::errors(&outcome);
-            let text = if found.is_empty() {
+            let unchecked = super::unchecked(&outcome);
+            let text = if !unchecked.is_empty() {
+                format!(
+                    "rasp could not check everything:\n{}\n\nIt found {} error(s) in the rest:\n\n{}",
+                    unchecked.join("\n"),
+                    found.len(),
+                    super::report(&found)
+                )
+            } else if found.is_empty() {
                 "rasp reports no errors. Run `rasp check` again after your next edit.".to_owned()
             } else {
                 format!(
@@ -798,6 +838,7 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
 }
 
 fn tool_context() -> ToolResult {
+    let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = project()?;
     let summary = context::gather(&root, &config).map_err(|e| fail(&e))?;

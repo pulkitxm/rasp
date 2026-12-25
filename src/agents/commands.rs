@@ -5,8 +5,8 @@ use std::sync::atomic::AtomicBool;
 use serde_json::{Value, json};
 
 use super::mcp::{
-    CANCELLED, FILES, ToolError, ToolResult, bool_arg, diagnostic_schema, limited, path_args,
-    paths_schema, project, read_only, shorten,
+    CANCELLED, FILES, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema, limited,
+    path_args, paths_schema, project, read_only, shorten, skipped_schema,
 };
 use crate::{child, engine};
 
@@ -24,9 +24,10 @@ pub(super) fn tools() -> Vec<Value> {
             "warnings": { "type": "integer" },
             "files_checked": { "type": "integer" },
             "fixed": { "type": "integer", "description": "Fixes written to files" },
-            "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" }
+            "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" },
+            "skipped": skipped_schema()
         },
-        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed"]
+        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped"]
     });
     vec![
         json!({
@@ -73,9 +74,10 @@ pub(super) fn tools() -> Vec<Value> {
                         }
                     },
                     "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files that may not be formatted, such as signed files, with the reason" },
+                    "skipped": skipped_schema(),
                     "diff": { "type": "string", "description": "Only with `dry_run`" }
                 },
-                "required": ["dry_run", "files", "omitted", "failed", "left_alone"]
+                "required": ["dry_run", "files", "omitted", "failed", "left_alone", "skipped"]
             },
             "annotations": writes
         }),
@@ -122,7 +124,7 @@ pub(super) fn tools() -> Vec<Value> {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Entries left out of `unused`" },
-                    "failed": { "type": "array", "items": {}, "description": "Files that could not be read or parsed; what they use may be listed as unused" }
+                    "failed": failed_schema("What could not be read, so `unused` can be wrong")
                 },
                 "required": ["unused", "omitted", "failed"]
             },
@@ -217,7 +219,8 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         "warnings": count("/summary/warnings"),
         "files_checked": count("/filesChecked"),
         "fixed": count("/summary/fixesApplied"),
-        "failed": items(report.get("failed"))
+        "failed": items(report.get("failed")),
+        "skipped": limited(items(report.get("skipped"))).0
     }))
 }
 
@@ -225,16 +228,15 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let dry_run = bool_arg(args, "dry_run")?;
     let runner = Runner::new(args, cancelled)?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
-    let (report, warnings) =
-        runner.json_and_warnings(&["fmt", "--check", "--output-format", "json"], false)?;
+    let report = runner.json(&["fmt", "--check", "--output-format", "json"], false)?;
     let mut files: Vec<String> = Vec::new();
     let mut failed = Vec::new();
-    let mut left_alone: Vec<String> = warnings
-        .lines()
-        .filter_map(|line| line.strip_prefix("warning: skipped, "))
-        .map(|kept| format!("not changed, {kept}"))
-        .collect();
-    for entry in items(Some(&report)) {
+    let mut left_alone: Vec<String> = Vec::new();
+    let mut skipped = Vec::new();
+    for entry in items(report.get("skipped")) {
+        skipped.push(json!({ "path": entry.get("path"), "reason": entry.get("reason") }));
+    }
+    for entry in items(report.get("diagnostics")) {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
         let path = engine::relative(&runner.root, Path::new(text("filename")));
         if text("code") != "unformatted" {
@@ -245,7 +247,12 @@ pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             files.push(path);
         }
     }
-    let mut result = json!({ "dry_run": dry_run, "failed": failed, "left_alone": left_alone });
+    let mut result = json!({
+        "dry_run": dry_run,
+        "failed": failed,
+        "left_alone": left_alone,
+        "skipped": limited(skipped).0
+    });
     if dry_run {
         let printed = runner.run(&["fmt", "--diff"], false)?;
         let diff: String = String::from_utf8_lossy(&printed.stdout)

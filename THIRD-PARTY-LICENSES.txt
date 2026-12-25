@@ -374,9 +374,6 @@ fancy-regex (https://github.com/fancy-regex/fancy-regex)
 fern (https://github.com/daboross/fern)
     Copyright (c) 2014-2017 David Ross
 
-filedescriptor (https://github.com/wezterm/wezterm)
-    Copyright (c) 2018 Wez Furlong
-
 fixedbitset (https://github.com/petgraph/fixedbitset)
     Copyright (c) 2015-2017
 
@@ -478,6 +475,9 @@ jsonc-parser (https://github.com/dprint/jsonc-parser)
 jsonschema (https://github.com/Stranger6667/jsonschema)
 referencing (https://github.com/Stranger6667/jsonschema)
     Copyright (c) 2020-2026 Dmitry Dygalo
+
+landlock (https://github.com/landlock-lsm/rust-landlock)
+    Copyright (c) 2020 Mickaël Salaün
 
 language-tags (https://github.com/pyfisch/rust-language-tags)
     Copyright (c) 2015 Pyfisch
@@ -7199,6 +7199,20 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
 OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
+
+==============================================================================
+
+landlock (https://github.com/landlock-lsm/rust-landlock)
+
+------------------------------------------------------------------------------
+
+Copyright 2020 Mickaël Salaün
+
+Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+https://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT or https://opensource.org/licenses/MIT>, at your
+option. All files in the project carrying such notice may not be
+copied, modified, or distributed except according to those terms.
 
 ==============================================================================
 

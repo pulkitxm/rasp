@@ -141,7 +141,7 @@ impl Matcher {
     }
 
     fn matches(&self, path: &Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.dir) else {
+        let Some(rel) = crate::engine::below(&self.dir, path) else {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
@@ -214,7 +214,7 @@ struct PrettierFiles {
 
 impl PrettierFiles {
     fn matches(&self, path: &Path) -> bool {
-        let Ok(rel) = path.strip_prefix(&self.dir) else {
+        let Some(rel) = crate::engine::below(&self.dir, path) else {
             return false;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
@@ -376,6 +376,7 @@ pub(crate) struct Resolver {
     astro_projects: Mutex<HashMap<PathBuf, Option<AstroCompressHtml>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
+    untouched: Mutex<Option<String>>,
 }
 
 impl Resolver {
@@ -394,7 +395,7 @@ impl Resolver {
         };
         for path in paths {
             let path = if path.is_absolute() {
-                path.clone()
+                crate::canonical::named(path)?
             } else {
                 root.join(path)
             };
@@ -421,6 +422,7 @@ impl Resolver {
             astro_projects: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(BTreeSet::new()),
+            untouched: Mutex::new(None),
         })
     }
 
@@ -451,6 +453,25 @@ impl Resolver {
                 more.into_iter()
                     .map(|note| format!("{}: {note}", origin.display())),
             );
+    }
+
+    pub(crate) fn skip(&self, rel: &str, reason: &str) {
+        self.keep(reason);
+        self.warn(super::left_unformatted(rel, reason));
+    }
+
+    pub(crate) fn keep(&self, reason: &str) {
+        *self
+            .untouched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(reason.to_owned());
+    }
+
+    pub(crate) fn untouched(&self) -> Option<String> {
+        self.untouched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub(crate) fn warn(&self, note: String) {
@@ -670,11 +691,10 @@ impl Resolver {
         let mut skip = false;
         let mut origin = Origin::Defaults;
         let mut source = None;
+        let discovers = !matches!(self.discovery, Discovery::Off);
         let editorconfig = external
             .as_ref()
-            .map_or(!matches!(self.discovery, Discovery::Off), |external| {
-                external.editorconfig
-            });
+            .map_or(discovers, |external| external.editorconfig);
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
             origin = external.origin;
             source = Some(external.path.clone());
@@ -734,7 +754,7 @@ impl Resolver {
 }
 
 fn ignores(ignore: &Gitignore, path: &Path) -> bool {
-    let Ok(rel) = path.strip_prefix(ignore.path()) else {
+    let Some(rel) = crate::engine::below(ignore.path(), path) else {
         return false;
     };
     let mut current = ignore.path().to_path_buf();

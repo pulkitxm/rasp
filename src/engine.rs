@@ -1,3 +1,4 @@
+mod entered;
 mod path_order;
 pub(crate) mod tracked;
 mod walk;
@@ -18,10 +19,11 @@ use regex::Regex;
 use crate::cache::{self, Computed, FileState, ResultCache};
 use crate::config::{self, Config, Group, Home, RuleSetting, Tree};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
-use crate::jvm_package::is_jvm_package;
+pub(crate) use crate::jvm_package::is_jvm_package;
 use crate::keep::Change;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
+use crate::skipped::Skipped;
 use walk::Walk;
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
@@ -57,8 +59,29 @@ pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
     "bower_components",
 ];
 
-pub(crate) const VENDORED: &[&str] =
-    &["vendor", "Vendor", "third_party", "third-party", "external"];
+pub(crate) const VENDORED: &[&str] = &[
+    "vendor",
+    "Vendor",
+    "external",
+    "thirdparty",
+    "third_party",
+    "third-party",
+    "thirdParty",
+    "third_Party",
+    "third-Party",
+    "Thirdparty",
+    "Third_party",
+    "Third-party",
+    "ThirdParty",
+    "Third_Party",
+    "Third-Party",
+    "3rdparty",
+    "3rd_party",
+    "3rd-party",
+    "3rdParty",
+    "3rd_Party",
+    "3rd-Party",
+];
 
 pub(crate) const SKIPPED_NAMES: &[&str] = &[
     "package-lock.json",
@@ -109,6 +132,8 @@ impl Request<'_> {
 pub(crate) struct Outcome {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) files_checked: usize,
+    #[serde(default)]
+    pub(crate) files_failed: usize,
     pub(crate) files_fixed: usize,
     pub(crate) fixes_applied: usize,
     pub(crate) duration: Duration,
@@ -116,14 +141,18 @@ pub(crate) struct Outcome {
     pub(crate) notes: Vec<String>,
     #[serde(default)]
     pub(crate) failed: Vec<ToolFailure>,
+    #[serde(default)]
+    pub(crate) skipped: Vec<Skipped>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Problem {
     NotInstalled,
+    Missing,
     Failed,
     FileFailed,
+    Unread,
     RulesLeftOut,
     SetupUnused,
     Unformatted,
@@ -154,6 +183,8 @@ impl std::fmt::Display for Unsaved {
 
 impl std::error::Error for Unsaved {}
 
+pub(crate) type Found = (Vec<Diagnostic>, Vec<ToolFailure>);
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ToolFailure {
     pub(crate) tool: String,
@@ -163,18 +194,23 @@ pub(crate) struct ToolFailure {
 
 impl ToolFailure {
     pub(crate) fn new(tool: &str, error: &anyhow::Error) -> Self {
-        let missing = error.downcast_ref::<crate::tools::managed::NotInstalled>();
+        let missing = error
+            .downcast_ref::<crate::tools::managed::NotInstalled>()
+            .map(|missing| (Problem::NotInstalled, missing.tool))
+            .or_else(|| {
+                let missing = error.downcast_ref::<crate::tools::missing::MissingProgram>()?;
+                Some((Problem::Missing, missing.program))
+            });
         Self {
-            tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
-            problem: if missing.is_some() {
-                Problem::NotInstalled
+            tool: missing.map_or(tool, |(_, missing)| missing).to_owned(),
+            problem: if let Some((problem, _)) = missing {
+                problem
             } else if error
                 .downcast_ref::<crate::tools::Unusable>()
                 .is_some_and(|unusable| !unusable.fatal)
             {
                 Problem::SetupUnused
             } else if error.is::<crate::tools::FileFailure>()
-                || error.is::<crate::tools::LostCheck>()
                 || error.is::<crate::tools::Unusable>()
             {
                 Problem::FileFailed
@@ -191,32 +227,63 @@ impl ToolFailure {
     }
 }
 
+impl Problem {
+    const ALL: [Self; 10] = [
+        Self::Missing,
+        Self::NotInstalled,
+        Self::Failed,
+        Self::FileFailed,
+        Self::Unread,
+        Self::RulesLeftOut,
+        Self::SetupUnused,
+        Self::Unformatted,
+        Self::FixFailed,
+        Self::Unsaved,
+    ];
+
+    const fn phrase(self, tools: usize) -> &'static str {
+        match self {
+            Self::Missing if tools == 1 => "is not installed",
+            Self::Missing => "are not installed",
+            Self::NotInstalled => "could not be installed",
+            Self::Failed => "could not run",
+            Self::FileFailed => "could not lint every file",
+            Self::Unread => "could not read every file",
+            Self::RulesLeftOut => "left out some rules",
+            Self::SetupUnused if tools == 1 => "could not use its setup",
+            Self::SetupUnused => "could not use their setup",
+            Self::Unformatted => "could not format every file",
+            Self::FixFailed => "could not fix every file",
+            Self::Unsaved => "could not save every fix",
+        }
+    }
+}
+
 pub(crate) fn describe(failures: &[ToolFailure]) -> String {
-    let mut parts = Vec::new();
-    for (problem, phrase) in [
-        (Problem::NotInstalled, "could not be installed"),
-        (Problem::Failed, "could not run"),
-        (Problem::FileFailed, "could not lint every file"),
-        (Problem::RulesLeftOut, "left out some rules"),
-        (Problem::SetupUnused, "could not use its setup"),
-        (Problem::Unformatted, "could not format every file"),
-        (Problem::FixFailed, "could not fix every file"),
-        (Problem::Unsaved, "could not save every fix"),
-    ] {
-        let mut tools: Vec<&str> = failures
+    say_problems(
+        failures
             .iter()
-            .filter(|failure| failure.problem == problem)
-            .map(|failure| failure.tool.as_str())
+            .map(|failure| (failure.problem, failure.tool.as_str())),
+    )
+}
+
+pub(crate) fn say_problems<'a>(problems: impl Iterator<Item = (Problem, &'a str)>) -> String {
+    let problems: Vec<(Problem, &str)> = problems.collect();
+    let mut parts = Vec::new();
+    for problem in Problem::ALL {
+        let tools: BTreeSet<&str> = problems
+            .iter()
+            .filter(|(found, _)| *found == problem)
+            .map(|(_, tool)| *tool)
             .collect();
-        tools.sort_unstable();
-        tools.dedup();
+        let tools: Vec<&str> = tools.into_iter().collect();
         if let Some((last, rest)) = tools.split_last() {
             let names = if rest.is_empty() {
                 (*last).to_owned()
             } else {
                 format!("{} and {last}", rest.join(", "))
             };
-            parts.push(format!("{names} {phrase}"));
+            parts.push(format!("{names} {}", problem.phrase(tools.len())));
         }
     }
     parts.join("; ")
@@ -405,25 +472,144 @@ impl Plan {
     }
 
     pub(crate) fn engine_level(&self, rule: &str, path: &str) -> Severity {
+        self.set_level(rule, path).unwrap_or(Severity::Error)
+    }
+
+    pub(crate) fn set_level(&self, rule: &str, path: &str) -> Option<Severity> {
         let family = rule.split_once('/').map_or(rule, |(family, _)| family);
         let keys = [rule, family];
         if !self.rule_filter.is_empty()
             && !self.rule_filter.iter().any(|r| keys.contains(&r.as_str()))
         {
-            return Severity::Off;
+            return Some(Severity::Off);
         }
         let mut level = keys
             .iter()
-            .find_map(|key| self.engine_levels.get(*key).copied())
-            .unwrap_or(Severity::Error);
+            .find_map(|key| self.engine_levels.get(*key).copied());
         for o in &self.overrides {
             if let Some(l) = keys.iter().find_map(|key| o.rules.get(*key))
                 && o.files.is_match(path)
             {
-                level = *l;
+                level = Some(*l);
             }
         }
         level
+    }
+}
+
+pub(crate) struct Switch<'a> {
+    plan: &'a Plan,
+    families: &'a [&'a str],
+}
+
+impl Switch<'_> {
+    pub(crate) fn is_off(&self, path: &str) -> bool {
+        let mut kept_on = KeptOn::default();
+        self.plan.what_keeps_on(self.families, path, &mut kept_on);
+        kept_on.by.is_empty()
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct KeptOn {
+    pub(crate) by: Vec<String>,
+    pub(crate) in_overrides: bool,
+}
+
+impl KeptOn {
+    fn add(&mut self, key: &str, in_overrides: bool) {
+        self.in_overrides |= in_overrides;
+        if !self.by.iter().any(|known| known == key) {
+            self.by.push(key.to_owned());
+        }
+    }
+}
+
+impl Plan {
+    pub(crate) fn switch<'a>(&'a self, families: &'a [&'a str]) -> Option<Switch<'a>> {
+        let main = families.first()?;
+        self.engine_layers()
+            .any(|rules| rules.get(*main) == Some(&Severity::Off))
+            .then_some(Switch {
+                plan: self,
+                families,
+            })
+    }
+
+    pub(crate) fn is_off_everywhere(&self, families: &[&str]) -> bool {
+        let is_quiet = |rules: &BTreeMap<String, Severity>| {
+            !rules.iter().any(|(rule, level)| {
+                let family = rule.split('/').next().unwrap_or(rule);
+                *level != Severity::Off && families.contains(&family)
+            })
+        };
+        families
+            .first()
+            .is_some_and(|main| self.engine_levels.get(*main) == Some(&Severity::Off))
+            && self.engine_layers().all(is_quiet)
+    }
+
+    pub(crate) fn sets(&self, rule: &str) -> bool {
+        self.engine_layers()
+            .any(|rules| rules.get(rule).is_some_and(|level| *level != Severity::Off))
+    }
+
+    pub(crate) fn may_report(&self, rule: &str) -> bool {
+        let family = rule.split('/').next().unwrap_or(rule);
+        let level = |rules: &BTreeMap<String, Severity>| {
+            rules.get(rule).or_else(|| rules.get(family)).copied()
+        };
+        level(&self.engine_levels) != Some(Severity::Off)
+            || self
+                .overrides
+                .iter()
+                .filter_map(|o| level(&o.rules))
+                .any(|level| level != Severity::Off)
+    }
+
+    fn engine_layers(&self) -> impl Iterator<Item = &BTreeMap<String, Severity>> {
+        std::iter::once(&self.engine_levels).chain(self.overrides.iter().map(|o| &o.rules))
+    }
+
+    pub(crate) fn what_keeps_on(&self, families: &[&str], path: &str, kept_on: &mut KeptOn) {
+        for (at, family) in families.iter().enumerate() {
+            self.keeps_on(family, at == 0, path, kept_on);
+        }
+    }
+
+    fn keeps_on(&self, family: &str, is_main: bool, path: &str, kept_on: &mut KeptOn) {
+        let mut whole = is_main.then_some(false);
+        let mut single: Vec<(&str, bool)> = Vec::new();
+        let layers = std::iter::once((&self.engine_levels, false)).chain(
+            self.overrides
+                .iter()
+                .filter(|o| o.files.is_match(path))
+                .map(|o| (&o.rules, true)),
+        );
+        for (rules, in_overrides) in layers {
+            if let Some(level) = rules.get(family) {
+                whole = (*level != Severity::Off).then_some(in_overrides);
+                single.clear();
+            }
+            for (rule, level) in rules {
+                if rule
+                    .strip_prefix(family)
+                    .is_none_or(|rest| !rest.starts_with('/'))
+                {
+                    continue;
+                }
+                single.retain(|(known, _)| known != rule);
+                if *level != Severity::Off {
+                    single.push((rule, in_overrides));
+                }
+            }
+        }
+        if let Some(in_overrides) = whole {
+            kept_on.add(family, in_overrides);
+        }
+        for (rule, in_overrides) in single {
+            kept_on.add(rule, in_overrides);
+        }
     }
 }
 
@@ -533,11 +719,22 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
     is_pruned_dir(start, dir, false)
 }
 
-fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
-    is_pruned_name(start, dir, vendored) || walk::is_virtualenv(dir)
+pub(crate) use entered::{entered, note_entered};
+pub(crate) use path_order::sort as sort_by_path;
+pub(crate) use tracked::index_asked_for;
+pub(crate) use walk::{VIRTUALENV, is_virtualenv};
+
+pub(crate) fn asks_git(folder: &Path) -> bool {
+    folder
+        .file_name()
+        .is_some_and(|name| OUTPUT_DIRS.iter().any(|output| name == *output))
 }
 
-fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
+fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
+    is_pruned_name(start, dir, vendored) || is_virtualenv(dir)
+}
+
+pub(crate) fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
     dir.file_name().is_some_and(|name| {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
@@ -578,9 +775,12 @@ pub(crate) fn may_be_ignored(top: &Path, file: &Path, vendored: bool) -> bool {
 }
 
 pub(crate) fn is_vendored(dir: &Path) -> bool {
+    has_vendored_name(dir) && !is_jvm_package(dir)
+}
+
+pub(crate) fn has_vendored_name(dir: &Path) -> bool {
     dir.file_name()
         .is_some_and(|name| VENDORED.contains(&name.to_string_lossy().as_ref()))
-        && !is_jvm_package(dir)
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
@@ -721,11 +921,16 @@ pub(crate) fn walk_noting(
                         path: start.clone(),
                         is_dir: false,
                     });
+                } else {
+                    crate::skipped::unread(
+                        start,
+                        &std::io::Error::other("it is not a regular file"),
+                    );
                 }
                 continue;
             }
             Err(error) => {
-                crate::skipped::unchecked(start, &error);
+                crate::skipped::read_error(start, &error);
                 continue;
             }
         }
@@ -743,7 +948,9 @@ pub(crate) fn walk_noting(
                 }
             },
         };
-        found.append(&mut walk.run());
+        let mut inside = walk.run();
+        entered::enter(start, &inside);
+        found.append(&mut inside);
     }
     found
 }
@@ -794,7 +1001,7 @@ impl<'a> Scope<'a> {
     clippy::filetype_is_file,
     reason = "only regular files are read so FIFOs and sockets never block the walk"
 )]
-fn is_regular_file(file_type: std::fs::FileType) -> bool {
+pub(crate) fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
@@ -806,7 +1013,7 @@ fn folder_of(path: &Path) -> &[u8] {
     path.get(..end.unwrap_or(0)).unwrap_or(&[])
 }
 
-pub(crate) fn below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
+pub(crate) fn plain_below<'a>(root: &Path, path: &'a Path) -> Option<&'a str> {
     let root = root.as_os_str().as_encoded_bytes();
     let path = path.as_os_str().as_encoded_bytes();
     let rest = path.strip_prefix(root)?.strip_prefix(b"/")?;
@@ -830,6 +1037,12 @@ pub(crate) fn absolute(path: &Path) -> std::io::Result<Cow<'_, Path>> {
     std::path::absolute(path).map(Cow::Owned)
 }
 
+pub(crate) fn below<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
+    path.strip_prefix(dir)
+        .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(dir)))
+        .ok()
+}
+
 pub(crate) fn without_parents(path: &Path) -> PathBuf {
     if !path.components().any(|part| part == Component::ParentDir) {
         return path.to_path_buf();
@@ -851,14 +1064,11 @@ pub(crate) fn without_parents(path: &Path) -> PathBuf {
 
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
     if std::path::MAIN_SEPARATOR == '/'
-        && let Some(rel) = below(root, path)
+        && let Some(rel) = plain_below(root, path)
     {
         return rel.to_owned();
     }
-    let rel = path
-        .strip_prefix(root)
-        .or_else(|_| dunce::simplified(path).strip_prefix(dunce::simplified(root)))
-        .unwrap_or(path);
+    let rel = below(root, path).unwrap_or(path);
     let text = rel.to_string_lossy();
     if std::path::MAIN_SEPARATOR == '/' {
         text.into_owned()
@@ -868,18 +1078,25 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
 }
 
 pub(crate) fn skip_by_name(rel: &str) -> bool {
+    name_skip(rel).is_some()
+}
+
+pub(crate) fn name_skip(rel: &str) -> Option<&'static str> {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if SKIPPED_NAMES.contains(&name) {
-        return true;
+        return Some("lock file");
     }
     let lower = name.to_ascii_lowercase();
-    let Some((stem, ext)) = lower.rsplit_once('.') else {
-        return false;
-    };
-    stem.contains('.') && lower.contains(".min.")
-        || !stem.is_empty() && matches!(ext, "map" | "snap")
-        || is_encrypted(&lower)
-        || BINARY_EXTENSIONS.contains(&ext)
+    let (stem, ext) = lower.rsplit_once('.')?;
+    if stem.contains('.') && lower.contains(".min.") {
+        Some("minified")
+    } else if !stem.is_empty() && matches!(ext, "map" | "snap") {
+        Some("generated")
+    } else if is_encrypted(&lower) {
+        Some("encrypted")
+    } else {
+        BINARY_EXTENSIONS.contains(&ext).then_some("binary")
+    }
 }
 
 pub(crate) fn is_encrypted(rel: &str) -> bool {
@@ -1056,9 +1273,13 @@ pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
         .ok()
 }
 
+pub(crate) fn is_binary(bytes: &[u8]) -> bool {
+    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(bytes);
+    memchr::memchr(0, probe).is_some()
+}
+
 pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
-    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
-    if memchr::memchr(0, probe).is_some() {
+    if is_binary(&bytes) {
         return None;
     }
     String::from_utf8(bytes).ok()
@@ -1249,6 +1470,14 @@ pub(crate) fn scopes<'a>(
         .collect()
 }
 
+pub(crate) fn show_from(root: &Path, scope: &Planned<'_>, found: &mut [Diagnostic]) {
+    if !scope.at_root {
+        for diagnostic in found {
+            diagnostic.path = scope.group.home.shown(root, &diagnostic.path);
+        }
+    }
+}
+
 type Selected = (Arc<Home>, Arc<Plan>, PathBuf);
 
 pub(crate) fn select_planned(request: &Request<'_>) -> Result<Vec<Selected>> {
@@ -1291,7 +1520,9 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
+    let unread = AtomicUsize::new(0);
     let unsaved = Mutex::new(Vec::new());
+    let skipped = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = scopes
         .par_iter()
         .flat_map(|scope| {
@@ -1319,7 +1550,14 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                 progress(done);
             }
             let mut found = match result {
-                Some(file) => {
+                Checked::Skipped(reason) => {
+                    skipped
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(Skipped::new(&slot, reason));
+                    Vec::new()
+                }
+                Checked::File(file) => {
                     if file.fixes > 0 {
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                         _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
@@ -1332,13 +1570,12 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                     }
                     file.diagnostics
                 }
-                None => Vec::new(),
-            };
-            if !scope.at_root {
-                for diagnostic in &mut found {
-                    diagnostic.path = home.shown(request.root, &diagnostic.path);
+                Checked::Unread => {
+                    _ = unread.fetch_add(1, Ordering::Relaxed);
+                    Vec::new()
                 }
-            }
+            };
+            show_from(request.root, scope, &mut found);
             found
         })
         .collect();
@@ -1352,11 +1589,19 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     }
     diagnostics.sort();
     progress(files);
+    let mut skipped = skipped.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let files_checked = files.saturating_sub(skipped.len() + unread.into_inner());
+    skipped.extend(crate::skipped::reported(request.root));
+    skipped.sort();
+    let mut failed = unsaved.into_inner().unwrap_or_else(PoisonError::into_inner);
+    failed.extend(crate::skipped::failures("check"));
     Ok(Outcome {
         notes: Vec::new(),
-        failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
+        failed,
+        skipped,
         diagnostics,
-        files_checked: files,
+        files_checked,
+        files_failed: 0,
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
         duration: started.elapsed(),
@@ -1370,74 +1615,76 @@ struct FileResult {
     unsaved: Option<Unsaved>,
 }
 
+enum Checked {
+    File(FileResult),
+    Skipped(&'static str),
+    Unread,
+}
+
 fn cached_check(
     results: &ResultCache,
     (path, state): (&Path, std::io::Result<FileState>),
     (slot, rel): (&str, &str),
     plan: &Plan,
     fix: bool,
-) -> Option<FileResult> {
-    if skip_by_name(rel) {
-        return None;
+) -> Checked {
+    if let Some(reason) = name_skip(rel) {
+        return Checked::Skipped(reason);
     }
-    let state = state
-        .map_err(|error| crate::skipped::read_error(path, &error))
-        .ok()?;
+    let state = match state {
+        Ok(state) => state,
+        Err(error) => return unreadable(path, &error),
+    };
     let file = plan.for_file(rel);
     let is_large = state.len > file.options.max_bytes;
     let oversized = (is_large && file.level("max-file-size") != Severity::Off)
         .then(|| file.oversized(rel, state.len));
     if state.len > crate::skipped::MAX_BYTES && is_large {
-        if starts_as_text(path, rel) {
-            _ = crate::skipped::too_large(path, state.len);
-        }
-        return oversized.map(|found| FileResult {
-            diagnostics: vec![found],
-            fixes: 0,
-            unsaved: None,
+        return oversized.map_or(Checked::Skipped("over the size limit"), |found| {
+            Checked::File(FileResult {
+                diagnostics: vec![found],
+                fixes: 0,
+                unsaved: None,
+            })
         });
     }
-    let mut found = results.get_or_compute_known(path, slot, &state, |bytes| {
-        Some(Computed::keep(bytes.map_or_else(
-            Vec::new,
-            |bytes| match contents(rel, bytes) {
-                Contents::Text(text) => file.check(rel, &text),
-                Contents::Damaged(text) => file.report(rel, &text),
-                Contents::Unread(reason) => vec![unread(rel, reason)],
-                Contents::Binary => Vec::new(),
-            },
-        )))
-    })?;
+    let read = results.get_or_compute_known(path, slot, &state, |bytes| {
+        Some(Computed::keep(match contents(rel, bytes?) {
+            Contents::Text(text) => Ok(file.check(rel, &text)),
+            Contents::Damaged(text) => Ok(file.report(rel, &text)),
+            Contents::Unread(reason) => Ok(vec![unread(rel, reason)]),
+            Contents::Binary => Err(()),
+        }))
+    });
+    let mut found = match read {
+        Some(Ok(found)) => found,
+        Some(Err(())) if oversized.is_some() => Vec::new(),
+        Some(Err(())) if crate::fmt::Kind::detect(rel).is_some() => {
+            return Checked::Skipped("contains a NUL byte");
+        }
+        Some(Err(())) => return Checked::Skipped("binary"),
+        None => {
+            return match std::fs::read(path) {
+                Err(error) => unreadable(path, &error),
+                Ok(_) => Checked::Skipped("changed while rasp was running"),
+            };
+        }
+    };
     name_unread(path, &mut found);
     if found.iter().any(|d| d.fixable) {
         if let Some(keep) = crate::keep::beside(path) {
             keep_all(&mut found, keep);
         } else if fix && let Some(mut fixed) = file.fix(path, rel) {
             fixed.diagnostics.extend(oversized);
-            return Some(fixed);
+            return Checked::File(fixed);
         }
     }
     found.extend(oversized);
-    Some(FileResult {
+    Checked::File(FileResult {
         diagnostics: found,
         fixes: 0,
         unsaved: None,
     })
-}
-
-fn starts_as_text(path: &Path, rel: &str) -> bool {
-    use std::io::Read as _;
-
-    let mut start = Vec::new();
-    let read = std::fs::File::open(path).and_then(|file| file.take(8192).read_to_end(&mut start));
-    if let Err(error) = read {
-        crate::skipped::read_error(path, &error);
-        return false;
-    }
-    let is_cut_utf8 = std::str::from_utf8(&start)
-        .map_or_else(|error| error.error_len().is_none(), |_| true)
-        && memchr::memchr(0, &start).is_none();
-    is_cut_utf8 || !matches!(contents(rel, start), Contents::Binary)
 }
 
 pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) {
@@ -1445,6 +1692,14 @@ pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) 
         diagnostic.fixable = false;
         diagnostic.message = format!("{} ({})", diagnostic.message, keep.note());
     }
+}
+
+fn unreadable(path: &Path, error: &std::io::Error) -> Checked {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return Checked::Skipped("removed while rasp was running");
+    }
+    crate::skipped::read_error(path, error);
+    Checked::Unread
 }
 
 impl FilePlan<'_> {
@@ -1669,9 +1924,6 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     let file = plan.for_file(rel);
     let len = std::fs::metadata(path).map_or(0, |about| about.len());
     if len > crate::skipped::MAX_BYTES && len > file.options.max_bytes {
-        if starts_as_text(path, rel) {
-            _ = crate::skipped::too_large(path, len);
-        }
         return None;
     }
     let text = match contents(rel, read_bytes(path)?) {

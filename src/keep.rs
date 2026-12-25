@@ -425,6 +425,10 @@ pub(crate) fn refuse_now<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> 
     Ok(())
 }
 
+pub(crate) fn has_left() -> bool {
+    HAS_LEFT.load(Ordering::Relaxed)
+}
+
 pub(crate) fn forgive() {
     IS_FORGIVEN.store(true, Ordering::Relaxed);
 }

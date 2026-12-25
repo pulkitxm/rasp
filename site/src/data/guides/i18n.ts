@@ -348,7 +348,7 @@ const guide: CommandGuide = {
                 "`check`",
                 "No errors, or only warnings without `--deny-warnings`.",
                 "Errors, or warnings with `--deny-warnings`.",
-                "Invalid config or arguments.",
+                "Invalid config or arguments, or a file or folder rasp cannot read.",
               ],
               [
                 "`extract`",

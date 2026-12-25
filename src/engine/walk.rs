@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::{IgnoreRules, WalkEntry, is_regular_file};
 
-pub(super) const VIRTUALENV: &str = "pyvenv.cfg";
+pub(crate) const VIRTUALENV: &str = "pyvenv.cfg";
 const VIRTUALENV_PARTS: &[&str] = &[
     "bin/python",
     "bin/python3",
@@ -21,7 +21,7 @@ const VIRTUALENV_PARTS: &[&str] = &[
     "Lib/site-packages",
 ];
 
-pub(super) fn is_virtualenv(dir: &Path) -> bool {
+pub(crate) fn is_virtualenv(dir: &Path) -> bool {
     dir.join(VIRTUALENV).is_file()
         && (VIRTUALENV_PARTS
             .iter()
@@ -89,7 +89,7 @@ pub(super) struct Walk<'a> {
 impl Walk<'_> {
     fn report(&self, path: &Path, error: &std::io::Error) {
         if !self.is_quiet {
-            crate::skipped::walk_failed(path, error);
+            crate::skipped::read_error(path, error);
         }
     }
 

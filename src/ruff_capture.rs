@@ -1,6 +1,10 @@
-use std::io::Write as _;
+use std::ffi::OsString;
+use std::io::{IsTerminal as _, Write as _};
+use std::path::PathBuf;
 
 use anyhow::Result;
+
+use crate::python::{Invocation, PythonFiles, Session};
 
 pub(crate) const CHILD: &str = "RASP_RUFF_CHILD";
 
@@ -8,38 +12,44 @@ pub(crate) fn merge(runs: Vec<Captured>, format: Option<&str>) -> Option<Capture
     if runs.len() < 2 {
         return runs.into_iter().next();
     }
-    let dry = runs
-        .iter()
-        .flat_map(|run| run.stdout.lines())
-        .find(|line| summary(line.trim_end()).is_some())
-        .map(|line| line.contains("would be reformatted") || line.contains("already formatted"));
-    let mut stdout = String::new();
-    for line in runs.iter().flat_map(|run| run.stdout.split_inclusive('\n')) {
-        if summary(line.trim_end()).is_none() {
-            stdout.push_str(line);
-        }
-    }
-    let tally = runs
-        .iter()
-        .filter_map(|run| run.tally)
-        .reduce(|left, right| Tally {
-            changed: left.changed + right.changed,
-            unchanged: left.unchanged + right.unchanged,
-        });
     let texts: Vec<&str> = runs.iter().map(|run| run.stdout.as_str()).collect();
-    if let Some(document) = format.and_then(|format| crate::ruff_reports::join(format, &texts)) {
-        stdout = document;
-    } else if let (Some(tally), Some(dry)) = (tally, dry) {
-        stdout.push_str(&summary_line(tally, dry));
-        stdout.push('\n');
-    }
+    let summaries: Vec<String> = runs
+        .iter()
+        .map(|run| String::from_utf8_lossy(&run.summary).into_owned())
+        .collect();
+    let summaries: Vec<&str> = summaries.iter().map(String::as_str).collect();
+    let tally = runs.iter().filter_map(|run| run.tally).reduce(Tally::plus);
     Some(Captured {
         code: runs.iter().map(|run| run.code).max().unwrap_or_default(),
-        stdout,
+        stdout: format
+            .and_then(|format| crate::ruff_reports::join(format, &texts))
+            .unwrap_or_else(|| with_one_summary(&texts)),
+        summary: with_one_summary(&summaries).into_bytes(),
         tally,
+        failed: runs.iter().map(|run| run.failed).sum(),
         duration: runs.iter().map(|run| run.duration).sum(),
         terse: runs.iter().any(|run| run.terse),
+        repeatable: runs.iter().all(|run| run.repeatable),
     })
+}
+
+fn with_one_summary(texts: &[&str]) -> String {
+    let mut joined = String::new();
+    let mut total: Option<Tally> = None;
+    let mut dry = false;
+    for line in texts.iter().flat_map(|text| text.split_inclusive('\n')) {
+        if let Some(tally) = summary(line.trim_end()) {
+            dry |= line.contains("would be reformatted") || line.contains("already formatted");
+            total = Some(total.map_or(tally, |total| total.plus(tally)));
+        } else {
+            joined.push_str(line);
+        }
+    }
+    if let Some(total) = total {
+        joined.push_str(&summary_line(total, dry));
+        joined.push('\n');
+    }
+    joined
 }
 
 fn summary_line(tally: Tally, dry: bool) -> String {
@@ -59,18 +69,31 @@ fn summary_line(tally: Tally, dry: bool) -> String {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Tally {
     pub(crate) changed: usize,
     pub(crate) unchanged: usize,
 }
 
+impl Tally {
+    const fn plus(self, other: Self) -> Self {
+        Self {
+            changed: self.changed + other.changed,
+            unchanged: self.unchanged + other.unchanged,
+        }
+    }
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Captured {
     pub(crate) code: u8,
     pub(crate) stdout: String,
+    summary: Vec<u8>,
     pub(crate) tally: Option<Tally>,
+    pub(crate) failed: usize,
     pub(crate) duration: std::time::Duration,
     pub(crate) terse: bool,
+    pub(crate) repeatable: bool,
 }
 
 impl Captured {
@@ -83,6 +106,7 @@ impl Captured {
             out.write_all(line.as_bytes())?;
         }
         out.flush()?;
+        std::io::stderr().lock().write_all(&self.summary)?;
         Ok(())
     }
 
@@ -119,14 +143,14 @@ fn unformatted(line: &str) -> Option<&str> {
     Some(path)
 }
 
-fn sets_output_format(args: &[std::ffi::OsString]) -> bool {
+fn sets_output_format(args: &[OsString]) -> bool {
     args.iter().any(|arg| {
         arg.to_str()
             .is_some_and(|text| text.starts_with("--output-format"))
     })
 }
 
-pub(crate) fn use_json(args: &mut [std::ffi::OsString]) {
+pub(crate) fn use_json(args: &mut [OsString]) {
     const REPORTS: [&str; 4] = ["sarif", "github", "junit", "gitlab"];
     let mut follows = false;
     for arg in args {
@@ -142,35 +166,63 @@ pub(crate) fn use_json(args: &mut [std::ffi::OsString]) {
     }
 }
 
-pub(crate) fn run_captured(
-    invocation: &crate::python::Invocation,
+pub(crate) struct Run {
+    session: Session,
     terse: bool,
-) -> Result<Captured> {
-    let terse = terse && !sets_output_format(&invocation.user_args);
-    let mut args = invocation.user_args.clone();
-    if terse {
-        args.retain(|arg| arg != "-q" && arg != "--quiet");
-        args.insert(0, "concise".into());
-        args.insert(0, "--output-format".into());
-    }
-    if let Some(color) = color(&args, terse) {
-        args.insert(0, color.into());
-    }
-    let invocation = invocation.with_args(&args)?;
-    let started = std::time::Instant::now();
-    let (code, stdout) = stdout_of(|| crate::python::run_here(invocation))?;
-    let stdout = crate::slash::tool_text(&String::from_utf8_lossy(&stdout)).into_owned();
-    let tally = stdout.lines().rev().find_map(summary);
-    Ok(Captured {
-        code,
-        stdout,
-        tally,
-        duration: started.elapsed(),
-        terse,
-    })
+    started: std::time::Instant,
 }
 
-fn color(args: &[std::ffi::OsString], terse: bool) -> Option<&'static str> {
+impl Run {
+    pub(crate) fn start(invocation: Invocation, summarized: bool, terse: bool) -> Result<Self> {
+        let started = std::time::Instant::now();
+        let terse = terse && !sets_output_format(&invocation.user_args);
+        let mut args = invocation.user_args.clone();
+        if terse {
+            args.retain(|arg| arg != "-q" && arg != "--quiet");
+            args.insert(0, "concise".into());
+            args.insert(0, "--output-format".into());
+        }
+        if summarized && let Some(color) = color(&args, terse) {
+            args.insert(0, color.into());
+        }
+        let invocation = if args == invocation.user_args {
+            invocation
+        } else {
+            invocation.with_args(&args)?
+        };
+        Ok(Self {
+            session: Session::start(invocation)?,
+            terse,
+            started,
+        })
+    }
+
+    pub(crate) fn find(&self) -> Result<PythonFiles<'_>> {
+        self.session.find()
+    }
+
+    pub(crate) fn format(
+        &self,
+        found: PythonFiles<'_>,
+    ) -> Result<(Option<Captured>, Vec<PathBuf>)> {
+        let mut stdout = Vec::new();
+        let formatted = found.format(&mut stdout)?;
+        let stdout = crate::slash::tool_text(&String::from_utf8_lossy(&stdout)).into_owned();
+        let captured = (formatted.attempted > 0).then(|| Captured {
+            code: formatted.code,
+            tally: stdout.lines().rev().find_map(summary),
+            stdout,
+            summary: formatted.summary,
+            failed: formatted.failed,
+            duration: self.started.elapsed(),
+            terse: self.terse,
+            repeatable: formatted.repeatable,
+        });
+        Ok((captured, formatted.too_deep))
+    }
+}
+
+fn color(args: &[OsString], terse: bool) -> Option<&'static str> {
     let chosen = args
         .iter()
         .any(|arg| arg.to_str().is_some_and(|text| text.starts_with("--color")));
@@ -182,32 +234,11 @@ fn color(args: &[std::ffi::OsString], terse: bool) -> Option<&'static str> {
         && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
     {
         Some("--color=always")
+    } else if std::io::stdout().is_terminal() {
+        Some("--color=never")
     } else {
         None
     }
-}
-
-fn stdout_of(run: impl FnOnce() -> Result<u8>) -> Result<(u8, Vec<u8>)> {
-    use filedescriptor::{FileDescriptor, Pipe, StdioDescriptor};
-    let Pipe { mut read, write } = Pipe::new()?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut read, &mut bytes).map(|_| bytes)
-    });
-    std::io::stdout().flush()?;
-    let original = FileDescriptor::redirect_stdio(&write, StdioDescriptor::Stdout)?;
-    drop(write);
-    let code = run();
-    let flushed = std::io::stdout().flush();
-    drop(FileDescriptor::redirect_stdio(
-        &original,
-        StdioDescriptor::Stdout,
-    )?);
-    let bytes = reader
-        .join()
-        .map_err(|_| anyhow::anyhow!("cannot read ruff's output"))??;
-    flushed?;
-    Ok((code?, bytes))
 }
 
 fn summary(line: &str) -> Option<Tally> {
@@ -235,9 +266,12 @@ mod summary_tests {
         Captured {
             code,
             stdout: stdout.to_owned(),
+            summary: Vec::new(),
             tally: stdout.lines().rev().find_map(summary),
+            failed: 0,
             duration: std::time::Duration::from_millis(5),
             terse: false,
+            repeatable: true,
         }
     }
 

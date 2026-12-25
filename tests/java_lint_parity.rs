@@ -76,8 +76,20 @@ fn rasp_findings(root: &Path, java: &Path, prefix: &str) -> BTreeSet<Key> {
 }
 
 fn findings(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
+    let names_a_file = || {
+        serde_json::from_slice(&output.stdout).is_ok_and(|report: serde_json::Value| {
+            report["failed"].as_array().is_some_and(|failed| {
+                !failed.is_empty()
+                    && failed.iter().all(|failure| {
+                        let message = failure["message"].as_str().unwrap_or_default();
+                        message.contains(" could not lint ")
+                    })
+            })
+        })
+    };
+    let code = output.status.code();
     assert!(
-        output.status.code().is_some_and(|code| code < 2),
+        code.is_some_and(|code| code < 2) || (code == Some(2) && names_a_file()),
         "rasp lint failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -506,10 +518,8 @@ fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
     }
     assert!(all.iter().any(|(path, ..)| path.ends_with("Box.java")));
     let output = rasp(&root, &java, &["lint", "--output-format", "json", "."]);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(reported(&output, "checkstyle/"), all);
-    let output = rasp(&root, &java, &["lint", "."]);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
     for want in [
         "checkstyle could not lint src/main/java/demo/Ax.java: 4:0: mismatched input",
@@ -533,7 +543,7 @@ fn a_found_java_file_that_cannot_be_parsed_fails_the_run() {
         stderr.contains("checkstyle could not lint Bad.java"),
         "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
 }
 
 #[test]

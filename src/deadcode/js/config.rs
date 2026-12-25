@@ -148,7 +148,7 @@ fn scope(value: &Json) -> Scope {
 }
 
 fn read_value(path: &Path) -> Result<Option<Json>> {
-    let source = crate::engine::read_text(path)
+    let source = crate::deadcode::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let is_json = path
         .extension()

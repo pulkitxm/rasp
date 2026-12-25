@@ -97,10 +97,8 @@ fn a_java_file_that_cannot_be_opened_is_named() {
     });
     for failed in &failed {
         assert_eq!(failed.len(), 1, "{failed:?}");
-        assert!(
-            failed[0].starts_with("Locked.java: Permission denied"),
-            "{failed:?}"
-        );
+        let want = "cannot read Locked.java: permission denied";
+        assert!(failed[0].starts_with(want), "{failed:?}");
     }
 }
 

@@ -38,7 +38,7 @@ fn array(output: &Output) -> Vec<Value> {
             String::from_utf8_lossy(&output.stderr)
         )
     });
-    value.as_array().unwrap().clone()
+    value["diagnostics"].as_array().unwrap().clone()
 }
 
 fn entries(items: &[Value]) -> Vec<(String, String)> {
@@ -185,8 +185,32 @@ fn check_json_lists_a_file_that_is_not_text_as_failed() {
         let failure = format!("error: latin.ts: {reason}");
         assert_eq!(stderr.matches(&failure).count(), 1, "{format}: {stderr}");
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("latin.ts"), "{stdout}");
+        let (problems, skipped): (Vec<Value>, Vec<Value>) = if format == "json" {
+            let whole: Value = serde_json::from_str(&stdout).unwrap();
+            (
+                whole["diagnostics"].as_array().unwrap().clone(),
+                whole["skipped"].as_array().unwrap().clone(),
+            )
+        } else {
+            let lines = stdout
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap());
+            let (skipped, problems): (Vec<Value>, Vec<Value>) =
+                lines.partition(|line| line.get("skipped").is_some());
+            (
+                problems,
+                skipped.iter().map(|line| line["skipped"].clone()).collect(),
+            )
+        };
+        assert_eq!(
+            entries(&problems),
+            [
+                ("app.ts".to_owned(), "unformatted".to_owned()),
+                ("latin.ts".to_owned(), "failed-to-format".to_owned())
+            ],
+            "{stdout}"
+        );
         assert!(stdout.contains(reason), "{stdout}");
-        assert!(stdout.contains("app.ts"), "{stdout}");
+        assert!(skipped.is_empty(), "{stdout}");
     }
 }

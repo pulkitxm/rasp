@@ -22,6 +22,7 @@ mod child;
 mod cli;
 mod comments;
 mod config;
+mod confined;
 #[cfg(windows)]
 mod cradle;
 mod deadcode;
@@ -40,6 +41,7 @@ mod jvm_package;
 mod keep;
 mod lang;
 mod loc;
+mod memory;
 mod migrate;
 mod output;
 #[cfg(feature = "js")]
@@ -65,7 +67,10 @@ mod selection;
 mod skipped;
 mod slash;
 mod spell;
+mod strict;
 mod style;
+mod survey;
+mod timings;
 mod tools;
 mod workspaces;
 mod write;
@@ -98,30 +103,40 @@ fn main() -> ExitCode {
     let ran = cli::run();
     write::name_left_texts();
     match ran {
-        Ok(code) => {
-            let code = settle(code);
+        Ok(finished) => {
             footer::finish();
-            code
+            with_unread(finished.code, finished.gate)
         }
-        Err(error) if closed_stdout(&error) => settle(write::name_unsaved()),
+        Err(error) if closed_stdout(&error) => with_unread(write::name_unsaved(), true),
         Err(error) => {
-            let code = settle(ExitCode::from(2));
-            drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));
-            code
+            let mut err = std::io::stderr().lock();
+            drop(writeln!(err, "rasp: {error:#}"));
+            drop(err);
+            with_unread(ExitCode::from(2), true)
         }
     }
 }
 
-fn settle(code: ExitCode) -> ExitCode {
-    if python::has_unread() {
-        skipped::mark_unchecked();
+fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
+    let code = keep::settle(&mut std::io::stderr().lock(), code);
+    let unread = skipped::failures("rasp");
+    if unread.is_empty() && !(gate && python::has_unread()) {
+        return code;
     }
-    if skipped::names_unread() {
-        for (path, reason) in python::unread() {
-            skipped::report(&path, &reason);
-        }
+    let mut err = std::io::stderr().lock();
+    for failure in &unread {
+        drop(writeln!(
+            err,
+            "{}: {}",
+            if gate { "rasp" } else { "warning" },
+            failure.message
+        ));
     }
-    skipped::settle(keep::settle(&mut std::io::stderr().lock(), code))
+    if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {
+        ExitCode::from(2)
+    } else {
+        code
+    }
 }
 
 fn enter_real_folder() {

@@ -81,7 +81,7 @@ fn run(
     let mut command = Command::new(dart);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", dart.display()))
+        .map_err(|error| crate::child::blame(error, "dart", dart))
 }
 
 #[derive(Default, Deserialize)]
@@ -116,7 +116,7 @@ fn has_packages(path: &Path) -> bool {
         .any(|dir| dir.join(".dart_tool/package_config.json").is_file())
 }
 
-fn language_version(path: &Path) -> Option<String> {
+pub(super) fn language_version(path: &Path) -> Option<String> {
     let path = std::path::absolute(path).ok()?;
     if has_packages(&path) {
         return None;
@@ -150,9 +150,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-const BATCH: usize = 64;
+pub(super) const BATCH: usize = 64;
 
-type Source<'a> = (&'a Path, &'a str);
+pub(super) type Source<'a> = (&'a Path, &'a str);
 
 pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
     let unchanged =
@@ -179,11 +179,17 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
         .into_par_iter()
         .flat_map_iter(|(version, chunk)| together(version, chunk))
         .collect();
+    let elsewhere = files.iter().copied().enumerate();
+    let elsewhere = elsewhere.filter(|(_, source)| shared && !unchanged(source));
+    let copied = super::dart_copies::format_all(elsewhere.collect());
     files
         .par_iter()
-        .map(|source| match formatted.get(source.0) {
+        .enumerate()
+        .map(|(at, source)| match formatted.get(source.0) {
             Some(formatted) if unchanged(source) => Ok(formatted.clone()),
-            _ => format(source.0, source.1),
+            _ => copied
+                .get(&at)
+                .map_or_else(|| format(source.0, source.1), |text| Ok(text.clone())),
         })
         .collect()
 }
@@ -194,7 +200,7 @@ struct Formatted {
     source: String,
 }
 
-fn together(version: Option<&str>, files: &[&Path]) -> Vec<(PathBuf, String)> {
+pub(super) fn together(version: Option<&str>, files: &[&Path]) -> Vec<(PathBuf, String)> {
     let [first, _, ..] = files else {
         return Vec::new();
     };
@@ -575,24 +581,14 @@ fn analyzed(output: &Output) -> Result<String> {
     let text = String::from_utf8_lossy(&output.stderr).into_owned()
         + &String::from_utf8_lossy(&output.stdout);
     if !output.status.success() && !text.lines().any(|line| fields(line).len() == 8) {
-        bail!("dart analyze failed: {}", super::reason(output));
+        let hint = if output.stderr.trim_ascii().is_empty() {
+            "; `dart analyze` without a format shows why, often a broken analysis_options.yaml"
+        } else {
+            ""
+        };
+        bail!("dart analyze failed: {}{hint}", super::reason(output));
     }
     Ok(text)
-}
-
-fn not_text(root: &Path, rel: &str) -> Option<super::FileFailure> {
-    if !is_dart(rel) {
-        return None;
-    }
-    let bytes = std::fs::read(root.join(rel)).ok()?;
-    std::str::from_utf8(&bytes)
-        .is_err()
-        .then(|| super::FileFailure {
-            tool: "dart",
-            path: rel.to_owned(),
-            reason: "it is not UTF-8 text, and Dart reports nothing for such a file".to_owned(),
-            stopped: false,
-        })
 }
 
 fn is_hidden_in(package: &Path, file: &Path) -> bool {
@@ -635,9 +631,6 @@ fn options_above(root: &Path, files: &[PathBuf]) -> BTreeSet<String> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    if !available() {
-        return Ok(Linted::default());
-    }
     let files = in_scope(root, files);
     let mut wanted: BTreeSet<String> = BTreeSet::new();
     let mut included = Included::default();
@@ -723,31 +716,45 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         analyzed.stopped.extend(more.stopped);
     }
     let mut seen = BTreeSet::new();
-    let found: Vec<Found> = analyzed
-        .texts
-        .iter()
-        .flat_map(|text| text.lines())
-        .filter(|line| seen.insert(*line))
-        .filter_map(|line| Some((line.starts_with("ERROR|"), finding(root, line)?)))
-        .filter(|(is_error, item)| {
-            wanted.contains(&item.path)
-                || options.contains(&item.path) && (*is_error || is_uninstalled(root, item))
-        })
-        .map(|(_, item)| item)
-        .collect();
+    let mut found = Vec::new();
+    for line in analyzed.texts.iter().flat_map(|text| text.lines()) {
+        let Some(item) = finding(root, line) else {
+            continue;
+        };
+        let is_new = seen.insert((
+            item.path.clone(),
+            item.line,
+            item.column,
+            item.rule.clone(),
+            item.message.clone(),
+        ));
+        if !is_new {
+            continue;
+        }
+        let is_told = line.starts_with("ERROR|") || is_uninstalled(root, &item);
+        if wanted.contains(&item.path) || options.contains(&item.path) && is_told {
+            found.push(item);
+        } else if options.contains(&item.path) {
+            super::note(format!(
+                "dart analyze does not use all of {}:{}: {}",
+                item.path, item.line, item.message
+            ));
+        }
+    }
     let mut linted = Linted::from(found);
-    linted.failed = analyzed
-        .stopped
-        .into_iter()
-        .map(|(path, reason)| super::FileFailure {
-            tool: "dart",
-            path: super::shown(root, &path),
-            reason,
-            stopped: true,
-        })
-        .chain(wanted.iter().filter_map(|rel| not_text(root, rel)))
+    let stopped = analyzed.stopped.into_iter();
+    linted.failed = stopped
+        .map(|(path, reason)| failure(root, &path, reason))
         .collect();
     Ok(linted)
+}
+
+fn failure(root: &Path, path: &Path, reason: String) -> super::FileFailure {
+    super::FileFailure {
+        tool: "dart",
+        path: super::shown(root, path),
+        reason,
+    }
 }
 
 fn is_uninstalled(root: &Path, item: &Found) -> bool {

@@ -95,7 +95,9 @@ pub(crate) fn add_noqa(
                 Ok(Some(source_kind)) => source_kind,
                 Ok(None) => return Ok(0),
                 Err(e) => {
-                    error!("Failed to extract source from {}: {e}", path.display());
+                    if !crate::undone::is_closed(path, &e) {
+                        error!("Failed to extract source from {}: {e}", path.display());
+                    }
                     crate::diagnostics::note_unread(path, &e);
                     return Ok(0);
                 }
@@ -245,7 +247,7 @@ fn add_suppressions_to_path(
         crate::diagnostics::mark_refused();
         return Ok(0);
     }
-    rasp_write::update(path, contents, output)?;
+    crate::undone::save(path, contents, output)?;
     Ok(by_line.len())
 }
 

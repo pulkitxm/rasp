@@ -91,6 +91,21 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     super::lint_batches(HADOLINT.name, root, files, |rels| check(root, rels))
 }
 
+fn report(stdout: &[u8]) -> Result<Vec<Finding>> {
+    let whole = serde_json::from_slice(stdout);
+    let last = || {
+        let start = stdout
+            .trim_ascii_end()
+            .iter()
+            .rposition(|byte| *byte == b'\n')?;
+        serde_json::from_slice(stdout.get(start..)?).ok()
+    };
+    match whole {
+        Ok(findings) => Ok(findings),
+        Err(error) => last().ok_or_else(|| error.into()),
+    }
+}
+
 fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
     let mut args = ["--format=json", "--no-color", "--"]
         .map(str::to_owned)
@@ -116,8 +131,7 @@ fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
         }
         bail!("hadolint failed: {reason}");
     }
-    let findings: Vec<Finding> =
-        serde_json::from_slice(&output.stdout).context("hadolint printed invalid JSON")?;
+    let findings = report(&output.stdout).context("hadolint printed no report rasp can read")?;
     Ok(findings
         .into_iter()
         .map(|finding| Found {

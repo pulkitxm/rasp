@@ -14,7 +14,9 @@ use colored::Colorize;
 use log::{debug, warn};
 use ruff_db::diagnostic::Diagnostic;
 use ruff_linter::codes::Rule;
-use ruff_linter::linter::{FixTable, FixerResult, ParseSource, lint_fix, lint_only};
+use ruff_linter::linter::{
+    FixTable, FixerResult, ParseSource, lint_fix, lint_only, parse_unchecked_source,
+};
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::detect_package_root;
 use ruff_linter::settings::types::UnsafeFixes;
@@ -32,6 +34,9 @@ use rustc_hash::FxHashMap;
 
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
+use crate::findings::Finding;
+use crate::reach::Reach;
+use crate::recall;
 
 /// A collection of [`Diagnostic`]s and additional information needed to render them.
 ///
@@ -42,6 +47,8 @@ use crate::cache::{Cache, FileCache, FileCacheKey, ScriptCacheMode};
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Diagnostics {
     pub(crate) inner: Vec<Diagnostic>,
+    pub(crate) recalled: Vec<Finding>,
+    pub(crate) reach: Option<Reach>,
     pub(crate) fixed: FixMap,
     pub(crate) notebook_indexes: FxHashMap<String, NotebookIndex>,
 }
@@ -53,6 +60,8 @@ impl Diagnostics {
     ) -> Self {
         Self {
             inner: diagnostics,
+            recalled: Vec::new(),
+            reach: None,
             fixed: FixMap::default(),
             notebook_indexes,
         }
@@ -68,8 +77,10 @@ impl Diagnostics {
             // IO errors.
             SourceError::Io(_)
             | SourceError::Notebook(NotebookError::Io(_) | NotebookError::Json(_)) => {
-                note_unread(path.unwrap_or_else(|| Path::new("-")), err);
-                if settings.rules.enabled(Rule::IOError) {
+                let path_or_stdin = path.unwrap_or_else(|| Path::new("-"));
+                note_unread(path_or_stdin, err);
+                let closed = path.is_some_and(|path| crate::undone::is_closed(path, err));
+                if closed || settings.rules.enabled(Rule::IOError) {
                     let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
                     let source_file = SourceFileBuilder::new(name, "").finish();
                     Self::new(
@@ -129,6 +140,7 @@ impl Add for Diagnostics {
 impl AddAssign for Diagnostics {
     fn add_assign(&mut self, other: Self) {
         self.inner.extend(other.inner);
+        self.recalled.extend(other.recalled);
         self.fixed += other.fixed;
         self.notebook_indexes.extend(other.notebook_indexes);
     }
@@ -197,6 +209,7 @@ pub(crate) fn lint_path(
     noqa: flags::Noqa,
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
+    recalls: bool,
 ) -> Result<Diagnostics> {
     let settings = &project.settings.linter;
     let source_type = settings.extension.get_source_type(path);
@@ -208,13 +221,30 @@ pub(crate) fn lint_path(
                 .relative_path(path)
                 .expect("wrong package cache for file");
 
-            let cache_key =
-                FileCacheKey::from_path(path, script_mode).context("Failed to create cache key")?;
-            let cached_diagnostics = cache
+            let keyed = FileCacheKey::from_path(path, script_mode, &project.settings, cache);
+            let cache_key = match keyed {
+                Ok(cache_key) => cache_key,
+                Err(err) => {
+                    let err = SourceError::Io(err);
+                    return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
+                }
+            };
+            let recalled = cache
                 .get(relative_path, &cache_key)
-                .is_some_and(FileCache::linted);
-            if cached_diagnostics {
-                return Ok(Diagnostics::default());
+                .and_then(FileCache::linted)
+                .filter(|recalled| {
+                    recalled.findings.is_empty() || (recalls && fix_mode.is_generate())
+                })
+                .filter(|recalled| {
+                    cache
+                        .surroundings(&project.settings)
+                        .still_holds(package, recalled)
+                });
+            if let Some(recalled) = recalled {
+                return Ok(Diagnostics {
+                    recalled: recalled.findings.clone(),
+                    ..Diagnostics::default()
+                });
             }
 
             // Stash the file metadata for later so when we update the cache it reflects the prerun
@@ -255,7 +285,7 @@ pub(crate) fn lint_path(
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
-                                rasp_write::update(path, &contents, transformed.as_bytes())?;
+                                crate::undone::save(path, &contents, transformed.as_bytes())?;
                             }
                             flags::FixMode::Diff => {
                                 write!(
@@ -287,9 +317,8 @@ pub(crate) fn lint_path(
                 (vec![], FixTable::default())
             };
             return Ok(Diagnostics {
-                inner: diagnostics,
                 fixed: FixMap::from_iter([(fs::relativize_path(path), fixed)]),
-                notebook_indexes: FxHashMap::default(),
+                ..Diagnostics::new(diagnostics, FxHashMap::default())
             });
         }
         SourceType::Toml(_) | SourceType::Markdown => return Ok(Diagnostics::default()),
@@ -319,13 +348,23 @@ pub(crate) fn lint_path(
     ) {
         Ok(script) => script,
         Err(error) => {
+            if let Some((cache, ..)) = &caching {
+                cache.surroundings(&project.settings).lose_sight();
+            }
             return Ok(Diagnostics::new(
                 vec![error.diagnostic],
                 FxHashMap::default(),
             ));
         }
     };
-    caching = caching.filter(|_| script_mode.allows(script.as_ref()));
+    caching = caching.filter(|(cache, ..)| {
+        let allowed = script_mode.allows(script.as_ref());
+        if !allowed {
+            cache.surroundings(&project.settings).lose_sight();
+        }
+        allowed
+    });
+    let outer_package = package;
     let package = script.as_ref().map_or(package, |script| {
         script.package_root(path, &project.settings.linter, package, package_roots)
     });
@@ -333,6 +372,12 @@ pub(crate) fn lint_path(
         &script.settings(&project.settings).linter
     });
 
+    let parse = |source_kind: &SourceKind| {
+        let target_version = settings.resolve_target_version(path).parser_version();
+        parse_unchecked_source(source_kind, source_type, target_version)
+    };
+    let mut place = None;
+    let warnings = crate::logging::warnings();
     // Lint the file.
     let mut refused = None;
     let (result, transformed, fixed) = if let Some(FixerResult {
@@ -369,7 +414,7 @@ pub(crate) fn lint_path(
                     if source_kind.as_ipy_notebook().is_some() {
                         fixed = crate::notebook::in_order(read, fixed);
                     }
-                    rasp_write::update(path, read, fixed)?;
+                    crate::undone::save(path, read, fixed)?;
                 }
                 flags::FixMode::Diff => {
                     write!(
@@ -389,6 +434,12 @@ pub(crate) fn lint_path(
         (result, transformed, fixed)
     } else {
         // Without a fix, and when a fix fails, lint the original source code.
+        let parsed = parse(&source_kind);
+        place = caching.as_ref().map(|(cache, ..)| {
+            cache
+                .surroundings(&project.settings)
+                .place(outer_package, recall::imported(path, package, &parsed))
+        });
         let result = lint_only(
             path,
             package,
@@ -396,7 +447,7 @@ pub(crate) fn lint_path(
             noqa,
             &source_kind,
             source_type,
-            ParseSource::None,
+            ParseSource::Precomputed(parsed),
         );
         (result, source_kind, FixTable::default())
     };
@@ -409,6 +460,16 @@ pub(crate) fn lint_path(
         say_why_not_fixed(path, transformed.source_code(), refused, &mut diagnostics);
     }
 
+    let notebook_indexes = if let SourceKind::IpyNotebook(notebook) = &transformed {
+        FxHashMap::from_iter([(path.to_string_lossy().to_string(), notebook.index().clone())])
+    } else {
+        FxHashMap::default()
+    };
+    let diagnostics = Diagnostics {
+        notebook_indexes,
+        ..Diagnostics::new(diagnostics, FxHashMap::default())
+    };
+
     if let Some((cache, relative_path, key)) = caching {
         // `FixMode::Apply` and `FixMode::Diff` rely on side-effects (writing to disk,
         // and writing the diff to stdout, respectively). If a file has diagnostics
@@ -419,21 +480,23 @@ pub(crate) fn lint_path(
             flags::FixMode::Apply | flags::FixMode::Diff => fixed.is_empty(),
         };
 
-        // We don't cache files with diagnostics.
-        let linted = diagnostics.is_empty() && use_fixes;
-        cache.set_linted(relative_path.to_owned(), &key, linted);
+        let whole = use_fixes && (fix_mode.is_generate() || diagnostics.inner.is_empty());
+        let recalled = if whole && warnings == crate::logging::warnings() {
+            let surroundings = cache.surroundings(&project.settings);
+            let place = place.unwrap_or_else(|| {
+                let modules = recall::imported(path, package, &parse(&transformed));
+                surroundings.place(outer_package, modules)
+            });
+            surroundings.remember(path, outer_package, place, &diagnostics)
+        } else {
+            None
+        };
+        cache.set_linted(relative_path.to_owned(), &key, recalled);
     }
 
-    let notebook_indexes = if let SourceKind::IpyNotebook(notebook) = transformed {
-        FxHashMap::from_iter([(path.to_string_lossy().to_string(), notebook.into_index())])
-    } else {
-        FxHashMap::default()
-    };
-
     Ok(Diagnostics {
-        inner: diagnostics,
         fixed: FixMap::from_iter([(fs::relativize_path(path), fixed)]),
-        notebook_indexes,
+        ..diagnostics
     })
 }
 
@@ -607,9 +670,8 @@ pub(crate) fn lint_stdin(
                 }
 
                 return Ok(Diagnostics {
-                    inner: diagnostics,
                     fixed: FixMap::from_iter([(fs::relativize_path(path), fixed)]),
-                    notebook_indexes: FxHashMap::default(),
+                    ..Diagnostics::new(diagnostics, FxHashMap::default())
                 });
             }
 
@@ -738,11 +800,10 @@ pub(crate) fn lint_stdin(
     };
 
     Ok(Diagnostics {
-        inner: diagnostics,
         fixed: FixMap::from_iter([(
             fs::relativize_path(path.unwrap_or_else(|| Path::new("-"))),
             fixed,
         )]),
-        notebook_indexes,
+        ..Diagnostics::new(diagnostics, notebook_indexes)
     })
 }
