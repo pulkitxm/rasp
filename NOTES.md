@@ -10,3 +10,4 @@ Choices made when `main` was merged into this branch.
 - The helper process gets the SQL settings of the project with the first question that needs them and tells rasp which dialects it found, so a dialect found before a crash is still used after it.
 - The test of a helper with little memory accepts a helper that the system aborts, because Rust aborts when it cannot allocate. It does not accept a helper that ends normally without an answer.
 - The test with few open files allows 20 of them instead of 14, because a build that measures coverage keeps files of its own open. It still has 61 SQL files, so it fails if rasp keeps one file open per SQL file.
+- `rasp fmt` counts a SQL file that an ignore file leaves out, as before, but no longer prints sqruff's own log line about it. That line advises an option of sqruff that rasp does not have, and `rasp lint` never printed it.
