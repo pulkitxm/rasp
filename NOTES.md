@@ -19,3 +19,6 @@ Known limits:
 - An ignored `await using  as X`, with `using` as the name of a variable, is refused and stays as written.
 - An ignored `let  .a` in the head of a loop keeps its parentheses, although Prettier removes them. TypeScript cannot read the loop without them.
 - The search for the dialect of an SQL file and for `<template` in a JavaScript file still reads `/*/` as a whole comment. Neither rewrites the comment.
+- An ignore comment in front of the body of a label (`l: /* prettier-ignore */ foo( 1,2)`) or of the first item of a sequence in parentheses (`x = ((/* prettier-ignore */ a  +b), c)`) is kept, but the code behind it is formatted.
+- `for ((let).a;;)` without an ignore comment loses its parentheses, as in Prettier. JavaScript reads the result, TypeScript does not.
+- Some words that are names in TypeScript only by context, such as `l: (namespace as A)`, are refused and stay as written.
