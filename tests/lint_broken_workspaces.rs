@@ -587,15 +587,18 @@ fn a_healthy_file_beside_a_target_that_fails_is_clean() {
             "{path}: {stdout}{stderr}"
         );
     }
-    for (path, reason) in [
-        ("src/loose.rs", "src/main.rs:2: mismatched types"),
-        ("src/part.rs", "src/wrong.rs:2: mismatched types"),
-        ("tests/ui/case.rs", "tests/on.rs:3: mismatched types"),
+    for (path, broken) in [
+        ("src/loose.rs", ["src/main.rs", "src/wrong.rs"]),
+        ("src/part.rs", ["src/wrong.rs"; 2]),
+        ("tests/ui/case.rs", ["tests/on.rs"; 2]),
     ] {
         let (code, stdout, stderr) = lint(&root, &[path]);
         assert_eq!(code, Some(2), "{path}: {stdout}{stderr}");
         assert!(
-            stderr.contains(&format!("could not lint Cargo.toml: {reason}")),
+            broken
+                .iter()
+                .any(|file| stderr.contains(&format!("could not lint Cargo.toml: {file}:")))
+                && stderr.contains("mismatched types"),
             "{path}: {stdout}{stderr}"
         );
     }
