@@ -1304,6 +1304,10 @@ rasp reports all of them, here on lines 2 and 5. `rasp fmt` and
 
 For a folder, `rubocop` leaves out hidden folders such as `test/.excludes` unless a pattern in `AllCops/Include` names them. It checks a file there when the file is named. rasp gives the same result for `lint .` and for a named file, so it checks these files in both cases: a pattern in `AllCops/Include` also covers files and folders whose names start with a dot. `AllCops/Exclude` and a narrower `AllCops/Include` still apply.
 
+## Ruby: the empty line that ends a `<<""` string is not reported
+
+`Layout/ClosingHeredocIndentation` of RuboCop leaves out strings that start with a plain `<<`, but misses the form `<<""`. It then asks to indent the empty line that ends the string, and with that change the string never ends. rasp leaves this form out as well.
+
 ## Ruby: `lint --fix` leaves out corrections that change the program
 
 Some corrections that RuboCop 1.93.0 calls safe delete code or change what it does. rasp reports these findings and leaves the code as written, with its built-in cops and with an installed RuboCop alike.
