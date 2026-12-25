@@ -2733,6 +2733,7 @@ fn format_stdin(
         rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
     }
     let rel = engine::relative(root, &absolute);
+    rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
     let decoded = engine::decode(bytes.clone());
     let ignored = resolver.ignored(&absolute)
         || tools::in_scope(root, vec![absolute.clone()], true, decoded.as_deref())?.is_empty();

@@ -2124,6 +2124,7 @@ fn a_config_that_fixes_by_itself_moves_no_finding_and_no_fix() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_repaired_config_clears_its_error_for_unsaved_text_too() {
     let text = "#!/bin/sh\necho 1\n";
