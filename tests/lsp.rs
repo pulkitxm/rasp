@@ -2469,23 +2469,25 @@ fn a_nested_config_hides_only_what_the_command_line_leaves_out() {
     ];
     let dir = project(&[&files[..], &configs[..]].concat());
     let mut client = Client::start(dir.path(), &json!({}));
-    let mut names = files.to_vec();
-    if cfg!(unix) {
-        std::fs::create_dir_all(dir.path().join("k")).unwrap();
-        #[cfg(unix)]
-        for (target, link) in [
+    let links: &[(&str, &str)] = if cfg!(unix) {
+        &[
             ("../web/gen/a.py", "k/l.py"),
             ("../../b.py", "web/gen/o.py"),
-        ] {
-            std::os::unix::fs::symlink(target, dir.path().join(link)).unwrap();
-            names.push((link, python));
-        }
+        ]
+    } else {
+        &[]
+    };
+    std::fs::create_dir_all(dir.path().join("k")).unwrap();
+    #[cfg(unix)]
+    for (target, link) in links {
+        std::os::unix::fs::symlink(target, dir.path().join(link)).unwrap();
     }
+    let linked = links.iter().map(|(_, link)| (*link, python));
     let ruff_only = |found: Vec<(String, u64, u64, String, u64)>| -> Vec<_> {
         let is_ruff = |item: &(String, u64, u64, String, u64)| item.0.starts_with("ruff/");
         found.into_iter().filter(is_ruff).collect()
     };
-    for (name, text) in &names {
+    for (name, text) in files.into_iter().chain(linked) {
         let path = dir.path().join(name);
         client.open(&path, text);
         let found = from_server(&client.published(&path, 1));
