@@ -79,7 +79,7 @@ fn run(
     let mut command = Command::new(dart);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", dart.display()))
+        .map_err(|error| crate::child::blame(error, "dart", dart))
 }
 
 #[derive(Default, Deserialize)]
@@ -114,7 +114,7 @@ fn has_packages(path: &Path) -> bool {
         .any(|dir| dir.join(".dart_tool/package_config.json").is_file())
 }
 
-fn language_version(path: &Path) -> Option<String> {
+pub(super) fn language_version(path: &Path) -> Option<String> {
     let path = std::path::absolute(path).ok()?;
     if has_packages(&path) {
         return None;
@@ -148,9 +148,9 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-const BATCH: usize = 64;
+pub(super) const BATCH: usize = 64;
 
-type Source<'a> = (&'a Path, &'a str);
+pub(super) type Source<'a> = (&'a Path, &'a str);
 
 pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
     let unchanged =
@@ -177,11 +177,17 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
         .into_par_iter()
         .flat_map_iter(|(version, chunk)| together(version, chunk))
         .collect();
+    let elsewhere = files.iter().copied().enumerate();
+    let elsewhere = elsewhere.filter(|(_, source)| shared && !unchanged(source));
+    let copied = super::dart_copies::format_all(elsewhere.collect());
     files
         .par_iter()
-        .map(|source| match formatted.get(source.0) {
+        .enumerate()
+        .map(|(at, source)| match formatted.get(source.0) {
             Some(formatted) if unchanged(source) => Ok(formatted.clone()),
-            _ => format(source.0, source.1),
+            _ => copied
+                .get(&at)
+                .map_or_else(|| format(source.0, source.1), |text| Ok(text.clone())),
         })
         .collect()
 }
@@ -192,7 +198,7 @@ struct Formatted {
     source: String,
 }
 
-fn together(version: Option<&str>, files: &[&Path]) -> Vec<(PathBuf, String)> {
+pub(super) fn together(version: Option<&str>, files: &[&Path]) -> Vec<(PathBuf, String)> {
     let [first, _, ..] = files else {
         return Vec::new();
     };
@@ -395,9 +401,6 @@ fn own_part(packages: &BTreeSet<&Path>, package: &Path, file: &Path) -> PathBuf 
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
-        return Ok(Vec::new());
-    }
     let files = in_scope(root, files);
     let wanted: BTreeSet<String> = files
         .iter()
@@ -438,20 +441,44 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             crate::child::Limits::per_file(files.len()),
         )?;
         let text = analyzed(&output)?;
-        found.extend(
-            text.lines()
-                .filter(|line| seen.insert((*line).to_owned()))
-                .filter_map(|line| finding(root, line))
-                .filter(|item| {
-                    if super::unchecked::is_marker(item) {
-                        let folder = Path::new(&item.path).parent();
-                        return wanted.iter().any(|file| {
-                            folder.is_some_and(|folder| Path::new(file).starts_with(folder))
-                        });
-                    }
-                    wanted.contains(&item.path)
-                }),
-        );
+        let findings: Vec<Found> = text
+            .lines()
+            .filter_map(|line| finding(root, line))
+            .collect();
+        if findings.is_empty() && !output.status.success() {
+            let hint = if output.stderr.trim_ascii().is_empty() {
+                "; `dart analyze` without a format shows why, often a broken analysis_options.yaml"
+            } else {
+                ""
+            };
+            bail!("dart analyze failed: {}{hint}", super::reason(&output));
+        }
+        for item in findings {
+            if super::unchecked::is_marker(&item) {
+                let folder = Path::new(&item.path).parent();
+                let covers = wanted
+                    .iter()
+                    .any(|file| folder.is_some_and(|folder| Path::new(file).starts_with(folder)));
+                if covers {
+                    found.push(item);
+                }
+            } else if wanted.contains(&item.path) {
+                if seen.insert((
+                    item.path.clone(),
+                    item.line,
+                    item.column,
+                    item.rule.clone(),
+                    item.message.clone(),
+                )) {
+                    found.push(item);
+                }
+            } else if item.path.ends_with("analysis_options.yaml") {
+                super::note(format!(
+                    "dart analyze does not use all of {}:{}: {}",
+                    item.path, item.line, item.message
+                ));
+            }
+        }
     }
     Ok(found)
 }

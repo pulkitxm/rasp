@@ -9,15 +9,19 @@ const FORMATTER: &str = r#"#!/bin/sh
 case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
 case "$*" in *Slow.*) sleep 60 ;; esac
+case "$*" in *--stdin-name=*) echo formatted; exit 0 ;; esac
 for file in "$@"; do
-  case "$file" in *.kt|*.java) echo formatted > "$file" ;; esac
+  case "$file" in
+  *.kt|*.java) echo formatted > "$file" ;;
+  --reporter=json,output=*) echo '[]' > "${file#--reporter=json,output=}" ;;
+  esac
 done
 "#;
 
 struct Run {
+    code: Option<i32>,
     texts: Vec<String>,
     report: String,
-    code: Option<i32>,
     log: String,
     took: Duration,
 }
@@ -40,6 +44,7 @@ fn fmt(files: &[(&str, &str)]) -> Run {
         .args(["fmt", "."])
         .current_dir(dir.path())
         .env("RASP_JAVA", &formatter)
+        .env("RASP_DART", &formatter)
         .env("RASP_KTLINT", &formatter)
         .env("RASP_GOOGLE_JAVA_FORMAT", &formatter)
         .env("RASP_CACHE_DIR", tools.path().join("cache"))
@@ -60,7 +65,7 @@ fn fmt(files: &[(&str, &str)]) -> Run {
 
 #[test]
 fn a_file_that_the_formatter_never_finishes_fails_alone() {
-    for ext in ["kt", "java"] {
+    for ext in ["kt", "java", "dart"] {
         let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
             .iter()
             .map(|name| format!("{name}.{ext}"))
@@ -81,7 +86,7 @@ fn a_file_that_the_formatter_never_finishes_fails_alone() {
         );
         assert!(
             run.report
-                .contains(&format!("Slow.{ext}  formatter timed out after 2s")),
+                .contains(&format!("failed Slow.{ext}  formatter timed out after 2s")),
             "{ext}: {}",
             run.report
         );

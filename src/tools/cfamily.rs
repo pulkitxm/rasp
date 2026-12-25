@@ -1,15 +1,13 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, bail};
 use rasp_cfamily::safe::Failure;
 use rasp_cfamily::tool::Outcome;
 
-use twox_hash::XxHash3_128;
-
+use super::include_stamps::Stamps;
 use super::managed::{Archive, Asset, Tool};
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
@@ -308,7 +306,9 @@ pub(crate) fn lint(
     let failures = if results.enabled() {
         lint_cached(root, files, &base, &tail, &results, &merged)?
     } else {
-        bounded(files.iter().enumerate().collect(), |(at, file)| {
+        let mut all: Vec<(usize, &PathBuf)> = files.iter().enumerate().collect();
+        all.sort_by_cached_key(|(_, file)| largest_first(file));
+        bounded(all, |(at, file)| {
             let rel = crate::engine::relative(root, file);
             let checked = check(root, file, &rel, &base, &tail, &[])?;
             merged.add(at, checked.run.found);
@@ -316,26 +316,34 @@ pub(crate) fn lint(
         })?
     };
     let mut linted = super::lint_cache::Linted::from(merged.into_found());
-    linted.failed = one_for_cuda(failures.into_iter().flatten().collect());
+    for failure in failures.into_iter().flatten() {
+        if let Some(why) = waits_for(&failure.reason) {
+            linted
+                .skipped
+                .push(crate::skipped::Skipped::new(&failure.path, why));
+        } else {
+            linted.failed.push(failure);
+        }
+    }
+    linted.failed.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(linted)
 }
 
-fn one_for_cuda(mut failures: Vec<FileFailure>) -> Vec<FileFailure> {
-    failures.sort_by(|a, b| (&a.path, &a.reason).cmp(&(&b.path, &b.reason)));
-    let is_cuda = |failure: &FileFailure| failure.reason == WITHOUT_CUDA;
-    let more = failures.iter().filter(|failure| is_cuda(failure)).count();
-    let mut is_first = true;
-    failures.retain_mut(|failure| {
-        if !is_cuda(failure) || more < 2 {
-            return true;
-        }
-        if is_first {
-            let others = crate::style::plural(more - 1, "more file");
-            failure.path = format!("{} and {others}", failure.path);
-        }
-        std::mem::take(&mut is_first)
-    });
-    failures
+const NOT_ALONE: &str = "it does not compile without the file that includes it: ";
+const SDKS: [(&str, &str); 2] = [
+    (WITHOUT_CUDA, "the CUDA toolkit"),
+    ("cannot find ROCm device library", "ROCm"),
+];
+
+fn waits_for(reason: &str) -> Option<String> {
+    if let Some(error) = reason.strip_prefix(NOT_ALONE) {
+        return Some(format!(
+            "does not compile without the file that includes it ({error})"
+        ));
+    }
+    SDKS.iter()
+        .find(|(sign, _)| reason.contains(sign))
+        .map(|(_, sdk)| format!("waiting for {sdk}, which it is written for"))
 }
 
 fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]) -> ResultCache {
@@ -391,11 +399,7 @@ fn lint_cached(
         }) {
             Lookup::Hit(cached) => {
                 merged.add(at, cached.found);
-                known.push(
-                    cached
-                        .incomplete
-                        .map(|reason| failure_of(&rel, reason, false)),
-                );
+                known.push(cached.incomplete.map(|reason| failure_of(&rel, reason)));
             }
             Lookup::Miss(pending) => misses.push((
                 at,
@@ -408,6 +412,7 @@ fn lint_cached(
             )),
         }
     }
+    misses.sort_by_cached_key(|(_, file, ..)| largest_first(file));
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
     let failures = bounded(misses, |(at, file, rel, pending)| {
         let Checked {
@@ -501,53 +506,6 @@ fn watched(stderr: &str, main: &Path) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
     Some((deps, bases.into_iter().collect()))
 }
 
-#[derive(Default)]
-struct Stamps(Mutex<HashMap<PathBuf, Option<(u64, u128)>>>);
-
-impl Stamps {
-    fn digest(&self, deps: &[PathBuf], bases: &[PathBuf], missing: &[String]) -> String {
-        let mut memo = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut hasher = XxHash3_128::new();
-        let mut visit = |path: &Path| {
-            let stamp = memo.get(path).copied().unwrap_or_else(|| {
-                let stamp = std::fs::metadata(path).ok().and_then(|meta| {
-                    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-                    Some((meta.len(), modified.as_nanos()))
-                });
-                _ = memo.insert(path.to_path_buf(), stamp);
-                stamp
-            });
-            match stamp {
-                Some((len, modified)) => {
-                    hasher.write(&[1]);
-                    hasher.write(&len.to_le_bytes());
-                    hasher.write(&modified.to_le_bytes());
-                }
-                None => hasher.write(&[0]),
-            }
-        };
-        for path in deps.iter().chain(bases) {
-            visit(path);
-        }
-        for dep in deps {
-            for base in bases {
-                let Ok(rest) = dep.strip_prefix(base) else {
-                    continue;
-                };
-                for shadow in bases {
-                    visit(&shadow.join(rest));
-                }
-            }
-        }
-        for name in missing {
-            for base in bases {
-                visit(&base.join(name));
-            }
-        }
-        format!("{:x}", hasher.finish_128())
-    }
-}
-
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 const MISSING_CODE: [&str; 3] = [
     COMPILE_ERROR,
@@ -559,7 +517,7 @@ const AFTER_MISSING_CODE: [&str; 3] = [
     "clang-tidy/clang-diagnostic-incompatible-pointer-types",
     "clang-tidy/clang-diagnostic-incompatible-function-pointer-types",
 ];
-const WITHOUT_CUDA: &str = "CUDA is not installed, so compile errors in CUDA code cannot be told from missing headers; install the CUDA toolkit or put its `ptxas` on PATH";
+const WITHOUT_CUDA: &str = "CUDA is not installed";
 const NO_CUDA: &str = "error: cannot find CUDA installation;";
 
 type CompileError = (String, usize, usize, String);
@@ -611,12 +569,11 @@ struct Checked {
     incomplete: Option<FileFailure>,
 }
 
-fn failure_of(rel: &str, reason: String, stopped: bool) -> FileFailure {
+fn failure_of(rel: &str, reason: String) -> FileFailure {
     FileFailure {
         tool: CLANG_TIDY.name,
         path: rel.to_owned(),
         reason,
-        stopped,
     }
 }
 
@@ -654,8 +611,7 @@ fn check(
         if run.needs_cuda {
             return Some(WITHOUT_CUDA.to_owned());
         }
-        (!tail.is_empty() && is_part(file))
-            .then(|| format!("it does not compile without the file that includes it: {message}"))
+        (!tail.is_empty() && is_part(file)).then(|| format!("{NOT_ALONE}{message}"))
     });
     if incomplete.is_some() {
         run.drop_errors();
@@ -663,7 +619,7 @@ fn check(
     Ok(Checked {
         run,
         missing,
-        incomplete: incomplete.map(|reason| failure_of(rel, reason, false)),
+        incomplete: incomplete.map(|reason| failure_of(rel, reason)),
     })
 }
 
@@ -695,7 +651,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
                 errors: BTreeSet::new(),
                 needs_cuda: false,
                 stderr: String::new(),
-                failure: Some(failure_of(rel, stopped.to_string(), true)),
+                failure: Some(failure_of(rel, stopped.to_string())),
             });
         }
     };
@@ -707,7 +663,7 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
             errors: BTreeSet::new(),
             needs_cuda: false,
             stderr,
-            failure: Some(failure_of(rel, reason, false)),
+            failure: Some(failure_of(rel, reason)),
         });
     }
     let needs_cuda = stdout.lines().any(|line| line.starts_with(NO_CUDA));
@@ -777,8 +733,12 @@ fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[Strin
         errors,
         needs_cuda,
         stderr,
-        failure: reason.map(|reason| failure_of(rel, reason, false)),
+        failure: reason.map(|reason| failure_of(rel, reason)),
     })
+}
+
+fn largest_first(file: &Path) -> std::cmp::Reverse<u64> {
+    std::cmp::Reverse(std::fs::metadata(file).map_or(0, |meta| meta.len()))
 }
 
 fn bounded<T: Send, R: Send>(
@@ -931,6 +891,26 @@ mod tests {
             message: "suspicious".to_owned(),
             fixes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_largest_file_is_linted_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut files: Vec<_> = [("a.c", 1), ("b.c", 300), ("c.c", 20)]
+            .into_iter()
+            .map(|(name, size)| {
+                let path = dir.path().join(name);
+                std::fs::write(&path, " ".repeat(size)).unwrap();
+                path
+            })
+            .collect();
+        files.sort_by_cached_key(|file| super::largest_first(file));
+        assert!(
+            files
+                .iter()
+                .map(|file| file.file_name().unwrap())
+                .eq(["b.c", "c.c", "a.c"])
+        );
     }
 
     #[test]

@@ -67,12 +67,16 @@ impl EngineRun {
         Self::not_run(name, Status::Failed, format!("{error:#}"))
     }
 
+    pub(crate) const fn did_not_run(&self) -> bool {
+        matches!(self.status, Status::Failed | Status::Unavailable)
+    }
+
     pub(crate) fn unavailable(name: &'static str) -> Self {
         Self::not_run(
             name,
             Status::Unavailable,
             format!(
-                "unavailable on this platform: no {name} build for {}",
+                "unavailable on this platform: no {name} build for {}; to do without it, turn it off with `{name} = \"off\"` under [rules]",
                 crate::tools::managed::target()
             ),
         )
@@ -84,6 +88,7 @@ pub(crate) struct Files {
     pub(crate) all: Vec<PathBuf>,
     python: Vec<PathBuf>,
     swift: Vec<PathBuf>,
+    swift_is_off: bool,
     scripts: usize,
     ignored: Vec<String>,
 }
@@ -122,6 +127,16 @@ impl Files {
         }
         files.all = all;
         Ok(files)
+    }
+
+    pub(crate) fn turn_off(&mut self, root: &Path, config: &Config) -> Result<()> {
+        let plan = crate::engine::Plan::new(config, &[])?;
+        if let Some(swiftlint) = plan.switch(&["swiftlint"]) {
+            self.swift
+                .retain(|file| !swiftlint.is_off(&crate::engine::relative(root, file)));
+            self.swift_is_off = self.swift.is_empty();
+        }
+        Ok(())
     }
 }
 
@@ -178,6 +193,9 @@ pub(crate) fn run(
         None => {}
     }
     match &effective.swiftlint {
+        Some(_) if files.swift_is_off => collected
+            .engines
+            .push(EngineRun::skipped("swiftlint", crate::skipped::TURNED_OFF)),
         Some(_) if files.swift.is_empty() => collected
             .engines
             .push(EngineRun::skipped("swiftlint", "no Swift files")),
@@ -187,7 +205,7 @@ pub(crate) fn run(
         Some(config) => collected.record(
             "swiftlint",
             Some(crate::tools::swift::SWIFTLINT.version.to_owned()),
-            swiftlint(root, &files.swift, config),
+            swiftlint(root, &files.swift, config).map_err(crate::tools::missing::without_swiftlint),
         ),
         None => {}
     }
@@ -271,6 +289,7 @@ fn native(
         },
         &|_| {},
     )?;
+    crate::agents::warn_unchecked(&outcome);
     Ok(outcome
         .diagnostics
         .into_iter()

@@ -173,6 +173,7 @@ fn post_tool(cwd: &Path, files: &[PathBuf]) -> Result<Option<String>> {
             None,
             loaded.config.agents.autofix,
         )?;
+        super::warn_unchecked(&outcome);
         all.push(outcome);
     }
     let found: Vec<_> = all.iter().flat_map(errors).collect();
@@ -192,6 +193,7 @@ fn stop(cwd: &Path) -> Result<Option<String>> {
         return Ok(None);
     }
     let outcome = check(&root, &loaded.config, Vec::new(), Some(changed), false)?;
+    super::warn_unchecked(&outcome);
     let found = errors(&outcome);
     if found.is_empty() {
         return Ok(None);

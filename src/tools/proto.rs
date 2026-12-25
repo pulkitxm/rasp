@@ -14,6 +14,7 @@ use super::managed::spare_cache;
 use super::{FileFailure, Found};
 use crate::child::Limits;
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -139,7 +140,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         Ok(modules) => modules,
         Err(over) => {
             return Ok(Linted {
-                lost: vec![lost(over.path, over.reason)],
+                failed: vec![lost(over.path, over.reason)],
                 ..Linted::default()
             });
         }
@@ -154,8 +155,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         let run = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))?;
         linted.found.extend(run.linted.found);
         linted.failed.extend(run.linted.failed);
-        linted.lost.extend(run.linted.lost);
+        linted.skipped.extend(run.linted.skipped);
+        linted.unlinted.extend(run.linted.unlinted);
         plugins |= run.plugins;
+    }
+    let waiting: Vec<&Skipped> = linted.skipped.iter().filter(|file| file.waits()).collect();
+    if let [first, ..] = &waiting[..] {
+        note(format!(
+            "buf did not lint {}, for example {}, which is {}",
+            crate::style::plural(waiting.len(), "file"),
+            first.path,
+            first.reason
+        ));
     }
     if !plugins {
         BUF.unused("rasp runs the rules of buf itself, and no buf.yaml has plugins or policies");
@@ -186,7 +197,6 @@ const fn lost(path: String, reason: String) -> FileFailure {
         tool: NAME,
         path,
         reason,
-        stopped: false,
     }
 }
 
@@ -220,6 +230,76 @@ fn note_waiting((cause, count): (String, usize)) {
     ));
 }
 
+fn extends(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.trim_start()
+            .strip_prefix("extend")
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace) || rest.is_empty())
+            || line.contains("{ extend ")
+            || line.contains("; extend ")
+            || line.contains("*/ extend ")
+    })
+}
+
+fn stands_without_imports(message: &str, text: &str) -> bool {
+    const STARTS: [&str; 6] = [
+        "unexpected ",
+        "encountered unmatched ",
+        "syntax error",
+        "enum type must define at least one value",
+        "first value of open enum must be zero",
+        "use of reserved ",
+    ];
+    STARTS.iter().any(|start| message.starts_with(start))
+        || (message.starts_with("expected ") && !message.contains(" type"))
+        || message.ends_with(" declared multiple times")
+        || message == "field number out of range"
+        || (message.ends_with(" used more than once") && !extends(text))
+}
+
+#[derive(Default)]
+struct Unresolved {
+    lines: BTreeMap<String, usize>,
+    wrong: BTreeSet<String>,
+}
+
+impl Unresolved {
+    fn new(root: &Path, module: &Module, findings: &mut Vec<buf::Finding>) -> Self {
+        let mut unresolved = Self::default();
+        for finding in findings.iter() {
+            if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
+                _ = unresolved
+                    .lines
+                    .entry(finding.path.clone())
+                    .or_insert(finding.range.start_line);
+            }
+        }
+        let texts: BTreeMap<&String, String> = unresolved
+            .lines
+            .keys()
+            .map(|path| {
+                let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+                (path, text)
+            })
+            .collect();
+        findings.retain(|finding| {
+            texts
+                .get(&finding.path)
+                .is_none_or(|text| stands_without_imports(&finding.message, text))
+        });
+        unresolved.wrong = findings
+            .iter()
+            .filter(|finding| unresolved.lines.contains_key(&finding.path))
+            .map(|finding| finding.path.clone())
+            .collect();
+        unresolved
+    }
+
+    fn only_waits(&self, path: &str) -> bool {
+        self.lines.contains_key(path) && !self.wrong.contains(path)
+    }
+}
+
 fn lint_module(
     root: &Path,
     module: &Module,
@@ -236,17 +316,18 @@ fn lint_module(
     let mut run = Run::default();
     let shown = Arc::clone(shown);
     let disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
-    let limits = Limits::per_file(wanted.len());
-    let report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
+    let mut report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
         Ok(Ok(report)) => report,
         Ok(Err(reason)) => {
-            run.linted.lost.push(lost(folder.to_owned(), reason));
+            run.linted.unlinted.extend(wanted.iter().cloned());
+            run.linted.failed.push(lost(folder.to_owned(), reason));
             return run;
         }
         Err(over) => {
             let path = Some(over.path).filter(|path| !path.is_empty());
             let path = path.unwrap_or_else(|| folder.to_owned());
-            run.linted.lost.push(lost(path, over.reason));
+            run.linted.unlinted.extend(wanted.iter().cloned());
+            run.linted.failed.push(lost(path, over.reason));
             return run;
         }
     };
@@ -254,16 +335,14 @@ fn lint_module(
         note(format!("{}: {}", notice.path, notice.message));
     }
     note_outside(wanted, &report.checked, folder);
-    let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
-    for finding in &report.findings {
-        if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
-            _ = unresolved
-                .entry(finding.path.clone())
-                .or_insert(finding.range.start_line);
-        }
-    }
+    run.linted.skipped.extend(
+        wanted
+            .difference(&report.checked)
+            .map(|path| Skipped::new(path, "in no module of buf.yaml")),
+    );
+    let unresolved = Unresolved::new(root, module, &mut report.findings);
     for finding in report.findings {
-        if wanted.contains(&finding.path) && !unresolved.contains_key(&finding.path) {
+        if wanted.contains(&finding.path) {
             run.linted.found.push(Found {
                 rule: format!("buf/{}", finding.rule),
                 severity: Severity::Error,
@@ -285,38 +364,64 @@ fn lint_module(
         let (line, message) = (unchecked.line, &unchecked.message);
         if unchecked.path == unchecked.cause {
             let reason = format!("line {line}: {message}");
-            run.linted.lost.push(lost(unchecked.path, reason));
+            run.linted.failed.push(lost(unchecked.path, reason));
             continue;
         }
-        let failure = lost(
-            unchecked.path,
-            format!(
-                "it needs {}, which has an error in line {line}: {message}",
-                unchecked.cause
-            ),
-        );
-        if unresolved.contains_key(&unchecked.cause) {
-            run.linted.failed.push(failure);
-        } else if wanted.contains(&unchecked.cause) {
+        let cause = &unchecked.cause;
+        if unresolved.only_waits(cause) {
+            run.linted.skipped.push(Skipped::new(
+                &unchecked.path,
+                format!("waiting for an import that the build adds to {cause}"),
+            ));
+        } else if wanted.contains(cause) {
+            run.linted.skipped.push(Skipped::new(
+                &unchecked.path,
+                format!("not reached, because it imports a file with an error ({cause})"),
+            ));
             *waiting.entry(unchecked.cause).or_default() += 1;
         } else {
-            run.linted.lost.push(failure);
+            run.linted.failed.push(lost(
+                unchecked.path,
+                format!("it needs {cause}, which has an error in line {line}: {message}"),
+            ));
         }
     }
     waiting.into_iter().for_each(note_waiting);
-    run.linted.failed.extend(
+    run.linted.skipped.extend(
         unresolved
-            .into_iter()
-            .filter(|(path, _)| wanted.contains(path))
+            .lines
+            .iter()
+            .filter(|(path, _)| wanted.contains(*path) && unresolved.only_waits(path))
             .map(|(path, line)| {
-                lost(
+                Skipped::new(
                     path,
-                    format!("line {line} imports a file that is not in {folder}"),
+                    format!(
+                        "waiting for an import that its build adds (line {line} names a file that is not in {folder})"
+                    ),
                 )
             }),
     );
-    for config in &report.plugins {
-        run.plugins = true;
+    run_plugins(
+        root,
+        module,
+        wanted,
+        options,
+        &report.plugins,
+        &mut run.linted,
+    );
+    run.plugins = !report.plugins.is_empty();
+    run
+}
+
+fn run_plugins(
+    root: &Path,
+    module: &Module,
+    wanted: &BTreeSet<String>,
+    options: &ProtobufLint,
+    plugins: &[String],
+    linted: &mut Linted,
+) {
+    for config in plugins {
         if options.skip_plugins {
             note(format!(
                 "the plugins and policies in {config} did not run, because `skip_plugins` is set"
@@ -329,22 +434,20 @@ fn lint_module(
                     "its plugins and policies did not run, because rasp does not have them and buf is not installed. Install buf or set RASP_BUF, or accept this with `skip_plugins = true` under `[lint.protobuf]` in rasp.toml"
                 ))
             },
-            |binary| official(root, &module.dir, &binary, limits),
+            |binary| official(root, &module.dir, &binary, Limits::per_file(wanted.len())),
         );
         match outcome {
-            Ok(found) => run.linted.found.extend(
+            Ok(found) => linted.found.extend(
                 found
                     .into_iter()
                     .filter(|found| wanted.contains(&found.path)),
             ),
-            Err(error) => run
-                .linted
-                .lost
+            Err(error) => linted
+                .failed
                 .push(lost(config.clone(), format!("{error:#}"))),
         }
         break;
     }
-    run
 }
 
 #[derive(Deserialize)]

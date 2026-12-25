@@ -134,6 +134,10 @@ pub(crate) struct FmtConfig {
     pub(crate) java: crate::tools::JavaFormat,
     #[serde(default)]
     pub(crate) overrides: Vec<FmtOverride>,
+    #[serde(default)]
+    pub(crate) off: Vec<crate::tools::Formatter>,
+    #[serde(default)]
+    pub(crate) strict: bool,
     #[serde(flatten)]
     pub(crate) options: FmtOptions,
 }
@@ -186,6 +190,17 @@ pub(crate) struct Config {
     pub(crate) doctor: crate::doctor::config::DoctorConfig,
     #[serde(default)]
     pub(crate) limits: Limits,
+    #[serde(default)]
+    pub(crate) check: Gate,
+    #[serde(default)]
+    pub(crate) spell: Gate,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Gate {
+    #[serde(default)]
+    pub(crate) strict: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -222,6 +237,8 @@ impl Default for Limits {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LintConfig {
+    #[serde(default)]
+    pub(crate) strict: bool,
     #[serde(default)]
     #[schemars(with = "OpenTable")]
     pub(crate) python: toml::Table,
@@ -388,6 +405,7 @@ fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
 pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
+        crate::skipped::exclude(&root, GlobSet::empty());
         crate::tools::configure_sql(&crate::tools::SqlConfig::default());
         return Ok(Loaded {
             config: Config::default(),
@@ -400,6 +418,9 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         .collect::<Result<Vec<_>>>()?;
     let config = Config::from_table(merged(tables.into_iter()), &origin)?;
     crate::child::configure(config.limits);
+    if let Ok(globs) = globset(&config.files.exclude) {
+        crate::skipped::exclude(&root, globs);
+    }
     crate::tools::configure_sql(&config.sql);
     Ok(Loaded { config, root })
 }

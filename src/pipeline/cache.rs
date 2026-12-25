@@ -26,6 +26,8 @@ pub(crate) struct Record {
     pub(crate) log: String,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) outputs: Vec<String>,
+    #[serde(default)]
+    pub(crate) skipped: bool,
 }
 
 #[derive(Debug)]
@@ -139,12 +141,59 @@ pub(crate) struct KeyParts<'a> {
     pub(crate) extra: Vec<String>,
 }
 
+const TOOLCHAIN: [&str; 20] = [
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CGO_ENABLED",
+    "CLIPPY_CONF_DIR",
+    "GO111MODULE",
+    "GOAMD64",
+    "GOARCH",
+    "GOARM",
+    "GOARM64",
+    "GOENV",
+    "GOEXPERIMENT",
+    "GOFLAGS",
+    "GOOS",
+    "GOTOOLCHAIN",
+    "GOWORK",
+    "RUSTC",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "RUSTC_WRAPPER",
+    "RUSTFLAGS",
+    "RUSTUP_TOOLCHAIN",
+    crate::strict::VARIABLE,
+];
+
+fn is_cargo_setting(name: &str) -> bool {
+    const WITHOUT_EFFECT: [&str; 3] = [
+        "CARGO_BUILD_JOBS",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_TARGET_DIR",
+    ];
+    ["CARGO_BUILD_", "CARGO_PROFILE_", "CARGO_TARGET_"]
+        .iter()
+        .any(|start| name.starts_with(start))
+        && !WITHOUT_EFFECT.contains(&name)
+}
+
 pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     let mut hasher = Sha256::new();
     let spec = serde_json::to_string(&parts.node.spec)?;
     let mut env: BTreeMap<&str, String> = BTreeMap::new();
     for name in &parts.node.spec.pass_env {
         drop(env.insert(name, std::env::var(name).unwrap_or_default()));
+    }
+    for name in TOOLCHAIN {
+        if let Ok(value) = std::env::var(name) {
+            drop(env.insert(name, value));
+        }
+    }
+    let settings: BTreeMap<String, String> = std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .filter(|(name, _)| is_cargo_setting(name))
+        .collect();
+    for (name, value) in &settings {
+        drop(env.insert(name, value.clone()));
     }
     for item in [
         env!("CARGO_PKG_VERSION"),

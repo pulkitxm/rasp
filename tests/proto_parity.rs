@@ -402,7 +402,7 @@ fn a_proto_import_that_only_the_build_provides_is_a_warning() {
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(
         stderr.contains(
-            "buf could not lint src/main/proto/demo/person.proto: line 5 imports a file that is not in src/main/proto"
+            "buf did not lint 1 file, for example src/main/proto/demo/person.proto, which is waiting for an import that its build adds (line 5 names a file that is not in src/main/proto)"
         ),
         "{stderr}"
     );
