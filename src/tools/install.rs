@@ -605,14 +605,18 @@ pub(super) fn hold(path: &Path, part: &Path, what: &str, patience: Duration) -> 
                 .ok()
         })
     };
+    let state = || {
+        let meta = file.metadata().ok()?;
+        Some((meta.len(), meta.modified().ok()))
+    };
+    let before = state();
     let started = Instant::now();
     let mut told = false;
-    let mut waited = false;
     let mut progress = (started, changed());
     loop {
         match file.try_lock() {
             Ok(()) => break,
-            Err(std::fs::TryLockError::WouldBlock) => waited = true,
+            Err(std::fs::TryLockError::WouldBlock) => {}
             Err(std::fs::TryLockError::Error(_)) => return Ok(Hold(None)),
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -630,7 +634,7 @@ pub(super) fn hold(path: &Path, part: &Path, what: &str, patience: Duration) -> 
             ));
         }
     }
-    if waited
+    if state() != before
         && let Ok(reason) = std::io::read_to_string(&file)
         && !reason.is_empty()
     {
