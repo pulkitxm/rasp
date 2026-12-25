@@ -1,4 +1,138 @@
 [[known]]
+repo = "SunshineStream/Sunshine"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 2
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 2
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "dotnet/aspnetcore"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 2
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 1
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 5
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/calculator"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 20
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 6
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "microsoft/terminal"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 5
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "valinet/ExplorerPatcher"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 1
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "valinet/ExplorerPatcher"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 12
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 42
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "x64dbg/x64dbg"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 1
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "zhongyang219/TrafficMonitor"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 1
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "XAMPPRocky/tokei"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 2
+issue = 794
+reason = "0.1.6 read tests/data/cuda.cu as C and reported __host__ and threadIdx, which CUDA defines, as errors"
+
+[[known]]
+repo = "XAMPPRocky/tokei"
+class = "tool failure"
+command = "lint"
+message = "tests/data/cuda.cu: CUDA is not installed"
+issue = 794
+reason = "a CUDA source needs the CUDA toolkit, which the runners do not have, and rasp names it as not checked"
+
+[[known]]
 repo = "apache/spark"
 class = "tool failure"
 command = "lint"
