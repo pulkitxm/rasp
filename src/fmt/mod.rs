@@ -681,6 +681,7 @@ impl Report {
     fn gather(
         &mut self,
         root: &Path,
+        resolver: &Resolver,
         outcomes: impl Iterator<Item = (FileOutcome, Option<(String, String)>)>,
     ) {
         let mut broken = BTreeSet::new();
@@ -696,7 +697,9 @@ impl Report {
         self.failed.extend(
             crate::skipped::take_unread()
                 .into_iter()
-                .filter(|(path, _)| !broken.contains(path))
+                .filter(|(path, _)| {
+                    !broken.contains(path) && !resolver.is_listed(path, path.is_dir())
+                })
                 .map(|(path, reason)| Failed {
                     path: engine::relative(root, &path),
                     message: format!(
@@ -1262,6 +1265,7 @@ pub(crate) fn run(
     report.failed = unhandled;
     report.gather(
         request.root,
+        resolver,
         outcomes
             .into_iter()
             .map(|(_, outcome)| outcome)

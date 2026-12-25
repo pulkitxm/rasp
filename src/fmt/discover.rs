@@ -280,7 +280,10 @@ pub(crate) struct External {
 
 impl External {
     fn enabled_for(&self, path: &Path, group: Group) -> bool {
-        !self.ignores.iter().any(|ignore| ignores(ignore, path))
+        !self
+            .ignores
+            .iter()
+            .any(|ignore| ignores(ignore, path, false))
             && self.includes.iter().all(|m| m.matches(path))
             && self
                 .layers
@@ -503,7 +506,13 @@ impl Resolver {
     }
 
     pub(crate) fn ignored(&self, path: &Path) -> bool {
-        self.ignores.iter().any(|ignore| ignores(ignore, path)) || in_helm_templates(path)
+        self.is_listed(path, false) || in_helm_templates(path)
+    }
+
+    pub(crate) fn is_listed(&self, path: &Path, is_dir: bool) -> bool {
+        self.ignores
+            .iter()
+            .any(|ignore| ignores(ignore, path, is_dir))
     }
 
     fn external_for(&self, dir: &Path) -> Found {
@@ -770,7 +779,7 @@ impl Resolver {
     }
 }
 
-fn ignores(ignore: &Gitignore, path: &Path) -> bool {
+fn ignores(ignore: &Gitignore, path: &Path, is_dir: bool) -> bool {
     let Some(rel) = crate::engine::below(ignore.path(), path) else {
         return false;
     };
@@ -778,7 +787,10 @@ fn ignores(ignore: &Gitignore, path: &Path) -> bool {
     let mut parts = rel.components().peekable();
     while let Some(part) = parts.next() {
         current.push(part);
-        if ignore.matched(&current, parts.peek().is_some()).is_ignore() {
+        if ignore
+            .matched(&current, is_dir || parts.peek().is_some())
+            .is_ignore()
+        {
             return true;
         }
     }

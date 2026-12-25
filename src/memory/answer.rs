@@ -90,6 +90,7 @@ pub(crate) struct Formatted {
     pub(crate) captured: Option<Captured>,
     pub(crate) others: Option<Others>,
     pub(crate) selected: Vec<PathBuf>,
+    pub(crate) passed_by: Vec<PathBuf>,
     pub(crate) blocks: python::BlockKeys,
     pub(crate) left_out: State,
 }

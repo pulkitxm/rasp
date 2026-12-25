@@ -5,7 +5,7 @@ use std::io::{IsTerminal, Read, Write};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -3138,8 +3138,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     Ok(combine(&codes))
 }
 
+struct Picked {
+    files: Vec<PathBuf>,
+    passed_by: Vec<PathBuf>,
+}
+
 struct Files {
-    selected: Option<Vec<PathBuf>>,
+    selected: Option<Picked>,
     blocks: python::Blocks,
 }
 
@@ -3204,7 +3209,7 @@ fn format_web(
     range: Option<fmt::Span>,
     ruff: Option<&Ruff>,
     files: Files,
-) -> Result<(u8, Option<Vec<PathBuf>>)> {
+) -> Result<(u8, Option<Picked>)> {
     let mut selected = None;
     let native = native_report(prepared, flags, range, files, &mut selected);
     let code = web_code(prepared, flags, ruff, native)?;
@@ -3337,7 +3342,7 @@ fn native_report(
     flags: &WebFlags,
     range: Option<fmt::Span>,
     files: Files,
-    picked: &mut Option<Vec<PathBuf>>,
+    picked: &mut Option<Picked>,
 ) -> Result<Native> {
     let level = flags.level();
     let discovery = if flags.no_config {
@@ -3395,13 +3400,30 @@ fn native_report(
         fix: false,
         rule_filter: Vec::new(),
     };
-    let selected = if let Some(selected) = files.selected {
-        prepared.tree.one_group(selected)?
+    let known = files.selected.filter(|known| {
+        let mut passed_by = known.passed_by.iter();
+        passed_by.all(|folder| resolver.is_listed(folder, true))
+    });
+    let selected = if let Some(known) = known {
+        prepared.tree.one_group(known.files)?
     } else {
-        let selected = engine::select_groups(&request)?;
+        let passed_by = Mutex::new(Vec::new());
+        let selected = engine::select_groups_past(&request, &|folder| {
+            let passes = resolver.is_listed(folder, true);
+            if passes {
+                let mut passed_by = passed_by.lock().unwrap_or_else(PoisonError::into_inner);
+                passed_by.push(folder.to_path_buf());
+            }
+            passes
+        })?;
         if prepared.memory.is_some() {
             let files = selected.iter().flat_map(|group| &group.files);
-            *picked = Some(files.cloned().collect());
+            *picked = Some(Picked {
+                files: files.cloned().collect(),
+                passed_by: passed_by
+                    .into_inner()
+                    .unwrap_or_else(PoisonError::into_inner),
+            });
         }
         selected
     };

@@ -306,6 +306,32 @@ fn an_unreadable_folder_that_the_project_leaves_out_does_not_fail_the_check() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn an_unreadable_folder_in_an_ignore_file_of_the_formatter_does_not_fail_the_check() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for (file, text, args) in [
+        (".prettierignore", "/deep/data\n", &[][..]),
+        (".prettierignore", "deep\n", &["deep"]),
+        (".prettierignore", "deep\n", &["deep/data"]),
+        (
+            "own-ignore",
+            "deep/data/\n",
+            &["--ignore-path", "own-ignore"],
+        ),
+    ] {
+        let dir = project();
+        write(dir.path(), file, text.as_bytes());
+        write(dir.path(), "deep/data/inner.js", b"const a = 1;\n");
+        let folder = dir.path().join("deep/data");
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let args = [&["fmt", "--check"], args].concat();
+        let (code, printed) = code_and_text(command(dir.path(), &args));
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(code, Some(0), "{args:?} {text:?}: {printed}");
+    }
+}
+
 #[test]
 fn a_large_file_that_the_config_leaves_out_does_not_fail_the_check() {
     let dir = project();

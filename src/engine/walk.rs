@@ -74,12 +74,15 @@ struct Listed {
     layer: Option<Arc<Layer>>,
 }
 
+pub(crate) type PassesBy<'a> = &'a (dyn Fn(&Path) -> bool + Sync);
+
 pub(super) struct Walk<'a> {
     pub(super) start: &'a Path,
     pub(super) rules: IgnoreRules,
     pub(super) raspignore: bool,
     pub(super) chooses_files: bool,
     pub(super) enters: &'a (dyn Fn(&Path) -> bool + Sync),
+    pub(super) passes_by: PassesBy<'a>,
     pub(super) wants: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(super) configured: &'a (dyn Fn(&Path) + Sync),
 }
@@ -316,7 +319,7 @@ impl Inside<'_> {
             .filter(|(path, found)| {
                 (self.walk.wants)(path)
                     && !self.ignored(layer.as_ref(), path, found)
-                    && (!found.kind.is_dir() || self.enters(path))
+                    && (!found.kind.is_dir() || (!(self.walk.passes_by)(path) && self.enters(path)))
             })
             .map(|(path, found)| WalkEntry {
                 path,

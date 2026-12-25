@@ -28,7 +28,7 @@ use crate::rules::{self, CATALOG, FileCtx, Options};
 use crate::skipped::Skipped;
 #[cfg(unix)]
 pub(crate) use tracked::{forget as forget_index, index_file};
-use walk::Walk;
+use walk::{PassesBy, Walk};
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
     "node_modules",
@@ -1008,6 +1008,20 @@ pub(crate) fn walk_noting(
     vendored: bool,
     layout: Option<&Layout<'_>>,
 ) -> Vec<WalkEntry> {
+    walk_past(starts, within, rules, raspignore, vendored, layout, &|_| {
+        false
+    })
+}
+
+fn walk_past(
+    starts: &[PathBuf],
+    within: &[PathBuf],
+    rules: IgnoreRules,
+    raspignore: bool,
+    vendored: bool,
+    layout: Option<&Layout<'_>>,
+    passes_by: PassesBy<'_>,
+) -> Vec<WalkEntry> {
     let scope = Scope::new(within);
     let mut found = Vec::new();
     for start in starts {
@@ -1042,6 +1056,7 @@ pub(crate) fn walk_noting(
             chooses_files: layout.is_some(),
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
+            passes_by,
             configured: &|dir| {
                 if let Some(layout) = layout {
                     layout.configured(dir);
@@ -1169,6 +1184,13 @@ pub(crate) fn is_encrypted(rel: &str) -> bool {
 }
 
 pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
+    select_groups_past(request, &|_| false)
+}
+
+pub(crate) fn select_groups_past(
+    request: &Request<'_>,
+    passes_by: PassesBy<'_>,
+) -> Result<Vec<Group>> {
     let Some(within) = request.within() else {
         return Ok(Vec::new());
     };
@@ -1180,7 +1202,15 @@ pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
         &request.paths
     };
     let layout = Layout::of(request.root);
-    let entries = walk_noting(starts, &within, ALL_FILES, true, vendored, Some(&layout));
+    let entries = walk_past(
+        starts,
+        &within,
+        ALL_FILES,
+        true,
+        vendored,
+        Some(&layout),
+        passes_by,
+    );
     grouped(request, entries, &layout)
 }
 

@@ -1,15 +1,14 @@
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
 use anyhow::Result;
 
 use super::{
-    Files, Gone, Opened, Prepared, Reports, Ruff, Scan, Setup, WebFlags, combine, engine_args,
-    engine_reports, format_web, json_for, open, set_up, show_lint,
+    Files, Gone, Opened, Picked, Prepared, Reports, Ruff, Scan, Setup, WebFlags, combine,
+    engine_args, engine_reports, format_web, json_for, open, set_up, show_lint,
 };
 use crate::diagnostic::Diagnostic;
 use crate::memory::{self, Memory};
@@ -138,7 +137,10 @@ pub(super) fn remember_format(
     prepared: Prepared,
     ruff: Ruff,
     codes: &[u8],
-    mut selected: Vec<PathBuf>,
+    Picked {
+        files: mut selected,
+        passed_by,
+    }: Picked,
     (reach, blocks): (python::Reach, python::BlockKeys),
 ) {
     let repeatable = ruff.captured.as_ref().map_or(codes.is_empty(), |captured| {
@@ -168,6 +170,7 @@ pub(super) fn remember_format(
         captured: ruff.captured,
         others: ruff.others,
         selected,
+        passed_by,
         blocks,
         left_out: left_out::State::now(),
     };
@@ -184,7 +187,10 @@ fn repeat_format(
     answer.left_out.restore();
     let ruff_args = setup.extras.rest;
     let files = Files {
-        selected: Some(answer.selected),
+        selected: Some(Picked {
+            files: answer.selected,
+            passed_by: answer.passed_by,
+        }),
         blocks: python::Blocks::known(answer.blocks, &ruff_args, &answer.overrides),
     };
     let prepared = Prepared {

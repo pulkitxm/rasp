@@ -414,6 +414,21 @@ fn a_changed_setting_is_noticed() {
 }
 
 #[test]
+fn a_folder_that_is_no_longer_ignored_is_formatted_again() {
+    let place = Place::new();
+    place.write("work/.prettierignore", "held\n");
+    place.write("work/held/deep/data.json", "{\"a\":   1}\n");
+    std::thread::sleep(SETTLED);
+    let before = every_answer(&place, true);
+    assert_eq!(place.records().len(), COMMANDS.len());
+    assert_eq!(before, every_answer(&place, true));
+    place.write("work/.prettierignore", "else\n");
+    let fresh = every_answer(&place, false);
+    assert!(fresh.concat().contains("held/deep/data.json"), "{fresh:#?}");
+    assert_eq!(every_answer(&place, true), fresh);
+}
+
+#[test]
 fn a_changed_ignore_rule_is_noticed() {
     after_each(
         &[
