@@ -38,7 +38,7 @@ mod again;
 mod choice;
 
 use again::Python;
-use choice::{Choice, Chosen, beside};
+use choice::{Choice, Chosen, beside, remembering};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -2054,7 +2054,7 @@ fn merged_lint(
     let mut reports = engine_reports(setup, &scan, ruff.into(), script)?;
     let remember = again::remember_lint(&mut reports, &scan, scripts);
     let show = || show_lint(setup, started, &scan, unreadable, reports);
-    beside(remember, show).0
+    remembering(remember, show)
 }
 
 fn show_lint(
@@ -3395,7 +3395,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         let known = known.zip(ruff.as_ref());
         let remember = again::remember_format(&mut prepared, &codes, files.chosen(), known);
         let format = || format_web(&prepared, &flags, range, ruff.as_ref(), files);
-        codes.push(beside(remember, format).0?);
+        codes.push(remembering(remember, format)?);
     }
     Ok(combine(&codes))
 }

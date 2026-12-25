@@ -22,12 +22,18 @@ cores.
 - Largest file first, warnings in the order of the files. The warnings of a file are held until
   every file before it is checked.
 - Own file search that reads the root config once and uses one thread below 1000 files.
-- The record of a run is written beside the output, `rasp fmt --check` chooses other files
-  beside the Python check.
+- The record of a run is prepared beside the output and written after it, `rasp fmt --check`
+  chooses other files beside the Python check.
 
 ## Next
 
-- Resolve the root config and search for Python files beside the survey.
+- Resolving the ruff config and searching for Python files beside the survey was built and
+  dropped. It saved 1.4 to 9.5 ms of 38 to 163 ms on attrs, flask and scrapy. Ruff says each
+  warning about a config once per process, whichever config is read first, so an early search
+  changed the warnings of projects with nested configs, and changed them from run to run. It
+  needs a fixed rule first for which config warnings `rasp` prints.
+- `rasp` reads nested ruff configs once before the run without saying their warnings. A
+  deprecated setting in a nested config is therefore not reported, while ruff reports it.
 - Faster memory functions for the musl build. A pure Rust crate (`radixox-mem` 0.7.0) brought the
   engine from 1.25 to 0.92 times the time of ruff, but it is days old and hardly used. It is not
   part of this branch.

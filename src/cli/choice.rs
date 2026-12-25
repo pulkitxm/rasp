@@ -6,6 +6,7 @@ use anyhow::Result;
 
 use super::{Prepared, WebFlags};
 use crate::engine::Request;
+use crate::memory::Record;
 use crate::{config, fmt};
 
 pub(super) fn beside<A: Send, B>(
@@ -20,6 +21,18 @@ pub(super) fn beside<A: Send, B>(
         let result = own();
         (result, other.and_then(|other| other.join().ok()))
     })
+}
+
+pub(super) fn remembering<T>(
+    remember: Option<impl FnOnce() -> Option<Record> + Send>,
+    show: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let (shown, record) = beside(remember, show);
+    let shown = shown?;
+    if let Some(record) = record.flatten() {
+        record.keep();
+    }
+    Ok(shown)
 }
 
 pub(super) type Chosen = Result<(fmt::Resolver, Vec<PathBuf>)>;

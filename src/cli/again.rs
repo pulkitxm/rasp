@@ -12,7 +12,7 @@ use super::{
     engine_reports, format_web, json_for, open, set_up, show_lint,
 };
 use crate::diagnostic::Diagnostic;
-use crate::memory::{self, Memory};
+use crate::memory::{self, Memory, Record};
 use crate::{fmt, output, oxlint, python, tools};
 
 pub(super) enum Python {
@@ -65,7 +65,7 @@ pub(super) fn remember_lint(
     reports: &mut Reports,
     scan: &Scan,
     scripts: bool,
-) -> Option<impl FnOnce() + Send + use<>> {
+) -> Option<impl FnOnce() -> Option<Record> + Send + use<>> {
     let (memory, trail, reach) = reports.recall.take()?;
     let (found, failed) = reports.python.as_ref()?;
     let unreadable = |finding: &Diagnostic| finding.rule == UNREADABLE;
@@ -80,7 +80,7 @@ pub(super) fn remember_lint(
     let said = python::repeatable_warnings()?;
     let code = reports.python_code;
     let answer = memory::Linted::new(code, found, scan, scripts, said)?;
-    Some(move || _ = memory.keep(trail, &reach, &answer))
+    Some(move || memory.record(trail, &reach, &answer))
 }
 
 pub(super) fn say(said: &[String]) -> Result<()> {
@@ -123,7 +123,7 @@ pub(super) fn remember_format(
     codes: &[u8],
     selected: Option<Vec<PathBuf>>,
     known: Option<((python::Reach, python::BlockKeys), &Ruff)>,
-) -> Option<impl FnOnce() + Send + use<>> {
+) -> Option<impl FnOnce() -> Option<Record> + Send + use<>> {
     let mut selected = selected?;
     let ((reach, blocks), ruff) = known?;
     let repeatable = ruff.captured.as_ref().map_or(codes.is_empty(), |captured| {
@@ -155,10 +155,11 @@ pub(super) fn remember_format(
                 || size.is_none_or(|size| *size > crate::skipped::MAX_BYTES)
         });
         drop(sizes);
-        if held {
-            answer.selected = selected;
-            _ = memory.keep(trail, &reach, &answer);
+        if !held {
+            return None;
         }
+        answer.selected = selected;
+        memory.record(trail, &reach, &answer)
     })
 }
 
