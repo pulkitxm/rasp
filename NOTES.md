@@ -52,10 +52,11 @@ Choices made where the task left room.
 - `rasp lint --fix` asks RuboCop which findings of a refused file it would
   correct with the settings of the project, and throws the corrections away. Only
   findings of those cops name the kind of file. When RuboCop fails, every finding
-  that it calls correctable does.
-- When RuboCop stops before the last file, such as on a broken `.rubocop.yml` in a
-  folder, `rasp lint` names each file that it did not reach and fails. It showed
-  no problems before.
+  that it calls correctable does. The built-in Ruby cops are asked the same way.
+- The fixes of the built-in Ruby cops are saved together with those of the other
+  linters, so an edit made while rasp ran is kept.
+- An installed RuboCop that ends with a code above 1 and does not name a broken cop
+  fails the run, also when its report covers every file.
 - A script over 128 KB, one with more than 1,000 levels of brackets, one with a syntax error,
   and every script in a build without the `js` feature are not parsed. Everything
   between the first and the last back quote then counts as a value.
@@ -104,16 +105,10 @@ Not done, and the same on main:
 - `hostile_trees` has one test that fails when it runs as root, because root can
   read every file.
 
-- A cop that crashes is not named when RuboCop itself goes on. When RuboCop
-  cannot start in any project, `rasp lint` names the first reason and exits `2`.
-
 Not done, and new:
 
 - A C# file is left alone when a string of several lines has strings in its
   holes, so its other trailing blanks are reported and not removed.
-- When RuboCop stops at a broken `.rubocop.yml`, the files that it excludes are
-  named too, because it did not say which they are.
-
 - An apostrophe in a comment of a `justfile` recipe that is not a shell script
   makes rasp report the blanks of the file and not remove them.
 - A Lua string of several lines inside an nginx file loses its trailing blanks, as

@@ -1,0 +1,20 @@
+plugins:
+  - rubocop-performance
+  - standard-custom
+
+AllCops:
+  NewCops: enable
+  SuggestExtensions: false
+  TargetRubyVersion: 3.4
+
+Performance/BigDecimalWithNumericArgument:
+  Enabled: true
+
+Performance/BlockGivenWithExplicitBlock:
+  Enabled: true
+
+Performance/IoReadlines:
+  Enabled: true
+
+Standard/BlockSingleLineBraces:
+  Enabled: true

@@ -72,7 +72,8 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
 }
 
 pub(crate) fn is_name(text: &str) -> bool {
-    paths_in(&[text]).is_some_and(|paths| paths.iter().any(|path| path == Path::new(text)))
+    text != "-"
+        && paths_in(&[text]).is_some_and(|paths| paths.iter().any(|path| path == Path::new(text)))
 }
 
 impl Invocation {
