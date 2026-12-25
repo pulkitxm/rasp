@@ -403,10 +403,7 @@ class RunTest(unittest.TestCase):
             if entry["class"] == "lost finding" and entry.get("issue") != 794:
                 self.assertIsInstance(entry["count"], int)
         unlike = dict.fromkeys(("count", "files", "issue", "reason"))
-        keys = [
-            json.dumps({**entry, **unlike})
-            for entry in known
-        ]
+        keys = [json.dumps({**entry, **unlike}) for entry in known]
         self.assertEqual(len(set(keys)), len(keys))
         self.assertTrue(all(len(repo["commit"]) == 40 for repo in repos))
         self.assertEqual(len({repo["name"] for repo in repos}), len(repos))
