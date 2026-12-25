@@ -6,7 +6,7 @@ use std::process::{
     ChildStderr, ChildStdin, ChildStdout, Command, ExitCode, ExitStatus, Output, Stdio,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -386,6 +386,8 @@ static ENDING: AtomicBool = AtomicBool::new(false);
 static COMPANIONS: Mutex<BTreeMap<u32, PathBuf>> = Mutex::new(BTreeMap::new());
 
 static WHOLE_PROJECT: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+
+static LEFTOVERS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 static STOPS_WHOLE_PROJECTS: OnceLock<()> = OnceLock::new();
 
@@ -883,10 +885,56 @@ pub(crate) fn stops_whole_projects() -> bool {
     STOPS_WHOLE_PROJECTS.get().is_some()
 }
 
-pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
-    if !stops_whole_projects() {
-        return command.output();
+pub(crate) struct Leftover(PathBuf);
+
+impl Leftover {
+    pub(crate) fn of_a_child(path: &Path) -> Self {
+        watch_signals();
+        #[cfg(windows)]
+        clean_up_after_ctrl_c();
+        _ = leftovers().insert(path.to_path_buf());
+        Self(path.to_path_buf())
     }
+}
+
+impl Drop for Leftover {
+    fn drop(&mut self) {
+        let mut leftovers = leftovers();
+        if leftovers.remove(&self.0) {
+            drop(std::fs::remove_file(&self.0));
+        }
+    }
+}
+
+fn leftovers() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    LEFTOVERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn remove_leftovers() {
+    let left = std::mem::take(&mut *leftovers());
+    for path in left {
+        drop(std::fs::remove_file(path));
+    }
+}
+
+#[cfg(windows)]
+#[expect(
+    clippy::exit,
+    reason = "the handler runs on its own thread and ends the process as Ctrl+C would"
+)]
+pub(crate) fn clean_up_after_ctrl_c() {
+    const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
+    static WATCHING: std::sync::Once = std::sync::Once::new();
+    WATCHING.call_once(|| {
+        drop(ctrlc::set_handler(|| {
+            let _trials = crate::write::no_more_trials()();
+            remove_leftovers();
+            std::process::exit(STATUS_CONTROL_C_EXIT.cast_signed());
+        }));
+    });
+}
+
+pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     watch_signals();
     let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
     let mut child = crate::tools::managed::spawn(
@@ -1830,6 +1878,7 @@ pub(crate) fn watch_signals() {
                         let starting = STARTING.write().unwrap_or_else(PoisonError::into_inner);
                         let whole = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
                         stop_whole_projects(&whole);
+                        remove_leftovers();
                         let trials = take_trials_back();
                         let build = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
                         if let Some(build) = *build {

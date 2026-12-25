@@ -436,7 +436,7 @@ fn crossing(part: &str) -> String {
 }
 
 #[derive(Default)]
-struct Included(BTreeMap<PathBuf, Option<Vec<Excludes>>>);
+pub(super) struct Included(BTreeMap<PathBuf, Option<Vec<Excludes>>>);
 
 impl Included {
     fn excludes(&mut self, folder: &Path) -> Option<&[Excludes]> {
@@ -459,7 +459,7 @@ impl Included {
                 .is_some_and(|parent| self.leaves_out(holder, parent))
     }
 
-    fn leaves_out(&mut self, target: &Path, file: &Path) -> bool {
+    pub(super) fn leaves_out(&mut self, target: &Path, file: &Path) -> bool {
         for folder in file.ancestors().skip(1) {
             let Some(sets) = self.excludes(folder) else {
                 continue;

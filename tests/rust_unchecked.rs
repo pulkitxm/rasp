@@ -2004,3 +2004,118 @@ fn rustup_installs_no_toolchain_unless_asked() {
         std::fs::remove_file(&seen).unwrap();
     }
 }
+
+#[test]
+fn a_rust_file_whose_fixes_are_taken_back_is_named() {
+    let used = "use std::fmt::Write;\npub fn shared() -> u8 {\n    1\n}\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        (
+            "a/src/main.rs",
+            "include!(\"shared.rs\");\nfn main() {\n    println!(\"{}\", shared());\n}\n",
+        ),
+        ("a/src/shared.rs", used),
+        ("b/Cargo.toml", &package("b", "")),
+        (
+            "b/src/main.rs",
+            "include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../a/src/shared.rs\"));\nfn main() {\n    let mut s = String::new();\n    _ = write!(s, \"{}\", shared());\n}\n",
+        ),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let read = |rel: &str| std::fs::read_to_string(project.root().join(rel)).unwrap();
+    assert_eq!(read("a/src/shared.rs"), used);
+    let told = "a/src/shared.rs was not fixed, because the project no longer compiled with the fixes of clippy";
+    assert!(report.stderr.contains(told), "{}", report.stderr);
+}
+
+#[test]
+fn a_broken_example_does_not_keep_the_library_from_being_fixed() {
+    let example = format!("fn main() {{\n    let _: u8 = \"\";\n}}\n{RETURNS}");
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/lib.rs", "pub mod one;\n"),
+        ("src/one.rs", RETURNS),
+        ("examples/b.rs", &example),
+    ]);
+    let read = |rel: &str| std::fs::read_to_string(project.root().join(rel)).unwrap();
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let fixed = RETURNS.replace("return 1;", "1");
+    assert_eq!(read("src/one.rs"), fixed, "{}", report.stderr);
+    assert_eq!(read("examples/b.rs"), example);
+    std::fs::write(project.root().join("src/one.rs"), RETURNS).unwrap();
+    std::fs::write(
+        project.root().join("src/main.rs"),
+        "mod one;\nfn main() {\n    let _: u8 = \"\";\n}\n",
+    )
+    .unwrap();
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    assert_eq!(read("src/one.rs"), RETURNS, "{}", report.stderr);
+}
+
+#[test]
+fn a_denied_lint_with_an_error_number_does_not_stop_the_fixes_of_its_crate() {
+    let unsafe_code = "/// # Safety\n/// `p` must be valid.\npub unsafe fn read(p: *const u8) -> u8 {\n    let first = *p;\n    first + *p\n}\n";
+    for (attribute, rest) in [
+        ("#![deny(unsafe_op_in_unsafe_fn)]\n", ""),
+        ("", "\n[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\n"),
+    ] {
+        let project = Project::new(&[
+            ("Cargo.toml", &package("app", rest)),
+            (
+                "src/lib.rs",
+                &format!("{attribute}pub mod one;\n{unsafe_code}"),
+            ),
+            ("src/one.rs", RETURNS),
+        ]);
+        let report = project.lint_paths(&["."], &[]);
+        assert_eq!(report.code, Some(1), "{}", report.stderr);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        assert_eq!(report.findings, 3, "{:?}", report.rules);
+        let report = project.lint_paths(&["--fix", "."], &[]);
+        assert_eq!(report.code, Some(0), "{}", report.stderr);
+        assert_eq!(report.findings, 0, "{:?}", report.rules);
+        let read = |rel: &str| std::fs::read_to_string(project.root().join(rel)).unwrap();
+        let lib = read("src/lib.rs");
+        assert!(lib.contains("u8 { unsafe {\n"), "{lib}");
+        let one = read("src/one.rs");
+        assert_eq!(one, RETURNS.replace("return 1;", "1"), "{}", report.stderr);
+    }
+}
+
+#[test]
+fn a_finding_in_included_documentation_is_shown_with_its_crate() {
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        (
+            "src/lib.rs",
+            "#![doc = include_str!(\"../README.md\")]\npub mod one;\n",
+        ),
+        ("src/one.rs", ""),
+        ("README.md", "# App\n\n- one\nlazy\n  - two\n text\n"),
+        (".gitignore", "generated.md\n"),
+    ]);
+    let found = |paths: &[&str]| {
+        let report = project.lint_paths(paths, &[]);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        report.rules
+    };
+    let shown = [
+        "README.md:4 clippy/doc_lazy_continuation",
+        "README.md:6 clippy/doc_lazy_continuation",
+    ];
+    assert_eq!(found(&["."]), shown);
+    assert_eq!(found(&["src/lib.rs"]), shown);
+    assert_eq!(found(&["src/one.rs"]), [""; 0]);
+    let readme = project.root().join("README.md");
+    std::fs::rename(readme, project.root().join("generated.md")).unwrap();
+    std::fs::write(
+        project.root().join("src/lib.rs"),
+        "#![doc = include_str!(\"../generated.md\")]\npub mod one;\n",
+    )
+    .unwrap();
+    assert_eq!(found(&["."]), [""; 0]);
+}

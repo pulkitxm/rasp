@@ -728,6 +728,7 @@ struct Offer {
 #[derive(Default)]
 struct Run {
     found: Vec<Found>,
+    included: BTreeMap<String, BTreeSet<PathBuf>>,
     offered: Vec<Offer>,
     broken: BTreeSet<Breakage>,
     errors: Vec<CrateError>,
@@ -945,6 +946,13 @@ impl Run {
         if message.level == "error" && !message.is_a_summary() {
             self.record_error(&from, &path, &message);
         }
+        if message.primary().is_some()
+            && Path::new(&path).extension() != Some("rs".as_ref())
+            && let Some(target) = &from.target
+        {
+            let by = self.included.entry(path.clone()).or_default();
+            _ = by.insert(target.clone());
+        }
         let told = message.rendered.as_deref().unwrap_or(from.line);
         let told = message.primary().map_or_else(
             || told.to_owned(),
@@ -1120,7 +1128,20 @@ impl Message {
     }
 
     fn stops_the_crate(&self) -> bool {
-        self.level == "error" && (self.code() == "rustc" || compile_error(self.code()))
+        self.level == "error"
+            && (self.code() == "rustc" || (compile_error(self.code()) && !self.is_a_lint()))
+    }
+
+    fn is_a_lint(&self) -> bool {
+        let names_a_lint = |note: &Note| {
+            let text = note.message.as_str();
+            text == "the lint level is defined here"
+                || text.starts_with("requested on the command line with `-")
+                || (text.starts_with("`-") && text.contains("` implied by `-"))
+                || (text.starts_with("`#[") && text.ends_with(" on by default"))
+                || text.contains("/rust-2024/unsafe-op-in-unsafe-fn.html")
+        };
+        self.code() == "E0170" || self.children.iter().any(names_a_lint)
     }
 }
 
@@ -1260,9 +1281,12 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let lock = workspace.root.join("Cargo.lock");
     let had_lock = lock.is_file();
     let is_kept = !ignored(root, &lock);
-    if !had_lock && is_kept {
-        may_write_lock(&workspace.root)?;
-    }
+    let made_by_cargo = (!had_lock && is_kept)
+        .then(|| {
+            may_write_lock(&workspace.root)?;
+            Ok::<_, anyhow::Error>(crate::child::Leftover::of_a_child(&lock))
+        })
+        .transpose()?;
     let locked = had_lock && is_kept;
     let target = private_target(root, &workspace.root, &workspace.target);
     let command = |selection: &[&str]| {
@@ -1298,9 +1322,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let untested = (!lacking.is_empty())
         .then(|| keep_going(cargo, &command(&harness::selection(packages))))
         .transpose()?;
-    if !had_lock && lock.is_file() && is_kept {
-        drop(std::fs::remove_file(&lock));
-    }
+    drop(made_by_cargo);
     let said = String::from_utf8_lossy(&output.stderr);
     if locked && has_failed && lockfile_refused(&said) {
         return Ok(Run {
@@ -1386,6 +1408,10 @@ pub(crate) fn available() -> bool {
 
 const FIX_PASSES: usize = 4;
 
+const BREAKS: &str = "the project no longer compiled with the fixes of clippy";
+
+const NOT_CONFIRMED: &str = "cargo clippy stopped before it checked the fixes";
+
 struct Edit {
     packages: BTreeSet<String>,
     names: Vec<String>,
@@ -1437,6 +1463,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     shared.extend(linked_to_several(files, &checked, &held));
     let mut fixed = BTreeSet::new();
     let mut left = Left::new();
+    let mut notes = Vec::new();
     for (workspace, own, offered) in checked {
         let Some(offered) = offered else {
             continue;
@@ -1447,13 +1474,16 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             .map(|file| crate::engine::relative(root, file))
             .collect();
         let check = || check(&cargo, root, &workspace, &own, online);
-        let outcome = (&mut fixed, &mut left);
+        let outcome = (&mut fixed, &mut left, &mut notes);
         if let Err(error) = fix_workspace(root, &workspace, offered, &check, wanted, outcome) {
             result.fail(error);
         }
     }
     fixed.retain(|path| !left.contains_key(path));
     result.files = fixed.len();
+    for note in notes {
+        result.note(note);
+    }
     for (path, error) in left {
         result.fail(Unsaved::new(&root.join(path), error));
     }
@@ -1573,12 +1603,12 @@ fn fix_workspace(
     (mut before, mut offered): Checked,
     check: &dyn Fn() -> Result<Checked>,
     mut wanted: BTreeSet<String>,
-    (fixed, left): (&mut BTreeSet<String>, &mut Left),
+    (fixed, left, notes): (&mut BTreeSet<String>, &mut Left, &mut Vec<String>),
 ) -> Result<()> {
     let mut known = (offered.broken.clone(), offered.unchecked(workspace));
     let twins = twins(root, before.keys());
     for _ in 0..FIX_PASSES {
-        let applied = apply(root, (workspace, &twins), &wanted, &before, offered);
+        let applied = apply(root, (workspace, &twins), &wanted, &before, &offered);
         left.extend(applied.left);
         wanted.retain(|path| !left.contains_key(path));
         let mut edits = applied.done;
@@ -1604,10 +1634,10 @@ fn fix_workspace(
                 );
             }
             let new = (&run.broken - &known.0, &run.unchecked(workspace) - &known.1);
-            let guilty = if new.0.is_empty() && new.1.is_empty() {
-                unverified(root, workspace, &run, &edits)
+            let (guilty, why) = if new.0.is_empty() && new.1.is_empty() {
+                (unverified(root, workspace, &run, &edits), NOT_CONFIRMED)
             } else {
-                culprits(&edits, &new)
+                (culprits(&edits, &new), BREAKS)
             };
             if guilty.is_empty() {
                 break (read, run);
@@ -1618,6 +1648,7 @@ fn fix_workspace(
                 .partition(|(path, _)| guilty.contains(path));
             for name in taken_back.values().flat_map(|edit| &edit.names) {
                 _ = wanted.remove(name);
+                notes.push(format!("{name} was not fixed, because {why}"));
             }
             undo(root, taken_back.into_keys(), left);
         };
@@ -1692,18 +1723,22 @@ fn apply(
     (workspace, twins): (&Workspace, &Twins),
     wanted: &BTreeSet<String>,
     read: &Digests,
-    fixes: Run,
+    fixes: &Run,
 ) -> Applied {
     let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
+    let holders = (!fixes.broken.is_empty()).then(|| Holders::of(workspace, fixes));
+    let is_read = |path: &str| {
+        holders
+            .as_ref()
+            .is_none_or(|holders| holders.missed(&root.join(path)).is_empty())
+    };
     for Offer {
         package,
         suggestion,
         ..
-    } in fixes.offered
+    } in &fixes.offered
     {
-        if fixes.broken.iter().any(|known| known.package == package) {
-            continue;
-        }
+        let is_broken = fixes.broken.iter().any(|known| known.package == *package);
         let paths: BTreeSet<String> = suggestion
             .solutions
             .iter()
@@ -1713,7 +1748,10 @@ fn apply(
         if paths.len() > 1 {
             continue;
         }
-        for path in paths.into_iter().filter(|path| wanted.contains(path)) {
+        for path in paths {
+            if !wanted.contains(&path) || (is_broken && !is_read(&path)) {
+                continue;
+            }
             by_file
                 .entry(path)
                 .or_insert_with(|| (package.clone(), Vec::new()))
@@ -2044,11 +2082,40 @@ fn lint_workspace(
             || (manifest_of(file).is_none() && (run.compiled.has(file) || is_found()));
         is_read.then_some(path)
     }));
-    linted.found.extend(
-        run.found
-            .into_iter()
-            .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
-    );
+    let included = included_by(root, workspace, &asked, run.included);
+    linted.found.extend(run.found.into_iter().filter(|item| {
+        item.rule == "cargo/lockfile"
+            || wanted.contains(&item.path)
+            || included.contains(&item.path)
+    }));
+}
+
+fn included_by(
+    root: &Path,
+    workspace: &Workspace,
+    asked: &[&PathBuf],
+    mut included: BTreeMap<String, BTreeSet<PathBuf>>,
+) -> BTreeSet<String> {
+    if included.is_empty() {
+        return BTreeSet::new();
+    }
+    let real_root = canonical(root);
+    let built = [Some(&workspace.target), workspace.build_directory.as_ref()];
+    let built: Vec<PathBuf> = built
+        .into_iter()
+        .flatten()
+        .map(|dir| canonical(dir))
+        .collect();
+    included.retain(|path, _| {
+        let file = canonical(&root.join(path));
+        file.starts_with(&real_root) && !built.iter().any(|built| file.starts_with(built))
+    });
+    let asked: BTreeSet<PathBuf> = asked.iter().map(|file| canonical(file)).collect();
+    included
+        .into_iter()
+        .filter(|(path, by)| !by.is_disjoint(&asked) && !ignored(root, Path::new(path)))
+        .map(|(path, _)| path)
+        .collect()
 }
 
 fn once(found: Vec<Found>) -> Vec<Found> {
