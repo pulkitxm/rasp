@@ -54,8 +54,11 @@ const DEFAULTS: &[&str] = &["fail_fast", "stage_fixed"];
 
 fn does(command: &str, verb: &str) -> bool {
     const OTHERWISE: &[&str] = &["-h", "--help", "--plan"];
-    !command.contains("||")
-        && command.split(['&', '|', ';', '\n']).any(|part| {
+    let command = command.trim();
+    let decides =
+        !command.replace("&&", "\n\n").contains(['&', '|', ';']) && !command.contains('\n');
+    decides
+        && command.split("&&").any(|part| {
             let mut words = part.split_whitespace();
             let first = words.find(|word| !word.contains('='));
             let given: Vec<&str> = words.collect();
@@ -376,6 +379,10 @@ mod tests {
             ("rasp ci import", "ci"),
             ("echo rasp ci", "ci"),
             ("rasp ci || true", "ci"),
+            ("rasp ci | tail -20", "ci"),
+            ("rasp ci; echo done", "ci"),
+            ("rasp ci &", "ci"),
+            ("rasp ci\necho done", "ci"),
             ("rasp ci --plan", "ci"),
             ("rasp ci -h", "ci"),
             ("rasp lint docs", "lint"),

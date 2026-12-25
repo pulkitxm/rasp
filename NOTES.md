@@ -63,6 +63,8 @@ Goal: run a project's CI on the developer's machine, so hosted CI has less to do
 - The hooks are ordinary `[hooks]` tables in `rasp.toml`, so a person can read and change them. Uninstall removes only commands that are exactly what the install wrote; one with a setting or a comment of the user stays and is named.
 - pre-push compares with the commit the remote has. When that commit is unknown here, is no ancestor of the pushed one (a force push), or the push brings a new root, the whole pipeline runs.
 - A changed file outside every package runs the whole pipeline, although `--affected` alone would not: a root config can change every package. Markdown is the exception. A file outside the folder of the workspace counts as well.
+- An empty list of refs means that git has nothing to push only when the script rasp installed calls the hook (`RASP_CALLED_BY_GIT`). In a script of someone else an earlier command may have read the list, so the commit is compared with the upstream branch.
+- A command in front of `|`, `;` or `&` is no cover: the shell drops its exit code.
 - git has one hooks folder for each repository, so the hooks of a project in a subfolder go into the `rasp.toml` at the top, with `root` set to the subfolder, and run with its settings. A hooks folder outside the repository is refused without `--force`, because other projects may use it.
 - A command counts as cover only when it runs the whole check: `rasp ci --job unit`, `rasp lint docs` or a command with `glob`, `skip` or another `root` does not.
 - Pushed commits that are not checked out are named and not checked: rasp runs on the work tree and never checks out anything.

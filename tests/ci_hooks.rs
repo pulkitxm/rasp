@@ -456,6 +456,38 @@ fn a_push_with_nothing_to_push_runs_nothing() {
 }
 
 #[test]
+fn a_script_that_already_read_the_refs_does_not_let_a_push_through() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    commit(&root, "start");
+    drop(git(&root, &["push", "-q", "-u", "origin", "main"]));
+    let installed = read(&root, ".git/hooks/pre-push");
+    assert!(installed.contains("RASP_CALLED_BY_GIT=1"), "{installed}");
+    write(
+        &root,
+        ".git/hooks/pre-push",
+        &format!(
+            "#!/bin/sh\ncat > /dev/null\nexec '{}' hooks run pre-push \"$@\"\n",
+            env!("CARGO_BIN_EXE_rasp").replace('\\', "/")
+        ),
+    );
+    write(&root, "tea.txt", "cold\n");
+    commit(&root, "broken");
+    let out = refused(&root, &["push", "-q"]);
+    assert!(out.contains("the push is stopped"), "{out}");
+}
+
+#[test]
+fn a_hooks_folder_of_the_project_may_not_exist_yet() {
+    let dir = shop(CONFIG);
+    let root = dir.path().join("shop");
+    drop(git(&root, &["config", "core.hooksPath", ".githooks/tea"]));
+    drop(rasp(&root, &["hooks", "install", "--local-ci"]));
+    assert!(root.join(".githooks/tea/pre-push").is_file());
+}
+
+#[test]
 fn uninstalling_keeps_what_the_user_wrote() {
     let own = "\n[hooks.pre-push]\ncommands = [\n  # first\n  { run = \"make a\" }, # tail a\n  # keep this: the CI takes 5 minutes\n  { name = \"local ci\", run = \"rasp ci --push\" }, # tail ours\n  # last\n  { run = \"make b\" },\n]\n";
     let dir = shop(&format!("{CONFIG}{own}"));

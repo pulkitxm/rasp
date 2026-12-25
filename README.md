@@ -109,7 +109,7 @@ rasp init --ci github
 
 ### Run your CI before you push
 
-Turn the CI you already have (GitHub Actions, GitLab CI, a Makefile, a justfile, a Taskfile or package.json scripts) into tasks in `rasp.toml`, then run it on your machine in parallel, with a cache:
+Turn the CI you already have (GitHub Actions, GitLab CI, a Makefile, a justfile, a Taskfile or package.json scripts) into tasks in `rasp.toml`, then run it on your machine, with a cache:
 
 ```bash
 rasp ci import

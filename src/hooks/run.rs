@@ -618,7 +618,8 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Proces
         .arg(ctx.hook)
         .args(ctx.args)
         .current_dir(&prepared.dir)
-        .env("RASP_HOOK", ctx.hook);
+        .env("RASP_HOOK", ctx.hook)
+        .env_remove(CALLED_BY_GIT);
     if ctx.pushes_nothing {
         _ = command.env(PUSHES_NOTHING, "1");
     }
@@ -858,6 +859,7 @@ fn restage_files(top: &Path, candidates: &[String], dirty: &BTreeSet<String>) ->
 const FIRST_BYTE: Duration = Duration::from_secs(30);
 pub(crate) const PUSH_REMOTE: &str = "RASP_PUSH_REMOTE";
 pub(crate) const PUSHES_NOTHING: &str = "RASP_PUSHES_NOTHING";
+pub(crate) const CALLED_BY_GIT: &str = "RASP_CALLED_BY_GIT";
 const BY_HAND: Duration = Duration::from_millis(500);
 
 #[derive(Debug)]
@@ -894,7 +896,8 @@ fn read_stdin(hook: &str, args: &[String]) -> (Option<Vec<u8>>, bool) {
         Piped::Terminal => (None, false),
         Piped::Silent => (Some(Vec::new()), false),
         Piped::Data(data) => {
-            let is_nothing = by_git && data.is_empty() && hook == "pre-push";
+            let is_first = by_git && std::env::var_os(CALLED_BY_GIT).is_some();
+            let is_nothing = is_first && data.is_empty() && hook == "pre-push";
             (Some(data), is_nothing)
         }
     }

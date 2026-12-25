@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::config::{GIT_HOOKS, Hooks};
 use super::git;
-use super::run::quote;
+use super::run::{CALLED_BY_GIT, quote};
 use crate::config;
 
 pub(crate) const MARKER: &str = ": rasp-managed-hook";
@@ -23,7 +23,7 @@ pub(crate) fn script(hook: &str) -> String {
             path.strip_prefix("//?/")
                 .map_or_else(|| path.clone(), str::to_owned)
         });
-    let mut text = format!("#!/bin/sh\n{MARKER}\n");
+    let mut text = format!("#!/bin/sh\n{MARKER}\n{CALLED_BY_GIT}=1\nexport {CALLED_BY_GIT}\n");
     _ = writeln!(
         text,
         "if [ -n \"$RASP_BIN\" ]; then exec \"$RASP_BIN\" hooks run {hook} \"$@\"; fi"
@@ -92,12 +92,21 @@ pub(crate) struct Shared {
     pub(crate) own: PathBuf,
 }
 
+fn resolved(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|there| {
+            let rest = path.strip_prefix(there).ok()?;
+            Some(there.canonicalize().ok()?.join(rest))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 pub(crate) fn shared_folder(top: &Path) -> Result<Option<Shared>> {
     let folder = top.join(git::hooks_dir(top)?);
     let common = top.join(git::text(top, &["rev-parse", "--git-common-dir"])?);
     let is_ours = [top, &common]
         .iter()
-        .any(|own| git::real(&folder).starts_with(git::real(own)));
+        .any(|own| resolved(&folder).starts_with(resolved(own)));
     Ok((!is_ours).then(|| Shared {
         folder,
         own: git::real(&common).join("hooks"),
