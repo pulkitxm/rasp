@@ -1059,3 +1059,37 @@ fn the_comments_around_a_parenthesis_in_a_template_type_stay_in_order() {
     let again = prettier::format_stdin(rasp, &["fmt"], "template.ts", &formatted);
     assert_eq!(String::from_utf8_lossy(&again.stdout), formatted);
 }
+
+#[test]
+fn comments_that_leave_the_parentheses_of_an_operand_are_printed_once() {
+    for source in [
+        include_str!("fixtures/fuzz/form-feed-behind-comment-in-operand-parentheses.ts"),
+        "type A = C & (//x\n/** @type {X} */ A | B);\n",
+        "type A = C & (/* a\nb */ /** @type {X} */ A | B);\n",
+        "type A = C | (// x\n/** @type {X} */ A | B);\n",
+        "type A = C & (// x\n/** j */ A | B);\n",
+    ] {
+        assert_matches_prettier("operand.ts", source);
+    }
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for (source, expected) in [
+        (
+            include_str!("fixtures/fuzz/type-tag-comment-behind-comment-in-operand-parentheses.ts"),
+            "type A = C /* a */ & /** @type {X} */ (A | B);\n",
+        ),
+        (
+            "type A = C | (/* a */ /** @type {X} */ A | B);\n",
+            "type A = C /* a */ | /** @type {X} */ (A | B);\n",
+        ),
+        (
+            "type A = C & /* a */ (/* b */ /** @type {X} */ A | B);\n",
+            "type A = C /* a */ /* b */ & /** @type {X} */ (A | B);\n",
+        ),
+    ] {
+        let output = prettier::format_stdin(rasp, &["fmt"], "operand.ts", source);
+        assert_eq!(output.status.code(), Some(0), "{source}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+        let again = prettier::format_stdin(rasp, &["fmt"], "operand.ts", expected);
+        assert_eq!(String::from_utf8_lossy(&again.stdout), expected);
+    }
+}
