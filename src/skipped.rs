@@ -552,6 +552,34 @@ pub(crate) fn walked(walk: &ignore::WalkBuilder) -> Vec<ignore::DirEntry> {
     found
 }
 
+pub(crate) fn of_our_walk(error: rasp_grep::ignore::Error) -> ignore::Error {
+    use rasp_grep::ignore::Error;
+
+    let boxed = |error: Box<Error>| Box::new(of_our_walk(*error));
+    match error {
+        Error::Partial(errors) => {
+            ignore::Error::Partial(errors.into_iter().map(of_our_walk).collect())
+        }
+        Error::WithLineNumber { line, err } => ignore::Error::WithLineNumber {
+            line,
+            err: boxed(err),
+        },
+        Error::WithPath { path, err } => ignore::Error::WithPath {
+            path,
+            err: boxed(err),
+        },
+        Error::WithDepth { depth, err } => ignore::Error::WithDepth {
+            depth,
+            err: boxed(err),
+        },
+        Error::Loop { ancestor, child } => ignore::Error::Loop { ancestor, child },
+        Error::Io(error) => ignore::Error::Io(error),
+        Error::Glob { glob, err } => ignore::Error::Glob { glob, err },
+        Error::UnrecognizedFileType(name) => ignore::Error::UnrecognizedFileType(name),
+        Error::InvalidDefinition => ignore::Error::InvalidDefinition,
+    }
+}
+
 pub(crate) fn walk_error(error: &ignore::Error) {
     ANY.store(true, Ordering::Relaxed);
     match error {

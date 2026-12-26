@@ -249,7 +249,7 @@ impl ParallelVisitor for Visitor<'_> {
     ) -> WalkState {
         match entry {
             Ok(entry) => self.visit_entry(&entry),
-            Err(error) => crate::skipped::walk_error(&reported(error)),
+            Err(error) => crate::skipped::walk_error(&crate::skipped::of_our_walk(error)),
         }
         WalkState::Continue
     }
@@ -275,34 +275,6 @@ impl<'s> ParallelVisitorBuilder<'s> for Spawner<'s> {
             found: Found::default(),
             sink: self.sink,
         })
-    }
-}
-
-fn reported(error: rasp_grep::ignore::Error) -> ignore::Error {
-    use rasp_grep::ignore::Error;
-
-    let boxed = |error: Box<Error>| Box::new(reported(*error));
-    match error {
-        Error::Partial(errors) => {
-            ignore::Error::Partial(errors.into_iter().map(reported).collect())
-        }
-        Error::WithLineNumber { line, err } => ignore::Error::WithLineNumber {
-            line,
-            err: boxed(err),
-        },
-        Error::WithPath { path, err } => ignore::Error::WithPath {
-            path,
-            err: boxed(err),
-        },
-        Error::WithDepth { depth, err } => ignore::Error::WithDepth {
-            depth,
-            err: boxed(err),
-        },
-        Error::Loop { ancestor, child } => ignore::Error::Loop { ancestor, child },
-        Error::Io(error) => ignore::Error::Io(error),
-        Error::Glob { glob, err } => ignore::Error::Glob { glob, err },
-        Error::UnrecognizedFileType(name) => ignore::Error::UnrecognizedFileType(name),
-        Error::InvalidDefinition => ignore::Error::InvalidDefinition,
     }
 }
 

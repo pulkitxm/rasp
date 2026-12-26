@@ -69,6 +69,57 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
 }
 
 #[test]
+fn no_config_is_lost_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for number in 0..60 {
+        let folder = dir.path().join(format!("d{number}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, text) in [
+            (".gitignore", "ignored.py\n"),
+            ("ignored.py", "import os\n"),
+            (".clang-format", "IndentWidth: 8\n"),
+            ("a.c", "int main() {\n        return 0;\n}\n"),
+            (".swiftlint.yml", "disabled_rules:\n  - force_cast\n"),
+            ("a.swift", "let number = text as! String\n"),
+            (".rubocop.yml", "AllCops:\n  DisabledByDefault: true\n"),
+            ("a.rb", "a = 1\n"),
+            ("pubspec.yaml", "name: a\nenvironment:\n  sdk: ^3.5.0\n"),
+            ("analysis_options.yaml", "formatter:\n  page_width: 40\n"),
+            ("a.dart", "void main() {\n  print('a');\n}\n"),
+            (
+                ".tflint.hcl",
+                "rule \"terraform_unused_declarations\" {\n  enabled = false\n}\n",
+            ),
+            ("main.tf", "variable \"a\" {\n  type = string\n}\n"),
+            (".hadolint.yaml", "ignored:\n  - DL3003\n  - DL3006\n"),
+            ("Dockerfile", "FROM debian\nRUN cd /tmp\n"),
+            (
+                ".editorconfig",
+                "[*.js]\nindent_style = space\nindent_size = 4\n",
+            ),
+            ("a.js", "if (a) {\n    b();\n}\n"),
+            ("typos.toml", "[default.extend-words]\nteh = \"teh\"\n"),
+            ("a.txt", "teh\n"),
+            ("package.json", "{ \"name\": \"a\", \"main\": \"a.js\" }\n"),
+        ] {
+            std::fs::write(folder.join(name), text).unwrap();
+        }
+    }
+    for args in ["lint --quiet", "fmt --check", "spell d1", "deadcode"] {
+        let expected = limited(dir.path(), 256, args).output().unwrap();
+        for _ in 0..4 {
+            let output = limited(dir.path(), 9, args).output().unwrap();
+            let text = said(&output);
+            assert!(!text.contains("cannot read"), "{args}: {text}");
+            assert!(!text.contains("open files"), "{args}: {text}");
+            assert_eq!(output.status, expected.status, "{args}: {text}");
+            assert_eq!(lines(&output), lines(&expected), "{args}: {text}");
+        }
+    }
+}
+
+#[test]
 fn every_program_starts_when_few_files_may_be_open() {
     let dir = tempfile::tempdir().unwrap();
     for number in 0..60 {

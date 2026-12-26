@@ -291,7 +291,10 @@ impl GitignoreBuilder {
     pub fn add<P: AsRef<Path>>(&mut self, path: P) -> Option<Error> {
         let path = path.as_ref();
         let file = match once_a_file_is_free(|| File::open(path)) {
-            Err(err) => return Some(Error::Io(err).with_path(path)),
+            Err(err) => {
+                rasp_write::name(path, &err);
+                return Some(Error::Io(err).with_path(path));
+            }
             Ok(file) => file,
         };
         log::debug!("opened gitignore file: {}", path.display());
@@ -423,7 +426,7 @@ pub fn gitconfig_excludes_path() -> Option<PathBuf> {
 }
 
 fn contents(path: &Path) -> Option<Vec<u8>> {
-    once_a_file_is_free(|| std::fs::read(path)).ok()
+    rasp_write::named(path, once_a_file_is_free(|| std::fs::read(path)))
 }
 
 fn gitconfig_global_env_contents() -> Option<Vec<u8>> {

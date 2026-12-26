@@ -511,7 +511,19 @@ fn is_vendored(base: &Path, file: &Path, vendored: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Saved, compare};
+    use std::io::{Error, ErrorKind};
+
+    use super::{Saved, compare, differs_on_disk};
+
+    #[test]
+    fn what_the_command_line_finds_on_disk_is_said() {
+        let said = |disk| differs_on_disk(&disk).unwrap_or_default();
+        assert_eq!(said(Ok(b"a\n".to_vec())), "");
+        assert_eq!(said(Err(Error::from(ErrorKind::NotFound))), "");
+        assert!(said(Ok(b"\xe9\n".to_vec())).contains("not valid UTF-8"));
+        let closed = said(Err(Error::from(ErrorKind::PermissionDenied)));
+        assert!(closed.contains("cannot be read"), "{closed}");
+    }
 
     #[test]
     fn a_saved_file_is_known_by_its_lines() {

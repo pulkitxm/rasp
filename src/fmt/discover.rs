@@ -413,7 +413,12 @@ impl Resolver {
                 let dir = path.parent().unwrap_or(root);
                 let mut builder = GitignoreBuilder::new(dir);
                 _ = builder.case_insensitive(true)?;
-                if let Some(error) = builder.add(&path) {
+                let added = rasp_write::once_a_file_is_free(|| {
+                    let error = builder.add(&path);
+                    let refused = error.as_ref().and_then(rasp_write::refusal_in_walk);
+                    refused.map_or(Ok(error), Err)
+                })?;
+                if let Some(error) = added {
                     bail!("invalid ignore file {}: {error}", path.display());
                 }
                 ignores.push(builder.build()?);
@@ -763,6 +768,12 @@ impl Resolver {
                 Origin::Oxfmt => above.find_map(read).into_iter().collect(),
                 Origin::Defaults | Origin::Prettier => self.editorconfigs(dir),
             };
+            let mut files = dir.ancestors().map(|dir| dir.join(".editorconfig"));
+            if crate::skipped::any()
+                && let Some(unread) = files.find(|file| crate::skipped::is_needed(file))
+            {
+                bail!("cannot read {}", unread.display());
+            }
             options.layer(&editorconfig_options(path, &configs, unlimited));
         }
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {

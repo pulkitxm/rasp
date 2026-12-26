@@ -334,3 +334,30 @@ pub(crate) fn identity(files: &[PathBuf], treatment: impl Fn(&Path) -> String) -
         .collect();
     format!("{treated:?}")
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    #[test]
+    fn a_file_is_left_alone_when_its_build_cannot_be_read() {
+        for (build, source) in [("pom.xml", "A.java"), ("build.gradle.kts", "A.kt")] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir(dir.path().join(".git")).unwrap();
+            let build = dir.path().join(build);
+            std::fs::write(&build, "").unwrap();
+            std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0)).unwrap();
+            if std::fs::File::open(&build).is_ok() {
+                return;
+            }
+            let source = dir.path().join(source);
+            let left = if source.extension().is_some_and(|ext| ext == "kt") {
+                super::kotlin_by_ktlint(&source)
+            } else {
+                super::java_style(&source, None).map(|_| ())
+            };
+            let reason = left.unwrap_err().to_string();
+            assert!(reason.contains("cannot be read"), "{reason}");
+        }
+    }
+}

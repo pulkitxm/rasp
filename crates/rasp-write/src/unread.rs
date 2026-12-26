@@ -3,7 +3,7 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 use std::sync::OnceLock;
 
-use crate::free::once_a_file_is_free;
+use crate::free::{innermost, once_a_file_is_free};
 
 pub type Unread = fn(path: &Path, error: &io::Error);
 
@@ -42,7 +42,7 @@ pub fn name(path: &Path, error: &io::Error) {
     if !is_out_of_reach(path, error)
         && let Some(name) = UNREAD.get()
     {
-        name(path, error);
+        name(path, innermost(error));
     }
 }
 
@@ -105,7 +105,7 @@ pub fn walk(walk: &ignore::WalkBuilder) -> (Vec<ignore::DirEntry>, Vec<ignore::E
         for entry in walk.build() {
             match entry {
                 Ok(entry) => {
-                    errors.extend(entry.error().filter(|error| of_a_read(error)).cloned());
+                    errors.extend(unread_rules(&entry));
                     found.push(entry);
                 }
                 Err(error) => errors.push(error),
@@ -117,11 +117,15 @@ pub fn walk(walk: &ignore::WalkBuilder) -> (Vec<ignore::DirEntry>, Vec<ignore::E
     (found, errors)
 }
 
-fn of_a_read(error: &ignore::Error) -> bool {
-    match error {
-        ignore::Error::Partial(errors) => errors.iter().any(of_a_read),
-        error => error.is_io(),
+fn unread_rules(entry: &ignore::DirEntry) -> Option<ignore::Error> {
+    let rules = [".gitignore", ".ignore", ".raspignore"];
+    if !rules.iter().any(|name| entry.file_name() == *name) {
+        return None;
     }
+    let path = entry.path().to_path_buf();
+    let error = std::fs::File::open(&path).err()?;
+    let err = Box::new(ignore::Error::Io(error));
+    Some(ignore::Error::WithPath { path, err })
 }
 
 pub fn own_walk(builder: &ignore::WalkBuilder) -> Vec<ignore::DirEntry> {

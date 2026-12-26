@@ -187,7 +187,7 @@ fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignor
         Some(error) if error.is_io() => error.into_io_error().map_or(Ok(None), Err),
         added => Ok(added),
     });
-    errors.extend(added.ok().flatten());
+    errors.extend(rasp_write::named(file, added).flatten());
     builder.build().unwrap_or_else(|error| {
         errors.push(error);
         Gitignore::empty()

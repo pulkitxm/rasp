@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use ignore::{DirEntry, ParallelVisitorBuilder as _, WalkState};
+use rasp_grep::ignore::{
+    self as walking, DirEntry, ParallelVisitorBuilder as _, WalkBuilder, WalkState,
+};
 
 use crate::cache::{FileState, Stamp, look_into};
-use crate::{config, engine, memory, oxlint, python, tools};
+use crate::{config, engine, memory, oxlint, python};
 
 #[derive(Debug)]
 pub(crate) struct Entry {
@@ -226,16 +228,10 @@ struct Visitor<'a> {
     all: &'a Mutex<Walked>,
 }
 
-impl ignore::ParallelVisitor for Visitor<'_> {
-    fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
+impl walking::ParallelVisitor for Visitor<'_> {
+    fn visit(&mut self, entry: Result<DirEntry, walking::Error>) -> WalkState {
         match entry {
             Ok(entry) => {
-                if let Some(error) = entry
-                    .error()
-                    .filter(|error| rasp_write::refusal_in_walk(error).is_some())
-                {
-                    self.walked.errors.push(error.clone());
-                }
                 let kind = entry.file_type();
                 if let Some(trail) = &mut self.walked.trail {
                     trail.follow(entry.path(), kind.is_some_and(|kind| kind.is_dir()));
@@ -258,7 +254,10 @@ impl ignore::ParallelVisitor for Visitor<'_> {
                     self.walked.named_dirs.push(found);
                 }
             }
-            Err(error) => self.walked.errors.push(error),
+            Err(error) => {
+                let error = crate::skipped::of_our_walk(error);
+                self.walked.errors.push(error);
+            }
         }
         WalkState::Continue
     }
@@ -282,8 +281,8 @@ struct Visitors<'a> {
     followed: bool,
 }
 
-impl<'a> ignore::ParallelVisitorBuilder<'a> for Visitors<'a> {
-    fn build(&mut self) -> Box<dyn ignore::ParallelVisitor + 'a> {
+impl<'a> walking::ParallelVisitorBuilder<'a> for Visitors<'a> {
+    fn build(&mut self) -> Box<dyn walking::ParallelVisitor + 'a> {
         Box::new(Visitor {
             walked: Walked::new(self.followed),
             all: self.all,
@@ -336,7 +335,11 @@ fn walk_with(
 ) -> (Walked, LeftOut) {
     let all = Mutex::new(Walked::new(followed));
     let skipped = Arc::new(Mutex::new(LeftOut::default()));
-    if let Some(mut builder) = tools::walk_builder(dirs) {
+    if let Some((first, rest)) = dirs.split_first() {
+        let mut builder = WalkBuilder::new(first);
+        for dir in rest {
+            _ = builder.add(dir);
+        }
         let left_out = Arc::clone(&skipped);
         _ = builder
             .threads(threads)
@@ -397,7 +400,7 @@ impl Survey {
         let (named, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
             targets.iter().cloned().partition(|target| target.is_file());
         let wider = matches!(follow, Follow::PastGlobalIgnores)
-            && !ignore::gitignore::Gitignore::global().0.is_empty();
+            && !walking::gitignore::Gitignore::global().0.is_empty();
         let followed = !matches!(follow, Follow::Nothing);
         let (mut seen, mut left_out) = walk(&dirs, vendored, followed && !wider, true);
         let has_kept_texts = set_aside_kept_texts(&mut seen.files);
