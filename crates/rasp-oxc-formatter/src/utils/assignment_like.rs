@@ -567,10 +567,17 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     /// Reads the unprinted view, so it runs after `write_left`.
     /// An alias-level union sees the same comment and hands its indent over (`alias_union_breaks_after_operator`).
     fn right_has_leading_alignable_block_comment(&self, f: &JsFormatter<'_, 'a>) -> bool {
+        let comments = f.comments();
         self.right_start().is_some_and(|right_start| {
-            f.comments()
+            comments
                 .comments_before_iter(right_start)
-                .any(|comment| is_alignable_block_comment(comment, f.source_text()))
+                .find_map(|comment| {
+                    if is_alignable_block_comment(comment, f.source_text()) {
+                        return Some(true);
+                    }
+                    comments.is_type_cast_comment_followed_by_paren(comment).then_some(false)
+                })
+                .unwrap_or(false)
         })
     }
 
@@ -1364,6 +1371,7 @@ fn is_poorly_breakable_member_or_call_chain<'a>(
     // The outermost call and the number of calls, their nodes are created below once these checks pass
     let mut first_call = None;
     let mut call_count = 0;
+    let mut empty_calls = Vec::new();
 
     let mut expression = expression;
 
@@ -1378,6 +1386,9 @@ fn is_poorly_breakable_member_or_call_chain<'a>(
                 is_chain = true;
                 first_call.get_or_insert(&**call_expression);
                 call_count += 1;
+                if call_expression.arguments.is_empty() {
+                    empty_calls.push(&**call_expression);
+                }
                 &call_expression.callee
             }
             Expression::StaticMemberExpression(node) => {
@@ -1402,6 +1413,9 @@ fn is_poorly_breakable_member_or_call_chain<'a>(
                     ChainElement::CallExpression(call_expression) => {
                         first_call.get_or_insert(&**call_expression);
                         call_count += 1;
+                        if call_expression.arguments.is_empty() {
+                            empty_calls.push(&**call_expression);
+                        }
                         &call_expression.callee
                     }
                     ChainElement::TSNonNullExpression(assertion) => &assertion.expression,
@@ -1426,7 +1440,19 @@ fn is_poorly_breakable_member_or_call_chain<'a>(
         return true;
     };
 
-    if f.comments().has_comment_in_span(first_call.span) {
+    let comments = f.comments();
+    if comments.comments_in_range(first_call.span.start, first_call.span.end).iter().any(
+        |comment| {
+            !empty_calls.iter().any(|call| {
+                let callee_end = call
+                    .type_arguments
+                    .as_ref()
+                    .map_or(call.callee.span().end, |node| node.span.end);
+                let arguments_start = comments.position_after_character(callee_end, b'(');
+                Span::new(arguments_start, call.span.end).contains_inclusive(comment.span)
+            })
+        },
+    ) {
         return false;
     }
 

@@ -137,20 +137,27 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, IdentifierReference<'_>> {
                     _ => false,
                 }
             }
+            "await" => {
+                is_parenthesized_in_source(self.span, self.parent(), f)
+                    && (!self.is_in_function()
+                        || leftmost_container(self.span, self.parent(), f)
+                            .is_some_and(|container| starts_statement(container.node, f)))
+            }
             name => {
                 matches!(
                     name,
-                    "await"
-                        | "interface"
-                        | "module"
-                        | "using"
-                        | "yield"
-                        | "component"
-                        | "hook"
-                        | "type"
+                    "interface" | "module" | "using" | "yield" | "component" | "hook" | "type"
                 ) && needs_parens_in_cast_chain()
             }
         }
+    }
+}
+
+impl AstNode<'_, '_, IdentifierReference<'_>> {
+    fn is_in_function(&self) -> bool {
+        self.ancestors().any(|ancestor| {
+            matches!(ancestor, AstNodes::Function(_) | AstNodes::ArrowFunctionExpression(_))
+        })
     }
 }
 

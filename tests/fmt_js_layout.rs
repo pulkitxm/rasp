@@ -738,3 +738,58 @@ fn an_ignore_comment_before_the_brackets_of_a_type_keeps_its_node() {
         ],
     );
 }
+
+#[test]
+fn a_block_comment_behind_a_lone_type_argument_does_not_break_the_brackets() {
+    matches_prettier("hugged-type-argument-comment.ts");
+}
+
+#[test]
+fn a_call_with_only_a_comment_between_its_parentheses_stays_whole() {
+    matches_prettier("lone-comment-arguments.ts");
+}
+
+#[test]
+fn a_conditional_in_a_type_cast_is_no_part_of_the_conditional_around_it() {
+    matches_prettier("conditional-in-cast.js");
+}
+
+#[test]
+fn a_type_cast_around_a_conditional_with_jsx_keeps_its_parentheses() {
+    matches_prettier("jsx-conditional-in-cast.jsx");
+}
+
+#[test]
+fn a_comment_inside_the_parentheses_of_a_type_cast_stays_there() {
+    matches_prettier("comment-inside-cast.js");
+}
+
+#[test]
+fn a_comment_after_in_of_a_mapped_type_prints_above_the_union() {
+    matches_prettier("mapped-type-union-comment.ts");
+}
+
+#[test]
+fn a_language_comment_in_front_of_a_longer_expression_formats_no_template() {
+    matches_prettier("embedded-language-comment.ts");
+}
+
+#[test]
+fn a_curried_last_argument_with_a_pattern_stays_on_a_line_that_fits() {
+    matches_prettier("curried-last-argument.ts");
+}
+
+#[test]
+fn a_curried_template_starts_behind_the_last_arrow() {
+    matches_prettier("curried-template-body.ts");
+}
+
+#[test]
+fn declarations_that_are_the_body_of_a_loop_break_as_elsewhere() {
+    matches_prettier("declarations-in-loop-body.js");
+}
+
+#[test]
+fn a_comment_alone_in_the_dependencies_of_a_hook_breaks_the_call() {
+    matches_prettier("hook-comment-in-empty-dependencies.js");
+}

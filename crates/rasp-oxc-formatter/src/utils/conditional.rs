@@ -12,8 +12,11 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
     print::{host_pipe, sole_member},
-    utils::format_node_without_trailing_comments::{
-        FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
+    utils::{
+        format_node_without_trailing_comments::{
+            FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
+        },
+        typecast::is_cast_target,
     },
     write,
 };
@@ -171,7 +174,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
         let self_span = self.span();
 
         match self.parent() {
-            AstNodes::ConditionalExpression(parent) => {
+            AstNodes::ConditionalExpression(parent) if !is_cast_target(self_span, f) => {
                 let parent_expr = parent.as_ref();
                 if parent_expr.test.span() == self_span {
                     ConditionalLayout::NestedTest
@@ -196,7 +199,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
             }
             _ => {
                 let jsx_chain =
-                    f.context().source_type().is_jsx() && self.is_jsx_conditional_chain();
+                    f.context().source_type().is_jsx() && self.is_jsx_conditional_chain(f);
                 ConditionalLayout::Root { jsx_chain }
             }
         }
@@ -204,27 +207,29 @@ impl<'a> FormatConditionalLike<'a, '_> {
 
     /// Checks if this conditional expression contains JSX elements
     #[inline]
-    fn is_jsx_conditional_chain(&self) -> bool {
+    fn is_jsx_conditional_chain(&self, f: &JsFormatter<'_, 'a>) -> bool {
         #[inline]
-        fn has_jsx_expression(expr: &Expression) -> bool {
+        fn has_jsx_expression(expr: &Expression, f: &JsFormatter<'_, '_>) -> bool {
             match expr {
                 Expression::JSXElement(_) | Expression::JSXFragment(_) => true,
-                Expression::ConditionalExpression(conditional) => recurse(conditional),
+                Expression::ConditionalExpression(conditional) => {
+                    !is_cast_target(conditional.span, f) && recurse(conditional, f)
+                }
                 _ => false,
             }
         }
 
-        fn recurse(expr: &ConditionalExpression<'_>) -> bool {
-            has_jsx_expression(&expr.test)
-                || has_jsx_expression(&expr.consequent)
-                || has_jsx_expression(&expr.alternate)
+        fn recurse(expr: &ConditionalExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+            has_jsx_expression(&expr.test, f)
+                || has_jsx_expression(&expr.consequent, f)
+                || has_jsx_expression(&expr.alternate, f)
         }
 
         let ConditionalLike::ConditionalExpression(conditional) = self.conditional else {
             return false; // Types can't contain JSX
         };
 
-        recurse(conditional)
+        recurse(conditional, f)
     }
 
     /// It is desired to add an extra indent if this conditional is a ConditionalExpression and is directly inside
@@ -408,6 +413,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
             let is_nested_consequent = match self.conditional {
                 ConditionalLike::ConditionalExpression(conditional) => {
                     matches!(conditional.consequent, Expression::ConditionalExpression(_))
+                        && !is_cast_target(conditional.consequent.span(), f)
                 }
                 ConditionalLike::TSConditionalType(conditional) => {
                     matches!(conditional.true_type, TSType::TSConditionalType(_))
@@ -618,15 +624,18 @@ struct FormatJsxChainExpression<'a, 'b> {
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatJsxChainExpression<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        let is_cast = is_cast_target(self.expression.span(), f);
         let no_wrap = match self.expression.as_ref() {
             Expression::Identifier(ident) => ident.name == "undefined",
             Expression::NullLiteral(_) => true,
-            Expression::ConditionalExpression(_) if self.alternate => true,
+            Expression::ConditionalExpression(_) if self.alternate && !is_cast => true,
             _ => false,
         };
 
         let format_expression = format_with(|f| {
-            if let AstNodeKind::ConditionalExpression(conditional) = &self.expression.as_kind() {
+            if let AstNodeKind::ConditionalExpression(conditional) = &self.expression.as_kind()
+                && !is_cast
+            {
                 FormatConditionalLike {
                     conditional: &ConditionalLike::ConditionalExpression(conditional),
                     options: FormatConditionalLikeOptions { jsx_chain: true },

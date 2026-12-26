@@ -828,7 +828,8 @@ fn write_grouped_arguments<'a>(
             }))
         } else {
             f.intern(&FormatGroupedLastArgument { argument: &argument, is_only: only_one_argument })
-        }
+        };
+        grouped_breaks = grouped_element.as_ref().is_some_and(FormatElement::will_break);
     }
 
     // Write the second variant that forces the group of the first/last argument to expand.
@@ -1156,7 +1157,7 @@ fn is_react_hook_with_deps_array(
             // Is there a comment that isn't around the callback or deps?
             !comments.comments_before(arguments.parent().span().end).iter().any(|comment| {
                 !callback.span.contains_inclusive(comment.span)
-                    && !deps.span.contains_inclusive(comment.span)
+                    && (deps.elements.is_empty() || !deps.span.contains_inclusive(comment.span))
             })
         }
         _ => false,
