@@ -234,6 +234,7 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
     }
     match (&node.spec.inputs, node.spec.step, &node.spec.run) {
         (Some(inputs), _, _) => Some(inputs.clone()),
+        (None, Some(Step::Audit), None) if node.spec.cache != Some(true) => None,
         (None, Some(_), None) => Some(vec!["**".to_owned()]),
         (None, None, None) => Some(Vec::new()),
         (None, _, Some(_)) => (node.spec.cache == Some(true)).then(|| vec!["**".to_owned()]),

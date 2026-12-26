@@ -397,3 +397,22 @@ fn the_env_step_runs_again_when_an_ignored_env_file_changes() {
         runs_again(root, "env", || write(root, file, "A=1\n"));
     }
 }
+
+#[test]
+fn the_audit_step_looks_at_the_built_site_every_time() {
+    let dir = repo();
+    let root = dir.path();
+    let page = "<!doctype html>\n<html lang=\"en\"><head><meta name=\"viewport\" content=\"width=device-width\"><title>Shop</title></head></html>\n";
+    write(root, ".gitignore", "dist\n");
+    write(
+        root,
+        "rasp.toml",
+        "[audit.web]\ndir = \"dist\"\n\n[tasks.site]\nstep = \"audit\"\nargs = [\"--static-only\"]\n",
+    );
+    write(root, "dist/index.html", page);
+    let first = run(root, &["run", "site"]);
+    assert!(first.contains("0 static error(s)"), "{first}");
+    write(root, "dist/index.html", &page.replace(" lang=\"en\"", ""));
+    let second = run(root, &["run", "site"]);
+    assert!(second.contains("1 static error(s)"), "{second}");
+}
