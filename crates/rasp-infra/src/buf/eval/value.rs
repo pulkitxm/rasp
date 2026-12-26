@@ -280,6 +280,9 @@ impl Evaluator<'_, '_> {
                 }
             }
         };
+        if self.may_extend(member, ty) {
+            return None;
+        }
         if container(self.links, self.program, member) != Some(ty) {
             self.issue(own, "mismatched types");
             return None;

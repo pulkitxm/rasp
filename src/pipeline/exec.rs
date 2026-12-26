@@ -267,9 +267,14 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let mut background = Background::Quiet;
     let step = match (&node.spec.run, node.spec.step) {
         (Some(script), _) => {
-            let mut command = shell(node.spec.shell.unwrap_or(Shell::Sh))?;
-            _ = command.arg(script);
+            let kind = node.spec.shell.unwrap_or(Shell::Sh);
+            let mut command = shell(kind)?;
             base_env(&mut command, node, ctx);
+            if matches!(kind, Shell::Pwsh) {
+                _ = command.arg(script);
+            } else {
+                crate::hooks::run::give_script(&mut command, script);
+            }
             let captured = capture(command, notes, node.spec.source.is_some())?;
             if captured.is_still_open {
                 background = Background::StillRunning;

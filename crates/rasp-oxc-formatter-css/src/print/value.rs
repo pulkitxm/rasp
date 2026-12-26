@@ -457,6 +457,13 @@ pub(super) fn adjust_numbers_and_strings<'a>(
     if changed { Cow::Owned(out) } else { Cow::Borrowed(raw) }
 }
 
+fn interpolation_holds_escaped_quote(content: &str) -> bool {
+    let Some(start) = content.find("#{") else { return false };
+    let end = content.rfind('}').unwrap_or(content.len()).max(start);
+    let interpolated = &content[start..end];
+    interpolated.contains("\\'") || interpolated.contains("\\\"")
+}
+
 /// Re-quotes the OUTER quotes of a raw quoted string per `singleQuote`,
 /// keeping the content (e.g. `#{...}` interpolation) verbatim, the comments inside it included.
 /// Its leading comments print before it, as [`write_verbatim_value`]'s do.
@@ -486,7 +493,10 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
     // The outer quote re-appearing inside the content splits the string in postcss;
     // every piece gets requoted to the preferred quote.
     let preferred = f.options().quote_style.as_byte();
-    let requoted = if outer != preferred && !content.contains(preferred as char) {
+    let requoted = if outer != preferred
+        && !content.contains(preferred as char)
+        && !interpolation_holds_escaped_quote(content)
+    {
         raw.cow_replace(outer as char, f.options().quote_style.as_str())
     } else {
         Cow::Borrowed(raw)

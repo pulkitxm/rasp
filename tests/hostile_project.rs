@@ -502,8 +502,14 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
         .output()
         .unwrap();
     let mut outputs = vec![("tasks".to_owned(), tasks), ("plan".to_owned(), plan)];
+    drop(project.write(
+        &format!("e{title}.txt"),
+        "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n",
+    ));
+    project.git(&["add", "-A"]);
     for args in [
         &["check"][..],
+        &["check", "--staged"],
         &["check", "--format", "compact"],
         &["fmt", "--check"],
         &["spell"],

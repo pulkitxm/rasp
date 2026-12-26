@@ -11,6 +11,7 @@ pub struct Spelled {
     pub end: usize,
     pub gap: Gap,
     pub holds_statements: bool,
+    pub starts_a_body: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -769,6 +770,11 @@ impl<'a> Source<'a> {
                 *known = (gap.max(known.0), holds_statements || known.1);
             }
         }
+        let bodies: FxHashSet<usize> = self
+            .definitions
+            .iter()
+            .map(|definition| definition.body.start)
+            .collect();
         let mut spelled: Vec<Spelled> = gaps
             .into_iter()
             .filter_map(|(at, (gap, holds_statements))| {
@@ -778,6 +784,7 @@ impl<'a> Source<'a> {
                     end: word.end,
                     gap,
                     holds_statements,
+                    starts_a_body: bodies.contains(&at),
                 })
             })
             .collect();

@@ -56,3 +56,22 @@ fn swift_files_of_a_swiftformat_project_are_skipped_on_every_run() {
     assert_eq!(read("Sources/a.swift"), UNTIDY);
     assert_eq!(read("Tools/b.swift"), "func greet() {\n  print(1)\n}\n");
 }
+
+#[test]
+fn the_page_names_the_exit_codes_of_a_swiftformat_project() {
+    let page = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("DIVERGENCES.md"),
+    )
+    .unwrap();
+    let section = page
+        .split("\n## ")
+        .find(|section| section.starts_with("Swift: projects with `.swiftformat`"))
+        .unwrap();
+    assert!(
+        section.contains(
+            "The exit code stays 0, also with `rasp fmt --check`; with `--strict` it is 2"
+        ),
+        "{section}"
+    );
+    assert!(section.contains("in a warning"), "{section}");
+}
