@@ -15,7 +15,7 @@ mod makers;
 mod minify;
 mod origin;
 pub(crate) mod outcome;
-mod page;
+pub(super) mod page;
 mod plan;
 mod programs;
 mod remedies;

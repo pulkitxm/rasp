@@ -7,6 +7,7 @@ use rayon::prelude::*;
 use scraper::{ElementRef, Html};
 
 use super::config::{Bytes, StaticConfig};
+use super::fix::page::in_svg;
 use super::markup;
 use super::serve::below;
 use crate::diagnostic::{Diagnostic, Severity};
@@ -277,12 +278,11 @@ fn document_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
         );
     }
     let title = elements(document, "title")
-        .next()
+        .find(|title| !in_svg(title))
         .map(|t| t.text().collect::<String>());
     if title.as_deref().map(str::trim).is_none_or(str::is_empty) {
-        let line = tag_lines(source, "title")
-            .first()
-            .copied()
+        let line = title
+            .and_then(|_| tag_lines(source, "title").first().copied())
             .or_else(|| tag_lines(source, "head").first().copied())
             .unwrap_or(html_line);
         emitter.emit(
@@ -668,6 +668,21 @@ mod tests {
             "https://x.test/a.css"
         );
         assert_eq!(looked("https://x.test/", "a.css"), "a.css");
+    }
+
+    #[test]
+    fn the_title_of_a_drawing_is_no_title_of_the_page() {
+        let page = |head: &str| {
+            rules(&format!(
+                "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta name=\"viewport\" content=\"width=device-width\">\n{head}</head>\n<body><svg><title>Logo</title></svg></body></html>"
+            ))
+        };
+        assert_eq!(page(""), [("document-title".to_owned(), 3)]);
+        assert_eq!(
+            page("<title> </title>\n"),
+            [("document-title".to_owned(), 5)]
+        );
+        assert!(page("<title>Home</title>\n").is_empty(), "titled");
     }
 
     #[test]
