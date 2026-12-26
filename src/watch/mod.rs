@@ -244,6 +244,7 @@ struct Session<'a> {
     dead_links: BTreeSet<PathBuf>,
     looks: Looks,
     last_looks: BTreeSet<PathBuf>,
+    found_early: BTreeSet<PathBuf>,
     unwritten: BTreeSet<PathBuf>,
     unwritten_at: Instant,
     unwritten_pause: Duration,
@@ -326,6 +327,7 @@ impl<'a> Session<'a> {
             dead_links: BTreeSet::new(),
             looks: Looks::default(),
             last_looks: BTreeSet::new(),
+            found_early: BTreeSet::new(),
             unwritten: BTreeSet::new(),
             unwritten_at: Instant::now(),
             unwritten_pause: FIRST_LOOK_AT_THE_GATE,
@@ -735,6 +737,7 @@ impl<'a> Session<'a> {
         if is_revived {
             self.dead_links.clear();
         }
+        self.greet_early_files(&mut delta, &arrived);
         let is_awaited = !delta.is_empty() || !gone.is_empty() || is_revived;
         if is_awaited {
             self.looks.start_again();
@@ -904,6 +907,24 @@ impl<'a> Session<'a> {
             })
             .cloned()
             .collect()
+    }
+
+    fn greet_early_files(&mut self, delta: &mut Delta, arrived: &BTreeSet<&Path>) {
+        let told = self
+            .found_early
+            .extract_if(.., |path| arrived.contains(path.as_path()));
+        let told: Vec<PathBuf> = told
+            .filter(|path| self.tree.is_watched(path) && self.tree.is_recent(path))
+            .collect();
+        delta.changed.extend(told);
+        let early = delta
+            .created
+            .iter()
+            .filter(|path| self.tree.is_recent(path) && !self.is_saved(path, arrived));
+        let early: Vec<PathBuf> = early.cloned().collect();
+        self.found_early.extend(early);
+        self.found_early
+            .retain(|path| !delta.removed.contains(path));
     }
 
     fn is_saved(&self, path: &Path, arrived: &BTreeSet<&Path>) -> bool {

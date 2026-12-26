@@ -1300,6 +1300,18 @@ fn a_tool_that_writes_what_was_there_does_not_run_forever() {
 }
 
 #[test]
+fn a_new_file_that_is_found_before_its_event_comes_is_fixed() {
+    Script::new(Engine::Check, &[("a.js", "one")])
+        .fixing()
+        .then(vec![
+            save(".gitignore", "b.js\n"),
+            save("c.js", "fixme1"),
+            tell(&[".gitignore"]),
+            tell(&["c.js"]),
+        ]);
+}
+
+#[test]
 #[ignore = "takes minutes, set RASP_WATCH_SCHEDULES to how many schedules to try"]
 fn many_schedules_of_late_events_end_in_what_fresh_runs_find() {
     let number = |name: &str| std::env::var(name).ok()?.parse().ok();
