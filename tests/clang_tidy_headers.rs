@@ -622,3 +622,30 @@ fn the_macros_of_a_header_are_not_called_unused() {
         assert_eq!(linted.lines(RULE, "src/part.h"), [4], "{place}");
     }
 }
+
+#[test]
+fn a_namespace_alias_of_a_header_is_not_called_unused() {
+    const UNUSED: &str = "clang-tidy/misc-unused-alias-decls";
+    let header = "#pragma once\nnamespace longer {}\nnamespace part = longer;\ninline int part_size() { return (int)sizeof(sizeof(int)); }\n";
+    let source = "#include \"part.hpp\"\nnamespace left = longer;\n";
+    let config = "Checks: 'bugprone-*,misc-*'\nWarningsAsErrors: '*'\n";
+    let (_dir, root) = project(&[
+        ("src/part.hpp", header.as_bytes()),
+        ("src/main.cpp", source.as_bytes()),
+        (".clang-tidy", config.as_bytes()),
+    ]);
+    for database in [false, true] {
+        if database {
+            listed(&root, "src/main.cpp", &[]);
+        }
+        let linted = lint(&root, &["."], None);
+        clean(&linted);
+        assert_eq!(
+            linted.lines(UNUSED, "src/part.hpp"),
+            Vec::<u64>::new(),
+            "{database}"
+        );
+        assert_eq!(linted.lines(UNUSED, "src/main.cpp"), [2], "{database}");
+        assert_eq!(linted.lines(RULE, "src/part.hpp"), [4], "{database}");
+    }
+}

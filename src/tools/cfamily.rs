@@ -214,6 +214,8 @@ const INCLUDES: [&str; 2] = ["--extra-arg=-Xclang", "--extra-arg=-H"];
 
 const DRIVER: &str = "--extra-arg=-v";
 
+const ALIASES_OF_A_HEADER: &str = "-misc-unused-alias-decls";
+
 const MACROS_OF_A_HEADER: &str = "--extra-arg=-Wno-unused-macros";
 
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
@@ -1333,6 +1335,7 @@ impl Tidy<'_> {
         let checks: Vec<String> = checks
             .into_iter()
             .chain(learned.crashed.iter().map(|check| format!("-{check}")))
+            .chain((configured && is_header(rel)).then(|| ALIASES_OF_A_HEADER.to_owned()))
             .collect();
         if !checks.is_empty() {
             let checks = checks.join(",");
