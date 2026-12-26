@@ -125,6 +125,7 @@ struct Found {
     waits: BTreeMap<String, Vec<String>>,
     downloads: BTreeSet<(String, String)>,
     gives: BTreeSet<String>,
+    called: BTreeSet<String>,
 }
 
 impl Found {

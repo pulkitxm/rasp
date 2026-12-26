@@ -2835,3 +2835,18 @@ fn an_install_without_the_steps_it_is_for_is_named() {
     let wanted = "b / pip install -r docs.txt: only prepares for the steps that are left out";
     assert!(said.contains(wanted), "{said}");
 }
+
+#[test]
+fn a_workflow_that_nothing_imported_calls_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let called = "on: workflow_call\njobs:\n  inner:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n";
+    write(root, ".github/workflows/called.yml", called);
+    write(root, ".github/workflows/alone.yml", called);
+    let file = "on: push\njobs:\n  a:\n    uses: ./.github/workflows/called.yml\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    let wanted = ".github/workflows/alone.yml: runs only when another workflow calls it";
+    assert!(said.contains(wanted), "{said}");
+    assert!(!said.contains("called.yml: "), "{said}");
+}

@@ -32,6 +32,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     });
     files.sort_unstable();
     let repository = repository(root);
+    let mut only_called = Vec::new();
     for name in files {
         let file = format!("{DIR}/{name}");
         let Some(text) = yaml::read(root, &file)? else {
@@ -39,7 +40,9 @@ pub(super) fn find(root: &Root) -> Result<Found> {
         };
         let workflow = yaml::parse(&text, &file)?;
         if let Some(why) = not_ci(&workflow) {
-            if !why.is_empty() {
+            if why.is_empty() {
+                only_called.push(file);
+            } else {
                 found.leave_out(&file, "", why);
             }
             continue;
@@ -57,6 +60,12 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             found: &mut found,
         };
         reader.jobs()?;
+    }
+    for file in only_called {
+        if !found.called.contains(&file) {
+            let why = "runs only when another workflow calls it, and none that is imported does";
+            found.leave_out(&file, "", why);
+        }
     }
     for (names, jobs) in std::mem::take(&mut found.computed) {
         let verb = if jobs.len() == 1 { "gets" } else { "get" };
@@ -1005,6 +1014,7 @@ impl Reader<'_> {
                 .leave_out(shown, "", format!("calls the workflow {uses}"));
             return Ok(());
         };
+        _ = self.found.called.insert(file.to_owned());
         let workflow = yaml::parse(&text, file)?;
         let call = workflow
             .get("on")
