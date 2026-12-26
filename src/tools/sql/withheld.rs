@@ -216,6 +216,7 @@ pub(super) fn withhold(
     let dialect = context.dialect.name();
     let segment = &context.segment;
     let raw = segment.raw();
+    let is_unsure = is_guess(context.config) || has_no_dialect(context.config);
     let all = !can_fix(code)
         || (is_guess(context.config) && explains_its_changes(code))
         || never_changes_case(code, context.config)
@@ -242,13 +243,13 @@ pub(super) fn withhold(
             }
             "CP03" => {
                 names_a_function_of_the_user(context)
-                    || ((dialect == DialectKind::Bigquery || is_guess(context.config))
+                    || ((dialect == DialectKind::Bigquery || is_unsure)
                         && !BIGQUERY_FUNCTIONS.contains(&raw.to_uppercase().as_str()))
             }
             "CP05" => {
                 raw.contains('[') && dialect == DialectKind::Tsql
                     || !is_known_type(raw)
-                    || (is_guess(context.config) && has_a_case_of_its_own(raw))
+                    || (is_unsure && has_a_case_of_its_own(raw))
             }
             "AM02" => !has_union_distinct(dialect) || has_no_dialect(context.config),
             "AM05" => dialect == DialectKind::Clickhouse || follows_a_kind_of_join(context),

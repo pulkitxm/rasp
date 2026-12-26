@@ -1876,3 +1876,13 @@ fn a_union_gets_no_distinct_when_no_dialect_is_set() {
         assert_eq!(shown(&output).contains("AM02"), config.is_empty());
     }
 }
+
+#[test]
+fn a_function_that_may_be_of_clickhouse_keeps_its_case_when_no_dialect_is_set() {
+    let text = "SELECT\n    sum(a) AS b,\n    multiIf(a > 1, 2, 3) AS c,\n    CAST(a AS int) AS d,\n    CAST(a AS UUID) AS e,\n    COALESCE(a, 1) AS f\nFROM g;\n";
+    let dir = project(&[("x/a.sql", text)]);
+    let output = rasp(dir.path(), &["lint", "--fix", "."]);
+    let expected = text.replace("COALESCE", "coalesce").replace("CAST", "cast");
+    assert_eq!(read(dir.path(), "x/a.sql"), expected);
+    assert!(shown(&output).contains("CP03"), "{output:?}");
+}

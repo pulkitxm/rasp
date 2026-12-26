@@ -1046,7 +1046,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   a database, because `ansi` turns `SELECT TOP 5 a` into `SELECT TOP 5 AS a`, and
   `SELECT a NOTNULL FROM t` of Postgres into `SELECT a AS NOTNULL FROM t`, which is
   another query. A type in mixed case, such as `String`, and `UUID` keep their case,
-  because ClickHouse knows them in that case alone.
+  because ClickHouse knows them in that case alone. Such a type, and a function that
+  is not well known, such as `multiIf`, also keep their case when no dialect is set
+  and nothing shows one.
 - `ansi` and MySQL read `#` as the start of a comment. In Postgres `#>`, `#>>`, `#-` and
   `#` are operators, in T-SQL `#t` is a table, and in Oracle `serial#` is a name. As
   `ansi`, sqruff neither checks nor formats the rest of such a line. Without a set
