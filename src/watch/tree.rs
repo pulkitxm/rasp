@@ -111,6 +111,13 @@ impl Known {
     }
 }
 
+type Folder = (Option<(u64, u64)>, Option<SystemTime>);
+
+fn folder_at(path: &Path) -> Folder {
+    let created = std::fs::metadata(path).and_then(|meta| meta.created());
+    (stamp(path).and_then(|stamp| stamp.file), created.ok())
+}
+
 type Identity = (Option<(u64, u64)>, u64, Option<SystemTime>);
 
 impl Stamp {
@@ -201,7 +208,7 @@ pub(super) struct Tree {
     standard_output: Vec<Stamp>,
     just_left_out: Vec<PathBuf>,
     written_again: BTreeSet<PathBuf>,
-    folders: BTreeSet<PathBuf>,
+    folders: BTreeMap<PathBuf, Folder>,
     debouncer: Debouncer<Listening>,
     pub(super) python: Arc<PythonFiles>,
 }
@@ -357,7 +364,7 @@ impl Tree {
             standard_output: standard_output(),
             just_left_out: Vec::new(),
             written_again: BTreeSet::new(),
-            folders: BTreeSet::new(),
+            folders: BTreeMap::new(),
             debouncer,
             python: Arc::default(),
         };
@@ -437,7 +444,7 @@ impl Tree {
                 .filter(|entry| entry.is_dir)
                 .map(|entry| &entry.path)
                 .chain(self.starts.iter().filter(|start| start.is_dir()))
-                .filter(|folder| !self.folders.contains(*folder))
+                .filter(|folder| !self.folders.contains_key(*folder))
                 .cloned()
                 .collect();
             let links: Vec<PathBuf> = new
@@ -448,16 +455,24 @@ impl Tree {
             self.linked
                 .extend(links.into_iter().map(|link| (link.clone(), route(&link))));
             if new.is_empty() || !EACH_FOLDER {
-                self.folders.extend(new);
+                self.know(new);
                 let mut files = engine::listed(&self.root, entries, &self.configs);
                 files.retain(|file| !self.output_files.contains(file));
                 return Ok(files);
             }
             for folder in new {
                 self.watch(&folder, RecursiveMode::NonRecursive)?;
-                _ = self.folders.insert(folder);
+                self.know(vec![folder]);
             }
         }
+    }
+
+    fn know(&mut self, folders: Vec<PathBuf>) {
+        let folders = folders.into_iter().map(|path| {
+            let folder = folder_at(&path);
+            (path, folder)
+        });
+        self.folders.extend(folders);
     }
 
     fn unwatch(&mut self, folder: &Path) {
@@ -467,7 +482,12 @@ impl Tree {
     }
 
     fn drop_folders(&mut self, path: &Path) {
-        let gone: Vec<PathBuf> = beneath(&self.folders, path).cloned().collect();
+        let gone: Vec<PathBuf> = self
+            .folders
+            .range(path.to_path_buf()..)
+            .map(|(folder, _)| folder.clone())
+            .take_while(|folder| folder.starts_with(path))
+            .collect();
         for folder in gone {
             self.unwatch(&folder);
             _ = self.folders.remove(&folder);
@@ -475,7 +495,7 @@ impl Tree {
     }
 
     fn is_noise(&self, path: &Path) -> bool {
-        let is_folder = self.folders.contains(path) || path.is_dir();
+        let is_folder = self.folders.contains_key(path) || path.is_dir();
         (path
             .strip_prefix(&self.root)
             .unwrap_or(path)
@@ -520,13 +540,13 @@ impl Tree {
             return Ok(Delta::default());
         }
         if everything {
-            for folder in std::mem::take(&mut self.folders) {
+            for folder in std::mem::take(&mut self.folders).into_keys() {
                 self.unwatch(&folder);
             }
         }
         let everything = everything || paths.iter().any(|path| shapes_the_walk(path));
         for path in &paths {
-            if self.folders.contains(path) {
+            if self.folders.contains_key(path) {
                 self.drop_folders(path);
             }
         }
@@ -665,14 +685,16 @@ impl Tree {
     }
 
     pub(super) fn knows_folder(&self, path: &Path) -> bool {
-        self.folders.contains(path)
+        self.folders
+            .get(path)
+            .is_some_and(|known| *known == folder_at(path))
     }
 
     fn look_at_ignored_configs(&mut self, paths: &[PathBuf], delta: &mut Delta) {
         for path in paths {
             let is_near = path
                 .parent()
-                .is_some_and(|folder| self.folders.contains(folder));
+                .is_some_and(|folder| self.folders.contains_key(folder));
             if !is_near
                 || self.files.contains_key(path)
                 || self.outside.contains_key(path)
@@ -750,11 +772,6 @@ impl Tree {
     pub(super) fn is_watched(&self, path: &Path) -> bool {
         self.files.contains_key(path)
     }
-}
-
-fn beneath<'a>(set: &'a BTreeSet<PathBuf>, path: &'a Path) -> impl Iterator<Item = &'a PathBuf> {
-    set.range(path.to_path_buf()..)
-        .take_while(move |inner| inner.starts_with(path))
 }
 
 enum Look {

@@ -26,6 +26,17 @@ fn crate_with(source: &str) -> Project {
 }
 
 #[test]
+fn a_file_saved_in_a_folder_that_was_made_again_is_fixed() {
+    let project = Project::new(&[("gen/a.js", "let a;\n")]);
+    let mut watch = project.watch(WRITES);
+    drop(watch.next());
+    std::fs::remove_dir_all(project.path("gen")).unwrap();
+    std::fs::create_dir_all(project.path("gen")).unwrap();
+    project.write_in_place("gen/b.js", "let  b;\n");
+    until_it_reads(&project, &mut watch, "gen/b.js", "let b;\n");
+}
+
+#[test]
 fn a_rust_file_is_fixed_by_every_check_once_git_is_done() {
     let source = |body: &str| format!("pub fn one() -> i32 {{\n    {body}\n}}\n");
     let project = crate_with(&source("return 1;"));
