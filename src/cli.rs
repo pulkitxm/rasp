@@ -1414,7 +1414,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     };
     oxlint::register_barrier_before_threads();
     refuse_names_like_options(&raw)?;
-    let setup = match again::lint(&raw, to_file.is_none())? {
+    let mut setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
     };
@@ -1429,6 +1429,10 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         Err(error) if names_input(&setup.extras.rest) => error.exit(),
         parsed => parsed,
     };
+    let mode = python::Mode::Check;
+    setup
+        .unreadable
+        .retain(|config| python::is_reached(config, mode, &ruff_rest, &setup.overrides));
     oxlint::leave_out(setup.home.config.files.vendored);
     let script = oxlint::parse(&script_rest);
     let (ruff, script) = match (ruff, script) {
@@ -3443,7 +3447,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
     let mut codes = Vec::new();
-    prepared.unreadable.retain(|config| config.holds_python);
+    let (args, overrides) = (&prepared.ruff_args, &prepared.overrides);
+    let mut unreadable = std::mem::take(&mut prepared.unreadable);
+    unreadable.retain(|config| {
+        stdin || python::is_reached(config, python::Mode::Format, args, overrides)
+    });
+    let holds_python = |config: &&Unreadable| config.holds_python;
+    prepared.unreadable = unreadable.iter().filter(holds_python).cloned().collect();
     if !stdin && !prepared.unreadable.is_empty() {
         say_unformatted(&prepared, &flags)?;
         codes.push(2);
@@ -3483,8 +3493,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     } else {
         match &found {
             Some(Ok((_, found))) if whole => found.blocks(),
-            _ => python::blocks(&prepared.ruff_args, &prepared.overrides).unwrap_or_default(),
+            _ => python::blocks(&prepared.ruff_args, &prepared.overrides)
+                .unwrap_or_else(|error| python::broken_blocks(&error)),
         }
+        .unread(&unreadable, &prepared.root)
     };
     let mut asked = homes::blocks_by_home(&prepared, &mut blocks)?;
     let args = python_args.as_deref().unwrap_or_default();

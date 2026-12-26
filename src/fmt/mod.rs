@@ -705,6 +705,10 @@ impl Report {
                 self.skipped.push(skipped);
                 return self.add(root, *outcome, broken);
             }
+            FileOutcome::Unfinished(outcome, failed) => {
+                self.failed.push(failed);
+                return self.add(root, *outcome, broken);
+            }
             FileOutcome::Clean | FileOutcome::Kept => {}
             FileOutcome::Changed(changed) => self.changed.push(changed),
             FileOutcome::Failed(failed) => self.failed.push(failed),
@@ -786,6 +790,7 @@ enum FileOutcome {
     Config(ConfigError),
     Skipped(Skipped),
     Partly(Box<Self>, Skipped),
+    Unfinished(Box<Self>, Failed),
 }
 
 impl FileOutcome {
@@ -1748,7 +1753,7 @@ fn native(
     };
     let settled = stable::settle(text, &printer.format)
         .map(|settled| left_for_template(kind, text, options, settled, kept.get()));
-    match settled {
+    let outcome = match settled {
         Ok(Settled::Clean) => match kept.get().whole_file() {
             Some(reason) => FileOutcome::Skipped(Skipped::new(rel, reason)),
             None if kept.get() == Kept::Part => FileOutcome::Clean.partly(rel),
@@ -1768,6 +1773,23 @@ fn native(
             missing: None,
             unread: false,
         }),
+    };
+    match mode.python_blocks.left_in(path, text) {
+        Some(message)
+            if matches!(
+                outcome,
+                FileOutcome::Clean | FileOutcome::Changed(_) | FileOutcome::Partly(..)
+            ) =>
+        {
+            let failed = Failed {
+                path: rel.to_owned(),
+                message,
+                missing: None,
+                unread: false,
+            };
+            FileOutcome::Unfinished(Box::new(outcome), failed)
+        }
+        _ => outcome,
     }
 }
 

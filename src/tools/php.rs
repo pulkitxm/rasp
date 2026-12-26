@@ -510,8 +510,8 @@ fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
     Ok(linted)
 }
 
-fn own_path(dir: &Path, name: &str) -> PathBuf {
-    dir.join(name.strip_prefix("./").unwrap_or(name))
+fn own_path(dir: &Path, name: &Path) -> PathBuf {
+    dir.join(name).components().collect()
 }
 
 fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {

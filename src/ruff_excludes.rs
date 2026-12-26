@@ -155,13 +155,22 @@ fn listed(
     let kept = engine::walk_with(&start, targets, true, true, config.files.vendored);
     let unreadable = if nested_configs {
         let paths = kept.iter().map(|entry| entry.path.as_path());
-        unreadable_configs(&paths, |_| true, root, targets)
+        let left_out = config::globset(&config.files.exclude)?;
+        let mut unreadable = unreadable_configs(&paths, |_| true, root, targets);
+        for config in &mut unreadable {
+            let covers = |path: &Path| config.covers(path) && crate::python::is_python(path);
+            config.holds_python = targets.iter().any(|path| covers(path))
+                || paths.clone().any(|path| {
+                    covers(path) && !left_out.is_match(engine::relative(root, path))
+                });
+        }
+        unreadable
     } else {
         Vec::new()
     };
     let mut out: Vec<String> = unreadable
         .iter()
-        .map(|config| literal(&config.dir))
+        .map(Unreadable::glob)
         .collect();
     let raspignore = above || kept.iter().any(|entry| is_raspignore(&entry.path));
     if config.files.exclude.is_empty() && !raspignore {
@@ -216,10 +225,21 @@ impl Unreadable {
         path.starts_with(&self.dir)
     }
 
+    pub(crate) fn glob(&self) -> String {
+        literal(&self.dir)
+    }
+
     pub(crate) fn message(&self, root: &Path, undone: &str) -> String {
         format!(
-            "the Python files under {} were not {undone}, because ruff cannot read {}: {}",
+            "the Python files under {} were not {undone}, because {}",
             engine::relative(root, &self.dir),
+            self.cause(root),
+        )
+    }
+
+    pub(crate) fn cause(&self, root: &Path) -> String {
+        format!(
+            "ruff cannot read {}: {}",
             engine::relative(root, &self.config),
             self.reason.lines().next().unwrap_or_default(),
         )

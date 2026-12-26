@@ -49,6 +49,14 @@ impl Blocks {
         None
     }
 
+    pub(crate) const fn unread(self, _: &[Unreadable], _: &Path) -> Self {
+        self
+    }
+
+    pub(crate) const fn left_in(&self, _: &Path, _: &str) -> Option<String> {
+        None
+    }
+
     pub(crate) fn key(&self, _: &Path) -> String {
         String::new()
     }
@@ -71,6 +79,10 @@ impl Blocks {
     pub(crate) const fn keys(&self) -> BlockKeys {
         BlockKeys
     }
+}
+
+pub(crate) const fn broken_blocks(_: &anyhow::Error) -> Blocks {
+    Blocks
 }
 
 pub(crate) const fn blocks_for(_: &Path, _: &[OsString], _: &[String]) -> Blocks {
@@ -189,6 +201,10 @@ impl Unreadable {
     pub(crate) fn covers(&self, _: &Path) -> bool {
         match self.never {}
     }
+}
+
+pub(crate) fn is_reached(config: &Unreadable, _: Mode, _: &[OsString], _: &[String]) -> bool {
+    match config.never {}
 }
 
 pub(crate) const fn settings(_: &Config) -> Vec<String> {

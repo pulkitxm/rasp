@@ -629,23 +629,37 @@ enum BlocksFrom {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct Blocks(BlocksFrom);
+pub(crate) struct Blocks(BlocksFrom, Vec<(Unreadable, String)>);
 
 impl Default for Blocks {
     fn default() -> Self {
-        Self(BlocksFrom::Ruff(HashMap::new()))
+        BlocksFrom::Ruff(HashMap::new()).into()
+    }
+}
+
+impl From<BlocksFrom> for Blocks {
+    fn from(from: BlocksFrom) -> Self {
+        Self(from, Vec::new())
     }
 }
 
 impl Blocks {
+    pub(crate) fn unread(self, unreadable: &[Unreadable], root: &Path) -> Self {
+        let causes = unreadable
+            .iter()
+            .map(|config| (config.clone(), config.cause(root)));
+        Self(self.0, causes.collect())
+    }
+
     pub(crate) fn known(known: BlockKeys, user_args: &[OsString], overrides: &[String]) -> Self {
-        Self(BlocksFrom::Memory(Arc::new(KnownKeys {
+        BlocksFrom::Memory(Arc::new(KnownKeys {
             keys: known.keys,
             files: known.files.into_iter().collect(),
             user_args: user_args.to_vec(),
             overrides: overrides.to_vec(),
             settings: OnceLock::new(),
-        })))
+        }))
+        .into()
     }
 
     pub(crate) fn keys(&self) -> BlockKeys {
@@ -718,17 +732,27 @@ impl Blocks {
         let BlocksFrom::Broken(problem) = &self.0 else {
             return None;
         };
-        let has_python = text.lines().any(|line| {
-            let line = line.trim_start_matches([' ', '\t', '>', '-', '*', '+']);
-            let info = line
-                .strip_prefix("```")
-                .or_else(|| line.strip_prefix("~~~"));
-            info.is_some_and(is_python_info)
-        });
-        has_python.then_some(problem.as_str())
+        has_python(text).then_some(problem.as_str())
+    }
+
+    fn cause(&self, path: &Path) -> Option<&str> {
+        let covering = || self.1.iter().find(|(config, _)| config.covers(path));
+        match &self.0 {
+            BlocksFrom::Broken(problem) => problem.lines().next(),
+            _ => covering().map(|(_, cause)| cause.as_str()),
+        }
+    }
+
+    pub(crate) fn left_in(&self, path: &Path, text: &str) -> Option<String> {
+        self.cause(path)
+            .filter(|_| path.extension().is_some_and(|ext| ext == "md") && has_python(text))
+            .map(|cause| format!("its Python code was left as written: {cause}"))
     }
 
     pub(crate) fn key(&self, path: &Path) -> String {
+        if let Some(cause) = self.cause(path) {
+            return cause.to_owned();
+        }
         if let BlocksFrom::Memory(known) = &self.0 {
             if known.files.is_empty() {
                 return String::new();
@@ -744,6 +768,16 @@ impl Blocks {
             .flatten()
             .map_or_else(String::new, |settings| format!("{settings:?}"))
     }
+}
+
+fn has_python(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim_start_matches([' ', '\t', '>', '-', '*', '+']);
+        let info = line
+            .strip_prefix("```")
+            .or_else(|| line.strip_prefix("~~~"));
+        info.is_some_and(is_python_info)
+    })
 }
 
 fn formatted_blocks(
@@ -775,7 +809,7 @@ pub(crate) fn blocks(user_args: &[OsString], overrides: &[String]) -> Result<Blo
 }
 
 fn blocks_of(found: &ruff::Found<'_>) -> Blocks {
-    Blocks(BlocksFrom::Ruff(block_settings(found)))
+    BlocksFrom::Ruff(block_settings(found)).into()
 }
 
 fn is_python_info(info: &str) -> bool {
@@ -837,12 +871,16 @@ impl Invocation {
     }
 }
 
+pub(crate) fn broken_blocks(error: &anyhow::Error) -> Blocks {
+    BlocksFrom::Broken(format!("{error:#}")).into()
+}
+
 pub(crate) fn blocks_for(path: &Path, user_args: &[OsString], overrides: &[String]) -> Blocks {
     settings_of(path, user_args, overrides).map_or_else(
-        |error| Blocks(BlocksFrom::Broken(format!("{error:#}"))),
+        |error| broken_blocks(&error),
         |settings| {
             let settings = settings.map(|settings| (place(path), settings));
-            Blocks(BlocksFrom::Ruff(settings.into_iter().collect()))
+            BlocksFrom::Ruff(settings.into_iter().collect()).into()
         },
     )
 }
@@ -899,6 +937,29 @@ pub(crate) fn resolved(mode: Mode, invocation: &Invocation) -> Result<Vec<PathBu
         Mode::Format => found.formattable().map(|(path, _)| path).collect(),
     };
     Ok(chosen.into_iter().map(Path::to_path_buf).collect())
+}
+
+pub(crate) fn is_reached(
+    config: &Unreadable,
+    mode: Mode,
+    user_args: &[OsString],
+    overrides: &[String],
+) -> bool {
+    let glob = config.glob();
+    let without = |text: &String| {
+        let Ok(mut table) = text.parse::<toml::Table>() else {
+            return text.clone();
+        };
+        if let Some(toml::Value::Array(globs)) = table.get_mut("extend-exclude")
+            && let Some(at) = globs.iter().position(|other| other.as_str() == Some(&glob))
+        {
+            drop(globs.remove(at));
+        }
+        table.to_string()
+    };
+    let overrides: Vec<String> = overrides.iter().map(without).collect();
+    parse(mode, user_args, &overrides)
+        .is_ok_and(|invocation| resolved(mode, &invocation).is_err())
 }
 
 pub(crate) struct Session {
