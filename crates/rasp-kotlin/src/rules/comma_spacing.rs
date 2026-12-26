@@ -1,10 +1,13 @@
+use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{GT, RBRACKET, RPAR};
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
-pub struct SpacingAroundCommaRule;
+pub struct SpacingAroundCommaRule {
+    careful: bool,
+}
 
 fn is_preceded_by_comment(tree: &Tree, space: Node) -> bool {
     tree.prev_leaf_where(space, |leaf| !tree.is_white_space(leaf))
@@ -26,6 +29,10 @@ fn move_before_comment(tree: &mut Tree, comma: Node) -> Flow {
 }
 
 impl Rule for SpacingAroundCommaRule {
+    fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
+    }
+
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         if !tree.is_leaf_element(node)
             || tree.leaf_text(node) != ","
@@ -33,10 +40,15 @@ impl Rule for SpacingAroundCommaRule {
         {
             return Ok(());
         }
+        let is_held = |tree: &Tree| self.careful && tree.is_part_of_comment(node);
         if let Some(space) = tree
             .prev_leaf(node)
             .filter(|leaf| tree.is_white_space(*leaf))
-            && emitter.emit(tree.start(space), "Unexpected spacing before ','")
+            && emitter.emit_unless(
+                is_held(tree),
+                tree.start(space),
+                "Unexpected spacing before ','",
+            )
         {
             if is_preceded_by_comment(tree, space) && tree.is_white_space_with_newline(space) {
                 move_before_comment(tree, node)?;
@@ -47,7 +59,11 @@ impl Rule for SpacingAroundCommaRule {
         if let Some(next) = tree.next_leaf(node)
             && !tree.is_white_space(next)
             && !tree.is_any_kind(next, &[RPAR, RBRACKET, GT])
-            && emitter.emit(tree.start(node) + 1, "Missing spacing after ','")
+            && emitter.emit_unless(
+                is_held(tree),
+                tree.start(node) + 1,
+                "Missing spacing after ','",
+            )
         {
             tree.upsert_white_space_after(node, " ");
         }

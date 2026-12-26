@@ -526,6 +526,10 @@ fn add_inputs(
     {
         return None;
     }
+    if linter == Linter::Ktlint {
+        let setup = super::project_formatter::kotlin_setup;
+        key.part(Some(super::project_formatter::identity(files, setup)))?;
+    }
     if linter == Linter::Hadolint {
         key.files(docker::config_file(root));
     }

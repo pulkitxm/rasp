@@ -1,4 +1,4 @@
-use super::binary_expression_wrapping::{Layout, line_length_until, parent_indent};
+use super::binary_expression_wrapping::{Layout, parent_indent};
 use crate::config::Config;
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
@@ -148,10 +148,9 @@ impl FunctionLiteralRule {
 
     fn exceeds_on_opening_line(&self, tree: &Tree, literal: Node, list: Node) -> Flow<bool> {
         let lbrace = tree.find_child(literal, LBRACE).or_crash()?;
-        let length = line_length_until(tree, lbrace, Some(lbrace))?
-            + LENGTH_AROUND_PARAMETERS
-            + single_line_length(tree, list);
-        Ok(self.layout.exceeded_by(length) && tree.has_no_max_line_length_suppression(list))
+        let rest = LENGTH_AROUND_PARAMETERS + single_line_length(tree, list);
+        Ok(self.layout.exceeds_with(tree, lbrace, rest)?
+            && tree.has_no_max_line_length_suppression(list))
     }
 
     fn wrap_parameters(

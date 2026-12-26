@@ -26,6 +26,7 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.ts", "non_null_member_chain"),
     ("a.ts", "non_null_members_after_a_call"),
     ("a.ts", "non_null_members_of_a_long_left_side"),
+    ("a.kt", "unsorted_imports"),
     ("a.md", "alternating_lists"),
     ("a.md", "open_cdata"),
     ("a.md", "open_declarations"),
@@ -52,6 +53,7 @@ const FORMATTED: &[(&str, &str)] = &[
 ];
 
 const PAST_A_LIMIT: &[(&str, &str, usize)] = &[
+    ("a.kt", "unsorted_imports", STEP),
     ("a.md", "open_directives", STEP),
     ("a.md", "tag_lines_below_definitions", STEP * STEP),
     ("a.md", "tag_lines_below_lists", STEP * STEP),
@@ -81,6 +83,11 @@ const LINTED: &[(&str, &str)] = &[
     ("a.js", "label_loops"),
     ("a.js", "parameters"),
     ("a.js", "unused_functions"),
+    ("a.kt", "backing_properties"),
+    ("a.kt", "calls_one_line"),
+    ("a.kt", "functions"),
+    ("a.kt", "kept_directives"),
+    ("a.kt", "lambdas_one_line"),
     ("a.ts", "generics"),
 ];
 
@@ -148,9 +155,9 @@ fn steep(rasp: &OsStr, case: &Case, args: &[&str]) -> Option<String> {
         .map(|bytes| instructions(rasp, &[(case.file.to_owned(), case.text(bytes))], args));
     let first = middle.saturating_sub(small).max(SMALLEST_FIRST_STEP);
     let second = large.saturating_sub(middle);
-    (second > first * STEEPEST).then(|| {
+    (first > small * STEEPEST || second > first * STEEPEST).then(|| {
         format!(
-            "{} {}: {first} more instructions, then {second} more",
+            "{} {}: {small} instructions, {first} more, then {second} more",
             case.file, case.name
         )
     })

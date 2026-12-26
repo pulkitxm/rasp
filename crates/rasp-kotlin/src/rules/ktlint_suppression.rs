@@ -92,7 +92,7 @@ enum Change {
 
 struct Directive {
     node: Node,
-    offset: usize,
+    before: usize,
     action: Action,
     rules: String,
 }
@@ -143,7 +143,7 @@ fn directive(tree: &Tree, node: Node) -> Option<Directive> {
     let (before, _) = text.split_once(action.id())?;
     Some(Directive {
         node,
-        offset: tree.start(node) + utf16_len(before),
+        before: utf16_len(before),
         action,
         rules: rules.to_owned(),
     })
@@ -188,6 +188,10 @@ fn is_file_annotation(tree: &Tree, node: Node) -> bool {
 }
 
 impl Directive {
+    fn offset(&self, tree: &Tree) -> usize {
+        tree.start(self.node) + self.before
+    }
+
     fn matching_enable(&self, tree: &Tree) -> Option<Node> {
         let anchor = if is_suppressible(tree, self.node) {
             tree.parent(self.node)?
@@ -221,6 +225,52 @@ impl Directive {
                     > 1
             })
     }
+}
+
+#[derive(Debug)]
+pub enum Kept {
+    Owner(Node),
+    From,
+    Until,
+}
+
+pub fn kept(tree: &Tree, node: Node) -> Option<(Kept, String)> {
+    let found = directive(tree, node)?;
+    let kept = match (tree.kind(node) == BLOCK_COMMENT, found.action) {
+        (true, _) if !is_file_annotation(tree, node) => return None,
+        (true, Action::Disable) => Kept::From,
+        (true, Action::Enable) => Kept::Until,
+        (false, Action::Enable) => return None,
+        (false, Action::Disable) => {
+            let previous = tree.prev_leaf(node)?;
+            let covers_file = !tree.is_white_space_with_newline(Some(previous))
+                && (is_top_level(tree, node)
+                    || target(tree, node, false).is_ok_and(|target| tree.kind(target) == FILE));
+            if !covers_file {
+                return None;
+            }
+            let is_outermost = |owner: &Node| {
+                tree.parent(*owner)
+                    .is_some_and(|parent| matches!(tree.kind(parent), FILE | IMPORT_LIST))
+            };
+            let code = tree.prev_code_leaf(node)?;
+            Kept::Owner(
+                std::iter::once(code)
+                    .chain(tree.parents(code))
+                    .find(is_outermost)?,
+            )
+        }
+    };
+    Some((kept, found.rules))
+}
+
+pub fn valid_rules(words: &str) -> Option<BTreeSet<String>> {
+    let rules: BTreeSet<String> = words
+        .split_whitespace()
+        .map(qualified)
+        .filter(|id| is_rule(id))
+        .collect();
+    (!rules.is_empty() || words.trim().is_empty()).then_some(rules)
 }
 
 fn remove_preceding_white_space(tree: &mut Tree, node: Node) {
@@ -559,7 +609,7 @@ impl KtlintSuppressionRule {
         let to_file = is_file_annotation(tree, node);
         if block && !to_file && found.matching_enable(tree).is_none() {
             emitter.report(
-                found.offset,
+                found.offset(tree),
                 "Directive 'ktlint-disable' is deprecated. The matching 'ktlint-enable' directive is not found in same scope. Replace with @Suppress annotation",
             );
             return Ok(());
@@ -582,20 +632,20 @@ impl KtlintSuppressionRule {
         };
         let message = "Directive 'ktlint-disable' is deprecated. Replace with @Suppress annotation";
         let fix = if silences_more {
-            emitter.report(found.offset, message);
+            emitter.report(found.offset(tree), message);
             if block {
                 _ = self.kept.insert(found.rules.clone());
             }
             false
         } else {
-            emitter.emit(found.offset, message)
+            emitter.emit(found.offset(tree), message)
         };
         let mut valid = Vec::new();
         for change in changes {
             match change {
                 Change::Valid(id) => valid.push(id),
                 Change::Invalid(id, at) => emitter.report(
-                    found.offset + utf16_len(found.action.id()) + at - 1,
+                    found.offset(tree) + utf16_len(found.action.id()) + at - 1,
                     format!("Ktlint rule with id '{id}' is unknown or not loaded"),
                 ),
             }
@@ -653,8 +703,8 @@ impl Rule for KtlintSuppressionRule {
             Action::Disable => return self.visit_disable(tree, &found, emitter),
         };
         if found.action == Action::Enable && self.kept.contains(&found.rules) {
-            emitter.report(found.offset, message);
-        } else if emitter.emit(found.offset, message) {
+            emitter.report(found.offset(tree), message);
+        } else if emitter.emit(found.offset(tree), message) {
             if !(self.careful && remove_space_before_comment(tree, node)) {
                 remove_preceding_white_space(tree, node);
             }

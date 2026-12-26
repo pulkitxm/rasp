@@ -205,9 +205,10 @@ fn namespace(
         }
         Formatter::Ktlint => {
             key.ancestors(files, &[".editorconfig"])?;
-            key.part(Some(project_formatter::identity(files, |path| {
-                format!("{:?}", project_formatter::kotlin_by_ktlint(path))
-            })))?;
+            key.part(Some(project_formatter::identity(
+                files,
+                project_formatter::kotlin_setup,
+            )))?;
         }
         Formatter::Java => {
             tools::java::format_identity(&mut key, files, &config.java)?;

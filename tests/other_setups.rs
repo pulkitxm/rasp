@@ -370,7 +370,12 @@ fn settings_that_only_the_build_gives_ktlint_are_named() {
         (
             "build.gradle",
             "spotless { kotlin { target 'src/**/*.kt'; ktlint('1.0').editorConfigOverride(['ktlint_code_style': 'google']) } }\n",
-            Some("`editorConfigOverride`, `target`"),
+            Some("`editorConfigOverride`"),
+        ),
+        (
+            "build.gradle",
+            "spotless { kotlin { target sources; ktlint('1.0').setEditorConfigPath(\"$projectDir/style\") } }\n",
+            Some("`setEditorConfigPath`, `target`"),
         ),
         ("pom.xml", pom, Some("`editorConfigOverride`")),
         ("build.gradle", "ktlint { version = '1.0' }\n", None),

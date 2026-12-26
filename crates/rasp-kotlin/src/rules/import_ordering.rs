@@ -383,6 +383,7 @@ fn rebuild(tree: &mut Tree, list: Node, items: &[Option<Node>]) {
     while let Some(child) = tree.first(list) {
         tree.remove(child);
     }
+    tree.forget_lines();
     let mut after_import = false;
     for item in items {
         if let Some(import) = item {

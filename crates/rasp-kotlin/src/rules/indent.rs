@@ -380,12 +380,8 @@ impl IndentationRule {
         }
         match tree.parent(brace) {
             Some(literal) if tree.is_part_of(brace, CALL_EXPRESSION) => {
-                let width: usize = tree
-                    .leaves_before(literal)
-                    .take_while(|leaf| !tree.is_white_space_with_newline(*leaf))
-                    .map(|leaf| tree.len(leaf))
-                    .sum();
-                " ".repeat(width + 2)
+                let line = tree.indent_leaf(literal).map_or(0, |leaf| tree.end(leaf));
+                " ".repeat(tree.start(literal).saturating_sub(line) + 2)
             }
             _ => self.step.repeat(2),
         }

@@ -64,6 +64,7 @@ mod shell_sources;
 #[cfg_attr(not(target_os = "linux"), path = "shell_unstaged.rs")]
 mod shell_stage;
 mod spotless;
+mod spotless_ktlint;
 #[cfg(feature = "sql")]
 mod sql;
 #[cfg(feature = "sql")]

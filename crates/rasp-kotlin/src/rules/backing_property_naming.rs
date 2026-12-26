@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::class_naming::is_camel_case;
 use super::filename::capitalized;
 use crate::config::{CodeStyle, Config};
@@ -10,8 +12,35 @@ use crate::kind::{
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
+struct Members {
+    properties: HashMap<String, Node>,
+    getters: HashMap<String, Node>,
+}
+
+#[derive(Default)]
 pub struct BackingPropertyNamingRule {
     code_style: CodeStyle,
+    version: u64,
+    members: HashMap<Node, Members>,
+}
+
+impl Members {
+    fn of(tree: &Tree, body: Node) -> Self {
+        let mut members = Self::default();
+        for member in tree.children(body) {
+            let named = match tree.kind(member) {
+                PROPERTY => &mut members.properties,
+                FUN if has_no_parameters(tree, member) => &mut members.getters,
+                _ => continue,
+            };
+            if let Some(identifier) = tree.find_child(member, IDENTIFIER) {
+                _ = named
+                    .entry(tree.leaf_text(identifier).to_owned())
+                    .or_insert(member);
+            }
+        }
+        members
+    }
 }
 
 fn enclosing_companion(tree: &Tree, body: Node) -> Option<Node> {
@@ -26,38 +55,38 @@ fn is_in_private_companion(tree: &Tree, property: Node) -> bool {
         .is_some_and(|companion| tree.has_modifier(companion, PRIVATE_KEYWORD))
 }
 
-fn has_name(tree: &Tree, declaration: Node, name: &str) -> bool {
-    tree.find_child(declaration, IDENTIFIER)
-        .is_some_and(|identifier| tree.leaf_text(identifier) == name)
+fn has_no_parameters(tree: &Tree, function: Node) -> bool {
+    tree.find_child(function, VALUE_PARAMETER_LIST)
+        .is_some_and(|parameters| !tree.has_child(parameters, VALUE_PARAMETER))
 }
 
-fn is_getter(tree: &Tree, node: Node, name: &str) -> bool {
-    tree.kind(node) == FUN
-        && tree
-            .find_child(node, VALUE_PARAMETER_LIST)
-            .is_some_and(|parameters| !tree.has_child(parameters, VALUE_PARAMETER))
-        && has_name(tree, node, name)
-}
-
-fn find_member(tree: &Tree, property: Node, matches: impl Fn(Node) -> bool + Copy) -> Option<Node> {
-    let body = tree.find_parent(property, CLASS_BODY)?;
-    tree.children(body)
-        .find(|member| matches(*member))
-        .or_else(|| {
-            let companion = enclosing_companion(tree, body)?;
-            let outer = tree.find_parent(companion, CLASS_BODY)?;
-            tree.children(outer).find(|member| matches(*member))
+impl BackingPropertyNamingRule {
+    fn correlated_member(&mut self, tree: &Tree, property: Node, name: &str) -> Option<Node> {
+        if self.version != tree.version() {
+            self.version = tree.version();
+            self.members.clear();
+        }
+        let body = tree.find_parent(property, CLASS_BODY)?;
+        let outer = enclosing_companion(tree, body)
+            .and_then(|companion| tree.find_parent(companion, CLASS_BODY));
+        let bodies = [Some(body), outer];
+        for body in bodies.into_iter().flatten() {
+            _ = self
+                .members
+                .entry(body)
+                .or_insert_with(|| Members::of(tree, body));
+        }
+        let find = |member: &dyn Fn(&Members) -> Option<Node>| {
+            let known = bodies.iter().flatten();
+            known
+                .filter_map(|body| self.members.get(body))
+                .find_map(member)
+        };
+        find(&|members| members.properties.get(name).copied()).or_else(|| {
+            let getter = format!("get{}", capitalized(name));
+            find(&|members| members.getters.get(&getter).copied())
         })
-}
-
-fn correlated_member(tree: &Tree, property: Node, name: &str) -> Option<Node> {
-    find_member(tree, property, |member| {
-        tree.kind(member) == PROPERTY && has_name(tree, member, name)
-    })
-    .or_else(|| {
-        let getter = format!("get{}", capitalized(name));
-        find_member(tree, property, |member| is_getter(tree, member, &getter))
-    })
+    }
 }
 
 impl Rule for BackingPropertyNamingRule {
@@ -70,7 +99,7 @@ impl Rule for BackingPropertyNamingRule {
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
-        if tree.kind(node) != PROPERTY {
+        if emitter.is_fixing() || tree.kind(node) != PROPERTY {
             return Ok(());
         }
         let Some(identifier) = tree.find_child(node, IDENTIFIER) else {
@@ -95,7 +124,7 @@ impl Rule for BackingPropertyNamingRule {
                 "Backing property not allowed when 'private' modifier is missing",
             );
         }
-        match correlated_member(tree, node, name) {
+        match self.correlated_member(tree, node, name) {
             None => emitter.report(
                 start,
                 "Backing property is only allowed when a matching property or function exists",

@@ -78,6 +78,12 @@ impl Tree {
         }));
     }
 
+    pub(crate) fn forget_lines(&self) {
+        for search in self.lines.all() {
+            search.set(None);
+        }
+    }
+
     pub(crate) fn lines_before_removal(&self, node: Node) {
         let is_within = |leaf: Node| leaf == node || self.parents(leaf).any(|part| part == node);
         for search in self.lines.all() {
