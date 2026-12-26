@@ -119,7 +119,11 @@ fn scope(source: &Source<'_, '_>, declaration: Ref) -> (u32, u32) {
 
 fn is_use(source: &Source<'_, '_>, ident: Ref) -> bool {
     match source.parent_kind(ident) {
-        Some(Kind::Dot | Kind::MethodRef) => source.previous(ident).is_none(),
+        Some(Kind::Dot) => {
+            let before = source.previous(ident).map(|before| source.kind(before));
+            source.next(ident).is_some() && before != Some(Kind::Dot)
+        }
+        Some(Kind::MethodRef) => source.previous(ident).is_none(),
         Some(Kind::MethodDef) => false,
         _ => true,
     }
