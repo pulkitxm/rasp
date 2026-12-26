@@ -1367,6 +1367,40 @@ fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
 }
 
 #[test]
+fn a_pointer_that_is_left_out_is_named_once_when_rasp_starts_again() {
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:a\nsize 1\n";
+    let project = Project::new(&[
+        ("a.css", pointer),
+        ("b.css", "a{b:c;}\n"),
+        ("c.css", "a{b:c;}\n"),
+    ]);
+    for args in [&["init", "-q"][..], &["add", "."]] {
+        git(&project, args);
+    }
+    let output = project.rasp(&["fmt", "--staged"], "the CSS formatter=b.css");
+    assert_left_out(&output, "the CSS formatter", "b.css");
+    let said = stderr(&output);
+    assert_eq!(said.matches("LFS").count(), 1, "{said}");
+    assert_eq!(project.read("a.css"), pointer);
+    assert_ne!(project.read("c.css"), "a{b:c;}\n");
+}
+
+#[test]
+fn a_crash_while_imports_are_read_names_the_file() {
+    let project = Project::new(&[
+        (
+            "app/a.proto",
+            "syntax = \"proto3\";\npackage a;\nimport \"b/b.proto\";\n",
+        ),
+        ("protos/b/b.proto", "syntax = \"proto3\";\npackage b;\n"),
+    ]);
+    let output = project.rasp(&["lint", "."], "buf lint=b/b.proto");
+    let said = stderr(&output);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("b.proto"), "{said}");
+}
+
+#[test]
 fn a_file_that_a_finished_fixer_could_not_read_is_still_named_after_a_crash() {
     let project = Project::new(&[
         ("a.py", "import os\n"),
