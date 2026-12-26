@@ -301,6 +301,22 @@ fn named_inputs(
     wanted
 }
 
+pub(super) fn files_in(folder: &Path) -> Vec<PathBuf> {
+    ignore::WalkBuilder::new(folder)
+        .hidden(false)
+        .ignore(false)
+        .max_depth(Some(1))
+        .build()
+        .filter_map(Result::ok)
+        .map(ignore::DirEntry::into_path)
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+pub(super) fn every_file(folder: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    named(walk(folder, false), String::new())
+}
+
 fn below_links(entries: &[Entry]) -> Vec<(String, PathBuf)> {
     entries
         .iter()

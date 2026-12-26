@@ -300,3 +300,100 @@ fn a_task_of_a_package_runs_again_when_the_package_moves() {
         std::fs::rename(root.join("packages/ui"), root.join("apps/ui")).unwrap();
     });
 }
+
+const SHOP: &str = "[tasks.look]\nstep = \"lint\"\nworkspaces = true\n";
+
+#[test]
+fn a_step_of_a_package_runs_again_when_a_config_above_it_changes() {
+    let dir = workspace(SHOP);
+    let root = dir.path();
+    write(root, "packages/ui/a.py", "import os\n");
+    write(root, "ruff.toml", "[lint]\nselect = []\n");
+    runs_again(root, "look#ui", || {
+        write(root, "ruff.toml", "[lint]\nselect = [\"F401\"]\n");
+    });
+}
+
+#[test]
+fn a_step_below_the_repository_runs_again_when_a_config_above_the_project_changes() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "ruff.toml", "[lint]\nselect = []\n");
+    write(root, "app/rasp.toml", "[tasks.look]\nstep = \"lint\"\n");
+    write(root, "app/a.py", "import os\n");
+    runs_again(&root.join("app"), "look", || {
+        write(root, "ruff.toml", "[lint]\nselect = [\"F401\"]\n");
+    });
+}
+
+#[test]
+fn a_step_runs_again_when_a_file_its_arguments_name_changes() {
+    for (step, arg, file) in [
+        ("spell", "gen/a.md", "gen/a.md"),
+        ("spell", "gen", "gen/a.md"),
+        ("spell", "../notes/a.md", "../notes/a.md"),
+    ] {
+        let dir = repo();
+        let root = dir.path().join("app");
+        write(&root, ".gitignore", "gen\n");
+        write(
+            &root,
+            "rasp.toml",
+            &format!("[tasks.look]\nstep = \"{step}\"\nargs = [\"{arg}\"]\n"),
+        );
+        write(&root, file, "the\n");
+        runs_again(&root, "look", || write(&root, file, "teh recieve\n"));
+    }
+}
+
+#[test]
+fn a_step_that_compares_with_a_branch_runs_again_when_the_branch_moves() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.look]\nstep = \"spell\"\nargs = [\"--changed\", \"base\"]\n",
+    );
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "one"]);
+    write(root, "a.md", "teh recieve\n");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "two"]);
+    git(root, &["branch", "base"]);
+    runs_again(root, "look", || {
+        git(root, &["branch", "-f", "base", "HEAD~1"]);
+    });
+}
+
+#[test]
+fn a_step_runs_again_when_a_variable_of_its_tools_changes() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "a.py", "import json\n\nprint(json)\n");
+    drop(run(root, &["run", "lint"]));
+    let again = run(root, &["run", "lint"]);
+    assert!(is_cached(&again, "lint"), "{again}");
+    let other = run_env(
+        root,
+        &["run", "lint"],
+        &[("SHELLCHECK_OPTS", "-e SC2086")],
+    );
+    assert!(!is_cached(&other, "lint"), "{other}");
+}
+
+#[test]
+fn the_env_step_runs_again_when_an_ignored_env_file_changes() {
+    for (config, file) in [
+        ("", ".env"),
+        ("[env]\nfiles = [\"apps/*/.env\"]\n", "apps/web/.env"),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", ".env\n");
+        write(root, ".env.example", "A=\nB=\n");
+        write(root, "rasp.toml", config);
+        write(root, file, "A=1\nB=2\n");
+        runs_again(root, "env", || write(root, file, "A=1\n"));
+    }
+}
