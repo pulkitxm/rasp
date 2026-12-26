@@ -47,7 +47,10 @@ pub(crate) enum Preset {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected `off`, `warn` or `error`, or a table with one of them as `level` and the options of the rule"
+)]
 pub(crate) enum RuleSetting {
     Level(Severity),
     Table(RuleTable),
@@ -1232,7 +1235,7 @@ fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, expecting = "expected a string or a list of strings")]
 pub(crate) enum OneOrMany {
     One(String),
     Many(Vec<String>),

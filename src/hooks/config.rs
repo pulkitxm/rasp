@@ -64,7 +64,10 @@ pub(crate) struct HookConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected true, false or a table with the rules, such as `types` and `scopes`"
+)]
 pub(crate) enum Conventional {
     Enabled(bool),
     Rules(ConventionalRules),
