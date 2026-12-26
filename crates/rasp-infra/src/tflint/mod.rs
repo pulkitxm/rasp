@@ -282,6 +282,8 @@ fn check(project: &Project, dir: &Path, config: &Config) -> Result<Vec<Finding>,
         let ignored = annotations.get(finding.path.as_str());
         !config.is_ignorable(finding.rule) || !ignored.is_some_and(|known| known.ignores(finding))
     });
+    findings.extend(module.check_names());
+    findings.extend(rules::check_sources(module));
     own::cuts(project, module, dir, &mut findings);
     Ok(findings)
 }

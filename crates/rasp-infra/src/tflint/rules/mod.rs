@@ -14,6 +14,7 @@ use super::{Finding, Severity};
 use crate::limit;
 use crate::text::Span;
 
+pub(super) use providers::check_sources;
 pub(super) use versions::is_constraint;
 
 type Check = fn(&mut Report<'_, '_, '_>);

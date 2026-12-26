@@ -33,7 +33,7 @@ mod workspace;
 mod yaml;
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
 use breaking::{Compared, Side, compare, removed};
@@ -138,8 +138,14 @@ pub fn inputs(files: &impl Files) -> Vec<String> {
     workspace::inputs(files)
 }
 
+pub type Absent = BTreeMap<String, BTreeSet<String>>;
+
 pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
-    Ok(compiled(files, input, linted)?)
+    lint_without(files, input, &Absent::new())
+}
+
+pub fn lint_without(files: &impl Files, input: &str, absent: &Absent) -> Result<Report, String> {
+    Ok(compiled(files, input, absent, linted)?)
 }
 
 fn linted(mut run: Run<'_, '_>) -> Result<Report, Stop> {
@@ -153,7 +159,7 @@ pub fn breaking(
     old_files: &impl Files,
     old_input: &str,
 ) -> Result<Report, String> {
-    Ok(compiled(files, input, |new| {
+    Ok(compiled(files, input, &Absent::new(), |new| {
         new.against(old_files, old_input)
     })?)
 }
@@ -163,7 +169,7 @@ pub fn changes(files: &impl Files, old_files: &impl Files, input: &str) -> Resul
         Stop::Empty(_) => Ok(Report::default()),
         Stop::Error(_) => Err(stop),
     };
-    let compared = compiled(files, input, |new| {
+    let compared = compiled(files, input, &Absent::new(), |new| {
         new.against(old_files, input).or_else(nothing)
     });
     Ok(compared.or_else(|stop| match stop {
@@ -193,7 +199,7 @@ impl From<Stop> for String {
 }
 
 fn deleted(files: &impl Files, input: &str) -> Result<Report, Stop> {
-    compiled(files, input, |old| {
+    compiled(files, input, &Absent::new(), |old| {
         old.compiles("the old files do not compile: ")?;
         old.all_deleted()
     })
@@ -202,6 +208,7 @@ fn deleted(files: &impl Files, input: &str) -> Result<Report, Stop> {
 fn compiled<T>(
     files: &impl Files,
     input: &str,
+    absent: &Absent,
     work: impl FnOnce(Run<'_, '_>) -> Result<T, Stop>,
 ) -> Result<T, Stop> {
     let input = path::normalize(input)?;
@@ -240,9 +247,14 @@ fn compiled<T>(
         known: &known,
         broken: &broken,
         unknown,
+        absent,
     };
     let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
-    let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
+    let targets: Vec<Vec<Target>> = units
+        .iter()
+        .zip(&externals)
+        .map(|(unit, external)| resolver.targets(unit, external))
+        .collect();
     let program = Program::new(units, targets, bytes);
     let links = limit::spread(
         bytes,
@@ -471,7 +483,7 @@ impl Run<'_, '_> {
     fn against(&self, old_files: &impl Files, old_input: &str) -> Result<Report, Stop> {
         self.compiles("")?;
         let is_read = Cell::new(false);
-        let result = compiled(old_files, old_input, |old| {
+        let result = compiled(old_files, old_input, &Absent::new(), |old| {
             is_read.set(true);
             old.compiles("the old files do not compile: ")?;
             let (side, old_side) = (self.side(), old.side());
