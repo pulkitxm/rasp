@@ -23,7 +23,7 @@ static ROOT: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub(super) fn text_of(path: &Path) -> io::Result<String> {
-    let bytes = std::fs::read(path)?;
+    let bytes = rasp_write::read(path)?;
     Ok(String::from_utf8(bytes)
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
 }
@@ -35,7 +35,7 @@ pub(super) fn with_plugin_ids(script: &Path, text: String) -> String {
     let Some(plugins) = script
         .ancestors()
         .skip(1)
-        .find_map(|dir| std::fs::read_to_string(dir.join(CATALOG)).ok())
+        .find_map(|dir| rasp_write::read_to_string(&dir.join(CATALOG)).ok())
         .and_then(|catalog| toml::from_str::<toml::Table>(&catalog).ok())
         .and_then(|mut catalog| match catalog.remove("plugins") {
             Some(toml::Value::Table(plugins)) => Some(plugins),

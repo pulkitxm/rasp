@@ -73,7 +73,7 @@ pub(crate) fn declared(root: &Path) -> Option<Declared> {
 
 fn checkstyle_scripts(root: &Path) -> impl Iterator<Item = String> {
     gradle_files(root).into_iter().filter_map(|path| {
-        let text = std::fs::read_to_string(path).ok()?;
+        let text = rasp_write::read_to_string(&path).ok()?;
         text.contains("heckstyle").then(|| for_all_files(&text))
     })
 }
@@ -155,7 +155,7 @@ pub(super) fn missing(root: &Path) -> Option<String> {
     };
     let in_a_variable = || {
         gradle_files(root).into_iter().find_map(|path| {
-            let text = std::fs::read_to_string(path).ok()?;
+            let text = rasp_write::read_to_string(&path).ok()?;
             let text = super::build_blocks::without_comments(&text);
             let blocks = super::build_blocks::parts(&text).into_iter();
             let mut blocks = blocks
@@ -203,7 +203,7 @@ impl Declared {
             });
         };
         properties.push(property("checkstyle.suppressions.file", suppressions));
-        let filtered = std::fs::read_to_string(&self.config)
+        let filtered = rasp_write::read_to_string(Path::new(&self.config))
             .ok()
             .and_then(|text| with_suppressions(&text, suppressions));
         let Some(text) = filtered else {
@@ -471,13 +471,14 @@ pub(super) fn gradle_files(root: &Path) -> Vec<PathBuf> {
             .map_or_default(|name| name.to_string_lossy());
         name.ends_with(".gradle") || name.ends_with(".gradle.kts")
     };
-    let mut top: Vec<PathBuf> = std::fs::read_dir(root).map_or_default(|entries| {
-        entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| is_script(path))
-            .collect()
-    });
+    let mut top: Vec<PathBuf> = rasp_write::once_a_file_is_free(|| std::fs::read_dir(root))
+        .map_or_default(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| is_script(path))
+                .collect()
+        });
     top.sort_unstable();
     let starts: Vec<PathBuf> = GRADLE_DIRS
         .iter()
@@ -533,7 +534,7 @@ fn named_path(root: &Path, found: &Captures<'_>) -> Option<PathBuf> {
 fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
     GRADLE_NAMED.captures_iter(text).find_map(|found| {
         let path = named_path(root, &found)?;
-        let is_config = std::fs::read_to_string(&path)
+        let is_config = rasp_write::read_to_string(&path)
             .is_ok_and(|text| text.contains("<module") && text.contains("Checker"));
         is_config.then(|| Declared {
             config: path.to_string_lossy().into_owned(),

@@ -18,7 +18,7 @@ mod listen;
 
 use crate::process_tree::{ProcessTree, runs};
 #[cfg(unix)]
-use crate::process_tree::{ask_to_end, kill_group, kill_own_group, signal};
+use crate::process_tree::{ask_to_end, is_a_child, kill_group, kill_own_group, signal};
 
 #[cfg(feature = "sql")]
 mod served;
@@ -2188,7 +2188,12 @@ fn kill_families(leaders: &BTreeSet<u32>) {
     use nix::sys::signal::Signal::{SIGKILL, SIGSTOP};
     use rustix::process::Signal;
 
-    for leader in leaders {
+    let leaders: BTreeSet<u32> = leaders
+        .iter()
+        .copied()
+        .filter(|id| is_a_child(*id))
+        .collect();
+    for leader in &leaders {
         signal(*leader, Signal::STOP);
     }
     let mut found = leaders.clone();
@@ -2205,7 +2210,7 @@ fn kill_families(leaders: &BTreeSet<u32>) {
     descendants.reverse();
     signal_all(&descendants, |pid| is_a_child_of(pid, &found), SIGKILL);
     for leader in leaders {
-        signal(*leader, Signal::KILL);
+        signal(leader, Signal::KILL);
     }
 }
 

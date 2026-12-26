@@ -34,7 +34,7 @@ pub(crate) fn adapt(
     };
     let dir = crate::crash::folder()?;
     let adapted = dir.path().join("checkstyle.xml");
-    let bytes = std::fs::read(config)?;
+    let bytes = rasp_write::read(config)?;
     let is_latin = std::str::from_utf8(&bytes).is_err();
     let text = decoded(&bytes);
     let mut text = without_mark(&text).to_owned();

@@ -125,9 +125,9 @@ const overview: string[][] = [
   ],
   [
     "Kotlin",
-    "ktlint 2.0.0",
-    "ktlint 2.0.0",
-    "built into rasp",
+    "ktlint 2.0.0, reimplemented",
+    "ktlint 2.0.0, reimplemented",
+    "compiled into rasp",
     "`.editorconfig`",
     "`ktlint/standard/indent`",
   ],
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, the Dart formatter, mago's formatter, the word list of typos, rasp's own formatters and linters for Terraform and Protocol Buffers, and ports of prettier-plugin-svelte, gofmt, rustfmt, clang-format, swift-format, SwiftLint, hadolint, actionlint and RuboCop. Nothing is installed, and no other program runs. PHP is formatted in a second copy of rasp.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, the Dart formatter, mago's formatter, the word list of typos, rasp's own formatters and linters for Terraform and Protocol Buffers, and ports of prettier-plugin-svelte, gofmt, rustfmt, clang-format, swift-format, SwiftLint, google-java-format, Checkstyle, PMD, ktlint, hadolint, actionlint and RuboCop. Nothing is installed, and no other program runs. PHP is formatted in a second copy of rasp.",
           ],
           [
             "Managed",
@@ -488,9 +488,9 @@ const sections: Section[] = [
   <h1>Languages</h1>
   <p class="lead">
     rasp formats and lints more than twenty languages from one binary. Web
-    languages, Python, SQL, Swift, Ruby, Terraform and Protocol Buffers run on
-    engines compiled into rasp, and so do the formatters for Go, Rust, Dart, C,
-    C++ and PHP. The rest runs through the official tool at a pinned version or
+    languages, Python, SQL, Swift, Java, Kotlin, Ruby, Terraform and Protocol
+    Buffers run on engines compiled into rasp, and so do the formatters for Go,
+    Rust, Dart, C, C++ and PHP. The rest runs through the official tool at a pinned version or
     from your toolchain. <code>rasp fmt</code> and <code>rasp lint</code> follow
     the official tools and report in rasp's own output.
   </p>

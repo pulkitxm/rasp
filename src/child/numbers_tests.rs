@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use super::group_usage;
 #[cfg(unix)]
-use super::{GRACE_FOR_TASKS, end};
+use super::{GRACE_FOR_TASKS, end, kill_families};
 use crate::process_tree::ProcessTree;
 #[cfg(unix)]
 use crate::process_tree::{ask_to_end, kill_group, runs};
@@ -57,6 +57,7 @@ fn a_number_that_is_no_child_of_rasp_is_never_signalled() {
     let other: u32 = said.trim().parse().unwrap();
     kill_group(other);
     ask_to_end(other);
+    kill_families(&[other].into());
     assert!(!runs(other));
     std::thread::sleep(Duration::from_millis(100));
     let other = nix::unistd::Pid::from_raw(other.cast_signed());
@@ -78,6 +79,32 @@ fn a_tree_ends_as_soon_as_its_last_process_does() {
     end(&mut tree).unwrap();
     assert!(asked.elapsed() < GRACE_FOR_TASKS);
     assert_eq!(tree.wait().unwrap().code(), Some(3));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_family_ends_down_to_its_last_member() {
+    use std::io::Read as _;
+    let mut shell = Command::new("sh");
+    let script = "sh -c 'sleep 60 & sleep 60 & echo ready; wait' & sleep 60 & wait";
+    _ = shell
+        .args(["-c", script])
+        .stdout(std::process::Stdio::piped());
+    let mut shell = ProcessTree::foreground(&mut shell).unwrap();
+    let mut said = shell.take_stdout().unwrap();
+    let mut ready = [0; 6];
+    said.read_exact(&mut ready).unwrap();
+    kill_families(&[shell.id()].into());
+    let ended = std::thread::spawn(move || std::io::copy(&mut said, &mut std::io::sink()));
+    let asked = Instant::now();
+    while !ended.is_finished() {
+        assert!(
+            asked.elapsed() < Duration::from_secs(30),
+            "a member still runs"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!shell.wait().unwrap().success());
 }
 
 #[cfg(target_os = "linux")]

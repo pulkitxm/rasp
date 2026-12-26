@@ -118,7 +118,7 @@ impl Declared {
 }
 
 pub(super) fn sets_rules(path: &Path) -> bool {
-    std::fs::read_to_string(path).is_ok_and(|text| {
+    rasp_write::read_to_string(path).is_ok_and(|text| {
         let text = without_comments(&text);
         GRADLE_PLUGIN.is_match(&text)
             && [&GRADLE_FILES, &GRADLE_RULE_SETS, &GRADLE_PRIORITY]
@@ -128,7 +128,7 @@ pub(super) fn sets_rules(path: &Path) -> bool {
 }
 
 fn maven(root: &Path) -> Option<Declared> {
-    let pom = std::fs::read_to_string(root.join("pom.xml")).ok()?;
+    let pom = rasp_write::read_to_string(&root.join("pom.xml")).ok()?;
     let text = XML_COMMENT.replace_all(&pom, "");
     let plugins: Vec<&str> = PLUGIN
         .find_iter(&text)
@@ -155,7 +155,7 @@ fn maven(root: &Path) -> Option<Declared> {
 
 fn gradle(root: &Path) -> Option<Declared> {
     gradle_files(root).iter().find_map(|path| {
-        let text = std::fs::read_to_string(path).ok()?;
+        let text = rasp_write::read_to_string(path).ok()?;
         let text = without_comments(&text);
         named_in_gradle(root, &text)
     })

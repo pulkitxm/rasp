@@ -316,7 +316,7 @@ fn scripts_below(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn scripts_in(dir: &Path) -> Vec<PathBuf> {
-    let mut scripts: Vec<PathBuf> = std::fs::read_dir(dir)
+    let mut scripts: Vec<PathBuf> = rasp_write::once_a_file_is_free(|| std::fs::read_dir(dir))
         .into_iter()
         .flatten()
         .filter_map(|entry| Some(entry.ok()?.path()))
@@ -872,7 +872,8 @@ pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<S
         Java::GoogleJavaFormat(mut steps) => {
             steps.fences = setup.fences;
             let has_crlf = std::cell::LazyCell::new(|| {
-                std::fs::read(path).is_ok_and(|text| memchr::memmem::find(&text, b"\r\n").is_some())
+                rasp_write::read(path)
+                    .is_ok_and(|text| memchr::memmem::find(&text, b"\r\n").is_some())
             });
             for ((build, tool), names) in &setup.unread {
                 let mut names = names.clone();
@@ -1070,7 +1071,7 @@ pub(super) fn unread_by_ktlint(root: &Path, dirs: &BTreeSet<&Path>) -> Vec<Strin
 
 fn sets_up_ktlint(dir: &Path) -> bool {
     dir.ancestors().any(|dir| {
-        std::fs::read_to_string(dir.join(".editorconfig")).is_ok_and(|text| {
+        rasp_write::read_to_string(&dir.join(".editorconfig")).is_ok_and(|text| {
             text.lines()
                 .any(|line| line.trim_start().starts_with("ktlint"))
         })

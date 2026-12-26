@@ -122,7 +122,7 @@ fn status(seen: &WaitIdStatus) -> Option<ExitStatus> {
 }
 
 #[cfg(unix)]
-fn is_a_child(id: u32) -> bool {
+pub(crate) fn is_a_child(id: u32) -> bool {
     seen(id, WaitIdOptions::NOHANG).is_ok()
 }
 

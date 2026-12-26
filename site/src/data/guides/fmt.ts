@@ -32,7 +32,7 @@ const biomeParity = (
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, Rust, Swift, Dart, Go, Ruby, Terraform, C and C++ through ports of their official formatters, SQL through sqruff and PHP through mago, all compiled into rasp, and shell, Java and Kotlin through their official formatter. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
+  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, Rust, Swift, Dart, Go, Ruby, Terraform, C, C++, Java and Kotlin through ports of their official formatters, SQL through sqruff and PHP through mago, all compiled into rasp, and shell through the official shfmt. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
   sections: [
     {
       title: "How it works",
@@ -57,6 +57,7 @@ const guide: CommandGuide = {
         "Ruby is compiled in as well: Ruby files get the corrections of RuboCop's layout cops from a port of RuboCop 1.93.0, with the project's own `.rubocop.yml` or `.standard.yml`, so neither Ruby nor RuboCop is needed. When a Ruby setup needs more than rasp has built in and no RuboCop is installed, the files stay as they are, rasp names what it did not follow and `rasp fmt` ends with exit code 2; [`[ruby]`](/docs/configuration/#ruby) can accept the gap.",
         "Rust is compiled in too: `.rs` files go through a port of rustfmt 1.11.0, the version in Rust 1.100, with your `rustfmt.toml` and the edition from `Cargo.toml`. No Rust toolchain is needed. A `Cargo.toml` that was only reformatted, with the same values, does not format the files again. [Languages](/docs/languages/) lists the few cases where rasp leaves a file alone that rustfmt would damage.",
         "Swift is compiled in too: `.swift` files get the output of swift-format 6.4.4, with your `.swift-format`, and no Swift toolchain is needed.",
+        "Java and Kotlin are compiled in as well, so neither needs Java or a download. `.java` files are formatted by a port of google-java-format 2.0.0, and `.kt` and `.kts` files get the output of `ktlint --format` from ktlint 2.0.0, with your `.editorconfig`. [Languages](/docs/languages/) lists where rasp differs on purpose and which settings of a Maven or Gradle build it follows.",
         { h3: "Official tools" },
         'For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install. When one is not found, rasp names it, fails the files of that language and exits `2`. To leave a language alone, name its formatter under `[fmt]`, as in `off = ["rubocop", "ktlint"]`: `buf`, `clang-format`, `dart`, `gofmt`, `google-java-format`, `ktlint`, `mago`, `rubocop`, `rustfmt`, `shfmt`, `sqruff`, `swift-format` or `terraform`. rasp then does not run it and counts the files as left out on purpose. Each file\'s result is kept in rasp\'s [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool\'s version, a config file it reads, such as `.editorconfig`, an environment variable it reads or, for RuboCop, an installed gem changes. `RASP_NO_CACHE=1` runs every tool again.',
         {
@@ -68,18 +69,6 @@ const guide: CommandGuide = {
                 "`.sh`, `.bash`, `.ksh`, `.mksh`, `.bats`",
                 "shfmt 3.15.0",
                 "managed",
-              ],
-              [
-                "Java",
-                "`.java`",
-                "google-java-format 2.0.0, reimplemented",
-                "compiled in",
-              ],
-              [
-                "Kotlin",
-                "`.kt`, `.kts`",
-                "ktlint 2.0.0",
-                "managed jar, runs on your Java",
               ],
             ],
           },
