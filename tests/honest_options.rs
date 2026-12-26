@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -132,9 +133,11 @@ fn an_ignore_comment_silences_what_it_names_and_nothing_else() {
     let mut config =
         String::from("[[custom]]\nid = \"always_on\"\npattern = \"MARK\"\nmessage = \"always\"\n");
     for (index, id) in ids.iter().enumerate() {
-        config.push_str(&format!(
+        write!(
+            config,
             "\n[[custom]]\nid = \"{id}\"\npattern = \"MARK{index}\\\\b\"\nmessage = \"named\"\n"
-        ));
+        )
+        .unwrap();
     }
     let dir = project(&[("rasp.toml", &config)]);
     let mut expected = Vec::new();
@@ -153,10 +156,10 @@ fn an_ignore_comment_silences_what_it_names_and_nothing_else() {
             };
             line += 1;
             if shape == 5 {
-                content.push_str(&format!("{open} {named} {close}\nMARK{index}\n"));
+                write!(content, "{open} {named} {close}\nMARK{index}\n").unwrap();
                 line += 1;
             } else {
-                content.push_str(&format!("MARK{index} {open} {named} {close}\n"));
+                writeln!(content, "MARK{index} {open} {named} {close}").unwrap();
             }
             expected.push((
                 format!("a.{extension}"),
@@ -165,9 +168,7 @@ fn an_ignore_comment_silences_what_it_names_and_nothing_else() {
             ));
             if !close.is_empty() {
                 line += 1;
-                content.push_str(&format!(
-                    "MARK{index} {open} rasp-ignore custom/{id}{close}\n"
-                ));
+                writeln!(content, "MARK{index} {open} rasp-ignore custom/{id}{close}").unwrap();
                 expected.push((
                     format!("a.{extension}"),
                     line,
@@ -176,11 +177,9 @@ fn an_ignore_comment_silences_what_it_names_and_nothing_else() {
             }
         }
         line += 1;
-        content.push_str(&format!("MARK0 {open} rasp-ignore {close}\n"));
+        writeln!(content, "MARK0 {open} rasp-ignore {close}").unwrap();
         line += 1;
-        content.push_str(&format!(
-            "MARK0 {open} rasp-ignore custom/_nobody_ {close}\n"
-        ));
+        writeln!(content, "MARK0 {open} rasp-ignore custom/_nobody_ {close}").unwrap();
         expected.push((
             format!("a.{extension}"),
             line,
@@ -364,7 +363,7 @@ fn a_pack_rule_without_a_level_is_shown_as_the_error_it_is() {
     let row = text(&shown);
     let row = row.lines().find(|line| line.contains("no-foo")).unwrap();
     assert!(row.contains("error") && !row.contains("warn"), "{row}");
-    let is_found = || text(&rasp(dir.path(), &["doctor"])).contains("me/no-foo");
+    let is_found = || text(&rasp(dir.path(), &["doctor"])).contains("1 error");
     assert!(is_found());
     for spelling in ["me/no-foo", "custom/me/no-foo"] {
         let off = format!(

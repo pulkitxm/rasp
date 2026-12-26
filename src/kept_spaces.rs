@@ -87,7 +87,6 @@ impl<'a> Places<'a> {
             Some(Known::Plain(plain)) => Self::of_plain(ctx.text, plain),
             Some(Known::Prose) => Self::of_prose(ctx.text),
             Some(Known::Markup) => Self::of_data(ctx.text),
-            None if crate::keep::is_licence(ctx.path, ctx.text) => Self::of_prose(ctx.text),
             None => Self::unknown(ctx.text),
         }
     }
