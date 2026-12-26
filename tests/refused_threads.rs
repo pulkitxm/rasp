@@ -100,3 +100,41 @@ fn a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it() {
     );
     assert_files(&root, &[]);
 }
+
+#[test]
+fn check_and_spell_name_the_threads_they_could_not_start() {
+    let word = ["t", "eh"].concat();
+    let text = format!("{word} end  \n");
+    for is_git in [false, true] {
+        let (_dir, root) = project(is_git);
+        std::fs::write(root.join("a.txt"), &text).unwrap();
+        for args in [
+            &["check"][..],
+            &["check", "a.txt"],
+            &["check", "--fix"],
+            &["check", "--format=json"],
+            &["spell"],
+            &["spell", "a.txt"],
+            &["spell", "--fix"],
+            &[],
+        ] {
+            let output = without_threads(&root, args);
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(
+                output.status.code(),
+                Some(2),
+                "{args:?}: {}",
+                printed(&output)
+            );
+            assert!(
+                errors.contains("rasp: cannot start the threads that check files"),
+                "{args:?}: {errors}"
+            );
+            assert!(!errors.contains("panicked"), "{args:?}: {errors}");
+            assert!(output.stdout.is_empty(), "{args:?}: {}", printed(&output));
+            assert_files(&root, &[]);
+            let now = std::fs::read_to_string(root.join("a.txt")).unwrap();
+            assert_eq!(now, text, "{args:?}");
+        }
+    }
+}
