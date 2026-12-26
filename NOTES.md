@@ -49,7 +49,8 @@ cores.
 
 ## Measured
 
-First runs with an empty cache in ms, release build with fat LTO for musl, ruff 0.17.7, hyperfine,
+`main` is 9c5db466c and `now` is this branch before it was merged with 3cb76ec30. First runs with an
+empty cache in ms, release build with fat LTO for musl, ruff 0.17.7, hyperfine,
 median of 5, 4 cores. Each folder holds the Python files, notebooks and configs of the project.
 
 | project    | lint main | lint now |  ruff | fmt main | fmt now |   ruff |
