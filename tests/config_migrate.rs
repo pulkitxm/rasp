@@ -443,3 +443,27 @@ fn the_lint_rules_of_biome_are_named_as_not_imported() {
         );
     }
 }
+
+#[test]
+fn defaults_that_eslint_and_oxlint_do_not_share_are_written_out() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "rules": { "eqeqeq": ["error", "allow-null"], "no-unused-vars": ["error", { "args": "none" }] } }"#,
+        ),
+        (
+            "src/app.js",
+            "export function load(value) {\n  try {\n    return value == null;\n  } catch (error) {\n    return true;\n  }\n}\n",
+        ),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(
+        written["rules"],
+        serde_json::json!({
+            "eqeqeq": ["error", "always", { "null": "ignore" }],
+            "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none" }]
+        })
+    );
+    drop(repo.rasp(&["lint", "src"]));
+}

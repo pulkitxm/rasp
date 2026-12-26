@@ -95,6 +95,31 @@ fn known(name: &str) -> Option<(String, Option<&'static str>)> {
     })
 }
 
+fn with_defaults_of_eslint(name: &str, value: Json) -> Json {
+    let (level, options) = match value.as_array().and_then(|items| items.split_first()) {
+        Some((level, options)) => (level.clone(), options),
+        None => (value.clone(), &[][..]),
+    };
+    if level == "off" {
+        return value;
+    }
+    match (name, options) {
+        ("eqeqeq", [Json::String(kind)]) if kind == "allow-null" => {
+            serde_json::json!([level, "always", { "null": "ignore" }])
+        }
+        ("no-unused-vars", []) => serde_json::json!([level, { "caughtErrors": "none" }]),
+        ("no-unused-vars", [Json::String(vars)]) => {
+            serde_json::json!([level, { "vars": vars, "caughtErrors": "none" }])
+        }
+        ("no-unused-vars", [Json::Object(own)]) if !own.contains_key("caughtErrors") => {
+            let mut own = own.clone();
+            drop(own.insert("caughtErrors".to_owned(), "none".into()));
+            serde_json::json!([level, own])
+        }
+        _ => value,
+    }
+}
+
 fn readable_options(value: Json, canonical: &str, what: &str, source: &mut Source) -> Json {
     let Some((level, options)) = value.as_array().and_then(|items| items.split_first()) else {
         return value;
@@ -136,6 +161,7 @@ fn rules(
                 {
                     plugins.push(plugin);
                 }
+                let value = with_defaults_of_eslint(name, value);
                 let value = readable_options(value, &canonical, &what, source);
                 if !imported.contains(&canonical) {
                     imported.push(canonical.clone());
