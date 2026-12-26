@@ -190,3 +190,77 @@ fn flags_take_a_path_that_is_not_text() {
     assert_eq!(output.status.code(), Some(0), "{said}");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "x = 1\n", "{said}");
 }
+
+const SCRIPT: &str = "debugger;\nconst  a=1\n";
+
+fn is_checked_and_formatted(folder: &Path, name: &str, below: &str) {
+    let (code, said) = rasp(folder, &["check", name], &[]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("debug-leftovers"), "{said}");
+    let (code, said) = rasp(folder, &["lint", name], &[]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("no-debugger"), "{said}");
+    let (code, said) = rasp(folder, &["fmt", name], &[]);
+    assert_eq!(code, Some(0), "{said}");
+    let formatted = std::fs::read_to_string(folder.join(below)).unwrap();
+    assert_eq!(formatted, "debugger;\nconst a = 1;\n", "{said}");
+}
+
+#[test]
+fn signs_that_shells_read_are_allowed_in_the_name_of_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("it's 100% a & b (c) ^ ! é $x %PATH%");
+    project(&folder, "a.js", SCRIPT);
+    is_checked_and_formatted(&folder, ".", "a.js");
+    std::fs::remove_dir(folder.join(".git")).unwrap();
+    std::fs::write(
+        folder.join("rasp.toml"),
+        "[hooks.pre-commit]\ncommands = [{ name = \"say\", run = \"echo ran the hook\" }]\n",
+    )
+    .unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&folder)
+            .env("RASP_NO_DAEMON", "1")
+            .env_remove("RASP_BIN")
+            .output()
+            .unwrap();
+        let said =
+            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{args:?}: {said}");
+        said.into_owned()
+    };
+    drop(git(&["init", "-q"]));
+    drop(git(&["config", "user.name", "a"]));
+    drop(git(&["config", "user.email", "a@b.c"]));
+    let (code, said) = rasp(&folder, &["hooks", "install"], &[]);
+    assert_eq!(code, Some(0), "{said}");
+    drop(git(&["add", "a.js"]));
+    let said = git(&["commit", "-m", "one"]);
+    assert!(said.contains("ran the hook"), "{said}");
+}
+
+#[test]
+fn files_below_a_long_path_are_checked_and_formatted() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("project");
+    let long = vec!["d".repeat(90); 4].join("/");
+    std::fs::create_dir_all(folder.join(&long)).unwrap();
+    let below = format!("{long}/a.js");
+    project(&folder, &below, SCRIPT);
+    is_checked_and_formatted(&folder, ".", &below);
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn a_path_in_the_wrong_case_names_the_same_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("project");
+    std::fs::create_dir_all(folder.join("Src")).unwrap();
+    project(&folder, "Src/A.js", SCRIPT);
+    is_checked_and_formatted(&folder, "src/a.js", "Src/A.js");
+    let kept = std::fs::read_dir(folder.join("Src")).unwrap();
+    let names: Vec<_> = kept.map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(names, ["A.js"]);
+}
