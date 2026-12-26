@@ -468,7 +468,9 @@ pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     let spec = serde_json::to_string(&parts.node.spec)?;
     let mut env: BTreeMap<&str, String> = BTreeMap::new();
     for name in &parts.node.spec.pass_env {
-        drop(env.insert(name, std::env::var(name).unwrap_or_default()));
+        if let Some(value) = std::env::var_os(name) {
+            drop(env.insert(name, format!("{value:?}")));
+        }
     }
     for name in TOOLCHAIN {
         if let Ok(value) = std::env::var(name) {

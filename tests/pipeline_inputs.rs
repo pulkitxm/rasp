@@ -200,3 +200,20 @@ fn files_behind_a_linked_folder_are_inputs() {
     std::os::unix::fs::symlink("..", root.join("src/up")).unwrap();
     runs_again(root, "show", || write(root, "shared/a", "two"));
 }
+
+#[test]
+fn a_passed_variable_that_is_empty_is_not_one_that_is_missing() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"echo ${RASPBERRY-missing}\"\ninputs = [\"a\"]\npass_env = \"RASPBERRY\"\n",
+    );
+    write(root, "a", "one");
+    drop(run(root, &["run", "show"]));
+    let empty = run_env(root, &["run", "show"], &[("RASPBERRY", "")]);
+    assert!(!is_cached(&empty, "show"), "{empty}");
+    let again = run_env(root, &["run", "show"], &[("RASPBERRY", "")]);
+    assert!(is_cached(&again, "show"), "{again}");
+}
