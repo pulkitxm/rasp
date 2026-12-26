@@ -16,9 +16,10 @@ fn is_a_number(path: &Path) -> bool {
 }
 
 fn entries(folder: &Path) -> Vec<PathBuf> {
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let entries = rasp_write::list(folder).unwrap_or_default();
     entries
-        .map(|entry| entry.path())
+        .iter()
+        .map(std::fs::DirEntry::path)
         .filter(|path| is_a_number(path))
         .collect()
 }
@@ -45,7 +46,7 @@ fn writes(handle: &Path) -> bool {
     let info = handle
         .file_name()
         .and_then(|name| Some(handle.parent()?.with_file_name("fdinfo").join(name)));
-    info.and_then(|info| std::fs::read_to_string(info).ok())
+    info.and_then(|info| rasp_write::read_to_string(&info).ok())
         .is_some_and(|info| {
             info.lines()
                 .find_map(|line| line.strip_prefix("flags:"))

@@ -37,7 +37,7 @@ fn is_config(path: &Path) -> bool {
 }
 
 fn may_select(config: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(config) else {
+    let Ok(text) = rasp_write::read_to_string(config) else {
         return false;
     };
     let Ok(table) = text.parse::<toml::Table>() else {

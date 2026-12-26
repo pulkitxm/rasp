@@ -640,3 +640,49 @@ fn a_cancelled_go_tool_leaves_nothing_in_the_temp_folder() {
     let given = std::fs::read_to_string(ran).unwrap();
     assert_eq!(Path::new(given.trim()), scratch.path());
 }
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const NO_FILE_IS_FREE: &str = r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <string.h>
+static int seen;
+int open64(const char *name, int flags, ...) {
+    int (*real)(const char *, int, ...) = dlsym(RTLD_NEXT, "open64");
+    const char *last = strrchr(name, '/');
+    va_list rest;
+    va_start(rest, flags);
+    mode_t mode = va_arg(rest, mode_t);
+    va_end(rest);
+    if (last && !strcmp(last, "/refused.js") && __sync_add_and_fetch(&seen, 1) < 3) {
+        errno = EMFILE;
+        return -1;
+    }
+    return real(name, flags, mode);
+}
+"#;
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn a_file_that_is_saved_while_no_file_can_be_opened_is_fixed() {
+    let tools = tempfile::tempdir().unwrap();
+    let source = tools.path().join("refuse.c");
+    let library = tools.path().join("refuse.so");
+    std::fs::write(&source, NO_FILE_IS_FREE).unwrap();
+    let built = Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .args([&library, &source])
+        .arg("-ldl")
+        .status()
+        .unwrap();
+    assert!(built.success());
+    let project = Project::new(&[("a.js", "export const a = 1;\n")]);
+    let args = ["--fix", "--fmt", "--only", "check"];
+    let mut watch = project.watch_with(&args, &[("LD_PRELOAD", &library)]);
+    drop(watch.next());
+    project.write("refused.js", "export  const b = 1;\n");
+    crate::until_it_reads(&project, &mut watch, "refused.js", "export const b = 1;\n");
+}

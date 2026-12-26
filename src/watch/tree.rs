@@ -196,7 +196,7 @@ impl Stamp {
 }
 
 fn content(path: &Path) -> Option<u128> {
-    std::fs::read(path)
+    rasp_write::read(path)
         .ok()
         .map(|bytes| crate::cache::content(&bytes))
 }
@@ -337,8 +337,9 @@ fn route(link: &Path) -> BTreeSet<PathBuf> {
 }
 
 fn configs_in(folder: &Path) -> impl Iterator<Item = PathBuf> {
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let entries = rasp_write::list(folder).unwrap_or_default();
     entries
+        .into_iter()
         .map(|entry| entry.path())
         .filter(|path| shapes_the_walk(path) || depends::is_config(path))
 }
@@ -948,7 +949,7 @@ impl Tree {
             return false;
         }
         let end = || -> std::io::Result<Vec<u8>> {
-            let mut file = std::fs::File::open(file)?;
+            let mut file = rasp_write::once_a_file_is_free(|| std::fs::File::open(file))?;
             let from = file.metadata()?.len().saturating_sub(END_OF_AN_OUTPUT);
             _ = file.seek(SeekFrom::Start(from))?;
             let mut end = Vec::new();

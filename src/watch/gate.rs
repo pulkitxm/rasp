@@ -45,7 +45,7 @@ fn top(path: &Path) -> Option<&Path> {
 
 fn git_dir(top: &Path) -> PathBuf {
     let dir = top.join(".git");
-    std::fs::read_to_string(&dir)
+    rasp_write::read_to_string(&dir)
         .ok()
         .and_then(|text| Some(top.join(text.strip_prefix("gitdir:")?.trim())))
         .unwrap_or(dir)
