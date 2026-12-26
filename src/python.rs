@@ -401,8 +401,8 @@ fn command(mode: Mode) -> clap::Command {
             })
             .mut_arg("config", |arg| {
                 arg.help(
-                    "A Prettier or Biome config file to use for every web file, or a ruff \
-                     config file or setting such as \"indent-width = 2\" for Python",
+                    "A Prettier, oxfmt or Biome config file to use for every web file, or a \
+                     ruff config file or setting such as \"indent-width = 2\" for Python",
                 )
             })
             .mut_subcommand("format", |format| {
@@ -490,7 +490,7 @@ fn lint_options(check: clap::Command) -> clap::Command {
             clap::Arg::new("rasp_explain")
                 .long("explain")
                 .value_name("RULE")
-                .help("Explain one rule, such as F401, and exit"),
+                .help("Explain one ruff rule, such as F401, and exit"),
         )
         .arg(
             clap::Arg::new("rasp_online")
