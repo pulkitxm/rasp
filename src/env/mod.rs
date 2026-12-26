@@ -2,6 +2,7 @@ mod dotenv;
 mod spec;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -335,13 +336,24 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         anyhow::bail!("env schema {} does not exist", schema_path.display());
     }
     for (key, spec) in &config.vars {
+        if key.is_empty() || key.contains(|c: char| c.is_whitespace() || matches!(c, '=' | '#')) {
+            anyhow::bail!("`{key}` under [env.vars] is not the name of a variable");
+        }
         if let Err(problem) = spec.check_definition() {
             anyhow::bail!("[env.vars.{key}] {problem}");
         }
         drop(vars.insert(key.clone(), spec.clone()));
     }
     let files = if args.files.is_empty() {
-        discover(&root, config)?
+        let found = discover(&root, config)?;
+        if let Some(patterns) = config.files.as_ref().filter(|_| found.is_empty()) {
+            writeln!(
+                rasp_write::stderr().lock(),
+                "warning: no file matches `files` in [env]: {}",
+                patterns.join(", ")
+            )?;
+        }
+        found
     } else {
         args.files
             .iter()

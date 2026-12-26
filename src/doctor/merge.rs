@@ -300,7 +300,14 @@ fn overlay(effective: &mut Effective, user: &BTreeMap<String, Value>) {
                 .origin
                 .insert(rule.clone(), "rasp.toml".to_owned()),
         );
-        if let Some(name) = rule.strip_prefix("swiftlint/") {
+        let id = rule.strip_prefix(crate::rules::CUSTOM).unwrap_or(rule);
+        if let Some(at) = effective.custom.iter().position(|known| known.id == id) {
+            if !is_on(setting) {
+                drop(effective.custom.remove(at));
+            } else if let Some(known) = effective.custom.get_mut(at) {
+                known.level = level_of(setting);
+            }
+        } else if let Some(name) = rule.strip_prefix("swiftlint/") {
             let swift = effective.swiftlint.get_or_insert_with(Map::new);
             let mut rules = object(swift, "rules");
             let mut disabled = match swift.remove("disabled_rules") {

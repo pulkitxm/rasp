@@ -215,6 +215,14 @@ pub(crate) fn context(config_path: Option<&Path>) -> Result<Context> {
     if let Some((name, _)) = agents.iter().find(|(_, agent)| agent.command.is_empty()) {
         anyhow::bail!("[i18n.translate.agents.{name}] has an empty `command`");
     }
+    let i18n = &loaded.config.i18n;
+    if i18n.key_separator.as_deref() == Some("") {
+        anyhow::bail!("`key-separator` in [i18n] may not be empty");
+    }
+    let names = i18n.usage.functions.iter().chain(&i18n.extract.attributes);
+    if names.into_iter().any(|name| name.trim().is_empty()) {
+        anyhow::bail!("[i18n.usage] functions and [i18n.extract] attributes may not be empty");
+    }
     Ok(Context {
         root,
         config: loaded.config,

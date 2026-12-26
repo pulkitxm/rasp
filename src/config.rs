@@ -84,9 +84,14 @@ pub(crate) struct Override {
 #[serde(deny_unknown_fields)]
 pub(crate) struct CustomRule {
     pub(crate) id: String,
+    #[serde(deserialize_with = "filled")]
+    #[schemars(length(min = 1))]
     pub(crate) pattern: String,
+    #[serde(deserialize_with = "filled")]
+    #[schemars(length(min = 1))]
     pub(crate) message: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "patterns")]
+    #[schemars(length(min = 1))]
     pub(crate) files: Vec<String>,
     #[serde(default = "default_error")]
     pub(crate) level: Severity,
@@ -1115,9 +1120,20 @@ pub(crate) fn one_or_more<'de, D: Deserializer<'de>>(
     named_files(one_or_many(deserializer)?)
 }
 
+pub(crate) fn filled<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    if text.is_empty() {
+        return Err(serde::de::Error::custom("an empty text"));
+    }
+    Ok(text)
+}
+
 fn named_files<E: serde::de::Error>(files: Vec<String>) -> Result<Vec<String>, E> {
     if files.is_empty() {
         return Err(E::custom("an empty list of files, which matches no file"));
+    }
+    if files.iter().any(|file| file.trim().is_empty()) {
+        return Err(E::custom("an empty glob, which matches no file"));
     }
     Ok(files)
 }

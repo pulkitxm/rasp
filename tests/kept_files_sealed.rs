@@ -233,6 +233,9 @@ fn a_category_can_be_fixed_when_the_config_says_so() {
         ("fixtures", "pkg/testdata/a.md", &page),
         ("generated", "a.go", &generated),
         ("licences", "LICENSE.md", &page),
+        ("licences", "LICENSE", &page),
+        ("licences", "COPYING", &page),
+        ("licences", "LICENSE-MIT", &page),
     ] {
         let config = format!("[fix]\ninclude = [\"{category}\"]\n");
         let cache = tempfile::tempdir().unwrap();

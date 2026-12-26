@@ -386,15 +386,18 @@ fn refuse_unknown_rules(
     rules: &std::collections::BTreeMap<String, Severity>,
     packs: &[pack::Loaded],
 ) -> Result<()> {
+    let is_custom = |rule: &str| {
+        let mut custom = packs.iter().flat_map(|loaded| &loaded.pack.custom);
+        let id = rule.strip_prefix(crate::rules::CUSTOM).unwrap_or(rule);
+        custom.any(|known| known.id == id)
+    };
     let is_known = |rule: &str| match rule.split_once('/') {
+        _ if is_custom(rule) => true,
         Some((_, "")) => false,
         Some(("swiftlint", _)) => true,
         Some(("ruff", code)) => crate::python::ruff_code(code).is_some(),
         Some(_) => crate::oxlint::rule(rule).is_some(),
-        None => {
-            let mut custom = packs.iter().flat_map(|loaded| &loaded.pack.custom);
-            crate::rules::is_built_in(rule) || custom.any(|known| known.id == rule)
-        }
+        None => crate::rules::is_built_in(rule),
     };
     if let Some(rule) = rules.keys().find(|rule| !is_known(rule)) {
         anyhow::bail!(

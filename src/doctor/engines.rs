@@ -240,10 +240,10 @@ fn native(
         drop(table.insert("id".to_owned(), rule.id.clone().into()));
         drop(table.insert("pattern".to_owned(), rule.pattern.clone().into()));
         drop(table.insert("message".to_owned(), rule.message.clone().into()));
-        drop(table.insert(
-            "files".to_owned(),
-            toml::Value::Array(rule.files.iter().cloned().map(Into::into).collect()),
-        ));
+        if !rule.files.is_empty() {
+            let files = rule.files.iter().cloned().map(Into::into).collect();
+            drop(table.insert("files".to_owned(), toml::Value::Array(files)));
+        }
         drop(
             table.insert(
                 "level".to_owned(),

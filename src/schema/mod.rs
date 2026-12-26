@@ -33,6 +33,8 @@ pub(crate) struct Mapping {
     #[serde(deserialize_with = "crate::config::one_or_more")]
     #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) files: Vec<String>,
+    #[serde(deserialize_with = "crate::config::filled")]
+    #[schemars(length(min = 1))]
     pub(crate) schema: String,
 }
 
@@ -701,16 +703,6 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     } else {
         candidates(&root, &paths, &include_unknown)
     };
-    if let Some(problem) = problem
-        && !files.iter().any(|file| {
-            let name = file.file_name();
-            crate::config::FILE_NAMES
-                .iter()
-                .any(|known| name == Some(known.as_ref()))
-        })
-    {
-        return Err(problem);
-    }
     let discover = config.discover.unwrap_or(true);
     let forced = args.schema.as_ref().map(|s| resolve_reference(s, &cwd));
     let schema_loader = Loader {
@@ -740,6 +732,14 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         .collect();
     let files_checked = results.iter().filter(|(checked, _)| *checked).count();
     let mut diagnostics: Vec<Diagnostic> = results.into_iter().flat_map(|(_, d)| d).collect();
+    let is_shown = |diagnostic: &Diagnostic| {
+        let names = &crate::config::FILE_NAMES;
+        diagnostic.severity == Severity::Error
+            && names.iter().any(|name| diagnostic.path.ends_with(name))
+    };
+    if let Some(problem) = problem.filter(|_| !diagnostics.iter().any(is_shown)) {
+        return Err(problem);
+    }
     diagnostics.sort();
     let outcome = Outcome {
         diagnostics,
