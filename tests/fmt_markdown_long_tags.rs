@@ -76,3 +76,14 @@ fn a_tag_that_stays_open_gets_no_backslash() {
         becomes(source, source);
     }
 }
+
+#[test]
+fn a_blank_line_in_the_code_of_a_footnote_settles() {
+    let expected = "[^1]:\n    ```\n    a\n\n    b\n    ```\n";
+    for source in [
+        "[^1]:\n\n    ```\n    a\n     \n    b\n    ```\n",
+        "[^1]:\n\n    ```\n    a\n          \n    b\n    ```\n",
+    ] {
+        becomes(source, expected);
+    }
+}
