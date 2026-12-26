@@ -149,6 +149,31 @@ fn python_files_beside_a_nested_project_of_another_language_are_analyzed() {
 }
 
 #[test]
+fn files_in_hidden_folders_count_without_a_manifest_at_the_root() {
+    assert_eq!(
+        findings(
+            &[
+                ("api/pyproject.toml", "[tool.other]\n"),
+                ("api/a.py", "print(1)\n"),
+                (
+                    ".github/scripts/check.py",
+                    "import os\nfrom tools import run\n\nrun()\n"
+                ),
+                (
+                    "tools.py",
+                    "def run():\n    return 1\n\n\ndef idle():\n    return 2\n"
+                ),
+            ],
+            &[]
+        ),
+        [
+            ".github/scripts/check.py:1 unused import 'os'",
+            "tools.py:5 unused function 'idle'"
+        ]
+    );
+}
+
+#[test]
 fn a_named_python_file_is_analyzed_beside_a_package_json() {
     let files = [
         ("package.json", "{\"name\":\"web\"}\n"),
