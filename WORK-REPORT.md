@@ -1,6 +1,6 @@
 # land-74: the last batch before the next release
 
-Work in progress. Base: main at ca7944cbe with train-67-2 at 0b970b23c merged into it.
+Work in progress. Base: main at ca7944cbe with train-67-2 at 02b0571da merged into it.
 
 ## What went in
 
@@ -31,6 +31,7 @@ Work in progress. Base: main at ca7944cbe with train-67-2 at 0b970b23c merged in
 - `rasp init --ci github` (migrate-far) asked git for the default branch without the function `look`, so settings of the project were not turned off. It uses `look` now, and `the_git_settings_of_a_project_start_no_program` runs the command.
 - The folder of the Lighthouse worker was still made in the folder that TMPDIR names, also when that is missing (any-system repaired the other places). Test: `a_temporary_folder_that_is_missing_does_not_stop_the_audit`.
 - `src/i18n/splice.rs` (i18n-schema-env-far) counted all lines of a YAML catalog again for every item of a list. It goes on from the last item now. Test: `the_items_of_every_list_are_counted_from_zero`.
+- The quick counts of fuzz-all, which decide whether a script may hold a very long chain, missed every chain with a comma or a semicolon in its brackets or comments. In the joined code 60,000 times `for(;;)`, `if(a,b)`, `(a,b)=>`, `a(b,c)**` or `a/*,*/*` still ended `rasp deadcode` and `rasp i18n check` with a stack overflow, and `rasp lint` was saved only by the limit of the train. Now the count of the train, which is never lower than the real depth, decides for the chains (`src/fmt/depth.rs`). Chains of `==`, `<=`, `>=` and `<<` count too, and `class extends class extends ...` counts as nesting, which had ended `rasp fmt` on main as well. Tests: `a_chain_with_commas_and_semicolons_is_found`, more shapes in `tests/nested_files.rs`, more words in `a_script_is_never_deeper_than_its_estimate`. 50 shapes with 60,000 levels were run through lint, deadcode, fmt, i18n check and i18n extract: no crash.
 
 ## Tested so far
 
