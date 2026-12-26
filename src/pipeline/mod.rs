@@ -250,6 +250,29 @@ struct Hashed {
     outputs: Vec<String>,
 }
 
+fn configs_of_a_step(root: &Path, dir: &Path, below: bool) -> Vec<String> {
+    let repository = dir.ancestors().position(|at| at.join(".git").exists());
+    let above = dir
+        .ancestors()
+        .take(repository.map_or(0, |at| at + 1))
+        .map(Path::to_path_buf);
+    let below = if below {
+        cache::folders(dir)
+    } else {
+        Vec::new()
+    };
+    above
+        .chain(below)
+        .filter(|folder| folder != root)
+        .flat_map(|folder| crate::config::FILE_NAMES.map(|name| folder.join(name)))
+        .filter_map(|file| {
+            let bytes = std::fs::read(&file).ok()?;
+            let text = String::from_utf8_lossy(&bytes);
+            Some(format!("{}\0{text}", crate::engine::relative(root, &file)))
+        })
+        .collect()
+}
+
 type Hashes = HashMap<Hashed, Arc<(String, Vec<String>)>>;
 
 #[derive(Debug, Clone, Copy)]
@@ -301,6 +324,9 @@ fn node_key(
     let signs = reads_sql
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, files))
         .flatten();
+    let configs = node.spec.step.map_or_default(|_| {
+        configs_of_a_step(&ring.loaded.root, &node.dir, node.spec.inputs.is_some())
+    });
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
@@ -313,6 +339,7 @@ fn node_key(
             .cloned()
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
+            .chain(configs)
             .collect(),
     })?))
 }

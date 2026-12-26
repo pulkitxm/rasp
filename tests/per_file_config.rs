@@ -1676,3 +1676,40 @@ fn a_broken_config_in_an_excluded_folder_is_not_read_from_a_folder_beside_it() {
         assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
     }
 }
+
+#[test]
+fn a_cached_step_runs_again_when_a_config_it_reads_changes() {
+    let task = "[tasks.chk]\nstep = \"check\"\ninputs = [\"**/*.js\"]\n";
+    let (off, error) = (
+        "[rules]\ndebug-leftovers = \"off\"\n",
+        "[rules]\ndebug-leftovers = \"error\"\n",
+    );
+    let (nested, ignored) = ("pkg/rasp.toml", "pkg/rasp.toml\n");
+    for (dir, changed, ignore, args) in [
+        ("", nested, "", &["run", "chk"][..]),
+        ("", nested, ignored, &["run", "chk"]),
+        ("", nested, "", &["run", "chk", "--config", "my.toml"]),
+        ("own", "rasp.toml", "", &["run", "chk"]),
+    ] {
+        let repo = Repo::new(&[
+            ("rasp.toml", task),
+            ("my.toml", task),
+            (".gitignore", ignore),
+            ("pkg/a.js", "debugger;\n"),
+            ("own/rasp.toml", task),
+            ("own/b.js", "debugger;\n"),
+        ]);
+        let write = |rules: &str| {
+            let above = if changed == nested { "" } else { task };
+            std::fs::write(repo.root.join(changed), format!("{above}{rules}")).unwrap();
+        };
+        write(off);
+        let first = repo.rasp(dir, args);
+        assert_eq!(first.code, Some(0), "{}", first.both());
+        let second = repo.rasp(dir, args);
+        assert!(second.both().contains("cached"), "{}", second.both());
+        write(error);
+        let third = repo.rasp(dir, args);
+        assert_eq!(third.code, Some(1), "{dir} {changed}: {}", third.both());
+    }
+}

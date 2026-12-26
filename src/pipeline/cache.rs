@@ -80,8 +80,8 @@ impl Patterns {
     }
 }
 
-fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
-    let mut files: Vec<(String, PathBuf)> = ignore::WalkBuilder::new(dir)
+fn entries(dir: &Path, honor_ignore: bool) -> impl Iterator<Item = ignore::DirEntry> {
+    ignore::WalkBuilder::new(dir)
         .hidden(false)
         .standard_filters(honor_ignore)
         .ignore(false)
@@ -94,6 +94,19 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
         })
         .build()
         .filter_map(Result::ok)
+}
+
+pub(crate) fn folders(dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = entries(dir, true)
+        .filter(|entry| entry.depth() > 0 && entry.file_type().is_some_and(|t| t.is_dir()))
+        .map(ignore::DirEntry::into_path)
+        .collect();
+    found.sort();
+    found
+}
+
+fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
+    let mut files: Vec<(String, PathBuf)> = entries(dir, honor_ignore)
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
         .filter_map(|entry| {
             let relative = entry.path().strip_prefix(dir).ok()?;
