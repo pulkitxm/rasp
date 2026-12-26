@@ -1844,8 +1844,10 @@ fn write_fixes(
         let unsaved = engine::Unsaved::new(&path, error);
         unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
+    if outcome.files_fixed == 0 {
+        outcome.fixes_applied = counts.values().sum();
+    }
     outcome.files_fixed += counts.len();
-    outcome.fixes_applied += counts.values().sum::<usize>();
 }
 
 fn run_fixers(

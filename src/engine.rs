@@ -1788,6 +1788,7 @@ const STATES_AT_ONCE: usize = 256;
 
 pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
     let started = Instant::now();
+    rasp_write::start_workers(None)?;
     let shared = ResultCache::open(request.root, "check", 0);
     let whole_project = request.paths.is_empty() && request.only.is_none();
     let ((), groups) = rayon::join(

@@ -49,3 +49,7 @@ Main brought `rasp ci`, files whose content or layout is kept, its own linear le
 ## The sixth merge
 
 Main brought its work on `rasp watch`, on process numbers and on runs with few open files. Six files conflicted. Three only name what each side exports, and three are pages of the site. The pages name the results that this branch keeps, for SQL findings and Go and SQL formatting, next to those that main added, for clang-tidy, C, C++, PHP and Swift.
+
+## The seventh merge
+
+Main brought honest counts of fixes, safe recovery of a killed Rust fix, and settings that are followed everywhere. One list of exported names conflicted. `rasp check` and `rasp spell` now start their threads with the same function as the other commands, so they get the large stacks of this branch as well. Main tested a refused thread with a `RUST_MIN_STACK` larger than the memory. These threads choose their own stacks here, so that setting no longer stops the two commands and they give the right answer. The test for a refusal now uses a tight `ulimit -v`, where both still name the threads and exit with 2.

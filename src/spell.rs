@@ -432,6 +432,7 @@ mod checker {
     )]
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
+        rasp_write::start_workers(None)?;
         let storage = typos_cli::policy::ConfigStorage::new();
         let speller = Speller::new(&storage, request.root, &request.paths)?;
         let groups = speller.groups(request)?;

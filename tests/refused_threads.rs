@@ -100,3 +100,83 @@ fn a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it() {
     );
     assert_files(&root, &[]);
 }
+
+const CHECK_AND_SPELL: [&[&str]; 8] = [
+    &["check"],
+    &["check", "a.txt"],
+    &["check", "--fix"],
+    &["check", "--format=json"],
+    &["spell"],
+    &["spell", "a.txt"],
+    &["spell", "--fix"],
+    &[],
+];
+
+fn under(root: &Path, kibibytes: usize, args: &[&str]) -> Output {
+    Command::new("sh")
+        .args(["-c", &format!("ulimit -v {kibibytes}; exec \"$0\" \"$@\"")])
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn check_and_spell_name_the_threads_they_could_not_start() {
+    const REFUSED: &str = "rasp: cannot start the threads that check files";
+    let word = ["t", "eh"].concat();
+    let text = format!("{word} end  \n");
+    let is_refused = |root: &Path, limit| {
+        let output = under(root, limit, &["check"]);
+        String::from_utf8_lossy(&output.stderr).contains(REFUSED)
+    };
+    for is_git in [false, true] {
+        let (_dir, root) = project(is_git);
+        std::fs::write(root.join("a.txt"), &text).unwrap();
+        let limit = (40_000..4_000_000)
+            .step_by(8000)
+            .find(|limit| is_refused(&root, *limit))
+            .unwrap();
+        for args in CHECK_AND_SPELL {
+            let output = under(&root, limit, args);
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(
+                output.status.code(),
+                Some(2),
+                "{args:?}: {}",
+                printed(&output)
+            );
+            assert!(errors.contains(REFUSED), "{args:?}: {errors}");
+            assert!(!errors.contains("panicked"), "{args:?}: {errors}");
+            assert!(output.stdout.is_empty(), "{args:?}: {}", printed(&output));
+            assert_files(&root, &[]);
+            let now = std::fs::read_to_string(root.join("a.txt")).unwrap();
+            assert_eq!(now, text, "{args:?}");
+        }
+    }
+}
+
+#[test]
+fn check_and_spell_choose_their_own_stacks() {
+    let word = ["t", "eh"].concat();
+    for args in CHECK_AND_SPELL {
+        let results = [true, false].map(|is_asked_for_more| {
+            let (_dir, root) = project(true);
+            std::fs::write(root.join("a.txt"), format!("{word} end  \n")).unwrap();
+            let output = if is_asked_for_more {
+                without_threads(&root, args)
+            } else {
+                Command::new(env!("CARGO_BIN_EXE_rasp"))
+                    .args(args)
+                    .current_dir(&root)
+                    .output()
+                    .unwrap()
+            };
+            let text = std::fs::read_to_string(root.join("a.txt")).unwrap();
+            assert_ne!(output.status.code(), Some(2), "{}", printed(&output));
+            (output.status.code(), text)
+        });
+        assert_eq!(results[0], results[1], "{args:?}");
+    }
+}

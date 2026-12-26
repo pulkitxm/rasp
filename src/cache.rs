@@ -189,11 +189,22 @@ pub(crate) fn ruff_base(root: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
-    let repo = project_dir(&cargo_base(root)?, root)?;
-    Some(repo.join(format!(
+    Some(workspace_target(
+        &project_dir(&cargo_base(root)?, root)?,
+        workspace,
+    ))
+}
+
+pub(crate) fn known_cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
+    let repo = cargo_base(root)?.join(repo_key(root));
+    Some(workspace_target(&repo, workspace))
+}
+
+fn workspace_target(repo: &Path, workspace: &Path) -> PathBuf {
+    repo.join(format!(
         "{:016x}",
         XxHash3_64::oneshot(workspace.as_os_str().as_encoded_bytes())
-    )))
+    ))
 }
 
 pub(crate) fn ruff_folder(root: &Path) -> Option<PathBuf> {
