@@ -114,3 +114,34 @@ fn a_script_that_is_saved_while_the_first_look_waits_is_checked_before_it_ends()
     let said = watch.seen.join("\n");
     assert!(first.has(" 1 remaining"), "{first:?}\n{said}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_is_made_just_before_the_first_look_is_not_left_out_of_it() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+
+    let project = Project::new(&[("a.js", "export const a = 1;\n")]);
+    let (lines, mut full) = std::io::pipe().unwrap();
+    let out = full.try_clone().unwrap();
+    let filler = std::thread::spawn(move || full.write_all("\n".repeat(1 << 17).as_bytes()));
+    let mut watch = project
+        .rasp(&["watch", "--only", "check"])
+        .stdin(std::process::Stdio::null())
+        .stdout(out)
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    project.write("new.js", "debugger;\n");
+    std::thread::sleep(Duration::from_millis(100));
+    let first = BufReader::new(lines)
+        .lines()
+        .map_while(Result::ok)
+        .find(|line| {
+            line.contains("remaining \u{b7} checked") || line.contains(") \u{b7} checked")
+        });
+    watch.kill().unwrap();
+    drop(watch.wait());
+    drop(filler.join().unwrap());
+    let first = first.unwrap();
+    assert!(first.contains(" 1 remaining"), "{first}");
+}

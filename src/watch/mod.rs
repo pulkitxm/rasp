@@ -576,6 +576,23 @@ impl<'a> Session<'a> {
             || (engine != Engine::Deadcode && !self.tree.is_watched(&path) && !path.is_symlink())
     }
 
+    fn meet_new_files(&mut self, answers: &[Answer]) -> Result<()> {
+        let new: BTreeSet<PathBuf> = answers
+            .iter()
+            .flat_map(|answer| answer.found.iter().map(move |found| (answer, &found.path)))
+            .filter(|(answer, name)| self.is_gone(answer.source.engine, name))
+            .map(|(_, name)| self.tree.root.join(name))
+            .filter(|path| path.is_file())
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        self.changed(&Batch {
+            paths: new,
+            lost: false,
+        })
+    }
+
     fn first_run(&mut self) -> Result<()> {
         let started = Instant::now();
         if self.args.runs(Engine::Check) && self.tree.len() > 0 {
@@ -585,6 +602,7 @@ impl<'a> Session<'a> {
             else {
                 return Ok(());
             };
+            self.meet_new_files(std::slice::from_ref(&answer))?;
             let mut difference = Difference::default();
             self.apply(vec![answer], &BTreeSet::new(), &mut difference);
             self.show_first(
@@ -894,6 +912,11 @@ impl<'a> Session<'a> {
     }
 
     fn finish_job(&mut self, outcome: Option<Outcome>) -> Result<()> {
+        if let Some(outcome) = &outcome
+            && self.running.as_ref().is_some_and(Running::is_first_look)
+        {
+            self.meet_new_files(&outcome.answers)?;
+        }
         let Some(running) = self.running.take() else {
             return Ok(());
         };
