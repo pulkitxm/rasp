@@ -355,6 +355,22 @@ fn new_names_do_not_meet() {
 }
 
 #[test]
+fn this_stays_where_the_name_alone_is_static() {
+    for source in [
+        "enum E {\n  name;\n\n  String toString() => this.name.toString();\n}\n",
+        "extension type E(int i) implements int {\n  static bool get isEven => true;\n  f() => this.isEven;\n}\n",
+        "class A {\n  int get a => 1;\n}\n\nextension E on A {\n  static int a = 2;\n  f() => this.a;\n}\n",
+    ] {
+        assert_eq!(fixed("unnecessary_this", source), source);
+    }
+    let source = "enum E {\n  name;\n\n  int get size => 1;\n  f() => this.size;\n}\n";
+    assert_eq!(
+        fixed("unnecessary_this", source),
+        source.replace("this.", "")
+    );
+}
+
+#[test]
 fn other_findings_and_files_stay() {
     let new = "f() => new A();\n";
     for (rules, name, source) in [

@@ -632,6 +632,17 @@ impl<'a> Linter<'a> {
         self.report_token("unnecessary_this", this, "Unnecessary 'this.' qualifier.");
     }
 
+    fn is_static(&self, member: NodeId) -> bool {
+        match self.ast.node(member) {
+            Node::EnumConstantDeclaration(_) => true,
+            Node::FieldDeclaration(field) => field.static_keyword.is_some(),
+            Node::MethodDeclaration(method) => method
+                .modifier_keyword
+                .is_some_and(|keyword| self.ast.kind(keyword) == TokenKind::KwStatic),
+            _ => false,
+        }
+    }
+
     fn this_qualifier(&mut self, target: NodeId, name: NodeId) -> Result<()> {
         let ast = self.ast;
         let Node::ThisExpression(this) = ast.node(target) else {
@@ -653,6 +664,7 @@ impl<'a> Linter<'a> {
                 Some(known) if self.imports(known)? == Answer::No => Some(true),
                 _ => None,
             },
+            Some(Declaration::Member(member, _)) if self.is_static(member) => Some(false),
             Some(Declaration::Member(member, _)) => {
                 self.is_member_of_extended_type(member, text)?.map(|is| !is)
             }
