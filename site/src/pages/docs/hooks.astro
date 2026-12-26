@@ -57,7 +57,7 @@ const sections: Section[] = [
             ["`{all_files}`", "Every tracked file that exists on disk."],
             [
               "`{files}`",
-              "The natural list for the hook: staged files for pre-commit, pre-merge-commit, prepare-commit-msg and commit-msg; pushed files for pre-push; files that changed between the two commits for post-checkout on a branch switch (and none for a file checkout), files that changed between `ORIG_HEAD` and `HEAD` for post-merge and post-rewrite; every tracked file for other hooks. With `rasp hooks run --all-files`, every tracked file.",
+              "The natural list for the hook: staged files for pre-commit, pre-merge-commit, prepare-commit-msg and commit-msg; pushed files for pre-push; files that changed between the two commits for post-checkout on a branch switch (and none for a file checkout), files that changed between `ORIG_HEAD` and `HEAD` for post-merge and for post-rewrite after a rebase, and between the old and the new commit for post-rewrite after `git commit --amend`; every tracked file for other hooks. With `rasp hooks run --all-files`, every tracked file.",
             ],
             ["`{0}`", "All hook arguments, quoted and joined with spaces."],
             [

@@ -210,6 +210,14 @@ impl Context<'_> {
         pushed.peek().is_some() && pushed.all(is_zero)
     }
 
+    fn amended(&self) -> Option<[String; 2]> {
+        let is_amend = self.hook == "post-rewrite"
+            && self.args.first().is_some_and(|command| command == "amend");
+        let told = String::from_utf8_lossy(self.stdin.as_deref().filter(|_| is_amend)?);
+        let mut words = told.split_whitespace().map(str::to_owned);
+        Some([words.next()?, words.next()?])
+    }
+
     fn natural(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
         if let Some(files) = &lists.natural {
             return Ok(files.clone());
@@ -235,6 +243,9 @@ impl Context<'_> {
                 }
                 _ => Vec::new(),
             }
+        } else if let Some([old, new]) = self.amended() {
+            let args = ["diff", "--name-only", "-z", &old, &new, "--"];
+            self.existing(git::names(self.top, &args)?)
         } else if matches!(self.hook, "post-merge" | "post-rewrite") {
             if git::succeeds(self.top, &["rev-parse", "--verify", "-q", "ORIG_HEAD"]) {
                 let changed = git::names(
