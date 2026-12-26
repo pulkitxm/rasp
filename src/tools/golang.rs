@@ -12,7 +12,7 @@ use super::missing::Absent;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
-use module::{Module, Tidied, WithCgo, built_files, stay_offline, tidy, vet};
+use module::{Module, Tidied, WithCgo, built_files, stay_offline, stay_with_this_go, tidy, vet};
 use vet_output::Missing;
 
 mod module;
@@ -49,13 +49,17 @@ pub(crate) fn available() -> bool {
 }
 
 fn go_binary() -> Option<PathBuf> {
+    let from_here = |path: PathBuf| std::path::absolute(&path).unwrap_or(path);
     if let Some(path) = std::env::var_os("RASP_GO") {
-        return Some(PathBuf::from(path));
+        let path = PathBuf::from(path);
+        let is_name = path.components().count() < 2;
+        return Some(if is_name { path } else { from_here(path) });
     }
     let name = if cfg!(windows) { "go.exe" } else { "go" };
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(name))
         .find(|path| path.is_file())
+        .map(from_here)
 }
 
 fn untidy(root: &Path, module: &Path) -> Found {
@@ -168,6 +172,7 @@ fn platform(go: Option<&Path>, root: &Path) -> rasp_go::Platform {
         .and_then(|go| {
             let mut command = Command::new(go);
             stay_offline(&mut command);
+            stay_with_this_go(&mut command);
             command
                 .arg("env")
                 .args(NAMES)
@@ -286,6 +291,16 @@ fn place(item: &Found) -> (String, usize, usize) {
     (item.path.clone(), item.line, item.column)
 }
 
+fn is_left_out(root: &Path, item: &Found) -> bool {
+    let path = Path::new(&item.path);
+    let is_inside = path
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    item.rule != COMPILE
+        && is_inside
+        && crate::engine::is_in_pruned_dir(root, &root.join(path), false)
+}
+
 const OUTSIDE: &str = "outside a Go module, so checked without types";
 const TEMPLATE: &str = "in the template of a module";
 
@@ -364,6 +379,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         .collect();
     let mut seen = HashSet::new();
     linted.found.retain(|item| {
+        let is_asked_for = root
+            .join(&item.path)
+            .parent()
+            .is_some_and(|folder| known.contains_key(folder));
+        if !is_asked_for && is_left_out(root, item) {
+            return false;
+        }
         let place = place(item);
         let is_said_already =
             item.rule == COMPILE && item.message.starts_with(SYNTAX) && explained.contains(&place);
@@ -491,6 +513,9 @@ fn lint_module(
         }
     };
     if vetted.has_no_packages && sources.is_empty() {
+        if needs_modules(module.dir) {
+            check_tidy(module, root, manifest, linted);
+        }
         return;
     }
     let is_left = sources.iter().any(|file| vetted.why_left(file).is_some());
@@ -573,6 +598,12 @@ fn lint_module(
         ));
     }
     check_tidy(module, root, manifest, linted);
+}
+
+fn needs_modules(module: &Path) -> bool {
+    module.join("go.sum").exists()
+        || std::fs::read_to_string(module.join("go.mod"))
+            .is_ok_and(|text| text.lines().any(|line| line.starts_with("require")))
 }
 
 fn check_tidy(
