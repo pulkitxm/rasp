@@ -49,7 +49,7 @@ fn made(dir: &Path, path: &str) -> Option<Made> {
 
 fn file(cache: &Cache, node: &Node) -> PathBuf {
     let name = hex(&Sha256::digest(node.id.as_bytes()));
-    cache.dir.join("setup").join(format!("{name}.json"))
+    cache.dir.join("setup").join(name)
 }
 
 pub(super) fn is_current(cache: &Cache, node: &Node, key: &str) -> bool {

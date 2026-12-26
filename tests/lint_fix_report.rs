@@ -42,9 +42,10 @@ fn the_report_of_a_fix_counts_the_files_it_changed() {
     };
     let fixed = summary(&["--fix"]);
     assert_eq!(fixed["filesFixed"], 2, "{fixed}");
-    assert_eq!(fixed["fixesApplied"], Value::Null, "{fixed}");
+    assert_eq!(fixed["fixesApplied"], 2, "{fixed}");
     let one = summary(&["--fix", "b.py", "c.js"]);
     assert_eq!(one["filesFixed"], 1, "{one}");
+    assert_eq!(one["fixesApplied"], 1, "{one}");
     for flag in ["--fix-suggestions", "--fix-dangerously"] {
         let suggested = summary(&[flag, "e.js"]);
         assert_eq!(suggested["filesFixed"], 1, "{flag}: {suggested}");
@@ -58,7 +59,7 @@ fn the_report_of_a_fix_counts_the_files_it_changed() {
     let dir = project(&files);
     let output = lint(dir.path(), &["--fix"]);
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("✓ fixed 2 files"), "{text}");
+    assert!(text.contains("✓ fixed 2 problems in 2 files"), "{text}");
     let output = lint(dir.path(), &["--fix"]);
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(!text.contains("fixed"), "{text}");
@@ -69,7 +70,11 @@ fn the_report_of_a_fix_counts_the_files_it_changed() {
 fn a_fixed_file_with_a_link_to_it_counts_once() {
     let dir = project(&[("a.py", "import os\n")]);
     std::os::unix::fs::symlink("a.py", dir.path().join("link.py")).unwrap();
+    let output = lint(dir.path(), &["--output-format", "json"]);
+    let before: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(before["summary"]["fixable"], 2, "for each name: {before}");
     let output = lint(dir.path(), &["--fix", "--output-format", "json"]);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["summary"]["filesFixed"], 1, "{report}");
+    assert_eq!(report["summary"]["fixesApplied"], 2, "{report}");
 }

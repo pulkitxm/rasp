@@ -13,7 +13,7 @@ use anyhow::{Context as _, Result, bail};
 use globset::GlobSet;
 use regex::Regex;
 
-use super::config::{HookCommand, HookConfig, Skip, SkipWhen};
+use super::config::{GIT_HOOKS, HookCommand, HookConfig, Skip, SkipWhen};
 use super::unstaged::{self, Unstaged};
 use super::{commit_msg, git};
 use crate::config;
@@ -726,6 +726,9 @@ fn path_with_rasp() -> Option<std::ffi::OsString> {
     std::env::join_paths(entries).ok()
 }
 
+const LONG_SCRIPT: usize = 30_000;
+const TOO_LONG: &str = "the names of the files do not fit on one command line; commit fewer files at once, or let the command find its files itself instead of naming them with a placeholder such as {staged_files}";
+
 fn spawn(
     ctx: &Context<'_>,
     prepared: &Prepared,
@@ -764,7 +767,16 @@ fn spawn(
     } else {
         ProcessTree::foreground(&mut command)
     };
-    let mut child = started.with_context(|| format!("cannot start {}", shell().display()))?;
+    let mut child = started.with_context(|| {
+        if script.len() > LONG_SCRIPT {
+            format!(
+                "cannot start {}, perhaps because {TOO_LONG}",
+                shell().display()
+            )
+        } else {
+            format!("cannot start {}", shell().display())
+        }
+    })?;
     crate::process_tree::spare_the_started();
     if let (Some(data), Some(mut pipe)) = (ctx.stdin.clone(), child.take_stdin()) {
         drop(std::thread::spawn(move || drop(pipe.write_all(&data))));
@@ -1085,6 +1097,13 @@ fn within(mut input: impl Read + Send + 'static, patience: Duration) -> Piped {
 }
 
 pub(crate) fn run(options: &Options) -> Result<ExitCode> {
+    if !GIT_HOOKS.contains(&options.hook.as_str()) {
+        bail!(
+            "`{}` is not a git hook; known hooks are {}",
+            options.hook,
+            GIT_HOOKS.join(", ")
+        );
+    }
     let style = Style::detect(std::io::stderr().is_terminal());
     let skipping = Skipping::from_env();
     if skipping.as_ref().is_some_and(|s| s.skips(&options.hook)) {

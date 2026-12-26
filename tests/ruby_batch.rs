@@ -45,6 +45,7 @@ fn command(root: &Path, args: &[&str]) -> Command {
     _ = command
         .args(args)
         .current_dir(root)
+        .env("RASP_RUNNING", "a task\n")
         .env("RASP_NO_CACHE", "1")
         .env("RAYON_NUM_THREADS", "1")
         .env("NO_COLOR", "1")
@@ -378,6 +379,7 @@ fn options_of_the_project_do_not_change_what_is_formatted() {
             let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
                 .args(["fmt", "--stdin-filepath", name])
                 .current_dir(&root)
+                .env("RASP_RUNNING", "a task\n")
                 .env("RASP_RUBOCOP", &rubocop)
                 .env("RUBYOPT", "-W0")
                 .stdin(std::fs::File::open(root.join(name)).unwrap())
@@ -477,6 +479,7 @@ fn a_change_of_the_options_of_the_project_is_noticed() {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "--check"])
             .current_dir(&root)
+            .env("RASP_RUNNING", "a task\n")
             .env("RASP_RUBOCOP", &rubocop)
             .env("RASP_CACHE_DIR", cache.path())
             .env_remove("RASP_NO_CACHE")

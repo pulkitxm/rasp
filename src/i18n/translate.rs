@@ -539,6 +539,10 @@ const KNOWN: &[(&str, &[&str], bool)] = &[
     ("amp", &["-x"], false),
 ];
 
+pub(crate) fn is_known(name: &str) -> bool {
+    KNOWN.iter().any(|(known, _, _)| *known == name)
+}
+
 pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
     let candidate = Path::new(name);
     if candidate.components().count() > 1 {

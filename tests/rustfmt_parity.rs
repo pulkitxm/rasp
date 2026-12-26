@@ -486,11 +486,19 @@ fn conditional_imports(text: &str) -> BTreeSet<(String, String)> {
 
 fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &str) -> bool {
     let after = conditional_imports(after);
-    matches!(reason_token(reason), Some("pub" | "use"))
-        && conditional_imports(before)
+    reason_token(reason).is_some_and(|token| {
+        conditional_imports(before)
             .iter()
             .filter(|import| !after.contains(import))
+            .filter(|(condition, path)| {
+                matches!(token, "pub" | "use")
+                    || words(condition).any(|word| word == token)
+                    || path
+                        .split_once("::")
+                        .is_some_and(|(first, _)| first == token)
+            })
             .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
+    })
 }
 
 fn loses_a_configured_import(before: &str, after: &str, reason: &str) -> bool {
@@ -519,17 +527,21 @@ fn moves_a_comment(before: &str, after: &str, reason: &str) -> bool {
         (!code.is_empty()).then(|| (code.to_owned(), comment.trim().to_owned()))
     };
     let kept: HashSet<(String, String)> = after.lines().filter_map(behind).collect();
+    let written: HashSet<(String, String)> = before.lines().filter_map(behind).collect();
     let alone: HashSet<&str> = after
         .lines()
         .filter_map(|line| line.trim().strip_prefix("// "))
         .collect();
     let code: HashSet<&str> = after.lines().map(str::trim).collect();
     reason_token(reason).is_some_and(|token| {
-        before.lines().filter_map(behind).any(|found| {
-            found.1.split_whitespace().next() == Some(token)
-                && !kept.contains(&found)
+        written.iter().any(|found| {
+            let behind_other_code = kept
+                .iter()
+                .any(|moved| moved.1 == found.1 && !written.contains(moved));
+            (found.1 == token || found.1.split_whitespace().next() == Some(token))
+                && !kept.contains(found)
                 && code.contains(&*found.0)
-                && alone.contains(&*found.1)
+                && (alone.contains(&*found.1) || behind_other_code)
         })
     })
 }
@@ -550,19 +562,51 @@ fn turns_a_fence_beside_a_condition_into_a_comment(
     }) && fence(before) > fence(after)
 }
 
+fn end_of_string(text: &str) -> Option<usize> {
+    let raw = text.strip_prefix('r').map(|rest| {
+        let after = rest.trim_start_matches('#');
+        (rest.len() - after.len(), after)
+    });
+    if let Some((hashes, after)) = raw {
+        let inside = after.strip_prefix('"')?;
+        let end = format!("\"{}", "#".repeat(hashes));
+        return Some(hashes + 2 + inside.find(&end)? + end.len());
+    }
+    let mut is_escaped = false;
+    let inside = text.strip_prefix('"')?;
+    let end = inside.find(|c| {
+        let ends = c == '"' && !is_escaped;
+        is_escaped = c == '\\' && !is_escaped;
+        ends
+    })?;
+    Some(end + 2)
+}
+
 fn lines_in_strings(text: &str) -> HashSet<usize> {
     let mut lines = HashSet::new();
     let mut line = 0;
-    let plain = text
-        .replace("\\\\", "  ")
-        .replace("\\\"", "  ")
-        .replace("'\"'", "   ");
-    for (index, piece) in plain.split('"').enumerate() {
-        let breaks = piece.matches('\n').count();
-        if index % 2 == 1 && breaks > 0 {
-            lines.extend(line..=line + breaks);
-        }
-        line += breaks;
+    let mut rest = text;
+    let mut is_in_word = false;
+    while let Some(first) = rest.chars().next() {
+        let length = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("'\"'") {
+            3
+        } else if rest.starts_with("'\\\"'") {
+            4
+        } else if let Some(end) = end_of_string(rest).filter(|_| first == '"' || !is_in_word) {
+            let breaks = rest.split_at(end).0.matches('\n').count();
+            if breaks > 0 {
+                lines.extend(line..=line + breaks);
+            }
+            end
+        } else {
+            first.len_utf8()
+        };
+        is_in_word = first.is_alphanumeric() && !matches!(first, 'b' | 'c') || first == '_';
+        let (passed, after) = rest.split_at(length);
+        line += passed.matches('\n').count();
+        rest = after;
     }
     lines
 }
@@ -617,6 +661,43 @@ fn differs_only_in_kept_numbers(source: &str, got: &str, expected: &str) -> bool
             })
 }
 
+fn shown_calls(text: &str) -> Option<(String, Vec<String>)> {
+    let mut outside = String::new();
+    let mut calls = Vec::new();
+    let mut rest = text;
+    while let Some(at) = KEEP_THEIR_TOKENS
+        .iter()
+        .filter_map(|name| Some(rest.find(name)? + name.len()))
+        .min()
+    {
+        let (before, call) = rest.split_at(at);
+        outside.push_str(before);
+        let (call, after) = call.split_at(end_of_group(call)?);
+        calls.push(call.split_whitespace().collect());
+        rest = after;
+    }
+    Some((outside + rest, calls))
+}
+
+fn differs_only_in_kept_tokens(source: &str, got: &str, expected: &str) -> bool {
+    let (Some(source), Some(kept), Some(changed)) =
+        (shown_calls(source), shown_calls(got), shown_calls(expected))
+    else {
+        return false;
+    };
+    let plain = |call: &String| {
+        call.replace(",}", "}")
+            .replace(".0)", ".)")
+            .replace(",)", ")")
+    };
+    kept.0 == changed.0
+        && kept.1.len() == changed.1.len()
+        && kept.1 != changed.1
+        && kept.1.iter().zip(&changed.1).all(|(kept, changed)| {
+            kept == changed || source.1.contains(kept) && plain(kept) == plain(changed)
+        })
+}
+
 type Blocks<'a> = Vec<(usize, Vec<&'a str>)>;
 
 fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
@@ -627,7 +708,7 @@ fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
     for written in text.lines() {
         let line = written.trim_start();
         if depth == 0 {
-            let kinds = ["///", "//!", "//", "/*"];
+            let kinds = ["////", "///", "//!", "//", "/*"];
             let Some(kind) = kinds.into_iter().find(|kind| line.starts_with(kind)) else {
                 code.push(written);
                 last_kind = "";
@@ -683,6 +764,36 @@ fn comment_words<'a>(lines: &[&'a str]) -> BTreeSet<&'a str> {
         .collect()
 }
 
+fn puts_a_tab_into_shown_text(got: &[&str], expected: &[&str]) -> bool {
+    let has_tab = |line: &str| {
+        line.chars()
+            .take_while(|c| c.is_whitespace())
+            .any(|c| c == '\t')
+    };
+    let strings = lines_in_strings(&got.join("\n"));
+    let mut language = None;
+    let mut is_changed = false;
+    for (index, (kept, changed)) in got.iter().zip(expected).enumerate() {
+        if let Some(info) = kept.trim_start().strip_prefix("```") {
+            language = language.is_none().then(|| info.trim().to_owned());
+        }
+        let is_shown = strings.contains(&index)
+            || language.as_ref().is_some_and(|language| {
+                ![
+                    "",
+                    "rust",
+                    "ignore",
+                    "no_run",
+                    "should_panic",
+                    "compile_fail",
+                ]
+                .contains(&language.as_str())
+            });
+        is_changed |= is_shown && !has_tab(kept) && has_tab(changed);
+    }
+    is_changed
+}
+
 fn is_kept(written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> bool {
     let indent = |line: &str| line.len() - line.trim_start().len();
     let first = expected.first().map_or(0, |line| indent(line));
@@ -703,7 +814,7 @@ fn is_kept(written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> boo
             .iter()
             .any(|line| line.ends_with("  ") && !line.trim().is_empty());
     written.contains(&lines)
-        && (!trimmed(got) || keeps_a_line_break)
+        && (!trimmed(got) || keeps_a_line_break || puts_a_tab_into_shown_text(got, expected))
         && got.iter().take(compared).all(|line| indent(line) == first)
         && comment_words(got) == comment_words(expected)
 }
@@ -841,11 +952,44 @@ fn differs_only_in_kept_docs(source: &str, got: &str, expected: &str) -> bool {
         && differs_only_in_kept_comments(&plain_source, &plain_got, &plain_expected)
 }
 
+fn differs_only_in_joined_docs(source: &str, got: &str, expected: &str) -> bool {
+    fn groups(text: &str) -> (Vec<&str>, Vec<(usize, Vec<&str>)>) {
+        let (code, blocks) = split_comments(text);
+        let mut groups: Vec<(usize, Vec<&str>)> = Vec::new();
+        for (at, lines) in blocks {
+            let lines = lines.into_iter().map(str::trim);
+            match groups.last_mut() {
+                Some(group) if group.0 == at => group.1.extend(lines),
+                _ => groups.push((at, lines.collect())),
+            }
+        }
+        (code, groups)
+    }
+    let is_joined = |lines: &[&str]| {
+        lines.windows(2).any(|pair| {
+            pair[0].ends_with("*/") && ["/**", "///"].iter().any(|d| pair[1].starts_with(d))
+        })
+    };
+    let written = groups(source).1;
+    let (kept, changed) = (groups(got), groups(expected));
+    got != expected
+        && kept.0 == changed.0
+        && kept.1.len() == changed.1.len()
+        && kept.1.iter().zip(&changed.1).all(|(kept, changed)| {
+            kept == changed
+                || kept.0 == changed.0
+                    && is_joined(&kept.1)
+                    && changed.1.iter().all(|line| line.starts_with("///"))
+                    && comment_words(&kept.1) == comment_words(&changed.1)
+                    && written.iter().any(|(_, lines)| *lines == kept.1)
+        })
+}
+
 fn split_import(line: &str) -> (&str, &str) {
     let words = ["use ", "mod ", "pub ", "extern "];
     let is_import = words.iter().any(|word| line.trim_start().starts_with(word));
     line.split_once(';')
-        .filter(|_| is_import)
+        .filter(|(before, _)| is_import || *before == "}")
         .map_or((line, ""), |(import, comment)| (import, comment.trim()))
 }
 
@@ -1038,6 +1182,58 @@ fn only_kept_comments_may_differ_from_rustfmt() {
 }
 
 #[test]
+fn only_a_block_of_docs_that_rustfmt_joins_may_differ() {
+    let source = "/** a\n * b\n */\n/** c */\nfn  f() {}\n/** d */\nfn g() {}\n";
+    let kept = "/** a\n * b\n */\n/** c */\nfn f() {}\n/** d */\nfn g() {}\n";
+    let joined = "/// a\n/// b\n/// /\n/// c\nfn f() {}\n/** d */\nfn g() {}\n";
+    assert!(differs_only_in_joined_docs(source, kept, joined));
+    for (source, got, expected) in [
+        ("", kept, joined),
+        (source, source, joined),
+        (
+            source,
+            kept,
+            "/// a\n/// b\nfn f() {}\n/** d */\nfn g() {}\n",
+        ),
+        (
+            source,
+            kept,
+            "/** a\n * b\n * c */\nfn f() {}\n/** d */\nfn g() {}\n",
+        ),
+        (
+            source,
+            kept,
+            "/// a\n/// b\n/// c\nfn f() {}\n/// d\nfn g() {}\n",
+        ),
+        (
+            "/** d */\nfn g() {}\n",
+            "/** d */\nfn g() {}\n",
+            "/// d\nfn g() {}\n",
+        ),
+    ] {
+        assert!(
+            !differs_only_in_joined_docs(source, got, expected),
+            "{got}{expected}"
+        );
+    }
+}
+
+#[test]
+fn only_a_tab_in_text_that_is_shown_may_differ() {
+    let docs = |fence: &str, indent: &str| format!("/*!\n{fence}\n{indent}a\");\n```\n*/\n");
+    let differs = |fence: &str, got: &str, expected: &str| {
+        let kept = docs(fence, got);
+        differs_only_in_kept_comments(&kept, &kept, &docs(fence, expected))
+    };
+    assert!(differs("```text", "    ", "\t"));
+    assert!(differs("```rust\nf(\"", "    ", "\t"));
+    assert!(!differs("```rust", "    ", "\t"));
+    assert!(!differs("```", "    ", "\t"));
+    assert!(!differs("```text", "\t", "    "));
+    assert!(!differs("```text", "    ", "  "));
+}
+
+#[test]
 fn only_kept_strings_may_differ_from_rustfmt() {
     let expected = "f(\n    m!(\"a\n    b\"),\n);\ng(\"x\");\n    h(\"y\");\n";
     let kept = "f(\n    m!(\"a\n  b\"),\n);\ng(\"x\");\n    h(\"y\");\n";
@@ -1049,6 +1245,25 @@ fn only_kept_strings_may_differ_from_rustfmt() {
         unformatted,
         expected
     ));
+}
+
+#[test]
+fn a_string_ends_where_rust_ends_it() {
+    let lines = |text: &str| {
+        let mut lines: Vec<usize> = lines_in_strings(text).into_iter().collect();
+        lines.sort_unstable();
+        lines
+    };
+    for (text, expected) in [
+        ("a(\"b\n\");\nc();\n", vec![0, 1]),
+        ("r#\"a\"\nb\"#;\nc();\n", vec![0, 1]),
+        ("br\"\\\";\n\"a\nb\";\n", vec![1, 2]),
+        ("'\"';\nb('\\\"');\n", vec![]),
+        ("// it is \"\nb();\n", vec![]),
+        ("f(\"for\");\nb(\"\\\"\");\n", vec![]),
+    ] {
+        assert_eq!(lines(text), expected, "{text}");
+    }
 }
 
 #[test]
@@ -1068,6 +1283,23 @@ fn only_kept_numbers_of_a_macro_that_sees_them_may_differ() {
             !differs_only_in_kept_numbers(source, got, expected),
             "{got}"
         );
+    }
+}
+
+#[test]
+fn only_a_comma_or_a_zero_in_a_macro_that_shows_its_tokens_may_differ() {
+    let source = "f(quote!(a = 2.));\ng( stringify!(A {\n  a: b, c: d }));\nh(1.);\n";
+    let kept = "f(quote!(a = 2.));\ng(stringify!(A { a: b, c: d }));\nh(1.0);\n";
+    let expected = "f(quote!(a = 2.0));\ng(stringify!(A {\n    a: b,\n    c: d,\n}));\nh(1.0);\n";
+    assert!(differs_only_in_kept_tokens(source, kept, expected));
+    for (source, got, expected) in [
+        ("f(quote!(a = 3.));\n", kept, expected),
+        (source, source, expected),
+        (source, kept, kept),
+        (source, "f(quote!(a = 2.));\n", "f(quote!(a = 3.0));\n"),
+        ("m!(2.);\n", "m!(2.);\n", "m!(2.0);\n"),
+    ] {
+        assert!(!differs_only_in_kept_tokens(source, got, expected), "{got}");
     }
 }
 
@@ -1112,11 +1344,11 @@ fn only_a_lost_import_that_another_condition_keeps_is_a_reason_to_refuse() {
     assert!(is_fine(before, split, reason));
     assert!(!is_fine(before, &whole, reason));
     assert!(!is_fine(before, "#[cfg(not(a))]\npub use b::D;\n", reason));
-    assert!(!is_fine(
-        before,
-        split,
-        "formatting would change the meaning of the code at `C`"
-    ));
+    let at = |token: &str| format!("formatting would change the meaning of the code at `{token}`");
+    assert!(!is_fine(before, split, &at("C")));
+    assert!(is_fine(before, split, &at("a")));
+    assert!(is_fine(before, split, &at("b")));
+    assert!(!is_fine(before, &whole, &at("a")));
 }
 
 #[test]
@@ -1141,6 +1373,10 @@ fn only_a_moved_comment_is_a_reason_to_refuse() {
     assert!(moves_a_comment(before, moved, &reason("TODO")));
     assert!(!moves_a_comment(before, moved, &reason("x")));
     assert!(!moves_a_comment(before, moved, "expected `TODO`"));
+    let swapped = "const A: u8 = 2; // TODO x\nconst B: u8 = 1;\n";
+    assert!(moves_a_comment(before, swapped, &reason("TODO")));
+    assert!(moves_a_comment(before, swapped, &reason("TODO x")));
+    assert!(!moves_a_comment(before, swapped, &reason("const")));
     for after in [
         "const A: u8 = 2;\nconst B: u8 = 1; // TODO x\n",
         "const A: u8 = 2;\nconst B: u8 = 1;\n",
@@ -1237,12 +1473,16 @@ impl Found {
             (None, Some(expected)) if differs_only_in_kept_strings(text, got, expected) => {
                 self.strings.push(name);
             }
-            (None, Some(expected)) if differs_only_in_kept_numbers(text, got, expected) => {
+            (None, Some(expected))
+                if differs_only_in_kept_numbers(text, got, expected)
+                    || differs_only_in_kept_tokens(text, got, expected) =>
+            {
                 self.numbers.push(name);
             }
             (None, Some(expected))
                 if differs_only_in_kept_comments(text, got, expected)
                     || differs_only_in_kept_docs(text, got, expected)
+                    || differs_only_in_joined_docs(text, got, expected)
                     || differs_only_in_the_comment_of_an_import(text, got, expected)
                     || is_a_run_of_rustfmt(got, expected, runs) =>
             {
@@ -1362,7 +1602,7 @@ fn compare(official: &Official, configs: &[&str], toolchain: &str, limits: &Limi
             limits.strings,
         ),
         (
-            "keep a number that it changes",
+            "keep a number or a comma that it changes",
             named(|found| &found.numbers),
             limits.numbers,
         ),

@@ -59,7 +59,7 @@ use serde::{Deserialize, Serialize};
 use similar::DiffableStr as _;
 
 use self::discover::ConfigError;
-pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
+pub(crate) use self::discover::{Discovery, Group, Resolver, ignore_files, is_formatter_config};
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;

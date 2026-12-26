@@ -856,7 +856,8 @@ const S = {
         </td>
         <td>
           <code>CHROME_PATH</code>, then an installed Chrome or Chromium, then
-          the managed download.
+          the managed download. A <code>CHROME_PATH</code> that is not a file is
+          an error.
         </td>
       </tr>
       <tr>
@@ -999,10 +1000,10 @@ const S = {
 
   <h2 id="configuration-reference">Configuration reference</h2>
   <p>
-    Every key is optional. Unknown keys, unknown resource types and scores
-    outside 0 to 1 are rejected with exit code <code>2</code>. Only the names
-    under <code>[audit.web.static.rules]</code> are not checked: one that rasp
-    does not know has no effect.
+    Every key is optional. Unknown keys, unknown resource types, unknown names
+    under <code>[audit.web.static.rules]</code>, <code>runs = 0</code>, negative
+    budgets and scores outside 0 to 1 are rejected with exit code <code>2</code>
+    .
   </p>
   <pre><code>{S.config}</code></pre>
   <h3>[audit.web]</h3>

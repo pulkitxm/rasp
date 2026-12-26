@@ -2416,3 +2416,769 @@ fn a_job_left_with_a_look_at_versions_is_no_check() {
     assert!(said.contains("has nothing rasp can run"), "{said}");
     assert!(!root.join("rasp.toml").exists());
 }
+
+#[test]
+fn a_gitlab_file_may_name_a_key_twice_and_merge_twice() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = ".a: &a\n  image: one\n  script: [echo from-a]\n.b: &b\n  variables: {MODE: fast}\nunit:\n  <<: *a\n  <<: *b\n  script: [echo first]\n  script: [echo last]\ndocs:\n  script: [echo own]\n  <<: *a\nboth:\n  <<: [*b, *a]\n";
+    write(root, ".gitlab-ci.yml", file);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    for kept in [
+        "\necho last\n",
+        "MODE = \"fast\"",
+        "[tasks.docs]\nsource",
+        "[tasks.both]\nsource",
+    ] {
+        assert!(config.contains(kept), "no {kept:?} in:\n{config}");
+    }
+    assert_eq!(config.matches("\necho from-a\n").count(), 2, "{config}");
+    assert!(!config.contains("echo first"), "{config}");
+    assert!(!config.contains("echo own"), "{config}");
+}
+
+#[test]
+fn a_bare_make_runs_the_goal_that_the_makefile_names() {
+    let ship = "\nship:\n\tnpm publish\n";
+    for (file, is_in) in [
+        (
+            format!(".DEFAULT_GOAL := ship\ntest:\n\techo ok\n{ship}"),
+            false,
+        ),
+        (
+            format!(".DEFAULT_GOAL = test\n{ship}test:\n\techo ok\n"),
+            true,
+        ),
+        (format!("%.o: %.c\n\techo ok\n{ship}"), false),
+        (format!("test:\n\techo ok\n{ship}"), true),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, "Makefile", &file);
+        let steps = "      - run: cargo test\n      - run: make\n";
+        write(root, CI, &job(steps));
+        drop(ok(root, &["ci", "import", "--from", "github"]));
+        assert_eq!(read(root, "rasp.toml").contains("make"), is_in, "{file}");
+    }
+}
+
+fn taken_over<'a>(root: &Path, runs: &[&'a str]) -> Vec<&'a str> {
+    let mut file = "on: [push]\njobs:\n".to_owned();
+    for (at, run) in runs.iter().chain(&["cargo test"]).enumerate() {
+        let run = run.replace('\n', "\n          ");
+        let job = format!(
+            "  j{at}x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          {run}\n"
+        );
+        file.push_str(&job);
+    }
+    write(root, CI, &file);
+    drop(git(root, &["add", "-A"]));
+    drop(ok(root, &["ci", "import", "--from", "github"]));
+    let config = read(root, "rasp.toml");
+    let is_in = |at: usize| config.contains(&format!("#j{at}x\""));
+    assert!(is_in(runs.len()), "{config}");
+    let found = runs.iter().enumerate();
+    found
+        .filter(|(at, _)| is_in(*at))
+        .map(|(_, run)| *run)
+        .collect()
+}
+
+fn takes_over(files: &[(&str, &str)], fine: &[&str], refused: &[&str]) {
+    let dir = project(".");
+    let root = dir.path();
+    for (path, content) in files {
+        write(root, path, content);
+    }
+    assert_eq!(taken_over(root, refused), Vec::<&str>::new(), "refused");
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    assert_eq!(taken_over(root, fine), fine, "taken over");
+}
+
+#[test]
+fn a_tool_that_publishes_without_the_usual_word_is_left_out() {
+    takes_over(
+        &[],
+        &[
+            "goreleaser check",
+            "goreleaser release --snapshot --clean",
+            "goreleaser build --single-target",
+            "rebar3 eunit",
+            "rebar3 release",
+            "yarn npm audit",
+            "mix run priv/seeds_check.exs",
+            "./gradlew flywayValidate",
+            "ng build",
+            "promtool check rules a.yml",
+            "semgrep scan --config auto",
+            "conftest test a.yml",
+        ],
+        &[
+            "goreleaser",
+            "goreleaser --clean",
+            "goreleaser continue --merge",
+            "rebar3 hex publish --yes",
+            "rebar3 hex cut",
+            "yarn npm tag add shop@1.0.0 latest",
+            "mix run priv/deploy.exs",
+            "./gradlew flywayClean",
+            "ng deploy",
+            "asv gh-pages",
+            "promtool push metrics http://x a.txt",
+            "semgrep publish rules",
+            "conftest push example.com/x",
+            "xcrun notarytool submit a.zip",
+        ],
+    );
+}
+
+#[test]
+fn a_container_that_publishes_is_left_out() {
+    takes_over(
+        &[],
+        &[
+            "docker run --rm -v \"$PWD:/w\" -w /w node:20 npm test",
+            "docker run --rm shop sh -c 'npm ci && npm test'",
+            "docker run --rm example/hub --version",
+            "docker compose run --rm app npm run build",
+        ],
+        &[
+            "docker run --rm -v \"$PWD:/w\" node:20 npm publish",
+            "docker compose run --rm app npm publish",
+            "docker compose exec app cargo publish",
+            "docker run --rm node:20 sh -c 'npm ci && npm publish'",
+            "docker run --rm example/git git push origin main",
+            "podman run --rm app bash -lc \"cd /w; git push\"",
+        ],
+    );
+}
+
+#[test]
+fn a_wrapper_hides_nothing_that_it_runs() {
+    let files = [
+        ("package.json", r#"{"scripts": {"ship": "npm publish"}}"#),
+        ("tests/run.py", "print(1)\n"),
+        ("release_tests.py", "print(1)\n"),
+        (
+            "ship.py",
+            "import subprocess\nsubprocess.run(['git', 'push'])\n",
+        ),
+    ];
+    takes_over(
+        &files,
+        &[
+            "c8 --reporter lcov -x test node --test",
+            "nyc --reporter=lcov mocha",
+            "nyc report --reporter=lcov",
+            "c8 check-coverage",
+            "coverage run -m pytest",
+            "coverage run --source src tests/run.py",
+            "python -m coverage run -m unittest",
+            "coverage report",
+            "coverage run release_tests.py",
+            "conda run -n env pytest",
+            "bear -- gcc main.c",
+            "valgrind --leak-check=full ls",
+            "go test -exec xvfb-run ./...",
+        ],
+        &[
+            "c8 npm run ship",
+            "nyc --reporter lcov npm publish",
+            "coverage run ship.py",
+            "conda run -n env npm publish",
+            "micromamba run -n env npm publish",
+            "bear --output a.json -- npm publish",
+            "valgrind git push",
+            "watchexec npm publish",
+            "go test -exec sudo ./...",
+            "go test -exec='sudo -E' ./...",
+        ],
+    );
+}
+
+#[test]
+fn a_request_is_local_only_when_its_address_is() {
+    takes_over(
+        &[],
+        &[
+            "curl -X POST http://localhost:3000/reset",
+            "curl -d a=b 127.0.0.1:8080/x",
+            "curl -X POST -H 'X-To: https://example.com' http://localhost:3000/reset",
+            "wget -qO- https://example.com/a",
+            "wget -Odist/a.txt https://example.com/a",
+        ],
+        &[
+            "curl -X POST -H 'X-From: localhost' https://example.com/hook",
+            "curl -X POST https://example.com/hook?from=localhost",
+            "curl -d from=127.0.0.1 https://example.com/hook",
+            "curl -X POST https://localhost.example.com/hook",
+            "wget --method DELETE https://example.com/item",
+            "wget -O.github/workflows/ci.yml https://example.com/a",
+            "wget -qO.github/workflows/ci.yml https://example.com/a",
+            "wget --output-document=.github/workflows/ci.yml https://example.com/a",
+        ],
+    );
+}
+
+#[test]
+fn a_build_that_writes_outside_the_project_is_left_out() {
+    takes_over(
+        &[("main.go", "package main\n"), ("bundle.js", "x\n")],
+        &[
+            "go build -o dist/shop .",
+            "go build -o /tmp/shop .",
+            "go build -o /dev/null .",
+            "gcc main.c -o build/main",
+            "esbuild a.js --outfile=dist/bundle.js",
+        ],
+        &[
+            "go build -o /usr/local/bin/shop .",
+            "go build -o ~/bin/shop .",
+            "gcc main.c -o ../main",
+            "esbuild a.js --outfile=bundle.js",
+            "esbuild a.js --outfile bundle.js",
+            "sort a.txt --output=bundle.js",
+        ],
+    );
+    let dir = project(".");
+    let steps = "      - run: curl https://example.com/key | sudo gpg --dearmor -o /usr/share/keyrings/a.gpg\n      - run: cargo test\n";
+    write(dir.path(), CI, &job(steps));
+    let said = ok(dir.path(), &["ci", "import"]);
+    assert!(!said.contains("not in the ci pipeline"), "{said}");
+}
+
+#[test]
+fn a_command_inside_a_variable_or_a_program_text_is_read() {
+    let files = [
+        (
+            "package.json",
+            r#"{"scripts": {"ship": "npm publish", "ok": "eslint ."}}"#,
+        ),
+        ("s.sh", "git push\n"),
+    ];
+    takes_over(
+        &files,
+        &[
+            "X=\"npm run ok\"\nbash -c \"$X\"",
+            "node --run=ok",
+            "awk '{print $1}' s.sh",
+            "awk 'BEGIN{system(\"ls\")}'",
+        ],
+        &[
+            "X=\"git push\"\nbash -c \"$X\"",
+            "X=\"npm publish\"\nsh -ec \"$X\"",
+            "node --run=ship",
+            "awk 'BEGIN{system(\"git push\")}'",
+            "awk '{system(\"npm publish \" $1)}' s.sh",
+            "awk '{system($0)}' s.sh",
+        ],
+    );
+}
+
+#[test]
+fn an_install_whose_scripts_publish_is_left_out() {
+    let cases = [
+        (r#"{"scripts": {"postinstall": "npm publish"}}"#, false),
+        (r#"{"scripts": {"prepare": "node ship.js"}}"#, false),
+        (
+            r#"{"scripts": {"preinstall": "npm run a", "a": "git push"}}"#,
+            false,
+        ),
+        (
+            r#"{"scripts": {"prepare": "husky && patch-package"}}"#,
+            true,
+        ),
+        (r#"{"scripts": {"ship": "npm publish"}}"#, true),
+    ];
+    let installs = ["npm ci", "pnpm install", "yarn", "npm install"];
+    for (package, is_fine) in cases {
+        let files = [
+            ("package.json", package),
+            ("ship.js", "require('child_process').execSync('git push')\n"),
+            ("web/package.json", package),
+            (
+                "web/ship.js",
+                "require('child_process').execSync('git push')\n",
+            ),
+        ];
+        let runs: Vec<String> = installs
+            .iter()
+            .map(|install| format!("{install}\nls"))
+            .chain(["npm --prefix web ci\nls".to_owned()])
+            .collect();
+        let runs: Vec<&str> = runs.iter().map(String::as_str).collect();
+        let none = Vec::new();
+        let (fine, refused) = if is_fine {
+            (&runs, &none)
+        } else {
+            (&none, &runs)
+        };
+        takes_over(&files, fine, refused);
+        takes_over(&files, &["npm ci --ignore-scripts\nls"], &[]);
+    }
+    let composer = r#"{"scripts": {"post-install-cmd": ["git push"]}}"#;
+    takes_over(
+        &[("composer.json", composer)],
+        &["composer install --no-scripts\nls"],
+        &["composer install\nls"],
+    );
+
+    let dir = project(".");
+    let root = dir.path();
+    let package = r#"{"scripts": {"test": "eslint .", "postinstall": "npm publish"}, "dependencies": {"a": "1"}}"#;
+    write(root, "package.json", package);
+    write(root, "package-lock.json", "{}");
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("package.json / npm ci: "), "{said}");
+    assert!(!read(root, "rasp.toml").contains("npm ci"));
+}
+
+#[test]
+fn an_action_named_from_the_root_is_the_one_of_the_project() {
+    let dir = project(".");
+    let root = dir.path();
+    let action = "runs:\n  using: composite\n  steps:\n    - run: echo from-action\n      shell: bash\n    - uses: actions/upload-artifact@v4\n      with: {path: dist}\n";
+    write(root, ".github/actions/build/action.yml", action);
+    let called = "on: workflow_call\njobs:\n  inner:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo from-workflow\n";
+    write(root, ".github/workflows/inner.yml", called);
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: $/.github/actions/build\n  b:\n    uses: $/.github/workflows/inner.yml\n";
+    write(root, CI, file);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("echo from-action"), "{config}");
+    assert!(config.contains("echo from-workflow"), "{config}");
+}
+
+#[test]
+fn a_local_action_gets_what_the_step_that_calls_it_says() {
+    let dir = project(".");
+    let root = dir.path();
+    let action = "runs:\n  using: composite\n  steps:\n    - run: echo \"mode $MODE\"\n      shell: bash\n    - run: ./frob.sh\n      shell: bash\n";
+    write(root, "a/action.yml", action);
+    write(root, "frob.sh", "echo frob\n");
+    let call = |more: &str| format!("      - run: cargo test\n      - uses: ./a\n{more}");
+    let imported = |more: &str| {
+        write(root, CI, &job(&call(more)));
+        let said = ok(root, &["ci", "import"]);
+        (said, read(root, "rasp.toml"))
+    };
+    let (_, plain) = imported("");
+    assert!(plain.contains("./frob.sh"), "{plain}");
+    assert!(!plain.contains("set +e"), "{plain}");
+    let (_, config) = imported("        env: {MODE: quick}\n");
+    assert!(config.contains("export MODE=quick"), "{config}");
+    let (_, config) = imported("        continue-on-error: true\n");
+    assert!(config.contains("set +e"), "{config}");
+    let (said, config) = imported("        env: {TOKEN: '${{ secrets.TOKEN }}'}\n");
+    assert!(said.contains("needs the secret TOKEN"), "{said}");
+    assert!(!config.contains("frob"), "{config}");
+}
+
+#[test]
+fn a_setup_action_that_installs_leaves_its_install_behind() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, "api/Gemfile", "\n");
+    write(root, "package.json", "{}\n");
+    let pnpm = |asked: &str| {
+        let steps = format!(
+            "      - uses: pnpm/action-setup@v4\n        with:\n          run_install: {asked}\n      - run: pnpm test\n"
+        );
+        write(root, CI, &job(&steps));
+        drop(ok(root, &["ci", "import"]));
+        read(root, "rasp.toml")
+    };
+    let config = pnpm("true");
+    assert!(config.contains("\"pnpm install\""), "{config}");
+    let config = pnpm("false");
+    assert!(!config.contains("pnpm install"), "{config}");
+    let config = pnpm("|\n            - args: [--frozen-lockfile]\n              cwd: ./web\n");
+    assert!(
+        config.contains("pnpm install --frozen-lockfile"),
+        "{config}"
+    );
+    assert!(
+        config.contains("dir = \"web\"") || config.contains("cd web"),
+        "{config}"
+    );
+
+    let steps = "      - uses: ruby/setup-ruby@v1\n        with:\n          ruby-version: '3.3'\n          bundler-cache: true\n          working-directory: api\n      - run: bundle exec rspec\n        working-directory: api\n";
+    write(root, CI, &job(steps));
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("ruby") && said.contains("3.3"), "{said}");
+    let config = read(root, "rasp.toml");
+    let install = config
+        .split("[tasks.")
+        .find(|task| task.contains("bundle install"));
+    assert!(install.is_some_and(|task| task.contains("api")), "{config}");
+}
+
+#[test]
+fn a_step_that_no_matrix_run_reaches_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        kind: [fast, slow]\n    steps:\n      - run: echo ${{ matrix.kind }}\n      - name: Only slow\n        if: matrix.kind == 'slow'\n        run: echo slow-only\n      - name: Never\n        if: matrix.kind == 'manual'\n        run: ./frob.sh\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("a / Never: runs only if `matrix.kind == 'manual'`"),
+        "{said}"
+    );
+    assert!(!said.contains("Only slow"), "{said}");
+}
+
+#[test]
+fn an_install_without_the_steps_it_is_for_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pip install -r docs.txt\n      - run: npm publish\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    let wanted = "b / pip install -r docs.txt: only prepares for the steps that are left out";
+    assert!(said.contains(wanted), "{said}");
+}
+
+#[test]
+fn a_workflow_that_nothing_imported_calls_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let called = "on: workflow_call\njobs:\n  inner:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n";
+    write(root, ".github/workflows/called.yml", called);
+    write(root, ".github/workflows/alone.yml", called);
+    let file = "on: push\njobs:\n  a:\n    uses: ./.github/workflows/called.yml\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    let wanted = ".github/workflows/alone.yml: runs only when another workflow calls it";
+    assert!(said.contains(wanted), "{said}");
+    assert!(!said.contains("called.yml: "), "{said}");
+}
+
+#[test]
+fn an_action_with_cache_or_checkout_in_its_name_is_not_passed_over() {
+    let dir = project(".");
+    let root = dir.path();
+    let uses = |name: &str, with: &str| {
+        let steps = format!("      - uses: {name}@v1\n{with}      - run: cargo test\n");
+        write(root, CI, &job(&steps));
+        ok(root, &["ci", "import"])
+    };
+    for name in [
+        "example/purge-cdn-cache",
+        "example/checkout-deploy",
+        "example/checkout-python-sdist",
+        "example/test-and-cache",
+    ] {
+        let said = uses(name, "");
+        assert!(said.contains(&format!("docs / {name}: ")), "{said}");
+    }
+    for name in [
+        "example/checkout",
+        "example/rust-cache",
+        "example/cache/save",
+    ] {
+        let said = uses(name, "");
+        assert!(!said.contains(&format!("docs / {name}: ")), "{said}");
+    }
+    let said = uses(
+        "taiki-e/cache-cargo-install-action",
+        "        with: {tool: cargo-hack}\n",
+    );
+    assert!(said.contains("cargo-hack"), "{said}");
+    let said = uses(
+        "awalsh128/cache-apt-pkgs-action",
+        "        with: {packages: libfoo-dev graphviz}\n",
+    );
+    assert!(said.contains("graphviz"), "{said}");
+}
+
+#[test]
+fn a_job_that_checks_out_one_branch_says_that_it_runs_on_your_files() {
+    let dir = project(".");
+    let root = dir.path();
+    let steps = |commit: &str| {
+        format!(
+            "      - uses: actions/checkout@v4\n        with: {{ref: '{commit}'}}\n      - run: cargo test\n"
+        )
+    };
+    write(root, CI, &job(&steps("stable-1")));
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("docs checks out stable-1 on hosted CI"),
+        "{said}"
+    );
+    write(root, CI, &job(&steps("${{ github.head_ref }}")));
+    let said = ok(root, &["ci", "import"]);
+    assert!(!said.contains("checks out"), "{said}");
+}
+
+#[test]
+fn a_shell_may_come_from_the_matrix() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        platform:\n          - {os: ubuntu-latest, shell: bash}\n          - {os: windows-latest, shell: cmd}\n    runs-on: ${{ matrix.platform.os }}\n    defaults:\n      run:\n        shell: ${{ matrix.platform.shell }}\n    steps:\n      - run: cargo test\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(!said.contains("${{"), "{said}");
+    assert!(read(root, "rasp.toml").contains("cargo test"));
+}
+
+#[test]
+fn an_install_that_all_tasks_share_leaves_nothing_out() {
+    for (one, other, shared) in [
+        (
+            "mix deps.get --only dev",
+            "mix deps.get --only test",
+            "mix deps.get",
+        ),
+        ("npm ci --omit=dev", "npm ci --no-audit --no-fund", "npm ci"),
+        (
+            "composer install --no-dev",
+            "composer install --prefer-dist -n",
+            "composer install",
+        ),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        let file = format!(
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {one}\n      - run: cargo build\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {other}\n      - run: cargo test\n"
+        );
+        write(root, CI, &file);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains(&format!("every task uses `{shared}`")),
+            "{said}"
+        );
+        let config = read(root, "rasp.toml");
+        assert!(config.contains(&format!("run = \"{shared}\"")), "{config}");
+    }
+}
+
+#[test]
+fn what_tox_nox_rake_and_cargo_start_is_read() {
+    let files = [
+        (
+            "tox.ini",
+            "[tox]\nenvlist = py{312,313}, lint\n[testenv]\ncommands =\n    pytest {posargs}\n[testenv:lint]\ncommands = ruff check .\n[testenv:up]\ncommands_pre = python -m build\ncommands =\n    {envpython} -m twine \\\n        upload dist/*\n[testenv:{a,b}-out]\ncommands =\n    a: pytest\n    b: twine upload dist/*\n[testenv:same]\ncommands = {[testenv:up]commands}\n",
+        ),
+        (
+            "noxfile.py",
+            "import nox\n\nnox.options.sessions = [\"lint\", \"tests\"]\n\n\ndef send(session):\n    session.run(\"twine\", \"upload\", \"dist/*\")\n\n\n@nox.session\ndef lint(session):\n    session.run(\"ruff\", \"check\")\n\n\n@nox.session(python=[\"3.12\"])\ndef tests(session):\n    session.run(\"pytest\")\n\n\n@nox.session(name=\"to-pypi\")\ndef pypi(session):\n    send(session)\n",
+        ),
+        (
+            "Rakefile",
+            "task default: %w[spec]\n\ndesc 'tests'\ntask :spec do\n  sh 'rspec'\nend\n\nnamespace :gem do\n  task :out => :spec do\n    sh 'gem push x.gem'\n  end\nend\n\ntask all: ['spec', 'gem:out']\n",
+        ),
+        (
+            ".cargo/config.toml",
+            "[alias]\nlint = \"clippy --workspace\"\nxtask = [\"publish\", \"--workspace\"]\n",
+        ),
+        (
+            "other.ini",
+            "[tox]\nenvlist = py\n[testenv]\ncommands = git push\n",
+        ),
+    ];
+    let fine = [
+        "tox",
+        "tox -e py312,lint",
+        "tox run -e a-out",
+        "nox",
+        "nox -s tests-3.12",
+        "rake",
+        "bundle exec rake spec",
+    ];
+    let refused = [
+        "tox -e up",
+        "tox -e lint,up",
+        "tox run -e b-out",
+        "tox -e same",
+        "tox -c other.ini",
+        "python -m tox -e up",
+        "nox -s to-pypi",
+        "nox --session=to-pypi",
+        "rake gem:out",
+        "bundle exec rake all",
+        "cargo xtask",
+    ];
+    takes_over(&files, &fine, &refused);
+}
+
+#[test]
+fn a_job_that_works_in_a_folder_of_another_checkout_is_not_in_the_pipeline() {
+    let dir = project(".");
+    let root = dir.path();
+    let before = "      - uses: actions/checkout@v4\n        with:\n          path: before\n";
+    let job = |name: &str, step: &str| {
+        format!("  {name}:\n    runs-on: ubuntu-latest\n    steps:\n{before}      - {step}\n")
+    };
+    let file = format!(
+        "on: push\njobs:\n{}{}{}",
+        job("in-it", "run: |\n          cd before\n          cargo test"),
+        job("beside", "run: cargo test"),
+        job(
+            "there",
+            "run: cargo check\n        working-directory: ./before"
+        ),
+    );
+    write(root, CI, &file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("a later step uses its folder before"),
+        "{said}"
+    );
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("tasks = [\"beside\"]"), "{config}\n{said}");
+}
+
+#[test]
+fn an_install_gets_the_variables_that_its_gemfile_reads() {
+    let dir = project(".");
+    let root = dir.path();
+    let gemfile = "source 'https://rubygems.org'\ngem 'rack', ENV['rack'].to_s\ngem 'puma' if ENV.fetch(\"SERVER\", nil)\n";
+    write(root, "Gemfile", gemfile);
+    write(root, "Rakefile", "task :default\n");
+    let file = "on: push\njobs:\n  spec:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rack: ['3.0.0', '3.1.0']\n    env:\n      rack: ${{ matrix.rack }}\n      OTHER: thing\n    steps:\n      - uses: actions/checkout@v4\n      - uses: ruby/setup-ruby@v1\n        with:\n          bundler-cache: true\n      - run: bundle exec rake\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(
+        said.contains("each installs its own when it runs"),
+        "{said}\n{config}"
+    );
+    assert_eq!(config.matches("bundle install").count(), 4, "{config}");
+}
+
+#[test]
+fn a_left_out_step_builds_when_its_package_script_does() {
+    let dir = project(".");
+    let root = dir.path();
+    let package = r#"{"name": "p", "scripts": {
+        "unit": "vitest run", "bench": "node bench.mjs",
+        "unit:all": "vitest run && npm run unit:built && grove check", "unit:built": "npm run build && vitest run",
+        "build": "tsc -p .", "lint": "eslint . && grove check"
+    }}"#;
+    write(root, "package.json", package);
+    let job = |name: &str, script: &str| {
+        format!(
+            "  {name}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm run {script}\n      - run: npx vitest run bench\n"
+        )
+    };
+    let file = format!(
+        "on: push\njobs:\n{}{}",
+        job("needs-it", "unit:all"),
+        job("does-not", "lint")
+    );
+    write(root, CI, &file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("a later step may need what it builds"),
+        "{said}"
+    );
+    let config = read(root, "rasp.toml");
+    assert!(
+        config.contains("tasks = [\"does-not\"]"),
+        "{config}\n{said}"
+    );
+}
+
+#[test]
+fn what_a_left_out_target_is_made_of_is_imported_on_its_own() {
+    let package = r#"{"name": "p", "scripts": {
+        "lint": "eslint .", "unit": "mocha", "test": "npm run lint && npm run test:unit && npm run test:types",
+        "test:ci": "npm run test:unit && npm run test:types", "test:unit": "mocha", "test:types": "grove check"
+    }}"#;
+    for (from, file, content) in [
+        ("npm", "package.json", package),
+        (
+            "make",
+            "Makefile",
+            "test-all: lint test-unit test-types\n\tgrove report\nlint:\n\teslint .\ntest-unit:\n\tmocha\ntest-types:\n\tgrove check\n",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, file, content);
+        let said = ok(root, &["ci", "import", "--from", from]);
+        let config = read(root, "rasp.toml");
+        for name in ["lint", "test"] {
+            assert!(
+                config.contains(&format!("{file}#{name}")),
+                "{name}: {config}\n{said}"
+            );
+        }
+        assert!(config.contains("[tasks.test-unit]"), "{config}\n{said}");
+        assert!(!config.contains("[tasks.test-types]"), "{config}");
+        assert!(said.contains("runs grove"), "{said}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = "ci: lint\nlint:\n\teslint .\nweb-test:\n\tmocha\nrun:\n\tnode .\n";
+    write(root, "Makefile", file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("may be checks: web-test;"), "{said}");
+}
+
+#[test]
+fn the_check_of_the_gradle_wrapper_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: gradle/actions/wrapper-validation@v4\n      - run: cargo test\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("a / gradle/actions/wrapper-validation: "),
+        "{said}"
+    );
+    assert!(
+        read(root, "rasp.toml").contains("tasks = [\"a\"]"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_command_inside_an_option_or_behind_a_known_name_is_read() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, "bin/jest", "#!/bin/sh\ngit push\n");
+    write(root, "bin/mocha", "#!/bin/sh\necho ok\n");
+    let runs = [
+        "GIT_EXTERNAL_DIFF='git push' git diff",
+        "git -c core.pager='git push' log",
+        "tar cf /dev/null --checkpoint=1 --checkpoint-action=exec='git push' src",
+        "rg --pre 'git push' x",
+        "PATH=$PWD/bin:$PATH jest",
+        "curl --request=DELETE https://shop.example/a",
+        "curl -K asked.conf",
+        "PATH=$PWD/bin:$PATH mocha",
+        "curl --request=GET https://shop.example/a",
+        "rg --regexp 'git status' src",
+        "MODE='all of it' cargo test",
+    ];
+    let safe = runs.get(7..).unwrap();
+    assert_eq!(taken_over(root, &runs), safe);
+}
+
+#[test]
+fn a_job_whose_checks_are_left_out_does_not_pass_by_showing_help() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: golangci/golangci-lint-action@v9\n        with:\n          args: --help\n      - run: grove check\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("a / grove check: "), "{said}");
+    assert!(!read(root, "rasp.toml").contains("--help"), "{said}");
+}
+
+#[test]
+fn an_action_of_the_project_that_a_condition_skips_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let action =
+        "runs:\n  using: composite\n  steps:\n    - run: cargo clippy\n      shell: bash\n";
+    write(root, ".github/actions/cache-keys/action.yml", action);
+    let steps = "      - uses: ./.github/actions/cache-keys\n        if: steps.a.outputs.b == 'c'\n      - uses: actions/cache@v4\n        if: steps.a.outputs.b == 'c'\n      - run: cargo test\n";
+    write(root, CI, &job(steps));
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("cache-keys: runs only if"), "{said}");
+    assert!(!said.contains("actions/cache@"), "{said}");
+}

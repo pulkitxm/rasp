@@ -240,6 +240,10 @@ fn format_replace_message(target_text: &str, replacement_text: &str) -> String {
     }
 }
 
+pub fn note_fixed(path: &std::path::Path, before: &[Message], left: &[Message]) {
+    rasp_write::note_fixed(path, before.len().saturating_sub(left.len()));
+}
+
 #[derive(Debug)]
 pub struct FixResult<'a> {
     pub fixed: bool,
