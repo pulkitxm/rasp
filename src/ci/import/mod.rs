@@ -30,7 +30,7 @@ use self::commands::Install;
 use self::risk::Root;
 use self::script::Step;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Step as BuiltIn, Task};
-use crate::style::plural;
+use crate::style::{plural, visible_lines};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Origin {
@@ -930,6 +930,20 @@ pub(crate) fn has_a_file(root: &Path) -> Result<bool> {
     Ok(!search(&Root::new(root, &allow), &[])?.files.is_empty())
 }
 
+struct Shown<W>(W);
+
+impl<W: std::io::Write> Shown<W> {
+    fn write_fmt(&mut self, text: std::fmt::Arguments<'_>) -> std::io::Result<()> {
+        let text = text.to_string();
+        self.0.write_all(visible_lines(&text).as_bytes())
+    }
+}
+
+fn shown_diff(diff: &str) -> String {
+    let lines: Vec<_> = diff.split("\r\n").map(visible_lines).collect();
+    lines.join("\r\n")
+}
+
 pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<ExitCode> {
     let allow = merge::Target::read(root, &[])?.allow();
     let root = &Root::new(root, &allow);
@@ -938,7 +952,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     let jobs = found.jobs.len();
     let imported = assemble(root, &mut found, &target);
     let kept_own = jobs - found.jobs.len();
-    let mut out = std::io::stdout().lock();
+    let mut out = Shown(std::io::stdout().lock());
     if imported.tasks.is_empty() && kept_own > 0 {
         report(&found, &mut out)?;
         writeln!(
@@ -961,7 +975,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     }
     let change = target.with(&imported)?;
     if dry_run {
-        write!(out, "{}", change.diff())?;
+        out.0.write_all(shown_diff(&change.diff()).as_bytes())?;
     } else {
         change.write()?;
     }
@@ -1017,7 +1031,7 @@ pub(crate) fn import(root: &Path, origins: &[Origin], dry_run: bool) -> Result<E
     Ok(ExitCode::SUCCESS)
 }
 
-fn report(found: &Found, out: &mut impl std::io::Write) -> Result<()> {
+fn report<W: std::io::Write>(found: &Found, out: &mut Shown<W>) -> Result<()> {
     if !found.left_out.is_empty() {
         writeln!(out, "left out, these stay on your hosted CI:")?;
         for item in &found.left_out {

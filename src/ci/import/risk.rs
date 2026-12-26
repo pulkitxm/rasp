@@ -756,7 +756,8 @@ impl Project {
 
     fn git(&self, args: &[&str]) -> Vec<String> {
         let root = self.root.as_deref();
-        root.map_or_default(|root| crate::hooks::git::paths(root, args).unwrap_or_default())
+        let found = root.and_then(|root| crate::hooks::git::look(root, args).ok());
+        found.map_or_default(|found| crate::hooks::git::listed(&found.stdout))
     }
 
     #[cfg(unix)]

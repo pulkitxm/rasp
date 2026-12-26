@@ -139,6 +139,8 @@ fn the_git_settings_of_a_project_start_no_program() {
         &["fmt", "--check", "--changed"],
         &["fmt", "--check", "--staged"],
         &["plan"],
+        &["plan", "--affected", "HEAD"],
+        &["ci", "import", "--dry-run"],
         &["doctor", "--base", "HEAD"],
     ] {
         age(&same);
@@ -494,7 +496,12 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
         .current_dir(project.root.join("tasks"))
         .output()
         .unwrap();
-    let mut outputs = vec![("tasks".to_owned(), tasks)];
+    let plan = project
+        .command(&["plan", "t\u{1b}[2J"])
+        .current_dir(project.root.join("tasks"))
+        .output()
+        .unwrap();
+    let mut outputs = vec![("tasks".to_owned(), tasks), ("plan".to_owned(), plan)];
     for args in [
         &["check"][..],
         &["check", "--format", "compact"],
@@ -514,6 +521,33 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
         let text = said(&output);
         assert!(!text.contains(['\u{1b}', '\u{7}']), "{about}: {text:?}");
         assert!(text.contains("\\x1B"), "{about}: {text}");
+    }
+}
+
+#[test]
+fn an_imported_workflow_sends_nothing_to_the_terminal() {
+    let clear = "\\e[2J";
+    let workflow = format!(
+        "on: push\njobs:\n  \"b{clear}\":\n    runs-on: ubuntu-latest\n    steps:\n      - name: \"n{clear}\"\n        run: npm publish\n      - uses: \"a/b{clear}@v1\"\n  ok:\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"echo hi {clear}\"\n"
+    );
+    let project = Project::new(&[
+        (".github/workflows/ci.yml", &workflow),
+        (
+            "rasp.toml",
+            "[rules]\r\ntrailing-whitespace = \"error\"\r\n",
+        ),
+    ]);
+    for args in [
+        &["ci", "import", "--dry-run"][..],
+        &["ci", "import"],
+        &["plan", "ci"],
+    ] {
+        let output = project.rasp(args);
+        let text = said(&output);
+        assert!(output.status.success(), "{args:?}: {text}");
+        assert!(!text.contains('\u{1b}'), "{args:?}: {text:?}");
+        assert!(text.contains("\\x1B[2J"), "{args:?}: {text}");
+        assert!(!text.contains("\\x0D"), "{args:?}: {text}");
     }
 }
 

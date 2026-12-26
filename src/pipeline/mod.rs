@@ -30,7 +30,7 @@ use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
 use crate::cli::git_toplevel;
-use crate::style::{Style, duration, plural, visible};
+use crate::style::{Style, duration, plural, visible, visible_lines};
 
 #[derive(Debug, Args)]
 pub(crate) struct Selection {
@@ -214,9 +214,9 @@ impl RunOptions {
 
 fn parsed(root: &Path, args: &[&str]) -> Option<String> {
     let top = git_toplevel(root).unwrap_or_else(|_| root.to_path_buf());
-    crate::hooks::git::output(&top, &[&["rev-parse"], args].concat())
+    crate::hooks::git::look(&top, &[&["rev-parse"], args].concat())
         .ok()
-        .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
         .filter(|found| !found.is_empty())
 }
 
@@ -547,11 +547,11 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
         out,
         "{} {}{}: {}, {} would run, {} cached, up to {} at once",
         style.bold(graph.kind.label()),
-        style.bold(&graph.name),
+        style.bold(&visible(&graph.name)),
         graph
             .description
             .as_deref()
-            .map_or_default(|d| format!(" {}", style.dim(&format!("({d})")))),
+            .map_or_default(|d| format!(" {}", style.dim(&format!("({})", visible_lines(d))))),
         plural(graph.nodes.len(), "task"),
         would_run,
         graph.nodes.len() - would_run,
@@ -568,7 +568,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
             } else if packages.is_empty() {
                 "no workspace packages".to_owned()
             } else {
-                packages.join(", ")
+                visible(&packages.join(", ")).into_owned()
             }
         )?;
     }
@@ -586,8 +586,8 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
             };
             let mut line = format!(
                 "  {:width$}  {state}  {}",
-                node.id,
-                style.dim(&node.spec.command_label())
+                visible(&node.id),
+                style.dim(&visible_lines(&node.spec.command_label()))
             );
             if !node.deps.is_empty() {
                 let deps: Vec<&str> = node
@@ -596,7 +596,7 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
                     .filter_map(|d| graph.nodes.get(*d))
                     .map(|d| d.id.as_str())
                     .collect();
-                _ = write!(line, "  <- {}", deps.join(", "));
+                _ = write!(line, "  <- {}", visible(&deps.join(", ")));
             }
             writeln!(out, "{}", line.trim_end())?;
         }

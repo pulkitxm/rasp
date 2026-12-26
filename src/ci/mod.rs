@@ -112,7 +112,9 @@ pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
     let mut code = ExitCode::SUCCESS;
     if import::has_a_file(root)? {
         if let Err(error) = import::import(root, &[], false) {
-            writeln!(std::io::stderr(), "rasp: {error:#}")?;
+            let error = format!("{error:#}");
+            let shown = crate::style::visible_lines(&error);
+            writeln!(std::io::stderr(), "rasp: {shown}")?;
             code = ExitCode::from(1);
         }
     } else {
