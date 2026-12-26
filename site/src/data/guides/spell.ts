@@ -150,7 +150,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run, for example because `rasp.toml` is invalid, could not read a file or folder, or a tool crashed on a file. It names each one and still checks the rest.",
+                "rasp could not run, for example because `rasp.toml` is invalid or the system refuses the threads rasp needs, could not read a file or folder, or a tool crashed on a file. It names each one and still checks the rest.",
               ],
             ],
           },

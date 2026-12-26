@@ -1502,6 +1502,7 @@ fn mcp_lint_reports_and_fixes() {
         &json!({ "paths": ["app.py"], "fix": true }),
     );
     assert_eq!(fixed["structuredContent"]["errors"], 0, "{fixed}");
+    assert_eq!(fixed["structuredContent"]["files_fixed"], 1, "{fixed}");
     let text = std::fs::read_to_string(dir.path().join("app.py")).unwrap();
     assert!(!text.contains("import os"), "{text}");
 }

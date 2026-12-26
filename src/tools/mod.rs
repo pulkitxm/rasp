@@ -1809,7 +1809,7 @@ fn written_fixes(file: &Path) -> Option<usize> {
 fn write_fixes(
     root: &Path,
     found: &mut [Found],
-    before: &HashMap<PathBuf, u128>,
+    (before, files): (&HashMap<PathBuf, u128>, &[PathBuf]),
     outcome: &mut Outcome,
     unfixed: &mut Vec<EngineFailure>,
 ) {
@@ -1871,9 +1871,15 @@ fn write_fixes(
         let unsaved = engine::Unsaved::new(&path, error);
         unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
+    let earlier: Vec<usize> = files
+        .iter()
+        .filter_map(|file| written_fixes(file))
+        .collect();
+    if outcome.files_fixed == 0 {
+        outcome.fixes_applied = counts.values().chain(&earlier).sum();
+    }
     let first = counts.keys().filter(|path| written_fixes(path).is_none());
-    outcome.files_fixed += first.count();
-    outcome.fixes_applied += counts.values().sum::<usize>();
+    outcome.files_fixed += earlier.len() + first.count();
 }
 
 fn run_fixers(
@@ -2031,13 +2037,6 @@ fn lenient_ruby(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<BTreeSet<
     Ok(lenient)
 }
 
-fn add_written_fixes(files: &[PathBuf], outcome: &mut Outcome) {
-    for count in files.iter().filter_map(|file| written_fixes(file)) {
-        outcome.files_fixed += 1;
-        outcome.fixes_applied += count;
-    }
-}
-
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -2071,7 +2070,6 @@ pub(crate) fn lint(
     if fix {
         (outcome.files_fixed, warnings) =
             run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
-        add_written_fixes(files, &mut outcome);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -2084,7 +2082,7 @@ pub(crate) fn lint(
         write_fixes(
             root,
             &mut collected.found,
-            &before,
+            (&before, files),
             &mut outcome,
             &mut unfixed,
         );

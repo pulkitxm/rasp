@@ -524,6 +524,29 @@ fn python_fixes_made_before_the_crash_are_still_counted() {
     assert_eq!(project.read("n7.py"), "");
 }
 
+#[test]
+fn files_fixed_before_the_crash_are_still_counted() {
+    let names: Vec<String> = (0..30).map(|n| format!("n{n}.py")).collect();
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "import os\n"))
+        .collect();
+    files.push(("z.py", "import os\n"));
+    files.push(("a.js", "const a = 1;\nexport { a as a };\n"));
+    let project = Project::new(&files);
+    let output = project.rasp(
+        &["lint", "--fix", "--output-format", "json", "."],
+        "ruff=z.py",
+    );
+    assert_left_out(&output, "ruff", "z.py");
+    assert_eq!(
+        json(&output)["summary"]["filesFixed"],
+        31,
+        "{}",
+        text(&output)
+    );
+}
+
 fn piped(project: &Project, arguments: &[&str], crashes: &str, input: &str) -> Output {
     let mut child = project
         .command(arguments)

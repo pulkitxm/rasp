@@ -28,12 +28,13 @@ pub(super) fn tools() -> Vec<Value> {
             "errors": { "type": "integer" },
             "warnings": { "type": "integer" },
             "files_checked": { "type": "integer" },
-            "fixed": { "type": "integer", "description": "Fixes written to files" },
+            "fixed": { "type": "integer", "description": "Fixes written to files, 0 when the linters did not say how many" },
+            "files_fixed": { "type": "integer", "description": "Files that the fixes changed" },
             "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" },
             "skipped": skipped_schema(),
             "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT }
         },
-        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped", "left_out"]
+        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "files_fixed", "failed", "skipped", "left_out"]
     });
     vec![
         json!({
@@ -299,7 +300,9 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
             drop(answer.insert("failed".to_owned(), json!(failed)));
             drop(answer.insert("skipped".to_owned(), json!(skipped)));
         } else {
-            drop(answer.insert("fixed".to_owned(), count("/summary/fixesApplied")));
+            let fixed = count("/summary/fixesApplied").as_u64().unwrap_or(0);
+            drop(answer.insert("fixed".to_owned(), json!(fixed)));
+            drop(answer.insert("files_fixed".to_owned(), count("/summary/filesFixed")));
             drop(answer.insert("failed".to_owned(), json!(failed)));
             drop(answer.insert("skipped".to_owned(), json!(skipped)));
         }
