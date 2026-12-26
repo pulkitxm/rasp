@@ -91,10 +91,13 @@ impl<'m> Options<'m> {
         let Some(value) = self.given(name) else {
             return default;
         };
-        value.trim().parse().unwrap_or_else(|_| {
-            self.refuse(name);
-            default
-        })
+        let number = value.trim().parse::<i32>().ok();
+        number
+            .and_then(|number| usize::try_from(number).ok())
+            .unwrap_or_else(|| {
+                self.refuse(name);
+                default
+            })
     }
 
     pub fn java_version(&mut self, name: &'static str, default: usize) -> usize {
