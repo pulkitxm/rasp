@@ -1319,14 +1319,13 @@ pub(crate) fn run(
     let selected = to_format(request, groups, resolver, &named, &mut skipped);
     let (files, unhandled) = sorted_out(request, resolver, selected, mode.unknown, &mut skipped)?;
     let total = files.len();
-    let caches = external_caches(request.root, &files, resolver, view);
+    let caches = on_large_stacks(|| external_caches(request.root, &files, resolver, view))?;
     let (files, batched) = split_batched(files);
     fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
     let (php, files) = split_php(files);
     let (sql, files) = split_sql(files);
     let results = result_cache(request.root, view);
-    on_large_stacks(|| ())?;
     let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
         count_file(&done, progress);
         if let Kind::External(formatter) = kind {

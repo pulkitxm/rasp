@@ -369,3 +369,29 @@ fn a_tool_that_must_be_downloaded_is_named_when_no_thread_can_look_for_its_host(
         assert!(text.contains("shfmt"), "{args:?}: {text}");
     }
 }
+
+#[test]
+fn ruby_is_formatted_without_other_threads_when_rubocop_is_installed() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (_dir, root) = project(true);
+    std::fs::write(root.join("app.rb"), "x=1\n").unwrap();
+    let programs = tempfile::tempdir().unwrap();
+    let rubocop = programs.path().join("rubocop");
+    std::fs::write(&rubocop, "#!/bin/sh\necho 1.80.0\n").unwrap();
+    std::fs::set_permissions(&rubocop, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "."])
+        .env("RUST_MIN_STACK", LARGER_THAN_MEMORY)
+        .env("PATH", programs.path())
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("app.rb")).unwrap(),
+        "x = 1\n",
+        "{text}"
+    );
+}
