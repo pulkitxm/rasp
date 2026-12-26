@@ -367,3 +367,19 @@ fn a_notebook_that_does_not_parse_is_named() {
         assert_eq!(said.contains("DEP002"), text == "{", "{text}: {said}");
     }
 }
+
+#[test]
+fn a_path_for_vulture_that_does_not_exist_is_named() {
+    let project = Project::new(&[
+        (
+            "pyproject.toml",
+            "[tool.vulture]\npaths = [\"gone\", \"a.py\"]\n",
+        ),
+        ("a.py", "def unused():\n    return 1\n"),
+    ]);
+    let (code, said) = project.deadcode(&[]);
+    assert_eq!(code, Some(2), "{said}");
+    let named = "`paths` in [tool.vulture] names gone, which does not exist";
+    assert!(said.contains(named), "{said}");
+    assert!(said.contains("unused"), "{said}");
+}

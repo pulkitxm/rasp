@@ -1183,6 +1183,11 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
     let only_base = targets.len() == 1 && targets.first().is_some_and(|p| p == root);
     if only_base && !config.paths.is_empty() {
         targets = config.paths.iter().map(|p| root.join(p)).collect();
+        let gone = config.paths.iter().zip(&targets);
+        for (name, _) in gone.filter(|(_, target)| !target.exists()) {
+            let reason = format!("`paths` in [tool.vulture] names {name}, which does not exist");
+            crate::skipped::unchecked(&root.join("pyproject.toml"), &reason);
+        }
     }
     let files = collect(&targets, &exclude);
     let left_out = LeftOut::new(&targets, &files);
