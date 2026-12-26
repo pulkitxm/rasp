@@ -14,7 +14,7 @@ const REASON: &str =
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let includes_implicit_init =
-        options.bool("include_implicit_init", false) || options.bool("allow_implicit_init", false);
+        options.bool("include_implicit_init", false) | options.bool("allow_implicit_init", false);
     for call in file.nodes::<FunctionCallExprSyntax<'_>>() {
         if decodes_utf8(call) && creates_string(call, includes_implicit_init) {
             report.at(call.start_position(), REASON);

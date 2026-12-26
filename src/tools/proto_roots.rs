@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use rasp_infra::buf::{self, Memory};
+use rasp_infra::buf::{self, Absent, Memory};
 use rayon::prelude::*;
 
 use super::proto::is_proto;
@@ -25,10 +25,6 @@ pub(super) struct Lost {
 }
 
 impl Lost {
-    pub(super) const fn is_nowhere(&self) -> bool {
-        matches!(self.missing, Missing::Nowhere)
-    }
-
     pub(super) fn reason(&self, root: &Path, target: &Path) -> String {
         let (line, import) = (self.line, &self.import);
         let place = if self.file == target {
@@ -54,9 +50,14 @@ pub(super) struct Needs {
     names: Names,
     reached: HashMap<PathBuf, BTreeSet<PathBuf>>,
     borrowed: bool,
+    absent: Vec<Lost>,
 }
 
 impl Needs {
+    pub(super) fn first_absent(&self) -> Option<&Lost> {
+        self.absent.first()
+    }
+
     fn reaches(&self, from: &Path, to: &Path) -> bool {
         let mut seen = BTreeSet::from([from]);
         let mut queue = vec![from];
@@ -97,11 +98,16 @@ pub(super) struct Group {
     names: Names,
     files: BTreeMap<PathBuf, String>,
     declared: BTreeMap<String, PathBuf>,
+    absent: BTreeMap<PathBuf, BTreeSet<String>>,
 }
 
 impl Group {
     pub(super) fn of(roots: &Roots, target: String, needs: Needs) -> Self {
         let mut group = Self::default();
+        for lost in needs.absent {
+            let absent = group.absent.entry(lost.file).or_default();
+            _ = absent.insert(lost.import);
+        }
         for (name, file) in needs.names {
             for declared in roots.read(&file).names() {
                 _ = group
@@ -137,6 +143,9 @@ impl Group {
         self.borrowing.extend(other.borrowing);
         self.names.extend(other.names);
         self.files.extend(other.files);
+        for (file, imports) in other.absent {
+            self.absent.entry(file).or_default().extend(imports);
+        }
         for (name, file) in other.declared {
             _ = self.declared.entry(name).or_insert(file);
         }
@@ -157,6 +166,24 @@ impl Group {
         self.names.get(name).map(PathBuf::as_path)
     }
 
+    fn staged(&self, name: &str) -> String {
+        let folder = if self.targets.contains(name) {
+            OWN
+        } else {
+            BORROWED
+        };
+        format!("{folder}/{name}")
+    }
+
+    pub(super) fn absent(&self) -> Absent {
+        let absent = self.absent.iter();
+        absent
+            .filter_map(|(file, imports)| {
+                Some((self.staged(self.files.get(file)?), imports.clone()))
+            })
+            .collect()
+    }
+
     pub(super) fn stage(&self) -> Result<(Memory, &'static str), (&Path, std::io::Error)> {
         let mut memory = Memory::default();
         let mut folders = BTreeSet::new();
@@ -168,7 +195,7 @@ impl Group {
             };
             _ = folders.insert(folder);
             let text = rasp_write::read(file).map_err(|error| (file.as_path(), error))?;
-            memory.add(format!("{folder}/{name}"), text);
+            memory.add(self.staged(name), text);
         }
         let folders: Vec<&str> = folders.into_iter().collect();
         let work = format!("version: v1\ndirectories: [{}]\n", folders.join(", "));
@@ -373,6 +400,7 @@ impl Roots {
             names: BTreeMap::from([(target.to_owned(), first.clone())]),
             reached: HashMap::new(),
             borrowed: false,
+            absent: Vec::new(),
         };
         let mut queue = vec![(first, dir.to_path_buf())];
         while let Some((file, source)) = queue.pop() {
@@ -400,12 +428,18 @@ impl Roots {
                         continue;
                     }
                     Err(missing) => {
-                        return Err(Lost {
+                        let is_nowhere = matches!(missing, Missing::Nowhere);
+                        let lost = Lost {
                             line: import.line,
                             import: name.clone(),
-                            file,
+                            file: file.clone(),
                             missing,
-                        });
+                        };
+                        if is_nowhere {
+                            needs.absent.push(lost);
+                            continue;
+                        }
+                        return Err(lost);
                     }
                 };
                 let folder = source_root(&found, name);

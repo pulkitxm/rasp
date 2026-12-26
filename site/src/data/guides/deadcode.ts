@@ -33,8 +33,8 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "When the directory has none of those files, rasp looks in its subfolders, skipping what `.gitignore`, `.raspignore` and the default excludes (`node_modules`, virtualenvs, build output) leave out. Each language's shallowest folders with a manifest, such as `web/package.json` or `api/pyproject.toml`, are analyzed as separate projects, and rasp never looks inside a project it found, so a nested `package.json` stays with its parent or its workspaces. Paths stay relative to where you ran rasp. With no manifest anywhere, loose `.py` files are analyzed as one Python project.",
-        "A `.py` file you pass is analyzed as Python even without a manifest. If nothing is found, rasp prints `nothing to analyze` with the files it looked for on stderr, reports no issues and exits `0`, so a shared pipeline still passes on a docs-only repository.",
+        "When the directory has none of those files, rasp looks in its subfolders, skipping what `.gitignore`, `.raspignore` and the default excludes (`node_modules`, virtualenvs, build output) leave out. Each language's shallowest folders with a manifest, such as `web/package.json` or `api/pyproject.toml`, are analyzed as separate projects, and rasp never looks inside a project it found, so a nested `package.json` stays with its parent or its workspaces. Paths stay relative to where you ran rasp. Python files that belong to none of the Python projects found, those in hidden folders such as `.github` included, are analyzed together as one more project. A `package.json` or `Cargo.toml` in a hidden folder counts as a project of its own. When you name several folders, the projects of all of them are analyzed; a `package.json` inside another project that you named stays with that project.",
+        "A `.py` file you pass is analyzed as Python even without a manifest, and also beside a `package.json` or a `Cargo.toml`. If nothing is found, rasp prints `nothing to analyze` with the files it looked for on stderr, reports no issues and exits `0`, so a shared pipeline still passes on a docs-only repository.",
         { h3: "JavaScript and TypeScript" },
         "Every workspace in the repository is analyzed together. rasp parses each file, resolves its imports, and walks the graph from the entry files. Entry files come from `package.json` (`main`, `bin`, `exports` and the scripts), from common names such as `index` and `main`, and from more than 220 built-in plugins for frameworks and tools. A plugin turns on when a workspace lists its package, so Next.js, Vite or Vitest entry files count only when those packages are dependencies.",
         "Anything the walk does not reach is reported. These are the issue types, the same keys knip uses:",
@@ -122,7 +122,7 @@ const guide: CommandGuide = {
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
         'A script file that the config of a build tool names is an entry file, for example `laravel({ input: ["resources/js/app.js"] })` in `vite.config.js` or `mix.js(...)` in the `webpack.mix.js` of Laravel Mix. The same goes for a `gulpfile.js`, a `Gruntfile.js`, a file that a `package.json` script passes to a bundler, and a script that `package.json` starts with node and that imports a bundler, such as esbuild. A file that such a config only leaves out, renames, watches or checks is not an entry file: names under `exclude`, `external`, `alias`, `output`, `watch` or `jshint`, for example, and a gulp pipeline that only runs linters and writes nothing, or writes back to the folder it read. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.',
         { h3: "Python" },
-        "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for unused parameters, for conditions that never hold and for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in.",
+        "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for unused parameters, for conditions that never hold and for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in. Virtualenvs and `node_modules` are left out.",
         {
           table: {
             head: ["Code", "Finding"],
@@ -374,7 +374,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "`[tool.vulture]` `min_confidence`, `ignore_names`, `ignore_decorators`, `exclude`, `paths`",
-              "Defaults for the matching options. A flag on the command line replaces the value from the file.",
+              "Defaults for the matching options. A flag on the command line replaces the value from the file. A folder you name follows the file of the current folder, except `paths`, when it has no `[tool.vulture]` of its own.",
             ],
             [
               "`[tool.deptry]` `known_first_party`",

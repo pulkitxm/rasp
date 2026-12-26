@@ -24,3 +24,14 @@ fn a_space_that_ends_an_escape_is_not_printed_twice() {
         assert_matches_prettier(name, HACKS);
     }
 }
+
+#[test]
+fn a_line_break_that_ends_an_escape_keeps_the_space_behind_it() {
+    let source = ".\\61\n b,\n#\\62\n  .c .\\61\n.d {\n  color: red;\n}\n";
+    let expected = ".\\61  b,\n#\\62  .c .\\61 .d {\n  color: red;\n}\n";
+    let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for name in ["ends.css", "ends.scss", "ends.less"] {
+        let output = prettier::format_stdin(rasp, &["fmt"], name, source);
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{name}");
+    }
+}
