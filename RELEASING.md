@@ -112,7 +112,7 @@ The Published installs workflow (`published.yml`) checks the remaining routes da
 | AUR           | AUR refuses `AUR_SSH_PRIVATE_KEY`. Add its public key to the AUR account (My Account, SSH Public Key), then re-run the release's AUR job; the first push creates `rasp-bin` |
 | Snap          | `SNAPCRAFT_STORE_CREDENTIALS` is not set. Register the `rasp` name, export store credentials into that secret, then re-run the Snap jobs                                    |
 | Launchpad PPA | `LAUNCHPAD_SIGNING_KEY` is empty. Set it to the armored private key registered on Launchpad, then run `gh workflow run ppa.yml -R pulkitxm/rasp -f tag=vX.Y.Z`              |
-| Chocolatey    | A version waits for human moderation, and a newer push is refused while an older one is still in moderation. Once it is approved, re-run the release's Chocolatey job       |
+| Chocolatey    | A version waits for human moderation, and a newer push is refused while an older one is still in moderation. The job fails then. Once it is approved, re-run it          |
 | WinGet        | Every version waits for review by the winget-pkgs maintainers on the open PR                                                                                                |
 
 ## The rasp-cli GitHub App

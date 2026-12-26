@@ -371,10 +371,7 @@ jobs:
             "Chocolatey: pushed, awaiting moderation" >> $env:GITHUB_STEP_SUMMARY
             exit 0
           }
-          if ($output -match '403') {
-            Write-Output "::warning::Chocolatey refused $env:TAG with 403, usually because an earlier version is still in moderation"
-            exit 0
-          }
+          Write-Output "::error::Chocolatey refused $env:TAG; run this job again once the key is right and no earlier version waits in moderation"
           exit 1
 
   snap:

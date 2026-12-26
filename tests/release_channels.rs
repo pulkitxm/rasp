@@ -101,3 +101,26 @@ fn a_program_that_fails_is_not_pushed_to_chocolatey() {
     assert!(!pushed.output.status.success(), "{:?}", pushed.output);
     assert_eq!(pushed.calls, "pack\ninstall\n");
 }
+
+#[test]
+fn a_push_that_chocolatey_refuses_fails_its_job() {
+    let Some(shell) = on_path("pwsh") else {
+        return;
+    };
+    for (push, passes) in [
+        ("201", true),
+        ("409 (A package already exists.)", true),
+        ("403 (The specified API key is invalid.)", false),
+        ("503 (Service Unavailable)", false),
+    ] {
+        let pushed = chocolatey(&shell, "0", push);
+        assert_eq!(
+            pushed.output.status.success(),
+            passes,
+            "{push}: {:?}",
+            pushed.output
+        );
+        assert_eq!(pushed.calls, "pack\ninstall\npush\n");
+        assert_eq!(pushed.summary.contains("pushed"), passes, "{push}");
+    }
+}
