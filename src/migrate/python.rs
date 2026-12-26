@@ -129,21 +129,8 @@ impl Writer {
         items: &[String],
     ) {
         let path = self.full(section);
-        let mut merged: Vec<String> = toml_doc::get(&self.doc, &path, key)
-            .and_then(toml_edit::Item::as_array)
-            .map_or_default(|array| {
-                array
-                    .iter()
-                    .filter_map(|item| item.as_str().map(str::to_owned))
-                    .collect()
-            });
-        for item in items {
-            if !merged.contains(item) {
-                merged.push(item.clone());
-            }
-        }
         let label = Self::label(section, key, &toml_doc::strings(items.iter().cloned()));
-        toml_doc::put(&mut self.doc, &path, key, toml_doc::strings(merged));
+        toml_doc::extend(&mut self.doc, &path, key, items);
         source.imported(label);
     }
 

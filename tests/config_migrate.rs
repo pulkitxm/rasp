@@ -505,6 +505,24 @@ fn the_flake8_rule_that_ruff_does_not_have_is_named() {
 }
 
 #[test]
+fn an_array_that_ruff_already_has_keeps_its_comments_and_layout() {
+    let repo = Repo::new(&[(
+        "pyproject.toml",
+        "[tool.black]\nextend-exclude = \"generated\"\n\n[tool.ruff]\nextend-exclude = [\n    # made by protoc\n    \"proto\",\n    \"build\", # output\n]\n",
+    )]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written = repo.read("pyproject.toml");
+    for part in [
+        "    # made by protoc\n    \"proto\",\n",
+        "    \"build\"",
+        "# output",
+        "    \"generated\"",
+    ] {
+        assert!(written.contains(part), "{part} is missing:\n{written}");
+    }
+}
+
+#[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[
         (".flake8", "[flake8]\nmax-line-length = 88\n"),
