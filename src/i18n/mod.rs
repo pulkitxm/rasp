@@ -237,13 +237,17 @@ fn default_format(format: Option<Format>) -> Format {
     })
 }
 
-fn pick_locales(ctx: &mut Context, locales: &[String]) -> Result<()> {
+pub(crate) fn pick_locales(
+    root: &Path,
+    config: &mut crate::config::Config,
+    locales: &[String],
+) -> Result<()> {
     if locales.is_empty() {
         return Ok(());
     }
-    let mut every = ctx.config.clone();
+    let mut every = config.clone();
     every.i18n.locales.clear();
-    let found: std::collections::BTreeSet<String> = discover::discover(&ctx.root, &every)?
+    let found: std::collections::BTreeSet<String> = discover::discover(root, &every)?
         .bundles
         .iter()
         .flat_map(|bundle| bundle.files.iter().filter_map(|f| f.locale.clone()))
@@ -261,13 +265,13 @@ fn pick_locales(ctx: &mut Context, locales: &[String]) -> Result<()> {
             found.into_iter().collect::<Vec<_>>().join(", ")
         );
     }
-    ctx.config.i18n.locales = locales.to_vec();
+    config.i18n.locales = locales.to_vec();
     Ok(())
 }
 
 fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
-    pick_locales(&mut ctx, &args.locales)?;
+    pick_locales(&ctx.root, &mut ctx.config, &args.locales)?;
     let format = default_format(args.format);
     let mut report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
     let mut out = rasp_write::stdout().lock();
@@ -786,7 +790,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
         crate::footer::say("Checked the translations");
     }
     let mut ctx = context(args.config.as_deref())?;
-    pick_locales(&mut ctx, &args.locales)?;
+    pick_locales(&ctx.root, &mut ctx.config, &args.locales)?;
     let i18n = ctx.config.i18n.clone();
     let mut out = std::io::stdout().lock();
     let style = Style::stdout();

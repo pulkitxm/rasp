@@ -120,7 +120,7 @@ const sections: Section[] = [
       },
       {
         callout:
-          "Prefer `--affected=REF`. With a space, `--affected` takes the next word as the ref, so `rasp fmt --affected src` reads `src` as a git ref, not a path. The `=` form is never ambiguous.",
+          "Prefer `--affected=REF`. With a space, `--affected` takes the next word as the ref, so `rasp fmt --affected src` reads `src` as a git ref, not a path. The `=` form is never ambiguous. A ref that git does not know is an error with exit code `2`, also when every task is cached.",
       },
       { h3: "In CI" },
       "On a pull request, compare against the base branch. The checkout needs enough history for git to find it:",

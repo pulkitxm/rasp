@@ -437,7 +437,8 @@ fn lint_obeys_its_laws_for_every_pair_of_options() {
             .last()
             .map_or("", |format| format.rsplit('=').next().unwrap_or(format));
         match format {
-            "json" | "json-lines" => assert_eq!(reports::json(&run), wanted, "{run}"),
+            "json" => assert_eq!(reports::json(&run), wanted, "{run}"),
+            "json-lines" => assert_eq!(reports::json_lines(&run), wanted, "{run}"),
             "sarif" | "junit" | "gitlab" | "github" => {
                 assert_eq!(findings(&run, format), wanted, "{run}");
             }

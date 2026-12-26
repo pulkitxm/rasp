@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -436,7 +436,7 @@ fn format_mirrored(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec<Res
         .map(|range| format_chunk(&cwd, mirror.relative.get(range).unwrap_or_default()))
         .collect::<Result<Vec<_>>>()?;
     let roots = [mirror.root().to_path_buf(), mirror.root().canonicalize()?];
-    let mut invalid = std::collections::HashMap::new();
+    let mut invalid = HashMap::new();
     for report in reports.into_iter().flatten() {
         let reported = Path::new(&report.file);
         let target = roots
@@ -518,11 +518,23 @@ struct Error {
     rule: String,
 }
 
-pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Fixed {
-    corrected(files).unwrap_or_else(|error| Err(error).into())
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    corrected(root, files).unwrap_or_else(Fixed::from)
 }
 
-fn corrected(files: &[PathBuf]) -> Result<Fixed> {
+fn correctable(root: &Path, files: &[PathBuf]) -> HashMap<String, usize> {
+    let mut problems = HashMap::new();
+    if files.is_empty() {
+        return problems;
+    }
+    let found = lint(root, files).map_or_else(|_| Vec::new(), |linted| linted.found);
+    for item in found.into_iter().filter(|item| item.has_fix) {
+        *problems.entry(item.path).or_default() += 1;
+    }
+    problems
+}
+
+fn corrected(root: &Path, files: &[PathBuf]) -> Result<Fixed> {
     let mut fixed = Fixed::default();
     if !available() {
         return Ok(fixed);
@@ -547,12 +559,25 @@ fn corrected(files: &[PathBuf]) -> Result<Fixed> {
         .iter()
         .map(|(file, _, after)| (*file, after.as_str()))
         .collect();
-    for ((file, before, after), again) in changed.iter().zip(format_all(&written)?) {
+    let unfixed: Vec<PathBuf> = changed
+        .iter()
+        .map(|(file, ..)| file.to_path_buf())
+        .collect();
+    let (again, problems) = if runs_at_once() > 1 {
+        rayon::join(|| format_all(&written), || correctable(root, &unfixed))
+    } else {
+        (format_all(&written), correctable(root, &unfixed))
+    };
+    for ((file, before, after), again) in changed.iter().zip(again?) {
         if again.is_ok() {
             fixed.save([Corrected {
                 path: file.to_path_buf(),
                 before: before.as_bytes().to_vec(),
                 after: after.as_bytes().to_vec(),
+                problems: problems
+                    .get(&crate::engine::relative(root, file))
+                    .copied()
+                    .unwrap_or_default(),
             }]);
         }
     }

@@ -68,7 +68,7 @@ pub(crate) fn render(
         ),
         Kind::Gitlab => format!(
             "{}\n",
-            serde_json::to_string_pretty(&gitlab_value(&diagnostics(outcomes)))?
+            serde_json::to_string_pretty(&gitlab_value(&diagnostics(outcomes), &failed(outcomes)))?
         ),
         Kind::Json => format!(
             "{}\n",
