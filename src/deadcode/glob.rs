@@ -283,6 +283,18 @@ mod tests {
     }
 
     #[test]
+    fn a_pattern_is_built_once() {
+        for pattern in ["once/**/*.ts", "once/[", "once/{a,b}"] {
+            let (first, second) = (compile(pattern), compile(pattern));
+            assert_eq!(first.is_some(), second.is_some(), "{pattern}");
+            assert!(
+                first.iter().zip(&second).all(|(a, b)| Arc::ptr_eq(a, b)),
+                "{pattern}"
+            );
+        }
+    }
+
+    #[test]
     fn picomatch_shapes() {
         assert!(is("**/*.ts", "a.ts"), "root");
         assert!(is("**/*.ts", "a/b/c.ts"), "deep");

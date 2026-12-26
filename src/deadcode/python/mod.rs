@@ -15,6 +15,7 @@ use ruff_python_ast::{
     PatternKeyword, Stmt, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextSize};
+use rustc_hash::FxHashSet;
 
 use super::PythonOptions;
 use super::report::Finding;
@@ -164,7 +165,7 @@ struct Item {
 #[derive(Debug, Default)]
 struct FileResult {
     items: Vec<Item>,
-    used: BTreeSet<String>,
+    used: FxHashSet<String>,
     imports: BTreeSet<String>,
 }
 
@@ -1212,7 +1213,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         .collect();
     let mut names: Vec<String> = files.iter().map(|p| display(p, cwd)).collect();
     let mut items: Vec<Item> = Vec::new();
-    let mut used: BTreeSet<String> = BTreeSet::new();
+    let mut used: FxHashSet<String> = FxHashSet::default();
     let mut imports: BTreeSet<String> = BTreeSet::new();
     for result in results {
         items.extend(result.items);
@@ -1241,13 +1242,14 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
             used.extend(result.used);
         }
     }
+    items.retain(|item| item.typ == "unreachable_code" || !used.contains(&item.name));
     let mut unused: Vec<Item> = Vec::new();
     for typ in TYPES {
-        let mut seen = BTreeSet::new();
+        let mut seen = FxHashSet::default();
         let mut group: Vec<Item> = items
             .iter()
-            .filter(|i| i.typ == *typ && (*typ == "unreachable_code" || !used.contains(&i.name)))
-            .filter(|i| seen.insert((i.file, i.first, i.name.clone())))
+            .filter(|i| i.typ == *typ)
+            .filter(|i| seen.insert((i.file, i.first, i.name.as_str())))
             .cloned()
             .collect();
         if *typ != "unreachable_code" {
@@ -1336,6 +1338,54 @@ mod tests {
         ));
         let messages: Vec<&str> = found.iter().map(|f| f.0.as_str()).collect();
         assert_eq!(messages, ["unused import 'unused'"]);
+    }
+
+    #[test]
+    fn tests_are_known_by_their_path() {
+        for path in [
+            "/a/tests/b.py",
+            "/a/TEST/b.py",
+            "/a/test_b.py",
+            "/a/b_test.py",
+        ] {
+            assert!(is_test_file(Path::new(path)), "{path}");
+        }
+        for path in ["/a/b.py", "/a/contest/b.py", "/a/b_tested.py"] {
+            assert!(!is_test_file(Path::new(path)), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_name_used_in_one_file_is_used_in_all_and_each_item_is_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in [
+            (
+                "a.py",
+                "def Beta(): pass\ndef alpha(): pass\nif 1:\n  x = 1\n  x = 2\n",
+            ),
+            (
+                "B.py",
+                "from a import alpha\nalpha()\ndef gone(): pass  # noqa: V103\n",
+            ),
+        ] {
+            std::fs::write(dir.path().join(name), text).unwrap();
+        }
+        let options = PythonOptions {
+            paths: vec![dir.path().to_path_buf()],
+            ..PythonOptions::default()
+        };
+        let told: Vec<(String, usize, String)> = analyze(dir.path(), dir.path(), &options)
+            .into_iter()
+            .map(|found| (found.file, found.line, found.name))
+            .collect();
+        let told: Vec<(&str, usize, &str)> = told
+            .iter()
+            .map(|(file, line, name)| (file.as_str(), *line, name.as_str()))
+            .collect();
+        assert_eq!(
+            told,
+            [("a.py", 1, "Beta"), ("a.py", 4, "x"), ("a.py", 5, "x")]
+        );
     }
 
     #[test]
