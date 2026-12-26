@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::fs::Metadata;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 #[cfg(unix)]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 
+use super::config::Task;
 use super::graph::Node;
 use crate::cache::removal;
 use crate::diagnostic::Diagnostic;
@@ -40,8 +41,31 @@ pub(crate) struct Record {
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) outputs: Vec<String>,
     #[serde(default)]
+    pub(crate) links: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(crate) empty_folders: Vec<String>,
+    #[serde(default)]
     pub(crate) skipped: bool,
     pub(crate) folder: Option<String>,
+}
+
+fn plain(pattern: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for (at, part) in pattern.split('/').enumerate() {
+        match part {
+            "" if at == 0 && pattern.len() > 1 => parts.push(part),
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| !matches!(*last, "" | "..")) => {
+                _ = parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    if parts.is_empty() {
+        "**".to_owned()
+    } else {
+        parts.join("/")
+    }
 }
 
 #[derive(Debug)]
@@ -60,12 +84,12 @@ impl Patterns {
                 .map_or((&mut include, pattern.as_str()), |rest| {
                     (&mut exclude, rest)
                 });
-            let raw = raw.trim_start_matches("./");
+            let raw = plain(raw);
             _ = target.add(
-                Glob::new(raw)
+                Glob::new(&raw)
                     .with_context(|| format!("bad glob `{pattern}` in task inputs or outputs"))?,
             );
-            if !raw.contains('*') && !raw.ends_with('/') {
+            if !raw.ends_with("**") {
                 _ = target.add(Glob::new(&format!("{raw}/**"))?);
             }
         }
@@ -80,8 +104,34 @@ impl Patterns {
     }
 }
 
-fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
-    let mut files: Vec<(String, PathBuf)> = ignore::WalkBuilder::new(dir)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    File,
+    Link,
+    Folder,
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Entry {
+    name: String,
+    path: PathBuf,
+    kind: Kind,
+}
+
+fn is_empty(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none())
+}
+
+#[expect(
+    clippy::filetype_is_file,
+    reason = "a pipe or a socket must not be read; links are followed before"
+)]
+fn is_plain(kind: std::fs::FileType) -> bool {
+    kind.is_file()
+}
+
+fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
+    let mut files: Vec<Entry> = ignore::WalkBuilder::new(dir)
         .hidden(false)
         .standard_filters(honor_ignore)
         .ignore(false)
@@ -94,15 +144,57 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
         })
         .build()
         .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
         .filter_map(|entry| {
-            let relative = entry.path().strip_prefix(dir).ok()?;
-            let relative = relative.to_string_lossy().replace('\\', "/");
-            Some((relative, entry.path().to_path_buf()))
+            let kind = match entry.file_type()? {
+                kind if kind.is_symlink() => Kind::Link,
+                kind if is_plain(kind) => Kind::File,
+                kind if kind.is_dir() && !honor_ignore => Kind::Folder,
+                _ => return None,
+            };
+            let name = entry.path().strip_prefix(dir).ok()?;
+            Some(Entry {
+                name: name.to_string_lossy().replace('\\', "/"),
+                path: entry.path().to_path_buf(),
+                kind,
+            })
         })
         .collect();
     files.sort();
     files
+}
+
+#[cfg(unix)]
+fn leads_to(path: &Path) -> Option<String> {
+    let target = std::fs::read_link(path).ok()?;
+    target.to_str().map(str::to_owned)
+}
+
+#[cfg(not(unix))]
+const fn leads_to(_path: &Path) -> Option<String> {
+    None
+}
+
+#[cfg(unix)]
+fn link(target: &str, path: &Path) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => std::os::unix::fs::symlink(target, path),
+    }
+}
+
+#[cfg(not(unix))]
+fn link(_target: &str, _path: &Path) -> std::io::Result<()> {
+    Err(ErrorKind::Unsupported.into())
+}
+
+fn named(entries: Vec<Entry>, folder: String) -> impl Iterator<Item = (String, PathBuf)> {
+    entries
+        .into_iter()
+        .filter(|entry| entry.kind != Kind::Folder)
+        .map(move |entry| (format!("{folder}{}", entry.name), entry.path))
 }
 
 fn tracked_but_ignored(dir: &Path) -> Vec<String> {
@@ -145,17 +237,118 @@ fn tracked_but_ignored(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+fn fixed_start(pattern: &str) -> &str {
+    let glob = pattern
+        .find(['*', '?', '[', '{', '\\'])
+        .unwrap_or(pattern.len());
+    if glob == pattern.len() {
+        return pattern;
+    }
+    let folder = pattern.get(..glob).and_then(|start| start.rfind('/'));
+    folder.and_then(|end| pattern.get(..end)).unwrap_or("")
+}
+
+fn is_outside(path: &str) -> bool {
+    path == ".." || path.starts_with("../") || Path::new(path).has_root()
+}
+
+pub(crate) fn why_never(task: &Task) -> Option<String> {
+    let outside = task
+        .outputs
+        .iter()
+        .find(|output| !output.starts_with('!') && is_outside(&plain(output)))
+        .map(|output| {
+            format!(
+                "the output `{output}` is outside its folder and could not be brought back; set `cwd` to a folder that holds it"
+            )
+        });
+    outside.or_else(|| {
+        let pattern = task.pass_env.iter().find(|name| name.contains('*'))?;
+        Some(format!(
+            "`{pattern}` in `pass_env` is a pattern, not the name of a variable; list each variable"
+        ))
+    })
+}
+
+fn named_inputs(
+    dir: &Path,
+    inputs: &[String],
+    known: &[(String, PathBuf)],
+) -> Vec<(String, PathBuf)> {
+    let mut wanted = Vec::new();
+    for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
+        let pattern = plain(pattern);
+        let start = fixed_start(&pattern);
+        let is_whole = start == pattern;
+        if !is_whole && !is_outside(start) {
+            continue;
+        }
+        let path = dir.join(start);
+        let Ok(meta) = path.metadata() else {
+            continue;
+        };
+        if !meta.is_dir() {
+            if meta.is_file() {
+                wanted.push((start.to_owned(), path));
+            }
+            continue;
+        }
+        let below = format!("{start}/");
+        if !is_outside(start) && known.iter().any(|(name, _)| name.starts_with(&below)) {
+            continue;
+        }
+        let folder = dunce::canonicalize(&path).unwrap_or(path);
+        let mut found = all_inputs(&folder);
+        if found.is_empty() && is_whole {
+            found = named(walk(&folder, false), String::new()).collect();
+        }
+        wanted.extend(
+            found
+                .into_iter()
+                .map(|(name, path)| (format!("{below}{name}"), path)),
+        );
+    }
+    wanted
+}
+
+pub(super) fn files_in(folder: &Path) -> Vec<PathBuf> {
+    ignore::WalkBuilder::new(folder)
+        .hidden(false)
+        .ignore(false)
+        .max_depth(Some(1))
+        .build()
+        .filter_map(Result::ok)
+        .map(ignore::DirEntry::into_path)
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+pub(super) fn every_file(folder: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    named(walk(folder, false), String::new())
+}
+
+fn below_links(entries: &[Entry]) -> Vec<(String, PathBuf)> {
+    entries
+        .iter()
+        .filter(|entry| entry.kind == Kind::Link && entry.path.is_dir())
+        .filter_map(|entry| Some((entry, dunce::canonicalize(&entry.path).ok()?)))
+        .filter(|(entry, target)| !entry.path.starts_with(target))
+        .flat_map(|(entry, target)| named(walk(&target, true), format!("{}/", entry.name)))
+        .collect()
+}
+
 fn all_inputs(dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut files = walk(dir, true);
-    let hidden = tracked_but_ignored(dir);
-    let found = files.len();
-    files.extend(
-        hidden
-            .iter()
+    let entries = walk(dir, true);
+    let mut more = below_links(&entries);
+    more.extend(
+        tracked_but_ignored(dir)
+            .into_iter()
             .map(|relative| (relative.clone(), dir.join(relative)))
             .filter(|(_, path)| path.symlink_metadata().is_ok_and(|meta| !meta.is_dir())),
     );
-    if files.len() > found {
+    let mut files: Vec<(String, PathBuf)> = named(entries, String::new()).collect();
+    if !more.is_empty() {
+        files.extend(more);
         files.sort();
         files.dedup();
     }
@@ -237,11 +430,24 @@ pub(crate) fn hash_inputs(
 ) -> Result<(String, Vec<String>)> {
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
-    let files: Vec<(String, PathBuf)> = all_inputs(dir)
+    let mut files = all_inputs(dir);
+    let in_full = named_inputs(dir, inputs, &files);
+    if !in_full.is_empty() {
+        files.extend(in_full);
+        files.sort();
+        files.dedup_by(|left, right| left.0 == right.0);
+    }
+    let files: Vec<(String, PathBuf)> = files
         .into_iter()
         .filter(|(relative, _)| include.matches(relative))
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
         .collect();
+    let hash = hash_files(&files)?;
+    let names = files.into_iter().map(|(relative, _)| relative).collect();
+    Ok((hash, names))
+}
+
+pub(crate) fn hash_files(files: &[(String, PathBuf)]) -> Result<String> {
     let digests: Vec<(String, String)> = files
         .par_iter()
         .filter_map(|(relative, path)| match digest(path) {
@@ -260,8 +466,7 @@ pub(crate) fn hash_inputs(
         hasher.update(content.as_bytes());
         hasher.update([0]);
     }
-    let names = files.into_iter().map(|(relative, _)| relative).collect();
-    Ok((hex(&hasher.finalize()), names))
+    Ok(hex(&hasher.finalize()))
 }
 
 #[derive(Debug)]
@@ -308,23 +513,26 @@ fn is_cargo_setting(name: &str) -> bool {
         && !WITHOUT_EFFECT.contains(&name)
 }
 
+fn for_compilers() -> &'static [(String, String)] {
+    static FOUND: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    FOUND.get_or_init(|| {
+        std::env::vars_os()
+            .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+            .filter(|(name, _)| TOOLCHAIN.contains(&name.as_str()) || is_cargo_setting(name))
+            .collect()
+    })
+}
+
 pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     let mut hasher = Sha256::new();
     let spec = serde_json::to_string(&parts.node.spec)?;
     let mut env: BTreeMap<&str, String> = BTreeMap::new();
     for name in &parts.node.spec.pass_env {
-        drop(env.insert(name, std::env::var(name).unwrap_or_default()));
-    }
-    for name in TOOLCHAIN {
-        if let Ok(value) = std::env::var(name) {
-            drop(env.insert(name, value));
+        if let Some(value) = std::env::var_os(name) {
+            drop(env.insert(name, hex(value.as_encoded_bytes())));
         }
     }
-    let settings: BTreeMap<String, String> = std::env::vars_os()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .filter(|(name, _)| is_cargo_setting(name))
-        .collect();
-    for (name, value) in &settings {
+    for (name, value) in for_compilers() {
         drop(env.insert(name, value.clone()));
     }
     for item in [
@@ -405,8 +613,21 @@ impl Cache {
         std::fs::create_dir_all(&all)?;
         let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;
         let cache = dunce::canonicalize(&self.dir)?;
-        for (relative, path) in walk(&dunce::canonicalize(&node.dir)?, false) {
+        for entry in walk(&dunce::canonicalize(&node.dir)?, false) {
+            let (relative, path) = (entry.name, entry.path);
             if !produced.matches(&relative) || path.starts_with(&cache) {
+                continue;
+            }
+            if entry.kind == Kind::Folder {
+                if is_empty(&path) {
+                    record.empty_folders.push(relative);
+                }
+                continue;
+            }
+            if entry.kind == Kind::Link
+                && let Some(leads_to) = leads_to(&path)
+            {
+                drop(record.links.insert(relative, leads_to));
                 continue;
             }
             let destination = target.path().join(&relative);
@@ -467,14 +688,27 @@ impl Cache {
                     cached.display()
                 )
             })?;
-            if std::fs::read(&destination).ok().as_deref() == Some(bytes.as_slice()) {
+            let permissions = std::fs::metadata(&cached)?.permissions();
+            if std::fs::read(&destination).ok().as_deref() != Some(bytes.as_slice()) {
+                if let Some(parent) = destination.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                crate::write::replace_this_name(&destination, &bytes)?;
+            } else if std::fs::metadata(&destination)?.permissions() == permissions {
                 continue;
             }
-            if let Some(parent) = destination.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            crate::write::replace_this_name(&destination, &bytes)?;
+            std::fs::set_permissions(&destination, permissions)?;
             restored += 1;
+        }
+        for (relative, target) in &record.links {
+            let destination = node.dir.join(relative);
+            if leads_to(&destination).as_ref() != Some(target) {
+                link(target, &destination)?;
+                restored += 1;
+            }
+        }
+        for relative in &record.empty_folders {
+            std::fs::create_dir_all(node.dir.join(relative))?;
         }
         Ok(restored)
     }

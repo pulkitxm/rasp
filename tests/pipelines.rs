@@ -739,12 +739,20 @@ fn a_failed_store_never_brings_older_outputs_back() {
     write(
         dir.path(),
         "build.sh",
-        "mkdir -p out\nif [ -n \"$BROKEN\" ]; then\n  echo other > out/a.txt\n  ln -s nowhere out/z.txt\nelse\n  echo first > out/a.txt\nfi\n",
+        "mkdir -p out\nif [ -n \"$BROKEN\" ]; then\n  echo other > out/a.txt\nelse\n  echo first > out/a.txt\nfi\n",
     );
     drop(ok(dir.path(), &["run", "build"]));
+    let outputs = dir.path().join(".rasp/cache/outputs");
+    let stored = std::fs::read_dir(&outputs).unwrap().next().unwrap();
+    let stored = stored.unwrap().path();
+    let aside = dir.path().join(".rasp/aside");
+    std::fs::rename(&stored, &aside).unwrap();
+    std::fs::write(&stored, "in the way").unwrap();
     let broken = rasp_env(dir.path(), &["run", "build", "--force"], &[("BROKEN", "1")]);
     let said = format!("{}{}", text(&broken.stdout), text(&broken.stderr));
     assert!(said.contains("cannot cache"), "{said}");
+    std::fs::remove_file(&stored).unwrap();
+    std::fs::rename(&aside, &stored).unwrap();
     let plan: Value = serde_json::from_str(&ok(dir.path(), &["plan", "build", "--json"])).unwrap();
     assert_eq!(plan["nodes"][0]["status"], "run", "{plan}");
     assert_eq!(read(dir.path(), "out/a.txt"), "other\n");

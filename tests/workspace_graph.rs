@@ -1,0 +1,300 @@
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::Value;
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn run(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_DAEMON", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .env_remove("RASP_CACHE_DIR")
+        .output()
+        .unwrap();
+    text(&out.stdout) + &text(&out.stderr)
+}
+
+fn write(dir: &Path, path: &str, content: &str) {
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(["-c", "user.email=dev@example.com", "-c", "user.name=Dev"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", text(&out.stderr));
+}
+
+fn repo(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q", "-b", "main"]);
+    for (path, content) in files {
+        write(dir.path(), path, content);
+    }
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "all"]);
+    dir
+}
+
+fn graph(dir: &Path, args: &[&str]) -> Value {
+    let args = [&["workspaces", "--json"], args].concat();
+    serde_json::from_str(&run(dir, &args)).unwrap()
+}
+
+fn strings(value: &Value) -> Vec<&str> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_str().unwrap())
+        .collect()
+}
+
+fn paths(graph: &Value) -> Vec<&str> {
+    let packages = graph["packages"].as_array().unwrap();
+    packages
+        .iter()
+        .map(|package| package["path"].as_str().unwrap())
+        .collect()
+}
+
+fn dependencies<'a>(graph: &'a Value, path: &str) -> Vec<&'a str> {
+    let packages = graph["packages"].as_array().unwrap();
+    let package = packages.iter().find(|package| package["path"] == path);
+    strings(&package.unwrap()["dependencies"])
+}
+
+fn crate_at(name: &str, rest: &str) -> String {
+    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n{rest}")
+}
+
+#[test]
+fn a_crate_at_the_root_is_affected_like_any_other() {
+    let dir = repo(&[
+        (
+            "Cargo.toml",
+            &crate_at(
+                "shop",
+                "\n[workspace]\nmembers = [\"crates/*\"]\n\n[dependencies]\nbase = { path = \"crates/base\" }\n",
+            ),
+        ),
+        ("src/lib.rs", ""),
+        ("notes.py", "import os\n"),
+        ("crates/base/Cargo.toml", &crate_at("base", "")),
+        ("crates/base/src/lib.rs", ""),
+        (
+            "crates/tool/Cargo.toml",
+            &crate_at("tool", "\n[dependencies]\nshop = { path = \"../..\" }\n"),
+        ),
+        ("crates/tool/src/lib.rs", ""),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"echo tested\"\nworkspaces = [\"*\"]\n",
+        ),
+    ]);
+    let root = dir.path();
+    write(root, "src/lib.rs", "pub fn new() {}\n");
+    let found = graph(root, &["--affected"]);
+    assert_eq!(strings(&found["affected"]["changed"]), ["shop"]);
+    assert_eq!(strings(&found["affected"]["packages"]), ["shop", "tool"]);
+    let tested = run(root, &["run", "test", "--affected"]);
+    assert!(tested.contains("2 passed"), "{tested}");
+    write(root, "src/lib.rs", "");
+    write(root, "crates/base/src/lib.rs", "pub fn new() {}\n");
+    let linted = run(root, &["lint", "--affected"]);
+    assert!(linted.contains("notes.py"), "{linted}");
+}
+
+#[test]
+fn a_config_at_the_root_affects_every_package() {
+    let dir = repo(&[
+        ("package.json", r#"{"workspaces": ["packages/*"]}"#),
+        ("packages/ui/package.json", r#"{"name": "ui"}"#),
+        ("packages/ui/a.py", "import os\n"),
+        ("ruff.toml", "[lint]\nselect = []\n"),
+    ]);
+    let root = dir.path();
+    write(root, "ruff.toml", "[lint]\nselect = [\"F401\"]\n");
+    let linted = run(root, &["lint", "--affected"]);
+    assert!(linted.contains("ruff/F401"), "{linted}");
+    git(root, &["checkout", "-q", "ruff.toml"]);
+    for config in [
+        ".prettierrc.json",
+        "eslint.config.js",
+        "rust-toolchain.toml",
+    ] {
+        write(root, config, "");
+        let found = graph(root, &["--affected"]);
+        assert_eq!(found["affected"]["all"], true, "{config}: {found}");
+        std::fs::remove_file(root.join(config)).unwrap();
+    }
+}
+
+#[test]
+fn a_pattern_finds_what_the_package_managers_find() {
+    let dir = repo(&[
+        (
+            "pnpm-workspace.yaml",
+            "packages:\n  - 'play/**'\n  - '.github/actions/*'\n  - 'tools/*'\n  - 'samples/.*/*'\n  - '!play/old/**'\n",
+        ),
+        ("package.json", r#"{"name": "root"}"#),
+        ("play/package.json", r#"{"name": "play"}"#),
+        ("play/a/b/package.json", r#"{"name": "b"}"#),
+        ("play/.cache/package.json", r#"{"name": "hidden"}"#),
+        ("play/old/package.json", r#"{"name": "old"}"#),
+        ("play/old/c/package.json", r#"{"name": "c"}"#),
+        (".github/actions/look/package.json", r#"{"name": "look"}"#),
+        ("tools/target/package.json", r#"{"name": "target"}"#),
+        ("samples/.test/one/package.json", r#"{"name": "one"}"#),
+        ("samples/two/three/package.json", r#"{"name": "three"}"#),
+    ]);
+    let found = graph(dir.path(), &[]);
+    assert_eq!(
+        paths(&found),
+        [
+            ".github/actions/look",
+            "play",
+            "play/a/b",
+            "samples/.test/one",
+            "tools/target"
+        ]
+    );
+}
+
+#[test]
+fn a_yarn_workspace_may_have_workspaces_of_its_own() {
+    let dir = repo(&[
+        (".yarnrc.yml", "nodeLinker: node-modules\n"),
+        ("yarn.lock", ""),
+        ("package.json", r#"{"workspaces": ["packages/*"]}"#),
+        (
+            "packages/tests/package.json",
+            r#"{"name": "tests", "workspaces": ["core", "specs/*"]}"#,
+        ),
+        ("packages/tests/core/package.json", r#"{"name": "core"}"#),
+        (
+            "packages/tests/specs/a/package.json",
+            r#"{"name": "a", "dependencies": {"core": "workspace:^"}}"#,
+        ),
+    ]);
+    let found = graph(dir.path(), &[]);
+    assert_eq!(
+        paths(&found),
+        [
+            "packages/tests",
+            "packages/tests/core",
+            "packages/tests/specs/a"
+        ]
+    );
+    assert_eq!(dependencies(&found, "packages/tests/specs/a"), ["core"]);
+}
+
+#[test]
+fn a_crate_that_a_member_depends_on_by_its_path_is_a_member() {
+    let dir = repo(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\", \"extra/*\"]\nexclude = [\"extra/old\", \"far\"]\n\n[workspace.dependencies]\nshared = { path = \"libs/shared\" }\n",
+        ),
+        (
+            "app/Cargo.toml",
+            &crate_at(
+                "app",
+                "\n[dependencies]\nshared = { workspace = true }\nfar = { path = \"../far\" }\n\n[target.'cfg(unix)'.dev-dependencies]\nhelp = { path = \"../libs/help\", package = \"helpers\" }\n",
+            ),
+        ),
+        (
+            "libs/shared/Cargo.toml",
+            &crate_at(
+                "shared",
+                "\n[dependencies]\nmacros = { path = \"./macros\" }\n",
+            ),
+        ),
+        ("libs/shared/macros/Cargo.toml", &crate_at("macros", "")),
+        ("libs/help/Cargo.toml", &crate_at("helpers", "")),
+        ("libs/unused/Cargo.toml", &crate_at("unused", "")),
+        ("extra/new/Cargo.toml", &crate_at("new", "")),
+        ("extra/old/Cargo.toml", &crate_at("old", "")),
+        ("far/Cargo.toml", &crate_at("far", "")),
+    ]);
+    let found = graph(dir.path(), &[]);
+    assert_eq!(
+        paths(&found),
+        [
+            "app",
+            "extra/new",
+            "libs/help",
+            "libs/shared",
+            "libs/shared/macros"
+        ]
+    );
+    assert_eq!(dependencies(&found, "app"), ["helpers", "shared"]);
+    assert_eq!(dependencies(&found, "libs/shared"), ["macros"]);
+}
+
+#[test]
+fn a_dependency_on_a_folder_leads_to_that_folder() {
+    let nested = r#"{"name": "nested"}"#;
+    let user = |name: &str, wanted: &str| {
+        format!(r#"{{"name": "{name}", "dependencies": {{"nested": "{wanted}"}}}}"#)
+    };
+    let dir = repo(&[
+        ("package.json", r#"{"workspaces": ["play/**"]}"#),
+        ("play/a/package.json", &user("a", "file:./nested")),
+        ("play/a/nested/package.json", nested),
+        ("play/b/package.json", &user("b", "file:./nested")),
+        ("play/b/nested/package.json", nested),
+        ("play/c/package.json", &user("c", "./nested")),
+        ("play/c/nested/package.json", nested),
+    ]);
+    let root = dir.path();
+    write(root, "play/b/nested/new.js", "");
+    let found = graph(root, &["--affected"]);
+    let affected = strings(&found["affected"]["packages"]);
+    assert!(affected.contains(&"b"), "{found}");
+    assert!(!affected.contains(&"a"), "{found}");
+    assert!(!affected.contains(&"c"), "{found}");
+    write(root, "play/c/nested/new.js", "");
+    let found = graph(root, &["--affected"]);
+    assert!(
+        strings(&found["affected"]["packages"]).contains(&"c"),
+        "{found}"
+    );
+}
+
+#[test]
+fn a_module_outside_the_root_that_is_named_is_affected_by_its_files() {
+    let dir = repo(&[
+        ("main/go.work", "go 1.22\nuse (\n\t./app\n\t../lib\n)\n"),
+        ("main/app/go.mod", "module x/app\nrequire x/lib v0.0.0\n"),
+        ("lib/go.mod", "module x/lib\n"),
+        ("lib/lib.go", "package lib\n"),
+        ("other/readme", ""),
+    ]);
+    let root = dir.path().join("main");
+    write(dir.path(), "other/readme", "new");
+    let found = graph(&root, &["--affected"]);
+    assert!(
+        strings(&found["affected"]["packages"]).is_empty(),
+        "{found}"
+    );
+    write(dir.path(), "lib/lib.go", "package lib\n\nvar A = 1\n");
+    let found = graph(&root, &["--affected"]);
+    assert_eq!(strings(&found["affected"]["changed"]), ["x/lib"]);
+    let mut affected = strings(&found["affected"]["packages"]);
+    affected.sort_unstable();
+    assert_eq!(affected, ["x/app", "x/lib"]);
+}

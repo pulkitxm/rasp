@@ -394,7 +394,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Globs of files the task writes. They are stored with a passing result,
-          restored on a cache hit, and never counted as inputs.
+          restored on a cache hit, and never counted as inputs. A task with an
+          output above its directory is not cached.
         </td>
       </tr>
       <tr>
@@ -458,10 +459,11 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Names of variables from your environment whose values join the cache
-          key. The command sees your whole environment either way, except{" "}
-          <code>RASP_GITHUB_TOKEN</code>, which it sees only when it is listed
-          here. In CI that token changes with every job, so such a task runs
-          every time.
+          key. Name each one: with a pattern such as <code>API_*</code> the task
+          is not cached. The command sees your whole environment either way,
+          except <code>RASP_GITHUB_TOKEN</code>, which it sees only when it is
+          listed here. In CI that token changes with every job, so such a task
+          runs every time.
         </td>
       </tr>
       <tr>
@@ -654,7 +656,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </table>
   <p>
     A step with no <code>inputs</code> hashes every file in its directory, so it
-    is cached out of the box and runs again after any change. A run in which{" "}
+    is cached out of the box and runs again after any change. Its key also holds
+    what else the step reads: files that <code>args</code> name, config files
+    above its directory and in your home directory, and the variables and
+    installed tools that change its result. <code>audit</code> looks at a built
+    site, which git ignores, so it runs every time unless you set{" "}
+    <code>cache = true</code>. So does a step with <code>--staged</code>,{" "}
+    <code>--process</code> or <code>--online</code>. A run in which{" "}
     <code>rasp lint</code> waited for something outside the files, such as a
     runtime, a download or a built file, is never cached.
   </p>
@@ -671,8 +679,14 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>the path and contents of every input file;</li>
     <li>
+      for a task with <code>workspaces</code>, the directory of the package and
+      the <a href="/docs/monorepos/">workspace-wide files</a> at the root, such
+      as the lockfile;
+    </li>
+    <li>
       the text of <code>rasp.toml</code> (or <code>.rasp.toml</code>, or the
-      file passed to <code>--config</code>);
+      file passed to <code>--config</code>), and of each one above it in the
+      repository;
     </li>
     <li>
       the values of the <code>pass_env</code> variables, and of variables that
@@ -689,9 +703,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     Input files are found by walking the task directory. Files ignored by{" "}
     <code>.gitignore</code> are skipped unless git tracks them, as are{" "}
     <code>.git</code> and <code>.rasp</code>, and anything matching{" "}
-    <code>outputs</code>. Hidden files are included. A pass is stored only when
-    the files are the same after the run as before it. A file that cannot be
-    read is named, and the task runs without the cache.
+    <code>outputs</code>. Hidden files are included. An ignored file joins when{" "}
+    <code>inputs</code> names it in full, such as <code>.env</code>. A path may
+    lead above the directory, such as <code>../shared/**</code>, and a linked
+    folder counts with the files behind it. A pass is stored only when the files
+    are the same after the run as before it. A file that cannot be read is
+    named, and the task runs without the cache.
   </p>
   <p>
     When the key matches a stored passing run, the task is marked{" "}
@@ -714,9 +731,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </p>
   <Alert>
     <p>
-      The key does not cover tools outside the project, such as your Node or
-      compiler version. Add the version to a <code>pass_env</code> variable, or
-      run <code>rasp run --force</code> after an upgrade.
+      The key of a <code>run</code> task does not cover tools outside the
+      project, such as your Node or compiler version. Add the version to a{" "}
+      <code>pass_env</code> variable, or run <code>rasp run --force</code> after
+      an upgrade.
     </p>
   </Alert>
 

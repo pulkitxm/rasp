@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use serde_json::Value as Json;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
@@ -100,14 +100,20 @@ pub(crate) fn matcher(patterns: &[String]) -> Result<(GlobSet, GlobSet)> {
         let (negated, body) = pattern
             .strip_prefix('!')
             .map_or((false, pattern.as_str()), |rest| (true, rest));
-        let glob = GlobBuilder::new(&normalize(body))
-            .literal_separator(true)
-            .build()
-            .with_context(|| format!("bad workspace pattern `{pattern}`"))?;
-        if negated {
-            _ = exclude.add(glob);
-        } else {
-            _ = include.add(glob);
+        let body = normalize(body);
+        for body in [Some(body.as_str()), body.strip_suffix("/**")]
+            .into_iter()
+            .flatten()
+        {
+            let glob = GlobBuilder::new(body)
+                .literal_separator(true)
+                .build()
+                .with_context(|| format!("bad workspace pattern `{pattern}`"))?;
+            if negated {
+                _ = exclude.add(glob);
+            } else {
+                _ = include.add(glob);
+            }
         }
     }
     Ok((include.build()?, exclude.build()?))
@@ -148,6 +154,37 @@ fn is_below_the_root(path: &str) -> bool {
         .all(|part| matches!(part, std::path::Component::Normal(_)))
 }
 
+fn hidden_starts(root: &Path, pattern: &str) -> Vec<String> {
+    let pattern = normalize(pattern);
+    let fixed: Vec<&str> = pattern
+        .split('/')
+        .take_while(|part| !part.contains(['*', '?', '[', '{', '!']))
+        .collect();
+    let is_hidden = fixed
+        .iter()
+        .any(|part| part.starts_with('.') && *part != "..");
+    let Some(next) = pattern.split('/').nth(fixed.len()) else {
+        return Vec::new();
+    };
+    if fixed.contains(&"..") {
+        return Vec::new();
+    }
+    if is_hidden {
+        return vec![fixed.join("/")];
+    }
+    let Some(names) = Glob::new(next).ok().filter(|_| next.starts_with('.')) else {
+        return Vec::new();
+    };
+    let names = names.compile_matcher();
+    std::fs::read_dir(root.join(fixed.join("/")))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| names.is_match(name) && name != ".git")
+        .map(|name| [&fixed[..], &[name.as_str()]].concat().join("/"))
+        .collect()
+}
+
 pub(crate) fn expand(root: &Path, patterns: &[String], manifest: &str) -> Result<Vec<String>> {
     let (include, exclude) = matcher(patterns)?;
     let mut found = Vec::new();
@@ -155,13 +192,19 @@ pub(crate) fn expand(root: &Path, patterns: &[String], manifest: &str) -> Result
         found.push(String::new());
     }
     let mut walker = ignore::WalkBuilder::new(root);
+    for folder in patterns.iter().flat_map(|p| hidden_starts(root, p)) {
+        _ = walker.add(root.join(folder));
+    }
     _ = walker
         .hidden(true)
         .parents(true)
         .max_depth(depth(patterns))
-        .filter_entry(|entry| entry.file_name() != "node_modules" && entry.file_name() != "target");
+        .filter_entry(|entry| {
+            entry.file_name() != "node_modules"
+                && !(entry.file_name() == "target" && entry.path().join("CACHEDIR.TAG").is_file())
+        });
     for entry in walker.build().filter_map(Result::ok) {
-        if !entry.file_type().is_some_and(|t| t.is_dir()) || entry.depth() == 0 {
+        if !entry.file_type().is_some_and(|t| t.is_dir()) || entry.path() == root {
             continue;
         }
         let rel = relative(root, entry.path());
@@ -213,6 +256,7 @@ fn js_member(root: &Path, path: &str, kind: Kind) -> Result<Option<Member>> {
         if let Some(map) = manifest.get(field).and_then(Json::as_object) {
             for (key, wanted) in map {
                 deps.push(key.clone());
+                deps.extend(linked_folder(path, wanted));
                 deps.extend(real_js_name(root, path, wanted));
             }
         }
@@ -223,6 +267,16 @@ fn js_member(root: &Path, path: &str, kind: Kind) -> Result<Option<Member>> {
         kind,
         deps,
     }))
+}
+
+fn linked_folder(path: &str, wanted: &Json) -> Option<String> {
+    let wanted = wanted.as_str()?;
+    let (protocol, target) = wanted.split_once(':').unwrap_or(("", wanted));
+    let is_folder = protocol.is_empty() && target.starts_with('.')
+        || matches!(protocol, "file" | "link" | "portal");
+    below(path, target)
+        .filter(|_| is_folder)
+        .map(|folder| format!("./{folder}"))
 }
 
 fn real_js_name(root: &Path, path: &str, wanted: &Json) -> Option<String> {
@@ -282,6 +336,37 @@ fn js_kind(root: &Path, package: Option<&Json>) -> Kind {
     }
 }
 
+fn workspace_patterns(workspaces: &Json) -> Vec<String> {
+    if workspaces.is_array() {
+        strings(Some(workspaces))
+    } else {
+        strings(workspaces.get("packages"))
+    }
+}
+
+fn add_nested(root: &Path, paths: &mut Vec<String>) -> Result<()> {
+    let mut at = 0;
+    while let Some(path) = paths.get(at).cloned() {
+        at += 1;
+        let folder = root.join(&path);
+        let manifest = json(&folder.join("package.json"))?;
+        let Some(workspaces) = manifest.as_ref().and_then(|json| json.get("workspaces")) else {
+            continue;
+        };
+        for nested in expand(&folder, &workspace_patterns(workspaces), "package.json")? {
+            let nested = if path.is_empty() {
+                nested
+            } else {
+                format!("{path}/{nested}")
+            };
+            if !paths.contains(&nested) {
+                paths.push(nested);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn js(root: &Path, found: &mut Found) -> Result<()> {
     let package = json(&root.join("package.json"))?;
     let pnpm = read(&root.join("pnpm-workspace.yaml"))?;
@@ -302,15 +387,17 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
         let Some(workspaces) = package.as_ref().and_then(|p| p.get("workspaces")) else {
             return Ok(());
         };
-        let patterns = if workspaces.is_array() {
-            strings(Some(workspaces))
-        } else {
-            strings(workspaces.get("packages"))
-        };
-        (js_kind(root, package.as_ref()), patterns)
+        (
+            js_kind(root, package.as_ref()),
+            workspace_patterns(workspaces),
+        )
     };
     _ = found.kinds.insert(kind);
-    for path in expand(root, &patterns, "package.json")? {
+    let mut paths = expand(root, &patterns, "package.json")?;
+    if kind == Kind::Yarn && root.join(".yarnrc.yml").is_file() {
+        add_nested(root, &mut paths)?;
+    }
+    for path in paths {
         if let Some(member) = js_member(root, &path, kind)? {
             found.members.push(member);
         }
@@ -319,11 +406,30 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
     Ok(())
 }
 
-fn cargo_deps(manifest: &toml::Table, shared: Option<&toml::Value>) -> Vec<String> {
-    let renamed = |value: &toml::Value| {
-        let name = value.get("package").and_then(toml::Value::as_str);
-        name.map(str::to_owned)
-    };
+struct CargoDependency<'a> {
+    key: &'a str,
+    source: Option<&'a toml::Value>,
+    is_shared: bool,
+}
+
+impl CargoDependency<'_> {
+    fn text(&self, field: &str) -> Option<&str> {
+        self.source?.get(field)?.as_str()
+    }
+
+    fn name(&self) -> String {
+        self.text("package").unwrap_or(self.key).to_owned()
+    }
+
+    fn folder(&self, member: &str) -> Option<String> {
+        below(if self.is_shared { "" } else { member }, self.text("path")?)
+    }
+}
+
+fn cargo_deps<'a>(
+    manifest: &'a toml::Table,
+    shared: Option<&'a toml::Value>,
+) -> Vec<CargoDependency<'a>> {
     let mut deps = Vec::new();
     let mut tables: Vec<&toml::Table> = vec![manifest];
     if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
@@ -340,12 +446,31 @@ fn cargo_deps(manifest: &toml::Table, shared: Option<&toml::Value>) -> Vec<Strin
                     } else {
                         Some(value)
                     };
-                    deps.push(source.and_then(renamed).unwrap_or_else(|| key.clone()));
+                    deps.push(CargoDependency {
+                        key,
+                        source,
+                        is_shared,
+                    });
                 }
             }
         }
     }
     deps
+}
+
+fn below(folder: &str, path: &str) -> Option<String> {
+    if Path::new(path).has_root() {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in folder.split('/').chain(path.split(['/', '\\'])) {
+        match part {
+            "" | "." => {}
+            ".." => _ = parts.pop()?,
+            _ => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
 }
 
 fn cargo(root: &Path, found: &mut Found) -> Result<()> {
@@ -367,14 +492,22 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
                     .collect()
             })
     };
-    let mut patterns = list("members");
-    patterns.extend(list("exclude").into_iter().map(|e| format!("!{e}")));
+    let (members, excluded) = (list("members"), list("exclude"));
+    let is_in = |folders: &[String], path: &str| {
+        let mut folders = folders.iter().map(|folder| normalize(folder));
+        folders.any(|folder| Path::new(path).starts_with(folder))
+    };
+    let is_member = |path: &str| !is_in(&excluded, path) || is_in(&members, path);
+    let shared = workspace.get("dependencies");
     _ = found.kinds.insert(Kind::Cargo);
-    let mut paths = expand(root, &patterns, "Cargo.toml")?;
+    let mut paths = expand(root, &members, "Cargo.toml")?;
+    paths.retain(|path| is_member(path));
     if manifest.contains_key("package") && !paths.iter().any(String::is_empty) {
         paths.insert(0, String::new());
     }
-    for path in paths {
+    let mut known: BTreeSet<String> = paths.iter().cloned().collect();
+    let mut left = std::collections::VecDeque::from(paths);
+    while let Some(path) = left.pop_front() {
         let Some(member) = toml_file(&root.join(&path).join("Cargo.toml"))? else {
             continue;
         };
@@ -385,13 +518,21 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
         else {
             continue;
         };
+        let deps = cargo_deps(&member, shared);
+        for folder in deps.iter().filter_map(|dep| dep.folder(&path)) {
+            if !folder.is_empty() && is_member(&folder) && known.insert(folder.clone()) {
+                left.push_back(folder);
+            }
+        }
         found.members.push(Member {
             path,
             name: name.to_owned(),
             kind: Kind::Cargo,
-            deps: cargo_deps(&member, workspace.get("dependencies")),
+            deps: deps.iter().map(CargoDependency::name).collect(),
         });
     }
+    let mut patterns = members;
+    patterns.extend(excluded.into_iter().map(|path| format!("!{path}")));
     drop(found.patterns.insert(Kind::Cargo, patterns));
     Ok(())
 }

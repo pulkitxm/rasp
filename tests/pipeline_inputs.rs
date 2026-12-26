@@ -1,0 +1,480 @@
+use std::path::Path;
+use std::process::Command;
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn run_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    let _ = command
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_DAEMON", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .env_remove("RASP_CACHE_DIR");
+    for (key, value) in env {
+        let _ = command.env(key, value);
+    }
+    let out = command.output().unwrap();
+    text(&out.stdout) + &text(&out.stderr)
+}
+
+fn run(dir: &Path, args: &[&str]) -> String {
+    run_env(dir, args, &[])
+}
+
+fn write(dir: &Path, path: &str, content: &str) {
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.email=dev@example.com",
+            "-c",
+            "user.name=Dev",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", text(&out.stderr));
+}
+
+fn repo() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q", "-b", "main"]);
+    dir
+}
+
+fn line_for<'a>(stdout: &'a str, id: &str) -> &'a str {
+    stdout
+        .lines()
+        .find(|line| line.split_whitespace().nth(1) == Some(id))
+        .unwrap_or_else(|| panic!("no line for {id} in:\n{stdout}"))
+}
+
+fn is_cached(stdout: &str, id: &str) -> bool {
+    line_for(stdout, id).ends_with("cached")
+}
+
+fn runs_again(dir: &Path, id: &str, change: impl FnOnce()) {
+    let task = id.split('#').next().unwrap();
+    let first = run(dir, &["run", task]);
+    assert!(!is_cached(&first, id), "{first}");
+    let second = run(dir, &["run", task]);
+    assert!(is_cached(&second, id), "{second}");
+    change();
+    let third = run(dir, &["run", task]);
+    assert!(!is_cached(&third, id), "{third}");
+}
+
+#[test]
+fn an_input_that_names_a_folder_covers_what_is_in_it() {
+    for input in [
+        "src",
+        "./src",
+        "src/",
+        "./src/",
+        ".",
+        "s*c",
+        "src/*/deep",
+        "src/x/../a/deep",
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"cat src/a/deep/b\"\ninputs = [\"{input}\"]\n"),
+        );
+        write(root, "src/a/deep/b", "one");
+        runs_again(root, "show", || write(root, "src/a/deep/b", "two"));
+    }
+}
+
+#[test]
+fn an_excluded_folder_may_end_with_a_slash() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat src/a\"\ninputs = [\"**\", \"!drafts/\"]\n",
+    );
+    write(root, "src/a", "one");
+    write(root, "drafts/a", "one");
+    drop(run(root, &["run", "show"]));
+    write(root, "drafts/a", "two");
+    let after = run(root, &["run", "show"]);
+    assert!(is_cached(&after, "show"), "{after}");
+}
+
+#[test]
+fn inputs_may_lie_above_the_folder_of_the_task() {
+    let dir = repo();
+    let root = dir.path();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let absolute = elsewhere.path().join("a").to_string_lossy().into_owned();
+    write(root, "shared/deep/a", "one");
+    write(root, "app/b", "one");
+    write(elsewhere.path(), "a", "one");
+    for (input, folder) in [
+        ("../shared/**", root),
+        ("../shared", root),
+        ("../shared/deep/a", root),
+        ("../sha*/**/a", root),
+        ("..", root),
+        (&absolute, elsewhere.path()),
+    ] {
+        let changed = if folder == root { "shared/deep/a" } else { "a" };
+        write(folder, changed, "one");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"cat b\"\ncwd = \"app\"\ninputs = ['{input}']\n"),
+        );
+        runs_again(root, "show", || write(folder, changed, "two"));
+    }
+}
+
+#[test]
+fn an_ignored_file_that_is_named_in_full_is_an_input() {
+    for input in [".env", "gen", "gen/deep/", "gen/deep/a"] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", ".env\ngen/**\n");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"cat .env\"\ninputs = [\"{input}\"]\n"),
+        );
+        write(root, ".env", "one");
+        write(root, "gen/deep/a", "one");
+        runs_again(root, "show", || {
+            write(root, ".env", "two");
+            write(root, "gen/deep/a", "two");
+        });
+    }
+}
+
+#[test]
+fn an_ignored_file_below_a_glob_is_still_left_out() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, ".gitignore", "*.log\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat src/a\"\ninputs = [\"src\"]\n",
+    );
+    write(root, "src/a", "one");
+    write(root, "src/a.log", "one");
+    drop(run(root, &["run", "show"]));
+    write(root, "src/a.log", "two");
+    let after = run(root, &["run", "show"]);
+    assert!(is_cached(&after, "show"), "{after}");
+}
+
+#[cfg(unix)]
+#[test]
+fn files_behind_a_linked_folder_are_inputs() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat src/link/a\"\ninputs = [\"src/**\"]\n",
+    );
+    write(root, "shared/a", "one");
+    write(root, "src/b", "one");
+    std::os::unix::fs::symlink("../shared", root.join("src/link")).unwrap();
+    std::os::unix::fs::symlink("..", root.join("src/up")).unwrap();
+    runs_again(root, "show", || write(root, "shared/a", "two"));
+}
+
+#[test]
+fn a_passed_variable_that_is_empty_is_not_one_that_is_missing() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"echo ${RASPBERRY-missing}\"\ninputs = [\"a\"]\npass_env = \"RASPBERRY\"\n",
+    );
+    write(root, "a", "one");
+    drop(run(root, &["run", "show"]));
+    let empty = run_env(root, &["run", "show"], &[("RASPBERRY", "")]);
+    assert!(!is_cached(&empty, "show"), "{empty}");
+    let again = run_env(root, &["run", "show"], &[("RASPBERRY", "")]);
+    assert!(is_cached(&again, "show"), "{again}");
+}
+
+#[test]
+fn a_task_whose_result_cannot_be_known_or_kept_says_so_and_runs() {
+    for (line, said) in [
+        ("outputs = [\"../dist/**\"]", "`../dist/**` is outside"),
+        ("pass_env = [\"PUBLIC_*\"]", "`PUBLIC_*` in `pass_env`"),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, "app/a", "one");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"cat a\"\ncwd = \"app\"\ninputs = [\"a\"]\n{line}\n"),
+        );
+        drop(run(root, &["run", "show"]));
+        let again = run(root, &["run", "show"]);
+        assert!(!is_cached(&again, "show"), "{again}");
+        assert!(again.contains("show is not cached: "), "{again}");
+        assert!(again.contains(said), "{again}");
+        let plan = run(root, &["plan", "show"]);
+        assert!(plan.contains("show  uncached"), "{plan}");
+    }
+}
+
+#[test]
+fn a_config_above_the_project_is_part_of_the_key() {
+    let dir = repo();
+    let root = dir.path();
+    let app = root.join("app");
+    write(root, "rasp.toml", "[rules]\ndebug-leftovers = \"off\"\n");
+    write(root, "app/rasp.toml", "[tasks.look]\nstep = \"check\"\n");
+    write(root, "app/a.js", "debugger;\n");
+    runs_again(&app, "look", || {
+        write(root, "rasp.toml", "[rules]\ndebug-leftovers = \"warn\"\n");
+    });
+}
+
+fn workspace(config: &str) -> tempfile::TempDir {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "package.json",
+        r#"{"name": "shop", "private": true, "workspaces": ["packages/*", "apps/*"]}"#,
+    );
+    write(root, "package-lock.json", "{}");
+    for (path, manifest) in [
+        ("packages/utils", r#"{"name": "utils"}"#),
+        (
+            "packages/ui",
+            r#"{"name": "ui", "dependencies": {"utils": "*"}}"#,
+        ),
+        (
+            "apps/web",
+            r#"{"name": "web", "dependencies": {"ui": "*"}}"#,
+        ),
+    ] {
+        write(root, &format!("{path}/package.json"), manifest);
+        write(root, &format!("{path}/src/a.js"), "export const a = 1;\n");
+    }
+    write(root, "rasp.toml", config);
+    dir
+}
+
+#[test]
+fn a_task_of_a_package_runs_again_when_the_lockfile_changes() {
+    let dir = workspace(
+        "[tasks.build]\nrun = \"cat src/a.js\"\nworkspaces = true\ninputs = [\"src/**\"]\n",
+    );
+    let root = dir.path();
+    runs_again(root, "build#ui", || {
+        write(root, "package-lock.json", "{\"lockfileVersion\": 3}");
+    });
+}
+
+#[test]
+fn a_task_of_a_package_runs_again_when_the_package_moves() {
+    let dir = workspace("[tasks.build]\nrun = \"pwd\"\nworkspaces = true\ninputs = [\"src/**\"]\n");
+    let root = dir.path();
+    runs_again(root, "build#ui", || {
+        std::fs::rename(root.join("packages/ui"), root.join("apps/ui")).unwrap();
+    });
+}
+
+const SHOP: &str = "[tasks.look]\nstep = \"lint\"\nworkspaces = true\n";
+
+#[test]
+fn a_step_of_a_package_runs_again_when_a_config_above_it_changes() {
+    let dir = workspace(SHOP);
+    let root = dir.path();
+    write(root, "packages/ui/a.py", "import os\n");
+    write(root, "ruff.toml", "[lint]\nselect = []\n");
+    runs_again(root, "look#ui", || {
+        write(root, "ruff.toml", "[lint]\nselect = [\"F401\"]\n");
+    });
+}
+
+#[test]
+fn a_step_below_the_repository_runs_again_when_a_config_above_the_project_changes() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "ruff.toml", "[lint]\nselect = []\n");
+    write(root, "app/rasp.toml", "[tasks.look]\nstep = \"lint\"\n");
+    write(root, "app/a.py", "import os\n");
+    runs_again(&root.join("app"), "look", || {
+        write(root, "ruff.toml", "[lint]\nselect = [\"F401\"]\n");
+    });
+}
+
+#[test]
+fn a_step_runs_again_when_a_file_its_arguments_name_changes() {
+    for (step, arg, file) in [
+        ("spell", "gen/a.md", "gen/a.md"),
+        ("spell", "gen", "gen/a.md"),
+        ("spell", "../notes/a.md", "../notes/a.md"),
+    ] {
+        let dir = repo();
+        let root = dir.path().join("app");
+        write(&root, ".gitignore", "gen\n");
+        write(
+            &root,
+            "rasp.toml",
+            &format!("[tasks.look]\nstep = \"{step}\"\nargs = [\"{arg}\"]\n"),
+        );
+        write(&root, file, "the\n");
+        runs_again(&root, "look", || write(&root, file, "teh recieve\n"));
+    }
+}
+
+#[test]
+fn a_step_that_compares_with_a_branch_runs_again_when_the_branch_moves() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.look]\nstep = \"spell\"\nargs = [\"--changed\", \"base\"]\n",
+    );
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "one"]);
+    write(root, "a.md", "teh recieve\n");
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "two"]);
+    git(root, &["branch", "base"]);
+    runs_again(root, "look", || {
+        git(root, &["branch", "-f", "base", "HEAD~1"]);
+    });
+}
+
+#[test]
+fn a_step_runs_again_when_a_variable_of_its_tools_changes() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "a.py", "import json\n\nprint(json)\n");
+    drop(run(root, &["run", "lint"]));
+    let again = run(root, &["run", "lint"]);
+    assert!(is_cached(&again, "lint"), "{again}");
+    let other = run_env(root, &["run", "lint"], &[("SHELLCHECK_OPTS", "-e SC2086")]);
+    assert!(!is_cached(&other, "lint"), "{other}");
+}
+
+#[test]
+fn the_env_step_runs_again_when_an_ignored_env_file_changes() {
+    for (config, file) in [
+        ("", ".env"),
+        ("[env]\nfiles = [\"apps/*/.env\"]\n", "apps/web/.env"),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", ".env\n");
+        write(root, ".env.example", "A=\nB=\n");
+        write(root, "rasp.toml", config);
+        write(root, file, "A=1\nB=2\n");
+        runs_again(root, "env", || write(root, file, "A=1\n"));
+    }
+}
+
+#[test]
+fn the_audit_step_looks_at_the_built_site_every_time() {
+    let dir = repo();
+    let root = dir.path();
+    let page = "<!doctype html>\n<html lang=\"en\"><head><meta name=\"viewport\" content=\"width=device-width\"><title>Shop</title></head></html>\n";
+    write(root, ".gitignore", "dist\n");
+    write(
+        root,
+        "rasp.toml",
+        "[audit.web]\ndir = \"dist\"\n\n[tasks.site]\nstep = \"audit\"\nargs = [\"--static-only\"]\n",
+    );
+    write(root, "dist/index.html", page);
+    let first = run(root, &["run", "site"]);
+    assert!(first.contains("0 static error(s)"), "{first}");
+    write(root, "dist/index.html", &page.replace(" lang=\"en\"", ""));
+    let second = run(root, &["run", "site"]);
+    assert!(second.contains("1 static error(s)"), "{second}");
+}
+
+#[test]
+fn an_upstream_task_is_found_behind_a_package_without_it() {
+    let dir = workspace(
+        "[tasks.build]\nrun = \"cat src/a.js\"\ndeps = [\"^build\"]\nworkspaces = [\"web\", \"utils\"]\ninputs = [\"src/**\"]\n",
+    );
+    let root = dir.path();
+    let plan = run(root, &["plan", "build"]);
+    assert!(plan.contains("<- build#utils"), "{plan}");
+    runs_again(root, "build#web", || {
+        write(root, "packages/utils/src/a.js", "export const a = 2;\n");
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_among_the_files_does_not_stop_a_run() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat a\"\ncache = true\n",
+    );
+    write(root, "a", "one");
+    let made = Command::new("mkfifo").arg(root.join("pipe")).status();
+    assert!(made.unwrap().success());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "show"])
+        .current_dir(root)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let ended = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status.success();
+        }
+        if started.elapsed() > std::time::Duration::from_secs(60) {
+            child.kill().unwrap();
+            _ = child.wait().unwrap();
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert!(ended, "the run waits for the pipe");
+    let again = run(root, &["run", "show"]);
+    assert!(is_cached(&again, "show"), "{again}");
+}
+
+#[test]
+fn a_list_of_packages_that_picks_nothing_is_an_error() {
+    for (workspaces, said) in [
+        ("[\"app/*\"]", "`app/*`"),
+        ("[\"apps/[web\"]", "bad glob `apps/[web`"),
+        ("[\"*\", \"!web\"]", "`!web` in `workspaces`"),
+    ] {
+        let dir = workspace(&format!(
+            "[tasks.build]\nrun = \"exit 1\"\nworkspaces = {workspaces}\n"
+        ));
+        let shown = run(dir.path(), &["run", "build"]);
+        assert!(shown.contains(said), "{shown}");
+        assert!(!shown.contains("passed"), "{shown}");
+    }
+}
