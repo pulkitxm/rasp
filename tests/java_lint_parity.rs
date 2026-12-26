@@ -597,6 +597,28 @@ fn lint_uses_the_checkstyle_config_named_in_a_gradle_file() {
 }
 
 #[test]
+fn lint_finds_a_checkstyle_config_by_its_name_in_the_folder_that_the_build_sets() {
+    let java = Path::new("no-java-here");
+    for (script, text) in [
+        (
+            "build.gradle.kts",
+            "val rules = File(rootDir, \"etc/style\")\ncheckstyle {\n    configDirectory.set(rules)\n    configFile = configDirectory.get().file(\"checker.xml\").asFile\n}\n",
+        ),
+        (
+            "build.gradle",
+            "checkstyle {\n    configDirectory = file('etc/style')\n    configFile = configDirectory.file('checker.xml').get().asFile\n}\n",
+        ),
+    ] {
+        let (_dir, root) = demo(None);
+        write(
+            &root,
+            &[(script, text), ("etc/style/checker.xml", NAMED_RULES)],
+        );
+        assert_eq!(checkstyle_rules(&root, java), all_named(), "{script}");
+    }
+}
+
+#[test]
 fn a_checkstyle_config_in_rasp_toml_wins_over_the_build_file() {
     let java = Path::new("no-java-here");
     let (_dir, root) = demo(Some("[lint.java]\nconfig = \"own.xml\"\n"));

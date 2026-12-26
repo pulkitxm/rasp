@@ -738,3 +738,18 @@ fn the_import_of_a_property_that_a_destructuring_reads_is_kept() {
         Ok(source)
     );
 }
+
+#[test]
+fn an_empty_line_at_the_end_of_a_raw_string_stays() {
+    let source = "fun a(): String = \"\"\"\nHi\n\n\"\"\".trimIndent()\n\nval  x=1\n";
+    let text = broken_by_ktlint(source, "Hi\n\n    \"\"\".trimIndent()\n");
+    assert!(text.ends_with("val x = 1\n"), "{text}");
+    let value = "fun a(): String = \"\"\"\n${b()}\n\n\"\"\".trimIndent()\n\nval  x=1\n";
+    let text = broken_by_ktlint(value, "${b()}\n\n    \"\"\".trimIndent()\n");
+    assert!(text.ends_with("val x = 1\n"), "{text}");
+    let config = config();
+    assert_eq!(
+        lint(source, "A.kt", &config).0,
+        lint_once(source, "A.kt", &config).0
+    );
+}

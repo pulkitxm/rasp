@@ -589,12 +589,26 @@ fn named_path(root: &Path, found: &Captures<'_>) -> Option<PathBuf> {
 }
 
 fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
+    let mut folder = None;
     GRADLE_NAMED.captures_iter(text).find_map(|found| {
+        let value = found.get(2)?.as_str();
         let path = named_path(root, &found)?;
-        let is_config = rasp_write::read_to_string(&path)
-            .is_ok_and(|text| text.contains("<module") && text.contains("Checker"));
-        is_config.then(|| Declared {
-            config: path.to_string_lossy().into_owned(),
+        let is_folder = found.get(1)?.as_str() == "configDirectory";
+        let in_the_folder = || {
+            let folder: &PathBuf = folder.as_ref()?;
+            let is_named = found.get(0)?.as_str().contains("configDirectory");
+            is_named.then(|| folder.join(value))
+        };
+        let mut paths = [Some(path.clone()), in_the_folder()].into_iter().flatten();
+        let config = paths.find(|path| {
+            rasp_write::read_to_string(path)
+                .is_ok_and(|text| text.contains("<module") && text.contains("Checker"))
+        });
+        if is_folder {
+            folder = path.parent().map(Path::to_path_buf);
+        }
+        Some(Declared {
+            config: config?.to_string_lossy().into_owned(),
             ..Declared::default()
         })
     })

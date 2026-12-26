@@ -98,6 +98,7 @@ impl Span {
 
 #[derive(Default)]
 pub struct IndentationRule {
+    careful: bool,
     code_style: CodeStyle,
     config: Option<IndentConfig>,
     step: Rc<str>,
@@ -109,6 +110,7 @@ pub struct IndentationRule {
 
 impl Rule for IndentationRule {
     fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
         self.code_style = config.code_style;
         self.indent_arrow_on_new_line = config.boolean(
             "ij_kotlin_indent_before_arrow_on_new_line",
@@ -809,7 +811,11 @@ impl IndentationRule {
         let expected = self.closing_quotes_indent(tree, template, expected);
         let mut child = tree.first(template);
         while let Some(current) = child {
-            fix_closing_quotes(tree, current, &expected, emitter)?;
+            let keeps_empty_line =
+                self.careful && emitter.is_fixing() && tree.text(current) == "\n";
+            if !keeps_empty_line {
+                fix_closing_quotes(tree, current, &expected, emitter)?;
+            }
             child = tree.next(current);
         }
         Ok(())
