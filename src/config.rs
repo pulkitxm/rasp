@@ -548,6 +548,15 @@ impl Home {
             .map_or_else(|| Path::new(""), |layer| layer.dir.as_path())
     }
 
+    pub(crate) fn sets_in_lint(&self, language: &str, key: &str) -> &Path {
+        let sets = |layer: &&Layer| {
+            let lint = layer.table.get("lint").and_then(|lint| lint.get(language));
+            lint.is_some_and(|options| options.get(key).is_some())
+        };
+        let layer = self.layers.iter().rfind(sets);
+        layer.map_or(&self.base, |layer| &layer.dir)
+    }
+
     pub(crate) fn shown_file(&self) -> String {
         self.layers.last().map_or_else(String::new, |layer| {
             dunce::simplified(&layer.file).display().to_string()
@@ -683,6 +692,12 @@ impl Tree {
                 .entry(dir.as_os_str().to_owned())
                 .or_insert(home),
         ))
+    }
+
+    pub(crate) fn homes(&self) -> Vec<Arc<Home>> {
+        let homes = self.homes.lock();
+        let homes = homes.unwrap_or_else(std::sync::PoisonError::into_inner);
+        homes.values().cloned().collect()
     }
 
     fn inside(&self, dir: &Path) -> bool {
@@ -862,6 +877,16 @@ fn anchor_lint(table: &mut toml::Table, dir: &Path) {
         {
             *path = dir.join(&*path).to_string_lossy().into_owned();
         }
+    }
+    if let Some(toml::Value::String(against)) = lint
+        .get_mut("protobuf")
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|options| options.get_mut("against"))
+        && crate::tools::names_a_folder(against)
+    {
+        let folder =
+            crate::engine::without_parents(&dir.join(&*against).components().collect::<PathBuf>());
+        *against = folder.to_string_lossy().into_owned();
     }
     if let Some(toml::Value::Table(python)) = lint.get_mut("python") {
         let base = globset::escape(&dir.to_string_lossy());

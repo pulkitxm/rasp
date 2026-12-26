@@ -158,36 +158,18 @@ pub fn breaking(
     })?)
 }
 
-#[derive(Debug, Clone)]
-pub struct Outcome {
-    pub lint: Result<Report, String>,
-    pub breaking: Result<Report, String>,
-}
-
-pub fn lint_against(files: &impl Files, old_files: &impl Files, input: &str) -> Outcome {
-    let both = compiled(files, input, |run| {
-        let breaking = match run.against(old_files, input) {
-            Err(Stop::Empty(_)) => Ok(Report::default()),
-            other => other.map_err(Into::into),
-        };
-        Ok(Outcome {
-            lint: linted(run).map_err(Into::into),
-            breaking,
-        })
+pub fn changes(files: &impl Files, old_files: &impl Files, input: &str) -> Result<Report, String> {
+    let nothing = |stop| match stop {
+        Stop::Empty(_) => Ok(Report::default()),
+        Stop::Error(_) => Err(stop),
+    };
+    let compared = compiled(files, input, |new| {
+        new.against(old_files, input).or_else(nothing)
     });
-    both.unwrap_or_else(|stop| {
-        let breaking = match &stop {
-            Stop::Empty(_) => deleted(old_files, input),
-            Stop::Error(_) => Err(stop.clone()),
-        };
-        Outcome {
-            lint: Err(stop.into()),
-            breaking: match breaking {
-                Err(Stop::Empty(_)) => Ok(Report::default()),
-                other => other.map_err(Into::into),
-            },
-        }
-    })
+    Ok(compared.or_else(|stop| match stop {
+        Stop::Empty(_) => deleted(old_files, input).or_else(nothing),
+        Stop::Error(_) => Err(stop),
+    })?)
 }
 
 #[derive(Debug, Clone)]

@@ -21,9 +21,17 @@ use crate::skipped::Skipped;
 pub(crate) struct ProtobufLint {
     #[serde(default)]
     skip_plugins: bool,
+    #[serde(default)]
+    against: Option<String>,
 }
 
-const NAME: &str = "buf";
+impl ProtobufLint {
+    pub(crate) fn against(&self) -> Option<&str> {
+        self.against.as_deref()
+    }
+}
+
+pub(super) const NAME: &str = "buf";
 const BUF: Official = Official {
     name: NAME,
     env: "RASP_BUF",
@@ -43,10 +51,10 @@ pub(crate) fn format(text: &str) -> Result<String> {
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Module {
-    dir: PathBuf,
-    configured: bool,
-    build_adds_imports: bool,
+pub(super) struct Module {
+    pub(super) dir: PathBuf,
+    pub(super) configured: bool,
+    pub(super) build_adds_imports: bool,
 }
 
 const BUILD_FILES: [&str; 7] = [
@@ -80,7 +88,7 @@ fn module(root: &Path, roots: &Roots, file: &Path, configured: Option<&PathBuf>)
     }
 }
 
-fn has_build_file(root: &Path, file: &Path) -> bool {
+pub(super) fn has_build_file(root: &Path, file: &Path) -> bool {
     file.ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
@@ -126,9 +134,9 @@ fn source_folder(root: &Path, roots: &Roots, file: &Path) -> PathBuf {
         .unwrap_or_else(|| best.to_path_buf())
 }
 
-type Modules = BTreeMap<Module, BTreeSet<String>>;
+pub(super) type Modules = BTreeMap<Module, BTreeSet<String>>;
 
-fn modules<'file>(
+pub(super) fn modules<'file>(
     root: &Path,
     roots: &Roots,
     files: impl IntoIterator<Item = &'file PathBuf>,
@@ -226,9 +234,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
     Ok(linted)
 }
 
-fn shown(root: &Path, modules: &Modules) -> HashSet<String> {
+pub(super) fn shown<'m>(
+    root: &Path,
+    modules: impl IntoIterator<Item = (&'m Module, &'m BTreeSet<String>)>,
+) -> HashSet<String> {
     let mut roots: Vec<PathBuf> = Vec::new();
-    for module in modules.keys() {
+    let mut chosen = HashSet::new();
+    for (module, files) in modules {
+        chosen.extend(files.iter().cloned());
         if !roots.iter().any(|known| module.dir.starts_with(known)) {
             roots.push(module.dir.clone());
         }
@@ -240,11 +253,16 @@ fn shown(root: &Path, modules: &Modules) -> HashSet<String> {
                 .is_some_and(is_proto)
         })
         .map(|path| crate::engine::relative(root, &path))
-        .chain(modules.values().flatten().cloned())
+        .chain(chosen)
         .collect()
 }
 
-const fn unread(path: String, reason: String) -> FileFailure {
+pub(super) fn visible(root: &Path, shown: &Arc<HashSet<String>>) -> Disk {
+    let shown = Arc::clone(shown);
+    Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path))
+}
+
+pub(super) const fn unread(path: String, reason: String) -> FileFailure {
     FileFailure {
         tool: NAME,
         path,
@@ -274,7 +292,7 @@ fn needs_the_project(report: &Report) -> bool {
         })
 }
 
-fn found(path: String, finding: buf::Finding) -> Found {
+pub(super) fn found(path: String, finding: buf::Finding) -> Found {
     Found {
         rule: format!("buf/{}", finding.rule),
         severity: Severity::Error,
@@ -474,7 +492,7 @@ impl Run {
     }
 }
 
-fn shown_folder(root: &Path, dir: &Path) -> String {
+pub(super) fn shown_folder(root: &Path, dir: &Path) -> String {
     let folder = crate::engine::relative(root, dir);
     if folder.is_empty() {
         "the project".to_owned()
@@ -541,8 +559,7 @@ fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>
     let input = if folder.is_empty() { "." } else { &folder };
     let folder = shown_folder(root, &module.dir);
     let mut run = Run::default();
-    let shown = Arc::clone(&project.shown);
-    let disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
+    let disk = visible(root, &project.shown);
     let mut report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
         Ok(Ok(report)) => report,
         Ok(Err(reason)) => {

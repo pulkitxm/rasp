@@ -36,6 +36,7 @@ use crate::strict::{self, Gate};
 use crate::style::{Style, plural, thousands};
 use crate::survey::{Follow, Languages, Survey, Surveys, Trail};
 use crate::tools;
+use crate::tools::proto_breaking::Chosen as Compared;
 use crate::workspaces;
 
 mod again;
@@ -2573,6 +2574,27 @@ struct External {
     warnings: Vec<String>,
 }
 
+fn compared(setup: &Setup, files: &[PathBuf]) -> Result<Option<Compared>> {
+    let targets = lint_targets(setup);
+    if setup.stdin || !tools::proto_breaking::is_on(&setup.tree, &targets, files)? {
+        return Ok(None);
+    }
+    let extras = &setup.extras;
+    let base = extras.changed.as_deref().or(extras.affected.as_deref());
+    let deleted = (extras.staged || base.is_some())
+        .then(|| crate::selection::deleted(&real_toplevel(&setup.root)?, extras.staged, base))
+        .transpose()?;
+    Ok(Some(Compared { targets, deleted }))
+}
+
+fn writes_fixes(rest: &[OsString]) -> bool {
+    let mut switches = rest
+        .iter()
+        .filter(|arg| *arg == "--fix" || *arg == "--no-fix");
+    switches.next_back().is_some_and(|last| last == "--fix")
+        && !rest.iter().any(|arg| arg == "--diff")
+}
+
 fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     let files: Vec<PathBuf> = files
         .iter()
@@ -2590,15 +2612,17 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
         let targets = lint_targets(setup);
         tools::ruby::note_skipped_links(&setup.root, &targets, &checked, &setup.tree)?;
     }
-    if files.is_empty() {
+    let compared = compared(setup, &files)?;
+    if files.is_empty() && compared.is_none() {
         for warning in tools::ruby::take_notes() {
             writeln!(rasp_write::stderr().lock(), "warning: {warning}")?;
         }
         return Ok(None);
     }
     let options = tools::LintOptions {
-        fix: setup.flag("--fix") && !setup.flag("--diff"),
+        fix: writes_fixes(&setup.extras.rest),
         online: setup.extras.online,
+        compared: compared.as_ref(),
     };
     let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.tree, &files, options)?;
     Ok(Some(External {
@@ -2798,7 +2822,11 @@ fn lint_with(
     {
         return lint_to_file(&path, format, &setup, ruff, script);
     }
-    if ruff.is_none() && script.is_none() && external_files(&setup)?.is_empty() {
+    if ruff.is_none()
+        && script.is_none()
+        && external_files(&setup)?.is_empty()
+        && compared(&setup, &[])?.is_none()
+    {
         let skipped = crate::skipped::reported(&setup.root);
         if !skipped.is_empty() {
             return show_only_skipped(&setup, skipped);
@@ -2817,7 +2845,8 @@ fn lint_with(
         return merged_lint(&setup, ruff, script);
     }
     let found = scan(&setup, false)?;
-    let engines = [!found.external.is_empty(), script.is_some(), ruff.is_some()];
+    let has_external = !found.external.is_empty() || compared(&setup, &[])?.is_some();
+    let engines = [has_external, script.is_some(), ruff.is_some()];
     if merging
         && (engines.into_iter().filter(|used| *used).count() > 1
             || (format_value(&setup.extras.rest) != Some("json-lines")

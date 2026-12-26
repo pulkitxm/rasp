@@ -301,6 +301,10 @@ fn node_key(
     let signs = reads_sql
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, files))
         .flatten();
+    let is_lint = node.spec.run.is_none() && node.spec.step == Some(Step::Lint);
+    let compared = is_lint
+        .then(|| crate::tools::proto_breaking::states(&ring.loaded.root, &node.dir, files))
+        .transpose()?;
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
@@ -313,6 +317,7 @@ fn node_key(
             .cloned()
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
+            .chain(compared.into_iter().flatten())
             .collect(),
     })?))
 }

@@ -32,6 +32,8 @@ mod php_meaning;
 mod pmd_level;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+mod proto_base;
+pub(crate) mod proto_breaking;
 mod proto_names;
 mod proto_roots;
 #[cfg(feature = "python")]
@@ -75,6 +77,7 @@ use self::infra::note;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
 pub(crate) use self::proto::ProtobufLint;
+pub(crate) use self::proto_base::names_a_folder;
 pub(crate) use self::ruby_follow::RubySettings;
 pub(crate) use self::shell::ShellFormat;
 #[cfg(feature = "sql")]
@@ -241,7 +244,7 @@ impl Linter {
             Self::Lychee => &["links"],
             Self::ClangTidy => &["clang-tidy"],
             Self::Java => config.lint.java.families(),
-            Self::Tflint => &["tflint"],
+            Self::Tflint => &["tflint", "terraform"],
             #[cfg(feature = "sql")]
             Self::Sqruff => &["sqruff"],
         }
@@ -837,10 +840,11 @@ fn reported_rule(config: &Config, rule: String) -> String {
         .unwrap_or(rule)
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct LintOptions {
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LintOptions<'a> {
     pub(crate) fix: bool,
     pub(crate) online: bool,
+    pub(crate) compared: Option<&'a proto_breaking::Chosen>,
 }
 
 #[cfg(feature = "sql")]
@@ -999,7 +1003,11 @@ impl<'a> Plans<'a> {
     fn settle(&self, rule: String, path: &str, own: Severity) -> Result<(String, Severity)> {
         let placed = self.place(&self.root.join(path))?;
         let rule = reported_rule(&placed.home.config, rule);
-        let severity = placed.plan.set_level(&rule, &placed.rel).unwrap_or(own);
+        let severity = if terraform::OPTIONAL.contains(&&*rule) {
+            placed.plan.named_level(&rule, &placed.rel)
+        } else {
+            placed.plan.set_level(&rule, &placed.rel).unwrap_or(own)
+        };
         Ok((rule, severity))
     }
 
@@ -1169,7 +1177,12 @@ impl Collected {
     }
 }
 
-fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usize) -> Collected {
+fn collect(
+    root: &Path,
+    lintable: &Lintable<'_>,
+    options: LintOptions<'_>,
+    jobs: usize,
+) -> Collected {
     let mut collected = Collected::default();
     let shares = selected(root, lintable, &mut collected);
     let mut prepared = BTreeMap::new();
@@ -1532,7 +1545,11 @@ fn lint_settings(linter: Linter, config: &Config) -> String {
         Linter::Shellcheck => format!("{:?}", crate::child::Limits::per_file(1)),
         Linter::ClangTidy => format!("{:?}", config.lint.cpp),
         Linter::Java => format!("{:?}", config.lint.java),
-        Linter::Tflint => format!("{:?}", config.lint.terraform),
+        Linter::Tflint => format!(
+            "{:?} {:?}",
+            config.lint.terraform,
+            terraform::wanted(config)
+        ),
         Linter::Buf => format!("{:?}", config.lint.protobuf),
         Linter::Rubocop => format!("{:?}", config.ruby),
         _ => String::new(),
@@ -1544,7 +1561,7 @@ fn run_linter(
     root: &Path,
     config: &Config,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
     track: bool,
 ) -> Result<lint_cache::Linted> {
     if linter == Linter::Lychee {
@@ -1554,7 +1571,10 @@ fn run_linter(
         Linter::Shellcheck => shell::lint(root, files),
         Linter::Hadolint => docker::lint(root, files),
         Linter::Govet => Ok(golang::lint(root, files, options.online)),
-        Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
+        Linter::Tflint => {
+            let wanted = terraform::wanted(config);
+            terraform::lint(root, files, &config.lint.terraform, &wanted)
+        }
         Linter::Swiftlint => swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
@@ -1743,10 +1763,8 @@ fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeS
     }
 }
 
-fn digests(shares: &Shares) -> HashMap<PathBuf, u128> {
-    shares
-        .par_iter()
-        .flat_map(|(_, (_, files))| files)
+fn digests<'a>(files: impl ParallelIterator<Item = &'a PathBuf>) -> HashMap<PathBuf, u128> {
+    files
         .filter_map(|file| {
             let bytes = rasp_write::read(file).ok()?;
             Some((file.clone(), XxHash3_128::oneshot(&bytes)))
@@ -1814,10 +1832,14 @@ fn write_fixes(
         let unsaved = engine::Unsaved::new(&path, error);
         unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
-    if outcome.files_fixed == 0 {
-        outcome.fixes_applied = counts.values().sum();
+    add_fixed(outcome, (counts.len(), counts.values().sum()));
+}
+
+const fn add_fixed(outcome: &mut Outcome, (files, places): (usize, usize)) {
+    if outcome.files_fixed == 0 || outcome.fixes_applied > 0 {
+        outcome.fixes_applied += places;
     }
-    outcome.files_fixed += counts.len();
+    outcome.files_fixed += files;
 }
 
 fn run_fixers(
@@ -1970,7 +1992,7 @@ pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
     files: &[PathBuf],
-    options: LintOptions,
+    options: LintOptions<'_>,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let (fix, started) = (options.fix, Instant::now());
     rasp_write::start_workers(None)?;
@@ -1991,6 +2013,10 @@ pub(crate) fn lint(
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
+    let is_on = |item: &Found| {
+        let level = plans.settle(item.rule.clone(), &item.path, item.severity);
+        level.is_ok_and(|(_, level)| level != Severity::Off)
+    };
     let lenient_ruby = if fix {
         lenient_ruby(root, tree, files)?
     } else {
@@ -1999,15 +2025,29 @@ pub(crate) fn lint(
     if fix {
         (outcome.files_fixed, warnings) =
             run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
+        for (_, (home, files)) in wanted.iter().filter(|((of, _), _)| *of == Linter::Tflint) {
+            let options = &home.config.lint.terraform;
+            let fixed = terraform::fix(root, files, options, is_on, &mut unfixed);
+            add_fixed(&mut outcome, fixed);
+        }
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     );
-    let before = digests(&wanted);
+    let before = digests(wanted.par_iter().flat_map(|(_, (_, files))| files));
     let mut collected = collect(root, &lintable, options, jobs);
     keep_found(root, &mut collected.found, fix, &lenient_ruby);
     if fix {
+        for item in collected
+            .found
+            .iter_mut()
+            .filter(|item| !item.fixes.is_empty())
+        {
+            if !is_on(item) {
+                item.fixes.clear();
+            }
+        }
         write_fixes(
             root,
             &mut collected.found,
@@ -2019,6 +2059,11 @@ pub(crate) fn lint(
             take_notes().for_each(drop);
             collected = collect(root, &lintable, options, jobs);
             keep_found(root, &mut collected.found, fix, &lenient_ruby);
+        }
+    }
+    if let Some(chosen) = options.compared {
+        for linted in proto_breaking::lint(&plans, files, chosen)? {
+            collected.take(root, Linter::Buf, linted);
         }
     }
     let Collected {

@@ -510,6 +510,22 @@ impl Plan {
     }
 }
 
+impl Plan {
+    pub(crate) fn named_level(&self, rule: &str, path: &str) -> Severity {
+        let family = rule.split_once('/').map_or(rule, |(family, _)| family);
+        let level = |rules: &BTreeMap<String, Severity>| {
+            let is_off = || rules.get(family).filter(|level| **level == Severity::Off);
+            rules.get(rule).or_else(is_off).copied()
+        };
+        let overrides = self.overrides.iter().rev();
+        overrides
+            .filter(|o| o.files.is_match(path))
+            .find_map(|o| level(&o.rules))
+            .or_else(|| level(&self.engine_levels))
+            .unwrap_or(Severity::Off)
+    }
+}
+
 pub(crate) struct Switch<'a> {
     plan: &'a Plan,
     families: &'a [&'a str],
@@ -2538,6 +2554,11 @@ fn names(suppressions: &[Suppression]) -> Vec<Range<usize>> {
 fn changes_a_name(names: &[Range<usize>], fix: &Fix) -> bool {
     let next = names.partition_point(|name| name.end <= fix.start);
     names.get(next).is_some_and(|name| name.start < fix.end)
+}
+
+pub(crate) fn suppressed(text: &str) -> impl Fn(usize, &str) -> bool + use<> {
+    let suppressions = suppressions(text, &LineIndex::new(text));
+    move |line, rule| is_suppressed(&suppressions, line, rule)
 }
 
 fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool {
