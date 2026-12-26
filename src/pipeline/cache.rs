@@ -51,10 +51,19 @@ pub(crate) struct Record {
 }
 
 fn plain(pattern: &str) -> String {
+    if cfg!(windows) {
+        plain_with_slashes(&pattern.replace('\\', "/"), true)
+    } else {
+        plain_with_slashes(pattern, false)
+    }
+}
+
+fn plain_with_slashes(pattern: &str, has_shares: bool) -> String {
+    let is_share = has_shares && pattern.starts_with("//");
     let mut parts: Vec<&str> = Vec::new();
     for (at, part) in pattern.split('/').enumerate() {
         match part {
-            "" if at == 0 && pattern.len() > 1 => parts.push(part),
+            "" if at == 0 && pattern.len() > 1 || at == 1 && is_share => parts.push(part),
             "" | "." => {}
             ".." if parts.last().is_some_and(|last| !matches!(*last, "" | "..")) => {
                 _ = parts.pop();
@@ -903,5 +912,47 @@ impl Cache {
         drop(lock);
         drop(std::fs::remove_dir(&self.dir));
         removed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fixed_start, plain_with_slashes};
+
+    #[test]
+    fn a_pattern_keeps_the_place_where_its_folder_begins() {
+        for (pattern, has_shares, shown, start) in [
+            ("./src//a/", false, "src/a", "src/a"),
+            ("src/x/../a/*.rs", false, "src/a/*.rs", "src/a"),
+            ("../shared/**", false, "../shared/**", "../shared"),
+            ("/srv/a", false, "/srv/a", "/srv/a"),
+            ("//srv/a", false, "/srv/a", "/srv/a"),
+            ("C:/work/./a", true, "C:/work/a", "C:/work/a"),
+            ("C:/work/*/a", true, "C:/work/*/a", "C:/work"),
+            (
+                "//server/share/a",
+                true,
+                "//server/share/a",
+                "//server/share/a",
+            ),
+            (".", false, "**", ""),
+        ] {
+            let found = plain_with_slashes(pattern, has_shares);
+            assert_eq!(found, shown, "{pattern}");
+            assert_eq!(fixed_start(&found), start, "{pattern}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_pattern_with_backslashes_names_the_same_files() {
+        for (pattern, shown) in [
+            (r"C:\work\a", "C:/work/a"),
+            (r"..\shared\**", "../shared/**"),
+            (r".\src\a", "src/a"),
+            (r"\\server\share\a", "//server/share/a"),
+        ] {
+            assert_eq!(super::plain(pattern), shown);
+        }
     }
 }

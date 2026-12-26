@@ -172,13 +172,15 @@ mod tests {
 
     #[test]
     fn many_findings_on_one_long_line_are_hashed_once() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.js"), "debugger; ".repeat(200_000)).unwrap();
-        let found = vec![at(1); 20_000];
-        let started = std::time::Instant::now();
-        let prints = fingerprints(dir.path(), &found);
-        assert!(started.elapsed() < std::time::Duration::from_secs(20));
-        let distinct: std::collections::HashSet<&String> = prints.iter().collect();
-        assert_eq!(distinct.len(), found.len());
+        let input = |count: usize| {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("a.js"), "debugger; ".repeat(10 * count)).unwrap();
+            (dir, vec![at(1); count])
+        };
+        crate::growth::in_a_straight_line("findings", 20_000, input, |(dir, found)| {
+            let prints = fingerprints(dir.path(), found);
+            let distinct: std::collections::HashSet<&String> = prints.iter().collect();
+            assert_eq!(distinct.len(), found.len());
+        });
     }
 }

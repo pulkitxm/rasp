@@ -124,6 +124,8 @@ fn inputs_may_lie_above_the_folder_of_the_task() {
     let root = dir.path();
     let elsewhere = tempfile::tempdir().unwrap();
     let absolute = elsewhere.path().join("a").to_string_lossy().into_owned();
+    let folder = elsewhere.path().to_string_lossy();
+    let with_slashes = folder.replace(std::path::MAIN_SEPARATOR, "/") + "/*";
     write(root, "shared/deep/a", "one");
     write(root, "app/b", "one");
     write(elsewhere.path(), "a", "one");
@@ -134,6 +136,7 @@ fn inputs_may_lie_above_the_folder_of_the_task() {
         ("../sha*/**/a", root),
         ("..", root),
         (&absolute, elsewhere.path()),
+        (&with_slashes, elsewhere.path()),
     ] {
         let changed = if folder == root { "shared/deep/a" } else { "a" };
         write(folder, changed, "one");

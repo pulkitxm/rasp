@@ -41,6 +41,9 @@ mod footer;
 mod github;
 mod glance;
 mod grammars;
+#[cfg(test)]
+#[path = "../tests/support/growth.rs"]
+mod growth;
 mod hooks;
 mod i18n;
 #[cfg(feature = "js")]
