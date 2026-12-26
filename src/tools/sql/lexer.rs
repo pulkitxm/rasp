@@ -988,7 +988,8 @@ impl<'a> Lexer<'a> {
                         && self.depth == 0
                         && (first == b'@' || is_sqlplus_command(word, rest)))
             }
-            DialectKind::Exasol | DialectKind::Ansi => first == b'/' && self.line_is("/"),
+            DialectKind::Exasol => first == b'/' && self.line_is("/"),
+            DialectKind::Ansi => self.depth == 0 && first == b'/' && self.line_is("/"),
             _ => false,
         };
         if alone {

@@ -1784,3 +1784,14 @@ fn a_string_that_starts_with_an_escaped_quote_does_not_keep_a_file_from_its_layo
         assert!(!result.contains("a,b"), "{result}");
     }
 }
+
+#[test]
+fn a_division_in_brackets_may_have_a_line_of_its_own() {
+    let part = "sum(coalesce(returns.returned_quantity, 0)) AS decimal(15, 4)";
+    let text =
+        format!("SELECT\n    (cast({part}) / cast({part})) AS ratio,\n    a,b\nFROM returns;\n");
+    for result in formatted("ansi", "layout", &text) {
+        assert!(!result.contains("a,b"), "{result}");
+        assert_eq!(result.matches('/').count(), 1, "{result}");
+    }
+}
