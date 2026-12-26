@@ -223,7 +223,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`json`",
-                "An object with `version`, `root`, `filesChecked`, `durationMs`, a `summary` of errors, warnings, fixable, fixes applied and whether the run was `complete`, a `failed` array of what could not be checked, a `skipped` array with the path and reason of each file left out, a `leftOut` array with the folders left out by default, a `partlyLeftOut` array, only when there is something in it, with the folders that were read in part and what was not read (`Python`, `all but Python` or `some`), and a `diagnostics` array with rule, severity, path, line, column, end position, message, source line and `fixable`.",
+                "An object with `version`, `root`, `filesChecked`, `durationMs`, a `summary` of errors, warnings, fixable, `filesFixed`, the files that `--fix` changed, `fixesApplied`, which is `null` when `rasp lint` changed files and the linters do not say how many fixes they wrote, and whether the run was `complete`, a `failed` array of what could not be checked, a `skipped` array with the path and reason of each file left out, a `leftOut` array with the folders left out by default, a `partlyLeftOut` array, only when there is something in it, with the folders that were read in part and what was not read (`Python`, `all but Python` or `some`), and a `diagnostics` array with rule, severity, path, line, column, end position, message, source line and `fixable`.",
                 "Your own tooling.",
               ],
               [
@@ -263,7 +263,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: an invalid `rasp.toml`, a path that does not exist, `--changed` or `--staged` outside git, a staged file that is missing from the disk, `--affected` outside a workspace, or a file or folder that cannot be read. The reason is printed on stderr after `rasp:`.",
+                "rasp could not run: an invalid `rasp.toml`, a path that does not exist, `--changed` or `--staged` outside git, a staged file that is missing from the disk, `--affected` outside a workspace, a file or folder that cannot be read, or a system that refuses the threads rasp needs. The reason is printed on stderr after `rasp:`.",
               ],
             ],
           },

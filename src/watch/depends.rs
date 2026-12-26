@@ -139,7 +139,7 @@ fn governs(path: &Path) -> Option<Governs> {
             return other(Linter::ClangTidy);
         }
         "pom.xml" | "build.gradle" | "build.gradle.kts" => return other(Linter::Java),
-        ".tflint.hcl" | ".terraform.lock.hcl" => return other(Linter::Tflint),
+        ".tflint.hcl" | ".tflint.json" | ".terraform.lock.hcl" => return other(Linter::Tflint),
         "lychee.toml" | ".lycheeignore" => return other(Linter::Lychee),
         #[cfg(feature = "sql")]
         ".sqruff" | ".sqlfluff" | ".sqlfluffignore" | ".sqruffignore" => {
@@ -825,6 +825,21 @@ mod tests {
         ]);
         assert_eq!(project.lint(&["api/ruff.toml"], &[]), ["api/a.py"]);
         assert_eq!(project.lint(&["api/a.py"], &[]), [""; 0]);
+    }
+
+    #[test]
+    fn every_config_of_tflint_is_followed() {
+        let project = project(&[
+            ("infra/main.tf", ""),
+            ("infra/a.md", ""),
+            ("other/main.tf", ""),
+        ]);
+        for name in [".tflint.hcl", ".tflint.json"] {
+            let config = format!("infra/{name}");
+            let linted = project.lint(&[&config], &[]);
+            assert!(linted.contains(&"infra/main.tf".to_owned()), "{linted:?}");
+            assert!(!linted.contains(&"infra/a.md".to_owned()), "{linted:?}");
+        }
     }
 
     #[test]

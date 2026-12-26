@@ -89,7 +89,42 @@ fn is_continued(line: &&str) -> bool {
     line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
 }
 
-fn left_by_ruby(line: &str, level: usize) -> (&str, usize) {
+#[must_use]
+pub fn joins_a_literal(node: Node<'_>) -> bool {
+    node.parent().is_some_and(|parent| parent.is(Kind::Dstr))
+}
+
+#[must_use]
+pub fn reads_as_blank(line: &str) -> bool {
+    let is_space = |text: &str| text.chars().all(char::is_whitespace);
+    let mut parts = line.split('\\');
+    parts.next().is_none_or(is_space)
+        && parts.all(|part| {
+            let is_code = |c: char| c.is_ascii_hexdigit() || matches!(c, '{' | '}');
+            let rest = if part.starts_with(['x', 'u', '0', '1', '2', '3', '4', '5', '6', '7']) {
+                part.trim_start_matches(['x', 'u'])
+                    .trim_start_matches(is_code)
+            } else {
+                part.strip_prefix(['f', 'n', 'r', 's', 't', 'v'])
+                    .unwrap_or(part)
+            };
+            is_space(rest)
+        })
+}
+
+fn may_be_a_tab(escape: &str) -> bool {
+    escape.starts_with(['t', 'u', 'x', '0', '1', '2', '3', '4', '5', '6', '7'])
+}
+
+#[derive(Hash)]
+pub struct Left<'t> {
+    text: &'t str,
+    missing: usize,
+    is_blank: bool,
+    tab_stop: Option<usize>,
+}
+
+fn left_by_ruby(line: &str, level: usize) -> Left<'_> {
     let indent = blanks(line);
     let mut width = 0;
     let removed = indent
@@ -99,13 +134,21 @@ fn left_by_ruby(line: &str, level: usize) -> (&str, usize) {
             width <= level
         })
         .count();
-    let is_escaped = line[indent.len()..].starts_with('\\');
-    let missing = level.saturating_sub(width_after(0, indent.as_bytes()));
-    (&line[removed..], if is_escaped { missing } else { 0 })
+    let text = &line[indent.len()..];
+    let escape = text.strip_prefix('\\');
+    let own = width_after(0, indent.as_bytes());
+    let missing = escape.map_or(0, |_| level.saturating_sub(own));
+    let is_tab = missing > 0 && escape.is_some_and(may_be_a_tab);
+    Left {
+        text: &line[removed..],
+        missing,
+        is_blank: escape.is_some() && reads_as_blank(text),
+        tab_stop: is_tab.then_some(own % 8),
+    }
 }
 
 #[must_use]
-pub fn other_readings(node: Node<'_>) -> Vec<Vec<(&str, usize)>> {
+pub fn other_readings(node: Node<'_>) -> Vec<Vec<Left<'_>>> {
     if node.source().starts_with("<<~'") {
         return Vec::new();
     }
