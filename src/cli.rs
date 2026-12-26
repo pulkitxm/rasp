@@ -1392,6 +1392,18 @@ fn combine(codes: &[u8]) -> ExitCode {
 
 type Target = (Option<PathBuf>, Format);
 
+fn target_of(raw: Vec<OsString>) -> Result<(Option<Target>, Vec<OsString>)> {
+    let Some((path, rest)) = output_file(&raw)? else {
+        return Ok((None, raw));
+    };
+    let format = if format_value(&rest).is_some() {
+        lint_format(&rest)
+    } else {
+        Format::Pretty
+    };
+    Ok((Some((Some(path), format)), without_format(&rest)))
+}
+
 const DENY_WARNINGS: &str = "--deny-warnings";
 
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
@@ -1409,17 +1421,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         return python::explain(rule, &rest);
     }
     refuse_unknown_format(&raw)?;
-    let (to_file, raw) = match output_file(&raw)? {
-        Some((path, rest)) => {
-            let format = if format_value(&rest).is_some() {
-                lint_format(&rest)
-            } else {
-                Format::Pretty
-            };
-            (Some((Some(path), format)), without_format(&rest))
-        }
-        None => (None, raw),
-    };
+    let (to_file, raw) = target_of(raw)?;
     oxlint::register_barrier_before_threads();
     refuse_names_like_options(&raw)?;
     let setup = match again::lint(&raw, to_file.is_none())? {

@@ -14,10 +14,8 @@ use crate::{child, engine};
 
 const DIFF_BUDGET: usize = 20_000;
 
-pub(super) fn tools() -> Vec<Value> {
-    let changed = json!({ "type": "boolean", "description": "Only files changed since HEAD plus untracked files" });
-    let writes = json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false });
-    let findings = json!({
+fn findings_schema() -> Value {
+    json!({
         "type": "object",
         "properties": {
             "dry_run": { "type": "boolean" },
@@ -33,7 +31,12 @@ pub(super) fn tools() -> Vec<Value> {
             "diff": { "type": "string", "description": "Only with `dry_run`" }
         },
         "required": ["dry_run", "diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped", "left_out"]
-    });
+    })
+}
+
+pub(super) fn tools() -> Vec<Value> {
+    let changed = json!({ "type": "boolean", "description": "Only files changed since HEAD plus untracked files" });
+    let writes = json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false });
     vec![
         json!({
             "name": "lint",
@@ -49,7 +52,7 @@ pub(super) fn tools() -> Vec<Value> {
                 },
                 "additionalProperties": false
             },
-            "outputSchema": findings,
+            "outputSchema": findings_schema(),
             "annotations": writes
         }),
         json!({
@@ -101,7 +104,7 @@ pub(super) fn tools() -> Vec<Value> {
                 },
                 "additionalProperties": false
             },
-            "outputSchema": findings,
+            "outputSchema": findings_schema(),
             "annotations": writes
         }),
         json!({

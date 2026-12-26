@@ -560,9 +560,9 @@ mod tests {
     #[test]
     fn a_fix_is_taken_whole_or_not_at_all() {
         let text = b"a \xe9 texts";
-        let mut chosen = Vec::new();
+        let mut chosen = (0, Vec::new());
         accept(&mut chosen, text, vec![fix(0, 1), fix(5, 7)]);
-        assert_eq!(chosen.len(), 2);
+        assert_eq!((chosen.0, chosen.1.len()), (1, 2));
         for refused in [
             vec![fix(8, 9), fix(6, 8)],
             vec![Edit {
@@ -573,12 +573,12 @@ mod tests {
             vec![fix(8, 9), fix(8, 9)],
         ] {
             accept(&mut chosen, text, refused);
-            assert_eq!(chosen.len(), 2);
+            assert_eq!((chosen.0, chosen.1.len()), (1, 2));
         }
         accept(&mut chosen, text, vec![fix(1, 1), fix(7, 8)]);
-        assert_eq!(chosen.len(), 4);
+        assert_eq!((chosen.0, chosen.1.len()), (2, 4));
         accept(&mut chosen, text, vec![fix(1, 1)]);
-        assert_eq!(chosen.len(), 4);
+        assert_eq!((chosen.0, chosen.1.len()), (2, 4));
     }
 
     #[test]

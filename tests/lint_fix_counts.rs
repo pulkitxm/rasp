@@ -87,23 +87,35 @@ fn a_fix_of_many_languages_is_told_in_every_report() {
 }
 
 #[test]
-fn a_file_with_two_names_is_counted_once_and_a_disputed_one_not_at_all() {
-    for (path, text, problems) in [
-        ("a.py", "import os\nimport sys\n", 2),
-        ("a.js", LABELS, 3),
-        ("a.swift", "let abc = 1;\n", 1),
+fn a_file_with_two_names_counts_for_both() {
+    for (path, twin, text, problems) in [
+        ("a.py", "b.py", "import os\nimport sys\n", 4),
+        ("a.js", "b.js", LABELS, 6),
+        ("a.swift", "b.swift", "let abc = 1;\n", 2),
     ] {
         let dir = project(&[(path, text)]);
-        let twin = dir
-            .path()
-            .join(format!("b.{}", path.split('.').next_back().unwrap()));
-        std::fs::hard_link(dir.path().join(path), &twin).unwrap();
-        let output = fix(dir.path(), &["--output-format", "json"], &[]);
-        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_ne!(std::fs::read_to_string(&twin).unwrap(), text, "{report}");
-        let count = report["summary"]["fixesApplied"].as_u64().unwrap();
-        assert!([problems, 2 * problems].contains(&count), "{report}");
+        std::fs::hard_link(dir.path().join(path), dir.path().join(twin)).unwrap();
+        assert_eq!(fixed(dir.path(), &[]), problems, "{path}");
+        assert_ne!(
+            std::fs::read_to_string(dir.path().join(twin)).unwrap(),
+            text
+        );
     }
+}
+
+#[test]
+fn a_fix_that_was_not_written_is_not_counted() {
+    let text = "import os\nimport sys\n";
+    let dir = project(&[
+        ("a.py", text),
+        ("sub/ruff.toml", "lint.ignore = [\"F401\"]\n"),
+    ]);
+    std::fs::hard_link(dir.path().join("a.py"), dir.path().join("sub/a.py")).unwrap();
+    let output = fix(dir.path(), &["--output-format", "json"], &[]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let left = std::fs::read_to_string(dir.path().join("a.py")).unwrap();
+    assert_eq!(left, text, "{report}");
+    assert_eq!(report["summary"]["fixesApplied"], 0, "{report}");
 }
 
 #[test]
