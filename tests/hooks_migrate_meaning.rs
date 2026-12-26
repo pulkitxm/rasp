@@ -386,3 +386,24 @@ fn a_lefthook_config_with_only_comments_stops_no_other_import() {
     let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
     assert!(config.contains("npm test"), "{config}");
 }
+
+#[test]
+fn a_lefthook_script_that_goes_on_over_lines_stays_as_it_is() {
+    for script in [
+        "npx foo \\\n  eslint src\n",
+        "echo \"one\n  eslint src\n  two\"\n",
+        "node -e '\n  eslint src\n  '\n",
+    ] {
+        let body = script.replace('\n', "\n        ");
+        let hooks = format!("pre-commit:\n  commands:\n    t:\n      run: |\n        {body}\n");
+        let (project, said) = migrated(&[("lefthook.yml", &hooks)], &[]);
+        let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+        assert!(config.contains("eslint src"), "{config}{said}");
+        assert!(!config.contains("rasp lint"), "{config}{said}");
+    }
+    let hooks =
+        "pre-commit:\n  commands:\n    t:\n      run: |\n        npx foo\n        eslint src\n";
+    let (project, said) = migrated(&[("lefthook.yml", hooks)], &[]);
+    let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+    assert!(config.contains("rasp lint src"), "{config}{said}");
+}
