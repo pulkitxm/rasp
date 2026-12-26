@@ -1103,6 +1103,53 @@ fn a_folder_that_go_refuses_is_not_taken_for_another_of_that_name() {
 
 #[cfg(unix)]
 #[test]
+fn a_go_whose_list_knows_no_fields_still_tells_which_files_are_built() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(real) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let tools = empty();
+    let go = tools.path().join("go");
+    let script = format!(
+        r#"#!/bin/sh
+for arg; do case "$arg" in -json=*)
+  echo "invalid boolean value \"${{arg#-json=}}\" for -json: parse error" >&2
+  exit 2;;
+esac; done
+exec '{}' "$@"
+"#,
+        real.display()
+    );
+    std::fs::write(&go, script).unwrap();
+    std::fs::set_permissions(&go, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a.go", "package app\n"),
+        ("a_plan9.go", "package app\n\nfunc F(x int) {\n\tx = x\n}\n"),
+        ("b/b.go", "package b\n\nvar B int = \"\"\n"),
+        ("c/c.go", "package c\n\nimport _ \"example.com/app/b\"\n"),
+    ]);
+    let report = project.lint(&[("RASP_GO", &go)]);
+    assert_eq!(
+        report.rules,
+        ["a_plan9.go:4 govet/assign", "b/b.go:3 govet/compile"],
+        "{}",
+        report.stderr
+    );
+    assert_eq!(
+        report.skipped,
+        [
+            "a_plan9.go: left out of the Go build here",
+            "c/c.go: not reached, because a package it imports does not compile"
+        ],
+        "{}",
+        report.stderr
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_newer_go_that_was_downloaded_before_is_used() {
     use std::os::unix::fs::PermissionsExt as _;
 

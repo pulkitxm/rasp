@@ -93,13 +93,11 @@ pub(super) type Left = HashMap<PathBuf, &'static str>;
 
 impl Packages {
     pub(super) fn of(module: &Module<'_>) -> Self {
-        let output = module.run(&[
-            "list",
-            "-e",
-            "-test",
-            "-json=ImportPath,Dir,Deps,Incomplete,Error,DepsErrors,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles",
-            "./...",
-        ]);
+        let output = module.list(
+            &[],
+            &["-test"],
+            "ImportPath,Dir,Deps,Incomplete,Error,DepsErrors,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles",
+        );
         output.map_or_else(|_| Self::default(), |output| Self::read(&output.stdout))
     }
 

@@ -66,6 +66,23 @@ impl<'a> Module<'a> {
         Ok(output)
     }
 
+    pub(super) fn list(
+        &self,
+        settings: &[(&str, &str)],
+        flags: &[&str],
+        fields: &str,
+    ) -> Result<Output> {
+        let list = |json: &str| {
+            let args = [&["list", "-e"], flags, &[json, "./..."]].concat();
+            self.run_with(settings, &args)
+        };
+        let output = list(&format!("-json={fields}"))?;
+        if vet_output::knows_no_fields(&String::from_utf8_lossy(&output.stderr)) {
+            return list("-json");
+        }
+        Ok(output)
+    }
+
     fn has_downloaded(&self, running: &str) -> bool {
         let mut command = self.any_go(&["version"]);
         crate::child::whole_project(&mut command).is_ok_and(|output| {
@@ -403,14 +420,10 @@ pub(super) fn built_files(module: &Module<'_>) -> Option<HashSet<PathBuf>> {
 
 fn listed_files(module: &Module<'_>, settings: &[(&str, &str)]) -> Option<HashSet<PathBuf>> {
     let output = module
-        .run_with(
+        .list(
             settings,
-            &[
-                "list",
-                "-e",
-                "-json=Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
-                "./...",
-            ],
+            &[],
+            "Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
         )
         .ok()?;
     let mut built = HashSet::new();

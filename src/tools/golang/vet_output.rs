@@ -86,6 +86,10 @@ pub(super) fn too_old_go(message: &str) -> Option<&str> {
     Some(version)
 }
 
+pub(super) fn knows_no_fields(message: &str) -> bool {
+    message.contains("invalid boolean value") && message.contains("for -json")
+}
+
 pub(super) fn is_outside_workspace(message: &str) -> bool {
     message.contains("go.work") && message.contains("does not contain modules listed")
 }
