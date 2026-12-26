@@ -221,6 +221,36 @@ mod tests {
     }
 
     #[test]
+    fn waits_for_file_after_file_never_add_up() {
+        let patience = super::Patience::new(super::LONGEST, super::UNTIL_A_FILE_IS_FREE.once_spent);
+        let mut waits = (0..100_000).map(|_| {
+            let left = patience.left();
+            patience.waited_in_vain(left);
+            left
+        });
+        assert_eq!([waits.next(), waits.next()], [Some(10_000), Some(1000)]);
+        let more: u64 = waits.sum();
+        assert!(more < 1000, "{more} more milliseconds");
+    }
+
+    #[test]
+    fn a_file_that_got_free_after_a_wait_makes_the_next_wait_long_again() {
+        let patience = super::Patience::new(400, 400);
+        let refused = || -> io::Result<()> { Err(Errno::EMFILE.into()) };
+        for _ in 0..2 {
+            drop(patience.open(refused).unwrap_err());
+        }
+        assert_eq!(patience.left.load(super::Ordering::Relaxed), 100);
+        let mut tries = 0;
+        let read = patience.open(|| {
+            tries += 1;
+            if tries == 1 { refused() } else { Ok(()) }
+        });
+        read.unwrap();
+        assert_eq!(patience.left.load(super::Ordering::Relaxed), 400);
+    }
+
+    #[test]
     fn a_run_that_goes_on_after_waits_in_vain_waits_again_after_a_rest() {
         let opened_after = |rest: Duration| {
             let patience = super::Patience {

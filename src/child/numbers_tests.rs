@@ -68,6 +68,24 @@ fn a_number_that_is_no_child_of_rasp_is_never_signalled() {
     shell.kill();
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_group_is_killed_again_only_until_rasp_lets_go_of_its_number() {
+    let mut child = ProcessTree::spawn(Command::new("sleep").arg("60")).unwrap();
+    let number = child.id();
+    let (done, killed) = std::sync::mpsc::channel();
+    let killing = std::thread::spawn(move || {
+        crate::process_tree::kill_group_until_it_is_gone(number, u32::MAX);
+        done.send(()).unwrap();
+    });
+    wait_for_the_end(&mut child);
+    let early = killed.recv_timeout(Duration::from_millis(100));
+    assert!(early.is_err(), "it was not killed again");
+    drop(child);
+    killed.recv_timeout(Duration::from_secs(30)).unwrap();
+    killing.join().unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn a_tree_ends_as_soon_as_its_last_process_does() {
