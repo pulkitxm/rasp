@@ -85,6 +85,31 @@ pub(crate) const fn enter_own_session() -> Option<ExitCode> {
     None
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const RESERVE_NOTHING: [(&str, &str); 2] =
+    [("MALLOC_ARENA_MAX", "1"), ("MIMALLOC_ARENA_RESERVE", "0")];
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub(crate) fn reserve_no_space() {
+    use std::os::unix::process::CommandExt as _;
+    let is_set = |(name, value): &(&str, &str)| std::env::var_os(name).is_some_and(|v| v == *value);
+    if !rasp_write::is_short_of_space() || RESERVE_NOTHING.iter().all(is_set) {
+        return;
+    }
+    let Ok(program) = std::env::current_exe() else {
+        return;
+    };
+    let mut args = std::env::args_os();
+    let mut command = Command::new(program);
+    if let Some(name) = args.next() {
+        _ = command.arg0(name);
+    }
+    drop(command.args(args).envs(RESERVE_NOTHING).exec());
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+pub(crate) const fn reserve_no_space() {}
+
 pub(crate) struct Session {
     tree: ProcessTree,
     is_own: bool,

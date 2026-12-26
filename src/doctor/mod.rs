@@ -414,6 +414,7 @@ fn evaluate(
     effective: &Effective,
     excluded: &Excluded<'_>,
 ) -> Result<Evaluated> {
+    rasp_write::expect(rasp_write::Work::Lint);
     rasp_write::start_workers(None)?;
     let project = excluded.tree.home(excluded.root)?;
     let ignored = engines::ignored(effective, &project.config);

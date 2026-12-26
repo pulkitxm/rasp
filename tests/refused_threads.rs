@@ -169,7 +169,10 @@ fn large_project() -> (tempfile::TempDir, PathBuf) {
     }
     for (rel, text) in [
         ("rasp.toml", TASKS),
-        ("package.json", "{ \"name\": \"a\", \"main\": \"sub/app.js\" }\n"),
+        (
+            "package.json",
+            "{ \"name\": \"a\", \"main\": \"sub/app.js\" }\n",
+        ),
         ("schema.json", "{ \"type\": \"object\" }\n"),
         ("locales/en.json", "{ \"hi\": \"Hi\" }\n"),
         ("locales/de.json", "{ \"hi\": \"Hallo\" }\n"),

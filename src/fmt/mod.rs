@@ -308,8 +308,13 @@ pub(crate) fn worker_threads() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
-    let threads = worker_threads();
-    rasp_write::has_space_for(threads, STACK_SIZE).map_err(|error| error.to_string())?;
+    rasp_write::expect(rasp_write::Work::Format);
+    let stacks = rasp_write::Stacks {
+        own: STACK_SIZE,
+        beside: STACK_SIZE,
+    };
+    let threads = rasp_write::threads_that_fit(worker_threads(), stacks)
+        .map_err(|error| error.to_string())?;
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .stack_size(STACK_SIZE)
@@ -328,6 +333,12 @@ pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Resul
 }
 
 pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
+    rasp_write::has_space_for(1, STACK_SIZE).with_context(|| {
+        format!(
+            "cannot start a formatter thread with a {} MiB stack",
+            STACK_SIZE >> 20
+        )
+    })?;
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new()
             .stack_size(STACK_SIZE)

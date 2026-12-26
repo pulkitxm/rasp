@@ -271,10 +271,7 @@ pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
 
 pub(crate) fn unread_so_far() -> Vec<String> {
     let unread = entries(&UNREAD).into_iter();
-    let mut found: Vec<String> = unread
-        .filter(|(path, _)| is_wanted(path))
-        .map(|(path, reason)| unread_message(&path, &reason))
-        .collect();
+    let mut found = unread_messages(unread.filter(|(path, _)| is_wanted(path)));
     found.extend(unchecked_so_far());
     found
 }
@@ -381,10 +378,23 @@ fn is_in_raspignore(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
-    if rasp_write::is_too_little_space(reason) {
-        return format!("cannot read {}: {reason}", shown(path));
+fn unread_messages(unread: impl IntoIterator<Item = (PathBuf, String)>) -> Vec<String> {
+    let is_for_space = |(_, reason): &(PathBuf, String)| rasp_write::is_lack_of_space(reason);
+    let (large, closed): (Vec<_>, Vec<_>) = unread.into_iter().partition(is_for_space);
+    let message = |(path, reason): &(PathBuf, String)| unread_message(path, reason);
+    let mut messages: Vec<String> = closed.iter().map(message).collect();
+    if let Some((path, reason)) = large.first() {
+        drop(rasp_write::take_lack_of_space());
+        let others = match large.len() - 1 {
+            0 => String::new(),
+            more => format!(" and {}", crate::style::plural(more, "other file")),
+        };
+        messages.push(format!("cannot read {}{others}: {reason}", shown(path)));
     }
+    messages
+}
+
+pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
     format!("cannot read {}: {reason}; {}", shown(path), advice(path))
 }
 
@@ -490,14 +500,13 @@ fn is_in(ledger: &Ledger, path: &Path) -> bool {
 
 pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
     let unchecked = unchecked_so_far();
-    let unread = take_unread()
-        .into_iter()
-        .map(|(path, reason)| unread_message(&path, &reason));
+    let unread = unread_messages(take_unread());
     UNCHECKED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clear();
     let unread = unread
+        .into_iter()
         .chain(unchecked)
         .map(|message| (Problem::Unread, message));
     let unsaved = std::mem::take(&mut *UNSAVED.lock().unwrap_or_else(PoisonError::into_inner))

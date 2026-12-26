@@ -33,7 +33,8 @@ use std::time::Duration;
 use tempfile::{NamedTempFile, TempPath};
 
 pub use crate::address_space::{
-    claim_stack, has_space_for, has_space_for_a_file, has_space_to_read, is_too_little_space,
+    Stacks, Work, claim_stack, expect, has_space_for, has_space_for_a_file, has_space_to_read,
+    has_space_to_work, is_lack_of_space, is_short_of_space, take_lack_of_space, threads_that_fit,
 };
 pub use crate::free::{once_a_file_is_free, once_a_program_can_start};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};

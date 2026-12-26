@@ -167,6 +167,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let command = invocation.command;
     init_tracing();
     if command.lsp {
+        rasp_write::can_start(cores())?;
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
@@ -265,8 +266,12 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     })
 }
 
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
 fn start_workers(command: &LintCommand) -> std::io::Result<()> {
-    let cores = || std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    rasp_write::expect(rasp_write::Work::Lint);
     let asked = command.misc_options.threads.filter(|threads| *threads > 0);
     rasp_write::start_workers(Some(asked.unwrap_or_else(cores)))
 }
