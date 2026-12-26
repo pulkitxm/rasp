@@ -55,3 +55,12 @@ fn a_condition_that_always_holds_and_is_unreachable_itself_is_reported_twice() {
         ]
     );
 }
+
+#[test]
+fn a_decorator_in_parentheses_starts_at_its_expression() {
+    let code = "import functools\n\n\n@(\n    functools.cache\n)\ndef idle():\n    return 1\n";
+    assert_eq!(
+        findings(&[PROJECT, ("a.py", code)], &[]),
+        ["a.py:5 unused function 'idle'"]
+    );
+}

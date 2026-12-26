@@ -398,7 +398,7 @@ impl Scanner<'_> {
         };
         decorators.map_or_else(
             || self.lines.line(stmt.start()),
-            |d| self.lines.line(d.start()),
+            |d| self.lines.line(d.expression.start()),
         )
     }
 
