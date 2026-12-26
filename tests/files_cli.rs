@@ -41,3 +41,20 @@ fn global_ignore_files_apply_unless_turned_off() {
     );
     assert_eq!(files(repo.path(), config.path(), &["--no-ignore"]), all);
 }
+
+#[test]
+fn a_followed_link_to_a_parent_of_the_start_folder_lists_what_is_behind_it() {
+    let config = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let start = dir.path().join("start");
+    std::fs::create_dir_all(start.join("deep")).unwrap();
+    std::fs::create_dir_all(dir.path().join("beside")).unwrap();
+    std::fs::write(dir.path().join("beside/found.txt"), "").unwrap();
+    std::fs::write(start.join("own.txt"), "").unwrap();
+    std::os::unix::fs::symlink("..", start.join("up")).unwrap();
+    std::os::unix::fs::symlink("..", start.join("deep/loop")).unwrap();
+    assert_eq!(
+        files(&start, config.path(), &["-L", "-t", "f"]),
+        ["own.txt", "up/beside/found.txt", "up/start/own.txt",]
+    );
+}
