@@ -1,6 +1,6 @@
 # PIP: rasp run, rasp plan, rasp tasks and the workspaces
 
-Base c1f7ce4673daa4e6a937c5eea334bd3651c401fd of train-ci-parts, branch pipeline-far, later merged with the newest train-ci-parts.
+Base c1f7ce4673daa4e6a937c5eea334bd3651c401fd of train-ci-parts, branch pipeline-far, later merged with train-ci-parts and with origin/main 2a97034 (#982), whose files are the same.
 
 ## Faults and fixes
 
@@ -127,3 +127,24 @@ Order: `rasp plan` over `build` with `^build` and `test` after it, on the 34 pro
 
 - `bench.py count` does not count `rasp run`, `rasp plan`, `rasp tasks` and `rasp workspaces`, so a slower pipeline goes unseen: `rasp plan` was quadratic in the packages.
 - The test `cargo_ends_with_rasp_and_leaves_no_lockfile` (tests/file_changed_while_running.rs) waits 300 s and fails when the tests run under `nohup`, because rasp then ignores SIGHUP as it was told to.
+
+## Checks
+
+On the files of the last commit, Linux x86_64:
+
+- `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo check --no-default-features`: clean.
+- `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean, with stand-ins for the C compiler and the archiver, as nothing is linked.
+- `cargo test --workspace --no-fail-fast` with the official tools at the versions of parity-tools for ruff, oxlint, knip, vulture, prettier, ripgrep, fd and typos: 721 of 722 results ok. The other, `atomic_writes`, failed because the program that started the run ignored SIGXFSZ; started without it, it passes.
+- 30 of the 31 new tests fail with the rasp of the base. The other guards what was right before (an ignored file below a glob stays out).
+- The three new test files 30 times each, 10 processes on 4 cores: 90 of 90 ok.
+- As a user who is not root: honest_files, unchecked_files, left_files_fail, scoped_files, hostile_trees, ci_unchecked, ci_import, ci_linters, mcp_unread, cache_clean_together, fmt_unchecked, java_closed_files, pipelines, workspaces and the new files pass. Two tests fail there because of the machine: `works_outside_git_and_without_a_pipeline` (that user cannot read the certificate of the proxy, so shellcheck is not downloaded) and `a_replaced_binary_gets_its_own_daemon_and_the_old_one_ends` (it could not copy or link the binary, which belongs to root).
+- `scripts/bench.py count --limit 3` against main: at most +1.2% (lint warm), exit 0. Counted in the same way: `rasp plan` and `rasp run` with 30 packages -12% to -15%, with one task -1.4% to +0.9%, with built-in steps +1.7% to +1.9%, `rasp workspaces` +1.1%. Both programs were built with 16 units for rasp-cli in place of 1.
+
+## Could not be tried
+
+- macOS and Windows: only the check of the types for Windows. The tests of outputs with mode bits and links run on Unix only.
+- turbo and nx were not run; what is said about them is from what they document. The random test compares with `--no-cache` and pnpm.
+- Tools of other versions: shown with a changed file on the PATH, not with real upgrades.
+- A key that lacks the operating system: a cache carried from one system to another gave no wrong hit that a command could show here.
+
+FIX READY b55c6c41ff0a88874f9145a17838072d980f8b15
