@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use rayon::prelude::*;
+
 const VERSION: &str = "rustfmt 1.11.0";
 const SAMPLE: usize = 2_400;
 const MAX_BYTES: u64 = 100_000;
@@ -21,19 +23,29 @@ const NIGHTLY: [&str; 2] = [
     "imports_granularity = \"Item\"\ngroup_imports = \"One\"\nreorder_impl_items = true\nnormalize_doc_attributes = true\ncondense_wildcard_suffixes = true\nfloat_literal_trailing_zero = \"Always\"\nstruct_field_align_threshold = 20\ntrailing_semicolon = false\n",
 ];
 
-fn official(variable: &str, fallback: &str) -> Option<PathBuf> {
-    let path = std::env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from);
-    let version = Command::new(&path).arg("--version").output().map_or_else(
+struct Official {
+    path: PathBuf,
+    version: String,
+}
+
+fn version_in(rustfmt: &Path, dir: &Path) -> String {
+    let mut command = Command::new(rustfmt);
+    let output = command.arg("--version").current_dir(dir).output();
+    output.map_or_else(
         |error| error.to_string(),
-        |output| String::from_utf8_lossy(&output.stdout).into_owned(),
-    );
+        |output| String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+    )
+}
+
+fn official(variable: &str, fallback: &str) -> Option<Official> {
+    let path = std::env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from);
+    let version = version_in(&path, Path::new("."));
     if version.starts_with(VERSION) {
-        return Some(path);
+        return Some(Official { path, version });
     }
     assert!(
         std::env::var_os("CI").is_none(),
-        "{variable} must point at {VERSION} in CI, found `{}`",
-        version.trim()
+        "{variable} must point at {VERSION} in CI, found `{version}`"
     );
     None
 }
@@ -65,7 +77,45 @@ fn rust_files(dir: &Path, edition: &str, out: &mut Vec<Source>) {
     }
 }
 
-fn sources() -> Vec<Source> {
+struct Sources {
+    files: Vec<Source>,
+    notes: Vec<String>,
+}
+
+fn packed(package: &Path) -> Option<BTreeMap<PathBuf, u64>> {
+    let index = package.parent()?;
+    let cache = index.parent()?.with_file_name("cache");
+    let mut name = package.file_name()?.to_owned();
+    name.push(".crate");
+    let archive = std::fs::File::open(cache.join(index.file_name()?).join(name)).ok()?;
+    let archive = flate2::read::GzDecoder::new(std::io::BufReader::new(archive));
+    let mut packed = BTreeMap::new();
+    for entry in tar::Archive::new(archive).entries().ok()? {
+        let entry = entry.ok()?;
+        _ = packed.insert(index.join(entry.path().ok()?), entry.size());
+    }
+    Some(packed)
+}
+
+fn as_packed(package: &Path, files: &mut Vec<Source>, packed: &BTreeMap<PathBuf, u64>) -> usize {
+    let size = |path: &Path| path.metadata().map(|file| file.len()).ok();
+    let changed: Vec<_> = packed
+        .iter()
+        .filter(|(path, _)| path.extension().is_some_and(|extension| extension == "rs"))
+        .filter(|(path, packed)| size(path) != Some(**packed))
+        .map(|(path, _)| path)
+        .collect();
+    assert!(
+        changed.is_empty(),
+        "{} is not what its archive holds, delete the folder and cargo unpacks it again: {changed:#?}",
+        package.display()
+    );
+    let before = files.len();
+    files.retain(|file| packed.contains_key(&file.path));
+    before - files.len()
+}
+
+fn sources() -> Sources {
     let output = Command::new(env!("CARGO"))
         .args(["metadata", "--format-version", "1", "--locked"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -87,12 +137,26 @@ fn sources() -> Vec<Source> {
         })
         .collect();
     packages.sort();
-    let mut files = Vec::new();
-    for (dir, edition) in packages {
-        rust_files(&dir, edition, &mut files);
-    }
+    let found: Vec<(Vec<Source>, Option<String>)> = packages
+        .into_par_iter()
+        .map(|(dir, edition)| {
+            let mut files = Vec::new();
+            rust_files(&dir, edition, &mut files);
+            let note = match packed(&dir).map(|packed| as_packed(&dir, &mut files, &packed)) {
+                Some(0) => None,
+                Some(added) => Some(format!("left out {added} files that somebody added to it")),
+                None => Some("no archive to compare it with".to_owned()),
+            };
+            (files, note.map(|note| format!("{}: {note}", dir.display())))
+        })
+        .collect();
+    let (files, notes): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+    let files: Vec<Source> = files.into_iter().flatten().collect();
     let step = files.len().div_euclid(SAMPLE).max(1);
-    files.into_iter().step_by(step).collect()
+    let mut notes: Vec<String> = notes.into_iter().flatten().collect();
+    notes.push(format!("every file {step} of {} is compared", files.len()));
+    let files = files.into_iter().step_by(step).collect();
+    Sources { files, notes }
 }
 
 fn piped(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Output {
@@ -102,7 +166,7 @@ fn piped(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Output {
         .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
@@ -118,6 +182,32 @@ fn run_rustfmt(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<
         .status
         .success()
         .then(|| String::from_utf8(output.stdout).unwrap())
+}
+
+fn complaint(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> String {
+    let output = piped(rustfmt, dir, edition, text);
+    let said = String::from_utf8_lossy(&output.stderr);
+    if output.status.success() {
+        "rustfmt changes its own output again and again".to_owned()
+    } else {
+        let said: Vec<&str> = said.lines().take(4).collect();
+        format!("rustfmt fails, {}: {}", output.status, said.join(" | "))
+    }
+}
+
+fn first_difference(got: &str, expected: &str) -> String {
+    let mut lines = got.lines().zip(expected.lines()).enumerate();
+    lines
+        .find(|(_, (got, expected))| got != expected)
+        .map_or_else(
+            || "one of the two ends early, or only the line ends differ".to_owned(),
+            |(at, (got, expected))| {
+                format!(
+                    "line {}: rasp has `{got}`, rustfmt has `{expected}`",
+                    at + 1
+                )
+            },
+        )
 }
 
 fn settled(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<String> {
@@ -155,10 +245,11 @@ struct Case {
     text: String,
 }
 
-fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> Vec<Case> {
+fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> (Vec<Case>, Vec<String>) {
     std::fs::write(root.join("rust-toolchain"), toolchain).unwrap();
     let mut cases = Vec::new();
-    for (index, Source { path, edition }) in sources().into_iter().enumerate() {
+    let Sources { files, notes } = sources();
+    for (index, Source { path, edition }) in files.into_iter().enumerate() {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
@@ -182,7 +273,7 @@ fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> Vec<Case> {
             text,
         });
     }
-    cases
+    (cases, notes)
 }
 
 fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
@@ -1117,10 +1208,11 @@ impl Found {
         case: &Case,
         got: &str,
         answers: (Option<&str>, Option<&str>),
-        (rustfmt_keeps, rustfmt_writes, runs): (
+        (rustfmt_keeps, rustfmt_writes, runs, complaint): (
             impl Fn() -> bool,
             impl Fn() -> bool,
             impl Fn() -> Vec<String>,
+            impl Fn() -> String,
         ),
     ) {
         let text = case.text.as_str();
@@ -1170,9 +1262,16 @@ impl Found {
             {
                 self.left.push(name);
             }
-            _ => self
-                .wrong
-                .push(format!("{name} from {}", case.source.display())),
+            (refusal, expected) => {
+                let why = expected.map_or_else(complaint, |expected| {
+                    refusal.map_or_else(
+                        || first_difference(got, expected),
+                        |reason| format!("rasp refuses it, {reason}"),
+                    )
+                });
+                let source = case.source.display();
+                self.wrong.push(format!("{name} from {source}, {why}"));
+            }
         }
     }
 }
@@ -1186,11 +1285,20 @@ struct Limits {
     left: usize,
 }
 
-fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
+fn compare(official: &Official, configs: &[&str], toolchain: &str, limits: &Limits) {
+    let Official { path, version } = official;
+    let rustfmt = path.as_path();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let cases = lay_out(&root, configs, toolchain);
+    let (cases, notes) = lay_out(&root, configs, toolchain);
     assert!(cases.len() >= 2_000, "only {} files", cases.len());
+    assert_eq!(
+        &version_in(rustfmt, &root),
+        version,
+        "{} is another version beside a rust-toolchain file, name the program itself with \
+        `rustup which rustfmt --toolchain ...`",
+        rustfmt.display()
+    );
     let (refused, printed) = rasp_fmt(&root);
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
@@ -1219,12 +1327,13 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
                                 .take(8)
                                 .any(|written| written == got)
                         };
+                        let complains = || complaint(rustfmt, dir, &case.edition, &case.text);
                         found.add(
                             name,
                             case,
                             &got,
                             (refusal, expected.as_deref()),
-                            (rustfmt_keeps, rustfmt_writes, runs),
+                            (rustfmt_keeps, rustfmt_writes, runs, complains),
                         );
                     }
                     found
@@ -1277,7 +1386,8 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
         println!("{} of {} files {what}", files.len(), cases.len());
         assert!(
             files.len() <= most,
-            "{} of {} files {what}, {VERSION} is the measure and {most} are expected:\n{files:#?}\n{printed}",
+            "{} of {} files {what}, {version} is the measure and {most} are expected:\n{files:#?}\n\
+            the sample depends on Cargo.lock and on nothing else: {notes:#?}\n{printed}",
             files.len(),
             cases.len()
         );
@@ -1347,6 +1457,40 @@ fn only_the_comments_of_a_run_of_rustfmt_may_differ() {
     assert!(is_a_run_of_rustfmt(got, expected, runs));
     assert!(!is_a_run_of_rustfmt("f(); /* a b */\n", expected, runs));
     assert!(!is_a_run_of_rustfmt(got, "g(); // a\n// b\n", runs));
+}
+
+#[test]
+fn a_file_that_somebody_added_to_a_package_does_not_move_the_sample() {
+    let home = tempfile::tempdir().unwrap();
+    let package = home.path().join("src/index/demo-1.0.0");
+    let archive = home.path().join("cache/index/demo-1.0.0.crate");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    let file = std::fs::File::create(archive).unwrap();
+    let pack = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+    let mut pack = tar::Builder::new(pack);
+    for name in ["b.rs", "c.rs"] {
+        std::fs::write(package.join(name), "fn a() {}\n").unwrap();
+        let name_in_archive = Path::new("demo-1.0.0").join(name);
+        pack.append_path_with_name(package.join(name), name_in_archive)
+            .unwrap();
+    }
+    drop(pack.into_inner().unwrap().finish().unwrap());
+    std::fs::write(package.join("a.rs"), "fn a() {}\n").unwrap();
+
+    let packed = packed(&package).unwrap();
+    let mut files = Vec::new();
+    rust_files(&package, "2024", &mut files);
+    assert_eq!(files.len(), 3);
+    assert_eq!(as_packed(&package, &mut files, &packed), 1);
+    let names: Vec<_> = files.iter().map(|file| file.path.file_name()).collect();
+    assert_eq!(names, [Some("b.rs".as_ref()), Some("c.rs".as_ref())]);
+
+    std::fs::remove_file(package.join("b.rs")).unwrap();
+    let lost = std::panic::catch_unwind(|| as_packed(&package, &mut Vec::new(), &packed));
+    let said = lost.unwrap_err();
+    let said = said.downcast_ref::<String>().unwrap();
+    assert!(said.contains("cargo unpacks it again"), "{said}");
 }
 
 #[test]
