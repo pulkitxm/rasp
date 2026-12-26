@@ -92,6 +92,23 @@ fn many_signed_numbers_on_one_line_format_in_linear_time() {
 }
 
 #[test]
+fn unclosed_brackets_of_styles_are_named_at_once() {
+    for (name, unit) in [
+        ("values.scss", "a{b:-"),
+        ("arguments.less", ".a(@b: c("),
+        ("strings.less", "@a: a('b,"),
+    ] {
+        let (_dir, root) = project(&[(name, &unit.repeat(401))]);
+        let (formatted, printed) = finish_in_time(&root, name, &["fmt", "."]);
+        assert!(!formatted, "{name}: {printed}");
+        assert!(
+            printed.contains("this bracket is never closed"),
+            "{name}: {printed}"
+        );
+    }
+}
+
+#[test]
 fn many_open_braces_of_a_fluid_template_are_paired_once() {
     let open = "{a ".repeat(120_000);
     assert_formats_in_time(
