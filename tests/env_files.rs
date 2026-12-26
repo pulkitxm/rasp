@@ -36,6 +36,15 @@ fn a_comment_after_the_equals_sign_is_no_value() {
 }
 
 #[test]
+fn the_first_comment_behind_a_value_ends_it() {
+    let found = check(
+        "# @type=int\nA=\n# @type=int\nB=\nC=\n",
+        "A=1\t# one #two\nB=2 \t#x # y\nC=a#b\n",
+    );
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
 fn an_open_quote_hides_no_other_variable() {
     let schema = "# @required\nA=\n# @required\nB=\n# @required\nC=\n";
     let message = "1 A sets a quote";
