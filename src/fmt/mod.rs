@@ -296,11 +296,13 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
 pub(crate) const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
+fn threads_asked_for() -> Option<usize> {
+    let asked = std::env::var("RAYON_NUM_THREADS").ok()?;
+    asked.parse().ok().filter(|&threads| threads > 0)
+}
+
 pub(crate) fn worker_threads() -> usize {
-    std::env::var("RAYON_NUM_THREADS")
-        .ok()
-        .and_then(|threads| threads.parse::<usize>().ok())
-        .filter(|&threads| threads > 0)
+    threads_asked_for()
         .unwrap_or_else(|| {
             std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
         })
@@ -308,8 +310,16 @@ pub(crate) fn worker_threads() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
-    let threads = worker_threads();
-    rasp_write::has_space_for(threads, STACK_SIZE).map_err(|error| error.to_string())?;
+    rasp_write::expect(rasp_write::Work::Format);
+    let stacks = rasp_write::Stacks {
+        own: STACK_SIZE,
+        beside: STACK_SIZE,
+    };
+    let that_fit = match threads_asked_for() {
+        Some(_) => rasp_write::all_threads_fit,
+        None => rasp_write::threads_that_fit,
+    };
+    let threads = that_fit(worker_threads(), stacks).map_err(|error| error.to_string())?;
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .stack_size(STACK_SIZE)
@@ -328,6 +338,12 @@ pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Resul
 }
 
 pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
+    rasp_write::has_space_for(1, STACK_SIZE).with_context(|| {
+        format!(
+            "cannot start a formatter thread with a {} MiB stack",
+            STACK_SIZE >> 20
+        )
+    })?;
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new()
             .stack_size(STACK_SIZE)
@@ -1322,18 +1338,17 @@ pub(crate) fn run(
             })
             .map(|outcome| (usize::MAX, outcome))
     };
-    if !batched.is_empty() {
-        rasp_write::start_workers(None)?;
-    }
+    let has_workers = batched.is_empty() || rasp_write::has_workers();
     settings_last::read_before_writing(resolver, view, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(batched.len());
         let mut without_threads = Outcomes::new();
         for (tool, batch) in &batched {
             let work = || format_batch(*tool, batch, view, &caches, resolver);
-            match std::thread::Builder::new().spawn_scoped(scope, work) {
-                Ok(handle) => handles.push(handle),
-                Err(_) => without_threads.extend(work()),
+            let thread = || std::thread::Builder::new().spawn_scoped(scope, work).ok();
+            match has_workers.then(thread).flatten() {
+                Some(handle) => handles.push(handle),
+                None => without_threads.extend(on_large_stacks(work)?),
             }
         }
         let format_the_sql = || {
@@ -1358,8 +1373,8 @@ pub(crate) fn run(
             .chain(without_threads)
             .chain(without_a_thread.into_iter().flatten())
             .collect();
-        (outcomes, batched)
-    });
+        anyhow::Ok((outcomes, batched))
+    })?;
     let mut outcomes = outcomes?;
     if files.iter().any(|file| settings_last::is_last(view, file)) {
         outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);

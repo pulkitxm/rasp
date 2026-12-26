@@ -90,6 +90,7 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
         Some(CiCommand::Verify(args)) => record::verify(args),
         Some(CiCommand::Post(args)) => record::send(args),
         None => {
+            rasp_write::has_space_to_work("rasp ci", 24)?;
             let (mut loaded, _turn) = in_turn(&args)?;
             let records = record::is_wanted(&loaded, args.record);
             if records {

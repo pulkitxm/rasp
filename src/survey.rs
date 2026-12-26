@@ -290,6 +290,23 @@ impl<'a> ignore::ParallelVisitorBuilder<'a> for Visitors<'a> {
 
 const MOST_WALKERS: usize = 12;
 
+pub(crate) fn walk_each(
+    builder: &ignore::WalkBuilder,
+    visit: impl Fn(Result<DirEntry, ignore::Error>) + Sync,
+) {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    if rasp_write::can_start(cores.min(MOST_WALKERS)).is_err() {
+        builder.build().for_each(visit);
+        return;
+    }
+    builder.build_parallel().run(|| {
+        Box::new(|entry| {
+            visit(entry);
+            WalkState::Continue
+        })
+    });
+}
+
 fn expected(dirs: &[PathBuf]) -> usize {
     let [dir] = dirs else {
         return usize::MAX;

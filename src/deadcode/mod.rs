@@ -322,6 +322,8 @@ fn analyze_python(
 )]
 pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let started = Instant::now();
+    rasp_write::expect(rasp_write::Work::Lint);
+    rasp_write::start_workers(None)?;
     let cwd = dunce::canonicalize(std::env::current_dir()?)?;
     let paths: Vec<PathBuf> = args
         .paths

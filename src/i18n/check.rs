@@ -860,6 +860,9 @@ pub(crate) fn run(
     scan_usage: bool,
 ) -> Result<Report> {
     let started = Instant::now();
+    rasp_write::has_space_to_work("rasp i18n", 96)?;
+    rasp_write::expect(rasp_write::Work::Lint);
+    rasp_write::start_workers(None)?;
     let i18n = &config.i18n;
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();

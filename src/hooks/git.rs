@@ -258,9 +258,12 @@ pub(crate) fn ignored(dir: &Path, files: &[&str]) -> Result<Vec<String>> {
     if let Some(mut stdin) = asked.stdin.take() {
         let mut all = files.join("\0");
         all.push('\0');
-        drop(std::thread::spawn(move || {
-            drop(std::io::Write::write_all(&mut stdin, all.as_bytes()));
-        }));
+        let write = move || drop(std::io::Write::write_all(&mut stdin, all.as_bytes()));
+        if let Err(error) = std::thread::Builder::new().spawn(write) {
+            drop(asked.kill());
+            drop(asked.wait());
+            return Err(error).context("cannot start a thread that writes to git");
+        }
     }
     let out = asked.wait_with_output().context("cannot run git")?;
     if !matches!(out.status.code(), Some(0 | 1)) {

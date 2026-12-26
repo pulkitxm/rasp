@@ -1971,6 +1971,7 @@ pub(crate) fn lint(
     options: LintOptions,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let (fix, started) = (options.fix, Instant::now());
+    rasp_write::expect(rasp_write::Work::Lint);
     rasp_write::start_workers(None)?;
     let plans = Plans::new(root, tree);
     #[cfg(feature = "sql")]

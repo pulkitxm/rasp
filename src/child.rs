@@ -85,6 +85,44 @@ pub(crate) const fn enter_own_session() -> Option<ExitCode> {
     None
 }
 
+const RESERVE_NOTHING: [(&str, &str); 3] = [
+    ("RASP_RESERVES_NOTHING", "1"),
+    ("MALLOC_ARENA_MAX", "1"),
+    ("MIMALLOC_ARENA_RESERVE", "0"),
+];
+
+fn reserves_nothing() -> bool {
+    std::env::var_os(RESERVE_NOTHING[0].0).is_some()
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub(crate) fn reserve_no_space() {
+    use std::os::unix::process::CommandExt as _;
+    if !rasp_write::is_short_of_space() || reserves_nothing() {
+        return;
+    }
+    let Ok(program) = std::env::current_exe() else {
+        return;
+    };
+    let mut args = std::env::args_os();
+    let mut command = Command::new(program);
+    if let Some(name) = args.next() {
+        _ = command.arg0(name);
+    }
+    drop(command.args(args).envs(RESERVE_NOTHING).exec());
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+pub(crate) const fn reserve_no_space() {}
+
+pub(crate) fn let_it_reserve_space(command: &mut Command) {
+    if reserves_nothing() {
+        for (name, _) in RESERVE_NOTHING {
+            _ = command.env_remove(name);
+        }
+    }
+}
+
 pub(crate) struct Session {
     tree: ProcessTree,
     is_own: bool,
@@ -283,7 +321,7 @@ pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn beside<T: Send + 'static>(
+pub(crate) fn beside<T: Send + 'static>(
     child: &mut ProcessTree,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> std::io::Result<JoinHandle<T>> {

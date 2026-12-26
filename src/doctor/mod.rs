@@ -414,6 +414,9 @@ fn evaluate(
     effective: &Effective,
     excluded: &Excluded<'_>,
 ) -> Result<Evaluated> {
+    rasp_write::has_space_to_work("rasp doctor", 32)?;
+    rasp_write::expect(rasp_write::Work::Score);
+    rasp_write::start_workers(None)?;
     let project = excluded.tree.home(excluded.root)?;
     let ignored = engines::ignored(effective, &project.config);
     let mut files = engines::Files::collect(root, paths, ignored, excluded)?;
@@ -601,7 +604,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
                 PacksCommand::Verify(verify) => inspect::verify(verify),
             };
         }
-        None => {}
+        None => rasp_write::has_space_to_work("rasp doctor", 32)?,
     }
     let started = Instant::now();
     let cwd = crate::canonical::working_folder()?;

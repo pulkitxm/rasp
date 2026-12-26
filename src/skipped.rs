@@ -22,7 +22,7 @@ pub(crate) fn text(path: &Path) -> Option<String> {
 }
 
 pub(crate) fn text_in_any_encoding(path: &Path) -> Option<String> {
-    let bytes = or_named(path, std::fs::read(path))?;
+    let bytes = or_named(path, rasp_write::read(path))?;
     let text = crate::engine::utf16(&bytes);
     Some(text.unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned()))
 }
@@ -271,10 +271,7 @@ pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
 
 pub(crate) fn unread_so_far() -> Vec<String> {
     let unread = entries(&UNREAD).into_iter();
-    let mut found: Vec<String> = unread
-        .filter(|(path, _)| is_wanted(path))
-        .map(|(path, reason)| unread_message(&path, &reason))
-        .collect();
+    let mut found = unread_messages(unread.filter(|(path, _)| is_wanted(path)));
     found.extend(unchecked_so_far());
     found
 }
@@ -287,11 +284,12 @@ pub(crate) fn all_unread() -> Vec<(PathBuf, String)> {
 }
 
 fn unchecked_so_far() -> Vec<String> {
-    entries(&UNCHECKED)
+    let unchecked = entries(&UNCHECKED)
         .into_iter()
-        .filter(|(path, _)| is_wanted(path) && !is_in(&UNREAD, path))
-        .map(|(path, reason)| format!("cannot check {}: {reason}", shown(&path)))
-        .collect()
+        .filter(|(path, _)| is_wanted(path) && !is_in(&UNREAD, path));
+    gathered(unchecked, "check", &|path, reason| {
+        format!("cannot check {}: {reason}", shown(path))
+    })
 }
 
 pub(crate) fn exclude(folder: &Path, base: &Path, globs: globset::GlobSet) {
@@ -379,6 +377,32 @@ fn is_in_raspignore(path: &Path) -> bool {
         })
         .find_map(std::convert::identity)
         .unwrap_or(false)
+}
+
+fn unread_messages(unread: impl IntoIterator<Item = (PathBuf, String)>) -> Vec<String> {
+    gathered(unread, "read", &unread_message)
+}
+
+fn gathered(
+    entries: impl IntoIterator<Item = (PathBuf, String)>,
+    act: &str,
+    message: &dyn Fn(&Path, &str) -> String,
+) -> Vec<String> {
+    let is_for_space = |(_, reason): &(PathBuf, String)| rasp_write::is_lack_of_space(reason);
+    let (large, others): (Vec<_>, Vec<_>) = entries.into_iter().partition(is_for_space);
+    let mut messages: Vec<String> = others
+        .iter()
+        .map(|(path, reason)| message(path, reason))
+        .collect();
+    if let Some((path, reason)) = large.first() {
+        drop(rasp_write::take_lack_of_space());
+        let more = match large.len() - 1 {
+            0 => String::new(),
+            more => format!(" and {}", crate::style::plural(more, "other file")),
+        };
+        messages.push(format!("cannot {act} {}{more}: {reason}", shown(path)));
+    }
+    messages
 }
 
 pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
@@ -487,14 +511,13 @@ fn is_in(ledger: &Ledger, path: &Path) -> bool {
 
 pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
     let unchecked = unchecked_so_far();
-    let unread = take_unread()
-        .into_iter()
-        .map(|(path, reason)| unread_message(&path, &reason));
+    let unread = unread_messages(take_unread());
     UNCHECKED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clear();
     let unread = unread
+        .into_iter()
         .chain(unchecked)
         .map(|message| (Problem::Unread, message));
     let unsaved = std::mem::take(&mut *UNSAVED.lock().unwrap_or_else(PoisonError::into_inner))

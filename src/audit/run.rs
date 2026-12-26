@@ -454,35 +454,37 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
     let stop = AtomicBool::new(false);
     let finished = Mutex::new(Vec::with_capacity(jobs.len()));
     let broken = Mutex::new(None);
-    std::thread::scope(|scope| {
-        for _ in 0..settings.workers.clamp(1, jobs.len().max(1)) {
-            drop(scope.spawn(|| {
-                let mut worker = None;
-                while !stop.load(Ordering::Relaxed) {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(job) = jobs.get(index) else {
-                        break;
-                    };
-                    match perform(job, settings, &mut worker) {
-                        Ok(done) => {
-                            let mut finished = lock(&finished);
-                            tell(
-                                job,
-                                &done,
-                                finished.len() + 1,
-                                jobs.len(),
-                                settings.lighthouse.headers,
-                            );
-                            finished.push((index, done));
-                        }
-                        Err(error) => {
-                            stop.store(true, Ordering::Relaxed);
-                            _ = lock(&broken).get_or_insert(error);
-                        }
-                    }
+    let work = || {
+        let mut worker = None;
+        while !stop.load(Ordering::Relaxed) {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(job) = jobs.get(index) else {
+                break;
+            };
+            match perform(job, settings, &mut worker) {
+                Ok(done) => {
+                    let mut finished = lock(&finished);
+                    tell(
+                        job,
+                        &done,
+                        finished.len() + 1,
+                        jobs.len(),
+                        settings.lighthouse.headers,
+                    );
+                    finished.push((index, done));
                 }
-            }));
+                Err(error) => {
+                    stop.store(true, Ordering::Relaxed);
+                    _ = lock(&broken).get_or_insert(error);
+                }
+            }
         }
+    };
+    std::thread::scope(|scope| {
+        let others = 1..settings.workers.clamp(1, jobs.len().max(1));
+        let start = |_| std::thread::Builder::new().spawn_scoped(scope, work).ok();
+        _ = others.map_while(start).count();
+        work();
     });
     if let Some(error) = broken.into_inner().unwrap_or_else(PoisonError::into_inner) {
         return Err(error);

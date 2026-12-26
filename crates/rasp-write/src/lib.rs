@@ -32,7 +32,11 @@ use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
 
-pub use crate::address_space::{claim_stack, has_space_for};
+pub use crate::address_space::{
+    Stacks, Work, all_threads_fit, claim_stack, expect, has_space_for, has_space_for_a_file,
+    has_space_to_read, has_space_to_work, is_lack_of_space, is_short_of_space, take_lack_of_space,
+    threads_that_fit,
+};
 pub use crate::free::{once_a_file_is_free, once_a_program_can_start};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::leftover::left_texts;
@@ -45,10 +49,10 @@ pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;
-pub use crate::spare::can_start;
+pub use crate::spare::{both, can_start, is_refused};
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
-pub use crate::workers::start_workers;
+pub use crate::workers::{has_workers, start_workers};
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 
 pub const HELD: &str = "another program is still writing it, so it was left alone";

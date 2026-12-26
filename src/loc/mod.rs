@@ -220,7 +220,7 @@ impl Visitor<'_> {
             return;
         }
         let _ = self.found.inaccurate.entry(lang).or_default();
-        match rasp_write::once_a_file_is_free(|| std::fs::read(path)) {
+        match rasp_write::read(path) {
             Ok(bytes) => {
                 let text = syntax::decode(bytes);
                 let report = Report {
@@ -483,6 +483,7 @@ fn terminal_width() -> Option<usize> {
 }
 
 pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
+    rasp_write::has_space_to_work("rasp loc", 32)?;
     let mut out = std::io::BufWriter::new(std::io::stdout());
     if args.languages {
         print::languages_table(&mut out, terminal_width(), Style::stdout())?;

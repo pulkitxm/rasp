@@ -28,7 +28,7 @@ impl StaticServer {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
         let below: Arc<str> = mount.into();
-        let accepting = std::thread::spawn(move || {
+        let accept = move || {
             for stream in listener.incoming() {
                 if stopped.load(Ordering::Relaxed) {
                     break;
@@ -40,7 +40,10 @@ impl StaticServer {
                 let (root, below) = (Arc::clone(&root), Arc::clone(&below));
                 drop(std::thread::Builder::new().spawn(move || converse(&root, &below, &stream)));
             }
-        });
+        };
+        let accepting = std::thread::Builder::new()
+            .spawn(accept)
+            .context("cannot start a thread for the static server")?;
         Ok(Self {
             address,
             stop,
