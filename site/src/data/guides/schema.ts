@@ -49,7 +49,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--staged",
-              text: "Validate only the files staged in git.",
+              text: "Validate only the files staged in git. Links are not followed, and Git LFS pointers are left out and named in a warning.",
             },
             {
               flag: "--schema <SCHEMA>",

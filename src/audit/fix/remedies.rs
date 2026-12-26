@@ -20,7 +20,7 @@ use super::sources::squeeze;
 use super::styles::{ALIGNS, Styles};
 use super::tags::Value;
 use crate::audit::lighthouse::Origin;
-use crate::audit::static_audit::{blocks_zoom, exempt_from_alt};
+use crate::audit::static_audit::{blocks_zoom, exempt_from_alt, viewport_parts};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -364,9 +364,9 @@ impl<'a> Doctor<'a> {
         let content = attr(&meta, "content").unwrap_or_default();
         let lower = content.to_ascii_lowercase();
         if !lower.contains("width") {
-            let scale = lower.split([',', ';']).find_map(|part| {
+            let scale = viewport_parts(&lower).iter().find_map(|part| {
                 let (name, value) = part.split_once('=')?;
-                (name.trim() == "initial-scale").then(|| value.trim().parse::<f64>().ok())
+                (name == "initial-scale").then(|| value.parse::<f64>().ok())
             });
             let given = content.trim().trim_end_matches([',', ';', ' ']);
             let content = match scale {
@@ -392,12 +392,8 @@ impl<'a> Doctor<'a> {
                 "give the viewport its width".to_owned(),
             );
         }
-        let kept: Vec<&str> = content
-            .split([',', ';'])
-            .map(str::trim)
-            .filter(|part| !blocks_zoom(&part.to_ascii_lowercase()))
-            .filter(|part| !part.is_empty())
-            .collect();
+        let mut kept = viewport_parts(content);
+        kept.retain(|part| !blocks_zoom(&part.to_ascii_lowercase()));
         if blocks_zoom(&lower) {
             _ = self.step(
                 "viewport-zoom",
