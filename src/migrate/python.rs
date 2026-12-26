@@ -10,6 +10,7 @@ use super::{Files, Removal, Source, ini};
 const BLACK_WIDTH: i64 = 88;
 const PEP8_WIDTH: i64 = 79;
 const OLDEST_TARGET: u32 = 7;
+const COMPLEXITY: &str = "C901";
 
 #[derive(Debug, Clone)]
 enum Raw {
@@ -743,6 +744,9 @@ fn flake8_setting(
             let globs = raw.list().unwrap_or_default();
             writer.extend(source, &[], "extend-exclude", &globs);
         }
+        "max-complexity" if raw.int().is_some_and(|value| value < 0) => {
+            source.dropped(shown, "turned off");
+        }
         "max-complexity" => match raw.int() {
             Some(value) => writer.set(source, &["lint", "mccabe"], "max-complexity", value.into()),
             None => source.lost(shown, "not a number"),
@@ -820,9 +824,12 @@ fn flake8(
     source.removal = Some(removal);
     let lint: &[&'static str] = &["lint"];
     let mut ignored = Vec::new();
+    let has_complexity = settings
+        .get("max-complexity")
+        .is_some_and(|raw| raw.int().is_none_or(|value| value >= 0));
     if !settings.contains_key("select") {
         let mut defaults = vec!["E", "F", "W"];
-        if settings.contains_key("max-complexity") {
+        if has_complexity {
             defaults.push("C90");
         }
         let kept = codes(
@@ -839,6 +846,13 @@ fn flake8(
     }
     for (key, raw) in &settings {
         flake8_setting(writer, &mut source, key, raw, has_black, &mut ignored);
+    }
+    if !has_complexity && names(&settings, "select", COMPLEXITY) {
+        source.dropped(
+            COMPLEXITY,
+            "Flake8 measures complexity only with a max-complexity",
+        );
+        ignored.push(COMPLEXITY.to_owned());
     }
     if !ignored.is_empty() {
         writer.set(&mut source, lint, "ignore", toml_doc::strings(ignored));

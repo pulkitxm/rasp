@@ -443,6 +443,18 @@ fn per_file_ignores_reach_every_file_that_they_name() {
 }
 
 #[test]
+fn complexity_stays_off_when_flake8_does_not_measure_it() {
+    let branches = "    if value:\n        value -= 1\n".repeat(14);
+    let app = format!("def count(value):\n{branches}    return value\n");
+    for settings in ["max-complexity = -1", "select = C,E,F,W"] {
+        let config = format!("[flake8]\nmax-line-length = 88\n{settings}\n");
+        let repo = Repo::new(&[(".flake8", &config), ("app.py", &app)]);
+        drop(repo.rasp(&["config", "migrate"]));
+        drop(repo.rasp(&["lint", "app.py"]));
+    }
+}
+
+#[test]
 fn the_flake8_table_of_pyproject_toml_is_read() {
     let repo = Repo::new(&[(
         "pyproject.toml",
