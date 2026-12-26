@@ -5,8 +5,10 @@ use std::thread::{Builder, scope};
 
 const SPARE: usize = 2;
 const BLOCK: usize = 64;
+pub(crate) const USUAL_STACK: usize = 2 << 20;
 
 pub fn can_start(threads: usize) -> io::Result<()> {
+    crate::has_space_for(threads + SPARE, USUAL_STACK)?;
     let gate = Mutex::new(());
     scope(|scope| {
         let shut = gate.lock().unwrap_or_else(PoisonError::into_inner);

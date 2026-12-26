@@ -111,6 +111,10 @@ fn main() -> ExitCode {
     if std::process::id() == 1 {
         child::watch_signals();
     }
+    if let Err(error) = rasp_write::claim_stack() {
+        drop(writeln!(std::io::stderr().lock(), "rasp: {error}"));
+        return ExitCode::from(2);
+    }
     footer::start();
     let mut args = std::env::args_os();
     let command = args.nth(1);

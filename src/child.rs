@@ -1245,7 +1245,7 @@ fn supervise(
         if (watched || turn.is_some()) && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
             spent.looked = Some(measured);
-            let Usage { look, rss, times } = group_usage(child.id());
+            let Usage { look, rss, times } = group_usage(child.id(), started);
             let busy = spent.add(times);
             let since = watch.since(started);
             if let Some(reason) = turn
@@ -1398,7 +1398,7 @@ fn process_ids() -> Vec<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn group_usage(leader: u32) -> Usage {
+fn group_usage(leader: u32, _: Instant) -> Usage {
     static LISTED: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
     let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
     let fresh = listed
@@ -1437,7 +1437,7 @@ fn total<'a>(processes: impl Iterator<Item = &'a sysinfo::Process>) -> (u64, Vec
 }
 
 #[cfg(not(target_os = "linux"))]
-fn group_usage(leader: u32) -> Usage {
+fn group_usage(leader: u32, leader_started: Instant) -> Usage {
     struct Sample {
         system: sysinfo::System,
         listed_at: Instant,
@@ -1461,7 +1461,11 @@ fn group_usage(leader: u32) -> Usage {
         sample.listed_at = started;
         sample.stale_at = started + MEMORY_EVERY.max(spent.saturating_mul(SCAN_SHARE));
     }
-    let members = group_members(&sample.system, leader);
+    let members = if sample.listed_at < leader_started {
+        vec![sysinfo::Pid::from_u32(leader)]
+    } else {
+        group_members(&sample.system, leader)
+    };
     let look = Look {
         at: Instant::now(),
         listed_at: sample.listed_at,
@@ -1521,7 +1525,7 @@ fn family(running: &BTreeMap<u32, (Option<u32>, u64)>, leader: u32) -> BTreeSet<
             family.contains(&parent)
                 && running
                     .get(&parent)
-                    .is_none_or(|(_, before)| *before <= started)
+                    .is_some_and(|(_, before)| *before <= started)
         };
         let children: Vec<u32> = running
             .iter()
@@ -2052,7 +2056,7 @@ mod tests {
             (15, (Some(9), 130)),
         ]);
         assert_eq!(super::family(&running, 10), [10, 11, 12].into());
-        assert_eq!(super::family(&running, 9), [9, 15].into());
+        assert_eq!(super::family(&running, 9), [9].into());
     }
 
     #[test]
