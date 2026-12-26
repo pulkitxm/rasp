@@ -751,6 +751,20 @@ const SECRET_LITERALS: &[&str] = &[
     "PRIVATE KEY",
 ];
 
+const EXAMPLES: &[&str] = &[
+    "16C7e42F292c6912E7710c838347Ae178B4a",
+    "1B4a2e77838347a7E420ce178F2E7c6912E16924",
+];
+
+fn is_an_example(token: &str) -> bool {
+    let body = token.get(SECRET_SHOWN_CHARS..).unwrap_or(token);
+    let is_of_a_token = |c: char| c.is_ascii_digit() || c.is_ascii_uppercase();
+    !body.contains(is_of_a_token)
+        || token.starts_with('A') && token.ends_with("EXAMPLE")
+        || EXAMPLES.iter().any(|example| body.starts_with(example))
+        || private_key::is_filled_up(&body.replace('-', ""))
+}
+
 static SECRET_HINT: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
     AhoCorasick::builder()
         .match_kind(MatchKind::LeftmostFirst)
@@ -768,6 +782,9 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
     for (name, re) in SECRET_PATTERNS.iter() {
         for found in re.find_iter(ctx.text) {
+            if is_an_example(found.as_str()) {
+                continue;
+            }
             out.push(Finding::new(
                 found.start(),
                 found.end(),
