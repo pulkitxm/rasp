@@ -224,21 +224,36 @@ impl Group<'_> {
                 buf::changes(&disk, &base.files(&shown), &input)
             })
         });
+        let (mut reports, mut stopped) = (Vec::new(), BTreeSet::new());
         for (module, run) in modules.keys().zip(runs) {
-            match run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))? {
-                Ok(Ok(report)) => linted.found.extend(self.changes(module, &owners, report)),
+            let failure = match run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))? {
+                Ok(Ok(report)) => {
+                    reports.push((module, report));
+                    continue;
+                }
                 Ok(Err(reason)) => {
                     let hint = if module.configured {
                         ""
                     } else {
                         ". A buf.yaml tells where its imports start"
                     };
-                    let reason = format!("{reason}{hint}");
-                    linted.failed.push(self.lost(&module.dir, &reason));
+                    self.lost(&module.dir, &format!("{reason}{hint}"))
                 }
-                Err(over) => {
-                    let path = self.place.join(over.path);
-                    linted.failed.push(self.lost(&path, &over.reason));
+                Err(over) => self.lost(&self.place.join(over.path), &over.reason),
+            };
+            _ = stopped.insert(module);
+            linted.failed.push(failure);
+        }
+        let mut seen = HashSet::new();
+        for (module, report) in reports {
+            for (found, owner) in self.changes(&owners, report) {
+                let is_own = owner == module;
+                let key = || {
+                    let place = (found.path.clone(), found.line, found.column);
+                    (place, found.rule.clone(), found.message.clone())
+                };
+                if is_own || (stopped.contains(owner) && seen.insert(key())) {
+                    linted.found.push(found);
                 }
             }
         }
@@ -337,12 +352,11 @@ impl Group<'_> {
         }
     }
 
-    fn changes(
+    fn changes<'m>(
         &self,
-        module: &Module,
-        owners: &HashMap<&str, &Module>,
+        owners: &HashMap<&str, &'m Module>,
         report: buf::Report,
-    ) -> Vec<Found> {
+    ) -> Vec<(Found, &'m Module)> {
         let shown = |path: &str| relative(self.root, &self.place.join(path));
         for notice in &report.notices {
             note(format!("{}: {}", shown(&notice.path), notice.message));
@@ -362,8 +376,7 @@ impl Group<'_> {
             }
             let found = found(shown(&path), finding);
             match owners.get(path.as_str()) {
-                Some(owner) if *owner == module => output.push(found),
-                Some(_) => {}
+                Some(owner) => output.push((found, *owner)),
                 None => elsewhere.push(found),
             }
         }

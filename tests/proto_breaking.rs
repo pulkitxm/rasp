@@ -787,3 +787,27 @@ fn a_cached_lint_step_sees_the_folder_that_it_is_compared_with() {
     assert_eq!(code, Some(1), "{shown}");
     assert!(shown.contains("FIELD_NO_DELETE"), "{shown}");
 }
+
+#[test]
+fn deleted_files_of_a_module_that_cannot_be_compared_are_reported() {
+    let project = committed(&[
+        ("rasp.toml", &against("HEAD")),
+        ("buf.yaml", "version: v1\n"),
+        ("b/v1/other.proto", &USERS.replace("a.v1", "b.v1")),
+        ("proto/a/v1/user.proto", USERS),
+        ("proto/a/v1/team.proto", TEAMS),
+    ]);
+    let root = project.path();
+    std::fs::write(root.join("proto/buf.yaml"), "version: v1\n").unwrap();
+    std::fs::remove_file(root.join("proto/a/v1/team.proto")).unwrap();
+    let run = compare(root, &["."]);
+    assert_eq!(run.code, Some(2), "{:?}", run.found);
+    assert!(
+        run.failed[0].contains("could not lint proto"),
+        "{:?}",
+        run.failed
+    );
+    let gone = "proto/a/v1/team.proto:1 buf/FILE_NO_DELETE";
+    let count = run.found.iter().filter(|found| *found == gone).count();
+    assert_eq!(count, 1, "{:?} {:?}", run.found, run.failed);
+}
