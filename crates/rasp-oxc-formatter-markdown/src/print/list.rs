@@ -12,7 +12,10 @@ use oxc_markdown_parser::{
     lexical,
 };
 
-use crate::context::{Container, ListFrame};
+use crate::{
+    attribute_lines::is_attribute_line,
+    context::{Container, ListFrame},
+};
 
 use super::{MarkdownFormatter, block, column_of, format_with, python_block, write_gap};
 
@@ -272,10 +275,11 @@ fn list_above_attributes<'a>(
     let Block::List(list) = siblings.get(index)? else {
         return None;
     };
-    let is_attribute_line = |block: &Block<'_>| {
-        matches!(block, Block::Liquid(_)) && f.context().slice(block.span()).starts_with("{:")
+    let is_attributes = |block: &Block<'_>| {
+        matches!(block, Block::Liquid(_))
+            && is_attribute_line(f.context().slice(block.span()).trim_end())
     };
-    let above = siblings[..index].iter().rposition(|block| !is_attribute_line(block))?;
+    let above = siblings[..index].iter().rposition(|block| !is_attributes(block))?;
     let Block::List(previous) = &siblings[above] else {
         return None;
     };

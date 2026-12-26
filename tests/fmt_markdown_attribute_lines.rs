@@ -183,3 +183,40 @@ fn a_list_with_indented_text_below_its_attribute_line_stays_as_written() {
         format!("# A _b_\n\n{list}\n## C _d_\n")
     );
 }
+
+#[test]
+fn an_attribute_list_without_a_colon_stays_next_to_its_block() {
+    for (source, expected) in [
+        (
+            "> *a*\n{class=\"b c\" hidden=hidden}\n",
+            "> _a_\n{class=\"b c\" hidden=hidden}\n",
+        ),
+        (
+            "|a|b|\n|-|-|\n|1|2|\n{.wide #id}\n",
+            "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n{.wide #id}\n",
+        ),
+        (
+            "* a\n* b\n{ .annotate }\n\ntext\n",
+            "- a\n- b\n{ .annotate }\n\ntext\n",
+        ),
+        ("1. *a*\n{.x .y}\n2. b\n", "1. _a_\n{.x .y}\n2. b\n"),
+        ("*a*\n{#b}\nc\n", "_a_\n{#b}\nc\n"),
+        ("{.x}\n> *a*\n", "{.x}\n> _a_\n"),
+        ("> *a*\n> {.q}\n", "> _a_\n> {.q}\n"),
+        ("* a\n  {.b}\n* c\n", "- a\n  {.b}\n- c\n"),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn braces_that_hold_no_attributes_are_text() {
+    for line in [
+        "{a}", "{#if a}", "{a=}", "{.}", "{}", "{.a\"}", "{a={b}}", "{=a}",
+    ] {
+        assert_eq!(
+            formatted(&format!("> *a*\n{line}\n")),
+            format!("> _a_\n> {line}\n")
+        );
+    }
+}
