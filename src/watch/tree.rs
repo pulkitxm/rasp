@@ -14,7 +14,7 @@ use rayon::prelude::*;
 use super::depends;
 use super::own::Text;
 use super::python_files::PythonFiles;
-use super::writers::Listening;
+use super::writers::{self, Listening};
 use crate::config;
 use crate::engine;
 
@@ -26,6 +26,7 @@ const MOST_HOPS: usize = 40;
 const MOST_PRINTED: usize = 4;
 const END_OF_AN_OUTPUT: u64 = 64 * 1024;
 const IGNORE_FILES: [&str; 3] = [".gitignore", ".ignore", ".raspignore"];
+const DRAFTS: [&str; 5] = ["tmp", "swp", "swx", "swo", "bak"];
 const SHAPES_THE_WALK: [&str; 3] = ["package.json", "__init__.py", "pyvenv.cfg"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,6 +164,12 @@ impl Delta {
         written.chain(&self.unseen).cloned().collect()
     }
 
+    fn names(&self, path: &Path) -> bool {
+        [&self.changed, &self.created, &self.removed, &self.unseen]
+            .iter()
+            .any(|paths| paths.contains(path))
+    }
+
     pub(super) fn may_have_come_or_gone(&self, path: &Path) -> bool {
         !self.changed.contains(path) || self.unseen.contains(path)
     }
@@ -215,6 +222,7 @@ pub(super) struct Tree {
     output_files: BTreeSet<PathBuf>,
     standard_output: Vec<Stamp>,
     just_left_out: Vec<PathBuf>,
+    passed_folders: BTreeSet<PathBuf>,
     folders: BTreeSet<PathBuf>,
     debouncer: Debouncer<Listening>,
     pub(super) python: Arc<PythonFiles>,
@@ -346,7 +354,13 @@ impl Tree {
         let (within, around) = (starts.clone(), above.clone());
         let only_what_matters = move |mut result: DebounceEventResult| {
             if let Ok(DebouncedEventBatch::Events(events)) = &mut result {
-                events.retain(|event| matters(&event.path, &within, &around));
+                events.retain(|event| {
+                    let matters = matters(&event.path, &within, &around);
+                    if !matters {
+                        writers::forget_name(&event.path);
+                    }
+                    matters
+                });
                 if events.is_empty() {
                     return;
                 }
@@ -370,6 +384,7 @@ impl Tree {
             output_files: BTreeSet::new(),
             standard_output: standard_output(),
             just_left_out: Vec::new(),
+            passed_folders: BTreeSet::new(),
             folders: BTreeSet::new(),
             debouncer,
             python: Arc::default(),
@@ -517,6 +532,7 @@ impl Tree {
     }
 
     pub(super) fn update(&mut self, paths: &BTreeSet<PathBuf>, everything: bool) -> Result<Delta> {
+        let moved = writers::that_came_or_went(paths);
         let links = self.links_to(paths);
         let paths: Vec<PathBuf> = paths
             .iter()
@@ -533,6 +549,10 @@ impl Tree {
             }
         }
         let everything = everything || paths.iter().any(|path| shapes_the_walk(path));
+        let moved_folders: Vec<&PathBuf> = moved
+            .keys()
+            .filter(|path| self.folders.contains(*path))
+            .collect();
         for path in &paths {
             if self.folders.contains(path) {
                 self.drop_folders(path);
@@ -614,12 +634,64 @@ impl Tree {
             self.look_outside(&mut delta);
         }
         self.look_at_ignored_configs(&paths, &mut delta);
+        self.doubt_what_moved(&moved, &moved_folders, &mut delta);
         self.python.follow(
             &self.root,
             &delta,
             self.files.keys().chain(self.outside.keys()),
         );
         Ok(delta)
+    }
+
+    fn doubt_what_moved(
+        &mut self,
+        moved: &BTreeMap<PathBuf, bool>,
+        folders: &[&PathBuf],
+        delta: &mut Delta,
+    ) {
+        for folder in folders {
+            let inside = self.files.range((*folder).clone()..).map(|(file, _)| file);
+            let inside = inside.take_while(|file| file.starts_with(folder));
+            let same = inside
+                .filter(|file| !delta.created.contains(*file) && !delta.changed.contains(*file));
+            let same: Vec<PathBuf> = same.cloned().collect();
+            delta.unseen.extend(same);
+        }
+        for (path, may_be_folder) in moved {
+            if self.is_noise(path) || delta.names(path) {
+                continue;
+            }
+            if let Some(known) = self.files.get(path) {
+                if known.stamp.is_some_and(|stamp| stamp.changed.is_none()) {
+                    _ = delta.unseen.insert(path.clone());
+                }
+                continue;
+            }
+            if path.symlink_metadata().is_ok()
+                || depends::is_made_by_a_linter(path)
+                || is_a_draft(path)
+                || !self.would_be_listed(path)
+            {
+                continue;
+            }
+            if has_plain_extension(path) {
+                _ = delta.unseen.insert(path.clone());
+            } else if *may_be_folder {
+                _ = delta.unseen.insert(path.clone());
+                _ = self.passed_folders.insert(path.clone());
+            }
+        }
+    }
+
+    fn would_be_listed(&self, path: &Path) -> bool {
+        path.ancestors()
+            .skip(1)
+            .find(|folder| folder.exists())
+            .is_some_and(|folder| self.folders.contains(folder))
+    }
+
+    pub(super) fn take_passed_folders(&mut self) -> BTreeSet<PathBuf> {
+        std::mem::take(&mut self.passed_folders)
     }
 
     pub(super) fn has_printed(&mut self, line: String) {
@@ -758,6 +830,20 @@ impl Tree {
     pub(super) fn is_watched(&self, path: &Path) -> bool {
         self.files.contains_key(path)
     }
+}
+
+fn is_a_draft(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| DRAFTS.iter().any(|draft| extension == *draft))
+}
+
+fn has_plain_extension(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        extension
+            .as_encoded_bytes()
+            .iter()
+            .all(u8::is_ascii_alphanumeric)
+    })
 }
 
 fn beneath<'a>(set: &'a BTreeSet<PathBuf>, path: &'a Path) -> impl Iterator<Item = &'a PathBuf> {

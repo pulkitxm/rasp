@@ -238,3 +238,20 @@ fn a_file_that_came_and_went_while_the_whole_project_was_linted() {
     let last = watch.quiet(SILENCE).pop().unwrap_or(last);
     assert!(last.has(" 0 remaining"), "{}", watch.seen.join("\n"));
 }
+
+#[test]
+fn a_file_that_was_only_there_while_a_linter_read_it() {
+    while_nobody_looks(&[], 0, "echo found > late.sh", "rm late.sh");
+}
+
+#[test]
+fn a_folder_that_was_away_while_a_linter_read_it() {
+    let files = [("sub/lib.sh", "found\n")];
+    while_nobody_looks(&files, 1, "mv sub ../sub", "mv ../sub sub");
+}
+
+#[test]
+fn a_folder_that_was_only_there_while_a_linter_read_it() {
+    let away = "mkdir late; echo found > late/lib.sh";
+    while_nobody_looks(&[], 0, away, "rm -r late");
+}
