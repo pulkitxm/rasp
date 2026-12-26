@@ -34,6 +34,10 @@ fn turns() -> MutexGuard<'static, Turns> {
     TURNS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+pub fn updated_files() -> usize {
+    turns().saved.len()
+}
+
 pub(crate) fn mark(text: &[u8]) -> u64 {
     let mut hasher = DefaultHasher::new();
     hasher.write(text);

@@ -94,7 +94,8 @@ module Dedent
   CONTINUED = /(?<!\\)(?:\\\\)*\\\z/
   CODE = /\#\{[^}]*\}/
   ESCAPED = /\A\\([ \t]+)/
-  WRITTEN_OUT = /\A\#\{'([ \t]*)'\}\z/
+  WRITTEN_OUT = /\A\#\{'([ \t]*)[[:space:]]*'\}\z/
+  READS_AS_BLANK = /\A[[:space:]]*(?:\\(?:[fnrstv]|x\h+|u(?:\h+|\{[\h ]*\})|[0-7]+|[[:space:]])[[:space:]]*)*\z/
 
   class << self
     def told(ast, without_code: false)
@@ -126,6 +127,22 @@ module Dedent
       texts.empty? || texts.any?(CONTINUED) || widths(lines) != widths(without)
     end
 
+    def body(node)
+      body = node.loc.heredoc_body
+      buffer = body.source_buffer
+      first = body.line
+      first -= 1 while first - 1 > node.first_line && buffer.source_line(first - 1).match?(CONTINUED)
+      first == body.line ? body : buffer.line_range(first).join(body)
+    end
+
+    def reads_as_blank?(line)
+      line.match?(READS_AS_BLANK)
+    end
+
+    def joins_a_literal?(node)
+      node.parent&.dstr_type? || false
+    end
+
     private
 
     def masked(part)
@@ -138,6 +155,7 @@ module Dedent
       lines = text_lines(node)
       parts = indentation(node, lines)
       parts += [lines.map(&:lstrip)] if raw?(node)
+      parts += [node.source, body(node).source] if joins_a_literal?(node)
       node.source.match?(/\s/) ? [node.source, *parts] : parts
     end
 
@@ -159,8 +177,13 @@ module Dedent
       text = line[indent.size..-1]
       written = text[WRITTEN_OUT, 1]
       left = indent[cut(indent, limit)..-1] + written.to_s + text[ESCAPED, 1].to_s
-      missing = limit - width(indent, 0)
-      text.start_with?('\\') && missing.positive? ? [left, missing] : left
+      column = width(indent, 0)
+      missing = limit - column
+      return left unless text.start_with?('\\')
+
+      is_blank = reads_as_blank?(text)
+      tab_stop = column % 8 if missing.positive? && text.match?(/\A\\[tux0-7]/)
+      missing.positive? || is_blank ? [left, missing, is_blank, tab_stop] : left
     end
 
     def last_line(node)
@@ -186,7 +209,7 @@ module Dedent
     end
 
     def text_lines(node)
-      lines = (node.loc.heredoc_body.line...node.loc.heredoc_end.line).to_a - code_lines(node) - inner_lines(node)
+      lines = (body(node).line...node.loc.heredoc_end.line).to_a - code_lines(node) - inner_lines(node)
       lines.map { |line| node.source_range.source_buffer.source_line(line) }
     end
 
@@ -243,7 +266,8 @@ module KeepLiteralText
     def inside_string_ranges(node)
       return super unless node.is_a?(Parser::AST::Node)
 
-      super + KeepLiteralText.insides(node)
+      heredocs = node.each_node(:str, :dstr, :xstr).select(&:heredoc?)
+      super + KeepLiteralText.insides(node) + heredocs.map { |text| Dedent.body(text) }
     end
   end
 
@@ -279,8 +303,13 @@ module KeepLiteralText
     end
 
     def blank_text?(range, heredoc)
-      return false unless range.source_line.strip.empty?
-      return Dedent.counts_blank_lines?(heredoc) if heredoc.source.start_with?('<<~')
+      return true if Dedent.joins_a_literal?(heredoc)
+
+      line = range.source_line
+      if heredoc.source.start_with?('<<~')
+        return Dedent.reads_as_blank?(line) && Dedent.counts_blank_lines?(heredoc)
+      end
+      return false unless line.strip.empty?
 
       whitespace_is_indentation?(range, indent_level(heredoc.loc.heredoc_body.source))
     end

@@ -660,6 +660,26 @@ fn new_package_refuses_an_uneditable_pnpm_list_before_writing() {
 }
 
 #[test]
+fn a_new_package_needs_no_formatting() {
+    for base in ["", "tsconfig.json", "tsconfig.base.json"] {
+        let dir = pnpm_repo();
+        let root = dir.path();
+        if !base.is_empty() {
+            write(root, base, "{}\n");
+        }
+        drop(ok(
+            root,
+            &["new", "package", "button", "--dir", "made/button"],
+        ));
+        let config = read(root, "made/button/tsconfig.json");
+        let config: Value = serde_json::from_str(&config).unwrap();
+        assert_eq!(config["include"], serde_json::json!(["src"]), "{base}");
+        assert_eq!(config["extends"].is_string(), !base.is_empty(), "{base}");
+        drop(ok(root, &["fmt", "--check", "made"]));
+    }
+}
+
+#[test]
 fn new_package_rust_py_and_npm() {
     let dir = repo();
     let root = dir.path();

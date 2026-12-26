@@ -480,6 +480,10 @@ fn a_folder_that_cannot_be_read_does_not_end_the_watch() {
     project.write("a.js", "debugger;\n");
     drop(watch.until(|summary| summary.names("a.js:1:1")));
     std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(watch.interrupt().code(), Some(0), "{:?}", watch.seen);
+    drop(watch.quiet(Duration::from_secs(60)));
+    let repeated = |line: &String| line.starts_with("stderr warning: cannot read closed");
+    assert!(!watch.seen.iter().any(repeated), "{:?}", watch.seen);
 }
 
 #[test]
