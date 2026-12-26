@@ -58,3 +58,19 @@ fn a_followed_link_to_a_parent_of_the_start_folder_lists_what_is_behind_it() {
         ["own.txt", "up/beside/found.txt", "up/start/own.txt",]
     );
 }
+
+#[test]
+fn a_refused_batch_command_shows_how_rasp_files_is_used() {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["files", "-X", "echo", "{}", "{}"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "error: Only one placeholder allowed for batch commands\n\n\
+         Usage: rasp files [OPTIONS] [pattern] [path]...\n\n\
+         For more information, try '--help'.\n"
+    );
+}

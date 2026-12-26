@@ -655,7 +655,11 @@ impl clap::FromArgMatches for Exec {
                     .map(CommandSet::new_batch)
             })
             .transpose()
-            .map_err(|e| clap::Error::raw(ErrorKind::InvalidValue, e))?;
+            .map_err(|e| {
+                let mut files =
+                    FilesArgs::augment_args(Command::new("files").bin_name("rasp files"));
+                clap::Error::raw(ErrorKind::InvalidValue, e).format(&mut files)
+            })?;
         Ok(Self { command })
     }
 
