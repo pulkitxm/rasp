@@ -364,3 +364,27 @@ fn comment_rules_read_markup_and_script_blocks_but_skip_literals() {
         run.both()
     );
 }
+
+#[test]
+fn examples_and_placeholders_of_tokens_are_no_secrets() {
+    let example = "16C7e42F292c6912E7710c838347Ae178B4a";
+    let files = [
+        ("aws.md", ["AKIA", "IOSFODNN7EXAMPLE"].concat()),
+        ("session.md", ["ASIA", "IOSFODNN7EXAMPLE"].concat()),
+        ("github.json", ["ghu_", example].concat()),
+        ("filled.json", ["ghp_", &"X".repeat(36)].concat()),
+        ("gitlab.rst", ["glpat-", &"X".repeat(20)].concat()),
+        ("slack.env", ["xoxb-", "your-bot-token"].concat()),
+        (
+            "slack.java",
+            ["xoxp-", &"X".repeat(10), "-", &"X".repeat(12)].concat(),
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    for (file, token) in &files {
+        std::fs::write(dir.path().join(file), format!("token: {token}\n")).unwrap();
+    }
+    let run = compact(dir.path(), &["--rule", "secrets"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    assert!(!run.stdout.contains("[secrets]"), "{}", run.both());
+}

@@ -236,7 +236,7 @@ fn count_key_chars(text: &str) -> usize {
     count
 }
 
-fn is_filled_up(key: &str) -> bool {
+pub(super) fn is_filled_up(key: &str) -> bool {
     let start = key
         .get(..key.floor_char_boundary(FILLED_FROM_START))
         .unwrap_or(key);
