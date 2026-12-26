@@ -411,7 +411,7 @@ struct Graph<'r> {
     mappings: Vec<alias::Mapping>,
     nodes: Vec<Node>,
     index: HashMap<PathBuf, usize>,
-    workspace_dirs: Vec<(PathBuf, usize)>,
+    workspace_dirs: HashMap<PathBuf, usize>,
     workspace_names: HashMap<String, usize>,
     workspace_paths: Vec<PathBuf>,
     string_files: HashSet<PathBuf>,
@@ -520,6 +520,10 @@ fn sanitize(specifier: &str) -> &str {
         .unwrap_or(specifier)
 }
 
+fn holder(dirs: &HashMap<PathBuf, usize>, path: &Path) -> Option<usize> {
+    path.ancestors().find_map(|dir| dirs.get(dir)).copied()
+}
+
 impl Graph<'_> {
     fn gitignore(&self, dir: &Path) -> Arc<Gitignore> {
         let mut known = self
@@ -576,10 +580,7 @@ impl Graph<'_> {
     }
 
     fn owner(&self, path: &Path) -> Option<usize> {
-        self.workspace_dirs
-            .iter()
-            .find(|(dir, _)| path.starts_with(dir))
-            .map(|(_, ws)| *ws)
+        holder(&self.workspace_dirs, path)
     }
 
     fn resolve(&self, from: &Path, specifier: &str) -> Result<PathBuf, bool> {
@@ -2983,13 +2984,12 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     } else {
         Patterns::new(&config.root.ignore)
     };
-    let mut workspace_dirs: Vec<(PathBuf, usize)> = workspaces
+    let workspace_dirs: HashMap<PathBuf, usize> = workspaces
         .iter()
         .enumerate()
+        .rev()
         .map(|(i, w)| (w.dir.clone(), i))
         .collect();
-    workspace_dirs.sort_by_key(|(d, _)| std::cmp::Reverse(d.as_os_str().len()));
-
     let owned_dirs: HashSet<PathBuf> = workspaces.iter().map(|w| w.dir.clone()).collect();
     let Files {
         own: all_files,
@@ -2999,18 +2999,18 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     } = project_files(root, &owned_dirs);
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
     for file in all_files {
-        if let Some((dir, ws)) = workspace_dirs.iter().find(|(d, _)| file.starts_with(d))
-            && let Some(list) = owned.get_mut(*ws)
+        if let Some(ws) = holder(&workspace_dirs, &file)
+            && let (Some(ws), Some(list)) = (workspaces.get(ws), owned.get_mut(ws))
         {
-            let rel = rel_path(dir, &file);
+            let rel = rel_path(&ws.dir, &file);
             list.push((file, rel));
         }
     }
 
     let mut tsconfigs: Vec<Vec<PathBuf>> = vec![Vec::new(); workspaces.len()];
     for path in all_tsconfigs {
-        let holder = workspace_dirs.iter().find(|(dir, _)| path.starts_with(dir));
-        if let Some(list) = holder.and_then(|(_, ws)| tsconfigs.get_mut(*ws)) {
+        let holder = holder(&workspace_dirs, &path);
+        if let Some(list) = holder.and_then(|ws| tsconfigs.get_mut(ws)) {
             list.push(path);
         }
     }
