@@ -238,10 +238,12 @@ impl Running {
         !self.fixing.is_empty()
     }
 
-    pub(super) fn end_of_fixes(&mut self) {
-        for path in std::mem::take(&mut self.fixing) {
-            _ = self.job.foreign.remove(&path);
+    pub(super) fn end_of_fixes(&mut self) -> BTreeSet<PathBuf> {
+        let fixed = std::mem::take(&mut self.fixing);
+        for path in &fixed {
+            _ = self.job.foreign.remove(path);
         }
+        fixed
     }
 
     pub(super) fn give_way(&self) {

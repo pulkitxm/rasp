@@ -334,7 +334,11 @@ impl<'a> Session<'a> {
     fn hear_of_fixes(&mut self, failed: Vec<Failure>) -> Result<bool> {
         self.untold.extend(failed);
         if let Some(running) = &mut self.running {
-            running.end_of_fixes();
+            let mut fixed = running.end_of_fixes();
+            fixed.retain(|path| !self.own().holds(path, self.tree.content(path)));
+            for path in &fixed {
+                self.tree.forget_content(path);
+            }
         }
         self.look_again_later()?;
         self.release_held()

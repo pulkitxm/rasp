@@ -772,6 +772,23 @@ fn a_file_that_is_away_right_after_its_fix_is_checked_when_it_is_back() {
 }
 
 #[test]
+fn a_text_that_is_saved_again_right_after_a_job_fixed_it_is_fixed_again() {
+    let mut explorer = Explorer::open(Events::default(), false);
+    let world = Arc::clone(&explorer.world);
+    world.act(&mut world.events(), BreakTheTools);
+    world.act(&mut world.events(), Save(RS));
+    explorer.take(Step::HearOfChanges);
+    assert!(!explorer.session.before_waiting().unwrap());
+    world.act(&mut world.events(), MendTheTools);
+    explorer.take(Step::LetTheJobWork);
+    let fixed = std::fs::read_to_string(world.root.join(RS));
+    assert_eq!(fixed.unwrap(), "XY1");
+    world.act(&mut world.events(), SaveTheSame(RS));
+    assert_eq!(explorer.run(), None);
+    drop(explorer.close());
+}
+
+#[test]
 fn a_new_file_is_fixed_when_its_event_was_lost() {
     let mut explorer = Explorer::open(Events::default(), false);
     explorer.world.put("c.js", "CLF1");
