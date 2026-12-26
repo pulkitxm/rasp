@@ -352,8 +352,7 @@ fn step(
     };
     match fault {
         Fault::UnknownModule(name) => {
-            let reason = format!("Checkstyle 14.5.0 has no module `{name}`");
-            leave_out(text, faulty.or_else(|| named(name))?, &reason)
+            leave_out(text, faulty.or_else(|| named(name))?, &unknown(name))
         }
         Fault::UnknownProperty { owner, name } => {
             let owner = simple(owner);
@@ -445,18 +444,43 @@ pub(crate) struct Places<'v> {
 pub(crate) fn without_java(text: &str, places: &Places<'_>) -> Option<(String, Vec<LeftOut>)> {
     let mut text = without_mark(text).to_owned();
     let mut left_out = Vec::new();
-    for _ in 0..MAX_STEPS_WITHOUT_JAVA {
-        let Some((place, fault)) = found(&elements(&text)?, places) else {
+    let mut steps = 0;
+    while steps < MAX_STEPS_WITHOUT_JAVA {
+        let all = elements(&text)?;
+        let faults = found(&all, places);
+        let Some((place, fault)) = faults.first() else {
             return Some((text, left_out));
         };
-        let (next, note) = step(&text, &fault, Some(place), places.folder)?;
-        text = next;
-        left_out.extend(note);
+        let mut unknown = Vec::new();
+        for (place, fault) in &faults {
+            let (Some(item), Fault::UnknownModule(name)) = (all.get(*place), fault) else {
+                break;
+            };
+            if unknown
+                .last()
+                .is_none_or(|(last, _): &(&Element, _)| last.end <= item.start)
+            {
+                unknown.push((item, name));
+            }
+        }
+        steps += unknown.len().max(1);
+        if unknown.is_empty() {
+            let (next, note) = step(&text, fault, Some(*place), places.folder)?;
+            text = next;
+            left_out.extend(note);
+            continue;
+        }
+        for (item, name) in &unknown {
+            left_out.push(note_on(&text, item, &self::unknown(name))?);
+        }
+        for (item, _) in unknown.iter().rev() {
+            text = blanked(&text, item.start, item.end)?;
+        }
     }
     None
 }
 
-fn found(all: &[Element], places: &Places<'_>) -> Option<(usize, Fault)> {
+fn found(all: &[Element], places: &Places<'_>) -> Vec<(usize, Fault)> {
     let mut is_ignored = vec![false; all.len()];
     for item in all.iter().filter(|item| item.name == "severity") {
         if item.value.eq_ignore_ascii_case("ignore")
@@ -481,9 +505,22 @@ fn found(all: &[Element], places: &Places<'_>) -> Option<(usize, Fault)> {
         .iter()
         .enumerate()
         .filter_map(|(at, item)| Some((at, unset(item, places)?)));
-    let fault = unset.next();
-    let fault = fault.or_else(|| faults().find(|fault| !is_move(fault)));
-    fault.or_else(|| faults().next())
+    if let Some(fault) = unset.next() {
+        return vec![fault];
+    }
+    let mut others = faults().filter(|fault| !is_move(fault));
+    let Some(first) = others.next() else {
+        return faults().take(1).collect();
+    };
+    let is_unknown = |(_, fault): &(usize, Fault)| matches!(fault, Fault::UnknownModule(_));
+    let more = is_unknown(&first).then(|| others.take_while(is_unknown));
+    std::iter::once(first)
+        .chain(more.into_iter().flatten())
+        .collect()
+}
+
+fn unknown(name: &str) -> String {
+    format!("Checkstyle 14.5.0 has no module `{name}`")
 }
 
 fn unset(item: &Element, places: &Places<'_>) -> Option<Fault> {
@@ -574,16 +611,20 @@ fn blanked(text: &str, start: usize, end: usize) -> Option<String> {
     ))
 }
 
-fn leave_out(text: &str, item: &Element, reason: &str) -> Option<(String, Option<LeftOut>)> {
+fn note_on(text: &str, item: &Element, reason: &str) -> Option<LeftOut> {
     let what = if item.module {
         format!("the rule `{}`", simple(&item.name))
     } else {
         format!("the property `{}`", item.name)
     };
-    let note = LeftOut {
+    Some(LeftOut {
         line: line_of(text, item.start)?,
         message: format!("rasp left out {what}: {reason}"),
-    };
+    })
+}
+
+fn leave_out(text: &str, item: &Element, reason: &str) -> Option<(String, Option<LeftOut>)> {
+    let note = note_on(text, item, reason)?;
     Some((blanked(text, item.start, item.end)?, Some(note)))
 }
 
@@ -721,6 +762,41 @@ mod tests {
         let (text, notes) = repaired(&GONE.repeat(300));
         assert_eq!(text, "<module name=\"Checker\"></module>");
         assert_eq!(notes.len(), 300);
+    }
+
+    #[test]
+    fn unknown_rules_are_left_out_in_the_order_of_the_file() {
+        let place = |line: &str| format!("\n{line}");
+        let nested = r#"<module name="GoneB"><module name="GoneC"/></module>"#;
+        let property =
+            r#"<module name="NewlineAtEndOfFile"><property name="no" value="1"/></module>"#;
+        let kept = r#"<module name="NewlineAtEndOfFile"></module>"#;
+        let last = r#"<module name="GoneD"/>"#;
+        let rules = [GONE, nested, property, last].map(place).concat();
+        let text = format!("<module name=\"Checker\">{rules}</module>");
+        let places = Places {
+            folder: Path::new("rules"),
+            value: &|_| None,
+            has_file: &|_| true,
+        };
+        let (text, notes) = without_java(&text, &places).expect("the rules can be repaired");
+        assert_eq!(
+            text,
+            format!("<module name=\"Checker\">\n\n\n{kept}\n</module>")
+        );
+        let notes: Vec<_> = notes
+            .iter()
+            .map(|note| {
+                (
+                    note.line,
+                    note.message.split('`').nth(1).unwrap_or_default(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            notes,
+            [(2, "NoSuchRule"), (3, "GoneB"), (4, "no"), (5, "GoneD")]
+        );
     }
 
     #[test]
