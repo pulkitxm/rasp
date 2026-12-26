@@ -18,6 +18,14 @@ pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
     _ = enter(&UNCHECKED, path, reason);
 }
 
+pub(crate) fn leaves_out_video(path: &Path) -> bool {
+    let is_video = rasp_write::read(path).is_ok_and(|bytes| crate::engine::is_video(&bytes));
+    if is_video {
+        _ = leave_out(path, "binary");
+    }
+    is_video
+}
+
 pub(crate) fn text(path: &Path) -> Option<String> {
     or_named(path, crate::engine::read_text(path))
 }

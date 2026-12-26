@@ -1387,6 +1387,7 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
     let results = run_bounded(work, jobs, |(share, home, files, track)| {
         let linter = &share.0;
         let timer = crate::timings::Timer::start();
+        let _patience = crate::child::patience(linter.tool(), files.len());
         let linted = match linter {
             Linter::Actionlint => Ok(actions::lint(root, &files, &lintable.without_shellcheck)),
             Linter::Java => {
@@ -1462,8 +1463,6 @@ fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let reports_bytes = linter == Linter::Dart && dart::available();
     let is_text = if TEXT_ONLY.contains(&linter) && !reports_bytes {
         rasp_write::read(file).map(|bytes| engine::decode(bytes).is_some())
-    } else if linter == Linter::Mago {
-        rasp_write::read(file).map(|bytes| php::is_wide(&bytes) || !engine::is_binary(&bytes))
     } else {
         rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).map(|_| true)
     };

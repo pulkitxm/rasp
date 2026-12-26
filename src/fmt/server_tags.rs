@@ -36,7 +36,10 @@ fn outside_browser_code(html: &str) -> String {
         let start = at + open;
         let rest = html.get(start..).unwrap_or_default();
         at = start + 1;
-        let end = if rest.starts_with("<!--") {
+        let is_comment = rest
+            .strip_prefix("<!--")
+            .is_some_and(|inside| !inside.starts_with(['[', '>']));
+        let end = if is_comment {
             comment_ends.next(start + 4, |from| {
                 let end = from + html.get(from..)?.find("-->")? + 3;
                 Some((end - 3, end))
@@ -112,6 +115,19 @@ pub(super) fn has_in(variant: HtmlishVariant, html: &str) -> bool {
     has(html) || is_cms_page(variant, html)
 }
 
+pub(super) fn format<E>(
+    variant: HtmlishVariant,
+    html: &str,
+    format: impl Fn(&str) -> Result<String, E>,
+) -> Option<String> {
+    let is_page = matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml);
+    if !is_page || is_cms_page(variant, html) {
+        return None;
+    }
+    super::template::format_server_html(html, format)
+        .filter(|formatted| !is_cms_page(variant, formatted))
+}
+
 pub(super) fn is_cms_page(variant: HtmlishVariant, html: &str) -> bool {
     matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml)
         && !html
@@ -139,6 +155,7 @@ mod tests {
             "<%inherit file=\"main.html\" />\n<p>x</p>",
             "<script>\nvar a = JSON.parse('<%- data %>');\n</script>",
             "<ul>\n  % for item in items:\n  <li>x</li>\n  % endfor\n</ul>",
+            "<!--[if IE]><script src=<%= url %>></script><![endif]-->",
             "url = \"/blog\"\n\n[posts]\n==\n<p>x</p>",
             "==\r\n<p>x</p>",
         ] {

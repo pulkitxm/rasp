@@ -724,6 +724,16 @@ struct CrateError {
 }
 
 impl CrateError {
+    fn order(&self) -> impl Ord + '_ {
+        (
+            &self.manifest,
+            &self.unit,
+            &self.path,
+            self.place,
+            &self.text,
+        )
+    }
+
     fn is_outside(&self, wanted: &BTreeSet<String>) -> bool {
         self.stops && self.place.is_some() && !wanted.contains(&self.path)
     }
@@ -1450,6 +1460,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     if let Some(output) = &untested {
         run.read(root, workspace, output, None);
     }
+    run.errors.sort_by(|a, b| a.order().cmp(&b.order()));
     run.read_manifest_lints(root, workspace, &said);
     let has_error = run.has_error();
     run.trouble = no_target

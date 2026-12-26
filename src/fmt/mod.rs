@@ -548,7 +548,12 @@ fn format_kind(
                 _ => None,
             };
             if page.is_some_and(|page| server_tags::has_in(page, text)) {
-                return Ok(leave());
+                let format = |text: &str| oxc::format(options, language, text);
+                let formatted = match language {
+                    oxc::Language::Html(variant) => server_tags::format(variant, text, format),
+                    _ => None,
+                };
+                return Ok(formatted.unwrap_or_else(leave));
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
@@ -1126,7 +1131,11 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
 }
 
 pub(crate) fn skips_the_name(rel: &str) -> bool {
-    engine::skip_by_name(rel) && Kind::detect(rel) != Some(RUST)
+    name_skip(rel).is_some() && Kind::detect(rel) != Some(RUST)
+}
+
+fn name_skip(rel: &str) -> Option<&'static str> {
+    engine::name_skip(rel).or_else(|| crate::keep::is_a_lockfile(rel).then_some("lock file"))
 }
 
 pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bool> {
@@ -1533,7 +1542,7 @@ impl Unformattable {
 }
 
 fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
-    if let Some(reason) = engine::name_skip(rel)
+    if let Some(reason) = name_skip(rel)
         && (!asked || reason == "lock file" || Kind::detect(rel).is_some())
     {
         let known = asked || reason == "lock file" || Kind::detect(rel).is_some_and(Kind::native);

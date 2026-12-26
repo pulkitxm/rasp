@@ -401,6 +401,13 @@ fn chunks<'a>(root: &'a Path, files: &'a [PathBuf], most: usize) -> Vec<Chunk<'a
     projects
         .into_iter()
         .flat_map(|(dir, files)| {
+            let (huge, others): (Vec<_>, Vec<_>) =
+                files.into_iter().partition(|file| is_huge(file));
+            let alone = huge.into_iter().map(|file| vec![file]);
+            let together = (!others.is_empty()).then_some(others);
+            alone.chain(together).map(move |files| (dir, files))
+        })
+        .flat_map(|(dir, files)| {
             let names = files.iter().map(|file| argument(dir, file)).collect();
             let mut left = files.into_iter();
             batches::within_args(names, most)
@@ -1683,6 +1690,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             failure(first_of(&files), reason)
         }));
     Ok(linted)
+}
+
+const HUGE_FILE: u64 = 1024 * 1024;
+
+fn is_huge(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|file| file.len() > HUGE_FILE)
 }
 
 const MOST_LINTED: usize = if cfg!(windows) { 256 } else { 8192 };
