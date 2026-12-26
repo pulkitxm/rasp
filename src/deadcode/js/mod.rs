@@ -2156,9 +2156,9 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
     };
     for entry in read.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let is_template = ["template", "sample", "example"]
-            .iter()
-            .any(|word| name.contains(word));
+        let is_template = name
+            .split(['.', '-', '_'])
+            .any(|word| ["template", "sample", "example"].contains(&word));
         if is_template
             || !(name.starts_with("tsconfig") || name.starts_with("jsconfig"))
             || !name.ends_with(".json")
