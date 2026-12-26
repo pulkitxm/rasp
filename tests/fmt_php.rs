@@ -656,6 +656,12 @@ fn unusual_files_keep_their_text() {
             "<?php\n\n$ünï = '日本語 é';\n",
         ),
         ("text.php", "no code\n", "no code\n"),
+        ("part.php", "no code", "no code"),
+        (
+            "link.php",
+            "<?php $a=url(); ?>\nmain/<?=$a?>/page",
+            "<?php $a = url(); ?>\nmain/<?= $a ?>/page",
+        ),
     ] {
         write(root, rel, source);
         let output = rasp(root, &["fmt", rel]);

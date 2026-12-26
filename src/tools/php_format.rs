@@ -17,7 +17,7 @@ use mago_formatter::presets::FormatterPreset;
 use mago_formatter::settings::RawFormatSettings;
 use mago_php_version::PHPVersion;
 use mago_span::HasSpan;
-use mago_syntax::cst::{Construct, Expression, Literal, Node, Program};
+use mago_syntax::cst::{Construct, Expression, Literal, Node, Program, Statement};
 use mago_syntax::lexer::Lexer;
 use mago_syntax::parser::parse_file_with_settings;
 use mago_syntax::settings::{LexerSettings, ParserSettings};
@@ -706,7 +706,10 @@ fn format_here(path: &Path, text: &str) -> Result<String> {
     } else {
         formatted.to_vec()
     };
-    let formatted = with_constants(formatted, &constants, short_tags)?;
+    let mut formatted = with_constants(formatted, &constants, short_tags)?;
+    if ends_in_an_open_line(program) {
+        formatted.truncate(formatted.trim_ascii_end().len());
+    }
     if formatted == text.as_bytes() {
         return Ok(text.to_owned());
     }
@@ -738,6 +741,13 @@ fn format_here(path: &Path, text: &str) -> Result<String> {
         bail!("mago would change the comments of this file, so it is left as it is");
     }
     Ok(String::from_utf8(output.contents.into_owned())?)
+}
+
+fn ends_in_an_open_line(program: &Program<'_>) -> bool {
+    matches!(
+        program.statements.last(),
+        Some(Statement::Inline(page)) if page.value.last().is_some_and(|byte| !byte.is_ascii_whitespace())
+    )
 }
 
 static CONSTANTS: LazyLock<Option<Regex>> =

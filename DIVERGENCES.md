@@ -2450,6 +2450,8 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
+The same goes for a page or template that ends with text and has no line break after it, such as a file that holds only `main/page`: mago adds a line break, which PHP prints, and rasp does not.
+
 ## PHP: a constant named `SELF` keeps its name
 
 Every CodeIgniter 3 project has `define('SELF', ...)` in its `index.php`. mago 1.66.3 takes the constant for the keyword and writes `echo SELF;` as `echo self;`, and PHP then stops with "Undefined constant". rasp keeps the name, and that of a constant named `PARENT`. In `SELF::create()`, `new SELF` and `$a instanceof SELF` the word means the class, and rasp prints it in lower case like mago.
