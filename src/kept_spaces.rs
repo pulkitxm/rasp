@@ -11,8 +11,6 @@ use crate::lang::Lang;
 use crate::plain::{self, Plain};
 use crate::rules::FileCtx;
 
-type Script = (Arc<Lexed>, Vec<(usize, usize)>);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Place {
     Comment,
@@ -43,6 +41,8 @@ struct YamlBlock<'a> {
     indent: Option<usize>,
     chomping: &'a str,
 }
+
+type Script = (Arc<Lexed>, Vec<(usize, usize)>);
 
 const fn is_strict(lang: Lang) -> bool {
     lang.is_js_family()

@@ -6,7 +6,7 @@ Work in progress. This file is kept current until the branch is ready.
 
 | Branch | Commit | Result |
 | --- | --- | --- |
-| wip-land-63 (`land-63` does not exist yet), which contains main 0f7815811 | dd8ae613e | base |
+| wip-land-63 (`land-63` does not exist yet) | dd8ae613e, later 836f8f262 | base; three files with the later one |
 | java-wide | 95f51f048 | no conflict |
 | kotlin-wide | fe878973a | one file, four places |
 
@@ -28,6 +28,12 @@ Merge with main ca7944cbe (#1017), four files:
 - `src/fmt/template.rs`: the test of land-63 and `follow_comment` of main both stay.
 - `src/keep.rs`: main's `POINTER` and `is_pointer`, with `marked` of land-63, which takes four arguments.
 
+Merge with wip-land-63 836f8f262, which had moved on, three files:
+
+- `src/deadcode/python/deps.rs`: land-63, which checks the depth once for scripts and notebooks.
+- `src/quoting.rs`, `src/kept_spaces.rs`: land-63. Both sides had repaired the same findings of clippy.
+- `tests/crash_proof.rs`: land-63, which expects an exact count. `tests/refused_threads.rs` and `tests/daemon.rs`: land-63 too, see below.
+
 ## Faults and fixes
 
 | Fault | Fix | Test |
@@ -46,11 +52,11 @@ Merge with main ca7944cbe (#1017), four files:
 Three tests and one more from main failed on the unfinished merge of land-63 (dd8ae613e), not through this batch:
 
 - `files_fixed_before_the_crash_are_still_counted` asked for `--fix-suggestions` alone, which only oxlint follows since main counts
-  fixes truthfully. It now asks for `--fix` too, as its sentence about Python files needs.
-- `a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it` and `check_and_spell_name_the_threads_they_could_not_start` made
-  threads fail with `RUST_MIN_STACK`. land-63 gives the threads that check files a stack of its own size, so nothing was refused any
-  more and `rasp check` simply worked. They now run with a limit of one process, which refuses the threads in truth. The kernel does
-  not hold root to that limit, so this part does nothing as root; it was run as another user.
+  fixes truthfully. land-63 has rewritten it with `--fix`, a script and a Kotlin file.
+- `a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it` and `check_and_spell_name_the_threads_they_could_not_start` make
+  threads fail with `RUST_MIN_STACK`. The threads that check files had a stack of a fixed size, so nothing was refused and `rasp check`
+  simply worked. This branch first ran both under a real limit, which does nothing as root. land-63 now gives those threads the stack that
+  `RUST_MIN_STACK` asks for, which repairs the cause, so the tests are back in their old form and check as root too.
 
 - `a_spotless_step_of_a_parent_in_the_local_maven_repository_is_followed`: failed on the way, on its second run. It showed the fault of
   the vanished notes above.
@@ -73,9 +79,7 @@ In this container, through the container and not through the code, repaired ther
 - **New and changed tests**, 34, and all of `tests/audit_pages.rs`, 68 together: 30 runs on idle and 30 on busy cores (a release build and three busy
   loops beside them), no failure in any.
 - **As a user that is not root**, 30 test binaries that take a permission away, among them `honest_files` (26 passed), `refused_threads`, `daemon`,
-  `watch`, `unchecked_files`, `kotlin_files`, `java_closed_files`, `jvm_left_files`: all pass. Three tests need something that only root has in this
-  container and say so: one mounts a small disk, one starts lychee, which cannot read the certificates in root's home, one runs
-  the Cargo in root's home by its full path. They pass as root.
+  `watch`, `unchecked_files`, `kotlin_files`, `java_closed_files`, `jvm_left_files`: RESULT_NOT_ROOT
 
 ## Survey of public projects
 

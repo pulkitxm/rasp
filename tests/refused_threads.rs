@@ -1,6 +1,5 @@
 #![cfg(target_os = "linux")]
 
-use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -60,24 +59,6 @@ fn without_threads(root: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
-fn is_root() -> bool {
-    std::fs::metadata("/proc/self").unwrap().uid() == 0
-}
-
-fn as_the_only_thread(root: &Path, args: &[&str]) -> Output {
-    Command::new("sh")
-        .args([
-            "-c",
-            "ulimit -p 1 2>/dev/null || ulimit -u 1; exec \"$0\" \"$@\"",
-            env!("CARGO_BIN_EXE_rasp"),
-        ])
-        .args(args)
-        .env("RASP_NO_DAEMON", "1")
-        .current_dir(root)
-        .output()
-        .unwrap()
-}
-
 #[test]
 fn lint_names_the_threads_it_could_not_start() {
     for is_git in [false, true] {
@@ -86,7 +67,7 @@ fn lint_names_the_threads_it_could_not_start() {
         let text = printed(&output);
         assert_eq!(output.status.code(), Some(2), "{text}");
         assert!(
-            text.contains("cannot start the threads that look for files"),
+            text.contains("cannot start the threads that check files"),
             "{text}"
         );
         assert_files(&root, &[]);
@@ -128,9 +109,6 @@ fn a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it() {
 
 #[test]
 fn check_and_spell_name_the_threads_they_could_not_start() {
-    if is_root() {
-        return;
-    }
     let word = ["t", "eh"].concat();
     let text = format!("{word} end  \n");
     for is_git in [false, true] {
@@ -146,7 +124,7 @@ fn check_and_spell_name_the_threads_they_could_not_start() {
             &["spell", "--fix"],
             &[],
         ] {
-            let output = as_the_only_thread(&root, args);
+            let output = without_threads(&root, args);
             let errors = String::from_utf8_lossy(&output.stderr);
             assert_eq!(
                 output.status.code(),

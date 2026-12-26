@@ -339,23 +339,22 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
             });
             let raw = raw.unwrap_or_default();
             let mut visitor = Imports::default();
-            let source = if path.extension().is_some_and(|e| e == "ipynb") {
-                let source = notebook_code(&raw);
-                let options = ParseOptions::from(PySourceType::Ipynb);
-                if let Some(reason) = crate::nesting::python_too_deep(&source) {
-                    crate::deadcode::too_deep(path, &reason);
-                } else if let Mod::Module(module) = parse_unchecked(&source, options).syntax() {
-                    visitor.visit_body(&module.body);
-                }
-                source
+            let is_notebook = path.extension().is_some_and(|e| e == "ipynb");
+            let source = if is_notebook {
+                notebook_code(&raw)
             } else {
-                if let Some(reason) = crate::nesting::python_too_deep(&raw) {
-                    crate::deadcode::too_deep(path, &reason);
-                } else if let Ok(parsed) = ruff_python_parser::parse_module(&raw) {
-                    visitor.visit_body(&parsed.syntax().body);
-                }
                 raw
             };
+            if let Some(reason) = crate::nesting::python_too_deep(&source) {
+                crate::deadcode::too_deep(path, &reason);
+            } else if is_notebook {
+                let options = ParseOptions::from(PySourceType::Ipynb);
+                if let Mod::Module(module) = parse_unchecked(&source, options).syntax() {
+                    visitor.visit_body(&module.body);
+                }
+            } else if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
+                visitor.visit_body(&parsed.syntax().body);
+            }
             let file = path
                 .strip_prefix(cwd)
                 .unwrap_or(path)
