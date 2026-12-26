@@ -432,7 +432,9 @@ fn a_macro_that_is_kept_leaves_the_rest_alone() {
     );
     assert_eq!(formatted(&text), text);
     let text = "fn g() {\n    m!( a => \"a\n   b\",\n c\n );\n}\n";
-    assert_eq!(formatted(text), text);
+    let moved = "fn g() {\n    m!( a => \"a\n   b\",\n    c\n    );\n}\n";
+    assert_eq!(formatted(text), moved);
+    assert_eq!(formatted(moved), moved);
 }
 
 #[test]
@@ -1042,8 +1044,9 @@ fn random_imports_keep_every_name_and_settle() {
         assert_eq!(format(&formatted, &config).unwrap(), formatted, "{text}");
         let (before, after) = (imported_paths(&text), imported_paths(&formatted));
         for path in &before {
-            let may_be_a_function =
-                !visibility.is_empty() || path.rsplit("::").next() == Some(called);
+            let names_a_crate = !path.contains("::") && granularity != "One";
+            let may_be_a_function = !visibility.is_empty() && !names_a_crate
+                || path.rsplit("::").next() == Some(called);
             assert!(
                 after.contains(path)
                     || !may_be_a_function && after.contains(&format!("{path}::self")),

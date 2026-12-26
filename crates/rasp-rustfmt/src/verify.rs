@@ -1,6 +1,7 @@
 /*! Written for rasp, not ported. MIT OR Apache-2.0, see `NOTICE`. */
 
 use crate::bug;
+use crate::comment::{custom_opener, is_custom_comment};
 use crate::count::Count;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,6 +41,17 @@ pub(crate) struct Source<'a> {
 impl<'a> Source<'a> {
     fn comment_texts(&self) -> Vec<&'a str> {
         self.comments.iter().map(|comment| comment.text).collect()
+    }
+
+    fn drop_lone_empty_comments(&mut self) {
+        let places: Vec<usize> = self.comments.iter().map(|comment| comment.at).collect();
+        let mut index = 0_usize;
+        self.comments.retain(|comment| {
+            let is_alone = places.get(index.wrapping_sub(1)) != Some(&comment.at)
+                && places.get(index.plus(1)) != Some(&comment.at);
+            index = index.plus(1);
+            !(is_alone && comment.text.trim_end() == "//")
+        });
     }
 }
 
@@ -123,6 +135,9 @@ fn difference(
     else {
         return Some("unbalanced delimiters".to_owned());
     };
+    for source in [&mut before, &mut after] {
+        source.drop_lone_empty_comments();
+    }
     let changed_comment = changed_comment(&before, &after, allowed);
     for source in [&mut before, &mut after] {
         if allowed.wildcards || allowed.impl_items || allowed.loop_semicolons {
@@ -294,10 +309,25 @@ fn all_lines(chunks: &[Vec<&str>]) -> Vec<String> {
 
 fn prose(chunks: &[Vec<&str>]) -> String {
     let mut out = String::new();
-    for line in chunks.iter().flatten().flat_map(|text| text.lines()) {
-        let line = line.trim().trim_end_matches("*/");
-        out.push_str(line.trim_start_matches(['/', '*', '!']).trim());
-        out.push(' ');
+    let mut opener = "";
+    for text in chunks.iter().flatten() {
+        let mut text = *text;
+        if let Some(rest) = text.strip_prefix(opener).filter(|_| !opener.is_empty()) {
+            text = rest;
+        } else if is_custom_comment(text) && custom_opener(text).ends_with(' ') {
+            opener = custom_opener(text).trim_end();
+        } else {
+            opener = "";
+        }
+        for line in text.lines() {
+            let line = line.trim().trim_end_matches("*/");
+            let line = line.trim_start_matches(['/', '*', '!']).trim();
+            let quoted = line
+                .strip_prefix('>')
+                .filter(|quoted| quoted.is_empty() || quoted.starts_with(' '));
+            out.push_str(quoted.unwrap_or(line));
+            out.push(' ');
+        }
     }
     out
 }
@@ -875,10 +905,15 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
     let mut start = 0;
     let mut previous = "";
     let mut may_lose_paren = false;
+    let mut in_import = false;
+    let mut before_item = 0;
     for (kind, token) in tokens(text) {
         let rest = text.get(start..).unwrap_or_default();
         let at = start;
         start = start.plus(token.len());
+        in_import = allowed.imports
+            && (in_import && token != ";"
+                || token == "use" && matches!(previous, "" | ";" | "{" | "}" | ")" | "]" | "pub"));
         if let TokenKind::LineComment { doc_style: Some(_) }
         | TokenKind::BlockComment {
             doc_style: Some(_), ..
@@ -888,6 +923,14 @@ fn telling_tokens(text: &str, allowed: Allowed) -> (usize, Vec<Cow<'_, str>>) {
         }
         if at < joined_until || is_trivia(kind) {
             continue;
+        }
+        if in_import {
+            found.truncate(before_item);
+            previous = token;
+            continue;
+        }
+        if matches!(token, ";" | "{" | "}") {
+            before_item = found.len();
         }
         let after_dot = previous == ".";
         let opens_rewritten = may_lose_paren && previous == "!";
@@ -983,10 +1026,43 @@ pub(crate) fn same_macro_tokens(before: &str, after: &str, config: &Config) -> b
             )
         },
     );
-    let (before, after) = (&before, &after);
+    let condensed = |text| {
+        if allowed.wildcards {
+            condensed_wildcards(text)
+        } else {
+            Cow::Borrowed(text)
+        }
+    };
+    let (before, after) = (&condensed(&before), &condensed(&after));
     let (before_closing, before) = telling_tokens(before, allowed);
     let (after_closing, after) = telling_tokens(after, allowed);
     after_closing <= before_closing && before == after
+}
+
+fn condensed_wildcards(text: &str) -> Cow<'_, str> {
+    if !text.contains('_') {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut tail = String::new();
+    let mut has_wildcard = false;
+    for (kind, token) in tokens(text) {
+        if is_trivia(kind) || matches!(token, "_" | "," | ".") {
+            has_wildcard |= matches!(token, "_" | ".");
+            tail.push_str(token);
+            continue;
+        }
+        out.push_str(if token == ")" && has_wildcard {
+            ".."
+        } else {
+            &tail
+        });
+        out.push_str(token);
+        tail.clear();
+        has_wildcard = false;
+    }
+    out.push_str(&tail);
+    Cow::Owned(out)
 }
 
 pub(crate) fn tokens(text: &str) -> impl Iterator<Item = (TokenKind, &str)> {

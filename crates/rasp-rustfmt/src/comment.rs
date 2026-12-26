@@ -20,7 +20,7 @@ use crate::utils::{
     trimmed_last_line_width, unicode_str_width,
 };
 
-fn is_custom_comment(comment: &str) -> bool {
+pub(crate) fn is_custom_comment(comment: &str) -> bool {
     if !comment.starts_with("//") {
         false
     } else if let Some(c) = comment.chars().nth(2) {
@@ -41,7 +41,7 @@ pub(crate) enum CommentStyle<'a> {
     Custom(&'a str),
 }
 
-fn custom_opener(s: &str) -> &str {
+pub(crate) fn custom_opener(s: &str) -> &str {
     s.lines().next().map_or("", |first_line| {
         first_line
             .find(' ')
