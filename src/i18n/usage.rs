@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use rayon::prelude::*;
 use regex::Regex;
@@ -97,7 +97,8 @@ pub(crate) struct Matcher {
     regex: Regex,
     #[cfg(feature = "js")]
     names: std::collections::HashSet<String>,
-    ruby: Regex,
+    extra: Vec<String>,
+    ruby: OnceLock<Regex>,
     segments: Option<std::collections::HashSet<String>>,
 }
 
@@ -109,7 +110,8 @@ impl Matcher {
         functions.sort_by_key(|f| std::cmp::Reverse(f.len()));
         Self {
             regex: call_regex(&functions),
-            ruby: ruby_regex(extra),
+            extra: extra.to_vec(),
+            ruby: OnceLock::new(),
             #[cfg(feature = "js")]
             names: functions.into_iter().collect(),
             segments: None,
@@ -421,7 +423,10 @@ fn scan_regex(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<
     });
     let mut seen_offsets = std::collections::HashSet::new();
     let is_ruby = matches!(ext, "erb" | "haml" | "slim" | "rb" | "jbuilder");
-    let calls = is_ruby.then(|| matcher.ruby.captures_iter(text));
+    let calls = is_ruby.then(|| {
+        let ruby = matcher.ruby.get_or_init(|| ruby_regex(&matcher.extra));
+        ruby.captures_iter(text)
+    });
     for captures in calls.into_iter().flatten() {
         let Some(literal) = [1, 2, 3].iter().find_map(|at| captures.get(*at)) else {
             continue;
