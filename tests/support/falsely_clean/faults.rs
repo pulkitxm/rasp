@@ -52,6 +52,13 @@ fn a_skipped_file_is_named_when_nothing_else_is_wrong() {
 }
 
 #[test]
+fn shellcheck_that_fails_without_a_comment_is_told() {
+    let project = project(&[("run.sh", b"#!/bin/sh\necho a\n")]);
+    stand_in(&project, "shellcheck", "echo '{\"comments\":[]}'; exit 1");
+    assert_refused(&rasp(&project, &["lint"]), "shellcheck");
+}
+
+#[test]
 fn a_source_with_a_zero_byte_is_named() {
     let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
     for command in ["check", "spell"] {
