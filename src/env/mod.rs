@@ -337,7 +337,9 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     }
     for (key, spec) in &config.vars {
         if key.is_empty() || key.contains(|c: char| c.is_whitespace() || matches!(c, '=' | '#')) {
-            anyhow::bail!("`{key}` under [env.vars] is not the name of a variable");
+            anyhow::bail!(
+                "`{key}` under [env.vars] is not the name of a variable; a name has no blank, `=` or `#`"
+            );
         }
         if let Err(problem) = spec.check_definition() {
             anyhow::bail!("[env.vars.{key}] {problem}");
@@ -419,11 +421,17 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .example
         .as_ref()
         .map_or_else(|| root.join(".env.example"), |e| root.join(e));
-    if config.example.is_some() && !example_path.is_file() {
-        anyhow::bail!(
-            "env example {} does not exist; it is named by `example` in [env]",
-            example_path.display()
-        );
+    if let Some(name) = config.example.as_ref().filter(|_| !example_path.is_file()) {
+        if !SKIPPED_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)) {
+            anyhow::bail!(
+                "env example {} does not exist; it is named by `example` in [env]",
+                example_path.display()
+            );
+        }
+        writeln!(
+            rasp_write::stderr().lock(),
+            "warning: the file of `example` in [env] does not exist yet: {name}"
+        )?;
     }
     if example_path.is_file() {
         files_checked += 1;

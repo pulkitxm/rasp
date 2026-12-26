@@ -283,6 +283,10 @@ fn unquote(text: &str) -> String {
     trimmed.to_owned()
 }
 
+fn unknown_option(option: &str) -> String {
+    format!("unknown @type option `{}`; use min= or max=", option.trim())
+}
+
 fn apply_type(spec: &mut VarSpec, value: &str) -> Result<(), String> {
     let (name, argument) = match value.split_once('(') {
         Some((name, rest)) => (
@@ -302,9 +306,9 @@ fn apply_type(spec: &mut VarSpec, value: &str) -> Result<(), String> {
         }
         (VarType::Regex, Some(pattern)) => spec.pattern = Some(unquote(pattern)),
         (VarType::String | VarType::Int | VarType::Float, Some(range)) => {
-            for part in range.split(',') {
+            for part in range.split(',').filter(|part| !part.trim().is_empty()) {
                 let Some((key, number)) = part.split_once('=') else {
-                    return Err(format!("unknown @type option `{}`", part.trim()));
+                    return Err(unknown_option(part));
                 };
                 let number: f64 = number
                     .trim()
@@ -313,7 +317,7 @@ fn apply_type(spec: &mut VarSpec, value: &str) -> Result<(), String> {
                 match key.trim() {
                     "min" | "minLength" => spec.min = Some(number),
                     "max" | "maxLength" => spec.max = Some(number),
-                    other => return Err(format!("unknown @type option `{other}`")),
+                    other => return Err(unknown_option(other)),
                 }
             }
         }

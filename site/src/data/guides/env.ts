@@ -84,7 +84,7 @@ const guide: CommandGuide = {
             ],
             [
               "`example`",
-              "The example file to keep in sync. Default: `.env.example`.",
+              "The example file to keep in sync. Default: `.env.example`. When it does not exist yet, rasp warns if its name ends like one, in `.example`, `.sample`, `.template`, `.dist` or `.defaults`, and stops with exit code `2` for any other name.",
             ],
             [
               "`schema`",
