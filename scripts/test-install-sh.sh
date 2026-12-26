@@ -209,6 +209,13 @@ check "already on PATH: goes straight to the next step" [ "$(tail -n 2 "$home.ou
 home="$(new_home no-tmpdir)"
 check "TMPDIR that is missing: the install still succeeds" install_into "$home" "$shell" TMPDIR="$work/none"
 
+home="$(new_home "line
+break")"
+install_into "$home" "$shell"
+file="$(startup_files "$home" "$shell" | head -n 2)"
+check "home with a line break: the startup file gets the line" [ "$(lines_matching "$file" "$(expected_line "$shell" "\$HOME/.rasp/bin")")" = 1 ]
+check "home with a line break: no file beside it" [ ! -e "$work/line" ]
+
 if [ "$(id -u)" != 0 ]; then
   home="$(new_home read-only)"
   file="$(startup_files "$home" "$shell" | head -n 1)"
