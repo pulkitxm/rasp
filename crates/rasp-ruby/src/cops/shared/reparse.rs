@@ -7,6 +7,7 @@ use crate::ast::{Child, Node};
 use crate::cop::Cx;
 use crate::cops::shared::nested_statements::NestedStatements;
 use crate::cops::shared::statement::{Corrected, Surroundings, changed_statement, check_alone};
+use crate::encoding;
 use crate::kind::Kind;
 use crate::outline::Statement;
 use crate::parse::{Parsed, parse};
@@ -390,6 +391,9 @@ impl<'a> Reparse<'a> {
             let parsed = parse(&source, cx.ruby);
             return self.parsed_tree(&parsed) == Some(corrected);
         }
+        if scope.is_some_and(|scope| has_bytes_of_its_own(cx, scope)) {
+            return false;
+        }
         let id = scope.map(Node::id);
         if !self.originals.contains_key(&id) {
             let tree = self.tree(scope.unwrap_or(root));
@@ -456,6 +460,14 @@ fn is_parsable<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> bool {
         None => corrector.process(),
     };
     parse(&cx.src.read_alike(corrected), cx.ruby).is_valid()
+}
+
+fn has_bytes_of_its_own(cx: &Cx<'_>, scope: Node<'_>) -> bool {
+    let is_raw = |node: Node<'_>| {
+        let has_bytes = |child| matches!(child, Child::Str(bytes) if !bytes.is_ascii());
+        node.children().any(has_bytes) && (cx.ruby >= 33 || !node.source().contains("\\u"))
+    };
+    encoding::is_binary(cx.src.text.as_bytes()) && scope.each_node().any(is_raw)
 }
 
 fn corrected_fragment(src: &Source, scope: Range<'_>, corrector: &Corrector<'_>) -> String {
