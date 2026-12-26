@@ -5,8 +5,8 @@ use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, BindingPattern, BlockStatement, CallExpression,
     ChainElement, ComputedMemberExpression, Expression, FormalParameter, Function,
     IdentifierReference, ImportDeclaration, JSXAttributeItem, JSXAttributeName, JSXAttributeValue,
-    JSXElementName, JSXOpeningElement, ObjectExpression, ObjectPropertyKind, PropertyKey,
-    StaticMemberExpression, StringLiteral, TemplateLiteral, VariableDeclarator,
+    JSXChild, JSXElement, JSXElementName, JSXOpeningElement, ObjectExpression, ObjectPropertyKind,
+    PropertyKey, StaticMemberExpression, StringLiteral, TemplateLiteral, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -106,6 +106,14 @@ fn keys_of(expression: &Expression<'_>, out: &mut Vec<Key>) {
             keys_of(&conditional.consequent, out);
             keys_of(&conditional.alternate, out);
         }
+        Expression::BinaryExpression(joined) if joined.operator.as_str() == "+" => {
+            let mut parts = Vec::new();
+            keys_of(&joined.left, &mut parts);
+            out.extend(parts.into_iter().map(|part| Key {
+                dynamic: true,
+                ..part
+            }));
+        }
         Expression::LogicalExpression(logical) => {
             keys_of(&logical.left, out);
             keys_of(&logical.right, out);
@@ -145,6 +153,32 @@ fn object_string(object: &ObjectExpression<'_>, name: &str) -> Option<Key> {
         let mut keys = Vec::new();
         keys_of(&property.value, &mut keys);
         keys.into_iter().next()
+    })
+}
+
+fn message_start(children: &[JSXChild<'_>]) -> Option<Key> {
+    let is_blank = |child: &&JSXChild<'_>| match child {
+        JSXChild::Text(text) => text.value.trim().is_empty(),
+        _ => false,
+    };
+    let mut parts = children.iter().filter(|child| !is_blank(child));
+    let JSXChild::Text(text) = parts.next()? else {
+        return None;
+    };
+    Some(Key {
+        value: text.value.split_whitespace().collect::<Vec<_>>().join(" "),
+        dynamic: parts.next().is_some(),
+        at: text.span.start,
+    })
+}
+
+fn has_property(object: &ObjectExpression<'_>, name: &str) -> bool {
+    object.properties.iter().any(|property| {
+        matches!(
+            property,
+            ObjectPropertyKind::ObjectProperty(property)
+                if property.key.static_name().is_some_and(|key| key.as_str() == Some(name))
+        )
     })
 }
 
@@ -252,6 +286,19 @@ impl Scanner<'_> {
             usage.alternatives = tails;
         }
         self.found.push(usage);
+    }
+
+    fn literal(&mut self, value: &str, at: u32) {
+        let is_a_key = keyish(value) || self.segments.is_some() && value.contains(' ');
+        if value.is_empty() || value.len() > 200 || !is_a_key || !self.known(value) {
+            return;
+        }
+        let usage = Usage {
+            soft: true,
+            unbound: true,
+            ..self.usage(value.to_owned(), at)
+        };
+        self.push(usage, true);
     }
 
     fn lookup(&self, name: &str) -> Option<&Binding> {
@@ -400,6 +447,12 @@ impl Scanner<'_> {
                 _ => None,
             })
             .filter(|k| !k.dynamic && !k.value.is_empty());
+        let context = call.arguments.iter().any(|argument| {
+            matches!(
+                argument.as_expression().map(Expression::get_inner_expression),
+                Some(Expression::ObjectExpression(object)) if has_property(object, "context")
+            )
+        });
         let mut keys = Vec::new();
         keys_of(first, &mut keys);
         for mut key in keys {
@@ -408,7 +461,20 @@ impl Scanner<'_> {
             {
                 key.value = format!("{}:{}", ns.value, key.value);
             }
+            let has_context = !key.dynamic && context;
             self.emit_key(key, scope.clone());
+            if has_context && let Some(last) = self.found.last_mut() {
+                let forms: Vec<String> = vec![format!("{}_", last.key)];
+                last.alternatives.clone_from(&forms);
+                let usage = Usage {
+                    key: String::new(),
+                    dynamic: true,
+                    soft: true,
+                    alternatives: forms,
+                    ..last.clone()
+                };
+                self.push(usage, true);
+            }
         }
         true
     }
@@ -491,6 +557,26 @@ impl<'a> Visit<'a> for Scanner<'_> {
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
         _ = self.translation_call(it);
         walk::walk_call_expression(self, it);
+    }
+
+    fn visit_jsx_element(&mut self, it: &JSXElement<'a>) {
+        let is_message = matches!(
+            &it.opening_element.name,
+            JSXElementName::Identifier(id) if id.name == "Trans"
+        ) || matches!(
+            &it.opening_element.name,
+            JSXElementName::IdentifierReference(id) if id.name == "Trans"
+        );
+        if is_message && let Some(key) = message_start(&it.children) {
+            let usage = Usage {
+                dynamic: key.dynamic,
+                soft: true,
+                unbound: true,
+                ..self.usage(key.value, key.at)
+            };
+            self.push(usage, false);
+        }
+        walk::walk_jsx_element(self, it);
     }
 
     fn visit_jsx_opening_element(&mut self, it: &JSXOpeningElement<'a>) {
@@ -606,15 +692,27 @@ impl<'a> Visit<'a> for Scanner<'_> {
         let Some(value) = it.value.as_str() else {
             return;
         };
-        if value.is_empty() || value.len() > 200 || !keyish(value) || !self.known(value) {
-            return;
+        self.literal(value, it.span.start + 1);
+    }
+
+    fn visit_template_literal(&mut self, it: &TemplateLiteral<'a>) {
+        let key = template_key(it);
+        if !self.consumed.contains(&it.span.start) {
+            if !key.dynamic {
+                self.literal(&key.value, key.at);
+            } else if key.value.contains(self.separator)
+                && keyish(key.value.trim_end_matches(['.', '_', '-']))
+            {
+                let usage = Usage {
+                    dynamic: true,
+                    soft: true,
+                    unbound: true,
+                    ..self.usage(key.value, key.at)
+                };
+                self.push(usage, true);
+            }
         }
-        let usage = Usage {
-            soft: true,
-            unbound: true,
-            ..self.usage(value.to_owned(), it.span.start + 1)
-        };
-        self.push(usage, true);
+        walk::walk_template_literal(self, it);
     }
 }
 
@@ -678,12 +776,15 @@ pub(crate) fn scan_blocks(
         };
         scanner.visit_program(&parsed.program);
         for at in std::mem::take(&mut scanner.unqualified) {
-            let alternatives = scanner
-                .found
-                .get(at)
-                .map_or_else(Vec::new, |u| scanner.qualify(&u.key));
+            let alternatives = scanner.found.get(at).map_or_else(Vec::new, |usage| {
+                std::iter::once(&usage.key)
+                    .chain(&usage.alternatives)
+                    .filter(|name| !name.is_empty() || !usage.soft)
+                    .flat_map(|name| scanner.qualify(name))
+                    .collect()
+            });
             if let Some(usage) = scanner.found.get_mut(at) {
-                usage.alternatives = alternatives;
+                usage.alternatives.extend(alternatives);
             }
         }
         found.append(&mut scanner.found);
