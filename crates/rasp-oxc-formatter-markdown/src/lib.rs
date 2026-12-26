@@ -17,6 +17,7 @@
 mod attribute_lines;
 mod context;
 mod format;
+mod math_labels;
 pub mod mdx;
 mod options;
 mod print;

@@ -22,6 +22,7 @@ use oxc_markdown_parser::{
 use crate::{
     attribute_lines::ends_in_attribute_line,
     context::{Container, DirectiveAround, MarkdownFormatContext},
+    math_labels::math_label,
     options::ProseWrap,
 };
 
@@ -632,6 +633,7 @@ fn is_open_math(math: &MathBlock<'_>, source: &str) -> bool {
     let fence = text.len() - text.trim_start_matches('$').len();
     let last = text.rsplit_once('\n').map_or("", |(_, line)| line);
     let end = last.trim_start_matches([' ', '\t', '>']);
+    let end = math_label(end).map_or(end, |label| &end[..end.len() - label.len()]);
     end.len() < fence || end.bytes().any(|byte| byte != b'$')
 }
 
@@ -1196,7 +1198,14 @@ fn write_math_block<'a>(math: &'a MathBlock<'a>, f: &mut MarkdownFormatter<'_, '
         // (`hard_line_break` would print nothing after it)
         write!(f, exact_line_breaks(1));
     }
-    write!(f, token("$$"));
+    write!(f, [token("$$"), text(closing_label(math, f.context().source_text().as_str()))]);
+}
+
+fn closing_label<'a>(math: &MathBlock<'_>, source: &'a str) -> &'a str {
+    let end = math.span.start as usize + math.span.slice(source).trim_end().len();
+    let start = source[..end].rfind('\n').map_or(0, |at| at + 1);
+    let line = source[start..].lines().next().unwrap_or_default();
+    math_label(line.trim_start_matches([' ', '\t', '>'])).unwrap_or_default()
 }
 
 fn write_open_math<'a>(math: &'a MathBlock<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
