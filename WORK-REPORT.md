@@ -69,3 +69,30 @@ What the job proves is unchanged: the same nix profile install of this commit on
 ## Found, not changed
 
 - The flake lists x86_64-darwin, but the locked nixpkgs has dropped that system, so nix eval fails there on main as well. No job builds it.
+
+## Checks
+
+Run here on Linux, on the branch with origin/main 0f7815811 merged:
+
+- nix profile install of the committed flake: built and installed, rasp --version prints rasp 0.1.6, scripts/check-package-licenses.py finds both licenses. Peak memory of the build 6.3 GiB. It ran at the lowest priority with 2 cores beside the tests, so its time says nothing.
+- The flake evaluates for x86_64-linux, aarch64-linux and aarch64-darwin.
+- cargo fmt --all --check and cargo clippy --all-targets -- -D warnings: clean. No Rust file is changed on this branch.
+- cargo check --all-targets --target x86_64-pc-windows-msvc: clean, with the C compiler replaced as scripts/clippy-elsewhere.py does it. Without that the build script of psm stops, as there is no MSVC compiler here.
+- cargo test --workspace: all 711 test binaries ran, split into shards of cargo test and, for 52 binaries of the crates, started directly. The documentation tests pass too.
+- The 106 test binaries whose sources change permissions, tests/honest_files.rs among them, ran once more as a user that is not root.
+- scripts/bench.py count: the table above. The normal build of rasp is unchanged, so no command changes there.
+
+### Tests that failed at some time, and why
+
+- 97 tests in 16 files as root: deadcode_declarations, deadcode_ember_templates, deadcode_exports_wildcard, deadcode_knip_config, deadcode_loaded_urls, deadcode_node_test, deadcode_package_names, deadcode_parity, deadcode_paths, deadcode_tool_configs, deadcode_unresolved, deadcode_workspaces, fmt_js_unformatted, grep_parity, oxlint_parity, ruff_parity. This container had no knip, vulture and oxlint, and older versions of ruff, ripgrep and prettier. With the versions that .github/actions/parity-tools pins, all 16 files pass.
+- file_changed_while_running, cargo_ends_with_rasp_and_leaves_no_lockfile: did not end in the first run, because the shell had started the tests with SIGINT ignored. Passes with the default signals.
+- As a user that is not root, many tests failed at first because that user had no cargo, no certificate for the proxy and no write access to target/tmp. With these in place two were left, a_toolchain_without_clippy_makes_the_run_incomplete and rustup_installs_no_toolchain_unless_asked. Both start the cargo that built them, which lies below /root here. With a readable copy at that path they pass.
+- My first fat build was killed because the memory of this container was full. Repeated alone, it finished.
+
+## What could not be tried
+
+- A finished run on macOS, so neither the total time nor the installed macOS package is proven for this branch.
+- Whether swapping explains the slow macOS runs. The logs of the runner do not show its memory.
+
+UNTESTED ON MACOS
+FIX READY a4e52e8e4ec5ec25a30d64bba0745e470017ec0f
