@@ -690,6 +690,11 @@ fn union(message: &Message, syntax: Syntax) -> (Analysis, Vec<String>) {
 }
 
 fn union_of(texts: &[&str], is_plural: bool, syntax: Syntax) -> (Analysis, Vec<String>) {
+    if let ([text], false) = (texts, is_plural || syntax == Syntax::Vue) {
+        let mut only = message::analyze(text, syntax);
+        let errors = only.error.take().into_iter().collect();
+        return (only, errors);
+    }
     let mut merged = Analysis::default();
     let mut errors = Vec::new();
     let mut texts = texts.to_vec();
@@ -846,7 +851,7 @@ pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>)
         });
         return out;
     }
-    let mut needed = (src.placeholders.clone(), src.tags.clone());
+    let mut needed = None;
     if !src.optional.is_empty() || !tgt.optional.is_empty() {
         let texts = source.texts();
         let kept = texts
@@ -855,7 +860,7 @@ pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>)
         let kept: Vec<String> = kept.collect();
         let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
         let (always, _) = union_of(&kept, matches!(source, Message::Plural(_)), reading.syntax);
-        needed = (always.placeholders, always.tags);
+        let needed = needed.insert((always.placeholders, always.tags));
         let counts = [&mut src.placeholders, &mut src.tags, &mut tgt.placeholders]
             .into_iter()
             .chain([&mut tgt.tags, &mut needed.0, &mut needed.1]);
@@ -863,8 +868,10 @@ pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>)
             *count = 1;
         }
     }
-    let (mut missing, _) = diff(&needed.0, &tgt.placeholders);
-    let (_, mut extra) = diff(&src.placeholders, &tgt.placeholders);
+    let (mut missing, mut extra) = diff(&src.placeholders, &tgt.placeholders);
+    if let Some((placeholders, _)) = &needed {
+        missing = diff(placeholders, &tgt.placeholders).0;
+    }
     if let Some(category) = reading.category {
         without_count(&mut extra);
         if matches!(category, "zero" | "two")
@@ -955,7 +962,8 @@ pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>)
             _ => {}
         }
     }
-    let (missing, _) = diff(&needed.1, &tgt.tags);
+    let tags = needed.as_ref().map_or(&src.tags, |(_, tags)| tags);
+    let (missing, _) = diff(tags, &tgt.tags);
     let (_, extra) = diff(&src.tags, &tgt.tags);
     if !missing.is_empty() || !extra.is_empty() {
         let mut parts = Vec::new();

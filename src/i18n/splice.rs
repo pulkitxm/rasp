@@ -275,9 +275,9 @@ fn json_put(text: &mut String, steps: &[(String, bool)], value: &str, unit: &str
 
 struct Line {
     indent: usize,
+    is_item: bool,
     name: String,
     parent: Option<usize>,
-    start: usize,
     after: usize,
     end: usize,
 }
@@ -308,38 +308,56 @@ fn yaml_entries(text: &str) -> Vec<Line> {
                 continue;
             }
         }
-        let key = yaml_key(trimmed).filter(|_| !is_block && !trimmed.starts_with("- "));
-        let is_item = trimmed == "-" || trimmed.starts_with("- ");
-        let closes = |outer: &Line| {
-            outer.indent > indent || outer.indent == indent && (key.is_some() || !is_item)
-        };
-        while key.is_some()
-            && open
-                .last()
-                .is_some_and(|at| found.get(*at).is_some_and(closes))
+        let mut column = indent;
+        let mut rest = trimmed;
+        let mut added = Vec::new();
+        while !is_block && (rest == "-" || rest.starts_with("- ")) {
+            let after = rest.get(1..).unwrap_or_default();
+            added.push((column, None, after));
+            rest = after.trim_start();
+            column += 1 + after.len() - rest.len();
+        }
+        if let Some((name, after)) = yaml_key(rest).filter(|_| !is_block) {
+            added.push((column, Some(name), after));
+        }
+        let first = added.first().map(|(at, name, _)| (*at, name.is_none()));
+        while let (Some((at, is_item)), Some(outer)) =
+            (first, open.last().and_then(|at| found.get(*at)))
         {
+            if outer.indent < at || outer.indent == at && is_item && !outer.is_item {
+                break;
+            }
             _ = open.pop();
         }
+        let end = begin + content.len();
         for at in &open {
             if let Some(outer) = found.get_mut(*at) {
-                outer.end = begin + content.len();
+                outer.end = end;
             }
         }
-        if let Some((name, rest)) = key {
-            let value = rest.trim();
+        if let Some((column, _, after)) = added.last() {
+            let value = after.trim();
             quote = open_quote(value, None);
             if value.starts_with(['|', '>']) {
-                block = Some(indent);
+                block = Some(*column);
             }
-            found.push(Line {
-                indent,
-                name,
-                parent: open.last().copied(),
-                start: begin,
-                after: begin + content.len() - rest.len(),
-                end: begin + content.len(),
+        }
+        for (column, name, after) in added {
+            let parent = open.last().copied();
+            let is_item = name.is_none();
+            let name = name.unwrap_or_else(|| {
+                let inside = found.iter().filter(|line| line.parent == parent);
+                inside.count().to_string()
             });
-            open.push(found.len() - 1);
+            open.push(found.len());
+            found.push(Line {
+                indent: column,
+                is_item,
+                name,
+                parent,
+                after: end - after.len(),
+                end,
+            });
         }
     }
     found
@@ -377,7 +395,7 @@ fn yaml_entry(steps: &[(String, bool)], value: &str, indent: &str, unit: &str) -
     format!("\n{indent}{label}{inner}")
 }
 
-fn yaml_put(text: &mut String, steps: &[(String, bool)], value: &str, unit: &str) -> Option<()> {
+fn yaml_put(text: &mut String, steps: &[(String, bool)], value: &str, unit: &str) {
     let lines = yaml_entries(text);
     let quoted = lines.iter().filter(|line| {
         let value = text.get(line.after..line.end).unwrap_or_default();
@@ -396,36 +414,17 @@ fn yaml_put(text: &mut String, steps: &[(String, bool)], value: &str, unit: &str
         };
         if rest.is_empty() {
             text.replace_range(line.after..line.end, &format!(" {value}"));
-            return Some(());
+            return;
         }
         parent = Some(at);
         steps = rest;
     }
     let last = lines.iter().rfind(|line| line.parent == parent);
     let outer = parent.and_then(|at| lines.get(at));
-    let (_, is_list) = steps.first()?;
-    if let (Some(outer), true) = (outer, is_list) {
-        let body = text.get(outer.after..outer.end)?;
-        let item = body.rfind("\n- ").or_else(|| body.rfind(" - "));
-        let indent = item.map_or_else(
-            || format!("{}{unit}", " ".repeat(outer.indent)),
-            |at| {
-                let line = body.get(at..).unwrap_or_default().trim_start();
-                let at = outer.after + body.len() - line.len();
-                let start = text.get(..at).and_then(|before| before.rfind('\n'));
-                let start = start.map_or(0, |newline| newline + 1);
-                " ".repeat(at.saturating_sub(start).min(200))
-            },
-        );
-        let entry = yaml_entry(steps, &value, &indent, unit);
-        text.insert_str(outer.end, &entry);
-        return Some(());
-    }
     if let Some(last) = last {
-        let indent = text.get(last.start..last.start + last.indent)?.to_owned();
-        let entry = yaml_entry(steps, &value, &indent, unit);
+        let entry = yaml_entry(steps, &value, &" ".repeat(last.indent), unit);
         text.insert_str(last.end, &entry);
-        return Some(());
+        return;
     }
     let Some(outer) = outer else {
         if !text.is_empty() && !text.ends_with('\n') {
@@ -433,15 +432,11 @@ fn yaml_put(text: &mut String, steps: &[(String, bool)], value: &str, unit: &str
         }
         text.push_str(yaml_entry(steps, &value, "", unit).trim_start());
         text.push('\n');
-        return Some(());
+        return;
     };
-    let indent = format!(
-        "{}{unit}",
-        text.get(outer.start..outer.start + outer.indent)?
-    );
+    let indent = format!("{}{unit}", " ".repeat(outer.indent));
     let entry = yaml_entry(steps, &value, &indent, unit);
     text.replace_range(outer.after..outer.end, &entry);
-    Some(())
 }
 
 pub(crate) struct Catalog<'a> {
@@ -473,7 +468,8 @@ impl Catalog<'_> {
             let written = if is_json {
                 json_put(text, &steps, value, self.unit)
             } else {
-                yaml_put(text, &steps, value, self.unit)
+                yaml_put(text, &steps, value, self.unit);
+                Some(())
             };
             if !put(&mut tree, &steps, value) || written.is_none() {
                 return Err(format!("`{key}` has no place in the file"));

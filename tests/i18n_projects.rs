@@ -6,7 +6,7 @@ type Found = Vec<(String, String, usize, String)>;
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir(folder.path().join(".git")).unwrap();
+    std::fs::create_dir_all(folder.path().join(".git")).unwrap();
     for (path, content) in files {
         let path = folder.path().join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

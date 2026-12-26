@@ -1,12 +1,11 @@
-use std::path::Path;
 use std::process::Command;
 
 fn validate(files: &[(&str, &str)], arguments: &[&str]) -> Vec<String> {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir(folder.path().join(".git")).unwrap();
+    std::fs::create_dir_all(folder.path().join(".git")).unwrap();
     for (path, content) in files {
         let path = folder.path().join(path);
-        std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, content).unwrap();
     }
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))

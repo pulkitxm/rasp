@@ -290,12 +290,16 @@ fn check_values(
 }
 
 static REFERENCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"\\?\$(?:\{([A-Za-z_]\w*)(?::?-([^{}]*))?\}|([A-Za-z_]\w*))").ok()
+    Regex::new(r"\\?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^{}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))")
+        .ok()
 });
 
 fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>) -> String {
     let mut value = entry.value.clone();
-    let Some(reference) = REFERENCE.as_ref().filter(|_| !entry.is_literal) else {
+    if entry.is_literal || !value.contains('$') {
+        return value;
+    }
+    let Some(reference) = REFERENCE.as_ref() else {
         return value;
     };
     for _ in 0..8 {
@@ -321,6 +325,11 @@ fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>) -> String {
 }
 
 fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
+    let every = || parsed.iter().flat_map(|file| &file.entries);
+    if !every().any(|entry| !entry.is_literal && entry.value.contains('$')) {
+        let plain = |entry: &Entry| (entry.key.clone(), (entry.value.clone(), entry.line));
+        return every().map(plain).collect();
+    }
     let mut entries = BTreeMap::new();
     for file in parsed {
         entries.extend(file.keys());
