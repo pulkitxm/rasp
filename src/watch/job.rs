@@ -504,6 +504,15 @@ impl Work {
         Some(outcome)
     }
 
+    fn saved_since(&self, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let own = self.own.lock().unwrap_or_else(PoisonError::into_inner);
+        texts(files)
+            .into_iter()
+            .filter(|(path, text)| !own.holds(path, Some(text.content)))
+            .map(|(path, _)| path)
+            .collect()
+    }
+
     fn fix_later(&self) -> Option<Vec<Failure>> {
         let mut failed = Vec::new();
         if self.fixing.is_empty() {
@@ -515,6 +524,10 @@ impl Work {
             |(), files| texts(files),
             |(), files| {
                 let mut writer = Writer::new(self.writer(), &self.gate);
+                let saved = self.saved_since(files);
+                if self.runs(Engine::Check) && !saved.is_empty() {
+                    writer.fix(Engine::Check, &saved, |_| true)?;
+                }
                 writer.fix(Engine::Lint, files, |_| true)?;
                 if self.fmt {
                     writer.format(files)?;

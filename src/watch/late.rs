@@ -1268,6 +1268,17 @@ fn a_python_file_that_was_away_while_ruff_listed_its_files_is_linted_again() {
 }
 
 #[test]
+fn a_file_that_is_saved_during_its_late_fix_gets_every_fix() {
+    let mut script = Script::new(Engine::Lint, &[("f.sh", "one")]);
+    script.args.only.push(Engine::Check);
+    script
+        .fixing()
+        .at("after lint", vec![])
+        .at("lint", vec![save("f.sh", "fixme1"), tell(&["f.sh"])])
+        .then(vec![save("f.sh", "two"), tell(&["f.sh"])]);
+}
+
+#[test]
 fn a_file_is_looked_at_as_often_as_a_run_saw_something_else() {
     for in_between in [["two"; 2], ["two", "three"]] {
         let mut script = Script::new(Engine::Check, &[("a.js", "one"), ("b.js", "two")]);
