@@ -2040,7 +2040,7 @@ pub(crate) fn finish(last: impl FnOnce(), then: Option<Undo>) {
 pub(crate) const fn watch_signals() {}
 
 #[cfg(unix)]
-fn ignored_signals() -> u64 {
+pub(crate) fn ignored_signals() -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|status| {

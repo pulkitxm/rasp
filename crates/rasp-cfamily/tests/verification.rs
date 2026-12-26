@@ -276,3 +276,13 @@ fn a_semicolon_in_front_of_an_else_is_never_a_part_of_the_body() {
         "if (a) while (b) { h(); }; else { y(); }",
     );
 }
+
+#[test]
+fn a_comment_in_front_of_a_parenthesis_makes_no_macro_with_parameters() {
+    same(
+        "",
+        "#define NOOP    /*EMPTY*/(void)0\n",
+        "#define NOOP /*EMPTY*/ (void)0\n",
+    );
+    differs("", "#define F(a) 0\n", "#define F (a) 0\n");
+}
