@@ -2437,3 +2437,28 @@ fn a_gitlab_file_may_name_a_key_twice_and_merge_twice() {
     assert!(!config.contains("echo first"), "{config}");
     assert!(!config.contains("echo own"), "{config}");
 }
+
+#[test]
+fn a_bare_make_runs_the_goal_that_the_makefile_names() {
+    let ship = "\nship:\n\tnpm publish\n";
+    for (file, is_in) in [
+        (
+            format!(".DEFAULT_GOAL := ship\ntest:\n\techo ok\n{ship}"),
+            false,
+        ),
+        (
+            format!(".DEFAULT_GOAL = test\n{ship}test:\n\techo ok\n"),
+            true,
+        ),
+        (format!("%.o: %.c\n\techo ok\n{ship}"), false),
+        (format!("test:\n\techo ok\n{ship}"), true),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        write(root, "Makefile", &file);
+        let steps = "      - run: cargo test\n      - run: make\n";
+        write(root, CI, &job(steps));
+        drop(ok(root, &["ci", "import", "--from", "github"]));
+        assert_eq!(read(root, "rasp.toml").contains("make"), is_in, "{file}");
+    }
+}

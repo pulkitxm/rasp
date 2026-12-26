@@ -241,6 +241,7 @@ struct Listed {
     targets: Vec<Target>,
     at_start: Vec<String>,
     is_partial: bool,
+    goal: Option<String>,
 }
 
 fn risk_of_target(project: &Project, name: &str, listed: &Listed, tool: &str) -> Option<String> {
@@ -412,8 +413,10 @@ pub(super) fn risk_of_call(tool: &str, words: &[String], project: &Project) -> O
             .iter()
             .find(|target| target.name == "default")
             .filter(|_| tool != "make")
-            .or_else(|| targets.first());
-        wanted.extend(first.map(|target| target.name.as_str()));
+            .or_else(|| targets.iter().find(|target| !target.name.contains('%')))
+            .map(|target| target.name.as_str());
+        let goal = listed.goal.as_deref();
+        wanted.extend(goal.map_or_else(|| Vec::from_iter(first), |goal| vec![goal]));
     }
     let why = wanted.iter().find_map(|name| {
         let is_known = targets.iter().any(|target| target.name == *name);
@@ -490,10 +493,18 @@ fn made(project: &Project, text: &str) -> Listed {
             at_start.push(expand(&command, &variables));
         }
     }
+    let mut named = joined.lines().filter_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        let name = name.trim().trim_end_matches([':', '?']).trim_end();
+        let value = expand(value.split(" #").next()?, &variables);
+        (name == ".DEFAULT_GOAL").then(|| value.trim().to_owned())
+    });
+    let goal = named.next_back().filter(|goal| !goal.is_empty());
     Listed {
         targets: make_targets(&text),
         at_start,
         is_partial,
+        goal,
     }
 }
 
@@ -511,6 +522,7 @@ fn in_justfile(text: &str) -> Listed {
         targets: just_targets(text),
         at_start,
         is_partial: false,
+        goal: None,
     }
 }
 
@@ -519,6 +531,7 @@ fn tasks(file: &serde_yaml_ng::Value) -> Listed {
         targets: task_targets(file),
         at_start: computed(file),
         is_partial: false,
+        goal: None,
     }
 }
 
@@ -1073,6 +1086,7 @@ pub(super) fn npm(root: &Root) -> Result<Found> {
         targets,
         at_start: Vec::new(),
         is_partial: false,
+        goal: None,
     };
     let mut found = jobs(
         &listed.targets,
