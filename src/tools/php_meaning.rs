@@ -82,12 +82,13 @@ fn words(comment: &[u8]) -> impl Iterator<Item = Vec<u8>> {
 }
 
 fn holds_variable(string: &LiteralString<'_>) -> bool {
+    let mut is_escaped = false;
     string.kind == LiteralStringKind::DoubleQuoted
-        && !string.raw.contains(&b'\\')
-        && string
-            .raw
-            .array_windows()
-            .any(|[mark, name]| *mark == b'$' && !name.is_ascii())
+        && string.raw.array_windows().any(|[mark, name]| {
+            let is_variable = !is_escaped && *mark == b'$' && !name.is_ascii();
+            is_escaped = !is_escaped && *mark == b'\\';
+            is_variable
+        })
 }
 
 pub(super) fn with_unix_lines(text: &[u8]) -> Vec<u8> {
