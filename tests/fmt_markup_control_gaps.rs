@@ -43,3 +43,11 @@ fn a_textarea_at_the_edge_of_an_inline_element_keeps_its_gaps() {
         spaced.replace("<p>", "<p>\n  ").replace("</p>", "\n</p>")
     );
 }
+
+#[test]
+fn a_vue_select_keeps_the_space_beside_it() {
+    let source = "<template>\n  <p><b>a</b> <select></select> <i>b</i></p>\n</template>\n";
+    assert_eq!(rasp("gaps.vue", source), source);
+    let broken = "<template>\n  <p>\n    <b>a</b>\n    <select></select>\n    <i>b</i>\n  </p>\n</template>\n";
+    assert_eq!(rasp("lines.vue", broken), broken);
+}

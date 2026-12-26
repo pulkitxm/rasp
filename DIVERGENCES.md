@@ -3235,6 +3235,10 @@ Prettier prints:
 
 and Vue 3.5 no longer calls `send`. rasp leaves the handler as it is. A function in parentheses is formatted and keeps them.
 
+## Vue: a `<select>` stays on the line of its neighbor
+
+Vue drops the white space between two elements when it holds a line break, and shows it otherwise. For `<label>Size</label> <select></select>` Prettier 3.10.3 puts the `<select>` on a line of its own, and the space on the page is gone. rasp keeps both on one line, and keeps a line break where the source has one.
+
 ## Vue: a cast in an event handler has parentheses
 
 Where Vue caches the handlers of a page, it turns `@click="save"` into `(...args) => (save && save(...args))`, and it copies the text of the handler to both places. Prettier 3.10.3 removes the parentheses of `(save as any)`, so the page becomes `save as any(...args)` and no longer compiles. rasp prints the parentheses around a name or a property with `as` or `satisfies`, also when the source has none.
