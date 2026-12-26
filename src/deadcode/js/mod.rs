@@ -91,6 +91,7 @@ struct Ws {
     unjudged: BTreeSet<String>,
     hosts: BTreeMap<String, BTreeSet<String>>,
     has_types: BTreeSet<String>,
+    optional: BTreeSet<String>,
     entry: Vec<Patterns>,
     project: Patterns,
     ignore: Patterns,
@@ -1114,7 +1115,8 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
                 dir,
                 manifest,
                 manifest_text,
-                deps: deps.into_iter().chain(optional).collect(),
+                deps: deps.into_iter().chain(optional.iter().cloned()).collect(),
+                optional: optional.into_iter().collect(),
                 dev,
                 peer,
                 optional_peer,
@@ -3740,6 +3742,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
         for dep in production_deps {
             if is_referenced(ws, dep, &mut BTreeSet::new())
+                || ws.optional.contains(dep)
                 || IGNORED_DEPENDENCIES.contains(&dep.as_str())
                 || matches_name(&ws.scope.ignore_dependencies, dep)
             {
@@ -3760,8 +3763,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 name: dep.clone(),
                 namespace: None,
                 symbol: None,
-                at: package_location(&ws.manifest_text, "dependencies", dep)
-                    .or_else(|| package_location(&ws.manifest_text, "optionalDependencies", dep)),
+                at: package_location(&ws.manifest_text, "dependencies", dep),
                 group: Vec::new(),
                 warn: false,
             });

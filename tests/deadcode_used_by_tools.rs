@@ -242,3 +242,15 @@ fn a_name_to_leave_out_can_be_a_regular_expression() {
     ]);
     assert_eq!(found, ["devDependencies other"]);
 }
+
+#[test]
+fn an_optional_dependency_is_not_reported() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","optionalDependencies":{"fsevents":"2"},"dependencies":{"idle":"1"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+    ]);
+    assert_eq!(found, ["dependencies idle"]);
+}
