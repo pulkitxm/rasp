@@ -1073,10 +1073,10 @@ pub(crate) fn summary(lead: &str, kept: &[(Keep, String)]) -> Vec<String> {
     kept.chunk_by(|a, b| a.0 == b.0)
         .filter_map(|group| {
             let (keep, _) = group.first()?;
-            let names: Vec<&str> = group
+            let names: Vec<_> = group
                 .iter()
                 .take(SHOWN)
-                .map(|(_, path)| path.as_str())
+                .map(|(_, path)| crate::style::visible(path))
                 .collect();
             let more = group.len().saturating_sub(SHOWN);
             let more = if more == 0 {

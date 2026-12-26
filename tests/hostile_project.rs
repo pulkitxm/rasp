@@ -587,6 +587,29 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
 }
 
 #[test]
+fn the_name_of_a_file_that_is_left_alone_sends_nothing_to_the_terminal() {
+    let pointer = format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 5\n",
+        "0".repeat(64)
+    );
+    let project = Project::new(&[
+        ("pointer\u{1b}[2J.ts", &pointer),
+        ("made\u{1b}[2J.py", "# @generated\nimport os\n"),
+    ]);
+    project.git(&["add", "-A"]);
+    for (args, reason) in [
+        (&["check", "--staged"][..], "Git LFS pointers"),
+        (&["fmt", "--staged"], "Git LFS pointers"),
+        (&["lint", "--fix", "."], "because they are generated"),
+    ] {
+        let text = said(&project.rasp(args));
+        assert!(text.contains(reason), "{args:?}: {text:?}");
+        assert!(!text.contains('\u{1b}'), "{args:?}: {text:?}");
+        assert!(text.contains("\\x1B[2J."), "{args:?}: {text:?}");
+    }
+}
+
+#[test]
 fn a_name_gives_no_command_to_a_workflow() {
     let project = Project::new(&[
         ("a\n::error::planted.ts", "const a = 1; \n"),
