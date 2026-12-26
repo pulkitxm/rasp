@@ -2702,6 +2702,39 @@ Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two v
 
 Sass 1 divides in `1 / - 2`, which gives `-0.5`, and it reads `1 / -2` as two numbers with a slash between them. Sass 2 reads both as two numbers. Every version reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, and between two minus signs. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
 
+## Shell: places where shfmt changes what a script does
+
+shfmt 3.15.0 gives some scripts another meaning. rasp prints these as they were meant:
+
+```sh
+# the source
+eval "echo $`echo name`"
+cat << -END
+
+# shfmt: $$ is the number of the process, and <<- is another operator that ends at END
+eval "echo $$(echo name)"
+cat <<-END
+
+# rasp
+eval "echo \$$(echo name)"
+cat << -END
+```
+
+In a `<<-` text, shfmt also adds tabs to a line that continues the one above it, where they become part of the text. rasp leaves that line as written. `crates/rasp-shell/PARITY.md` lists every case.
+
+## Shell: a script that reads its own lines stays as written
+
+A script can print its own comments as help, or unpack data that follows its `exit`:
+
+```sh
+tail -n +4 "$0" | base64 -d >logo.png
+exit
+# the data starts here
+aGVs   bG8=
+```
+
+shfmt formats those lines too, or moves them to another line number. rasp formats such a script only when the lines it reads stay the same. Otherwise it leaves the file as it is and says that the script `reads its own lines, which formatting would change`.
+
 ## Shell: `lint --fix` leaves out fixes that can change the script
 
 ShellCheck 0.12.0 offers fixes for a person to review, and most of them change what a script does. rasp reports these findings, and `lint --fix` leaves the script as it is:

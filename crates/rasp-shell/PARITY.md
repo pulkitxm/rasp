@@ -1,42 +1,64 @@
 # Shell parity
 
-Date: 2026-12-22. Formatter: matches, not wired in. Linter: not started.
-
-Official tools: shfmt 3.15.0, shellcheck 0.12.0.
+Date: 2026-12-26. Official tool: shfmt 3.15.0. `rasp fmt` formats shell scripts with this crate and starts no other program for them.
 
 ## Files
 
-14,203 different shell files from 148 projects, at pinned versions, with the `.editorconfig` files the projects ship (62 of them). The files come from 76 Go module archives (`proxy.golang.org`, each tied to a commit) and 72 Ubuntu 24.04 source packages. Some of the projects: Kubernetes, etcd, Consul, Vault, Podman, Moby, Cilium, Gitea, fzf, lazygit, Vitess, Istio, Git, Linux, systemd, Ceph, Samba, QEMU, coreutils, LLVM, Rust, Redis, bash-completion, Zsh.
+31,527 different shell files from 301 Ubuntu 24.04 source packages, with the 71 `.editorconfig` files that the projects ship. Some of the projects: Ansible, Apache, bash, bash-completion, Ceph, coreutils, curl, Git, GlusterFS, HTCondor, libtool, Linux, LLVM, Lynis, MariaDB, neofetch, Node.js, OpenSSL, pacman, Podman, PostgreSQL, QEMU, ReaR, Redis, Rust, Samba, systemd, testssl.sh, ZFS, Zsh.
+
+Both tools ran until their output no longer changed.
 
 ## Formatter against shfmt 3.15.0
 
-| Options                 | Identical | Both refuse, same position | Not UTF-8, left alone | Different |
-| ----------------------- | --------: | -------------------------: | --------------------: | --------: |
-| Project `.editorconfig` |    13,989 |                        194 |                     9 |        11 |
-| `-i 4 -ci`              |    13,985 |                        194 |                     9 |        15 |
-| `-i 2 -bn -sr`          |    13,986 |                        194 |                     9 |        14 |
-| `-i 2 -fn`              |    13,991 |                        194 |                     9 |         9 |
-| `-bl`                   |    13,989 |                        194 |                     9 |        11 |
-| `-s`                    |    13,986 |                        194 |                     9 |        14 |
-| `-mn`                   |    13,898 |                        194 |                     9 |       102 |
-| `-kp`                   |     8,478 |                        194 |                     9 |     5,522 |
-| `-kp -i 4 -bn -ci`      |    13,275 |                        194 |                     9 |       725 |
+| Result                                              |  Files |
+| --------------------------------------------------- | -----: |
+| Identical                                           | 30,643 |
+| Both refuse with the same position and message      |    598 |
+| Not UTF-8, left alone                               |    167 |
+| Reads its own lines, left alone and named           |    100 |
+| Different, because shfmt changes what the file does |     19 |
 
-shfmt marks `-kp` as deprecated. Its second run changes its own output on nearly all of those files.
+A second run changes none of the 30,662 formatted files. No file is refused by one tool only.
 
-No panic. No file that shfmt refuses is accepted. Every file listed as different falls into one of the bugs below.
+Every fourth file with options:
 
-The 7,739 string literals in shfmt's own tests also go through both tools as `bash`, `posix`, `mksh`, `bats` and `zsh`, and with the option sets above. Without `-kp`, at most 9 per run differ.
+| Options                          | Identical | Both refuse | Not UTF-8 | Left alone | Different |
+| -------------------------------- | --------: | ----------: | --------: | ---------: | --------: |
+| `-ln=bash -s`                    |     7,544 |         276 |        39 |         19 |         3 |
+| `-ln=bash -mn`                   |     7,451 |         276 |        39 |        113 |         2 |
+| `-ln=bash -i 2 -bn -ci -sr`      |     7,543 |         276 |        39 |         21 |         2 |
+| `-ln=posix -fn -i 4`             |     6,087 |       1,734 |        39 |         18 |         3 |
+| `-ln=zsh -bl`                    |     7,460 |         360 |        39 |         19 |         3 |
+| `-ln=bash -kp`, up to 68 runs    |     7,532 |         276 |        39 |         19 |        15 |
+
+shfmt marks `-kp` as deprecated and changes the padding of its own output again on every run. In 12 of the 15 files it never stops.
+
+The 3,665 inputs in shfmt's own tests also go through both tools as `bash`, `posix`, `mksh`, `bats` and `zsh`, and with the option sets above. All messages are the same.
 
 ## Differences with project options, by cause
 
 | Cause                                                  | Files |
 | ------------------------------------------------------ | ----: |
-| A dollar sign before backquotes becomes the process id |     6 |
-| Tabs added after a continued line inside `<<-`         |     2 |
-| `<< -EOF` becomes `<<-EOF`                             |     1 |
+| A dollar sign before backquotes becomes the process id |    10 |
+| `<< -EOF` becomes `<<-EOF`                             |     4 |
+| Tabs added after a continued line inside `<<-`         |     4 |
 | Backslashes in backquotes read wrong at a buffer edge  |     1 |
-| A blank line that the second run removes               |     1 |
+
+## Scripts that read their own file
+
+A script can read its own text, for example with `tail -n +3 "$0"`, `sed -n '2,20p' "$0"` or `grep '^#' "$0"`, or keep data after `exit` or `exec`. shfmt formats that text too. rasp-shell formats such a script only when the lines that it reads stay the same, and else leaves the file and says so:
+
+- lines that `head`, `tail`, `sed` or `awk` names by number,
+- comments at the start of a line, when the command looks for `#`,
+- all lines that start in the first column, when it looks for something else,
+- everything after a top-level `exit` or `exec`, when the script reads itself or is given `$0`,
+- the whole file, when it is read by bytes or its checksum is taken.
+
+Most of the 100 files are copies of `ltmain.sh` from libtool (46) and helper scripts of ZFS (25).
+
+## Meaning, checked with bash
+
+`bash --pretty-print` read the 30,234 files that bash accepts before and after formatting, and printed the same commands. It printed 47 more with another spelling of the same thing, such as `>&6` and `1>&6`, or `[[ -h x ]]` and `[[ -L x ]]`. No script that bash accepts is refused after formatting, except two Zsh scripts.
 
 ## Bugs of shfmt 3.15.0
 
@@ -56,25 +78,19 @@ Each one changes the code or is not stable. rasp-shell prints the correct form, 
 
 ## Safety
 
-Each file is formatted, the output is parsed again, and its syntax tree is compared with the one before. A difference, a syntax error or an output that does not settle leaves the file as it was, with a message.
+Each file is formatted, the output is parsed again, and its syntax tree is compared with the one before. A difference, a syntax error or an output that does not settle leaves the file as it was, with a message. Code nested deeper than 10,000 levels is refused, as shfmt does, without an overflow of the stack.
 
 ## Speed
 
-Same 14,194 files (76 MB), one thread:
+@SPEED@
 
-| Files              | shfmt | rasp-shell |
-| ------------------ | ----: | ---------: |
-| Already formatted  | 2.9 s |      1.9 s |
-| As in the projects | 3.0 s |      4.4 s |
+## Origin
 
-rasp-shell formats a file that changes twice and compares the trees, shfmt formats it once.
+| Files                                                                              | Origin                                      |
+| ---------------------------------------------------------------------------------- | ------------------------------------------- |
+| `lexer.rs`, `parser/`, `printer/`, `simplify.rs`, `token.rs`, `ast.rs`, `error.rs` | Port of shfmt, BSD-3-Clause                 |
+| `editorconfig.rs`, `pattern.rs`                                                    | Port of mvdan.cc/editorconfig, BSD-3-Clause |
+| `tabwriter.rs`                                                                     | Port of text/tabwriter of Go, BSD-3-Clause  |
+| `signature.rs`, `walk.rs`, `self_read.rs`, `pos.rs`, `lang.rs`, `options.rs`       | Written for rasp                            |
 
-## Size
-
-Not measured yet.
-
-## Next
-
-1. Size.
-2. The checks of shellcheck, most common codes first.
-3. Wire both into rasp when every file matches.
+Nothing here comes from ShellCheck.

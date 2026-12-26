@@ -132,7 +132,7 @@ pub(crate) fn settle_once(
         Err(settled) => return Ok(settled),
     };
     let mut passes = Passes::new(text);
-    _ = passes.record(first.clone());
+    drop(passes.record(first.clone()));
     Ok(passes.record(first).unwrap_or(Settled::Never))
 }
 
