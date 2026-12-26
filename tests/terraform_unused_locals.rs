@@ -196,7 +196,7 @@ fn a_local_stays_when_a_folder_cannot_be_searched() {
     let common = format!("{VERSIONS}locals {{\n  used = 1\n}}\n");
     let user = "output \"x\" {\n  value = local.used\n}\n";
     let project = project(&[("main.tf", &common)]);
-    let folder = project.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    let folder = project.path().join(std::ffi::OsStr::from_bytes(b"folder\xe9"));
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("main.tf"), user).unwrap();
     let read = || std::fs::read_to_string(project.path().join("main.tf")).unwrap();

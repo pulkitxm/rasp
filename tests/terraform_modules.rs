@@ -8,7 +8,7 @@ struct Run {
 }
 
 const VERSIONS: &str = "terraform {\n  required_version = \">= 1.2\"\n}\n";
-const CALL: &str = "terraform {\n  required_version = \">= 1.2\"\n}\nmodule \"m\" {\n  source = \"./modules/net\"\n  nmae   = \"x\"\n}\noutput \"a\" {\n  value = module.m.id\n}\n";
+const CALL: &str = "terraform {\n  required_version = \">= 1.2\"\n}\nmodule \"m\" {\n  source = \"./modules/net\"\n  names   = \"x\"\n}\noutput \"a\" {\n  value = module.m.id\n}\n";
 const NET: &str = "terraform {\n  required_version = \">= 1.2\"\n}\nvariable \"name\" {\n  type    = string\n  default = \"\"\n}\noutput \"id\" {\n  value = var.name\n}\noutput \"other\" {\n  value = var.name\n}\n";
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
@@ -68,8 +68,8 @@ fn module_calls_are_checked_by_rules_of_rasp() {
 #[test]
 fn rules_of_rasp_for_terraform_can_be_silenced() {
     let above = CALL.replace(
-        "  nmae",
-        "  # rasp-ignore-next-line terraform/unknown-argument\n  nmae",
+        "  names",
+        "  # rasp-ignore-next-line terraform/unknown-argument\n  names",
     );
     let beside = CALL.replace(
         "\"x\"\n",
@@ -98,7 +98,7 @@ fn rules_of_rasp_for_terraform_can_be_silenced() {
 
 #[test]
 fn optional_terraform_rules_run_only_when_they_are_named() {
-    let call = CALL.replace("  nmae   = \"x\"\n", "");
+    let call = CALL.replace("  names   = \"x\"\n", "");
     let files = [
         ("main.tf", &*call),
         ("modules/net/main.tf", NET),

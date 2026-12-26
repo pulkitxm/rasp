@@ -845,13 +845,10 @@ def only_protobuf(source):
         if inside[0] == ".git":
             continue
         is_hidden = any(part.startswith(".") for part in inside)
-        if path.is_symlink() or not path.is_dir():
-            if (
-                is_hidden
-                or path.is_symlink()
-                or not KEEP["protobuf"].search(f"/{path.name}")
-            ):
-                path.unlink()
+        is_file = path.is_symlink() or not path.is_dir()
+        is_wanted = KEEP["protobuf"].search(f"/{path.name}") and not path.is_symlink()
+        if is_file and (is_hidden or not is_wanted):
+            path.unlink()
 
 
 def breaking_folders(entry, work, tools):

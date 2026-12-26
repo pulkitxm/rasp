@@ -492,117 +492,33 @@
     "github.com/zitadel/zitadel": "v1.87.5"
   },
   "history": {
-    "github.com/apache/skywalking-data-collect-protocol": [
-      "v8.7.0",
-      "v11.0.0"
-    ],
-    "github.com/argoproj/argo-workflows": [
-      "v2.12.9",
-      "v4.1.8"
-    ],
-    "github.com/authzed/api": [
-      "v1.30.0",
-      "v1.58.0"
-    ],
-    "github.com/bufbuild/protoc-gen-validate": [
-      "v0.0.1",
-      "v1.3.4"
-    ],
-    "github.com/bufbuild/protovalidate": [
-      "v0.5.5",
-      "v1.3.0"
-    ],
-    "github.com/cerbos/cerbos": [
-      "v0.18.0",
-      "v0.58.0"
-    ],
-    "github.com/cometbft/cometbft": [
-      "v0.37.11",
-      "v1.0.1"
-    ],
-    "github.com/containerd/containerd": [
-      "v1.5.3",
-      "v2.4.4"
-    ],
-    "github.com/cosmos/cosmos-sdk": [
-      "v0.42.6",
-      "v0.55.2"
-    ],
-    "github.com/cosmos/ibc-go": [
-      "v3.1.1",
-      "v7.9.0"
-    ],
-    "github.com/dapr/dapr": [
-      "v1.9.2",
-      "v1.19.3"
-    ],
-    "github.com/envoyproxy/envoy": [
-      "v1.27.5",
-      "v1.40.2"
-    ],
-    "github.com/etcd-io/etcd": [
-      "v3.4.42",
-      "v3.7.5"
-    ],
-    "github.com/flyteorg/flyte": [
-      "v1.9.24",
-      "v2.0.60"
-    ],
-    "github.com/grpc/grpc-go": [
-      "v1.43.0",
-      "v1.86.0"
-    ],
-    "github.com/istio/api": [
-      "1.12.1",
-      "v1.32.2"
-    ],
-    "github.com/kubernetes/cri-api": [
-      "v0.25.9",
-      "v0.38.0"
-    ],
-    "github.com/linkerd/linkerd2-proxy-api": [
-      "v0.1.12",
-      "v0.20.0"
-    ],
-    "github.com/milvus-io/milvus-proto": [
-      "v2.4.2",
-      "v3.0.8"
-    ],
-    "github.com/moby/buildkit": [
-      "v0.11.1",
-      "v0.35.2"
-    ],
-    "github.com/open-telemetry/opentelemetry-proto": [
-      "v0.13.0",
-      "v1.12.0"
-    ],
-    "github.com/prometheus/client_model": [
-      "v0.2.0",
-      "v0.6.3"
-    ],
-    "github.com/protocolbuffers/protobuf": [
-      "v21.6",
-      "v37.1"
-    ],
-    "github.com/spiffe/spire-api-sdk": [
-      "v1.5.2",
-      "v1.17.0"
-    ],
-    "github.com/substrait-io/substrait": [
-      "v0.36.0",
-      "v0.110.0"
-    ],
-    "github.com/temporalio/api": [
-      "v1.23.0",
-      "v1.64.6"
-    ],
-    "github.com/vitessio/vitess": [
-      "v17.0.3",
-      "v24.0.6"
-    ],
-    "github.com/zitadel/zitadel": [
-      "v1.22.11",
-      "v2.42.9"
-    ]
+    "github.com/apache/skywalking-data-collect-protocol": ["v8.7.0", "v11.0.0"],
+    "github.com/argoproj/argo-workflows": ["v2.12.9", "v4.1.8"],
+    "github.com/authzed/api": ["v1.30.0", "v1.58.0"],
+    "github.com/bufbuild/protoc-gen-validate": ["v0.0.1", "v1.3.4"],
+    "github.com/bufbuild/protovalidate": ["v0.5.5", "v1.3.0"],
+    "github.com/cerbos/cerbos": ["v0.18.0", "v0.58.0"],
+    "github.com/cometbft/cometbft": ["v0.37.11", "v1.0.1"],
+    "github.com/containerd/containerd": ["v1.5.3", "v2.4.4"],
+    "github.com/cosmos/cosmos-sdk": ["v0.42.6", "v0.55.2"],
+    "github.com/cosmos/ibc-go": ["v3.1.1", "v7.9.0"],
+    "github.com/dapr/dapr": ["v1.9.2", "v1.19.3"],
+    "github.com/envoyproxy/envoy": ["v1.27.5", "v1.40.2"],
+    "github.com/etcd-io/etcd": ["v3.4.42", "v3.7.5"],
+    "github.com/flyteorg/flyte": ["v1.9.24", "v2.0.60"],
+    "github.com/grpc/grpc-go": ["v1.43.0", "v1.86.0"],
+    "github.com/istio/api": ["1.12.1", "v1.32.2"],
+    "github.com/kubernetes/cri-api": ["v0.25.9", "v0.38.0"],
+    "github.com/linkerd/linkerd2-proxy-api": ["v0.1.12", "v0.20.0"],
+    "github.com/milvus-io/milvus-proto": ["v2.4.2", "v3.0.8"],
+    "github.com/moby/buildkit": ["v0.11.1", "v0.35.2"],
+    "github.com/open-telemetry/opentelemetry-proto": ["v0.13.0", "v1.12.0"],
+    "github.com/prometheus/client_model": ["v0.2.0", "v0.6.3"],
+    "github.com/protocolbuffers/protobuf": ["v21.6", "v37.1"],
+    "github.com/spiffe/spire-api-sdk": ["v1.5.2", "v1.17.0"],
+    "github.com/substrait-io/substrait": ["v0.36.0", "v0.110.0"],
+    "github.com/temporalio/api": ["v1.23.0", "v1.64.6"],
+    "github.com/vitessio/vitess": ["v17.0.3", "v24.0.6"],
+    "github.com/zitadel/zitadel": ["v1.22.11", "v2.42.9"]
   }
 }

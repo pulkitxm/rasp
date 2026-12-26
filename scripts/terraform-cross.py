@@ -20,8 +20,10 @@ KINDS = [
         "argument-type",
     ),
     (
-        r"^(Reference to undeclared|Unsupported attribute$|Invalid index$"
-        r"|(Missing|Unexpected) resource instance key$)",
+        (
+            r"^(Reference to undeclared|Unsupported attribute$|Invalid index$"
+            r"|(Missing|Unexpected) resource instance key$)"
+        ),
         "unknown-reference",
     ),
 ]
@@ -336,6 +338,7 @@ def official(folder, tools, command):
         [tools["terraform"], *command, "-json"],
         cwd=folder,
         capture_output=True,
+        check=False,
         timeout=120,
         env=env,
     )
@@ -379,6 +382,7 @@ def ours(folder, tools):
         [tools["rasp"], "lint", "--output-format", "json", "."],
         cwd=folder,
         capture_output=True,
+        check=False,
         timeout=120,
         env={**os.environ, "RASP_OFFLINE": "1"},
     )
@@ -400,7 +404,7 @@ def ours(folder, tools):
 
 def check(seed, work, tools):
     results = []
-    for stage in STAGES:
+    for stage, only in STAGES.items():
         folder = work / f"{seed}-{stage}"
         shutil.rmtree(folder, ignore_errors=True)
         Case(seed).write(folder, stage)
@@ -411,7 +415,6 @@ def check(seed, work, tools):
         if got is None:
             results.append((stage, folder.name, None, None, others))
             continue
-        only = STAGES[stage]
         if want or others:
             got = {row: text for row, text in got.items() if row[3] == only}
         want = {row for row in want if row[3] == only}
@@ -431,6 +434,7 @@ def corpus(repository, work, rasp):
         cwd=folder,
         env=env,
         capture_output=True,
+        check=False,
         timeout=600,
     )
     shutil.rmtree(folder)
