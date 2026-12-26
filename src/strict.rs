@@ -38,6 +38,15 @@ impl Gate {
 }
 
 pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<bool> {
+    conclude_after(skipped, gate, quiet, false)
+}
+
+pub(crate) fn conclude_after(
+    skipped: &[Skipped],
+    gate: Gate,
+    quiet: bool,
+    has_failed: bool,
+) -> Result<bool> {
     if skipped.is_empty() {
         return Ok(false);
     }
@@ -52,7 +61,8 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
         .cloned()
         .collect();
     let fails = gate != Gate::Open && !unexpected.is_empty();
-    if fails && !quiet {
+    let is_news = !has_failed && unexpected.iter().any(|file| !file.said);
+    if (fails || is_news) && !quiet {
         let mut err = rasp_write::stderr().lock();
         writeln!(
             err,

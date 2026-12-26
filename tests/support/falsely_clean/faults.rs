@@ -1,0 +1,52 @@
+use std::os::unix::fs::PermissionsExt as _;
+use std::process::Command;
+
+use crate::run::{Project, Ran, names, run};
+
+fn project(files: &[(&str, &[u8])]) -> Project {
+    let project = Project::new();
+    for (name, bytes) in files {
+        project.write(name, bytes);
+    }
+    project
+}
+
+fn stand_in(project: &Project, name: &str, body: &str) {
+    let path = project.tools.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn rasp(project: &Project, args: &[&str]) -> Ran {
+    run(&mut project.command(args, None))
+}
+
+fn pipe(project: &Project, name: &str) {
+    let path = project.root.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
+}
+
+fn assert_named(ran: &Ran, word: &str) {
+    assert!(names(&ran.text(), word), "{word}: {ran:?}");
+}
+
+fn assert_refused(ran: &Ran, word: &str) {
+    assert!(
+        !matches!(ran.code, Some(0 | crate::run::STUCK_CODE)),
+        "{ran:?}"
+    );
+    assert_named(ran, word);
+}
+
+#[test]
+fn a_skipped_file_is_named_when_nothing_else_is_wrong() {
+    let project = project(&[("part.py", b"X = 1\n\0\n")]);
+    for args in [
+        ["check"].as_slice(),
+        &["check", "--format", "github"],
+        &["spell"],
+    ] {
+        assert_named(&rasp(&project, args), "part.py");
+    }
+}
