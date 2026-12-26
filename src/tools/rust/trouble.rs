@@ -111,6 +111,7 @@ pub(super) fn sections(stderr: &str) -> Vec<String> {
             section.push_str(line);
         }
     }
+    sections.sort_by_cached_key(|section| (!is_no_lint(section), section.clone()));
     sections
 }
 
@@ -169,7 +170,13 @@ pub(super) fn of(output: &Output, has_error: bool, online: bool) -> Option<Troub
         .filter(|section| !section.contains(BUILD_SCRIPT))
         .any(|section| crashed(&format!("error: {}", section.trim_start_matches("error: "))));
     let is_unexplained = !has_error && !has_script;
-    (is_unexplained || has_crashed).then(|| Trouble::Crashed(super::super::reason(output)))
+    (is_unexplained || has_crashed).then(|| {
+        let sections = sections(&said);
+        Trouble::Crashed(match sections.as_slice() {
+            [first, _, ..] => super::super::message::message(&format!("error: {first}")),
+            _ => super::super::reason(output),
+        })
+    })
 }
 
 pub(super) fn of_manifest(said: &str, reason: &str, manifest: PathBuf, online: bool) -> Trouble {
