@@ -222,7 +222,10 @@ impl CliRunner {
         }
 
         let walker = Walk::new(&paths, &self.cwd, &ignore_options, override_builder);
-        let mut paths = walker.paths();
+        let mut paths = match walker.paths() {
+            Ok(paths) => paths,
+            Err(error) => return threads_refused(stdout, "look for files", &error),
+        };
 
         // NAPI tests build `oxlint` with `testing` feature enabled.
         // In NAPI tests, sort file paths if oxlint is run with `--threads 1`.
@@ -546,8 +549,8 @@ impl CliRunner {
         // The diagnostics are rendered into a buffer, and the buffer is written to `stdout` only
         // after linting finishes. So output that JS plugins or `tsgolint` print during linting
         // does not appear between the diagnostics, and a `tsgolint` failure prints only its error.
-        let (lint_result, diagnostic_result, rendered) = std::thread::scope(|scope| {
-            let lint_thread = scope.spawn(|| -> Result<_, String> {
+        let linted = std::thread::scope(|scope| {
+            let lint = || -> Result<_, String> {
                 let lint_result = if let Some(rule_timing_store) = &rule_timing_store {
                     lint_runner.lint_files::<true>(
                         &files_to_lint,
@@ -578,14 +581,20 @@ impl CliRunner {
                 // Close the channel, so that `diagnostic_service.run` returns.
                 drop(tx_error);
                 Ok(result)
-            });
+            };
 
+            let lint_thread = std::thread::Builder::new().spawn_scoped(scope, lint)?;
             let mut rendered = Vec::new();
             let diagnostic_result = diagnostic_service.run(&mut rendered);
             let lint_result =
                 lint_thread.join().unwrap_or_else(|payload| std::panic::resume_unwind(payload));
-            (lint_result, diagnostic_result, rendered)
+            std::io::Result::Ok((lint_result, diagnostic_result, rendered))
         });
+
+        let (lint_result, diagnostic_result, rendered) = match linted {
+            Ok(linted) => linted,
+            Err(error) => return threads_refused(stdout, "lint", &error),
+        };
 
         let result = match lint_result {
             Ok(result) => result,
@@ -753,6 +762,11 @@ impl CliRunner {
 
         Ok(filters)
     }
+}
+
+fn threads_refused(stdout: &mut dyn Write, purpose: &str, error: &std::io::Error) -> CliRunResult {
+    print_and_flush_stdout(stdout, &format!("cannot start the threads that {purpose}: {error}\n"));
+    CliRunResult::ThreadNotStarted
 }
 
 pub fn print_and_flush_stdout(stdout: &mut dyn Write, message: &str) {

@@ -2137,7 +2137,8 @@ fn is_unread(root: &Path, found: &Diagnostic) -> bool {
     }
     let path = root.join(&found.path);
     let path = path.canonicalize().unwrap_or(path);
-    let closed = std::fs::File::open(&path).err().filter(|error| {
+    let opened = rasp_write::once_a_file_is_free(|| std::fs::File::open(&path));
+    let closed = opened.err().filter(|error| {
         use std::io::ErrorKind::{NotADirectory, NotFound};
         !matches!(error.kind(), NotFound | NotADirectory) && !path.is_dir()
     });
@@ -2562,7 +2563,7 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     let files: Vec<PathBuf> = files
         .iter()
         .filter(|file| {
-            std::fs::File::open(file)
+            rasp_write::once_a_file_is_free(|| std::fs::File::open(file))
                 .map_err(|error| crate::skipped::read_error(file, &error))
                 .is_ok()
         })
@@ -3216,7 +3217,7 @@ pub(crate) fn python_script(path: &Path) -> std::io::Result<bool> {
 
 fn interpreter(path: &Path) -> std::io::Result<Option<String>> {
     let mut head = Vec::new();
-    _ = std::fs::File::open(path)?
+    _ = rasp_write::once_a_file_is_free(|| std::fs::File::open(path))?
         .take(256)
         .read_to_end(&mut head)?;
     let Some(command) = head.strip_prefix(b"#!") else {

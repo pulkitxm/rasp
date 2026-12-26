@@ -339,10 +339,9 @@ fn a_go_file_beside_a_c_file_that_does_not_compile_is_named() {
         ]
     );
     assert!(
-        report
-            .failed
-            .iter()
-            .any(|failure| failure.contains("pkg/header: inc/x.h:2:2: error: ")),
+        report.failed.iter().any(|failure| failure
+            .replace(": ./", ": ")
+            .contains("pkg/header: inc/x.h:2:2: error: ")),
         "{:?}",
         report.failed
     );

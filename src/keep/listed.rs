@@ -1062,16 +1062,26 @@ fn node(dir: &Path, above: usize) -> Arc<Node> {
 }
 
 fn project(top: &Path) -> Arc<Lists> {
+    on_its_own_thread(top).unwrap_or_else(|| {
+        let lists = Arc::new(in_project(top));
+        Arc::clone(projects().entry(top.to_path_buf()).or_insert(lists))
+    })
+}
+
+fn on_its_own_thread(top: &Path) -> Option<Arc<Lists>> {
     let mut projects = projects();
     if let Some(project) = projects.get(top) {
-        return Arc::clone(project);
+        return Some(Arc::clone(project));
     }
     let project = std::thread::scope(|scope| {
-        let read = scope.spawn(|| in_project(top));
-        let lists = read.join();
-        Arc::new(lists.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+        let thread = std::thread::Builder::new().spawn_scoped(scope, || in_project(top));
+        let lists = thread.ok()?.join();
+        let lists = lists.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        Some(Arc::new(lists))
     });
-    drop(projects.insert(top.to_path_buf(), Arc::clone(&project)));
+    let read = project.iter().map(Arc::clone);
+    projects.extend(read.map(|project| (top.to_path_buf(), project)));
+    drop(projects);
     project
 }
 
@@ -1210,12 +1220,14 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
         .or_else(|| {
             let mut above = std::iter::successors(Some(&start), |node| node.up.as_ref());
             let top = above.find(|node| node.own.top);
-            let whole = top.unwrap_or(&start).project.get_or_init(|| {
+            let kept = &top.unwrap_or(&start).project;
+            let whole = kept.get().cloned().unwrap_or_else(|| {
                 let top = match top {
                     Some(top) => absolute(&top.dir).ok().map(Cow::into_owned),
                     None => root_above(&absolute(path).ok()?),
                 };
-                top.as_deref().map(project)
+                let whole = top.as_deref().map(project);
+                kept.get_or_init(|| whole).clone()
             });
             let is_listed = whole.as_ref().is_some_and(|whole| names_it(whole));
             is_listed.then_some(Keep::Listed)

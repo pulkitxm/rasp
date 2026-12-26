@@ -3,7 +3,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, TrySendError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{Finished, GRACE, Outcome, pause};
+use super::{Finished, GRACE, Outcome, cannot_talk, pause};
 use crate::process_tree::ProcessTree;
 
 const PIECE: usize = 64 * 1024;
@@ -19,8 +19,8 @@ pub(super) fn to(
     limit: Duration,
 ) -> std::io::Result<Outcome> {
     let started = Instant::now();
-    let said = pieces_as_they_are_read(child.take_stdout());
-    let complained = first_pieces(child.take_stderr());
+    let said = pieces_as_they_are_read(child.take_stdout())?;
+    let complained = first_pieces(child.take_stderr())?;
     let mut heard = Heard::new(mark);
     loop {
         if let Some(status) = child.try_wait()? {
@@ -131,7 +131,7 @@ fn end_by_itself(child: &mut ProcessTree, said: &Receiver<Vec<u8>>) -> std::io::
     Ok(())
 }
 
-fn first_pieces<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
+fn first_pieces<R: Read + Send + 'static>(pipe: Option<R>) -> std::io::Result<Receiver<Vec<u8>>> {
     let (sender, receiver) = std::sync::mpsc::sync_channel(MOST_COMPLAINTS);
     let mut kept = 0;
     hand_on(pipe, move |piece| {
@@ -142,21 +142,23 @@ fn first_pieces<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> 
         };
         kept += piece.len();
         !matches!(sender.try_send(piece), Err(TrySendError::Disconnected(_)))
-    });
-    receiver
+    })?;
+    Ok(receiver)
 }
 
-fn pieces_as_they_are_read<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
+fn pieces_as_they_are_read<R: Read + Send + 'static>(
+    pipe: Option<R>,
+) -> std::io::Result<Receiver<Vec<u8>>> {
     let (sender, receiver) = std::sync::mpsc::sync_channel(MOST_WAITING);
-    hand_on(pipe, move |piece| sender.send(piece).is_ok());
-    receiver
+    hand_on(pipe, move |piece| sender.send(piece).is_ok())?;
+    Ok(receiver)
 }
 
 fn hand_on<R: Read + Send + 'static>(
     pipe: Option<R>,
     mut hand: impl FnMut(Vec<u8>) -> bool + Send + 'static,
-) {
-    drop(thread::spawn(move || {
+) -> std::io::Result<()> {
+    let work = move || {
         let Some(mut pipe) = pipe.map(|pipe| BufReader::with_capacity(PIECE, pipe)) else {
             return;
         };
@@ -167,7 +169,9 @@ fn hand_on<R: Read + Send + 'static>(
             }
             pipe.consume(length);
         }
-    }));
+    };
+    let thread = thread::Builder::new().spawn(work);
+    thread.map(drop).map_err(|error| cannot_talk(&error))
 }
 
 #[cfg(test)]
@@ -218,7 +222,7 @@ mod tests {
     #[test]
     fn an_answer_is_heard_behind_all_that_was_said_before_it() {
         let (program, _) = program(MOST_LEFT_BEHIND - 1, b"<mark>7<mark>", Duration::ZERO);
-        let said = pieces_as_they_are_read(Some(program));
+        let said = pieces_as_they_are_read(Some(program)).unwrap();
         let mut heard = Heard::new(b"<mark>");
         assert_eq!(rest(&said, &mut heard), Some(b"7".to_vec()));
     }
@@ -226,9 +230,9 @@ mod tests {
     #[test]
     fn a_program_that_never_falls_silent_is_left() {
         let endless = || Some(std::io::repeat(b'x'));
-        let said = pieces_as_they_are_read(endless());
+        let said = pieces_as_they_are_read(endless()).unwrap();
         assert_eq!(rest(&said, &mut Heard::new(b"<mark>")), None);
-        let complained = first_pieces(endless());
+        let complained = first_pieces(endless()).unwrap();
         assert_eq!(last_words(&complained).len(), LARGEST_PIPE);
     }
 
@@ -236,7 +240,7 @@ mod tests {
     fn a_program_that_speaks_now_and_then_is_left() {
         let seldom = GRACE / LOOKS * 5;
         let (program, said) = program(MOST_LEFT_BEHIND, b"end", seldom);
-        let words = pieces_as_they_are_read(Some(program));
+        let words = pieces_as_they_are_read(Some(program)).unwrap();
         assert_eq!(rest(&words, &mut Heard::new(b"<mark>")), None);
         assert!(said.load(Ordering::SeqCst) < MOST_LEFT_BEHIND);
     }
@@ -245,7 +249,7 @@ mod tests {
     fn what_was_said_before_the_end_fits_into_what_is_taken_after_it() {
         assert!(LARGEST_PIPE.div_ceil(PIECE) + MOST_WAITING + 1 < MOST_LEFT_BEHIND);
         let (program, said) = program(1000, b"end", Duration::ZERO);
-        let waiting = pieces_as_they_are_read(Some(program));
+        let waiting = pieces_as_they_are_read(Some(program)).unwrap();
         thread::sleep(Duration::from_millis(100));
         for received in 0..=1000 {
             let ahead = said.load(Ordering::SeqCst).saturating_sub(received);
@@ -259,7 +263,7 @@ mod tests {
     fn complaints_nobody_takes_do_not_pile_up() {
         let pieces = MOST_COMPLAINTS + 100;
         let (program, said) = program(pieces, b"end", Duration::ZERO);
-        let complained = first_pieces(Some(program));
+        let complained = first_pieces(Some(program)).unwrap();
         while said.load(Ordering::SeqCst) <= pieces {
             thread::yield_now();
         }

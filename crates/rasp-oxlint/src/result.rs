@@ -23,6 +23,7 @@ pub enum CliRunResult {
     ConfigFileInitSucceeded,
     TsGoLintError,
     SuppressionsNotSaved,
+    ThreadNotStarted,
 }
 
 impl Termination for CliRunResult {
@@ -48,7 +49,8 @@ impl Termination for CliRunResult {
             | Self::InvalidOptionSeverityWithoutRuleName
             | Self::LintUnprunedSuppressions
             | Self::TsGoLintError
-            | Self::SuppressionsNotSaved => ExitCode::FAILURE,
+            | Self::SuppressionsNotSaved
+            | Self::ThreadNotStarted => ExitCode::FAILURE,
         }
     }
 }

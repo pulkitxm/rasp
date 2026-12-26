@@ -283,8 +283,27 @@ pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
+fn beside<T: Send + 'static>(
+    child: &mut ProcessTree,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> std::io::Result<JoinHandle<T>> {
+    thread::Builder::new().spawn(work).map_err(|error| {
+        child.kill();
+        cannot_talk(&error)
+    })
+}
+
+fn cannot_talk(error: &std::io::Error) -> std::io::Error {
+    std::io::Error::other(format!(
+        "cannot start a thread to exchange data with a program: {error}"
+    ))
+}
+
+fn drain<R: Read + Send + 'static>(
+    child: &mut ProcessTree,
+    pipe: Option<R>,
+) -> std::io::Result<Drained> {
+    beside(child, move || {
         let mut bytes = Vec::new();
         if let Some(mut pipe) = pipe {
             drop(pipe.read_to_end(&mut bytes));
@@ -293,11 +312,19 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
     })
 }
 
+type Drained = JoinHandle<Vec<u8>>;
+
+fn drain_both(child: &mut ProcessTree) -> std::io::Result<(Drained, Drained)> {
+    let (stdout, stderr) = (child.take_stdout(), child.take_stderr());
+    Ok((drain(child, stdout)?, drain(child, stderr)?))
+}
+
 fn drain_timed<R: Read + Send + 'static>(
+    child: &mut ProcessTree,
     pipe: Option<R>,
     heard: Arc<Mutex<Instant>>,
-) -> JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
+) -> std::io::Result<Drained> {
+    beside(child, move || {
         let mut bytes = Vec::new();
         let mut buffer = vec![0; 1 << 16];
         let Some(mut pipe) = pipe else {
@@ -517,8 +544,9 @@ pub(crate) fn run_build(command: &mut Command, stdin: Stdio) -> std::io::Result<
     *building = Some(child.id());
     drop(building);
     let _building = Building;
-    let stdout = Heard::listen(child.take_stdout());
-    let stderr = Heard::listen(child.take_stderr());
+    let (stdout, stderr) = (child.take_stdout(), child.take_stderr());
+    let stdout = Heard::listen(&mut child, stdout)?;
+    let stderr = Heard::listen(&mut child, stderr)?;
     let status = loop {
         if let Some(status) = child.try_wait_unless_asked()? {
             break status;
@@ -539,10 +567,13 @@ struct Heard {
 }
 
 impl Heard {
-    fn listen<R: Read + Send + 'static>(mut pipe: Option<R>) -> Self {
+    fn listen<R: Read + Send + 'static>(
+        child: &mut ProcessTree,
+        mut pipe: Option<R>,
+    ) -> std::io::Result<Self> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let heard = Arc::clone(&bytes);
-        let listener = thread::spawn(move || {
+        let listener = beside(child, move || {
             let mut part = [0; 8192];
             while let Some(pipe) = &mut pipe {
                 match pipe.read(&mut part) {
@@ -555,8 +586,8 @@ impl Heard {
                     Err(_) => break,
                 }
             }
-        });
-        Self { bytes, listener }
+        })?;
+        Ok(Self { bytes, listener })
     }
 
     fn until(self, ended: Instant) -> Vec<u8> {
@@ -568,8 +599,7 @@ impl Heard {
 }
 
 fn read(mut child: ProcessTree, cancelled: &AtomicBool) -> std::io::Result<Option<Finished>> {
-    let stdout = drain(child.take_stdout());
-    let stderr = drain(child.take_stderr());
+    let (stdout, stderr) = drain_both(&mut child)?;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break Some(status);
@@ -945,19 +975,20 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     )?;
     _ = running.insert(child.id());
     drop(running);
-    let stdout = drain(child.take_stdout());
-    let stderr = drain(child.take_stderr());
-    let status = child.wait();
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
+    let output = drain_both(&mut child).and_then(|(stdout, stderr)| {
+        let status = child.wait();
+        let stdout = stdout.join().unwrap_or_default();
+        let stderr = stderr.join().unwrap_or_default();
+        Ok(Output {
+            status: status?,
+            stdout,
+            stderr,
+        })
+    });
     let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
     _ = running.remove(&child.id());
     drop(running);
-    Ok(Output {
-        status: status?,
-        stdout,
-        stderr,
-    })
+    output
 }
 
 #[cfg(unix)]
@@ -986,14 +1017,22 @@ pub(crate) fn converse<T: Send>(
     let slot = admit(&tool, false, 0);
     let mut child = start(command, None, slot)?;
     let pipes = child.take_stdin().zip(child.take_stdout());
-    let stderr = drain(child.take_stderr());
+    let stderr = child.take_stderr();
+    let stderr = drain(&mut child, stderr).inspect_err(|_| release(slot))?;
     let answered = AtomicBool::new(false);
     let (waited, talked) = thread::scope(|scope| {
-        let talking = scope.spawn(|| {
+        let work = || {
             let talked = pipes.map(|(input, output)| talk(input, BufReader::new(output)));
             answered.store(true, Ordering::Release);
             talked
-        });
+        };
+        let talking = match thread::Builder::new().spawn_scoped(scope, work) {
+            Ok(talking) => talking,
+            Err(error) => {
+                child.kill();
+                return (Err(cannot_talk(&error)), None);
+            }
+        };
         let waited = supervise(
             &mut child,
             limits,
@@ -1070,6 +1109,39 @@ fn start(
     Ok(child)
 }
 
+struct Exchange {
+    writer: Option<JoinHandle<std::io::Result<()>>>,
+    stdout: Drained,
+    stderr: Drained,
+}
+
+impl Exchange {
+    fn begin(
+        child: &mut ProcessTree,
+        stdin: Option<&str>,
+        heard: Option<&Arc<Mutex<Instant>>>,
+    ) -> std::io::Result<Self> {
+        let (stdout, stderr) = (child.take_stdout(), child.take_stderr());
+        let writer = match stdin.zip(child.take_stdin()) {
+            Some((text, mut pipe)) => {
+                let text = text.to_owned();
+                Some(beside(child, move || pipe.write_all(text.as_bytes()))?)
+            }
+            None => None,
+        };
+        let stdout = match heard {
+            Some(heard) => drain_timed(child, stdout, Arc::clone(heard)),
+            None => drain(child, stdout),
+        }?;
+        let stderr = drain(child, stderr)?;
+        Ok(Self {
+            writer,
+            stdout,
+            stderr,
+        })
+    }
+}
+
 fn attempt(
     command: &mut Command,
     stdin: Option<&str>,
@@ -1079,18 +1151,14 @@ fn attempt(
     tool: &str,
 ) -> std::io::Result<Attempted> {
     let mut child = start(command, confined, slot)?;
-    let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
-        let text = text.to_owned();
-        thread::spawn(move || pipe.write_all(text.as_bytes()))
-    });
     let heard = limits
         .since_output
         .then(|| Arc::new(Mutex::new(Instant::now())));
-    let stdout = match &heard {
-        Some(heard) => drain_timed(child.take_stdout(), Arc::clone(heard)),
-        None => drain(child.take_stdout()),
-    };
-    let stderr = drain(child.take_stderr());
+    let Exchange {
+        writer,
+        stdout,
+        stderr,
+    } = Exchange::begin(&mut child, stdin, heard.as_ref()).inspect_err(|_| release(slot))?;
     let watch = Watch {
         answered: None,
         heard: heard.as_deref(),

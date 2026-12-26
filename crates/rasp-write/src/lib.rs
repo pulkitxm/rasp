@@ -1,3 +1,4 @@
+mod free;
 mod held;
 mod leftover;
 mod linked;
@@ -5,8 +6,10 @@ mod names;
 mod output;
 mod pause;
 mod room;
+mod spare;
 mod swap;
 mod turns;
+mod workers;
 mod writers;
 
 #[cfg(unix)]
@@ -28,6 +31,7 @@ use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
 
+pub use crate::free::{once_a_file_is_free, once_a_program_can_start};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
@@ -39,8 +43,10 @@ pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;
+pub use crate::spare::can_start;
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
+pub use crate::workers::start_workers;
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 
 pub const HELD: &str = "another program is still writing it, so it was left alone";

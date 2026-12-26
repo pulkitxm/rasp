@@ -1,11 +1,13 @@
 use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
-    fs::{self, File, FileType},
+    fs::{File, FileType},
     io::{self, BufRead},
     path::{Path, PathBuf},
     sync::{Arc, RwLock, Weak},
 };
+
+use rasp_write::once_a_file_is_free;
 
 use crate::ignore::{
     gitignore::{self, Gitignore, GitignoreBuilder},
@@ -170,12 +172,12 @@ impl Ignore {
         )
     }
 
-    pub(crate) fn add_child_with_entries<P: AsRef<Path>>(
+    pub(crate) fn add_child_with_names<'a, P: AsRef<Path>>(
         &self,
         dir: P,
-        entries: &[fs::DirEntry],
+        names: impl IntoIterator<Item = &'a OsStr>,
     ) -> (Ignore, Option<Error>) {
-        let files = self.collect_ignore_files(entries);
+        let files = self.collect_ignore_files(names);
         let (ig, err) = self.add_child_path_with_found_ignore_files(dir.as_ref(), Some(&files));
         (
             Ignore {
@@ -190,7 +192,10 @@ impl Ignore {
         self.add_child_path_with_found_ignore_files(dir, None)
     }
 
-    fn collect_ignore_files(&self, entries: &[fs::DirEntry]) -> IgnoreFilesFound {
+    fn collect_ignore_files<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a OsStr>,
+    ) -> IgnoreFilesFound {
         let custom_ignore_filenames = &self.inner.custom_ignore_filenames;
         let mut files = IgnoreFilesFound {
             has_ignore: false,
@@ -199,8 +204,7 @@ impl Ignore {
             has_jj_dir: false,
             custom_ignore_files: vec![false; custom_ignore_filenames.len()],
         };
-        for entry in entries {
-            let file_name = entry.file_name();
+        for file_name in names {
             if file_name == OsStr::new(".ignore") {
                 files.has_ignore = true;
             } else if file_name == OsStr::new(".gitignore") {
@@ -755,7 +759,7 @@ fn resolve_git_commondir(dir: &Path, git_type: Option<FileType>) -> Result<PathB
     if !git_type.is_some_and(|ft| ft.is_file()) {
         return Ok(git_dir);
     }
-    let file = match File::open(git_dir) {
+    let file = match once_a_file_is_free(|| File::open(&git_dir)) {
         Ok(file) => io::BufReader::new(file),
         Err(err) => {
             return Err(Some(Error::Io(err).with_path(git_dir_path())));
@@ -773,7 +777,7 @@ fn resolve_git_commondir(dir: &Path, git_type: Option<FileType>) -> Result<PathB
     }
     let real_git_dir = PathBuf::from(&dot_git_line["gitdir: ".len()..]);
     let git_commondir_file = || real_git_dir.join("commondir");
-    let file = match File::open(git_commondir_file()) {
+    let file = match once_a_file_is_free(|| File::open(git_commondir_file())) {
         Ok(file) => io::BufReader::new(file),
         Err(_) => return Err(None),
     };

@@ -22,6 +22,7 @@ pub trait Listing: Debug + Send + Sync + RefUnwindSafe {
 
 impl Walk<'_> {
     pub(super) fn files_of(&self, listing: &dyn Listing, top: &Path) -> Result<Option<Listed>> {
+        rasp_write::start_workers(None)?;
         let mut resolver = unpoisoned(self.resolver.write());
         let before = resolver.mark();
         let hierarchical = resolver.is_hierarchical();

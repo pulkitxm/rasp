@@ -7,6 +7,7 @@ use std::{
 
 use {
     globset::{Candidate, GlobBuilder, GlobSet, GlobSetBuilder},
+    rasp_write::once_a_file_is_free,
     regex_automata::util::pool::Pool,
 };
 
@@ -289,7 +290,7 @@ impl GitignoreBuilder {
 
     pub fn add<P: AsRef<Path>>(&mut self, path: P) -> Option<Error> {
         let path = path.as_ref();
-        let file = match File::open(path) {
+        let file = match once_a_file_is_free(|| File::open(path)) {
             Err(err) => return Some(Error::Io(err).with_path(path)),
             Ok(file) => file,
         };

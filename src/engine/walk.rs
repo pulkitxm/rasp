@@ -183,7 +183,11 @@ impl Walk<'_> {
 
 fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignore {
     let mut builder = GitignoreBuilder::new(dir);
-    errors.extend(builder.add(file).filter(|error| !error.is_io()));
+    let added = rasp_write::once_a_file_is_free(|| match builder.add(file) {
+        Some(error) if error.is_io() => error.into_io_error().map_or(Ok(None), Err),
+        added => Ok(added),
+    });
+    errors.extend(added.ok().flatten());
     builder.build().unwrap_or_else(|error| {
         errors.push(error);
         Gitignore::empty()
@@ -191,7 +195,7 @@ fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignor
 }
 
 fn first_line(file: &Path) -> Result<Option<String>, ignore::Error> {
-    File::open(file)
+    rasp_write::once_a_file_is_free(|| File::open(file))
         .and_then(|open| BufReader::new(open).lines().next().transpose())
         .map_err(|error| ignore::Error::WithPath {
             path: file.to_path_buf(),
@@ -389,7 +393,7 @@ impl Inside<'_> {
 
     fn names(&self, dir: &Path) -> std::io::Result<Vec<Found>> {
         let mut names = Vec::new();
-        for entry in std::fs::read_dir(dir)? {
+        for entry in rasp_write::once_a_file_is_free(|| std::fs::read_dir(dir))? {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {

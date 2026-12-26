@@ -1320,14 +1320,20 @@ pub(crate) fn run(
             })
             .map(|outcome| (usize::MAX, outcome))
     };
+    if !batched.is_empty() {
+        rasp_write::start_workers(None)?;
+    }
     settings_last::read_before_writing(resolver, view, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
-        let handles: Vec<_> = batched
-            .iter()
-            .map(|(tool, batch)| {
-                scope.spawn(|| format_batch(*tool, batch, view, &caches, resolver))
-            })
-            .collect();
+        let mut handles = Vec::with_capacity(batched.len());
+        let mut without_threads = Outcomes::new();
+        for (tool, batch) in &batched {
+            let work = || format_batch(*tool, batch, view, &caches, resolver);
+            match std::thread::Builder::new().spawn_scoped(scope, work) {
+                Ok(handle) => handles.push(handle),
+                Err(_) => without_threads.extend(work()),
+            }
+        }
         let format_the_sql = || {
             format_sql(&sql, view, &caches, resolver, &|| {
                 count_file(&done, progress);
@@ -1347,6 +1353,7 @@ pub(crate) fn run(
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
+            .chain(without_threads)
             .chain(without_a_thread.into_iter().flatten())
             .collect();
         (outcomes, batched)

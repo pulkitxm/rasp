@@ -11,6 +11,7 @@ use std::{
 
 use {
     crossbeam_deque::{Steal, Stealer, Worker as Deque},
+    rasp_write::once_a_file_is_free,
     same_file::Handle,
     walkdir::WalkDir,
 };
@@ -795,12 +796,12 @@ impl Iterator for Walk {
                     };
                     if should_skip {
                         self.it.as_mut().unwrap().it.skip_current_dir();
-                        let (igtmp, _) = self.ig.add_child_with_entries(ent.path(), &[]);
+                        let (igtmp, _) = self.ig.add_child_with_names(ent.path(), []);
                         self.ig = igtmp;
                         continue;
                     }
                     let (igtmp, err) = if self.max_depth == Some(ent.depth()) {
-                        self.ig.add_child_with_entries(ent.path(), &[])
+                        self.ig.add_child_with_names(ent.path(), [])
                     } else {
                         self.ig.add_child(ent.path())
                     };
@@ -1044,7 +1045,7 @@ struct Work {
 
 #[derive(Default)]
 struct ReadDirResult {
-    entries: Vec<fs::DirEntry>,
+    entries: Vec<Result<DirEntryRaw, Error>>,
     errors: Vec<Error>,
 }
 
@@ -1073,7 +1074,7 @@ impl Work {
     }
 
     fn read_dir(&mut self) -> Result<ReadDirResult, Error> {
-        let readdir = match fs::read_dir(self.dent.path()) {
+        let readdir = match once_a_file_is_free(|| fs::read_dir(self.dent.path())) {
             Ok(readdir) => readdir,
             Err(err) => {
                 let err = Error::from(err)
@@ -1083,19 +1084,20 @@ impl Work {
             }
         };
         let mut result = ReadDirResult::default();
+        let depth = self.dent.depth() + 1;
         for entry in readdir {
             match entry {
-                Ok(entry) => result.entries.push(entry),
+                Ok(entry) => result.entries.push(DirEntryRaw::from_entry(depth, &entry)),
                 Err(err) => result.errors.push(
                     Error::from(err)
                         .with_path(self.dent.path())
-                        .with_depth(self.dent.depth() + 1),
+                        .with_depth(depth),
                 ),
             }
         }
-        let (ig, err) = self
-            .ignore
-            .add_child_with_entries(self.dent.path(), &result.entries);
+        let entries = result.entries.iter().flatten();
+        let names = entries.filter_map(|entry| entry.path.file_name());
+        let (ig, err) = self.ignore.add_child_with_names(self.dent.path(), names);
         self.ignore = ig;
         self.dent.err = err;
         Ok(result)
@@ -1363,9 +1365,9 @@ impl<'s> Worker<'s> {
         ig: &Ignore,
         depth: usize,
         root_device: Option<u64>,
-        fs_dent: fs::DirEntry,
+        entry: Result<DirEntryRaw, Error>,
     ) -> WalkState {
-        let mut dent = match DirEntryRaw::from_entry(depth, &fs_dent) {
+        let mut dent = match entry {
             Ok(dent) => DirEntry::new_raw(dent, None),
             Err(err) => {
                 return self.visitor.visit(Err(err));

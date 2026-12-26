@@ -55,7 +55,13 @@ fn a_guard_can_stop_a_replacement_until_the_very_end() {
         .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
         .collect();
     assert!(texts.contains("old\nline 1\n") && texts.contains("new\nline 2\n"));
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn a_text_that_someone_writes_while_the_old_one_returns_is_kept() {
     let folder = tempfile::tempdir().unwrap();
+    rasp_write::ask_before_each_replacement(guard);
     let path = folder.path().join("brief");
     std::fs::write(&path, "old\n").unwrap();
     let replaced = rasp_write::update(&path, "old\n", "new\n");

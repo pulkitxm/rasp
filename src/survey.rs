@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use ignore::{DirEntry, WalkState};
+use ignore::{DirEntry, ParallelVisitorBuilder as _, WalkState};
 
 use crate::cache::{FileState, Stamp, look_into};
 use crate::{config, engine, memory, oxlint, python, tools};
@@ -230,6 +230,9 @@ impl ignore::ParallelVisitor for Visitor<'_> {
     fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
         match entry {
             Ok(entry) => {
+                if let Some(error) = entry.error().filter(|error| refusal(error).is_some()) {
+                    self.walked.errors.push(error.clone());
+                }
                 let kind = entry.file_type();
                 if let Some(trail) = &mut self.walked.trail {
                     trail.follow(entry.path(), kind.is_some_and(|kind| kind.is_dir()));
@@ -285,6 +288,8 @@ impl<'a> ignore::ParallelVisitorBuilder<'a> for Visitors<'a> {
     }
 }
 
+const MOST_WALKERS: usize = 12;
+
 fn expected(dirs: &[PathBuf]) -> usize {
     let [dir] = dirs else {
         return usize::MAX;
@@ -305,13 +310,43 @@ fn expected(dirs: &[PathBuf]) -> usize {
     count().unwrap_or(usize::MAX)
 }
 
+fn refusal(error: &ignore::Error) -> Option<std::io::Error> {
+    match error {
+        ignore::Error::Partial(errors) => errors.iter().find_map(refusal),
+        ignore::Error::WithPath { err, .. }
+        | ignore::Error::WithDepth { err, .. }
+        | ignore::Error::WithLineNumber { err, .. } => refusal(err),
+        ignore::Error::Io(error) if rasp_write::has_too_many_open_files(error) => {
+            error.raw_os_error().map(std::io::Error::from_raw_os_error)
+        }
+        _ => None,
+    }
+}
+
 fn walk(dirs: &[PathBuf], vendored: bool, followed: bool, globally: bool) -> (Walked, LeftOut) {
+    let mut found = None;
+    let mut threads = python::walkers(expected(dirs));
+    drop(rasp_write::once_a_file_is_free(|| {
+        let (seen, _) = &*found.insert(walk_with(threads, dirs, vendored, followed, globally));
+        threads = 1;
+        seen.errors.iter().find_map(refusal).map_or(Ok(()), Err)
+    }));
+    found.unwrap_or_default()
+}
+
+fn walk_with(
+    threads: usize,
+    dirs: &[PathBuf],
+    vendored: bool,
+    followed: bool,
+    globally: bool,
+) -> (Walked, LeftOut) {
     let all = Mutex::new(Walked::new(followed));
     let skipped = Arc::new(Mutex::new(LeftOut::default()));
     if let Some(mut builder) = tools::walk_builder(dirs) {
         let left_out = Arc::clone(&skipped);
         _ = builder
-            .threads(python::walkers(expected(dirs)))
+            .threads(threads)
             .hidden(false)
             .git_global(globally)
             .filter_entry(move |entry| {
@@ -332,10 +367,19 @@ fn walk(dirs: &[PathBuf], vendored: bool, followed: bool, globally: bool) -> (Wa
                 }
                 !out
             });
-        builder.build_parallel().visit(&mut Visitors {
+        let mut visitors = Visitors {
             all: &all,
             followed,
-        });
+        };
+        let most = if threads == 0 { MOST_WALKERS } else { threads };
+        if rasp_write::can_start(most).is_ok() {
+            builder.build_parallel().visit(&mut visitors);
+        } else {
+            let mut visitor = visitors.build();
+            for entry in builder.build() {
+                _ = visitor.visit(entry);
+            }
+        }
     }
     let seen = all.into_inner().unwrap_or_else(PoisonError::into_inner);
     let left_out = std::mem::take(&mut *skipped.lock().unwrap_or_else(PoisonError::into_inner));

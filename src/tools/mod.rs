@@ -1105,7 +1105,9 @@ impl<'a> Lintable<'a> {
                 .map(|file| Skipped::new(&relative(file), crate::skipped::TURNED_OFF)),
         );
         if linter == Linter::Shellcheck && !files.is_empty() {
-            off.retain(|file| std::fs::File::open(file).is_ok());
+            off.retain(|file| {
+                rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).is_ok()
+            });
             self.only_sourced.extend(off.iter().map(relative));
             files.append(&mut off);
             files.sort();
@@ -1295,11 +1297,11 @@ const TEXT_ONLY: &[Linter] = &[
 fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let reports_bytes = linter == Linter::Dart && dart::available();
     let is_text = if TEXT_ONLY.contains(&linter) && !reports_bytes {
-        std::fs::read(file).map(|bytes| engine::decode(bytes).is_some())
+        rasp_write::read(file).map(|bytes| engine::decode(bytes).is_some())
     } else if linter == Linter::Mago {
-        std::fs::read(file).map(|bytes| php::is_wide(&bytes) || !engine::is_binary(&bytes))
+        rasp_write::read(file).map(|bytes| php::is_wide(&bytes) || !engine::is_binary(&bytes))
     } else {
-        std::fs::File::open(file).map(|_| true)
+        rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).map(|_| true)
     };
     let reason = match is_text {
         Ok(true) => return None,
@@ -1444,23 +1446,25 @@ where
     let workers = jobs.clamp(1, items.len().max(1));
     let queue = Mutex::new(items.into_iter().enumerate());
     let done = Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            drop(scope.spawn(|| {
-                loop {
-                    let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
-                    let Some((index, item)) = next else {
-                        break;
-                    };
-                    let result =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(item)));
-                    done.lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push((index, result));
-                }
-            }));
+    let run = || {
+        loop {
+            let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
+            let Some((index, item)) = next else {
+                break;
+            };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(item)));
+            done.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((index, result));
         }
+    };
+    let has_threads = std::thread::scope(|scope| {
+        let start = |_| std::thread::Builder::new().spawn_scoped(scope, run).ok();
+        (0..workers).map_while(start).count() > 0
     });
+    if !has_threads {
+        run();
+    }
     let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
     done.sort_unstable_by_key(|(index, _)| *index);
     done.into_iter().map(|(_, result)| result).collect()
@@ -1967,6 +1971,7 @@ pub(crate) fn lint(
     options: LintOptions,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let (fix, started) = (options.fix, Instant::now());
+    rasp_write::start_workers(None)?;
     let plans = Plans::new(root, tree);
     #[cfg(feature = "sql")]
     let (off, files) = sql::turned_off(&plans, files)?;

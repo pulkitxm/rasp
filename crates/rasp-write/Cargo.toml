@@ -10,6 +10,7 @@ keywords = ["atomic", "file", "write"]
 categories = ["filesystem"]
 
 [dependencies]
+rayon = { version = "1.10.0", default-features = false }
 similar = "3.3"
 tempfile = "3.23"
 

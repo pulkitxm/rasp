@@ -557,10 +557,15 @@ fn stamp(path: &Path) -> Option<u128> {
 
 fn folder_stamp(path: &Path) -> Option<u128> {
     let mut states = vec![format!("{:?}", stamp(path)?)];
+    let mut names = 0_u128;
     let links = std::fs::read_dir(path)
         .into_iter()
         .flatten()
         .flatten()
+        .inspect(|entry| {
+            let name = entry.file_name();
+            names = names.wrapping_add(XxHash3_128::oneshot(name.as_encoded_bytes()));
+        })
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_symlink()))
         .map(|entry| {
             let link = entry.path();
@@ -572,6 +577,7 @@ fn folder_stamp(path: &Path) -> Option<u128> {
             )
         });
     states.extend(links);
+    states.push(format!("{names}"));
     states.sort_unstable();
     Some(XxHash3_128::oneshot(states.concat().as_bytes()))
 }
@@ -665,7 +671,14 @@ struct Run {
     partial: bool,
     settled: bool,
     refused: bool,
+    ending: Ending,
     cuda: Cuda,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    Reached,
+    CutOff,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -691,6 +704,7 @@ impl Run {
             partial: false,
             settled: false,
             refused: false,
+            ending: Ending::Reached,
             cuda: Cuda::Found,
         }
     }
@@ -734,7 +748,16 @@ impl Run {
         });
     }
 
+    fn reads_an_import_as_a_type_library(&self) -> bool {
+        self.found
+            .iter()
+            .any(|item| item.rule == COMPILE_ERROR && item.message.starts_with(TYPE_LIBRARY))
+    }
+
     fn is_worse(&self, other: &Self, likely: bool) -> bool {
+        if self.ending != other.ending {
+            return self.ending == Ending::CutOff;
+        }
         let (missing, other_missing) = (self.missing().is_some(), other.missing().is_some());
         if missing != other_missing {
             return missing;
@@ -915,11 +938,13 @@ impl Tidy<'_> {
         } else {
             run.compile_error()
         };
-        if error.is_none() || included || self.database.lists(self.root, rel) {
+        let of_a_library = run.reads_an_import_as_a_type_library();
+        if error.is_none() || included && !of_a_library || self.database.lists(self.root, rel) {
             return Ok(run);
         }
         let mut alone = self.read_as(rel, Flags::Alone)?;
-        if alone.reads().is_ok() {
+        let only_alone_imports = of_a_library && !alone.reads_an_import_as_a_type_library();
+        if alone.reads().is_ok() || only_alone_imports && alone.stopped().is_none() {
             alone.includers = alone.includers.or_else(|| run.includers.take());
             alone.cpp = alone.cpp.or(run.cpp);
             return Ok(alone.after(run.consulted()));
@@ -1071,7 +1096,51 @@ impl Tidy<'_> {
         self.read_in_a_source(own, rel, flags).map(Run::or_first)
     }
 
+    fn objective(&self, request: Request<'_>) -> Option<&'static str> {
+        if request.flags == Flags::Listed || !is_header(request.rel) {
+            return None;
+        }
+        let names_cpp = |flag: &String| {
+            let language = flag.strip_prefix("-x").unwrap_or(flag);
+            matches!(language, "c++" | "c++-header")
+        };
+        let is_cpp = match request.language {
+            Some("c-header") => false,
+            Some("c++-header") => true,
+            Some(_) => return None,
+            None => {
+                Path::new(request.rel)
+                    .extension()
+                    .is_some_and(|ext| ext != "h")
+                    || self.flags.iter().any(names_cpp)
+            }
+        };
+        Some(if is_cpp {
+            "objective-c++-header"
+        } else {
+            "objective-c-header"
+        })
+    }
+
     fn reaching(&self, request: Request<'_>) -> Result<Run> {
+        let mut own = self.searched(request)?;
+        if !own.reads_an_import_as_a_type_library() {
+            return Ok(own);
+        }
+        let Some(language) = self.objective(request) else {
+            return Ok(own);
+        };
+        let mut run = self.searched(Request {
+            language: Some(language),
+            ..request
+        })?;
+        if run.refused || run.stopped().is_some() {
+            return Ok(own.after(run.consulted()));
+        }
+        Ok(run.after(own.consulted()))
+    }
+
+    fn searched(&self, request: Request<'_>) -> Result<Run> {
         let mut own = self.run(request)?;
         if request.flags == Flags::Listed || !self.searching {
             return Ok(own);
@@ -1399,7 +1468,7 @@ impl Tidy<'_> {
                 && run
                     .failure
                     .as_deref()
-                    .is_some_and(|reason| reason.contains("too many errors emitted"))
+                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS))
             {
                 learned.many_errors = true;
                 continue;
@@ -1506,6 +1575,11 @@ impl Tidy<'_> {
             partial: failure.is_some() && !found.is_empty(),
             settled: false,
             refused: false,
+            ending: if stdout.contains(TOO_MANY_ERRORS) {
+                Ending::CutOff
+            } else {
+                Ending::Reached
+            },
             cuda: if learned.no_cuda {
                 Cuda::Missing
             } else {
@@ -1518,6 +1592,8 @@ impl Tidy<'_> {
 }
 
 const UNREAD: &str = "could not be read: ";
+
+const TOO_MANY_ERRORS: &str = "too many errors emitted";
 
 fn unread_config(root: &Path, stderr: &str) -> Option<String> {
     let line = stderr.lines().find_map(|line| {
@@ -1573,6 +1649,8 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-once-outside-header",
     "-Wno-pragma-system-header-outside-header",
 ];
+
+const TYPE_LIBRARY: &str = "#import of type library";
 
 const REGISTER: [&str; 2] = [
     "clang-tidy/clang-diagnostic-register",

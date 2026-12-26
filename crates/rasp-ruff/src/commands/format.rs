@@ -44,6 +44,7 @@ use ruff_workspace::{FormatterSettings, Settings};
 use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
+use crate::diagnostics::source_at;
 use crate::discover::Resolver;
 use crate::linked::{Linked, Unwritten, is_excluded, update};
 use crate::session::{DepthLimit, Formatted};
@@ -97,6 +98,7 @@ pub(crate) fn format(
         ));
     }
 
+    rasp_write::start_workers(None)?;
     warn_incompatible_formatter_settings(resolver.settings());
 
     // Discover the package root for each Python file.
@@ -307,7 +309,7 @@ pub(crate) fn format_path(
 
     let notebook = crate::unchanged::notebook(path, source_type);
     // Extract the sources from the file.
-    let unformatted = match SourceKind::from_path(path, source_type) {
+    let unformatted = match source_at(path, source_type) {
         Ok(Some(source_kind)) => source_kind,
         // Non-Python Jupyter notebook.
         Ok(None) => return Ok(FormatResult::Skipped),

@@ -496,7 +496,9 @@ impl RuntimeFileSystem for OsFileSystem {
         if let Some(held) = rasp_write::held(path) {
             return Source::read_from_reader(held.as_slice(), source_type, allocator);
         }
-        Source::read_from_file_with_source_type(path, source_type, allocator)
+        rasp_write::once_a_file_is_free(|| {
+            Source::read_from_file_with_source_type(path, source_type, allocator)
+        })
     }
 
     fn write_file(&self, path: &Path, read: &str, content: &str) -> Result<(), std::io::Error> {
