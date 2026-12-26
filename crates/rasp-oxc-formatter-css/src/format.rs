@@ -716,27 +716,10 @@ fn parse_stylesheet<'a>(
 fn unclosed_bracket(source: &str, variant: CssVariant) -> Option<usize> {
     const MOST_READ_AGAIN: usize = 16;
     let bytes = source.as_bytes();
-    let (mut opened, mut closed) = (0, 0);
-    for part in bytes.chunks(usize::from(u8::MAX)) {
-        let opens = |byte: &u8| u8::from(matches!(byte, b'(' | b'[' | b'{'));
-        let closes = |byte: &u8| u8::from(matches!(byte, b')' | b']' | b'}'));
-        opened += usize::from(part.iter().map(opens).sum::<u8>());
-        closed += usize::from(part.iter().map(closes).sum::<u8>());
-    }
-    if opened <= closed + MOST_READ_AGAIN {
-        return None;
-    }
     let mut open = Vec::new();
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
-        let rest = &source[at..];
         at += match byte {
-            b'\\' => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
-            b'"' | b'\'' => string_length(rest, byte),
-            b'/' if rest.starts_with("/*") => block_comment_length(rest).unwrap_or(rest.len()),
-            b'/' if variant != CssVariant::Css && rest.starts_with("//") => {
-                rest.find('\n').unwrap_or(rest.len())
-            }
             b'(' | b'[' | b'{' => {
                 open.push(at);
                 1
@@ -745,7 +728,21 @@ fn unclosed_bracket(source: &str, variant: CssVariant) -> Option<usize> {
                 open.pop();
                 1
             }
-            _ => rest.chars().next().map_or(1, char::len_utf8),
+            b'\\' | b'"' | b'\'' | b'/' => {
+                let (before, rest) = source.split_at(at);
+                let is_line_comment =
+                    variant != CssVariant::Css && rest.starts_with("//") && !before.ends_with(':');
+                match byte {
+                    b'\\' => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+                    b'/' if rest.starts_with("/*") => {
+                        block_comment_length(rest).unwrap_or(rest.len())
+                    }
+                    b'/' if is_line_comment => rest.find('\n').unwrap_or(rest.len()),
+                    b'/' => 1,
+                    _ => string_length(rest, byte),
+                }
+            }
+            _ => 1,
         };
     }
     open.get(MOST_READ_AGAIN).copied()
