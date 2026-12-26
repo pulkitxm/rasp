@@ -874,7 +874,8 @@ fn anchor_lint(table: &mut toml::Table, dir: &Path) {
     }
 }
 
-const RUFF_GLOB_LISTS: [&str; 4] = ["exclude", "extend-exclude", "include", "extend-include"];
+const RUFF_EXCLUDES: [&str; 2] = ["exclude", "extend-exclude"];
+const RUFF_INCLUDES: [&str; 2] = ["include", "extend-include"];
 const RUFF_GLOB_TABLES: [&str; 3] = [
     "per-file-ignores",
     "extend-per-file-ignores",
@@ -900,7 +901,20 @@ fn anchor_ruff(options: &mut toml::Table, base: &str) {
             }
         }
     }
-    for key in RUFF_GLOB_LISTS {
+    for key in RUFF_EXCLUDES {
+        if let Some(toml::Value::Array(patterns)) = options.get_mut(key) {
+            patterns.retain_mut(|pattern| {
+                let toml::Value::String(text) = pattern else {
+                    return true;
+                };
+                below_folder(base, text).is_some_and(|below| {
+                    *text = below;
+                    true
+                })
+            });
+        }
+    }
+    for key in RUFF_INCLUDES {
         if let Some(toml::Value::Array(patterns)) = options.get_mut(key) {
             for pattern in patterns {
                 if let toml::Value::String(text) = pattern {
@@ -927,6 +941,18 @@ fn from_folder(base: &str, pattern: &str) -> String {
         return pattern.to_owned();
     }
     format!("{not}{base}/{}", glob.trim_start_matches("./"))
+}
+
+fn below_folder(base: &str, pattern: &str) -> Option<String> {
+    let glob = pattern.trim_start_matches("./");
+    if matches!(glob, "" | ".") {
+        return None;
+    }
+    Some(if pattern.contains('/') {
+        from_folder(base, pattern)
+    } else {
+        format!("{base}/**/{pattern}")
+    })
 }
 
 fn entries<'a>(table: &'a mut toml::Table, key: &str) -> impl Iterator<Item = &'a mut toml::Table> {

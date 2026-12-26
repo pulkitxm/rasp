@@ -1599,3 +1599,29 @@ fn python_in_markdown_on_stdin_follows_the_config_of_its_path() {
     let run = repo.rasp_with("", &["fmt", "--stdin-filepath", "bad/a.md"], &text, |_| {});
     assert_eq!(run.code, Some(2), "{}", run.both());
 }
+
+#[test]
+fn an_exclude_of_python_files_counts_from_the_folder_of_its_config() {
+    let package = "[lint.python]\nselect = [\"F\"]\nextend-exclude = [\"old\", \".\", \"./\"]\n";
+    let unused = "import os\n";
+    let repo = Repo::new(&[
+        ("rasp.toml", "[lint.python]\nextend-exclude = [\"top\"]\n"),
+        ("old/pkg/rasp.toml", package),
+        ("old/pkg/a.py", unused),
+        ("old/pkg/old/b.py", unused),
+        ("old/pkg/deep/old/c.py", unused),
+    ]);
+    for (dir, args) in [
+        ("", &["lint"][..]),
+        ("", &["lint", "old/pkg"]),
+        ("", &["lint", "old/pkg/a.py"]),
+        ("old/pkg", &["lint"]),
+    ] {
+        let run = repo.rasp(dir, args);
+        let said = run.both();
+        assert_eq!(run.code, Some(1), "{dir} {args:?}: {said}");
+        assert!(said.contains("a.py"), "{dir} {args:?}: {said}");
+        assert!(!said.contains("b.py"), "{dir} {args:?}: {said}");
+        assert!(!said.contains("c.py"), "{dir} {args:?}: {said}");
+    }
+}
