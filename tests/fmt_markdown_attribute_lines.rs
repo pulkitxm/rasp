@@ -24,6 +24,19 @@ fn formatted(source: &str) -> String {
 }
 
 #[test]
+fn an_attribute_line_above_a_line_of_dashes_stays_below_its_block() {
+    for source in [
+        "# A\n{: .a}\n---\n",
+        "# A\n{: .a}\nB\n===\n",
+        "```\nx\n```\n{: .a}\n---\n",
+        "---\n{: .a}\nB\n---\n",
+    ] {
+        assert_eq!(formatted(source), source);
+    }
+    assert_eq!(formatted("# A\nB\n---\n"), "# A\n\nB\n---\n");
+}
+
+#[test]
 fn an_attribute_line_stays_next_to_its_block() {
     for (source, expected) in [
         (

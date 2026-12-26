@@ -11,8 +11,8 @@ use oxc_formatter_core::{
     write,
 };
 use oxc_markdown_parser::{
-    Constructs, Segment,
-    ast::{Definition, Image, Inline, Link, LinkKind, ReferenceKind},
+    Constructs, Segment, Span,
+    ast::{Definition, HardBreakKind, Image, Inline, Link, LinkKind, ReferenceKind},
     decode, lexical,
 };
 
@@ -22,7 +22,7 @@ use super::{
     MarkdownFormatter, format_with,
     inline::{InlineParent, collect_inlines},
     join_pieces,
-    parts::Parts,
+    parts::{Parts, Sep},
     text as words, with_depth,
 };
 
@@ -48,7 +48,7 @@ pub fn collect_link<'a>(
                 collect_inlines(&link.children, inner, parts, f);
             }
             let text_end = parts.len();
-            push_target(&link.kind, parts, f);
+            push_target(&link.kind, link.span, parts, f);
             parts.mark(Mark::Group { start: text_start, end: text_end });
             parts.mark(Mark::Opaque { start: text_end, end: parts.len() });
         }
@@ -74,7 +74,7 @@ pub fn collect_image<'a>(
         LinkKind::Inline { .. } | LinkKind::Reference { kind: ReferenceKind::Full, .. } => {
             parts.push_str("![");
             parts.push_lines(join_pieces(&image.alt, f));
-            push_target(&image.kind, parts, f);
+            push_target(&image.kind, image.span, parts, f);
         }
         LinkKind::Reference { kind, label } => {
             parts.push_str("!");
@@ -87,18 +87,44 @@ pub fn collect_image<'a>(
 }
 
 /// What follows the text of an inline (`](url "title")`) or full-reference (`][label]`) link.
-fn push_target<'a>(kind: &LinkKind<'a>, parts: &mut Parts<'a>, f: &MarkdownFormatter<'_, 'a>) {
+fn push_target<'a>(
+    kind: &LinkKind<'a>,
+    span: Span,
+    parts: &mut Parts<'a>,
+    f: &MarkdownFormatter<'_, 'a>,
+) {
     match kind {
         LinkKind::Inline { destination, title } => {
             let source = f.context().source_text().as_str();
             let url = decode::destination(source, destination);
             parts.push_str("](");
-            parts.push_str(if url.is_empty() { "<>" } else { print_url(&url, false, f) });
+            let written = f.context().slice(destination.span);
+            let inside_open_link = || {
+                open_target(source, span)
+                    .is_some_and(|open| !open.trim_start().contains([')', ' ', '\t']))
+            };
+            if memchr::memchr2(b'(', b')', url.as_bytes()).is_some()
+                && !written.contains(['<', ' ', '\n'])
+                && inside_open_link()
+            {
+                parts.push_str(written);
+            } else if title.is_none()
+                && has_blank_edge(source, destination.span)
+                && inside_open_link()
+            {
+                parts.push_str(" ");
+                parts.push_str(if url.is_empty() { "" } else { print_url(&url, false, f) });
+            } else {
+                parts.push_str(if url.is_empty() { "<>" } else { print_url(&url, false, f) });
+            }
             if let Some(title) = title {
                 let cooked = decode::title(source, title);
                 if !cooked.is_empty() {
                     parts.push_str(" ");
-                    parts.push_lines(print_title(&cooked, f));
+                    let printed = print_title(&cooked, f);
+                    parts.push_lines(
+                        title_in_open_title(printed, title, span, f).unwrap_or(printed),
+                    );
                 }
             }
             parts.push_str(")");
@@ -110,6 +136,41 @@ fn push_target<'a>(kind: &LinkKind<'a>, parts: &mut Parts<'a>, f: &MarkdownForma
     }
 }
 
+fn open_target(source: &str, link: Span) -> Option<&str> {
+    let before = &source[..link.start as usize];
+    let open = &before[before.rfind("](")? + 2..];
+    (!open.contains("\n\n")).then_some(open)
+}
+
+fn title_in_open_title<'a>(
+    printed: &str,
+    title: &[Segment],
+    span: Span,
+    f: &MarkdownFormatter<'_, 'a>,
+) -> Option<&'a str> {
+    let source = f.context().source_text().as_str();
+    let written = join_pieces(title, f);
+    let opens = |line: &str| super::opens_or_underlines(line.trim());
+    if written == printed || written.split('\n').skip(1).any(opens) {
+        return None;
+    }
+    let before = &source[..span.start as usize];
+    before
+        .rmatch_indices("](")
+        .take(4)
+        .map(|(at, _)| &before[at + 2..])
+        .take_while(|open| !open.contains("\n\n") && !open.contains(')'))
+        .any(|open| open.contains(['"', '\'', '(']))
+        .then_some(written)
+}
+
+fn has_blank_edge(source: &str, destination: Span) -> bool {
+    let bytes = source.as_bytes();
+    let is_blank =
+        |at: usize| bytes.get(at).is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\n'));
+    is_blank(destination.end as usize) || is_blank((destination.start as usize).wrapping_sub(1))
+}
+
 /// Each child as its source text, split into words for wrapping only.
 fn collect_raw_children<'a>(
     children: &'a [Inline<'a>],
@@ -118,13 +179,25 @@ fn collect_raw_children<'a>(
 ) {
     let cx = words::TextContext { is_link: true, ..words::TextContext::default() };
     for child in children {
-        if let Inline::SoftBreak(_) = child {
-            words::push_whitespace(true, &cx, parts, f);
-        } else {
-            let literal = f.context().literal_markers();
-            let outer = literal.replace(literal.get() || !matches!(child, Inline::Text(_)));
-            words::push_text(f.context().slice(child.span()), cx, parts, f);
-            literal.set(outer);
+        match child {
+            Inline::SoftBreak(_) => words::push_whitespace(true, &cx, parts, f),
+            Inline::HardBreak(b) if b.kind == HardBreakKind::Spaces => {
+                parts.push_str("  ");
+                parts.push_sep(Sep::LiteralLine);
+            }
+            _ => {
+                let literal = f.context().literal_markers();
+                let outer = literal.replace(literal.get() || !matches!(child, Inline::Text(_)));
+                let mut text = f.context().slice(child.span());
+                while let Some((line, below)) = text.split_once("  \n") {
+                    words::push_text(line.trim_end_matches(' '), cx, parts, f);
+                    parts.push_str("  ");
+                    parts.push_sep(Sep::LiteralLine);
+                    text = below.trim_start_matches([' ', '\t', '>']);
+                }
+                words::push_text(text, cx, parts, f);
+                literal.set(outer);
+            }
         }
     }
 }
@@ -155,6 +228,9 @@ pub fn write_definition<'a>(definition: &'a Definition<'a>, f: &mut MarkdownForm
     write!(
         f,
         group(&format_with(|f| {
+            if is_note_label(label) {
+                write!(f, token("    "));
+            }
             write!(f, [text(label), token(":")]);
             write!(
                 f,
@@ -171,6 +247,13 @@ pub fn write_definition<'a>(definition: &'a Definition<'a>, f: &mut MarkdownForm
             );
         }))
     );
+}
+
+fn is_note_label(label: &str) -> bool {
+    label
+        .strip_prefix("[^")
+        .and_then(|rest| rest.strip_suffix(']'))
+        .is_some_and(|name| !name.is_empty() && !name.contains([' ', '\t', '[']))
 }
 
 /// `[label]` as written, with whitespace collapsed: a reference finds its definition by the raw label.
@@ -225,7 +308,7 @@ fn print_url<'a>(
     for (i, c) in url.char_indices() {
         match c {
             '\\' if bytes.get(i + 1).is_none_or(u8::is_ascii_punctuation) => out.push_str("\\\\"),
-            '&' if decode::entity(url, i).is_some() => out.push_str("\\&"),
+            '&' if decode::entity(url, i).is_some() => out.push_str("&amp;"),
             '<' | '>' if needs_brackets => {
                 out.push('\\');
                 out.push(c);
@@ -279,10 +362,17 @@ fn print_title<'a>(title: &str, f: &MarkdownFormatter<'_, 'a>) -> &'a str {
     for (i, c) in title.char_indices() {
         match c {
             '\\' => out.push_str("\\\\"),
-            '&' if decode::entity(title, i).is_some() => out.push_str("\\&"),
+            '&' if decode::entity(title, i).is_some() => out.push_str("&amp;"),
             _ if Some(c) == quote => {
                 out.push('\\');
                 out.push(c);
+            }
+            '\n' => {
+                out.push('\n');
+                let line = title[i + 1..].lines().next().unwrap_or_default();
+                if super::opens_or_underlines(line.trim_end()) {
+                    out.push_str("    ");
+                }
             }
             _ => out.push(c),
         }

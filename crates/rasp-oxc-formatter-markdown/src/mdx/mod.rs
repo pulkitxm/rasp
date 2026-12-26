@@ -5,6 +5,7 @@ mod chars;
 mod entity;
 mod html;
 mod inline;
+mod markers;
 mod parser;
 mod path;
 mod phrasing;
@@ -23,6 +24,7 @@ use oxc_formatter_core::{
 use crate::{context::MarkdownFormatContext, options::MarkdownFormatOptions};
 
 pub use blocks::{JSX_ROOT, Markup, MdxCode};
+pub use markers::{Marker, marker};
 pub use script::{Script, is_balanced, module_end};
 
 #[expect(clippy::missing_errors_doc)]

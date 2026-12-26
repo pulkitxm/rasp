@@ -48,6 +48,7 @@ pub struct MarkdownFormatContext<'a> {
     opaque_spans: RefCell<Vec<(Span, bool)>>,
     /// Emphasis markers are printed as written: normalizing them would change what pairs.
     literal_markers: Cell<bool>,
+    open_lines: [Cell<Option<(u32, bool)>>; 2],
     /// Embedded in a JS template literal: code fences use `~`.
     in_js_template: bool,
     has_front_matter: bool,
@@ -69,6 +70,7 @@ pub struct MarkdownFormatContext<'a> {
 pub enum Container {
     Quote,
     Indent(usize),
+    Footnote,
 }
 
 /// Whether text is printed as written, newlines included.
@@ -111,6 +113,7 @@ impl<'a> MarkdownFormatContext<'a> {
             code_span_literal_runs: RefCell::new(Vec::new()),
             opaque_spans: RefCell::new(Vec::new()),
             literal_markers: Cell::new(false),
+            open_lines: [Cell::new(None), Cell::new(None)],
             in_js_template,
             has_front_matter: false,
             lazy_closing_fence: Cell::new(None),
@@ -155,6 +158,7 @@ impl<'a> MarkdownFormatContext<'a> {
             match container {
                 Container::Quote => prefix.push_str("> "),
                 Container::Indent(width) => prefix.extend(std::iter::repeat_n(' ', *width)),
+                Container::Footnote => prefix.push_str("    "),
             }
         }
         Some(prefix)
@@ -225,6 +229,10 @@ impl<'a> MarkdownFormatContext<'a> {
         &self.opaque_spans
     }
 
+    pub fn open_line(&self, tags: bool) -> &Cell<Option<(u32, bool)>> {
+        &self.open_lines[usize::from(tags)]
+    }
+
     pub fn literal_markers(&self) -> &Cell<bool> {
         &self.literal_markers
     }
@@ -258,6 +266,7 @@ impl<'a> MarkdownFormatContext<'a> {
         self.containers.borrow().first().map(|(_, container)| match container {
             Container::Quote => 0,
             Container::Indent(width) => *width,
+            Container::Footnote => 4,
         })
     }
 
@@ -269,6 +278,11 @@ impl<'a> MarkdownFormatContext<'a> {
         if let Some((offset, _)) = self.containers.borrow_mut().pop() {
             self.child_offset.set(offset);
         }
+    }
+
+    pub fn in_footnote(&self) -> bool {
+        let containers = self.containers.borrow();
+        containers.iter().any(|(_, container)| matches!(container, Container::Footnote))
     }
 
     pub fn child_offset(&self) -> &Cell<usize> {

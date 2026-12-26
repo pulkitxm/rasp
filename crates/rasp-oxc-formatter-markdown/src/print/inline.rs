@@ -22,7 +22,8 @@ use crate::{
 };
 
 use super::{
-    HTML_WHITESPACE, MarkdownFormatter, escape, fence_run, is_split_whitespace, join_pieces,
+    HTML_WHITESPACE, MarkdownFormatter, column_of, escape, fence_run, is_split_whitespace,
+    join_pieces,
     line_shape::{
         is_line_shape_start, line_above, line_from, line_opens_block, line_or_prefix_opens_block,
         line_shape, printed_line_at, printed_line_opens_block, source_line_at,
@@ -101,12 +102,37 @@ pub fn collect_phrasing<'a>(
             rules.iter().all(|&rules| pairing::consistent(flat, &parts.marks, rules))
         }
     };
+    let source = f.context().source_text().as_str();
+    let emphasized = has_emphasis(children);
+    let holds_tab_line = || {
+        let (first, last) = (children.first()?.span(), children.last()?.span());
+        Some(f.context().source_text().bytes_contain(first.start, last.end, b'\x0b'))
+    };
+    let disagree = emphasized
+        && (readers_disagree(children, &mut pairing::PairReader::new(source))
+            || holds_tab_line().unwrap_or_default());
+    if disagree || (emphasized && leaves_markers(children, source)) {
+        f.context().literal_markers().set(true);
+        let parts = collect(Raw::Text, f);
+        f.context().literal_markers().set(false);
+        if disagree
+            || !pairing::consistent(parts.flat(f.allocator()), &parts.marks, Rules::CommonMark)
+        {
+            return parts;
+        }
+    }
     let initial = if raw { Raw::Text } else { Raw::No };
     f.context().reference_escapes().set(true);
     let mut parts = collect(initial, f);
     f.context().reference_escapes().set(false);
     // Prettier's escapes are fewer: they only stay where every reader still finds the same nodes
     if consistent(&parts, &[Rules::Parser, Rules::CommonMark], f) {
+        return parts;
+    }
+    if pairing::prints_a_broken_pair(parts.flat(f.allocator()), &parts.marks) {
+        f.context().literal_markers().set(true);
+        let parts = collect(Raw::Text, f);
+        f.context().literal_markers().set(false);
         return parts;
     }
     parts = collect(initial, f);
@@ -121,6 +147,89 @@ pub fn collect_phrasing<'a>(
         f.context().literal_markers().set(false);
     }
     parts
+}
+
+fn opens_a_note_box(text: Span, first: Span, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let line = f.context().slice(text);
+    let source = f.context().source_text().as_str();
+    column_of(source, text.start) >= column_of(source, first.start) + 4
+        && ["!!! ", "??? ", "???+ "].iter().any(|mark| line.starts_with(mark))
+}
+
+fn last_on_line(children: &[Inline<'_>], i: usize) -> bool {
+    matches!(children.get(i + 1), None | Some(Inline::SoftBreak(_) | Inline::HardBreak(_)))
+}
+
+fn has_emphasis(children: &[Inline<'_>]) -> bool {
+    children.iter().any(|child| match child {
+        Inline::Emphasis(_) | Inline::Strong(_) => true,
+        Inline::Strikethrough(s) => has_emphasis(&s.children),
+        Inline::Link(l) => has_emphasis(&l.children),
+        _ => false,
+    })
+}
+
+fn shares_a_run(children: &[Inline<'_>]) -> bool {
+    let mut open = None;
+    children.iter().any(|child| {
+        let (span, marker) = match child {
+            Inline::Emphasis(e) => (e.span, e.marker),
+            Inline::Strong(s) => (s.span, s.marker),
+            _ => return false,
+        };
+        open.replace((span.end, marker)) == Some((span.start, marker))
+    })
+}
+
+fn leaves_markers(children: &[Inline<'_>], source: &str) -> bool {
+    if shares_a_run(children) {
+        return true;
+    }
+    children.iter().any(|child| match child {
+        Inline::Text(text) => {
+            let text = text.span.slice(source).as_bytes();
+            let is_word = |at: Option<usize>| {
+                at.and_then(|at| text.get(at))
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            };
+            memchr::memchr2_iter(b'*', b'_', text)
+                .any(|at| text[at] == b'*' || !is_word(at.checked_sub(1)) || !is_word(Some(at + 1)))
+        }
+        Inline::Emphasis(e) => leaves_markers(&e.children, source),
+        Inline::Strong(s) => leaves_markers(&s.children, source),
+        Inline::Strikethrough(s) => leaves_markers(&s.children, source),
+        Inline::Link(l) => leaves_markers(&l.children, source),
+        _ => false,
+    })
+}
+
+fn readers_disagree(children: &[Inline<'_>], pairs: &mut pairing::PairReader<'_>) -> bool {
+    children.iter().any(|child| match child {
+        Inline::Emphasis(e) => {
+            pairs.breaks_rule_of_three(e.span, e.marker) || readers_disagree(&e.children, pairs)
+        }
+        Inline::Strong(s) => {
+            pairs.breaks_rule_of_three(s.span, s.marker) || readers_disagree(&s.children, pairs)
+        }
+        Inline::Strikethrough(s) => readers_disagree(&s.children, pairs),
+        Inline::Link(l) => readers_disagree(&l.children, pairs),
+        _ => false,
+    })
+}
+
+fn breaks_for_some_readers<'a>(
+    previous: &Inline<'_>,
+    f: &MarkdownFormatter<'_, 'a>,
+) -> Option<&'a str> {
+    let source: &'a str = f.context().source_text().as_str();
+    let end = previous.span().end as usize;
+    let line = end + memchr::memchr(b'\n', &source.as_bytes()[end..])?;
+    if line == 0 || source.as_bytes()[line - 1] != b' ' {
+        return None;
+    }
+    let text = source[..line].trim_end_matches([' ', '\t']);
+    let gap = &source[text.len()..line];
+    (gap.contains('\t') && gap.ends_with("  ")).then_some(gap)
 }
 
 /// For every code span, the backtick run lengths (bit `n - 1` for a run of `n`) that occur
@@ -211,7 +320,13 @@ fn emphasis_style<'a>(
     f: &MarkdownFormatter<'_, 'a>,
 ) -> &'static str {
     let source = if e.marker == b'_' { "_" } else { "*" };
+    let beside_mark = || {
+        let around = f.context().source_text().as_str();
+        around[..e.span.start as usize].ends_with(['\u{b}', '\u{feff}'])
+            || around[e.span.end as usize..].starts_with(['\u{b}', '\u{feff}'])
+    };
     if markers_as_written(f)
+        || (e.marker == b'_' && beside_mark())
         || matches!(e.children.first(), Some(Inline::Autolink(_) | Inline::AutolinkLiteral(_)))
     {
         return source;
@@ -301,6 +416,15 @@ pub fn collect_inlines<'a>(
         }
         // After a kept line break, a line that would open a block at column 0 stays paragraph text
         // behind four spaces (indented code cannot interrupt a paragraph)
+        if i > 0
+            && f.options().prose_wrap == ProseWrap::Preserve
+            && matches!(children[i - 1], Inline::SoftBreak(_) | Inline::HardBreak(_))
+            && matches!(child, Inline::Text(_))
+            && f.context().slice(child.span()).starts_with(['!', '?'])
+            && opens_a_note_box(child.span(), children[0].span(), f)
+        {
+            parts.push_str("    ");
+        }
         if after_kept_break
             && !f.context().behind_checkbox().get()
             && matches!(
@@ -314,7 +438,8 @@ pub fn collect_inlines<'a>(
         let outside = children
             .get(i + 1)
             .filter(|_| matches!(child, Inline::SoftBreak(_) | Inline::HardBreak(_)))
-            .and_then(|next| f.context().outside_prefix(next.span().start));
+            .and_then(|next| f.context().outside_prefix(next.span().start))
+            .filter(|_| !printed_line_opens_block(children, i + 1, &break_kept, f));
         let breaks_outside = outside.is_some();
         if let Some(prefix) = outside {
             parts.break_with(f.allocator().alloc_concat_strs_array(["\n", &prefix]));
@@ -322,22 +447,81 @@ pub fn collect_inlines<'a>(
         match child {
             Inline::Text(t) => {
                 let mut raw = f.context().slice(t.span);
+                let mut is_safe = false;
                 // CommonMark keeps a paragraph's edge `\f`; HTML rendering drops it
                 if parent.paragraph {
                     if i == 0 {
-                        raw = raw.trim_start_matches(HTML_WHITESPACE);
+                        let trimmed = raw.trim_start_matches(HTML_WHITESPACE);
+                        if trimmed.is_empty() && !raw.is_empty() && children.len() > 1 {
+                            parts.push_str(raw);
+                            continue;
+                        }
+                        let opens_definition = trimmed.len() < raw.len()
+                            && trimmed.starts_with('[')
+                            && children.last().is_some_and(|last| {
+                                f.context()
+                                    .source_text()
+                                    .slice_range(t.span.start, last.span().end)
+                                    .contains("]:")
+                            });
+                        if trimmed.len() < raw.len()
+                            && f.context().raw_text().get() != Raw::No
+                            && line_opens_block(source_line_at(children, t.span.start, f).1, false)
+                        {
+                            parts.push_str("\u{c}");
+                            is_safe = true;
+                        }
+                        raw = trimmed;
+                        if opens_definition || opens_note(raw) {
+                            parts.push_str("\\");
+                            is_safe = true;
+                        }
                     }
                     if i == last {
                         raw = raw.trim_end_matches(HTML_WHITESPACE);
                     }
                 }
+                // A paragraph's first line that opens a block
+                // (the rest of a paragraph a definition was split from) is escaped: `\- x`, `1\. x`
+                if i == 0
+                    && parent.paragraph
+                    && !parent.after_checkbox
+                    && !is_safe
+                    && !raw.starts_with("{{")
+                    && !raw.starts_with("{%")
+                    && (line_opens_block(
+                        source_line_at(children, t.span.start, f)
+                            .1
+                            .trim_end_matches(HTML_WHITESPACE),
+                        false,
+                    ) || (parent.first_in_document
+                        && (raw.starts_with("---") || raw.starts_with("+++"))))
+                {
+                    let digits = raw.bytes().take_while(u8::is_ascii_digit).count();
+                    if digits > 0 && matches!(raw.as_bytes().get(digits), Some(b'.' | b')')) {
+                        parts.push_str(&raw[..digits]);
+                        raw = &raw[digits..];
+                    }
+                    parts.push_str("\\");
+                    is_safe = true;
+                }
                 if f.context().raw_text().get() != Raw::No {
                     // A line ending with `\` would be a hard break
                     let before_break = matches!(children.get(i + 1), Some(Inline::SoftBreak(_)));
                     let mut lines = raw.split('\n').peekable();
+                    let mut opens_line = i > 0
+                        && matches!(children[i - 1], Inline::SoftBreak(_) | Inline::HardBreak(_));
                     while let Some(line) = lines.next() {
-                        parts.push_str(line);
                         let more = lines.peek().is_some();
+                        let underlines = opens_line
+                            && !line.starts_with("    ")
+                            && (more || last_on_line(children, i))
+                            && escape::is_fake_setext_underline(line.trim());
+                        opens_line = true;
+                        if underlines {
+                            parts.push_str("\\");
+                        }
+                        parts.push_str(if underlines { line.trim_start() } else { line });
                         if (more || before_break) && escape::ends_with_unescaped_backslash(line) {
                             parts.push_str("\\");
                         }
@@ -358,21 +542,33 @@ pub fn collect_inlines<'a>(
                 };
                 let has_cjk =
                     *sentence_has_cjk.get_or_insert_with(|| sentence_has_cjk_at(children, i));
-                // A paragraph's first line that opens a block
-                // (the rest of a paragraph a definition was split from) is escaped: `\- x`, `1\. x`
+                let starts_line = i.checked_sub(1).map_or(parent.paragraph, |before| {
+                    matches!(children[before], Inline::SoftBreak(_) | Inline::HardBreak(_))
+                });
+                if starts_line && joins_into_rule(children, t.span.start, f) {
+                    if !is_safe {
+                        parts.push_str("\\");
+                    }
+                    let above =
+                        f.context().slice(Span::new(children[0].span().start, t.span.start));
+                    let mark = raw
+                        .chars()
+                        .next()
+                        .filter(|mark| matches!(mark, '*' | '_') && above.contains(*mark));
+                    while let Some(rest) = mark.and_then(|mark| raw.strip_prefix(mark))
+                        && rest.starts_with(['*', '_'])
+                    {
+                        parts.push_str(&raw[..1]);
+                        parts.push_str("\\");
+                        raw = rest;
+                    }
+                }
                 if i == 0
                     && parent.paragraph
-                    && !parent.after_checkbox
-                    && (line_opens_block(source_line_at(children, t.span.start, f).1, false)
-                        || (parent.first_in_document
-                            && (raw.starts_with("---") || raw.starts_with("+++"))))
+                    && let Some(rest) = after_wide_brackets(raw)
                 {
-                    let digits = raw.bytes().take_while(u8::is_ascii_digit).count();
-                    if digits > 0 && matches!(raw.as_bytes().get(digits), Some(b'.' | b')')) {
-                        parts.push_str(&raw[..digits]);
-                        raw = &raw[digits..];
-                    }
-                    parts.push_str("\\");
+                    parts.push_str(&raw[..raw.len() - rest.len()]);
+                    raw = rest;
                 }
                 let autolink_stretch = autolink_stretch(children, i, raw);
                 // A text never spans a line, so only `always` breaks its whitespace
@@ -390,10 +586,7 @@ pub fn collect_inlines<'a>(
                     ),
                     after_liquid: follows_liquid(children, i),
                     before_soft_break: matches!(children.get(i + 1), Some(Inline::SoftBreak(_))),
-                    last_on_line: matches!(
-                        children.get(i + 1),
-                        None | Some(Inline::SoftBreak(_) | Inline::HardBreak(_))
-                    ),
+                    last_on_line: last_on_line(children, i),
                     next_word: if always {
                         next_word_of(children, i, parent.delimiter, f)
                     } else {
@@ -411,6 +604,15 @@ pub fn collect_inlines<'a>(
             }
             // A soft break at a paragraph edge (a task checkbox followed by a newline) is stripped
             Inline::SoftBreak(_) if parent.paragraph && (i == 0 || i == last) => {}
+            Inline::SoftBreak(_)
+                if i > 0
+                    && let Some(gap) = breaks_for_some_readers(&children[i - 1], f) =>
+            {
+                parts.push_str(gap);
+                parts.push_sep(Sep::LiteralLine);
+                f.context().raw_text().set(raw_line(i + 1, f));
+                last_break_kept = true;
+            }
             Inline::SoftBreak(_) => {
                 let next_raw = raw_line(i + 1, f);
                 let keep = breaks_outside
@@ -529,7 +731,7 @@ pub fn collect_inlines<'a>(
                     Inline::Image(img) => link::collect_image(img, parts, f),
                     Inline::HtmlInline(h) => {
                         // Verbatim, continuation indentation included (mdast's `html` value is the source slice)
-                        parts.push_lines(join_pieces(&h.pieces, f));
+                        parts.push_lines(without_quoting_tabs(join_pieces(&h.pieces, f), f));
                     }
                     Inline::WikiLink(w) => {
                         let raw = f.context().slice(w.span);
@@ -545,11 +747,11 @@ pub fn collect_inlines<'a>(
                         parts.push_str("]]");
                     }
                     Inline::Liquid(l) => {
-                        parts.push_lines(join_pieces(&l.pieces, f));
+                        parts.push_lines(without_quoting_tabs(join_pieces(&l.pieces, f), f));
                     }
                     // Printed as written: remark-math trims math spans, but the match may be accidental
                     Inline::MathSpan(m) => {
-                        parts.push_lines(join_pieces(&m.pieces, f));
+                        parts.push_lines(without_quoting_tabs(join_pieces(&m.pieces, f), f));
                     }
                     // Printed as written; single-line by construction.
                     _ => parts.push_str(raw),
@@ -806,14 +1008,16 @@ fn has_word_before<'a>(
     i: usize,
     f: &MarkdownFormatter<'_, 'a>,
 ) -> bool {
+    let joins = |c: char| is_word_char(c) || matches!(c, '\u{b}' | '\u{feff}');
     i > 0
         && matches!(&children[i - 1], Inline::Text(t)
-            if f.context().slice(t.span).chars().next_back().is_some_and(is_word_char))
+            if f.context().slice(t.span).chars().next_back().is_some_and(joins))
 }
 
 fn has_word_after<'a>(children: &'a [Inline<'a>], i: usize, f: &MarkdownFormatter<'_, 'a>) -> bool {
+    let joins = |c: char| is_word_char(c) || matches!(c, '\u{b}' | '\u{feff}');
     matches!(children.get(i + 1), Some(Inline::Text(t))
-        if f.context().slice(t.span).chars().next().is_some_and(is_word_char))
+        if f.context().slice(t.span).chars().next().is_some_and(joins))
 }
 
 fn is_literal_strong<'a>(
@@ -887,8 +1091,82 @@ pub fn print_code_span<'a>(code: &'a CodeSpan<'a>, f: &MarkdownFormatter<'_, 'a>
         .and_then(|s| s.strip_prefix(padding))
         .and_then(|s| s.strip_suffix(&*fence))
         .and_then(|s| s.strip_suffix(padding));
-    if as_written == Some(&*value) {
+    if as_written == Some(&*value) || (!source.contains('\n') && ends_in_open_label(code, f)) {
         return source;
     }
     f.allocator().alloc_concat_strs_array([&fence, padding, &value, padding, &fence])
+}
+
+const LONGEST_LABEL: usize = 1000;
+
+fn ends_in_open_label(code: &CodeSpan<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let source = f.context().source_text().as_str();
+    let label = source.as_bytes()[code.span.end as usize..].iter().take(LONGEST_LABEL);
+    let mut before = 0;
+    for &byte in label.take_while(|&&byte| byte != b'\n') {
+        if byte == b'[' {
+            return before == b']';
+        }
+        before = byte;
+    }
+    false
+}
+
+fn without_quoting_tabs<'a>(value: &'a str, f: &MarkdownFormatter<'_, 'a>) -> &'a str {
+    let quotes = |line: &str| {
+        let text = line.trim_start_matches([' ', '\t']);
+        line[..line.len() - text.len()].contains('\t')
+            && (text.starts_with('>') || line_opens_block(text, true))
+    };
+    if f.context().quotes() == 0 || !value.lines().skip(1).any(quotes) {
+        return value;
+    }
+    let mut out = oxc_allocator::StringBuilder::with_capacity_in(value.len() + 4, f.allocator());
+    for (i, line) in value.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        if i > 0 && quotes(line) {
+            out.push_str("    ");
+            out.push_str(line.trim_start_matches([' ', '\t']));
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.into_str()
+}
+
+fn after_wide_brackets(text: &str) -> Option<&str> {
+    let inside = text.strip_prefix('[')?;
+    let rest = inside.trim_start_matches([' ', '\t']);
+    (inside.len() - rest.len() > 1).then_some(())?;
+    rest.strip_prefix(']').filter(|rest| rest.is_empty() || rest.starts_with(HTML_WHITESPACE))
+}
+
+fn joins_into_rule(children: &[Inline<'_>], start: u32, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let Some(last) = children.last() else { return false };
+    let text = f.context().slice(Span::new(start, last.span().end));
+    if !text.trim_start_matches([' ', '\t', '>']).starts_with('*') {
+        return false;
+    }
+    let mut stars = 0;
+    let mut lines = 0;
+    for line in text.lines() {
+        let line = line.trim_matches([' ', '\t', '>']);
+        if line.is_empty() || !line.bytes().all(|byte| matches!(byte, b'*' | b' ' | b'\t')) {
+            break;
+        }
+        stars += line.bytes().filter(|byte| *byte == b'*').count();
+        lines += 1;
+        if lines >= 2 && stars >= 3 {
+            return true;
+        }
+    }
+    false
+}
+
+fn opens_note(text: &str) -> bool {
+    text.strip_prefix("[^")
+        .and_then(|rest| rest.split_once("]:"))
+        .is_some_and(|(label, _)| !label.is_empty() && !label.contains([' ', '\t', '\n', '[', ']']))
 }
