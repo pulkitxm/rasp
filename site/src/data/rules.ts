@@ -164,7 +164,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "trailing-whitespace": {
     flags: [
-      "Spaces and tabs at the end of a line. Markdown files are skipped, because two trailing spaces are a hard line break there. So are patches (`.patch`, `.diff`), where they belong to the changed lines, and tables (`.csv`, `.tsv`, `.tab`), where they belong to the last column.",
+      "Spaces and tabs at the end of a line. Markdown files are skipped, because two trailing spaces are a hard line break there. So are patches (`.patch`, `.diff`), where they belong to the changed lines, and tables (`.csv`, `.tsv`, `.tab`, `.psv`), where they belong to the last column.",
     ],
     example: {
       path: "src/cart.py",
@@ -188,7 +188,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       output: "src/a.ts:1:11: warning [final-newline] missing final newline",
     },
     fix: [
-      "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style. A file whose lines mostly end in CRLF gets CRLF, unless `no-crlf` is on. A `.bat` or `.cmd` file always gets CRLF.",
+      "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style. A file whose lines mostly end in CRLF gets CRLF, unless `no-crlf` is on.",
       "When a YAML file ends in a `|` or `>` block, or a file ends inside a heredoc or a string, its last line breaks are part of the value. A fix that would change the value is left for you.",
     ],
     notes: [
@@ -264,7 +264,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "json-syntax": {
     flags: [
-      "`.json`, `.geojson` and `.webmanifest` files that do not parse as strict JSON. Files that are JSON with comments by convention are not checked: `tsconfig*.json`, `jsconfig.json`, `.vscode/settings.json`, `devcontainer.json`, `biome.json`, `turbo.json`, `deno.json`, `renovate.json`, `.oxlintrc.json`, `.jsonc` and `.json5`. JSON Lines files (`.jsonl`) are skipped.",
+      "`.json`, `.geojson` and `.webmanifest` files that do not parse as strict JSON. Files that are JSON with comments by convention are not checked, such as `tsconfig.json`, `tsconfig.*.json`, `jsconfig.json`, `settings.json`, `.eslintrc.json`, `devcontainer.json`, `biome.json`, `turbo.json`, `deno.json`, `renovate.json`, `.oxlintrc.json`, `.jsonc` and `.json5`. JSON Lines files (`.jsonl`) are skipped.",
     ],
     example: {
       path: "config/app.json",

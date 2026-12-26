@@ -225,7 +225,18 @@ fn a_class_after_a_control_character_keeps_its_text() {
     }
 }
 
-const READ_BY_RUBY: [(&str, &str, &str); 27] = [
+const READ_BY_RUBY: [(&str, &str, &str); 30] = [
+    (
+        "plain/joined.rb",
+        "p(<<-T 'x')\n#{0 + 1} b\nc\n  T\n",
+        "p(<<-T 'x')\n#{0 + 1} b\nc\nT\n",
+    ),
+    (
+        "plain/joined_spaces.rb",
+        "p(<<~T 'x')\n  #{[].first} \nT\n",
+        "",
+    ),
+    ("plain/escaped_blank.rb", "p(<<~T)\n    \n  \\s \nT\n", ""),
     (
         "plain/indented_end.rb",
         "p <<A\n  A\nx  = 5\nA\n   p  1\n",

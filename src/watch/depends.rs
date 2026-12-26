@@ -139,7 +139,7 @@ fn governs(path: &Path) -> Option<Governs> {
             return other(Linter::ClangTidy);
         }
         "pom.xml" | "build.gradle" | "build.gradle.kts" => return other(Linter::Java),
-        ".tflint.hcl" | ".terraform.lock.hcl" => return other(Linter::Tflint),
+        ".tflint.hcl" | ".tflint.json" | ".terraform.lock.hcl" => return other(Linter::Tflint),
         "lychee.toml" | ".lycheeignore" => return other(Linter::Lychee),
         #[cfg(feature = "sql")]
         ".sqruff" | ".sqlfluff" | ".sqlfluffignore" | ".sqruffignore" => {
@@ -542,7 +542,7 @@ impl Search<'_> {
     }
 
     fn follow_sources(&mut self, delta: &Delta) {
-        let shape_changed = |path: &PathBuf| !delta.changed.contains(path);
+        let shape_changed = |path: &PathBuf| delta.may_have_come_or_gone(path);
         let mut units: BTreeSet<(PathBuf, usize)> = BTreeSet::new();
         let mut scripts = Vec::new();
         let whole = [
@@ -700,11 +700,12 @@ impl Search<'_> {
         let mut names = Vec::new();
         for path in delta.every().filter(|path| !is_exclude(path)) {
             let is_page = language(path) == Some(Language::Other(Linter::Lychee));
-            if delta.changed.contains(path) && !is_page {
+            let may_be_new = delta.may_have_come_or_gone(path);
+            if !may_be_new && !is_page {
                 continue;
             }
             names.extend(path.file_name().map(|n| n.to_string_lossy().into_owned()));
-            if !delta.changed.contains(path) {
+            if may_be_new {
                 names.extend(
                     path.ancestors()
                         .skip(1)
@@ -796,6 +797,7 @@ mod tests {
                 changed: paths(changed),
                 created: BTreeSet::new(),
                 removed: paths(removed),
+                ..Delta::default()
             };
             dependents(&self.root, &self.files, &delta)
         }
@@ -823,6 +825,21 @@ mod tests {
         ]);
         assert_eq!(project.lint(&["api/ruff.toml"], &[]), ["api/a.py"]);
         assert_eq!(project.lint(&["api/a.py"], &[]), [""; 0]);
+    }
+
+    #[test]
+    fn every_config_of_tflint_is_followed() {
+        let project = project(&[
+            ("infra/main.tf", ""),
+            ("infra/a.md", ""),
+            ("other/main.tf", ""),
+        ]);
+        for name in [".tflint.hcl", ".tflint.json"] {
+            let config = format!("infra/{name}");
+            let linted = project.lint(&[&config], &[]);
+            assert!(linted.contains(&"infra/main.tf".to_owned()), "{linted:?}");
+            assert!(!linted.contains(&"infra/a.md".to_owned()), "{linted:?}");
+        }
     }
 
     #[test]

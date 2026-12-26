@@ -319,7 +319,36 @@ const FIRST_ERRORS_SINCE_33: &[(&str, u32, u32, &str)] = &[
         9,
         "unexpected end-of-input; expecting a message to send to the receiver",
     ),
+    (
+        "foo { next &a }",
+        11,
+        12,
+        "unexpected '&', expecting end-of-input",
+    ),
+    (
+        "def a(&b)\n  return &b\nend",
+        19,
+        20,
+        "unexpected '&', expecting end-of-input",
+    ),
+    (
+        "def ({}).foo\nend",
+        5,
+        7,
+        "cannot define a singleton method for a literal",
+    ),
 ];
+
+#[test]
+fn what_ruby_33_accepts_stays_accepted() {
+    for text in ["foo { next 1, &a }", "foo(&a)", "def (a).b\nend"] {
+        for version in [33, 34, 40] {
+            let source = Source::new("a.rb", text.to_owned());
+            let errors = parse(&source, version).errors;
+            assert!(errors.is_empty(), "{version} {text}");
+        }
+    }
+}
 
 #[test]
 fn first_errors_match_rubocop_since_ruby_33() {

@@ -262,6 +262,11 @@ impl Given {
         self.has(&["\"@", "'@", " @", "--config", "-ivfsoverlay", "-fmodules"])
     }
 
+    pub(super) fn adds_flags(&self) -> bool {
+        static ADDED: LazyLock<Regex> = LazyLock::new(|| compile(r#"\bExtraArgs["']?\s*:"#));
+        ADDED.is_match(&self.0)
+    }
+
     pub(super) fn includes_headers(&self) -> bool {
         self.has(&["-include", "-imacros", "/FI", "-FI"])
     }

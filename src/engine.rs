@@ -1398,7 +1398,8 @@ pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> D
 }
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
-    let mut text = std::fs::read_to_string(path)?;
+    let path = path.as_ref();
+    let mut text = rasp_write::once_a_file_is_free(|| std::fs::read_to_string(path))?;
     if text.starts_with('\u{feff}') {
         text.replace_range(..'\u{feff}'.len_utf8(), "");
     }
@@ -1787,6 +1788,7 @@ const STATES_AT_ONCE: usize = 256;
 
 pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
     let started = Instant::now();
+    rasp_write::start_workers(None)?;
     let shared = ResultCache::open(request.root, "check", 0);
     let whole_project = request.paths.is_empty() && request.only.is_none();
     let ((), groups) = rayon::join(

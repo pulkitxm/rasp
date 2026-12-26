@@ -3,19 +3,19 @@ import { version } from "../site";
 
 const guide: CommandGuide = {
   group: "Setup",
-  lead: "`rasp init` sets rasp up in a project. On its own it finds the ecosystems in the repository and installs the pinned tools they need. With `--agents` it wires rasp into your coding agents, and with `--ci github` it writes a GitHub Actions workflow. Every mode is safe to run again.",
+  lead: "`rasp init` sets rasp up in a project. On its own it finds the ecosystems in the repository and installs the pinned tools they need. With `--agents` it wires rasp into your coding agents, with `--ci github` it writes a GitHub Actions workflow, and with `--local-ci` it sets the project up to run its CI on your machine. Every mode is safe to run again.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "`rasp init` always works on the root of the git repository you run it in, even from a subdirectory. Outside a git repository it uses the current directory. It has three modes, and you can combine `--agents` and `--ci` in one call.",
+        "`rasp init` always works on the root of the git repository you run it in, even from a subdirectory. Outside a git repository it uses the current directory. It has four modes, and you can combine `--agents` with `--ci` or with `--local-ci` in one call.",
         { h3: "Plain init: tools for your ecosystems" },
-        "With no flags, rasp walks the project, honoring `.gitignore` and including hidden directories such as `.github`, and looks for files that need an external tool: shell scripts, Dockerfiles, GitHub Actions workflows, Go, Kotlin, Dart, Rust, Terraform, C and C++, Java, protobuf, PHP, Ruby, Markdown and SQL. For each ecosystem it either says which toolchain of yours it uses, and whether that is missing, or downloads the pinned official binary, checks it against a SHA-256 built into rasp and prints where it lives. Tools rasp would otherwise download on first use are fetched now, so the first `rasp lint` does not wait on the network.",
+        "With no flags, rasp walks the project, honoring `.gitignore` and including hidden directories such as `.github`, and looks for files that need more than the built-in checks: shell scripts, Dockerfiles, GitHub Actions workflows, Go, Kotlin, Dart, Rust, Terraform, C and C++, Java, protobuf, PHP, Ruby, Swift, Markdown and SQL. For each ecosystem it says that the tool is part of rasp, says which toolchain of yours it uses and whether that is missing, or downloads the pinned official binary, checks it against a SHA-256 built into rasp and prints where it lives. Tools rasp would otherwise download on first use are fetched now, so the first `rasp lint` does not wait on the network.",
         "Last, rasp runs its own checks once and prints a short summary: how many errors and warnings `rasp` finds, the rules with the most findings, errors first, and how many of them `rasp --fix` can fix. What it finds does not change the exit code.",
         "Plain init does not write any file in your project. It does not create a `rasp.toml`: rasp works without one.",
-        { h3: "Agents: hooks, MCP and a skill" },
-        "`--agents` writes each agent's own hook and MCP configuration so the agent runs [`rasp hook`](/docs/commands/hook/) after it edits a file, before it stops and when a session starts, and can call [`rasp mcp`](/docs/commands/mcp/) as a tool server. For Claude Code it also writes the rasp skill. Existing files are read and merged: rasp adds its own entries and keeps every other key, and it skips an entry that is already there. It adds a short section to the agent's instruction file, such as `CLAUDE.md` or `AGENTS.md`, that says to run [`rasp ci`](/docs/commands/ci/) before every commit, push and release. The [coding agents guide](/docs/agents/) lists every file it writes for each agent.",
-        "Without a list, `--agents` sets up Claude Code plus every other agent whose marker already exists in the project: `.codex`, `.cursor`, `.gemini`, `.windsurf`, `.clinerules`, `.zed`, or `.github/copilot-instructions.md` for GitHub Copilot. Name agents to choose exactly which ones, or pass `all`.",
+        { h3: "Agents: hooks, MCP and skills" },
+        "`--agents` writes each agent's own hook and MCP configuration so the agent runs [`rasp hook`](/docs/commands/hook/) after it edits a file, before it stops and when a session starts, and can call [`rasp mcp`](/docs/commands/mcp/) as a tool server. Every agent but Windsurf also gets the rasp skills: `rasp`, `rasp-config` and `rasp-setup`. Existing files are read and merged: rasp adds its own entries and keeps every other key, and it skips an entry that is already there. It adds a short section to the agent's instruction file, such as `CLAUDE.md` or `AGENTS.md`, that says to run [`rasp ci`](/docs/commands/ci/) before every commit, push and release. The [coding agents guide](/docs/agents/) lists every file it writes for each agent.",
+        "Without a list, `--agents` sets up Claude Code plus every other agent whose marker already exists in the project: `.codex`, `.cursor`, `.gemini`, `.windsurf`, `.clinerules`, `.zed`, `.qwen`, `.opencode`, `opencode.json` or `opencode.jsonc` for opencode, or `.github/copilot-instructions.md` for GitHub Copilot. Name agents to choose exactly which ones, or pass `all`.",
         { h3: "CI: a GitHub Actions workflow" },
         "`--ci github` writes `.github/workflows/rasp.yml`. The workflow runs on pull requests and on pushes to `main`, checks out the full history so `--changed` and `--affected` work, and runs `rasp run <pipeline>` with the `pulkitxm/rasp` action pinned to the version of rasp that wrote it. It also adds `.rasp/cache/` to `.gitignore` unless `.rasp` or `.rasp/cache` is already ignored. See [CI](/docs/ci/) for what the action does.",
       ],
@@ -42,7 +42,11 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--agents [<AGENT>...]",
-              text: "Wire hooks, MCP, the rasp skill and a section about `rasp ci` into coding agents. Takes `claude`, `codex`, `cursor`, `gemini`, `windsurf`, `cline`, `zed`, `copilot` or `all`, separated by commas or spaces. With no value, sets up Claude Code plus every agent whose config directory exists.",
+              text: "Wire hooks, MCP, the rasp skills and a section about `rasp ci` into coding agents. Takes `claude`, `codex`, `cursor`, `gemini`, `windsurf`, `cline`, `zed`, `copilot`, `opencode`, `qwen` or `all`, separated by commas or spaces. With no value, sets up Claude Code plus every agent whose marker exists.",
+            },
+            {
+              flag: "--undo",
+              text: "Take out what `--agents` added and keep the rest, for the agents you name, or for every agent without a list. Needs `--agents`. Not together with `--ci` or `--local-ci`.",
             },
           ],
         },
@@ -51,7 +55,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--local-ci",
-              text: "Set the project up to run its CI on this machine: import the CI it has, as [`rasp ci import`](/docs/commands/ci/) does, and install the git hooks of [`rasp hooks install --local-ci`](/docs/commands/hooks/). Works together with `--agents`.",
+              text: "Set the project up to run its CI on this machine: import the CI it has, as [`rasp ci import`](/docs/commands/ci/) does, and install the git hooks of [`rasp hooks install --local-ci`](/docs/commands/hooks/). Works together with `--agents`, not with `--ci`.",
             },
             {
               flag: "--ci <PROVIDER>",
@@ -103,14 +107,14 @@ const guide: CommandGuide = {
     {
       title: "Output and exit codes",
       blocks: [
-        "Plain init in a repository with a shell script, a SQL file and a README prints one line per tool:",
+        "Plain init in a repository with a shell script, a SQL file and a README prints one line per tool, then the summary:",
         {
           lang: "output",
-          code: "sql: uses sqruff, compiled into rasp\nshell: shfmt 3.15.0 at ~/.cache/rasp/tools/shfmt-3.15.0/shfmt\nshell: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: lychee 0.24.2 at ~/.cache/rasp/tools/lychee-0.24.2/lychee",
+          code: "sql: uses sqruff, compiled into rasp\nshell: shfmt 3.15.0 at ~/.cache/rasp/tools/shfmt-3.15.0/shfmt\nshell: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: lychee 0.24.2 at ~/.cache/rasp/tools/lychee-0.24.2/lychee\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above",
         },
         "In a project with nothing that needs a tool it prints:",
         {
-          code: "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow",
+          code: "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow\n`rasp` finds no problems here",
         },
         "When it finds a site and `rasp.toml` has no `[audit.web]` yet, plain init also suggests how to audit every page. It knows Astro, Next.js, Nuxt, SvelteKit, Hugo, Eleventy, Docusaurus, VitePress, Jekyll and folders that are already built. It only prints the lines and changes no file:",
         {
@@ -118,13 +122,13 @@ const guide: CommandGuide = {
         },
         "`--agents` prints one line per change. In a fresh repository with a `.cursor` directory:",
         {
-          code: ".claude/settings.json: added PostToolUse hook `rasp hook claude post-tool`\n.claude/settings.json: added Stop hook `rasp hook claude stop`\n.claude/settings.json: added SessionStart hook `rasp hook claude session-start`\n.mcp.json: added mcpServers.rasp\n.claude/skills/rasp/SKILL.md: created\nCLAUDE.md: added a section about `rasp ci`\n.cursor/hooks.json: added afterFileEdit hook `rasp hook cursor post-tool`\n.cursor/hooks.json: added stop hook `rasp hook cursor stop`\n.cursor/hooks.json: added sessionStart hook `rasp hook cursor session-start`\n.cursor/mcp.json: added mcpServers.rasp\nAGENTS.md: added a section about `rasp ci`",
+          code: ".claude/settings.json: added PostToolUse hook `rasp hook claude post-tool`\n.claude/settings.json: added Stop hook `rasp hook claude stop`\n.claude/settings.json: added SessionStart hook `rasp hook claude session-start`\n.mcp.json: added mcpServers.rasp\n.claude/skills/rasp/SKILL.md: created\n.claude/skills/rasp-config/SKILL.md: created\n.claude/skills/rasp-setup/SKILL.md: created\nCLAUDE.md: added a section about `rasp ci`\n.cursor/hooks.json: added afterFileEdit hook `rasp hook cursor post-tool`\n.cursor/hooks.json: added stop hook `rasp hook cursor stop`\n.cursor/hooks.json: added sessionStart hook `rasp hook cursor session-start`\n.cursor/mcp.json: added mcpServers.rasp\n.agents/skills/rasp/SKILL.md: created\n.agents/skills/rasp-config/SKILL.md: created\n.agents/skills/rasp-setup/SKILL.md: created\nAGENTS.md: added a section about `rasp ci`",
         },
         "Run it again and nothing changes:",
         { code: "rasp agent integration already configured, nothing changed" },
         "`--ci github` prints what it wrote:",
         {
-          code: ".github/workflows/rasp.yml: runs `rasp run ci` on pull requests and pushes to main\n.gitignore: added .rasp/cache/",
+          code: ".gitignore: added .rasp/cache/\n.github/workflows/rasp.yml: runs `rasp run ci` on pull requests and pushes to main",
         },
         "The workflow it writes, for rasp " + version + ":",
         {
@@ -145,7 +149,7 @@ const guide: CommandGuide = {
             "\n    with:\n      pipeline: release\n      version: v" +
             version,
         },
-        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, a workflow that already exists without `--force`, a tool that could not be installed (the others still are), or `--pipeline` or `--reusable` without `--ci`.",
+        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, a workflow that already exists without `--force`, a tool that could not be installed (the others still are), or `--pipeline`, `--reusable` or `--force` without `--ci`. It is `1` when `--agents` could not change an instruction file, or when `--local-ci` finds no CI it can import or finds git hooks it would have to overwrite.",
       ],
     },
     {
@@ -167,7 +171,7 @@ const guide: CommandGuide = {
             },
             {
               command: "rasp init --agents=all",
-              text: "Wire all eight supported agents.",
+              text: "Wire all ten supported agents.",
             },
             {
               command: "rasp init --ci github",
@@ -195,8 +199,8 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "`--agents` accepts JSON with comments and trailing commas in existing config files, but writes them back as plain JSON, so comments in those files are lost. Commit before you run it if you want to compare.",
-            "A config file that cannot be parsed stops the run with `<path> is not valid JSON; fix it and rerun`, and nothing is written for that agent.",
+            "`--agents` accepts JSON with comments and trailing commas in existing config files, and keeps them.",
+            "A config file that cannot be parsed stops the run with `<path> is not valid JSON; fix it and rerun`, and nothing is written for any agent.",
             "Windsurf and Cline keep MCP servers in user level settings, so `--agents` cannot add `rasp mcp` for them. Add it in the agent's own MCP settings.",
             "The workflow pins the action to the rasp version that wrote it. After you upgrade rasp, rerun with `--force` or edit the two `v` tags by hand.",
             "Plain init needs network access the first time each tool is installed. A tool with no official build for your platform fails with a message that names the `RASP_<TOOL>` variable to point at a local binary.",

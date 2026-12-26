@@ -64,7 +64,8 @@ fn left() -> Option<u64> {
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn used() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let status =
+        crate::once_a_file_is_free(|| std::fs::read_to_string("/proc/self/status")).ok()?;
     let size = status
         .lines()
         .find_map(|line| line.strip_prefix("VmSize:"))?;

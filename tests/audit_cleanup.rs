@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -111,16 +111,20 @@ impl Project {
 
     fn started_by(&self, rasp: u32) -> BTreeSet<Process> {
         let all = processes();
-        let born = all
+        let born: BTreeMap<u32, u64> = all
             .iter()
-            .find(|process| process.pid == rasp)
-            .map_or(0, |process| process.started);
+            .map(|process| (process.pid, process.started))
+            .collect();
+        let started_it = |parent: &u32, child: &Process| {
+            born.get(parent).is_none_or(|born| *born <= child.started)
+        };
         let mut family = BTreeSet::from([rasp]);
         loop {
             let known = family.len();
             let children: BTreeSet<u32> = all
                 .iter()
-                .filter(|process| family.contains(&process.parent) && process.started >= born)
+                .filter(|process| family.contains(&process.parent))
+                .filter(|process| started_it(&process.parent, process))
                 .map(|process| process.pid)
                 .collect();
             family.extend(children);

@@ -9,7 +9,7 @@ const guide: CommandGuide = {
       blocks: [
         "rasp walks the project with the same file walker as `rasp check`, so `.gitignore`, `.raspignore`, `[files] exclude` and `[i18n] exclude` apply. Files that differ only by locale are grouped into a bundle, such as `messages/{locale}.json` or `public/locales/{locale}/{namespace}.json`. The locale can sit in the file name, in a directory, in an Android `values-xx` folder or in an Apple `xx.lproj` folder.",
         "It reads JSON, YAML, gettext PO and POT, Flutter ARB, XLIFF 1.2 and 2.0, Android `strings.xml`, Apple `.strings` and `.xcstrings` catalogs. It detects next-intl, react-i18next and i18next, vue-i18n, Lingui, FormatJS, Flutter and Rails from your dependencies and config files.",
-        "The source locale is the one every other locale is compared to. rasp takes it from `[i18n] source`, then from the file itself (XLIFF, String Catalogs, a `.pot` template), then from framework config such as `defaultLocale`, `sourceLocale`, `fallbackLng` or `template-arb-file`, then English if it exists, then the locale with the most keys.",
+        "The source locale is the one every other locale is compared to. rasp takes it from `[i18n] source`, then from the file itself (XLIFF, String Catalogs, a `.pot` template), then from framework config such as `defaultLocale`, `sourceLocale`, `fallbackLng` or `template-arb-file`, then English if it exists, then the locale with the most keys. A locale of `[i18n] locales` that has no file gets a warning, because nothing is checked for it.",
         "For usage checks, rasp parses JavaScript, TypeScript, JSX and the script blocks of Vue and Svelte files with the oxc parser and records every translation call, so comments and look-alike strings never count. It also reads Flutter, Rails, Android and SwiftUI lookups.",
       ],
     },
@@ -201,7 +201,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--function <FUNCTION>",
-              text: "The translation function to write in JSX. Vue templates always use `$t`.",
+              text: "The translation function to write in JSX. Vue templates always use `$t` and Svelte always uses `$_`.",
               default: "`t`",
             },
             {
@@ -250,6 +250,7 @@ const guide: CommandGuide = {
               text: "Delete the original file after splitting.",
             },
             { flag: "--dry-run", text: "Print the plan and write nothing." },
+            { flag: "--config <CONFIG>", text: "Path to a `rasp.toml`." },
           ],
         },
         { h3: "merge options" },
@@ -269,6 +270,7 @@ const guide: CommandGuide = {
               flag: "--dry-run",
               text: "Print the merged JSON and write nothing.",
             },
+            { flag: "--config <CONFIG>", text: "Path to a `rasp.toml`." },
           ],
         },
       ],
@@ -338,7 +340,7 @@ const guide: CommandGuide = {
       blocks: [
         "`check` prints findings grouped by file, then a coverage line per bundle and locale:",
         {
-          code: 'messages/de.json\n       1:1  error  de is missing `cart.checkout` (en: "Check out")  i18n/missing-key\n         │  {\n         │  ^\n       4:6  error  `home.greeting`: placeholders differ from the source: missing `{name}`  i18n/placeholder-mismatch\n         │  "greeting": "Hallo!"\n         │   ^^^^^^^^\n\n✗ 2 errors and 0 warnings in 1 file\nChecked 2 files in 61ms\n\nmessages/{locale}.json (next-intl)  source en\n  de           66.7%  2/3 translated',
+          code: 'messages/de.json\n       1:1  error  de is missing `cart.checkout` (en: "Check out")  i18n/missing-key\n         │  {\n         │  ^\n       4:6  error  `home.greeting`: placeholders differ from the source: missing `{name}`  i18n/placeholder-mismatch\n         │  "greeting": "Hallo!"\n         │   ^^^^^^^^\n\nmessages/{locale}.json (next-intl)  source en\n  de           66.7%  2/3 translated\n\n✗ 2 errors and 0 warnings in 1 file\nChecked 2 files in 61ms',
         },
         {
           table: {
@@ -352,9 +354,9 @@ const guide: CommandGuide = {
               ],
               [
                 "`extract`",
-                "Always, unless `--check` finds strings.",
-                "`--check` found hardcoded strings.",
-                "Invalid config or a path that does not exist.",
+                "The strings were listed or extracted, or there were none.",
+                "`--check` found hardcoded strings, or `--write` left out a file it must not change.",
+                "Invalid config, a path that does not exist, or a catalog rasp must not change.",
               ],
               [
                 "`translate`",

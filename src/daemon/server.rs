@@ -6,9 +6,10 @@ use std::process::{ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::Builder;
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use notify::Watcher as _;
 use serde_json::value::RawValue;
 
@@ -515,8 +516,13 @@ impl Server {
         let (stdin, stdout, stderr) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let output = std::thread::scope(|scope| {
-            let noise = scope.spawn(move || read(stderr));
-            let answer = scope.spawn(move || read(stdout));
+            let noise = Builder::new().spawn_scoped(scope, move || read(stderr));
+            let answer = Builder::new().spawn_scoped(scope, move || read(stdout));
+            let (Ok(noise), Ok(answer)) = (noise, answer) else {
+                drop(child.kill());
+                drop(child.wait());
+                return None;
+            };
             drop(stdin.map(|stdin| serde_json::to_writer(stdin, job)));
             let begun = Instant::now();
             while !answer.is_finished()
@@ -528,9 +534,9 @@ impl Server {
             if !answer.is_finished() {
                 drop(child.kill());
             }
-            (child.wait(), answer.join(), noise.join())
+            Some((child.wait(), answer.join(), noise.join()))
         });
-        let (Ok(status), Ok(answer), Ok(noise)) = output else {
+        let Some((Ok(status), Ok(answer), Ok(noise))) = output else {
             bail!("the shadow run failed");
         };
         if !status.success() || !noise.is_empty() {
@@ -655,7 +661,7 @@ pub(super) fn serve() -> Result<ExitCode> {
     if let Some(job) = first {
         server.tell(Event::Want(Box::new(job)));
     }
-    drop(std::thread::spawn({
+    let answering = Builder::new().spawn({
         let server = Arc::clone(&server);
         move || {
             for stream in listener.incoming() {
@@ -664,16 +670,19 @@ pub(super) fn serve() -> Result<ExitCode> {
                     continue;
                 };
                 let server = Arc::clone(&server);
-                drop(std::thread::spawn(move || drop(server.answer(&stream))));
+                drop(Builder::new().spawn(move || drop(server.answer(&stream))));
             }
         }
-    }));
-    server.keep_warm(&events);
+    });
+    if answering.is_ok() {
+        server.keep_warm(&events);
+    }
     if world::identity(&server.place.socket) == Some(server.socket) {
         drop(std::fs::remove_file(&server.place.socket));
         drop(std::fs::remove_file(&server.place.lock));
     }
     drop(lock);
+    drop(answering.context("cannot start the thread that answers")?);
     Ok(ExitCode::SUCCESS)
 }
 
