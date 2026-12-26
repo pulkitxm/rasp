@@ -485,12 +485,15 @@ fn conditional_imports(text: &str) -> BTreeSet<(String, String)> {
 }
 
 fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &str) -> bool {
+    let Some(token) = reason_token(reason) else {
+        return false;
+    };
     let after = conditional_imports(after);
-    matches!(reason_token(reason), Some("pub" | "use"))
-        && conditional_imports(before)
-            .iter()
-            .filter(|import| !after.contains(import))
-            .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
+    conditional_imports(before)
+        .iter()
+        .filter(|import| !after.contains(import))
+        .filter(|(_, lost)| after.iter().any(|(_, path)| path == lost))
+        .any(|(_, lost)| ["pub", "use"].contains(&token) || lost.split("::").next() == Some(token))
 }
 
 fn loses_a_configured_import(before: &str, after: &str, reason: &str) -> bool {
@@ -1157,6 +1160,10 @@ fn only_a_lost_import_that_another_condition_keeps_is_a_reason_to_refuse() {
         split,
         "formatting would change the meaning of the code at `C`"
     ));
+    let named = "formatting would change the meaning of the code at `b`";
+    assert!(is_fine(before, split, named));
+    assert!(!is_fine(before, &whole, named));
+    assert!(!is_fine(before, "#[cfg(not(a))]\npub use b::D;\n", named));
 }
 
 #[test]
