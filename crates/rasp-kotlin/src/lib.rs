@@ -5,6 +5,7 @@ mod config;
 mod engine;
 mod ext;
 mod kdoc;
+mod kept_directives;
 pub mod kind;
 mod lexer;
 mod lines;

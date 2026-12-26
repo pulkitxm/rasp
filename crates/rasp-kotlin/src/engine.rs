@@ -12,7 +12,7 @@ use crate::meaning::{Change, difference};
 use crate::parser::{TOO_COMPLEX, parse_within};
 use crate::rules::{self, Definition};
 use crate::stack;
-use crate::suppression::Suppressions;
+use crate::suppression::{Suppressions, Verdict};
 use crate::tree::{Node, Tree, utf16_len};
 
 const MAX_FORMAT_RUNS: usize = 3;
@@ -86,6 +86,7 @@ pub struct Emitter {
     stopped: bool,
     idle: bool,
     held: bool,
+    kept: bool,
     raw: Vec<Raw>,
     seen: Option<HashSet<(usize, &'static str, Cow<'static, str>)>>,
     budget: Budget,
@@ -102,7 +103,7 @@ struct Raw {
 impl Emitter {
     #[must_use]
     pub fn emit(&mut self, offset: usize, message: impl Into<Cow<'static, str>>) -> bool {
-        self.push(offset, message.into(), !self.held);
+        self.push(offset, message.into(), !self.held && !self.kept);
         let fix = self.autocorrect && !self.held && self.budget.check(0).is_ok();
         if fix {
             self.fixed = true;
@@ -348,7 +349,7 @@ impl Run<'_> {
     }
 
     #[inline(never)]
-    fn is_suppressed(&mut self, node: Node, index: usize) -> bool {
+    fn verdict(&mut self, node: Node, index: usize) -> Verdict {
         let updates = self.suppressions.updates();
         if self.suppressible.updates != updates {
             let rules = self.rules.iter().enumerate();
@@ -360,11 +361,12 @@ impl Run<'_> {
                 rules: named.fold(0, |rules, (index, _)| rules | (1 << index)),
             };
         }
-        self.suppressible.rules & (1 << index) != 0
-            && self
-                .rules
-                .get(index)
-                .is_some_and(|active| self.suppressions.suppress(self.tree, node, active.id))
+        match self.rules.get(index) {
+            Some(active) if self.suppressible.rules & (1 << index) != 0 => {
+                self.suppressions.verdict(self.tree, node, active.id)
+            }
+            _ => Verdict::Free,
+        }
     }
 
     fn is_gone(&self, node: Node, attached: u64) -> bool {
@@ -391,17 +393,26 @@ impl Run<'_> {
             if is_large {
                 self.check()?;
             }
-            if self.suppressions.any(self.tree) && self.is_suppressed(node, index) {
+            let verdict = if self.suppressions.any(self.tree) {
+                self.verdict(node, index)
+            } else {
+                Verdict::Free
+            };
+            if verdict == Verdict::Suppressed
+                || (verdict == Verdict::Kept && self.emitter.autocorrect)
+            {
                 continue;
             }
             let Some(active) = self.rules.get_mut(index) else {
                 continue;
             };
             self.emitter.rule = active.id;
+            self.emitter.kept = verdict == Verdict::Kept;
             let result = match phase {
                 Phase::Before => active.rule.before_visit(self.tree, node, self.emitter),
                 Phase::After => active.rule.after_visit(self.tree, node, self.emitter),
             };
+            self.emitter.kept = false;
             let failed = result.is_err() || self.tree.has_crashed();
             let rule = active.id;
             self.stayed_in_time()?;

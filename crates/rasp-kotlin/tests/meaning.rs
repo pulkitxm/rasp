@@ -202,6 +202,39 @@ fn a_directive_without_a_replacement_stays_a_block_comment() {
 }
 
 #[test]
+fn a_directive_that_stays_still_protects_its_code() {
+    for (source, wanted) in [
+        (
+            "package a\n\nval a  = 1\n\n/* ktlint-disable no-multi-spaces */\n\nval b  = 1\n\n/* ktlint-enable no-multi-spaces */\n\nval c  = 1\n",
+            "package a\n\nval a = 1\n\n/* ktlint-disable no-multi-spaces */\n\nval b  = 1\n\n/* ktlint-enable no-multi-spaces */\n\nval c = 1\n",
+        ),
+        (
+            "package a\n\nval a  = 1\n\n/* ktlint-disable */\n\nval b  = 1\n\nfun c()  = 1\n",
+            "package a\n\nval a = 1\n\n/* ktlint-disable */\n\nval b  = 1\n\nfun c()  = 1\n",
+        ),
+        (
+            "package a\n\nimport b.C // ktlint-disable no-unused-imports\nimport  b.D // ktlint-disable no-multi-spaces no-unused-imports\n\nval  a = 1\n",
+            "package a\n\nimport b.C // ktlint-disable no-unused-imports\nimport  b.D // ktlint-disable no-multi-spaces no-unused-imports\n\nval a = 1\n",
+        ),
+        (
+            "package  a // ktlint-disable no-multi-spaces\n\nval  a = 1\n",
+            "package  a // ktlint-disable no-multi-spaces\n\nval a = 1\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), wanted);
+        assert_eq!(formatted(wanted), wanted);
+        let (findings, failure) = lint(wanted, "A.kt", &config());
+        assert!(failure.is_none());
+        let mut of_spaces = findings
+            .iter()
+            .filter(|finding| finding.rule == "standard:no-multi-spaces")
+            .peekable();
+        assert!(of_spaces.peek().is_some(), "{findings:?}");
+        assert!(of_spaces.all(|finding| !finding.fixable), "{findings:?}");
+    }
+}
+
+#[test]
 fn a_declaration_does_not_get_a_second_suppression() {
     for source in [
         "fun a(\n    b: Int = // ktlint-disable no-multi-spaces\n        1 + // ktlint-disable op-spacing\n            2,\n) = b\n",
