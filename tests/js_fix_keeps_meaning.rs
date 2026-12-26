@@ -344,3 +344,21 @@ fn the_end_of_the_statement_before_an_empty_export_stays() {
         "import a from 'a'\n;(b || a)()\n"
     );
 }
+
+#[test]
+fn at_is_not_written_where_it_does_another_thing() {
+    let rule = "unicorn/prefer-at";
+    let source = "export const a = new all[all.length - 1]();
+export const b = new all[all.length - 1].Part();
+export const c = text.charAt(text.length - 1);
+";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+    assert_eq!(
+        fixed_by(
+            rule,
+            "a.js",
+            "export const a = new A(all[all.length - 1]);\n"
+        ),
+        "export const a = new A(all.at(-1));\n"
+    );
+}
