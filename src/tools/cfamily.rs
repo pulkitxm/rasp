@@ -1005,6 +1005,48 @@ impl Tidy<'_> {
     }
 
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
+        let run = self.read_in_its_language(rel, flags)?;
+        if !is_header(rel) || run.reads().is_err() || !run.found.iter().any(lacks_definition) {
+            return Ok(run);
+        }
+        self.with_definitions(run, rel, flags)
+    }
+
+    fn with_definitions(&self, mut own: Run, rel: &str, flags: Flags) -> Result<Run> {
+        let sources = self.includers.of(self.root, rel);
+        own.includers = Some(sources.clone());
+        let mut failures = 0;
+        for source in &sources {
+            let whole = self.whole(source, rel, flags)?;
+            let Some(whole) = whole.whole.get() else {
+                continue;
+            };
+            own = own.after(Consulted {
+                watched: whole.watched.clone(),
+                reach: whole.reach.clone(),
+            });
+            if whole.reads().is_err() {
+                failures += 1;
+                if failures == SOURCES_TRIED {
+                    break;
+                }
+            } else if whole.files.contains(rel) {
+                own.found.retain(|item| {
+                    !lacks_definition(item)
+                        || whole.found.iter().any(|other| {
+                            (&other.rule, &other.path, other.line)
+                                == (&item.rule, &item.path, item.line)
+                        })
+                });
+                if !own.found.iter().any(lacks_definition) {
+                    break;
+                }
+            }
+        }
+        Ok(own)
+    }
+
+    fn read_in_its_language(&self, rel: &str, flags: Flags) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
         let alone = flags == Flags::Alone;
         let path = self.root.join(rel);
@@ -1695,6 +1737,14 @@ const REGISTER: [&str; 2] = [
     "clang-tidy/clang-diagnostic-register",
     "clang-tidy/clang-diagnostic-deprecated-register",
 ];
+
+fn lacks_definition(found: &Found) -> bool {
+    matches!(
+        &*found.rule,
+        "clang-tidy/clang-diagnostic-undefined-internal"
+            | "clang-tidy/clang-diagnostic-undefined-inline"
+    )
+}
 
 fn is_doubtful(rule: &str) -> bool {
     matches!(
