@@ -514,8 +514,9 @@ impl Job<'_> {
             "--protocol=analyzer",
             "--suppress-analytics",
         ]);
-        if let Some(package) = packages.first() {
-            _ = command.current_dir(package);
+        let mut folders = packages.iter().flat_map(|package| package.ancestors());
+        if let Some(folder) = folders.find(|folder| folder.is_dir()) {
+            _ = command.current_dir(folder);
         }
         let mut users = self.members.that_use(packages);
         users.retain(|user| {
@@ -629,9 +630,8 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     for file in in_scope(root, files) {
         let file = dunce::simplified(&file).to_path_buf();
         let is_code = file.to_str().is_some_and(is_dart);
-        if let Some(package) = package(&file).filter(|_| is_code)
-            && !included.leaves_out(&package, &file)
-        {
+        let package = package(&file).unwrap_or_else(|| file.clone());
+        if is_code && !included.leaves_out(&package, &file) {
             packages.entry(package).or_default().push(file);
         }
     }

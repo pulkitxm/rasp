@@ -1365,6 +1365,28 @@ fn lint_fix_leaves_the_pubspec_alone() {
 }
 
 #[test]
+fn lint_fix_reaches_files_outside_a_package() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let untidy = "Object made() => new Object();\n";
+    let (_dir, root) = demo(&[
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - unnecessary_new\n",
+        ),
+        ("tips/map + set/main.dart", untidy),
+        ("app/pubspec.yaml", PUBSPEC),
+        ("app/lib/main.dart", untidy),
+    ]);
+    let output = rasp(&root, Some(&dart), &["lint", "--fix", "."]);
+    for rel in ["tips/map + set/main.dart", "app/lib/main.dart"] {
+        let text = std::fs::read_to_string(root.join(rel)).unwrap();
+        assert_eq!(text, "Object made() => Object();\n", "{output:?}");
+    }
+}
+
+#[test]
 fn lint_fix_keeps_a_part_and_its_library_together() {
     let Some(dart) = official() else {
         return;
