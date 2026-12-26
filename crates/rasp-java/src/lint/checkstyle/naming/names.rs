@@ -80,8 +80,8 @@ fn method_name(name: &str) -> bool {
     numbered_word(name) && !has_abbreviation(name)
 }
 
-fn test_name(name: &str) -> bool {
-    without_numbers(name).split('_').all(word)
+fn plain_words(name: &str) -> bool {
+    name.split('_').all(word)
 }
 
 fn upper_camel(name: &str) -> bool {
@@ -196,13 +196,8 @@ impl Names<'_, '_> {
         if in_annotation || is_marked(self.file, method.modifiers, &MARKERS) {
             return;
         }
-        let valid = if self.is_test(method.modifiers) {
-            test_name(method.name)
-        } else {
-            method_name(method.name)
-        };
-        if !valid {
-            self.report("GoogleMethodName", method.name, METHOD_NAME);
+        if !self.is_test(method.modifiers) || !plain_words(method.name) {
+            self.strict_method(method);
         }
     }
 

@@ -1,0 +1,8 @@
+1 1 PackageDeclaration
+6 8 AbbreviationAsWordInName
+6 8 GoogleMethodName
+9 8 AbbreviationAsWordInName
+12 8 AbbreviationAsWordInName
+18 8 GoogleMethodName
+26 8 AbbreviationAsWordInName
+26 8 GoogleMethodName
