@@ -154,8 +154,8 @@ fn read_value(path: &Path) -> Result<Option<Json>> {
         .extension()
         .is_some_and(|e| e == "json" || e == "jsonc");
     if is_json {
-        let value: Json =
-            json5::from_str(&source).with_context(|| format!("cannot parse {}", path.display()))?;
+        let value: Json = crate::fmt::depth::json5(&source)
+            .with_context(|| format!("cannot parse {}", path.display()))?;
         return Ok(Some(value));
     }
     #[cfg(feature = "js")]

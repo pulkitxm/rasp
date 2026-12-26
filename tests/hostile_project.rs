@@ -374,6 +374,27 @@ fn an_ignore_file_that_never_ends_is_not_read() {
 }
 
 #[test]
+fn a_file_of_endless_nesting_ends_no_run() {
+    let deep = |part: &str| part.repeat(60_000);
+    let config = deep("{\"a\":");
+    for (command, name, text) in [
+        ("fmt", ".oxfmtrc.json", config.as_str()),
+        ("fmt", ".prettierrc.json5", &config),
+        ("fmt", "biome.json", &config),
+        ("fmt", "deep.md", &deep("> ")),
+    ] {
+        let project = Project::new(&[("a.ts", "const a = 1;\n"), (name, text)]);
+        let output = project.rasp(&[command]);
+        let text = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{name}: {text}");
+        assert!(
+            text.contains(name) && text.contains("nested more than 1000 levels deep"),
+            "{name}: {text}"
+        );
+    }
+}
+
+#[test]
 fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
     let title = "\u{1b}]0;PWNED\u{7}\u{1b}[2J";
     let project = Project::new(&[
