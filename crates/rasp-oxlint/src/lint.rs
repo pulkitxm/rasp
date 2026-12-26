@@ -575,7 +575,7 @@ impl CliRunner {
                 let result = if type_check_only {
                     Ok(())
                 } else {
-                    suppression_manager.finalize(diff_manager, &tx_error, &cwd)
+                    suppression_manager.finalize(diff_manager, &tx_error, &cwd, left_out)
                 };
 
                 // Close the channel, so that `diagnostic_service.run` returns.
@@ -640,7 +640,7 @@ impl CliRunner {
             return CliRunResult::LintSucceeded;
         }
 
-        if has_unpruned_suppressions && !left_out {
+        if has_unpruned_suppressions {
             return CliRunResult::LintUnprunedSuppressions;
         }
 
