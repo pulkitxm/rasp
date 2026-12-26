@@ -105,7 +105,7 @@ const guide: CommandGuide = {
               [
                 "`nsExports`, `nsTypes`",
                 "Exports in used namespace, Exported types in used namespace",
-                "Unused exports of a module imported as a namespace. Off unless you include them, and including them keeps every default type on.",
+                "Exports of a module whose namespace is passed on as a whole, that nothing reads by name. Off unless you include them or pass `--exports`, and including them keeps every default type on.",
               ],
               [
                 "`cycles`",
@@ -122,7 +122,7 @@ const guide: CommandGuide = {
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
         "Build tools name entry files too. rasp reads the first argument of a `src(...)` call in a `gulpfile.js` and of a `mix` call in the `webpack.mix.js` of Laravel Mix, and the `src` and `files` settings of a `Gruntfile.js`. It also reads the files that a `package.json` script passes to a bundler, and `entry`, `input` or `entryPoints` in a script that `package.json` runs and that imports a bundler such as esbuild. The names must be written out there: a glob behind a variable is not followed, and a glob that starts with a wildcard names no entry file. A task that only lints, watches or cleans names none either. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.",
         { h3: "Python" },
-        "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in.",
+        "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for unused parameters, for conditions that never hold and for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in.",
         {
           table: {
             head: ["Code", "Finding"],
@@ -139,7 +139,7 @@ const guide: CommandGuide = {
           },
         },
         "A `# noqa` comment on the line silences every finding there, and `# noqa: V103` silences one code. `F401` and `F841` work as aliases for `V104` and `V107`, as in vulture.",
-        "Then the dependency checks run, like deptry. rasp reads the dependencies declared in `pyproject.toml` (PEP 621 dependencies and optional dependencies, dependency groups, the Poetry, uv and PDM tables, and the files named by `[tool.setuptools.dynamic]`) or, when there are none, in `requirements.in` or `requirements.txt` and the dev requirements files, and compares them with the imports in your code:",
+        "Then the dependency checks run, like deptry. rasp reads the dependencies declared in `pyproject.toml` (PEP 621 dependencies and optional dependencies, dependency groups, the Poetry, uv and PDM tables, and the files named by `[tool.setuptools.dynamic]`) or, when that file describes no project, in `requirements.in` or `requirements.txt` and the dev requirements files, and compares them with the imports in your code:",
         {
           defs: [
             [
@@ -250,11 +250,11 @@ const guide: CommandGuide = {
             },
             {
               flag: "-W, --workspace <NAME>",
-              text: "Only report issues for one workspace, by package name or directory.",
+              text: "Only report issues for one workspace, by package name or directory. A name that matches no workspace is an error with exit code `2`.",
             },
             {
               flag: "--include <TYPE>",
-              text: "Report only these issue types, comma separated, using the keys in the table above.",
+              text: "Report only these issue types, comma separated, using the keys in the table above. An unknown type is an error with exit code `2`.",
             },
             { flag: "--exclude <TYPE>", text: "Skip these issue types." },
             {
@@ -469,7 +469,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file or folder, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. JavaScript and TypeScript that nothing imports is listed as unused and not read. `--fix` then removes nothing that the file may use. Only a Rust crate that was read in full before it still loses its unused dependencies, because no other project uses those. `--no-exit-code` does not change this exit code.",
+                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file or folder, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. JavaScript and TypeScript that nothing imports is listed as unused and not read. `--fix` then removes nothing that the file may use. Only a Rust crate that was read in full before it still loses its unused dependencies, because no other project uses those. With `--no-exit-code`, a file or folder that rasp could not read is a warning, and the exit code is `0`.",
               ],
             ],
           },
@@ -605,8 +605,8 @@ const guide: CommandGuide = {
         {
           defs: [
             [
-              "Every binary in a script is reported as unlisted",
-              "rasp finds the binaries a package provides in `node_modules`. Install dependencies before you run it, as you would for knip.",
+              "A binary in a script is reported as unlisted, though its package is listed",
+              "rasp reads the binaries of a package from `node_modules` or the lockfile. Without them it goes by a built-in list and the name of the package. Install dependencies, or commit a lockfile. The `yarn.lock` of Yarn 1 names no binaries.",
             ],
             [
               "Files of a nested package are not checked",

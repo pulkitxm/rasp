@@ -337,11 +337,11 @@ ghcr_digest() {
     awk 'tolower($1) == "docker-content-digest:" { print $2 }' | tr -d '\r'
 }
 if [ -z "$token" ]; then
-  row ghcr absent "no public package ghcr.io/pulkitxm/rasp"
+  row ghcr FAIL "no public package ghcr.io/pulkitxm/rasp"
 else
   pinned=$(ghcr_digest "$version")
   if [ -z "$pinned" ]; then
-    row ghcr absent "no tag $version on ghcr.io/pulkitxm/rasp"
+    row ghcr FAIL "no tag $version on ghcr.io/pulkitxm/rasp"
   elif [ "$pinned" = "$(ghcr_digest latest)" ]; then
     row ghcr ok "ghcr.io/pulkitxm/rasp:$version is also :latest"
   else
@@ -352,12 +352,12 @@ fi
 if [ "$(fetch "https://hub.docker.com/v2/repositories/pulkitxm/rasp/tags/$version" "$work/hub.json")" = 200 ]; then
   row dockerhub ok "docker.io/pulkitxm/rasp:$version exists"
 else
-  row dockerhub absent "no tag $version on docker.io/pulkitxm/rasp"
+  row dockerhub FAIL "no tag $version on docker.io/pulkitxm/rasp"
 fi
 
 code=$(fetch "https://registry.npmjs.org/@pulkitxm%2frasp/$version" "$work/npm.json")
 if [ "$code" != 200 ]; then
-  row npm absent "no @pulkitxm/rasp@$version (HTTP $code)"
+  row npm FAIL "no @pulkitxm/rasp@$version (HTTP $code)"
 else
   problems=$(py '
 import json, sys
@@ -382,7 +382,7 @@ fi
 
 code=$(fetch "https://pypi.org/pypi/rasp-cli/$version/json" "$work/pypi.json")
 if [ "$code" != 200 ]; then
-  row pypi absent "no rasp-cli $version (HTTP $code)"
+  row pypi FAIL "no rasp-cli $version (HTTP $code)"
 else
   wheels=$(py 'import json, sys; print(len([u for u in json.load(open(sys.argv[1]))["urls"] if u["filename"].endswith(".whl")]))' "$work/pypi.json")
   problems=""
@@ -411,7 +411,7 @@ code=$(fetch "https://crates.io/api/v1/crates/rasp-cli/$version" "$work/crate.js
 if [ "$code" = 200 ]; then
   row crates.io ok "rasp-cli $version is published"
 else
-  row crates.io absent "no rasp-cli $version (HTTP $code)"
+  row crates.io FAIL "no rasp-cli $version (HTTP $code)"
 fi
 
 if [ "$(file_at "$repo" action.yml "$tag" "$work/action.yml")" != 200 ]; then

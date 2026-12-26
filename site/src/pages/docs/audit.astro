@@ -7,11 +7,11 @@ const S = {
   broken:
     '<!doctype html>\n<html>\n  <head>\n    <meta charset="utf-8">\n    <script src="/app.js"></script>\n  </head>\n  <body>\n    <h1>Shop</h1>\n    <img src="/hero.png">\n  </body>\n</html>',
   static1:
-    'rasp audit web dist --static-only\ndist/hero.png:1 warn  large-asset image dist/hero.png is 302.5 KB, over the 250.0 KB limit\ndist/index.html:2 error html-lang <html> has no lang attribute; add one like lang="en"\ndist/index.html:3 error document-title page has no <title> or it is empty\ndist/index.html:3 error meta-viewport no <meta name="viewport">; mobile browsers will render the desktop layout\ndist/index.html:5 warn  render-blocking-script <script src="/app.js"> in <head> blocks rendering; add defer or async\ndist/index.html:9 error image-alt <img src="/hero.png"> has no alt attribute\ndist/index.html:9 warn  image-dimensions <img src="/hero.png"> is missing width or height\n✗ 4 static error(s), 3 static warning(s)\nRan the static audit in 7ms',
+    'rasp audit web dist --static-only\ndist/index.html:2 error html-lang <html> has no lang attribute; add one like lang="en"\ndist/index.html:3 error document-title page has no <title> or it is empty\ndist/index.html:3 error meta-viewport no <meta name="viewport">; mobile browsers will render the desktop layout\ndist/index.html:9 error image-alt <img src="/hero.png"> has no alt attribute\ndist/hero.png:1 warn  large-asset image dist/hero.png is 302.5 KB, over the 250.0 KB limit\ndist/index.html:5 warn  render-blocking-script <script src="/app.js"> in <head> blocks rendering; add defer or async\ndist/index.html:9 warn  image-dimensions <img src="/hero.png"> is missing width or height\n✗ 4 static error(s), 3 static warning(s)\nRan the static audit on 2 pages in 9ms',
   fixed:
     '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1">\n    <title>Shop</title>\n    <script src="/app.js" defer></script>\n  </head>\n  <body>\n    <h1>Shop</h1>\n    <img src="/hero.png" alt="A sunny storefront" width="1200" height="600">\n  </body>\n</html>',
   static2:
-    "rasp audit web dist --static-only\n✓ 0 static error(s), 0 static warning(s)\nRan the static audit in 6ms",
+    "rasp audit web dist --static-only\n✓ 0 static error(s), 0 static warning(s)\nRan the static audit on 2 pages in 6ms",
   lh: 'rasp audit web dist --runs 1\nrasp audit: 1/4 / [desktop] performance 100, accessibility 95, best practices 96, SEO 91\nrasp audit: 2/4 / [mobile] performance 98, accessibility 95, best practices 92, SEO 91\nrasp audit: 3/4 /docs/ [mobile] performance 100, accessibility 94, best practices 96, SEO 90\nrasp audit: 4/4 /docs/ [desktop] performance 100, accessibility 94, best practices 96, SEO 90\nPerf  A11y  BP   SEO     LCP    CLS     TBT      Size  Page, worst first\n 100    94  96    90  604 ms  0.000   48 ms     382 B  /docs/ [mobile]\n 100    94  96    90  163 ms  0.000    0 ms     382 B  /docs/ [desktop]\n  98    95  92    91  609 ms  0.000  162 ms  120.8 KB  / [mobile]\n 100    95  96    91  342 ms  0.000    0 ms  120.8 KB  / [desktop]\n\n  99  94.5  94  90.5  607 ms  0.000  105 ms   60.6 KB  all pages [mobile], median of 2 pages\n 100  94.5  96  90.5  253 ms  0.000    0 ms   60.6 KB  all pages [desktop], median of 2 pages\n\nProblems, with the points each one costs on the pages it affects\n-9.5 SEO Document does not have a meta description 2 of 2 pages\n-5.1 accessibility Document does not have a main landmark. 2 of 2 pages\n    <html lang="en"> on 2 pages src/index.html:2\n-3.8 best practices Browser errors were logged to the console 2 of 2 pages\n    /favicon.ico on 2 pages\n-3.8 best practices Serves images with low resolution 1 of 2 pages\n    <img src="/hero.png" alt="A sunny storefront" width="1200" height="600"> /hero.png on 1 page src/index.html:11\n-1.9 performance Total Blocking Time 1 of 2 pages\n\n✓ 2 pages, 0 budget or regression failure(s), 0 static error(s), 0 static warning(s)\nAudited 2 pages in 12.41s',
   budgetcfg:
     '[audit.web]\ndir = "dist"\n\n[audit.web.budgets]\nperformance = 0.9\nseo = 0.95\nlcp = 2500\ninp = 200\n\n[audit.web.budgets.resources]\nimage = { size = "50 KB" }\ntotal = { count = 10 }',
@@ -215,7 +215,8 @@ const S = {
         <td>
           The pages in the folder's sitemap. Without one, every HTML file except
           the error pages <code>404.html</code>, <code>500.html</code>,{" "}
-          <code>200.html</code> and <code>_error.html</code>.{" "}
+          <code>200.html</code> and <code>_error.html</code>, pages that only
+          redirect and files that hold only a piece of a page.{" "}
           <code>sitemap = false</code> always takes the files.
         </td>
       </tr>
@@ -242,18 +243,19 @@ const S = {
   </table>
   <p>
     <strong>Sitemaps.</strong> rasp looks at the <code>Sitemap</code> lines of{" "}
-    <code>robots.txt</code>, then tries <code>sitemap.xml</code> and{" "}
-    <code>sitemap-index.xml</code>. It reads XML, gzip and plain text sitemaps
-    and sitemap indexes. <code>sitemap</code> can also be the path or the URL of
-    one. The public address in the sitemap is mapped to the local server, so a
-    build for <code>https://shop.example</code> is audited on your machine and
-    never on the live site. In a folder, a page the sitemap lists that does not
-    exist is a <code>sitemap-missing-page</code> error, and a page the sitemap
-    leaves out is a <code>sitemap-unlisted-page</code> warning. The home page is
-    audited even when the sitemap leaves it out, unless it says{" "}
-    <code>noindex</code> or only redirects. Other pages outside the sitemap that
-    say <code>noindex</code>, redirect, or name another page as their canonical
-    are not audited, and the report lists them. So are error pages such as{" "}
+    <code>robots.txt</code>, then tries names such as <code>sitemap.xml</code>,{" "}
+    <code>sitemap-index.xml</code> and <code>sitemap.txt</code>. It reads XML,
+    gzip and plain text sitemaps and sitemap indexes. <code>sitemap</code> can
+    also be the path of one, or for a live site its URL. The public address in
+    the sitemap is mapped to the local server, so a build for{" "}
+    <code>https://shop.example</code> is audited on your machine and never on
+    the live site. In a folder, a page the sitemap lists that does not exist is
+    a <code>sitemap-missing-page</code> error, and a page the sitemap leaves out
+    is a <code>sitemap-unlisted-page</code> warning. The home page is audited
+    even when the sitemap leaves it out, unless it says <code>noindex</code> or
+    only redirects. Other pages outside the sitemap that say{" "}
+    <code>noindex</code>, redirect, or name another page as their canonical are
+    not audited, and the report lists them. So are error pages such as{" "}
     <code>404.html</code> and files that hold only a piece of a page.
   </p>
   <p>
@@ -581,15 +583,15 @@ const S = {
     Compression is a setting of your server or host, so rasp reports it and
     cannot fix it. A live URL has no source, so <code>--fix</code> needs the
     built folder, inside the project. <code>--fix</code> does not work with{" "}
-    <code>--shard</code> or <code>--no-static</code>. When you stop rasp in the
-    middle with Ctrl-C, it puts the files back first, but the built folder keeps
-    the last build, so build the site again. After a crash, and on Windows, the
-    edits stay in your files, and the next <code>--fix</code> puts them back
-    before it starts. If a build of the stopped run still runs after 5 seconds,
-    it says so and changes nothing. A file that something else changed or that
-    you committed in between, or that is gone, is left alone and named. When
-    rasp cannot put a file back, it keeps the text from before the fix and says
-    where.
+    <code>--shard</code> or <code>--no-static</code>, or when the static pass is
+    not enabled. When you stop rasp in the middle with Ctrl-C, it puts the files
+    back first, but the built folder keeps the last build, so build the site
+    again. After a crash, and on Windows, the edits stay in your files, and the
+    next <code>--fix</code> puts them back before it starts. If a build of the
+    stopped run still runs after 5 seconds, it says so and changes nothing. A
+    file that something else changed or that you committed in between, or that
+    is gone, is left alone and named. When rasp cannot put a file back, it keeps
+    the text from before the fix and says where.
   </p>
 
   <h2 id="large-sites">Large sites</h2>
@@ -632,11 +634,11 @@ const S = {
   </ul>
   <p>
     Results are saved as they come. Stop a run, or lose the machine, and the
-    next run continues where it stopped, except for a live site audited with{" "}
-    <code>--header-env</code>, which starts again. A page whose Lighthouse run
-    crashes or takes longer than <code>timeout</code> is tried once more. If
-    that fails too, the report names the page and the reason, the other pages
-    keep their results, and the exit code is <code>1</code>.
+    next run continues where it stopped. For a live site it does so for 6 hours,
+    and one audited with <code>--header-env</code> starts again. A page whose
+    Lighthouse run crashes or takes longer than <code>timeout</code> is tried
+    once more. If that fails too, the report names the page and the reason, the
+    other pages keep their results, and the exit code is <code>1</code>.
   </p>
 
   <h2 id="measured-again">A page that fails is measured again</h2>
@@ -854,7 +856,8 @@ const S = {
         </td>
         <td>
           <code>CHROME_PATH</code>, then an installed Chrome or Chromium, then
-          the managed download.
+          the managed download. A <code>CHROME_PATH</code> that is not a file is
+          an error.
         </td>
       </tr>
       <tr>
@@ -983,8 +986,9 @@ const S = {
         <td>warning</td>
         <td>
           A page in the folder that the sitemap leaves out. Pages with a{" "}
-          <code>noindex</code> tag, redirects and error pages such as{" "}
-          <code>404.html</code> do not count.
+          <code>noindex</code> tag, pages that name another page as their
+          canonical, redirects and error pages such as <code>404.html</code> do
+          not count.
         </td>
       </tr>
     </tbody>
@@ -996,8 +1000,10 @@ const S = {
 
   <h2 id="configuration-reference">Configuration reference</h2>
   <p>
-    Every key is optional. Unknown keys, unknown resource types and scores
-    outside 0 to 1 are rejected with exit code <code>2</code>.
+    Every key is optional. Unknown keys, unknown resource types, unknown names
+    under <code>[audit.web.static.rules]</code>, <code>runs = 0</code>, negative
+    budgets and scores outside 0 to 1 are rejected with exit code <code>2</code>
+    .
   </p>
   <pre><code>{S.config}</code></pre>
   <h3>[audit.web]</h3>
@@ -1251,7 +1257,7 @@ const S = {
       <code>exclude</code>, or list it in <code>allow-redirects</code>.
     </li>
     <li>
-      <code>is built from other files, so rasp has to build it again</code>:
+      <code>looks like a built folder ..., so rasp has to build it again</code>:
       give <code>--fix</code> a build command with <code>--build</code> or{" "}
       <code>build</code> under <code>[audit.web]</code>.
     </li>

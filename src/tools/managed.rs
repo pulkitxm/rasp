@@ -211,7 +211,7 @@ fn mirrored(url: &str, mirror: Option<&str>) -> Result<String> {
 }
 
 pub(crate) fn prefetch(tools: impl IntoIterator<Item = &'static Tool>) {
-    if std::env::var_os("RASP_OFFLINE").is_some() {
+    if crate::variables::is_offline() {
         return;
     }
     for tool in tools {
@@ -231,7 +231,7 @@ impl Tool {
     }
 
     pub(crate) fn is_installed(&self) -> bool {
-        std::env::var_os(self.env).is_some() || self.installed().is_some()
+        crate::variables::given(self.env).is_some() || self.installed().is_some()
     }
 
     fn installed(&self) -> Option<PathBuf> {
@@ -263,7 +263,7 @@ impl Tool {
     }
 
     pub(crate) fn native(&self) -> bool {
-        std::env::var_os(self.env).is_some() || self.asset().is_ok()
+        crate::variables::given(self.env).is_some() || self.asset().is_ok()
     }
 
     fn tree_asset(&self) -> Option<&'static Asset> {
@@ -292,8 +292,8 @@ impl Tool {
     }
 
     pub(crate) fn binary(&self) -> Result<PathBuf> {
-        if let Some(path) = std::env::var_os(self.env) {
-            return Ok(PathBuf::from(path));
+        if let Some(path) = crate::variables::path(self.env) {
+            return Ok(path);
         }
         if let Some(path) = self.installed() {
             return Ok(path);
@@ -328,7 +328,10 @@ impl Tool {
                 .downcast_ref::<std::io::Error>()
                 .is_some_and(|error| error.to_string() == CANNOT_START)
         });
-        if !cfg!(target_os = "linux") || !cannot_start || std::env::var_os(self.env).is_some() {
+        if !cfg!(target_os = "linux")
+            || !cannot_start
+            || crate::variables::given(self.env).is_some()
+        {
             return error;
         }
         let Some(loader) = interpreter(binary).filter(|loader| !Path::new(loader).exists()) else {
@@ -368,7 +371,7 @@ impl Tool {
     }
 
     fn install(&self) -> Result<PathBuf> {
-        if std::env::var_os("RASP_OFFLINE").is_some() {
+        if crate::variables::is_offline() {
             bail!(
                 "{} {} is not installed and RASP_OFFLINE is set",
                 self.name,
@@ -597,10 +600,6 @@ fn unpack<R: std::io::Read>(
 
 const BUSY_RETRIES: u32 = 6;
 const CANNOT_START: &str = "it cannot start here, because it was built for another system or the program in its first line is missing";
-
-pub(crate) fn spawn(command: &mut Command) -> std::io::Result<ProcessTree> {
-    rasp_write::once_a_program_can_start(|| spawn_now(command))
-}
 
 pub(crate) fn spawn_now(command: &mut Command) -> std::io::Result<ProcessTree> {
     let spawned = retry(
@@ -968,7 +967,7 @@ mod tests {
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         let writer = std::fs::OpenOptions::new().write(true).open(&tool).unwrap();
         let started = std::time::Instant::now();
-        let spawned = super::spawn(&mut std::process::Command::new(&tool));
+        let spawned = super::spawn_now(&mut std::process::Command::new(&tool));
         assert_eq!(
             spawned.err().map(|error| error.kind()),
             Some(ErrorKind::ExecutableFileBusy)

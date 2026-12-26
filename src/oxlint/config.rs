@@ -259,12 +259,14 @@ fn slot(store: &Path, file: &Path) -> PathBuf {
 }
 
 fn cached(slot: &Path, identity: &str) -> Option<Value> {
-    let entry: Entry = serde_json::from_slice(&std::fs::read(slot).ok()?).ok()?;
+    let entry: Entry =
+        serde_json::from_slice(&rasp_write::once_a_file_is_free(|| std::fs::read(slot)).ok()?)
+            .ok()?;
     (entry.runtimes == identity && entry.read.iter().all(unchanged)).then_some(entry.config)
 }
 
 fn unchanged(read: &Read) -> bool {
-    let Ok(bytes) = std::fs::read(&read.path) else {
+    let Ok(bytes) = rasp_write::once_a_file_is_free(|| std::fs::read(&read.path)) else {
         return read.content.is_none();
     };
     if read.fingerprint.is_some() && read.fingerprint == cache::fingerprint(&read.path) {
@@ -291,7 +293,9 @@ fn keep(slot: &Path, identity: &str, file: &Path, loaded: &[PathBuf], config: &V
     let read = paths
         .into_iter()
         .map(|path| {
-            let content = std::fs::read(&path).ok().map(|bytes| hex(&bytes));
+            let content = rasp_write::once_a_file_is_free(|| std::fs::read(&path))
+                .ok()
+                .map(|bytes| hex(&bytes));
             let fingerprint = content.as_ref().and_then(|_| cache::fingerprint(&path));
             Read {
                 path,
@@ -311,10 +315,7 @@ fn keep(slot: &Path, identity: &str, file: &Path, loaded: &[PathBuf], config: &V
     if let Some(dir) = slot.parent()
         && std::fs::create_dir_all(dir).is_ok()
     {
-        let staged = slot.with_extension(format!("{}.tmp", std::process::id()));
-        if std::fs::write(&staged, bytes).is_ok() {
-            drop(std::fs::rename(&staged, slot));
-        }
+        drop(cache::write_shared(dir, slot, &bytes));
     }
 }
 

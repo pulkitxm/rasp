@@ -75,7 +75,6 @@ jobs:
               export PATH="$HOME/.rasp/bin:$PATH"
           - route: apt on Debian
             image: debian:stable-slim
-            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/apt/rasp.asc
             script: &apt |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
               install -d -m 0755 /etc/apt/keyrings
@@ -84,31 +83,25 @@ jobs:
               apt-get update -qq && apt-get install -y -qq rasp >/dev/null
           - route: apt on Ubuntu 24.04
             image: ubuntu:24.04
-            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/apt/rasp.asc
             script: *apt
           - route: apt on Ubuntu 22.04
             image: ubuntu:22.04
-            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/apt/rasp.asc
             script: *apt
           - route: dnf on Fedora
             image: fedora:latest
-            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/rpm/rasp.repo
             script: &dnf |
               curl --retry 4 --retry-all-errors --retry-delay 5 -fsSL https://rasp.pulkit.page/rpm/rasp.repo -o /etc/yum.repos.d/rasp.repo
               dnf install -y -q rasp
           - route: dnf on Rocky Linux 9
             image: rockylinux:9
-            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/rpm/rasp.repo
             script: *dnf
           - route: zypper on openSUSE Leap
             image: opensuse/leap:15.6
-            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/rpm/rasp.repo
             script: |
               zypper -q --non-interactive --gpg-auto-import-keys addrepo https://rasp.pulkit.page/rpm/rasp.repo
               zypper -q --non-interactive --gpg-auto-import-keys install rasp
           - route: apk on Alpine
             image: alpine:latest
-            probe: curl --retry 4 --retry-all-errors --retry-delay 5 -fsI https://rasp.pulkit.page/apk/rasp.rsa.pub
             script: |
               wget -qO /etc/apk/keys/rasp.rsa.pub https://rasp.pulkit.page/apk/rasp.rsa.pub
               echo https://rasp.pulkit.page/apk >>/etc/apk/repositories
@@ -272,7 +265,7 @@ jobs:
           PROBE: ${{ matrix.probe }}
           SCRIPT: ${{ matrix.script }}
           ROUTE: ${{ matrix.route }}
-          MINUTES: ${{ matrix.minutes || 10 }}
+          MINUTES: 10
           GITHUB_TOKEN: ${{ github.token }}
           PROTO_PLUGIN: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.event.pull_request.head.sha || github.sha }}/packaging/proto.toml
         run: |

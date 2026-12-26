@@ -10,7 +10,7 @@ const guide: CommandGuide = {
         {
           steps: [
             "rasp picks the targets: the URLs or folder you pass, or `urls` and `dir` under `[audit.web]`. A folder is served on `127.0.0.1` on a free port. Paths resolve to the file, to `index.html` in a folder or to the same name with `.html`, and a missing page gets `404.html` when it exists.",
-            "It finds the pages: the sitemap of the folder, or every HTML file when it has none. A URL is one page, or every page of its sitemap with `--sitemap`. Then it applies `include`, `exclude`, `sample` and `--shard`, and the report says what was left out.",
+            "It finds the pages: the sitemap of the folder, or its HTML files when it has none. A URL is one page, or every page of its sitemap with `--sitemap`. Then it applies `include`, `exclude`, `sample` and `--shard`, and the report says what was left out.",
             "The static pass reads every HTML file and asset in the folder, or the HTML of each URL, and reports problems with file and line.",
             "Unless you pass `--static-only`, rasp prepares Chrome and Lighthouse, then runs Lighthouse for every page and form factor, `runs` times each. Pages of a folder whose files did not change since the last run keep their result. A run that crashes or takes too long is tried once more; if it fails again, the page is reported as failed and the others go on.",
             "For each page and form factor it keeps the median of every score, metric and resource total, then checks the medians against `[audit.web.budgets]` and, when a baseline exists, against the baseline.",
@@ -54,7 +54,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--sitemap[=<PATH|URL|false>]",
-              text: "Take the pages from the sitemap, found through `robots.txt`, `sitemap.xml` or `sitemap-index.xml`, or given here. `false` takes every HTML file of a folder.",
+              text: "Take the pages from the sitemap, found through `robots.txt` or a name such as `sitemap.xml`, or given here. `false` takes every HTML file of a folder.",
               default: "the sitemap of a folder when it has one",
             },
             {
@@ -123,7 +123,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--static-only",
-              text: "Only run the offline static audit. No browser, no Node.js.",
+              text: "Only run the offline static audit. No browser, no Node.js. A folder without a page is an error, and so are options for Lighthouse, such as `--runs`.",
             },
             {
               flag: "--no-static",
@@ -250,7 +250,7 @@ const guide: CommandGuide = {
           code: 'Perf  A11y  BP   SEO     LCP    CLS     TBT      Size  Page, worst first\n 100    94  96    90  604 ms  0.000   48 ms     382 B  /docs/ [mobile]\n 100    94  96    90  163 ms  0.000    0 ms     382 B  /docs/ [desktop]\n  98    95  92    91  609 ms  0.000  162 ms  120.8 KB  / [mobile]\n 100    95  96    91  342 ms  0.000    0 ms  120.8 KB  / [desktop]\n\n  99  94.5  94  90.5  607 ms  0.000  105 ms   60.6 KB  all pages [mobile], median of 2 pages\n 100  94.5  96  90.5  253 ms  0.000    0 ms   60.6 KB  all pages [desktop], median of 2 pages\n\nProblems, with the points each one costs on the pages it affects\n-9.5 SEO Document does not have a meta description 2 of 2 pages\n-5.1 accessibility Document does not have a main landmark. 2 of 2 pages\n    <html lang="en"> on 2 pages src/index.html:2\n-3.8 best practices Browser errors were logged to the console 2 of 2 pages\n    /favicon.ico on 2 pages\n-3.8 best practices Serves images with low resolution 1 of 2 pages\n    <img src="/hero.png" alt="A sunny storefront" width="1200" height="600"> /hero.png on 1 page src/index.html:11\n-1.9 performance Total Blocking Time 1 of 2 pages\n\n✗ /docs/ [mobile] SEO score 90 is below the budget 95 (and 1 more page: /)\n! / [mobile] INP was not measured in a lab navigation; use TBT as its lab proxy (and 1 more page: /docs/)\n✗ / [mobile] image transfer size 120.2 KB is over the budget 50.0 KB\n✗ /docs/ [desktop] SEO score 90 is below the budget 95 (and 1 more page: /)\n! / [desktop] INP was not measured in a lab navigation; use TBT as its lab proxy (and 1 more page: /docs/)\n✗ / [desktop] image transfer size 120.2 KB is over the budget 50.0 KB\n✗ 2 pages, 6 budget or regression failure(s), 0 static error(s), 0 static warning(s), 4 unchanged since the last run\nAudited 2 pages in 113ms',
         },
         "The exit code is `0` when every budget passes, nothing regressed and the static audit found no errors. Static warnings do not fail the run. It is `1` when anything failed, also when one page could not be audited, and `2` when there is nothing to audit, a part of the sitemap of a live site could not be read, a target is neither a folder nor an `http(s)` URL, or the config is invalid.",
-        "With `--format github`, every failure and static finding becomes a workflow annotation, followed by the plain report. `--format json` prints `passed`, the Lighthouse and Chrome versions, `runs`, every result with its medians and, in `measured_again`, both measurements of a page that was measured again and `because` of which values, `problems` with their pages, points, elements and source files, `failed`, `left_out`, `findings`, `static` findings and the `baseline` path.",
+        "With `--format github`, failures and static findings become workflow annotations, followed by the plain report. Pages with the same failure share one annotation, and there are at most 100 of each kind. `--format json` prints `passed`, the Lighthouse and Chrome versions, `runs`, every result with its medians and, in `measured_again`, both measurements of a page that was measured again and `because` of which values, `problems` with their pages, points, elements and source files, `failed`, `left_out`, `findings`, `static` findings, the `medians` of groups and of the whole site, and with a baseline its path in `baseline` and the `changes` against it.",
       ],
     },
     {

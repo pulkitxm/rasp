@@ -37,11 +37,17 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
     for number in 0..300 {
         let folder = dir.path().join(format!("d{number}/e"));
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join(".gitignore"), "*.log\n").unwrap();
-        std::fs::write(folder.join("a.log"), "text\n").unwrap();
-        std::fs::write(folder.join("a.txt"), "text\n").unwrap();
-        std::fs::write(folder.with_file_name("a.py"), "text = 1\n").unwrap();
-        std::fs::write(folder.with_file_name("b.js"), "export const text = 1;\n").unwrap();
+        for (name, text) in [
+            ("e/.gitignore", "*.log\n"),
+            ("e/a.log", "text\n"),
+            ("e/a.txt", "text\n"),
+            ("pyproject.toml", "[tool.ruff]\nline-length = 90\n"),
+            ("a.py", "import os\n"),
+            (".oxlintrc.json", "{\"rules\":{\"no-var\":\"error\"}}\n"),
+            ("b.js", "var text = 1;\nconsole.log(text);\n"),
+        ] {
+            std::fs::write(folder.with_file_name(name), text).unwrap();
+        }
     }
     for args in [
         "grep -j32 -c text",
@@ -77,6 +83,47 @@ fn every_program_starts_when_few_files_may_be_open() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", said(&output));
+}
+
+#[test]
+fn every_python_file_is_saved_when_few_files_may_be_open() {
+    for limit in [14, 16] {
+        let dir = tempfile::tempdir().unwrap();
+        for number in 0..60 {
+            std::fs::write(dir.path().join(format!("{number}.py")), "x=1\n").unwrap();
+        }
+        let output = limited(dir.path(), limit, "fmt").output().unwrap();
+        assert!(output.status.success(), "{limit}: {}", said(&output));
+        for number in 0..60 {
+            let text = std::fs::read_to_string(dir.path().join(format!("{number}.py"))).unwrap();
+            assert_eq!(text, "x = 1\n", "{limit}: {number}");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_interrupt_ends_the_wait_for_a_program_that_cannot_start() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.sh"), "echo 1\n").unwrap();
+    let mut run = limited(dir.path(), 8, "fmt --check")
+        .env("RASP_SHFMT", "/bin/cat")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(run.try_wait().unwrap().is_none(), "it does not wait");
+    let asked = Instant::now();
+    let id = run.id().to_string();
+    let sent = Command::new("kill").args(["-INT", &id]).status().unwrap();
+    assert!(sent.success());
+    _ = run.wait().unwrap();
+    let took = asked.elapsed();
+    assert!(took < Duration::from_secs(4), "{took:?}");
 }
 
 #[cfg(debug_assertions)]
