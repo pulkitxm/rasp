@@ -1174,9 +1174,12 @@ fn leftovers() -> MutexGuard<'static, BTreeSet<PathBuf>> {
 }
 
 fn remove_leftovers() {
-    let left = held_within(&LEFTOVERS, LONGEST_END).map(|mut left| std::mem::take(&mut *left));
-    for path in left.unwrap_or_default() {
-        remove(&path);
+    if let Some(mut left) = held_within(&LEFTOVERS, LONGEST_END) {
+        left.retain(|path| {
+            let is_folder = path.is_dir();
+            remove(path);
+            is_folder
+        });
     }
 }
 
@@ -2423,6 +2426,7 @@ fn end_the_rest() {
         ids.iter().copied().for_each(ask_to_end);
         _ = end_sessions(&ids, time);
     }
+    remove_leftovers();
     end_the_companions();
     #[cfg(target_os = "linux")]
     if let Some(scratch) = held_within(&SCRATCH, LONGEST_END) {
