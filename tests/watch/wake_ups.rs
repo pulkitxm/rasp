@@ -37,6 +37,23 @@ fn a_file_saved_in_a_folder_that_was_made_again_is_fixed() {
 }
 
 #[test]
+fn a_folder_that_takes_the_place_of_another_brings_its_own_config() {
+    let project = Project::new(&[
+        ("gen/a.js", "let a;\n"),
+        ("gen/rasp.toml", "[files]\nexclude = [\"**\"]\n"),
+        ("c.js", "let c;\n"),
+    ]);
+    let new = project.outside().join("new");
+    std::fs::create_dir_all(&new).unwrap();
+    std::fs::write(new.join("b.js"), "debugger;\n").unwrap();
+    let mut watch = project.watch(&["--only", "check"]);
+    drop(watch.next());
+    std::fs::rename(project.path("gen"), project.outside().join("old")).unwrap();
+    std::fs::rename(new, project.path("gen")).unwrap();
+    drop(watch.until(|summary| summary.names("gen/b.js:1:1")));
+}
+
+#[test]
 fn a_rust_file_is_fixed_by_every_check_once_git_is_done() {
     let source = |body: &str| format!("pub fn one() -> i32 {{\n    {body}\n}}\n");
     let project = crate_with(&source("return 1;"));

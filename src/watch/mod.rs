@@ -532,6 +532,7 @@ impl<'a> Session<'a> {
                 path.file_name()
                     .and_then(|name| name.to_str())
                     .is_some_and(is_rasp_config)
+                    || self.tree.has_lost_folder(path)
             });
         if !touched {
             return Ok(false);

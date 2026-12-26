@@ -690,6 +690,10 @@ impl Tree {
             .is_some_and(|known| *known == folder_at(path))
     }
 
+    pub(super) fn has_lost_folder(&self, path: &Path) -> bool {
+        self.folders.contains_key(path) && !self.knows_folder(path)
+    }
+
     fn look_at_ignored_configs(&mut self, paths: &[PathBuf], delta: &mut Delta) {
         for path in paths {
             let is_near = path
