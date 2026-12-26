@@ -10,7 +10,7 @@
 
 ## Where the time went
 
-Read from the logs of 25 finished jobs of nix.yml (5 on macOS, 20 on Linux) and of 6 jobs of build.yml and release.yml for aarch64-apple-darwin.
+Read from the logs of 27 finished jobs of nix.yml (6 on macOS, 21 on Linux) and of 6 jobs of build.yml and release.yml for aarch64-apple-darwin.
 
 The flake does not build one derivation per crate. The crates.io downloads are derivations of their own (720 to 775 "building" lines, nearly all downloads and unpacking), and everything is then compiled in one derivation, rasp-cli.
 
@@ -21,6 +21,7 @@ The flake does not build one derivation per crate. The crates.io downloads are d
 | 51881701901 main | 102.1 min | 0.7 | 2.6 | 98.9 |
 | 51937804369 main | 50.4 min | 0.5 | 1.3 | 48.6 |
 | 51960866630 pull request 982 | 111.5 min | 0.6 | 2.0 | 108.9 |
+| 51974648177 main at 2a970346e | 100.6 min | 0.7 | 1.9 | 98.1 |
 
 - Linux: 20.1 to 34.4 min, of which rasp-cli takes 19.3 to 33.3 min.
 - Downloaded from the Nix cache on macOS: about 500 paths, 252 MiB, 1.7 GiB unpacked. On Linux 220 MiB, 1.1 GiB unpacked. This is 2 to 3 min and not the problem.
@@ -39,7 +40,7 @@ The last rustc call was repeated on Linux with its exact command and environment
 | thin LTO, 1 unit | 1096 s on 2 shared cores | 1442 s | 6.1 GiB | +2.0% (files) |
 
 - Of the 1214 s, 60 to 80 s are the compiler front end, about 345 s are one thread that optimizes rasp-cli as a single unit before any link time optimization, and the rest is the fat merge, again one thread.
-- GitHub documents 7 GB of memory for the macOS runner. A peak of 10 GiB must swap there. That is a likely reason, not a measured one, why the same job took 50 min once and 111 min another time.
+- GitHub documents 7 GB of memory for the macOS runner. A peak of 10 GiB must swap there. That is a likely reason, not a measured one, why the same job took 50 min once and 100 to 111 min three other times.
 - The two rows with 2 cores ran at the same time as other work, so compare their CPU seconds and not their wall time.
 
 ### The daemon
