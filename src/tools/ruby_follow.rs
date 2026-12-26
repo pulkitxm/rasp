@@ -281,33 +281,12 @@ impl Links<'_> {
                     continue;
                 }
                 let holds_ruby = if linked.is_dir() {
-                    let looked = rasp_write::once_a_file_is_free(|| {
-                        let mut refused = None;
-                        let found = rasp_grep::ignore::WalkBuilder::new(&linked)
-                            .build()
-                            .filter_map(|entry| {
-                                let refusal = entry.as_ref().err();
-                                let refusal = refusal.and_then(rasp_grep::ignore::Error::refusal);
-                                if refusal.is_some() {
-                                    refused = refusal;
-                                    return None;
-                                }
-                                let entry = entry.map_err(crate::skipped::of_our_walk);
-                                crate::skipped::or_walk_error(entry)
-                            })
-                            .take(LINKED_ENTRIES_LOOKED_AT)
-                            .any(|inside| {
-                                let as_linked = inside
-                                    .path()
-                                    .strip_prefix(&linked)
-                                    .map(|rest| link.join(rest));
-                                inside.path().is_file()
-                                    && is_ruby(inside.path())
-                                    && as_linked.is_ok_and(|path| !is_left_out(&path))
-                            });
-                        refused.filter(|_| !found).map_or(Ok(found), Err)
-                    });
-                    rasp_write::named(&linked, looked).unwrap_or(false)
+                    holds(&linked, |inside| {
+                        let as_linked = inside.strip_prefix(&linked).map(|rest| link.join(rest));
+                        inside.is_file()
+                            && is_ruby(inside)
+                            && as_linked.is_ok_and(|path| !is_left_out(&path))
+                    })
                 } else {
                     is_ruby(link) && !is_left_out(link)
                 };
@@ -321,6 +300,25 @@ impl Links<'_> {
         }
         skipped
     }
+}
+
+fn holds(folder: &Path, is_wanted: impl Fn(&Path) -> bool) -> bool {
+    let looked = rasp_write::once_a_file_is_free(|| {
+        let mut refused = None;
+        let found = rasp_grep::ignore::WalkBuilder::new(folder)
+            .build()
+            .filter_map(|entry| match entry {
+                Err(error) if error.refusal().is_some() => {
+                    refused = error.refusal();
+                    None
+                }
+                entry => crate::skipped::or_walk_error(entry.map_err(crate::skipped::of_our_walk)),
+            })
+            .take(LINKED_ENTRIES_LOOKED_AT)
+            .any(|inside| is_wanted(inside.path()));
+        refused.filter(|_| !found).map_or(Ok(found), Err)
+    });
+    rasp_write::named(folder, looked).unwrap_or(false)
 }
 
 fn links_below(start: &Path, vendored: bool) -> Vec<PathBuf> {
