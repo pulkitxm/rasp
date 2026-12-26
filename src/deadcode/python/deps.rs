@@ -4,7 +4,8 @@ use std::sync::LazyLock;
 
 use rayon::prelude::*;
 use ruff_python_ast::statement_visitor::{StatementVisitor, walk_stmt};
-use ruff_python_ast::{Expr, Stmt};
+use ruff_python_ast::{Expr, PySourceType, Stmt};
+use ruff_python_parser::{ParseOptions, parse_unchecked};
 use ruff_text_size::Ranged;
 
 use super::super::report::Finding;
@@ -263,10 +264,29 @@ fn ignored_rules(source: &str, line: usize) -> Vec<String> {
         })
 }
 
-fn notebook_code(raw: &str) -> String {
-    let Ok(notebook) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return String::new();
+const PYTHON_CELLS: [&str; 9] = [
+    "capture", "debug", "ipytest", "prun", "pypy", "python", "python3", "time", "timeit",
+];
+
+fn without_magic(cell: &str) -> &str {
+    let Some(magic) = cell.trim_start().strip_prefix("%%") else {
+        return cell;
     };
+    let (line, code) = magic.split_once('\n').unwrap_or((magic, ""));
+    let name = line.split_whitespace().next().unwrap_or_default();
+    if PYTHON_CELLS.contains(&name) {
+        code
+    } else {
+        ""
+    }
+}
+
+fn notebook_code(raw: &str) -> Result<String, String> {
+    if raw.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let notebook = serde_json::from_str::<serde_json::Value>(raw)
+        .map_err(|error| format!("it does not parse: {error}"))?;
     let mut out = String::new();
     for cell in notebook
         .get("cells")
@@ -285,15 +305,10 @@ fn notebook_code(raw: &str) -> String {
             Some(serde_json::Value::String(text)) => text.clone(),
             _ => String::new(),
         };
-        for line in text.lines() {
-            let trimmed = line.trim_start();
-            if !(trimmed.starts_with('%') || trimmed.starts_with('!')) {
-                out.push_str(line);
-            }
-            out.push('\n');
-        }
+        out.push_str(without_magic(&text));
+        out.push('\n');
     }
-    out
+    Ok(out)
 }
 
 fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -> Vec<ImportSite> {
@@ -329,13 +344,25 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 None
             });
             let raw = raw.unwrap_or_default();
-            let source = if path.extension().is_some_and(|e| e == "ipynb") {
-                notebook_code(&raw)
+            let is_notebook = path.extension().is_some_and(|e| e == "ipynb");
+            let source = if is_notebook {
+                notebook_code(&raw).unwrap_or_else(|error| {
+                    left_out.unchecked(path, &error);
+                    String::new()
+                })
             } else {
                 raw
             };
             let mut visitor = Imports::default();
-            if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
+            if is_notebook {
+                let parsed = parse_unchecked(&source, ParseOptions::from(PySourceType::Ipynb));
+                if let Some(error) = parsed.errors().first() {
+                    left_out.unchecked(path, &format!("it does not parse: {}", error.error));
+                }
+                if let ruff_python_ast::Mod::Module(module) = parsed.syntax() {
+                    visitor.visit_body(&module.body);
+                }
+            } else if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
                 visitor.visit_body(&parsed.syntax().body);
             }
             let file = path

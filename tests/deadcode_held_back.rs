@@ -324,3 +324,46 @@ fn a_broken_link_in_place_of_settings_is_named_and_nothing_is_removed() {
         assert!(project.has("p/x/index.js"), "{name}: {said}");
     }
 }
+
+fn notebook(cells: &[&str]) -> String {
+    let cells: Vec<String> = cells
+        .iter()
+        .map(|code| format!("{{\"cell_type\":\"code\",\"source\":[\"{code}\"]}}"))
+        .collect();
+    format!("{{\"cells\":[{}]}}\n", cells.join(","))
+}
+
+#[test]
+fn a_notebook_with_the_syntax_of_ipython_is_read() {
+    let text = notebook(&[
+        "%%bash\\nls -l | wc",
+        "%%time\\nimport requests",
+        "requests?",
+        "files = !ls",
+        "if files:\\n    !ls",
+        "%matplotlib inline",
+    ]);
+    let project = Project::new(&[
+        ("requirements.txt", "requests\n"),
+        ("a.py", "print(1)\n"),
+        ("n.ipynb", &text),
+    ]);
+    let (code, said) = project.deadcode(&[]);
+    assert_eq!(code, Some(0), "{said}");
+}
+
+#[test]
+fn a_notebook_that_does_not_parse_is_named() {
+    for text in ["{", &notebook(&["import requests", "x = = 1"])] {
+        let project = Project::new(&[
+            ("requirements.txt", "requests\n"),
+            ("a.py", "print(1)\n"),
+            ("n.ipynb", text),
+        ]);
+        let (code, said) = project.deadcode(&[]);
+        assert_eq!(code, Some(2), "{text}: {said}");
+        let named = "cannot check n.ipynb: it does not parse";
+        assert!(said.contains(named), "{text}: {said}");
+        assert_eq!(said.contains("DEP002"), text == "{", "{text}: {said}");
+    }
+}

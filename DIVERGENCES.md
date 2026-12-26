@@ -2487,7 +2487,10 @@ dependencies and reports every import as missing. rasp reads the files that
 and leaves the dependency checks out. Test: `tests/deadcode_deptry.rs`.
 
 deptry also skips notebook cells whose `source` is one string instead of a list
-of lines. rasp reads both forms.
+of lines. rasp reads both forms. It reads the syntax of IPython too, such as
+`requests?` and `files = !ls`, where deptry skips the whole notebook, and it
+names a notebook that does not parse and exits 2. Test:
+`tests/deadcode_held_back.rs`.
 
 ## Dead code: a fix keeps files that other files name
 
