@@ -571,7 +571,7 @@ fn lint_cached(
     if quiet.is_some_and(|mut quiet| quiet.held()) && inputs.are_the_same() {
         let fresh = fresh.into_inner().unwrap_or_else(PoisonError::into_inner);
         let same_tree = fresh.iter().all(|(.., cached)| cached.tree.is_none())
-            || tidy.includers.held(root, &mut later);
+            || Includers::held(root, &mut later);
         for (file, pending, mut cached) in fresh {
             if pending.still_holds(&file)
                 && cached.twin == twin(&file)

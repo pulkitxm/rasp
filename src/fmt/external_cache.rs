@@ -375,7 +375,8 @@ fn inputs(
     })
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use std::path::Path;
     use std::sync::Arc;

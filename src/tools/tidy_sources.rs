@@ -377,7 +377,7 @@ impl Includers {
         self.tree.get_or_init(|| tree(root))
     }
 
-    pub(super) fn held(&self, root: &Path, later: &mut Later) -> bool {
+    pub(super) fn held(root: &Path, later: &mut Later) -> bool {
         let files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
         let folders: BTreeSet<&Path> = files
             .iter()

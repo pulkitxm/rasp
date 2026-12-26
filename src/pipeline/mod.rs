@@ -268,7 +268,7 @@ impl Hashed {
     }
 }
 
-fn reads_sql(node: &Node) -> bool {
+const fn reads_sql(node: &Node) -> bool {
     matches!(node.spec.step, Some(Step::Lint | Step::Fmt))
 }
 
@@ -1101,7 +1101,7 @@ impl Scheduler<'_> {
                     &format!(
                         "{} is not cached: files it reads changed during the run{}",
                         node.id,
-                        doubt.map(|path| format!(" ({path})")).unwrap_or_default()
+                        doubt.map_or_default(|path| format!(" ({path})"))
                     ),
                 )?;
             }

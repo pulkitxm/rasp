@@ -202,10 +202,10 @@ impl Witness {
         if let Some((name, _)) = rewritten {
             return Some(name.clone());
         }
-        match &stories {
-            Some(stories) => came_and_went(scene, stories),
-            None => unexplained(scene, now),
-        }
+        stories.as_ref().map_or_else(
+            || unexplained(scene, now),
+            |stories| came_and_went(scene, stories),
+        )
     }
 
     fn stories(&self, scene: &Scene) -> BTreeMap<String, Story> {

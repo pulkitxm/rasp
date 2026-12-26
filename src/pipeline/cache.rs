@@ -96,10 +96,10 @@ impl Reads {
             .filter(|pattern| !pattern.starts_with('!'))
             .map(|pattern| {
                 let raw = pattern.trim_start_matches("./");
-                match raw.find(['*', '?', '[', '{', '\\']) {
-                    Some(special) => raw.get(..special).unwrap_or_default().to_owned(),
-                    None => format!("{}/", raw.trim_end_matches('/')),
-                }
+                raw.find(['*', '?', '[', '{', '\\']).map_or_else(
+                    || format!("{}/", raw.trim_end_matches('/')),
+                    |special| raw.get(..special).unwrap_or_default().to_owned(),
+                )
             })
             .collect();
         Ok(Self {
