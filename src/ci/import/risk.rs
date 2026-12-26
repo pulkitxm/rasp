@@ -1275,11 +1275,14 @@ fn short_flags(words: &[String], wanted: &[char]) -> Option<(char, String)> {
 
 fn saved_to<'a>(name: &str, words: &'a [String]) -> Option<Cow<'a, str>> {
     let long = match name {
-        "curl" => after_flag(words, &["--output"]),
-        "wget" => after_flag(words, &["-O", "--output-document", "-qO"]),
+        "curl" => given_to(words, &["--output"]),
+        "wget" => given_to(words, &["-O", "--output-document", "-qO"]).or_else(|| {
+            let mut flags = words.iter().filter(|word| !word.starts_with("--"));
+            flags.find_map(|word| Some(word.strip_prefix('-')?.split_once('O')?.1))
+        }),
         _ => return None,
     };
-    long.map(|file| Cow::Borrowed(file.as_str())).or_else(|| {
+    long.map(Cow::Borrowed).or_else(|| {
         let named = (name == "curl")
             .then(|| short_flags(words, &['o']))
             .flatten()
@@ -1310,14 +1313,42 @@ fn after_flag<'a>(words: &'a [String], flags: &[&str]) -> Option<&'a String> {
     words.get(at + 1)
 }
 
-fn sends(words: &[String]) -> bool {
-    let is_local = words
-        .iter()
-        .any(|word| word.contains("localhost") || word.contains("127.0.0.1"));
-    let method = after_flag(words, &["--request"])
+fn given_to<'a>(words: &'a [String], flags: &[&str]) -> Option<&'a str> {
+    let glued = |word: &'a String| {
+        let (flag, value) = word.split_once('=')?;
+        (flag.starts_with("--") && flags.contains(&flag)).then_some(value)
+    };
+    after_flag(words, flags)
+        .map(String::as_str)
+        .or_else(|| words.iter().find_map(glued))
+}
+
+fn is_this_machine(address: &str) -> bool {
+    let after = address
+        .split_once("://")
+        .map_or(address, |(_, after)| after);
+    let host = after.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit('@').next().unwrap_or_default();
+    host.starts_with("[::1]")
+        || matches!(
+            host.split(':').next(),
+            Some("localhost" | "127.0.0.1" | "0.0.0.0")
+        )
+}
+
+fn sends(name: &str, words: &[String]) -> bool {
+    let is_elsewhere = |word: &String| {
+        let is_an_address = ["http://", "https://", "ftp://"]
+            .iter()
+            .any(|scheme| word.starts_with(scheme));
+        is_an_address && !is_this_machine(word)
+    };
+    let is_local =
+        plain(words).any(|word| is_this_machine(word)) && !words.iter().any(is_elsewhere);
+    let method = after_flag(words, &["--request", "--method"])
         .cloned()
         .or_else(|| short_flags(words, &['X']).map(|(_, method)| method));
-    let has_body = short_flags(words, &['d', 'F', 'T']).is_some()
+    let has_body = name == "curl" && short_flags(words, &['d', 'F', 'T']).is_some()
         || words.iter().any(|word| {
             [
                 "--upload-file",
@@ -1569,7 +1600,7 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             .iter()
             .find_map(|word| word.strip_prefix("of="))
             .and_then(|target| risk_of_writing(target, project)),
-        "curl" | "wget" if sends(words) => Some("sends data to a service"),
+        "curl" | "wget" if sends(name, words) => Some("sends data to a service"),
         "curl" | "wget" => saved_to(name, words).and_then(|file| risk_of_writing(&file, project)),
         _ => None,
     }
@@ -1610,7 +1641,8 @@ const DEPLOYS: &[&str] = &["deploy", "deployment", "publish"];
 pub(super) fn is_release(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let mut parts = lower.split(|c: char| !c.is_ascii_alphanumeric());
-    parts.next() == Some("release") || has_part(name, DEPLOYS)
+    let is_a_test = has_part(name, &["test", "tests"]);
+    parts.next() == Some("release") && !is_a_test || has_part(name, DEPLOYS)
 }
 
 fn shell_script(words: &[String]) -> Result<&String, Option<&String>> {
@@ -2100,10 +2132,13 @@ fn risk_of_a_tool(
     rest: &[String],
     project: &Project,
 ) -> Option<&'static str> {
-    let writes_here = after_flag(rest, &["-o", "--out", "--output", "--output-file"])
-        .is_some_and(|file| project.is_tracked(file));
-    if writes_here {
+    const OUTPUT: &[&str] = &["-o", "--out", "--outfile", "--output", "--output-file"];
+    let output = given_to(rest, OUTPUT);
+    if output.is_some_and(|file| project.is_tracked(file)) {
         return Some(TRACKED);
+    }
+    if output.is_some_and(|file| risk_of_writing(file, project) == Some(OUTSIDE)) {
+        return known_risk(name, rest).or(Some(OUTSIDE));
     }
     match name {
         "git" => changes_git(words).then_some(WORK_TREE).or_else(|| {

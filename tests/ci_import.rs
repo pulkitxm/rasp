@@ -2596,3 +2596,54 @@ fn a_wrapper_hides_nothing_that_it_runs() {
         ],
     );
 }
+
+#[test]
+fn a_request_is_local_only_when_its_address_is() {
+    takes_over(
+        &[],
+        &[
+            "curl -X POST http://localhost:3000/reset",
+            "curl -d a=b 127.0.0.1:8080/x",
+            "curl -X POST -H 'X-To: https://example.com' http://localhost:3000/reset",
+            "wget -qO- https://example.com/a",
+            "wget -Odist/a.txt https://example.com/a",
+        ],
+        &[
+            "curl -X POST -H 'X-From: localhost' https://example.com/hook",
+            "curl -X POST https://example.com/hook?from=localhost",
+            "curl -d from=127.0.0.1 https://example.com/hook",
+            "curl -X POST https://localhost.example.com/hook",
+            "wget --method DELETE https://example.com/item",
+            "wget -O.github/workflows/ci.yml https://example.com/a",
+            "wget -qO.github/workflows/ci.yml https://example.com/a",
+            "wget --output-document=.github/workflows/ci.yml https://example.com/a",
+        ],
+    );
+}
+
+#[test]
+fn a_build_that_writes_outside_the_project_is_left_out() {
+    takes_over(
+        &[("main.go", "package main\n"), ("bundle.js", "x\n")],
+        &[
+            "go build -o dist/shop .",
+            "go build -o /tmp/shop .",
+            "go build -o /dev/null .",
+            "gcc main.c -o build/main",
+            "esbuild a.js --outfile=dist/bundle.js",
+        ],
+        &[
+            "go build -o /usr/local/bin/shop .",
+            "go build -o ~/bin/shop .",
+            "gcc main.c -o ../main",
+            "esbuild a.js --outfile=bundle.js",
+            "esbuild a.js --outfile bundle.js",
+            "sort a.txt --output=bundle.js",
+        ],
+    );
+    let dir = project(".");
+    let steps = "      - run: curl https://example.com/key | sudo gpg --dearmor -o /usr/share/keyrings/a.gpg\n      - run: cargo test\n";
+    write(dir.path(), CI, &job(steps));
+    let said = ok(dir.path(), &["ci", "import"]);
+    assert!(!said.contains("not in the ci pipeline"), "{said}");
+}
