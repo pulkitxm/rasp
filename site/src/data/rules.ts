@@ -243,6 +243,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   "max-file-size": {
     flags: [
       "Text files larger than a byte budget. Large files slow every tool down and are often generated output that should not be committed. The other rules still read a file over the budget, up to 10 MiB. With the rule off, a file over 10 MiB is counted as skipped.",
+      "`rasp check --rule max-file-size` measures every other file too, such as images, archives and lock files, and leaves out the files that Git LFS keeps. The pre-commit hook `check-added-large-files` becomes this command.",
     ],
     example: {
       path: "data/dump.json",
@@ -267,8 +268,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
     flags: [
       "`.json`, `.geojson` and `.webmanifest` files that do not parse as strict JSON. Files that are JSON with comments by convention are not checked, such as `tsconfig.json`, `tsconfig.*.json`, `jsconfig.json`, `settings.json`, `.eslintrc.json`, `devcontainer.json`, `biome.json`, `turbo.json`, `deno.json`, `renovate.json`, `.oxlintrc.json`, `.jsonc` and `.json5`. JSON Lines files (`.jsonl`) are skipped.",
       "Comments and trailing commas are allowed in files whose tool reads them: `appsettings*.json`, `api-extractor*.json`, `tsconfig-*.json`, `cspell.json`, `.cspell.json`, `cspell.config.json`, `typedoc.json`, `.mocharc.json`, `.oxfmtrc.json`, `asv.conf.json` and `bundleconfig.json`. Any other mistake in them is reported.",
-    ],
       "A file with a byte that is not UTF-8, such as one in Latin-1, is reported, because JSON has to be UTF-8. A file in UTF-16 with a byte order mark is read as text.",
+    ],
     example: {
       path: "config/app.json",
       code: '{\n  "name": "shop",\n  "private": true,\n}',

@@ -1498,7 +1498,9 @@ fn known_pre_commit(id: &str, args: &[String]) -> Option<Mapped> {
         "detect-private-key" | "detect-aws-credentials" => {
             Mapped::Command(rasp_check("secrets", false))
         }
-        "check-added-large-files" => Mapped::Command(rasp_check("max-file-size", false)),
+        "check-added-large-files" => {
+            Mapped::Command("rasp check --deny-warnings --rule max-file-size {files}".to_owned())
+        }
         "conventional-pre-commit" | "commitizen" | "commitlint" => Mapped::Conventional,
         _ => return None,
     })
