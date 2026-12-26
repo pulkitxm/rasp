@@ -247,7 +247,7 @@ fn native(
         drop(
             table.insert(
                 "level".to_owned(),
-                match rule.level.unwrap_or(Severity::Error) {
+                match rule.severity() {
                     Severity::Off => "off",
                     Severity::Warn => "warn",
                     Severity::Error => "error",

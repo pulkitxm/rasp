@@ -399,7 +399,7 @@ impl Effective {
             }
         }
         for custom in &self.custom {
-            _ = levels.insert(custom.id.clone(), custom.level.unwrap_or(Severity::Warn));
+            _ = levels.insert(custom.id.clone(), custom.severity());
         }
         if let Some(ruff) = &self.ruff {
             for code in ruff

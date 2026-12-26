@@ -206,7 +206,7 @@ pub(crate) struct WebArgs {
         long,
         help = "Lighthouse runs per page and form factor; the median counts, and a page that fails on timing gets as many runs once more"
     )]
-    pub(crate) runs: Option<usize>,
+    pub(crate) runs: Option<NonZeroUsize>,
     #[arg(
         long = "form-factor",
         value_enum,
@@ -361,7 +361,7 @@ fn configured(args: &WebArgs, mut web: WebConfig, cwd: &Path) -> WebConfig {
     web.sample = args.sample.or(web.sample);
     web.jobs = args.jobs.or(web.jobs);
     web.timeout = args.timeout.unwrap_or(web.timeout);
-    web.runs = args.runs.unwrap_or(web.runs).max(1);
+    web.runs = args.runs.unwrap_or(web.runs);
     web
 }
 
@@ -692,7 +692,7 @@ impl Pass<'_> {
             );
         }
         let mut report = Report {
-            runs: web.runs,
+            runs: web.runs.get(),
             sites: found.sites.iter().map(|site| site.shown.clone()).collect(),
             sitemaps: std::mem::take(&mut found.sitemaps),
             notes: std::mem::take(&mut found.notes),
@@ -705,6 +705,11 @@ impl Pass<'_> {
             && args.shard.is_none_or(|shard| shard.index == 1)
         {
             static_pass(&mut report, &found, root, web, headers)?;
+            if args.static_only && report.static_pages == 0 && report.failed.is_empty() {
+                bail!(
+                    "no page was audited; check the exclude list under [audit.web.static], or whether the site is built"
+                );
+            }
         }
         report.left_out = std::mem::take(&mut found.left_out);
         if let Some(path) = self.baseline {
@@ -736,11 +741,11 @@ impl Pass<'_> {
                 Kindred::Live { .. } => None,
             });
         }
-        let store = Store::open(root, &runtime, web.runs);
+        let store = Store::open(root, &runtime, web.runs.get());
         if args.shard.is_some() {
             report.plan = Some(plan_print(
                 &jobs(found, &servers, web, None, None, limits),
-                web.runs,
+                web.runs.get(),
                 &runtime,
             ));
         }
@@ -752,7 +757,7 @@ impl Pass<'_> {
                     headers,
                     timeout: Duration::from_secs(web.timeout.get()),
                 },
-                runs: web.runs,
+                runs: web.runs.get(),
                 workers: web.jobs.map_or_else(default_jobs, NonZeroUsize::get),
                 store: &store,
                 fresh: args.no_cache || again.is_some(),

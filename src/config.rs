@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
 use crate::diagnostic::Severity;
+use crate::rules::CUSTOM;
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
 
@@ -346,9 +347,12 @@ impl Config {
 
     fn check_names_and_limits(&self) -> Result<()> {
         let custom: Vec<&str> = self.custom.iter().map(|rule| rule.id.as_str()).collect();
-        crate::rules::check_ids(self.rules.keys(), " in [rules]", &custom)?;
+        if custom.contains(&"") {
+            bail!("the `id` of a [[custom]] rule may not be empty");
+        }
+        check_rules(&self.rules, " in [rules]", &custom)?;
         for item in &self.overrides {
-            crate::rules::check_ids(item.rules.keys(), " in [[overrides]] rules", &custom)?;
+            check_rules(&item.rules, " in [[overrides]] rules", &custom)?;
         }
         let hooks = crate::hooks::config::GIT_HOOKS;
         if let Some(name) = self
@@ -382,6 +386,28 @@ impl Config {
     pub(crate) fn setting(&self, rule: &str) -> Option<&RuleSetting> {
         self.rules.get(rule)
     }
+
+    pub(crate) fn custom_setting(&self, id: &str) -> Option<&RuleSetting> {
+        self.rules
+            .get(&format!("{CUSTOM}{id}"))
+            .or_else(|| self.rules.get(id))
+    }
+}
+
+fn check_rules(rules: &BTreeMap<String, RuleSetting>, place: &str, custom: &[&str]) -> Result<()> {
+    crate::rules::check_ids(rules.keys(), place, custom)?;
+    for (rule, setting) in rules {
+        if let Some(options) = setting.options() {
+            crate::rules::check_options(rule, options, place)?;
+        }
+        if let Some(id) = rule.strip_prefix(CUSTOM)
+            && !crate::rules::is_built_in(id)
+            && rules.contains_key(id)
+        {
+            bail!("`{rule}` and `{id}`{place} are the same rule; keep one of them");
+        }
+    }
+    Ok(())
 }
 
 impl RuleSetting {
@@ -455,9 +481,33 @@ fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
     })
 }
 
+fn forget_other_spellings(base: &mut toml::Table, layer: &toml::Table) {
+    let Some(known) = base.get_mut("rules").and_then(toml::Value::as_table_mut) else {
+        return;
+    };
+    for rule in layer
+        .get("rules")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(toml::Table::keys)
+    {
+        let id = rule.strip_prefix(CUSTOM).unwrap_or(rule);
+        if crate::rules::is_built_in(id) {
+            continue;
+        }
+        let other = if id == rule {
+            format!("{CUSTOM}{id}")
+        } else {
+            id.to_owned()
+        };
+        drop(known.remove(&other));
+    }
+}
+
 fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
     let mut merged = toml::Table::new();
     for layer in tables.rev() {
+        forget_other_spellings(&mut merged, &layer);
         merge(&mut merged, layer, "");
     }
     merged

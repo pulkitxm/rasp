@@ -167,6 +167,63 @@ fn whole(n: f64) -> Value {
     json!(count)
 }
 
+fn used_by(kind: &str, has_parts: bool) -> &'static [&'static str] {
+    match kind {
+        "string" | "email" | "url" | "uri" | "uuid" | "datetime" | "date" | "time" | "ipv4"
+        | "ipv6" | "hostname" => &[
+            "min",
+            "max",
+            "length",
+            "nonempty",
+            "regex",
+            "starts_with",
+            "ends_with",
+            "includes",
+        ],
+        "int" | "integer" | "number" | "float" | "port" => {
+            &["min", "max", "gt", "lt", "multiple_of"]
+        }
+        "enum" => &["values"],
+        "literal" => &["value"],
+        "array" if !has_parts => &["min", "max", "length", "nonempty", "unique", "items"],
+        "array" | "tuple" | "union" | "intersection" => &["of"],
+        "object" => &["shape", "strict"],
+        "record" => &["min", "max", "nonempty", "items", "keys"],
+        _ => &[],
+    }
+}
+
+fn refuse_unused(spec: &FieldSpec) -> Result<()> {
+    let set = [
+        ("min", spec.min.is_some()),
+        ("max", spec.max.is_some()),
+        ("length", spec.length.is_some()),
+        ("gt", spec.gt.is_some()),
+        ("lt", spec.lt.is_some()),
+        ("multiple_of", spec.multiple_of.is_some()),
+        ("regex", spec.regex.is_some()),
+        ("starts_with", spec.starts_with.is_some()),
+        ("ends_with", spec.ends_with.is_some()),
+        ("includes", spec.includes.is_some()),
+        ("values", !spec.values.is_empty()),
+        ("value", spec.value.is_some()),
+        ("items", spec.items.is_some()),
+        ("keys", spec.keys.is_some()),
+        ("shape", !spec.shape.is_empty()),
+        ("strict", spec.strict),
+        ("of", !spec.of.is_empty()),
+        ("unique", spec.unique),
+        ("nonempty", spec.nonempty),
+    ];
+    let used = used_by(&spec.kind, !spec.of.is_empty());
+    for (option, is_set) in set {
+        if is_set && !used.contains(&option) {
+            bail!("type {} does not take `{option}`", spec.kind);
+        }
+    }
+    Ok(())
+}
+
 fn escape_regex(text: &str) -> String {
     regex::escape(text)
 }
@@ -273,11 +330,9 @@ fn compile(spec: &FieldSpec) -> Result<Value> {
             };
             insert(&mut object, "const", Some(toml_to_json(value)));
         }
-        "array" | "tuple" if kind == "tuple" || spec.of.is_empty() => {
+        "tuple" if spec.of.is_empty() => bail!("type tuple needs `of`"),
+        "array" if spec.of.is_empty() => {
             insert(&mut object, "type", Some(json!("array")));
-            if kind == "tuple" {
-                bail!("type tuple needs `of`");
-            }
             if let Some(items) = &spec.items {
                 insert(&mut object, "items", Some(items.compile()?));
             }
@@ -311,6 +366,7 @@ fn compile(spec: &FieldSpec) -> Result<Value> {
             insert(&mut object, "items", Some(json!(false)));
         }
         "object" => {
+            refuse_unused(spec)?;
             return object_schema(
                 &spec.shape,
                 spec.strict,
@@ -361,6 +417,7 @@ fn compile(spec: &FieldSpec) -> Result<Value> {
             "unknown type `{other}`; use string, email, url, uuid, datetime, date, int, number, port, bool, null, any, enum, literal, array, tuple, object, record, union or intersection"
         ),
     }
+    refuse_unused(spec)?;
     insert(
         &mut object,
         "description",
@@ -423,6 +480,42 @@ mod tests {
     use serde_json::json;
 
     use super::{Field, object_schema};
+
+    fn compiled(field: &str) -> anyhow::Result<serde_json::Value> {
+        let shape: BTreeMap<String, Field> = toml::from_str(&format!("at = {field}")).unwrap();
+        object_schema(&shape, true, false, None)
+    }
+
+    #[test]
+    fn a_tuple_takes_its_parts_in_order() {
+        let schema = compiled(r#"{ type = "tuple", of = ["string", "int"] }"#).unwrap();
+        let validator = jsonschema::validator_for(&schema).unwrap();
+        for (at, is_valid) in [
+            (json!(["a", 1]), true),
+            (json!([1, "a"]), false),
+            (json!(["a"]), false),
+            (json!(["a", 1, 2]), false),
+        ] {
+            assert_eq!(validator.is_valid(&json!({ "at": at })), is_valid, "{at}");
+        }
+        let error = compiled(r#"{ type = "tuple" }"#).unwrap_err().to_string();
+        assert_eq!(error, "field `at`: type tuple needs `of`");
+    }
+
+    #[test]
+    fn an_option_that_a_type_does_not_use_is_refused() {
+        for (field, option) in [
+            (r#"{ type = "bool", min = 1 }"#, "min"),
+            (r#"{ type = "string", gt = 1 }"#, "gt"),
+            (r#"{ type = "int", regex = "a" }"#, "regex"),
+            (r#"{ type = "object", items = "int" }"#, "items"),
+            (r#"{ type = "tuple", of = ["int"], unique = true }"#, "unique"),
+            (r#"{ type = "string", shape = { a = "int" } }"#, "shape"),
+        ] {
+            let error = compiled(field).unwrap_err().to_string();
+            assert!(error.ends_with(&format!("does not take `{option}`")), "{error}");
+        }
+    }
 
     #[test]
     fn compiles_shapes() {

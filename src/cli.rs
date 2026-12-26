@@ -3136,6 +3136,9 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             }
         }
     }
+    if let Some(fmt::Span::Bytes(start, end)) = flags.span()? {
+        rest.insert(0, python::byte_range(start, end));
+    }
     if flags.level() < LogLevel::Error {
         crate::keep::hush();
     }
@@ -3440,6 +3443,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
+    let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
+    if range.is_some() && !stdin && !single_file {
+        bail!("a range needs exactly one file or --stdin-filepath");
+    }
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
     if !stdin && !prepared.unreadable.is_empty() {
@@ -3798,10 +3805,6 @@ fn native_report(
         let configured = prepared.home.config.fmt.strict;
         return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
-    }
-    let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
-    if range.is_some() && !single_file {
-        bail!("--range needs exactly one file or --stdin-filepath");
     }
     let dry = flags.dry();
     let mode = fmt::Mode {

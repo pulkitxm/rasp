@@ -511,8 +511,7 @@ fn with_ranges(command: clap::Command) -> clap::Command {
                 .long("range-start")
                 .value_name("BYTE")
                 .help(
-                    "Only format from this byte offset, together with --range-end; a Python file \
-                     is formatted whole",
+                    "Only format from this byte offset, together with --range-end",
                 ),
         )
         .arg(
@@ -1039,6 +1038,10 @@ fn format_found(files: ruff::Found<'_>, out: &mut (dyn Write + Send)) -> Result<
         summary: formatted.summary,
         repeatable: formatted.repeatable,
     })
+}
+
+pub(crate) fn byte_range(start: usize, end: usize) -> OsString {
+    format!("--range={}{start}-{end}", ruff::args::BYTES).into()
 }
 
 pub(crate) fn parse(

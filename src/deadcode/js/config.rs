@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde_json::Value as Json;
 
 use super::super::glob::compile;
+use super::super::report::Kind;
 
 pub(crate) const CONFIG_FILES: &[&str] = &[
     "knip.json",
@@ -54,6 +55,7 @@ pub(crate) struct KnipConfig {
     pub(crate) exclude: Vec<String>,
     pub(crate) rules: BTreeMap<String, String>,
     pub(crate) ignore_issues: Vec<(String, Vec<String>)>,
+    pub(crate) notes: Vec<String>,
 }
 
 fn strings(value: Option<&Json>) -> Option<Vec<String>> {
@@ -67,6 +69,107 @@ fn strings(value: Option<&Json>) -> Option<Vec<String>> {
         ),
         _ => None,
     }
+}
+
+fn issue_types(value: Option<&Json>) -> Vec<String> {
+    strings(value)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|kind| Kind::from_key(kind).is_some() || KNIP_ALONE.contains(&kind.as_str()))
+        .collect()
+}
+
+pub(crate) const KNIP_ALONE: [&str; 3] = ["catalog", "catalogReferences", "subpaths"];
+
+const LISTS: [&str; 11] = [
+    "entry",
+    "project",
+    "ignore",
+    "ignoreDependencies",
+    "ignoreBinaries",
+    "ignoreUnresolved",
+    "ignoreMembers",
+    "ignoreWorkspaces",
+    "include",
+    "exclude",
+    "tags",
+];
+
+const NOT_APPLIED: [&str; 10] = [
+    "compilers",
+    "cycles",
+    "ignoreCatalogs",
+    "ignoreFiles",
+    "ignoreGlobalBinaries",
+    "includeSubpathExports",
+    "isIncludeEntryExports",
+    "preprocessor",
+    "preprocessorOptions",
+    "tags",
+];
+
+fn check(value: &Json, is_json: bool, notes: &mut Vec<String>) -> Result<()> {
+    check_scope(value, is_json, notes)?;
+    for (_, scope) in entries(value, "workspaces") {
+        check_scope(scope, is_json, notes)?;
+    }
+    for (kind, level) in entries(value, "rules") {
+        check_type(kind, "rules", notes);
+        if !matches!(level.as_str(), Some("error" | "warn" | "off")) {
+            bail!("`rules.{kind}` must be \"error\", \"warn\" or \"off\", not {level}");
+        }
+    }
+    for key in ["include", "exclude"] {
+        for kind in strings(value.get(key)).unwrap_or_default() {
+            check_type(&kind, key, notes);
+            if key == "include" && KNIP_ALONE.contains(&kind.as_str()) {
+                notes.push(format!("rasp does not report `{kind}`, which is in `include`"));
+            }
+        }
+    }
+    for (_, kinds) in entries(value, "ignoreIssues") {
+        for kind in strings(Some(kinds)).unwrap_or_default() {
+            check_type(&kind, "ignoreIssues", notes);
+        }
+    }
+    Ok(())
+}
+
+fn entries<'v>(value: &'v Json, key: &str) -> impl Iterator<Item = (&'v String, &'v Json)> {
+    let table = value.get(key).and_then(Json::as_object);
+    table.into_iter().flatten()
+}
+
+fn check_type(kind: &str, place: &str, notes: &mut Vec<String>) {
+    if Kind::from_key(kind).is_none() && !KNIP_ALONE.contains(&kind) {
+        notes.push(format!("ignored unknown issue type `{kind}` in `{place}`"));
+    }
+}
+
+fn check_scope(value: &Json, is_json: bool, notes: &mut Vec<String>) -> Result<()> {
+    let is_list = |value: &Json| match value {
+        Json::String(_) => true,
+        Json::Array(items) => items.iter().all(Json::is_string),
+        _ => false,
+    };
+    for (key, setting) in value.as_object().into_iter().flatten() {
+        let key = key.as_str();
+        if NOT_APPLIED.contains(&key) {
+            notes.push(format!("rasp does not apply `{key}`"));
+        } else if !SCOPE_KEYS.contains(&key) && !super::plugins::is_known(key) {
+            notes.push(format!("ignored unknown setting `{key}`"));
+        } else if is_json && LISTS.contains(&key) && !is_list(setting) {
+            bail!("`{key}` must be a string or a list of strings, not {setting}");
+        } else if is_json && key == "includeEntryExports" && !setting.is_boolean() {
+            bail!("`{key}` must be true or false, not {setting}");
+        } else if matches!(key, "workspaces" | "rules" | "ignoreIssues" | "paths")
+            && !setting.is_object()
+            && is_json
+        {
+            bail!("`{key}` must be an object, not {setting}");
+        }
+    }
+    Ok(())
 }
 
 const SCOPE_KEYS: &[&str] = &[
@@ -91,6 +194,7 @@ const SCOPE_KEYS: &[&str] = &[
     "tags",
     "ignoreFiles",
     "treatConfigHintsAsErrors",
+    "treatTagHintsAsErrors",
     "isIncludeEntryExports",
     "ignoreCatalogs",
 ];
@@ -199,13 +303,23 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
     let Some((file, value)) = found else {
         return Ok(KnipConfig::default());
     };
+    let name = file.file_name().map_or_default(|name| name.to_string_lossy());
+    let is_json = file.extension().is_some_and(|e| e == "json" || e == "jsonc");
+    let mut notes = Vec::new();
+    match &value {
+        Some(value) => check(value, is_json, &mut notes)
+            .with_context(|| format!("invalid knip settings in {}", file.display()))?,
+        None => notes.push("its settings cannot be read, so none of them apply".to_owned()),
+    }
+    let notes = notes.iter().map(|note| format!("{name}: {note}")).collect();
     let value = value.unwrap_or(Json::Null);
     let mut config = KnipConfig {
+        notes,
         file: Some(file),
         root: scope(&value),
         ignore_workspaces: strings(value.get("ignoreWorkspaces")).unwrap_or_default(),
-        include: strings(value.get("include")).unwrap_or_default(),
-        exclude: strings(value.get("exclude")).unwrap_or_default(),
+        include: issue_types(value.get("include")),
+        exclude: issue_types(value.get("exclude")),
         ..KnipConfig::default()
     };
     if let Some(Json::Object(rules)) = value.get("rules") {
