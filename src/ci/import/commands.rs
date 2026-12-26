@@ -246,7 +246,8 @@ pub(super) fn only_prepares(script: &str) -> bool {
         let installs = MANAGERS.iter().any(|(manager, verbs, _)| {
             *manager == name && verbs.contains(&verb) && (name != "go" || is_a_download(command))
         });
-        command.writes.is_empty() && asks_version(command)
+        let asks_for_help = command.words.iter().any(|word| word == "--help");
+        command.writes.is_empty() && (asks_version(command) || asks_for_help)
             || installs
             || LOOK.contains(&name)
             || matches!(

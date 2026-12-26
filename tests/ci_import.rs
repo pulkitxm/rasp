@@ -3157,3 +3157,14 @@ fn a_command_inside_an_option_or_behind_a_known_name_is_read() {
     let safe = runs.get(7..).unwrap();
     assert_eq!(taken_over(root, &runs), safe);
 }
+
+#[test]
+fn a_job_whose_checks_are_left_out_does_not_pass_by_showing_help() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: golangci/golangci-lint-action@v9\n        with:\n          args: --help\n      - run: grove check\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("a / grove check: "), "{said}");
+    assert!(!read(root, "rasp.toml").contains("--help"), "{said}");
+}
