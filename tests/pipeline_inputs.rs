@@ -363,7 +363,7 @@ fn a_step_that_compares_with_a_branch_runs_again_when_the_branch_moves() {
     git(root, &["commit", "-qm", "two"]);
     git(root, &["branch", "base"]);
     runs_again(root, "look", || {
-        git(root, &["branch", "-f", "base", "HEAD~1"])
+        git(root, &["branch", "-f", "base", "HEAD~1"]);
     });
 }
 

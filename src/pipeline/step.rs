@@ -95,7 +95,8 @@ fn stamp(path: &Path) -> Option<String> {
     let real = path.canonicalize().ok()?;
     let meta = real.metadata().ok()?;
     Some(format!(
-        "{real:?} {} {:?}",
+        "{} {} {:?}",
+        real.display(),
         meta.len(),
         meta.modified().ok()
     ))
