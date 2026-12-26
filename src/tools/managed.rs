@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{ErrorKind, Seek as _};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -368,14 +368,34 @@ impl Tool {
         let Some(loader) = interpreter(binary).filter(|loader| !Path::new(loader).exists()) else {
             return error;
         };
-        error
-            .context(format!(
-                "this system does not have {loader}, which {} needs; install it or set {} to a build for this system",
-                self.name, self.env
-            ))
-            .context(NotInstalled {
-                tool: self.name,
-                version: self.version,
+        error.context(self.lacks(&loader)).context(NotInstalled {
+            tool: self.name,
+            version: self.version,
+        })
+    }
+
+    fn lacks(&self, needed: &str) -> String {
+        format!(
+            "this system does not have {needed}, which {} needs; install it or set {} to a build for this system",
+            self.name, self.env
+        )
+    }
+
+    pub(super) fn started(&self, output: Output) -> Result<Output> {
+        const NEVER_STARTED: i32 = 127;
+        if !cfg!(target_os = "linux")
+            || output.status.code() != Some(NEVER_STARTED)
+            || std::env::var_os(self.env).is_some()
+        {
+            return Ok(output);
+        }
+        unmet(&String::from_utf8_lossy(&output.stderr))
+            .map(|needed| self.lacks(needed))
+            .map_or(Ok(output), |lacks| {
+                Err(anyhow!(lacks).context(NotInstalled {
+                    tool: self.name,
+                    version: self.version,
+                }))
             })
     }
 
@@ -506,6 +526,16 @@ fn interpreter(binary: &Path) -> Option<String> {
         bytes.get(start..start.checked_add(length)?)?
     };
     Some(String::from_utf8_lossy(found).into_owned())
+}
+
+fn unmet(stderr: &str) -> Option<&str> {
+    [
+        ("error while loading shared libraries: ", ':'),
+        ("Error loading shared library ", ':'),
+        (": version `", '\''),
+    ]
+    .iter()
+    .find_map(|(before, after)| Some(stderr.split_once(before)?.1.split_once(*after)?.0))
 }
 
 const FAILED_FOR: Duration = Duration::from_mins(1);
@@ -674,7 +704,9 @@ mod tests {
 
     #[cfg(unix)]
     use super::libc;
-    use super::{Archive, Asset, BUSY_RETRIES, Tool, has_glibc_in, mirrored, place, retry, target};
+    use super::{
+        Archive, Asset, BUSY_RETRIES, Tool, has_glibc_in, mirrored, place, retry, target, unmet,
+    };
 
     fn counted<T>(
         attempts: &Cell<u32>,
@@ -729,6 +761,27 @@ mod tests {
                 has_glibc_in(system.path(), std::env::consts::ARCH, "2.34"),
                 is_recent
             );
+        }
+    }
+
+    #[test]
+    fn a_loader_names_what_the_system_lacks() {
+        for (said, needed) in [
+            (
+                "/t/clang-tidy: error while loading shared libraries: libstdc++.so.6: cannot open shared object file: No such file or directory",
+                Some("libstdc++.so.6"),
+            ),
+            (
+                "Error loading shared library libz.so.1: No such file or directory (needed by /t/clang-tidy)",
+                Some("libz.so.1"),
+            ),
+            (
+                "/t/java: /lib64/libc.so.6: version `GLIBC_2.34' not found (required by /t/java)",
+                Some("GLIBC_2.34"),
+            ),
+            ("sh: line 1: make: command not found", None),
+        ] {
+            assert_eq!(unmet(said), needed);
         }
     }
 

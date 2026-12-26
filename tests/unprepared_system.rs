@@ -63,6 +63,31 @@ fn a_tool_that_cannot_start_does_not_stop_the_others() {
     assert_eq!(formatted, "debugger;\nconst a = 1;\n", "{said}");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tool_without_its_libraries_is_named_once_with_what_it_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let project = root.join("project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    for name in ["a.c", "b.c"] {
+        fs::write(project.join(name), "int main(void) { return 0; }\n").unwrap();
+    }
+    let tools = root.join("tools");
+    for build in ["", "-musl", "-part"] {
+        let folder = tools.join(format!("clang-tidy-23.1.7{build}/clang_tidy/data/bin"));
+        fs::create_dir_all(&folder).unwrap();
+        script(
+            &folder.join("clang-tidy"),
+            "#!/bin/sh\necho \"$0: error while loading shared libraries: libstdc++.so.6: cannot open shared object file: No such file or directory\" >&2\nexit 127\n",
+        );
+    }
+    let (output, said) = rasp(root, &["lint"], &[("RASP_TOOLS_DIR", tools)]);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    let reason = "this system does not have libstdc++.so.6, which clang-tidy needs; install it or set RASP_CLANG_TIDY to a build for this system";
+    assert_eq!(said.matches(reason).count(), 1, "{said}");
+}
+
 #[test]
 fn every_tool_gets_a_cache_folder_it_can_write() {
     let dir = tempfile::tempdir().unwrap();
