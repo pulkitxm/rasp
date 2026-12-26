@@ -779,7 +779,7 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
 pub(crate) use entered::{entered, note_entered};
 pub(crate) use path_order::{is_plain, sort as sort_by_path};
 pub(crate) use tracked::index_asked_for;
-pub(crate) use walk::{VIRTUALENV, is_virtualenv};
+pub(crate) use walk::{VIRTUALENV, is_virtualenv, spread};
 
 pub(crate) fn asks_git(folder: &Path) -> bool {
     folder

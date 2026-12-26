@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -70,6 +71,8 @@ const OXFMT_FILES: &[&str] = &[
     "oxfmt.config.ts",
     "oxfmt.config.mts",
 ];
+
+const MOST_LISTED: usize = 512;
 
 const BIOME_FILES: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
@@ -541,11 +544,7 @@ impl Resolver {
         let mut notes = Vec::new();
         let mut found = Ok(None);
         let biome_files: &[&str] = if with_biome { BIOME_FILES } else { &[] };
-        for name in OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files) {
-            let candidate = dir.join(name);
-            if !candidate.is_file() {
-                continue;
-            }
+        for candidate in present(dir, &[OXFMT_FILES, PRETTIER_FILES, biome_files]) {
             match load(&candidate, &mut notes) {
                 Ok(Some(external)) => {
                     found = Ok(Some(Arc::new(external)));
@@ -802,6 +801,41 @@ impl Resolver {
             source,
         })
     }
+}
+
+fn listed(dir: &Path, names: &[&[&str]]) -> Option<Vec<OsString>> {
+    let mut found = Vec::new();
+    for (count, entry) in std::fs::read_dir(dir).ok()?.enumerate() {
+        if count == MOST_LISTED {
+            return None;
+        }
+        let name = entry.ok()?.file_name();
+        if names
+            .iter()
+            .copied()
+            .flatten()
+            .any(|known| name.eq_ignore_ascii_case(known))
+        {
+            found.push(name);
+        }
+    }
+    Some(found)
+}
+
+fn present(dir: &Path, names: &[&[&str]]) -> Vec<PathBuf> {
+    let listed = listed(dir, names);
+    names
+        .iter()
+        .copied()
+        .flatten()
+        .filter(|known| {
+            listed
+                .as_ref()
+                .is_none_or(|listed| listed.iter().any(|name| name.eq_ignore_ascii_case(known)))
+        })
+        .map(|name| dir.join(name))
+        .filter(|candidate| candidate.is_file())
+        .collect()
 }
 
 fn ignores(ignore: &Gitignore, path: &Path, is_dir: bool) -> bool {
@@ -1552,4 +1586,35 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
         ignores: None,
         editorconfig,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{BIOME_FILES, MOST_LISTED, PRETTIER_FILES, present};
+
+    fn named(dir: &Path) -> Vec<String> {
+        present(dir, &[PRETTIER_FILES, BIOME_FILES])
+            .iter()
+            .map(|path| crate::engine::relative(dir, path))
+            .collect()
+    }
+
+    #[test]
+    fn settings_files_are_found_in_their_order_in_a_small_and_a_large_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        for name in ["biome.json", ".prettierrc.toml", "package.json", "other.js"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        std::fs::create_dir_all(dir.join(".prettierrc")).unwrap();
+        let expected = ["package.json", ".prettierrc.toml", "biome.json"];
+        assert_eq!(named(dir), expected);
+        for number in 0..=MOST_LISTED {
+            std::fs::write(dir.join(format!("{number}.txt")), "").unwrap();
+        }
+        assert_eq!(named(dir), expected);
+        assert_eq!(named(&dir.join("missing")), <[String; 0]>::default());
+    }
 }
