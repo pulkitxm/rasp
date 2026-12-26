@@ -222,3 +222,30 @@ fn an_end_column_counts_the_bytes_of_a_cut_character() {
         .collect();
     assert_eq!(ends, [39]);
 }
+
+#[test]
+fn a_byte_order_mark_is_part_of_the_text_after_the_start_of_the_file() {
+    const REST: &str = "    runs-on: ubuntu-latest\n    steps:\n      - run: x\n";
+    for start in ["", "---\n", "# c\n", "\n"] {
+        let source = format!("\u{feff}{start}on: push\njobs:\n  a:\n{REST}");
+        assert_eq!(findings(&source), [], "{start:?}");
+    }
+    let places = |source: &str| -> Vec<(usize, usize)> {
+        findings(source)
+            .into_iter()
+            .map(|(_, line, column)| (line, column))
+            .collect()
+    };
+    let job = format!("on: push\njobs:\n\u{feff}  a:\n{REST}");
+    assert_eq!(places(&job), [(2, 6), (3, 1)]);
+    let section = format!("on: push\n\u{feff}jobs:\n  a:\n{REST}");
+    assert_eq!(places(&section), [(1, 1), (2, 1)]);
+    let first = format!("# c\n\u{feff}on: push\njobs:\n  a:\n{REST}");
+    assert_eq!(places(&first), [(2, 1), (2, 1)]);
+    let event = format!("on: [push,\n\u{feff}pull_request]\njobs:\n  a:\n{REST}");
+    assert_eq!(places(&event), [(2, 1)]);
+    for alone in ["\u{feff}\n", "\u{feff}# c\n", "\u{feff}---\n"] {
+        let source = format!("on: push\n{alone}jobs:\n  a:\n{REST}");
+        assert_eq!(findings(&source).len(), 1, "{alone:?}");
+    }
+}
