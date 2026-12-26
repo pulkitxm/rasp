@@ -4,17 +4,16 @@ mod shader;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
+use rasp_shell::{Formatter, Lang, Options, Refusal, Style};
 use rayon::iter::Either;
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::{Dependency, Linted};
 use super::managed::{Archive, Asset, Tool};
-use super::mirror::{Mirror, Probe};
 use super::shell_sources::{Library, Script};
 use super::shell_stage::Stage;
 use super::{Crashed, FileFailure, Found, run_bounded, run_tool, why_stopped};
@@ -55,62 +54,20 @@ pub(crate) enum Dialect {
 }
 
 impl Dialect {
-    const fn name(self) -> &'static str {
+    const fn lang(self) -> Option<Lang> {
         match self {
-            Self::Auto => "auto",
-            Self::Bash => "bash",
-            Self::Posix => "posix",
-            Self::Mksh => "mksh",
-            Self::Bats => "bats",
-            Self::Zsh => "zsh",
+            Self::Auto => None,
+            Self::Bash => Some(Lang::Bash),
+            Self::Posix => Some(Lang::Posix),
+            Self::Mksh => Some(Lang::Mksh),
+            Self::Bats => Some(Lang::Bats),
+            Self::Zsh => Some(Lang::Zsh),
         }
     }
 }
 use crate::diagnostic::{Fix, LineIndex, Severity};
+use crate::fmt::Left;
 use crate::skipped::{SHADER, Skipped};
-
-pub(crate) static SHFMT: Tool = Tool {
-    name: "shfmt",
-    version: "3.15.0",
-    env: "RASP_SHFMT",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_amd64",
-            sha256: "f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_linux_arm64",
-            sha256: "80d76b688845a088c186a33842ab92678de473535e8c4a52a8777d0c69bd435a",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_darwin_amd64",
-            sha256: "443074cbeda9421d3733e33f2600f918f92a0e3386dfd012379a7c933f06e89d",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_darwin_arm64",
-            sha256: "f47c095e05b61181986ae2043ff5025b6b7232ac194a75f519ab3f8e364653a9",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/mvdan/sh/releases/download/v3.15.0/shfmt_v3.15.0_windows_amd64.exe",
-            sha256: "78a8d36b2e43fb791f47e34a8185f0252da0111dba89f86bc66482d0815859a5",
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
-};
 
 pub(crate) static SHELLCHECK: Tool = Tool {
     name: "shellcheck",
@@ -160,185 +117,67 @@ pub(crate) fn is_shell(name: &str) -> bool {
     matches!(ext, "sh" | "bash" | "ksh" | "mksh" | "bats")
 }
 
-fn shfmt_args(options: &ShellFormat) -> Vec<String> {
-    let flags = [
-        (options.binary_next_line, "-bn"),
-        (options.switch_case_indent, "-ci"),
-        (options.space_redirects, "-sr"),
-        (options.keep_padding, "-kp"),
-        (options.func_next_line, "-fn"),
-        (options.simplify, "-s"),
-        (options.minify, "-mn"),
-    ];
-    let mut args: Vec<String> = options
-        .indent
-        .map(|width| format!("-i={width}"))
-        .into_iter()
-        .collect();
-    args.extend(
-        flags
-            .into_iter()
-            .filter(|(on, _)| *on)
-            .map(|(_, flag)| flag.to_owned()),
-    );
-    if let Some(dialect) = options.language_dialect {
-        args.push(format!("-ln={}", dialect.name()));
+static FORMATTER: LazyLock<Formatter> = LazyLock::new(Formatter::default);
+
+impl ShellFormat {
+    fn options(&self) -> Option<Options> {
+        let Self {
+            indent,
+            binary_next_line,
+            switch_case_indent,
+            space_redirects,
+            keep_padding,
+            func_next_line,
+            simplify,
+            minify,
+            language_dialect,
+        } = *self;
+        let options = Options {
+            lang: language_dialect.and_then(Dialect::lang),
+            simplify: simplify || minify,
+            style: Style {
+                indent: indent.map_or(0, |width| width as usize),
+                binary_next_line,
+                case_indent: switch_case_indent,
+                space_redirects,
+                keep_padding,
+                func_next_line,
+                block_next_line: false,
+                minify,
+            },
+        };
+        let is_set =
+            indent.is_some() || language_dialect.is_some() || options != Options::default();
+        is_set.then_some(options)
     }
-    args
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
     if shader::is_shader(text) {
         return crate::fmt::LeftAlone::because(SHADER);
     }
-    let formatted = run_shfmt(path, text, options, true)?;
-    if !formatted.is_empty() || text.trim().is_empty() {
-        return Ok(formatted);
-    }
-    match run_shfmt(path, text, options, false) {
-        Ok(again) if again.is_empty() => Ok(formatted),
-        Err(error) if !is_syntax_error(path, &error) => Err(error),
-        _ => Ok(text.to_owned()),
-    }
-}
-
-const MOST_SCRIPTS: usize = 64;
-
-pub(crate) fn format_all(files: &[Source<'_>], options: &ShellFormat) -> Results<Formatted> {
-    batches::format(
-        files,
-        batches::share(files.len(), MOST_SCRIPTS),
-        &|files| format_together(files, options),
-        &|path, text| format(path, text, options).map(Formatted::from),
-    )
-}
-
-fn format_together(
-    files: &[Source<'_>],
-    options: &ShellFormat,
-) -> Result<Option<Results<Formatted>>> {
-    let scripts: Vec<Source<'_>> = files
-        .iter()
-        .copied()
-        .filter(|(_, text)| !shader::is_shader(text))
-        .collect();
-    if scripts.is_empty() {
-        return Ok(Some(
-            files
-                .iter()
-                .map(|(_, text)| Ok((*text).to_owned().into()))
-                .collect(),
-        ));
-    }
-    if scripts.iter().any(|(path, _)| path.to_str().is_none()) {
-        return Ok(None);
-    }
-    let mirror = Mirror::new(&scripts)?;
-    mirror.editorconfigs(&scripts)?;
-    let names: Vec<String> = mirror
-        .relative
-        .iter()
-        .map(|name| Path::new(".").join(name).to_string_lossy().into_owned())
-        .collect();
-    let mut args = shfmt_args(options);
-    args.extend([
-        "--apply-ignore".to_owned(),
-        "-l".to_owned(),
-        "-w".to_owned(),
-    ]);
-    args.extend(names.iter().cloned().cycle().take(names.len() * 2));
-    let probe = Probe::new(
-        mirror.root(),
-        "rasp-probe.sh",
-        "if  true\nthen echo a\nfi\n",
-    )?;
-    args.push(probe.path.display().to_string());
-    let limits = crate::child::Limits::per_batch(scripts.len());
-    let output = run_tool(&SHFMT, &args, None, Some(&mirror.cwd()), limits)?;
-    if !probe.was_formatted() {
-        return Ok(None);
-    }
-    let failed = failures(&String::from_utf8_lossy(&output.stderr), &names);
-    let Some(mut failed) = failed.filter(|failed| output.status.success() == failed.is_empty())
-    else {
-        return Ok(None);
-    };
-    let listing = String::from_utf8_lossy(&output.stdout);
-    let known: HashSet<&str> = names.iter().map(String::as_str).collect();
-    let mut listed: HashMap<&str, usize> = HashMap::new();
-    for name in listing.lines().filter(|name| known.contains(name)) {
-        *listed.entry(name).or_default() += 1;
-    }
-    if failed.keys().any(|name| listed.contains_key(name.as_str())) {
-        return Ok(None);
-    }
-    let mut formatted =
-        scripts
-            .iter()
-            .zip(&names)
-            .zip(&mirror.targets)
-            .map(|(((path, text), name), target)| {
-                failed.remove(name).map_or_else(
-                    || {
-                        let changes = listed.get(name.as_str()).copied().unwrap_or(0);
-                        let formatted = mirror.read(target)?;
-                        let is_same = formatted == *text;
-                        if is_same && changes > 0 {
-                            return format(path, text, options).map(Formatted::from);
-                        }
-                        Ok(Formatted {
-                            settled: changes == usize::from(!is_same)
-                                && text.ends_with('\n') == formatted.ends_with('\n'),
-                            passes: changes.max(1),
-                            text: formatted,
-                        })
-                    },
-                    |place| {
-                        let told = format!("{}:{place}", path.display());
-                        let error = anyhow!("{}", super::message::message(&told));
-                        Err(with_bash_advice(path, text, options, true, error))
-                    },
-                )
-            });
-    Ok(files
-        .iter()
-        .map(|(_, text)| {
-            if shader::is_shader(text) {
-                Some(Ok((*text).to_owned().into()))
+    let options = options.options();
+    let formatted = FORMATTER.ignores(path).and_then(|ignored| {
+        if ignored {
+            Ok(text.to_owned())
+        } else {
+            FORMATTER.format(path, text, options.as_ref())
+        }
+    });
+    formatted.map_err(|refusal| match refusal {
+        Refusal::Syntax(place) => {
+            let error = format!("{}:{place}", path.display());
+            let works_in_bash = with_a_first_line_for_bash(text)
+                .is_some_and(|bash| FORMATTER.format(path, &bash, options.as_ref()).is_ok());
+            if works_in_bash {
+                anyhow!("{error}; {BASH_ADVICE}")
             } else {
-                formatted.next()
+                anyhow!(error)
             }
-        })
-        .collect())
-}
-
-fn failures(stderr: &str, names: &[String]) -> Option<HashMap<String, String>> {
-    let names: HashSet<&str> = names.iter().map(String::as_str).collect();
-    let mut failed: HashMap<String, String> = HashMap::new();
-    for line in stderr.lines().filter(|line| !line.trim().is_empty()) {
-        let mut known = line
-            .match_indices(':')
-            .map(|(at, _)| line.split_at(at))
-            .filter(|(name, _)| names.contains(name));
-        let (name, place) = known.next().filter(|_| known.next().is_none())?;
-        let place = place.strip_prefix(':')?;
-        if !place.starts_with(|c: char| c.is_ascii_digit()) {
-            return None;
         }
-        let told = failed.entry(name.to_owned()).or_default();
-        if !told.lines().any(|line| line == place) {
-            told.push_str(place);
-            told.push('\n');
-        }
-    }
-    Some(failed)
-}
-
-fn is_syntax_error(path: &Path, error: &anyhow::Error) -> bool {
-    error
-        .to_string()
-        .strip_prefix(&format!("{}:", path.display()))
-        .is_some_and(|place| place.starts_with(|c: char| c.is_ascii_digit()))
+        Refusal::Settings(reason) => anyhow!(reason),
+        Refusal::Unsafe(reason) => Left(reason).into(),
+    })
 }
 
 const BASH_ADVICE: &str = "the first line asks for a POSIX shell, so start the script with #!/usr/bin/env bash if it needs bash";
@@ -351,46 +190,6 @@ fn with_a_first_line_for_bash(text: &str) -> Option<String> {
         .filter(|word| !word.ends_with("/env"))
         .or_else(|| words.next())?;
     (shell.rsplit('/').next() == Some("sh")).then(|| format!("#!/usr/bin/env bash\n{rest}"))
-}
-
-fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
-    shfmt(path, text, options, apply_ignore)
-        .map_err(|error| with_bash_advice(path, text, options, apply_ignore, error))
-}
-
-fn with_bash_advice(
-    path: &Path,
-    text: &str,
-    options: &ShellFormat,
-    apply_ignore: bool,
-    error: anyhow::Error,
-) -> anyhow::Error {
-    if is_syntax_error(path, &error)
-        && let Some(bash) = with_a_first_line_for_bash(text)
-        && shfmt(path, &bash, options, apply_ignore).is_ok()
-    {
-        return anyhow!("{error}; {BASH_ADVICE}");
-    }
-    error
-}
-
-fn shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
-    let mut args = shfmt_args(options);
-    if apply_ignore {
-        args.push("--apply-ignore".to_owned());
-    }
-    args.push(format!("--filename={}", path.display()));
-    let output = run_tool(
-        &SHFMT,
-        &args,
-        Some(text),
-        path.parent(),
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
-    }
-    Ok(String::from_utf8(output.stdout)?)
 }
 
 #[derive(Debug, Deserialize)]

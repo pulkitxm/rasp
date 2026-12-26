@@ -45,7 +45,7 @@ mod template;
 mod yaml_quotes;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1046,6 +1046,9 @@ fn settle_external(
         return crate::tools::settle(path, text);
     }
     let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
+    if tool.settles() {
+        return stable::settle_once(text, format);
+    }
     let first = match stable::first(text, format)? {
         Ok(first) => first,
         Err(settled) => return Ok(settled),
@@ -1329,7 +1332,6 @@ pub(crate) fn run(
     note_replaced(&files);
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
-    fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
     let (php, files) = split_php(files);
     let (sql, files) = split_sql(files);
@@ -1903,26 +1905,6 @@ fn external_with(
     }
 }
 
-fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Caches) {
-    let mut wanted = BTreeMap::new();
-    for (path, rel, kind) in files {
-        if let Kind::External(formatter) = kind
-            && let Some(tool) = crate::tools::formatter_tool(*formatter)
-            && !*wanted
-                .entry(tool.name)
-                .or_insert_with(|| tool.is_installed())
-            && matches!(
-                caches.lookup(*formatter, path, rel),
-                external_cache::Cached::Miss(_)
-            )
-            && source(*formatter, path, rel).is_some()
-        {
-            _ = wanted.insert(tool.name, true);
-            crate::tools::managed::prefetch([tool]);
-        }
-    }
-}
-
 fn source(tool: crate::tools::Formatter, path: &Path, rel: &str) -> Option<String> {
     if tool == crate::tools::Formatter::Rustfmt {
         return engine::read_bytes(path).and_then(|bytes| String::from_utf8(bytes).ok());
@@ -1992,6 +1974,8 @@ fn external(
     };
     let settled = if tool.is_sqruff() {
         crate::tools::settle(path, &text)
+    } else if tool.settles() {
+        stable::settle_once(&text, &printer.format).or_else(LeftAlone::settled)
     } else {
         stable::settle(&text, &printer.format).or_else(LeftAlone::settled)
     };

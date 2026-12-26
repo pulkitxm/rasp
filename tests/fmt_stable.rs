@@ -1,8 +1,10 @@
 #![cfg(unix)]
 
+#[path = "support/fake_formatter.rs"]
+mod fake_formatter;
+
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const CYCLE: &str = r#"case "$text" in
@@ -18,6 +20,7 @@ const GROWING: &str = r#"echo "${text}x""#;
 
 struct Project {
     dir: tempfile::TempDir,
+    formatter: PathBuf,
     cached: bool,
 }
 
@@ -26,17 +29,16 @@ impl Project {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join("repo/.git")).unwrap();
-        let tool = root.join("shfmt");
-        std::fs::write(
-            &tool,
-            format!(
-                "#!/bin/sh\necho run >> '{}'\ntext=$(cat)\n{body}\n",
-                root.join("runs").display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Self { dir, cached }
+        let body = format!(
+            "echo run >> '{}'\ntext=$(cat)\n{body}",
+            root.join("runs").display()
+        );
+        let formatter = fake_formatter::that_prints(root, &body);
+        Self {
+            dir,
+            formatter,
+            cached,
+        }
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -46,7 +48,7 @@ impl Project {
             .args(args)
             .current_dir(self.dir.path().join("repo"))
             .env("NO_COLOR", "1")
-            .env("RASP_SHFMT", self.dir.path().join("shfmt"))
+            .env(fake_formatter::VARIABLE, &self.formatter)
             .env("RASP_CACHE_DIR", self.dir.path().join("cache"))
             .env_remove("RASP_NO_CACHE")
             .env_remove("GITHUB_ACTIONS");
@@ -65,7 +67,7 @@ impl Project {
 
     fn stdin(&self, text: &str) -> (String, String) {
         let mut child = self
-            .command(&["--stdin-filepath", "a.sh"])
+            .command(&["--stdin-filepath", "A.java"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -92,8 +94,8 @@ impl Project {
         std::fs::read_to_string(self.file()).unwrap()
     }
 
-    fn file(&self) -> std::path::PathBuf {
-        Path::new(self.dir.path()).join("repo/a.sh")
+    fn file(&self) -> PathBuf {
+        Path::new(self.dir.path()).join("repo/A.java")
     }
 
     fn runs(&self) -> usize {
@@ -184,7 +186,7 @@ fn a_file_that_never_settles_is_left_alone_with_a_warning() {
             } else {
                 (
                     Some(0),
-                    "a.sh still changes after 16 runs of its formatter, so it was left unformatted",
+                    "A.java still changes after 16 runs of its formatter, so it was left unformatted",
                 )
             };
             assert_eq!(code, expected_code, "{args:?}: {text}");
@@ -195,7 +197,7 @@ fn a_file_that_never_settles_is_left_alone_with_a_warning() {
         assert_eq!(out, "x\n");
         assert!(
             err.contains(
-                "a.sh still changes after 16 runs of its formatter, so it was left unformatted"
+                "A.java still changes after 16 runs of its formatter, so it was left unformatted"
             ),
             "{err}"
         );

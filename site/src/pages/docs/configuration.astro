@@ -537,7 +537,7 @@ include = ["snapshots", "migrations"]`}</code></pre>
 
   <h2 id="limits">limits</h2>
   <p>
-    rasp runs official tools such as shfmt, ktlint and clang-tidy as child
+    rasp runs official tools such as shellcheck, ktlint and clang-tidy as child
     processes. A pathological input can make one of them run for hours or grow
     without bound, so each one is watched and stopped when it passes a limit.{" "}
     <code>rasp fmt</code> then reports the file as failed, for example{" "}
@@ -577,7 +577,7 @@ include = ["snapshots", "migrations"]`}</code></pre>
       stopped too: when it has used less than a hundredth of the limit over that
       many seconds, and in any case after thirty times the limit. A tool that
       checks a batch of files gets that much time for each file in the batch.
-      The Java and Kotlin tools, shellcheck and shfmt share the time of a batch
+      The Java and Kotlin tools and shellcheck share the time of a batch
       instead: one <code>timeout</code> and a 64th of it for each file. When
       that runs out for a Java linter, the files are linted one at a time, each
       with the limit of one file. The scripts of one workflow or Dockerfile may

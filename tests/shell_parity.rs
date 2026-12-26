@@ -18,7 +18,6 @@ fn rasp(dir: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(dir)
-        .env_remove("RASP_SHFMT")
         .env_remove("RASP_SHELLCHECK")
         .env_remove("GITHUB_ACTIONS")
         .output()
@@ -218,31 +217,6 @@ fn an_ignored_script_that_shfmt_cannot_parse_stays_as_it_is() {
     let read = std::fs::read_to_string(root.join("generated/half.sh")).unwrap();
     assert_eq!(read, "if true; then\n");
     assert_eq!(rasp(&root, &["fmt", "half.sh"]).status.code(), Some(2));
-}
-
-#[cfg(unix)]
-#[test]
-fn a_shfmt_that_stops_on_the_second_try_is_a_failure() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let dir = tempfile::tempdir().unwrap();
-    let shfmt = dir.path().join("shfmt");
-    for end in ["kill -SEGV $$", "echo boom >&2; exit 3", "printf '\\377'"] {
-        std::fs::write(
-            &shfmt,
-            format!("#!/bin/sh\ncase \"$*\" in *--apply-ignore*) exit 0;; esac\n{end}\n"),
-        )
-        .unwrap();
-        std::fs::set_permissions(&shfmt, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::fs::write(dir.path().join("a.sh"), "echo   a\n").unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["fmt", "--no-cache", "a.sh"])
-            .current_dir(dir.path())
-            .env("RASP_SHFMT", &shfmt)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{end}: {output:?}");
-    }
 }
 
 type Key = (String, u64, u64, u64, u64, String);

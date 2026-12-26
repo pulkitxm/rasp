@@ -32,7 +32,7 @@ const biomeParity = (
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, Rust, Swift, Dart, Go, Ruby, Terraform, C and C++ through ports of their official formatters, SQL through sqruff and PHP through mago, all compiled into rasp, and shell, Java and Kotlin through their official formatter. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
+  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, Rust, Swift, Dart, Go, Ruby, Terraform, shell, C and C++ through ports of their official formatters, SQL through sqruff and PHP through mago, all compiled into rasp, and Java and Kotlin through their official formatter. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
   sections: [
     {
       title: "How it works",
@@ -51,6 +51,7 @@ const guide: CommandGuide = {
         "Before rasp writes a SQL file, it reads the old and the new text with a second reader that sqruff has no part in, and compares them word by word: names, values, strings, operators and comments. White space may differ, the case of a word may differ only where a capitalisation rule fixed that very word, and a comma or an operator may move past a comment. When anything else differs, the file stays as it was, rasp names it with the line, and `rasp fmt` ends with exit code 2. A file that sqruff cannot parse also stays as it was and is named in a warning, so check that the dialect is right when you see one. When no config sets a dialect, rasp [chooses one](/docs/languages/) for each file that `ansi` cannot read, and says which. With `--range`, a SQL file stays as it was when formatting only those lines would change the code or the case of a name. In both cases `rasp fmt --check` ends with exit code 2, because it could not check the file. So does `rasp lint` for a file that sqruff cannot parse. If sqruff crashes on a file, or runs past [`[limits]`](/docs/configuration/#limits) on it, rasp names that file, leaves it as it was, formats the others and ends with exit code 2.",
         "Client commands such as `\\connect` and template tags such as `{{ ref('a') }}` stay byte for byte in a SQL file, and the SQL around them is formatted. Such a file is formatted as a whole, up to 1 MiB.",
         "Terraform is compiled in too: `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files get the output of `terraform fmt` 1.17.3, checked on 16,355 files of 50 public repositories, without the Terraform binary. `.proto` files get the output of `buf format` 1.76.0, checked on 13,137 files of 56 public repositories, without buf.",
+        "Shell is compiled in too: `.sh`, `.bash`, `.ksh`, `.mksh` and `.bats` files are formatted by a port of shfmt 3.15.0, with your `.editorconfig` or the options in `[fmt.shell]`, without the shfmt binary. Before rasp writes a script, it reads the old and the new text and compares them. When the result would do something else, rasp names the file, leaves it as it is and `rasp fmt --check` ends with exit code 2.",
         "Go is compiled in too: `.go` files are formatted by a port of gofmt from Go 1.27.5 that gives the same bytes as gofmt, so no Go toolchain is needed.",
         "Dart is compiled in as well: `.dart` files are formatted by a port of dart_style, with the output of `dart format` from Dart 3.14. The language version comes from `.dart_tool/package_config.json`, or from the SDK constraint in `pubspec.yaml` before `dart pub get`, so packages below 3.7 keep the older style, and `page_width` and `trailing_commas` come from `analysis_options.yaml`. No Dart SDK is needed. A file with a syntax error is reported with its line and left as it was.",
         "PHP is compiled in as well: `.php` files are formatted by mago 1.66.3, built from mago's own source, the same as `mago fmt`. They are formatted in a second rasp process, so a file that mago cannot finish does not stop the others. Before rasp writes a PHP file, it reads the old and the new text and compares them: names, values, strings, operators, how they nest, and comments. When the result would no longer be valid PHP or would do something else, rasp reports the file, leaves it as it is and ends with exit code 2. The same happens to a file with Windows line endings inside a string that spans several lines, because mago would change that string.",
@@ -63,12 +64,6 @@ const guide: CommandGuide = {
           table: {
             head: ["Language", "Files", "Formatter", "Source"],
             rows: [
-              [
-                "Shell",
-                "`.sh`, `.bash`, `.ksh`, `.mksh`, `.bats`",
-                "shfmt 3.15.0",
-                "managed",
-              ],
               [
                 "Java",
                 "`.java`",
@@ -239,7 +234,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[fmt.shell]`",
-              "shfmt flags: `indent` (`-i`), `binary_next_line` (`-bn`), `switch_case_indent` (`-ci`), `space_redirects` (`-sr`), `keep_padding` (`-kp`), `func_next_line` (`-fn`), `simplify` (`-s`), `minify` (`-mn`) and `language_dialect` (`-ln`: `auto`, `bash`, `posix`, `mksh`, `bats` or `zsh`). With none set, shfmt reads `.editorconfig` as it does on its own.",
+              "shfmt flags: `indent` (`-i`), `binary_next_line` (`-bn`), `switch_case_indent` (`-ci`), `space_redirects` (`-sr`), `keep_padding` (`-kp`), `func_next_line` (`-fn`), `simplify` (`-s`), `minify` (`-mn`) and `language_dialect` (`-ln`: `auto`, `bash`, `posix`, `mksh`, `bats` or `zsh`). With none set, rasp reads `.editorconfig` as shfmt does.",
             ],
             ["`[fmt.go]`", "`simplify = true` runs `gofmt -s`."],
             [
