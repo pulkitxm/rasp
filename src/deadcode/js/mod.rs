@@ -94,6 +94,7 @@ struct Ws {
     hosts: BTreeMap<String, BTreeSet<String>>,
     has_types: BTreeSet<String>,
     entry: Vec<Patterns>,
+    dev_only: Patterns,
     project: Patterns,
     ignore: Patterns,
 }
@@ -2633,7 +2634,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         let sources = site_roots(&ws.manifest);
         for plugin in &ws.plugins {
             let mut patterns = Patterns::new(&plugin.production);
-            if !production {
+            if production {
+                for pattern in &plugin.entry {
+                    ws.dev_only.add(pattern);
+                }
+            } else {
                 for pattern in &plugin.entry {
                     patterns.add(pattern);
                 }
@@ -2661,11 +2666,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
         let node = ws.plugins.iter().any(|plugin| plugin.name == "node");
-        if !production
-            && (node && (root_tests || runs_tests(&ws.manifest, &["node"], "--test"))
-                || runs_tests(&ws.manifest, &["tsx"], "--test"))
+        if node && (root_tests || runs_tests(&ws.manifest, &["node"], "--test"))
+            || runs_tests(&ws.manifest, &["tsx"], "--test")
         {
-            ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
+            if production {
+                for pattern in NODE_TESTS {
+                    ws.dev_only.add(pattern);
+                }
+            } else {
+                ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
+            }
         }
         ws.project = Patterns::new(&project);
         ws.ignore = Patterns::new(&ws.scope.ignore);
@@ -2735,6 +2745,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 _ = entries.insert(path.clone());
             }
             if ws.project.matches(rel)
+                && (!ws.dev_only.matches(rel) || entries.contains(path))
                 && let Some(set) = project_sets.get_mut(index)
             {
                 _ = set.insert(path.clone());

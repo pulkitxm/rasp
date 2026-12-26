@@ -143,6 +143,7 @@ fn deadcode_production_drops_test_entries_and_reports_code_only_tests_use() {
         run.both()
     );
     assert!(!run.stdout.contains("vitest"), "{}", run.both());
+    assert!(!run.stdout.contains("index.test.ts"), "{}", run.both());
 }
 
 fn formatting_project() -> tempfile::TempDir {
