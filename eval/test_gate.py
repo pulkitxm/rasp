@@ -699,18 +699,17 @@ class RunTest(unittest.TestCase):
             self.assertLessEqual(
                 {entry.get("repo"), *entry.get("repos", [])}, {None, *names}
             )
-            self.assertTrue(entry.get("reason") or entry.get("issue"))
+            self.assertTrue(entry.get("reason"), entry)
+            if entry["class"] in ("tool failure", "high memory"):
+                self.assertTrue(entry.get("message"), entry)
             if entry["class"] == "tool failure":
-                self.assertTrue(entry.get("message") or entry.get("issue"))
-                self.assertTrue(entry.get("files") or entry.get("tools"))
+                self.assertTrue(entry.get("tools"), entry)
                 self.assertNotRegex(
                     entry.get("message", ""),
                     r"^(go vet|clippy|rubocop) could not lint\s*$",
                 )
-            if entry["class"] == "lost finding" and not (
-                entry.get("issue", 794) == 794 or "folders" in entry
-            ):
-                self.assertIsInstance(entry["count"], int)
+            if entry["class"] == "lost finding" and "folders" not in entry:
+                self.assertIsInstance(entry.get("count"), int, entry)
         unlike = dict.fromkeys(("count", "files", "issue", "reason"))
         keys = [json.dumps({**entry, **unlike}) for entry in known]
         self.assertEqual(len(set(keys)), len(keys))
