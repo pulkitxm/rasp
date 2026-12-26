@@ -243,6 +243,7 @@ struct Session<'a> {
     untold: Vec<Failure>,
     gate: Arc<Gate>,
     last_run: Option<Instant>,
+    first_look: Option<Duration>,
     screen: Screen,
     shown: (usize, usize),
 }
@@ -347,6 +348,7 @@ impl<'a> Session<'a> {
             untold: Vec::new(),
             gate: Arc::default(),
             last_run: None,
+            first_look: None,
             screen: Screen::new(),
             shown: (0, 0),
         })
@@ -701,6 +703,23 @@ impl<'a> Session<'a> {
             || (engine != Engine::Deadcode && !self.tree.is_watched(&path) && !path.is_symlink())
     }
 
+    fn meet_new_files(&mut self, answers: &[Answer]) -> Result<()> {
+        let new: BTreeSet<PathBuf> = answers
+            .iter()
+            .flat_map(|answer| answer.found.iter().map(move |found| (answer, &found.path)))
+            .filter(|(answer, name)| self.is_gone(answer.source.engine, name))
+            .map(|(_, name)| self.tree.root.join(name))
+            .filter(|path| path.is_file())
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        self.changed(&Batch {
+            paths: new,
+            lost: false,
+        })
+    }
+
     fn first_run(&mut self) -> Result<()> {
         let started = Instant::now();
         if self.args.runs(Engine::Check) && self.tree.len() > 0 {
@@ -711,6 +730,7 @@ impl<'a> Session<'a> {
                 self.pending.whole = Some(Whole::First);
                 return Ok(());
             };
+            self.meet_new_files(std::slice::from_ref(&answer))?;
             let mut difference = Difference::default();
             self.apply(vec![answer], &BTreeSet::new(), &mut difference);
             self.show_first(
@@ -1112,6 +1132,11 @@ impl<'a> Session<'a> {
     }
 
     fn finish_job(&mut self, outcome: Option<Outcome>) -> Result<()> {
+        if let Some(outcome) = &outcome
+            && self.running.as_ref().is_some_and(Running::is_first_look)
+        {
+            self.meet_new_files(&outcome.answers)?;
+        }
         let Some(running) = self.running.take() else {
             return Ok(());
         };
@@ -1144,21 +1169,47 @@ impl<'a> Session<'a> {
         if let Some(units) = &outcome.units {
             self.findings.keep_units(units, &mut difference);
         }
-        let first = job.whole == Some(Whole::First);
+        if job.whole == Some(Whole::First) {
+            self.first_look = Some(Duration::ZERO);
+        }
+        if let Some(earlier) = self.first_look {
+            let took = earlier + outcome.took;
+            return self.end_first_look(difference, &touched, took);
+        }
         let is_announced = self.args.runs(Engine::Lint) || self.args.runs(Engine::Deadcode);
         let says_nothing = if is_announced && job.is_awaited {
             nothing && difference.is_empty()
         } else {
             difference.changes_nothing()
         };
-        if says_nothing && !first && self.shown == self.counts() {
+        if says_nothing && self.shown == self.counts() {
             return Ok(());
         }
-        if first {
-            self.show_first(difference, outcome.what, outcome.took)
-        } else {
-            self.show(difference, true, outcome.what, outcome.took)
+        self.show(difference, true, outcome.what, outcome.took)
+    }
+
+    fn end_first_look(
+        &mut self,
+        difference: Difference,
+        touched: &BTreeSet<String>,
+        took: Duration,
+    ) -> Result<()> {
+        let decides = |name: &String| {
+            let path = Path::new(name);
+            depends::is_linted(path) || depends::is_config(path) || tree::shapes_the_walk(path)
+        };
+        let is_unproven = self.pending.whole.is_some()
+            || (!self.pending.is_empty() && touched.iter().any(decides));
+        self.first_look = is_unproven.then_some(took);
+        if !is_unproven {
+            return self.show_first(difference, "checked the whole project".to_owned(), took);
         }
+        if self.pending.is_awaited && !difference.is_empty() {
+            let what = "still linting, checked what did not change".to_owned();
+            return self.show_first(difference, what, took);
+        }
+        self.untold.extend(difference.failures);
+        Ok(())
     }
 
     fn end_job(&mut self, receive: &Receiver<Message>) {
