@@ -2178,6 +2178,44 @@ pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
+pub(crate) fn every_file(folders: &[PathBuf]) -> Vec<PathBuf> {
+    const MOST_WALKERS: usize = 12;
+    if rasp_write::can_start(MOST_WALKERS).is_err() {
+        let mut files: Vec<PathBuf> = walk(folders).collect();
+        files.sort_unstable();
+        return files;
+    }
+    let Some(mut builder) = walk_builder(folders) else {
+        return Vec::new();
+    };
+    _ = builder
+        .hidden(false)
+        .filter_entry(|entry| entry.file_name() != ".git");
+    let (sender, entries) = std::sync::mpsc::channel();
+    builder.build_parallel().run(|| {
+        let sender = sender.clone();
+        Box::new(move |entry| {
+            drop(sender.send(entry.map(ignore::DirEntry::into_path)));
+            ignore::WalkState::Continue
+        })
+    });
+    drop(sender);
+    let mut files = Vec::new();
+    let mut errors = Vec::new();
+    for entry in entries {
+        match entry {
+            Ok(file) => files.push(file),
+            Err(error) => errors.push(error),
+        }
+    }
+    errors.sort_by_cached_key(ToString::to_string);
+    for error in &errors {
+        crate::skipped::walk_error(error);
+    }
+    files.sort_unstable();
+    files
+}
+
 pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     paths(roots, |builder| {
         _ = builder.hidden(false).filter_entry(|entry| {

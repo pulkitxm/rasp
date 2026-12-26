@@ -291,6 +291,7 @@ pub(super) enum Cpp {
 
 #[derive(Default)]
 pub(super) struct Includers {
+    files: OnceLock<Vec<PathBuf>>,
     graph: OnceLock<Graph>,
     tree: OnceLock<String>,
 }
@@ -358,7 +359,7 @@ impl Includers {
     fn graph(&self, root: &Path) -> &Graph {
         self.graph.get_or_init(|| {
             _ = self.tree(root);
-            graph(root)
+            graph(root, self.files(root))
         })
     }
 
@@ -373,7 +374,12 @@ impl Includers {
     }
 
     pub(super) fn tree(&self, root: &Path) -> &str {
-        self.tree.get_or_init(|| tree(root))
+        self.tree.get_or_init(|| tree(self.files(root)))
+    }
+
+    fn files(&self, root: &Path) -> &[PathBuf] {
+        self.files
+            .get_or_init(|| super::every_file(&[root.to_path_buf()]))
     }
 
     pub(super) fn reach(&self, root: &Path, rel: &str) -> Reach {
@@ -446,9 +452,7 @@ fn from_root(root: &Path, folder: &Path) -> String {
     if rel.is_empty() { ".".to_owned() } else { rel }
 }
 
-fn tree(root: &Path) -> String {
-    let mut files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
-    files.sort_unstable();
+fn tree(files: &[PathBuf]) -> String {
     let states: Vec<String> = files
         .par_iter()
         .map(|file| {
@@ -509,13 +513,12 @@ fn reached<'a>(read: &[Read<'a>], starts: impl Fn(&Path) -> bool) -> BTreeSet<&'
     seen
 }
 
-fn graph(root: &Path) -> Graph {
+fn graph(root: &Path, files: &[PathBuf]) -> Graph {
     static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
         compile(r#"(?m)^\x{FEFF}?[ \t]*#[ \t]*(?:include|import)[ \t]*(?:"([^"\n]+)"|<([^>\n]+)>)"#)
     });
-    let files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
     let mut named: HashMap<&OsStr, Vec<&PathBuf>> = HashMap::new();
-    for file in &files {
+    for file in files {
         if let Some(name) = file.file_name() {
             named.entry(name).or_default().push(file);
         }
