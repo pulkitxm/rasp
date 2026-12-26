@@ -75,6 +75,7 @@ Each one changes the code or is not stable. rasp-shell prints the correct form, 
 9. `function_next_line` and `block_next_line` both set in `.editorconfig`: the output is an empty file. rasp-shell reports an error.
 10. A section pattern in `.editorconfig` that is not valid stops shfmt with a panic. rasp-shell reports an error.
 11. Not stable: some blank lines and comment indentation around `esac`, `for` loops in a `case` with `-mn`, `<<-` in a long `&&` chain with `-bn`, everything with `-kp`. rasp-shell repeats until the output is stable and prints that.
+12. Zsh: `a$((b` with a line `. c` below it, which nothing closes, becomes `a$((b))c`. rasp-shell reports the error.
 
 ## Safety
 
