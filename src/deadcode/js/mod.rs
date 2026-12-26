@@ -31,7 +31,7 @@ pub(crate) use self::blocks::is_too_deep;
 use self::config::{KnipConfig, Scope, matches_name};
 use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind, Role};
 use self::plugins::Plugin;
-use super::glob::{Patterns, absolute, base_dir};
+use super::glob::{Patterns, absolute, base_dir, expression};
 use super::report::{Issue, Kind, Position};
 use crate::write::Seen;
 
@@ -775,7 +775,7 @@ impl Graph<'_> {
         let filter = glob
             .filter
             .as_deref()
-            .and_then(|filter| regex::Regex::new(filter).ok());
+            .and_then(expression);
         let base = |mut pattern: &str| {
             let mut dir = if pattern.starts_with('/') {
                 pattern = pattern.trim_start_matches('/');
@@ -1437,7 +1437,7 @@ fn site_roots(manifest: &Json) -> BTreeSet<String> {
 fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
     let mut files = Vec::new();
     let mut packages = Vec::new();
-    let Ok(import) = regex::Regex::new(
+    let Some(import) = expression(
         r#"(?m)^\s*(?:import\b[^"'\n]*|\}\s*from\s*)["']([^"']+)["']|^<<<\s*(\S+?\.\w+)|\bimport\s*\(\s*(?:/\*[^*]*\*/\s*)*["']((?:\.|@/)[^"']+)["']"#,
     ) else {
         return (files, packages);
@@ -1475,7 +1475,7 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
 }
 
 fn css_dependencies(dir: &Path) -> Vec<String> {
-    let Ok(regex) = regex::Regex::new(
+    let Some(regex) = expression(
         r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']?~?([^"'()\s.~/:;{}][^"'()\s:;{}]*)["')]"#,
     ) else {
         return Vec::new();
@@ -2500,9 +2500,8 @@ fn flat_routes(folder: &Path, deep: bool) -> Vec<PathBuf> {
 }
 
 fn routed_files(dir: &Path) -> Vec<PathBuf> {
-    let root_directory = regex::Regex::new(r#"rootDirectory["']?\s*:\s*["'`]([^"'`]+)["'`]"#).ok();
-    let app = regex::Regex::new(r#"appDirectory["']?\s*:\s*["']([^"']+)["']"#)
-        .ok()
+    let root_directory = expression(r#"rootDirectory["']?\s*:\s*["'`]([^"'`]+)["'`]"#);
+    let app = expression(r#"appDirectory["']?\s*:\s*["']([^"']+)["']"#)
         .and_then(|pattern| {
             config_matches(
                 dir,

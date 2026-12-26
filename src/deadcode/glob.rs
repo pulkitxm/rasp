@@ -3,21 +3,59 @@
     reason = "AST, glob and graph walks mirror nested node shapes"
 )]
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use fancy_regex::Regex;
 use regex::escape;
 
-#[derive(Debug, Clone)]
-pub(crate) struct Glob {
+#[derive(Debug)]
+struct Translated {
     base: String,
-    regex: Regex,
+    pattern: String,
+    regex: OnceLock<Option<Regex>>,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct Glob(Arc<Translated>);
+
 impl Glob {
+    fn known(pattern: &str) -> Self {
+        static KNOWN: LazyLock<Mutex<HashMap<String, Glob>>> = LazyLock::new(Mutex::default);
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(glob) = known.get(pattern) {
+            return glob.clone();
+        }
+        let base = if pattern.contains('\\') {
+            ""
+        } else {
+            base_dir(pattern)
+        };
+        let glob = Self(Arc::new(Translated {
+            base: base.to_owned(),
+            pattern: pattern.to_owned(),
+            regex: OnceLock::new(),
+        }));
+        drop(known.insert(pattern.to_owned(), glob.clone()));
+        glob
+    }
+
+    fn regex(&self) -> Option<&Regex> {
+        let regex = self.0.regex.get_or_init(|| {
+            let chars: Vec<char> = self.0.pattern.chars().collect();
+            let body = translate(&chars, &mut 0, &[]);
+            Regex::new(&format!("^{body}$")).ok()
+        });
+        regex.as_ref()
+    }
+
     pub(crate) fn is_match(&self, path: &str) -> bool {
-        path.starts_with(&self.base) && self.regex.is_match(path).unwrap_or(false)
+        path.starts_with(&self.0.base)
+            && self
+                .regex()
+                .is_some_and(|regex| regex.is_match(path).unwrap_or(false))
     }
 }
 
@@ -41,13 +79,10 @@ impl Patterns {
             .strip_prefix('!')
             .map_or((false, pattern), |rest| (true, rest));
         let body = body.strip_prefix("./").unwrap_or(body);
-        let Some(regex) = compile(body) else {
-            return;
-        };
         if negated {
-            self.exclude.push(regex);
+            self.exclude.push(Glob::known(body));
         } else {
-            self.include.push(regex);
+            self.include.push(Glob::known(body));
         }
     }
 
@@ -62,18 +97,20 @@ impl Patterns {
 }
 
 pub(crate) fn compile(pattern: &str) -> Option<Glob> {
-    let chars: Vec<char> = pattern.chars().collect();
-    let mut index = 0;
-    let body = translate(&chars, &mut index, &[]);
-    let base = if pattern.contains('\\') {
-        ""
-    } else {
-        base_dir(pattern)
-    };
-    Some(Glob {
-        base: base.to_owned(),
-        regex: Regex::new(&format!("^{body}$")).ok()?,
-    })
+    let glob = Glob::known(pattern);
+    glob.regex().is_some().then_some(glob)
+}
+
+pub(crate) fn expression(pattern: &str) -> Option<regex::Regex> {
+    static KNOWN: LazyLock<Mutex<HashMap<String, Option<regex::Regex>>>> =
+        LazyLock::new(Mutex::default);
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(regex) = known.get(pattern) {
+        return regex.clone();
+    }
+    let regex = regex::Regex::new(pattern).ok();
+    drop(known.insert(pattern.to_owned(), regex.clone()));
+    regex
 }
 
 fn at(chars: &[char], index: usize) -> Option<char> {
@@ -287,6 +324,23 @@ mod tests {
         assert!(is("src/**", "src/a/b.ts"), "trailing globstar");
         assert!(is("{{a,b/},c}x", "b/x"), "nested braces");
         assert!(!is("app/**/page.ts", "apps/page.ts"), "segment boundary");
+    }
+
+    #[test]
+    fn a_glob_is_compiled_once_and_only_for_a_path_in_its_folder() {
+        let name = "one-of-its-own/**/*.{ts,tsx}".to_owned();
+        let (first, second) = (
+            Patterns::new(std::slice::from_ref(&name)),
+            Patterns::new(std::slice::from_ref(&name)),
+        );
+        let (Some(one), Some(two)) = (first.include.first(), second.include.first()) else {
+            panic!("no glob");
+        };
+        assert!(Arc::ptr_eq(&one.0, &two.0), "shared");
+        assert!(!first.matches("elsewhere/a.ts"), "outside");
+        assert!(one.0.regex.get().is_none(), "not compiled yet");
+        assert!(second.matches("one-of-its-own/a.ts"), "inside");
+        assert!(one.0.regex.get().is_some(), "compiled for both");
     }
 
     #[test]

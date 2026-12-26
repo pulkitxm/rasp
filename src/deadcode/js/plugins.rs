@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 use serde_json::Value as Json;
 
+use super::super::glob::expression;
 use super::config::PluginSetting;
 
 const DATA: &str = include_str!("../../../data/knip-plugins.json");
@@ -133,10 +134,7 @@ pub(crate) fn is_known(name: &str) -> bool {
 
 fn enabled_by(enabler: &str, deps: &BTreeSet<String>) -> bool {
     if let Some(body) = enabler.strip_prefix('/').and_then(|e| e.strip_suffix('/')) {
-        let Ok(regex) = regex::Regex::new(body) else {
-            return false;
-        };
-        deps.iter().any(|d| regex.is_match(d))
+        expression(body).is_some_and(|regex| deps.iter().any(|d| regex.is_match(d)))
     } else {
         deps.contains(enabler)
     }
