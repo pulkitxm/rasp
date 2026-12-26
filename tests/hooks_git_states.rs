@@ -350,6 +350,20 @@ fn a_commit_of_named_files_leaves_its_fixes_staged() {
     project.nothing_left();
 }
 
+#[test]
+fn a_fix_outside_a_sparse_checkout_is_staged() {
+    let project = project("pre-commit", FIX);
+    project.put("out/a.txt", "1\n");
+    project.save();
+    let sparse = ["sparse-checkout", "set", "--no-cone", "/*", "!/out/"];
+    drop(project.git(&sparse));
+    project.put("out/a.txt", "bad\n");
+    drop(project.git(&["add", "--sparse", "out/a.txt"]));
+    drop(passes(&project.commit()));
+    assert_eq!(project.git(&["show", "HEAD:out/a.txt"]), "good\n");
+    assert_eq!(project.get("out/a.txt"), "good\n");
+}
+
 #[cfg(unix)]
 fn stopped(parallel: bool, signal: rustix::process::Signal) {
     use std::os::unix::process::CommandExt as _;
