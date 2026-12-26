@@ -98,7 +98,7 @@ jobs:
     steps: *build
 
   tests-ubuntu:
-    name: Tests (ubuntu-latest, part ${{ matrix.part }} of 3)
+    name: Tests (ubuntu-latest, part ${{ matrix.part }} of ${{ strategy.job-total }})
     needs: build-ubuntu
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
@@ -142,7 +142,7 @@ jobs:
         run: >-
           cargo nextest run --cargo-metadata target/nextest/cargo-metadata.json --binaries-metadata target/nextest/binaries-metadata.json
           --workspace-remap . --target-dir-remap target
-          --profile parts --partition slice:${{ matrix.part }}/3
+          --profile parts --partition slice:${{ matrix.part }}/${{ strategy.job-total }}
       - name: Test the GitHub App token step
         if: matrix.part == 1
         shell: bash
@@ -219,7 +219,7 @@ jobs:
           retention-days: 7
 
   tests-macos:
-    name: Tests (macos-latest, part ${{ matrix.part }} of 3)
+    name: Tests (macos-latest, part ${{ matrix.part }} of ${{ strategy.job-total }})
     needs: build-macos
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: macos-latest
@@ -228,7 +228,7 @@ jobs:
     steps: *tests
 
   tests-windows:
-    name: Tests (windows-latest, part ${{ matrix.part }} of 3)
+    name: Tests (windows-latest, part ${{ matrix.part }} of ${{ strategy.job-total }})
     needs: build-windows
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: windows-latest
@@ -281,7 +281,7 @@ jobs:
     steps: *whole
 
   coverage-parts:
-    name: Coverage (part ${{ matrix.part }} of 3)
+    name: Coverage (part ${{ matrix.part }} of ${{ strategy.job-total }})
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -310,7 +310,7 @@ jobs:
         timeout-minutes: 65
         env:
           LLVM_PROFILE_FILE_NAME: rasp-%4m.profraw
-        run: cargo llvm-cov nextest --config .github/tests.toml --no-report --locked --package rasp-cli --test '*' --profile parts --partition slice:${{ matrix.part }}/3
+        run: cargo llvm-cov nextest --config .github/tests.toml --no-report --locked --package rasp-cli --test '*' --profile parts --partition slice:${{ matrix.part }}/${{ strategy.job-total }}
       - name: Collect the counts of this part
         env:
           PART: ${{ matrix.part }}
