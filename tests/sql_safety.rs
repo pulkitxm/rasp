@@ -1831,3 +1831,31 @@ fn a_filter_of_an_event_trigger_may_be_written_in_small_letters() {
         assert!(!result.contains("a,b"), "{result}");
     }
 }
+
+#[test]
+fn no_semicolon_is_put_beside_a_command_or_a_statement_in_a_comment() {
+    let mysql = "SELECT a FROM b;\n\n/*!50503 SET c = d */;\n/*M!100616 SET e = f */;\nSELECT g /*! , h */;\n";
+    for (dialect, text) in [
+        ("ansi", mysql),
+        ("mysql", mysql),
+        ("mariadb", mysql),
+        ("mysql", "SELECT a FROM b;\nSELECT c FROM d\\G\n"),
+        ("tsql", "SELECT a FROM b\nGO\nSELECT c FROM d\nGO\n"),
+        (
+            "postgres",
+            "SELECT a FROM b;\nSELECT c AS d FROM e \\gset\n",
+        ),
+        ("oracle", "SELECT a FROM b;\nSELECT c FROM d\n/\n"),
+    ] {
+        for newline in ["False", "True"] {
+            let config = format!(
+                "{}\n[sqruff:rules:convention.terminator]\nmultiline_newline = {newline}\nrequire_final_semicolon = True\n",
+                config(dialect, "CV06")
+            );
+            let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
+            let output = rasp(dir.path(), &["lint", "--fix", "."]);
+            assert_eq!(read(dir.path(), "a.sql"), text, "{dialect} {newline}");
+            assert!(!shown(&output).contains("would damage"), "{output:?}");
+        }
+    }
+}

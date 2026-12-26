@@ -401,7 +401,10 @@ impl Rule for Guarded {
                 }
             }
             "LT09" => keep_one_line_break(&mut results, context),
-            "CV06" | "ST12" => keep_client_commands(&mut results, context),
+            "CV06" | "ST12" => {
+                keep_client_commands(&mut results, context);
+                keep_ends_of_commands(&mut results, context);
+            }
             "AL09" | "ST08" if is_templated(context) => {
                 for result in &mut results {
                     result.fixes.clear();
@@ -531,6 +534,37 @@ fn keep_client_commands(results: &mut Vec<LintResult>, context: &RuleContext<'_>
     if root.raw().lines().any(sets_a_delimiter) {
         results.clear();
     }
+}
+
+fn keep_ends_of_commands(results: &mut Vec<LintResult>, context: &RuleContext<'_>) {
+    if results.is_empty() {
+        return;
+    }
+    let root = context.parent_stack.first().unwrap_or(&context.segment);
+    let (text, parts) = (root.raw(), root.get_raw_segments());
+    let tokens = Lexer::new(text, Syntax::new(context.dialect.name(), false));
+    let commands: Vec<_> = tokens
+        .filter(|token| token.kind == Kind::Raw)
+        .map(|token| token.start..token.start + token.text.len())
+        .collect();
+    let ends_a_command = |fix: &LintFix| {
+        let (anchor, edit) = match fix {
+            LintFix::CreateAfter { anchor, edit, .. } => (anchor, edit),
+            LintFix::Replace { anchor, edit, .. } if anchor.raw() != ";" => (anchor, edit),
+            _ => return false,
+        };
+        let last = anchor.get_raw_segments().pop();
+        let place = parts.iter().position(|part| Some(part) == last.as_ref());
+        let (before, behind) = parts.split_at(place.map_or(0, |place| place + 1));
+        let start = before.iter().map(|part| part.raw().len()).sum::<usize>();
+        let gap = behind.iter().take_while(|part| !part.is_code());
+        let end = start + gap.map(|part| part.raw().len()).sum::<usize>();
+        edit.iter().any(|part| part.raw() == ";")
+            && commands
+                .iter()
+                .any(|command| command.start <= end && command.end >= start)
+    };
+    results.retain(|result| !result.fixes.iter().any(ends_a_command));
 }
 
 fn is_one_column_with_a_comment(clause: &ErasedSegment) -> bool {

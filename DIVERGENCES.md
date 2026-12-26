@@ -1304,7 +1304,9 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
 - `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
 - `CV07` removes brackets only around a query that is a whole statement, and
   keeps those of `SET VAR (a, b) = (SELECT 1, 2)` in Spark SQL.
-- `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone.
+- `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone. `CV06` puts
+  no `;` beside a client command such as `GO`, `\gset` or `\G`, nor beside code in
+  a comment of MySQL such as `/*!50503 SET a = 1 */;`, which ends with its own `;`.
 - `CV10` changes quotes only in BigQuery, Hive and Impala, and keeps those of
   `ADD FILE` and `ADD JAR`. Elsewhere double quotes mean a name, or a setting can
   make them mean one, such as `ANSI_QUOTES` in MySQL and

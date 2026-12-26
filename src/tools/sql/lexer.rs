@@ -1372,7 +1372,7 @@ impl<'a> Lexer<'a> {
         let end = self.comment_end(at);
         let code = match self.byte(at + 2) {
             b'!' => self.syntax.mysql() || self.syntax.ansi(),
-            b'M' => self.syntax.mysql() && self.byte(at + 3) == b'!',
+            b'M' => (self.syntax.mysql() || self.syntax.ansi()) && self.byte(at + 3) == b'!',
             b'+' => true,
             _ => false,
         };
