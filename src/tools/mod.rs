@@ -809,7 +809,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if docker::is_dockerfile(name) && !crate::python::is_python(path) {
         return Some(Linter::Hadolint);
     }
-    if shell::embedded::holds_scripts(path) {
+    if shell::embedded::holds_scripts(path, name) {
         return Some(Linter::Scripts);
     }
     ruby::is_script(path).then_some(Linter::Rubocop)

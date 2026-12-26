@@ -66,7 +66,10 @@ struct Step {
 }
 
 fn kind(path: &Path) -> Option<Kind> {
-    let name = path.file_name()?.to_str()?;
+    kind_of(path, path.file_name()?.to_str()?)
+}
+
+fn kind_of(path: &Path, name: &str) -> Option<Kind> {
     let end = name.rsplit_once('.').map(|(_, end)| end);
     match end {
         None if matches!(name, "Makefile" | "makefile" | "GNUmakefile") => Some(Kind::Make),
@@ -116,8 +119,8 @@ fn may_hold_scripts(kind: Kind, bytes: &[u8]) -> bool {
     memchr::memmem::find(bytes, sign.as_bytes()).is_some()
 }
 
-pub(crate) fn holds_scripts(path: &Path) -> bool {
-    kind(path).is_some_and(|kind| holds(kind, path))
+pub(crate) fn holds_scripts(path: &Path, name: &str) -> bool {
+    kind_of(path, name).is_some_and(|kind| holds(kind, path))
 }
 
 pub(crate) fn is_page_with_scripts(path: &Path) -> bool {
