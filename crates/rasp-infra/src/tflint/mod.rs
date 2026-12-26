@@ -261,5 +261,6 @@ fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<F
         let ignored = annotations.get(finding.path.as_str());
         !config.is_ignorable(finding.rule) || !ignored.is_some_and(|known| known.ignores(finding))
     });
+    findings.extend(module.check_names());
     Ok(findings)
 }

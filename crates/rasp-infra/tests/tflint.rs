@@ -690,3 +690,37 @@ fn says_why_a_function_fails() -> Outcome {
     }
     Ok(())
 }
+
+#[test]
+fn a_block_with_the_wrong_number_of_names_is_an_error_beside_the_findings() -> Outcome {
+    for (index, (text, place)) in [
+        ("data \"aws_ami\" {\n}\n", "1:16"),
+        ("data {\n}\n", "1:6"),
+        ("data \"a\" \"b\" \"c\" {\n}\n", "1:14"),
+        ("ephemeral \"a\" {\n}\n", "1:15"),
+        ("provider {\n}\n", "1:10"),
+        ("provider \"a\" \"b\" {\n}\n", "1:14"),
+        ("check {\n}\n", "1:7"),
+        ("check \"a\" {\n  data \"b\" {\n  }\n}\n", "2:12"),
+        ("terraform \"x\" {\n}\n", "1:11"),
+        ("terraform {\n  backend {\n  }\n}\n", "2:11"),
+        (
+            "terraform {\n  required_providers \"x\" {\n  }\n}\n",
+            "2:22",
+        ),
+        ("variable \"a\" {\n  validation \"x\" {\n  }\n}\n", "2:14"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let root = directory(&format!("names{index}"), &[("main.tf", text)])?;
+        let found = found(&run(&root, "")?);
+        let errors: Vec<&String> = found
+            .iter()
+            .filter(|found| found.ends_with(" error"))
+            .collect();
+        assert_eq!(errors, [&format!("main.tf:{place} error")], "{text:?}");
+        assert!(found.iter().any(|found| found.contains("terraform_")));
+    }
+    Ok(())
+}
