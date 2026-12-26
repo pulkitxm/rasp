@@ -98,6 +98,7 @@ All of them are false findings of 0.1.6 or, in PowerToys, findings of a file at 
 - rust-lang/rust, the memory rows of the cargo projects, and the lints of tuist, dbt, opencode and fuel-core with their crates were explained from the sweep and from runs without crates.
 - Commands above 10 minutes that remain: `cargo clippy` on the large Rust projects, and Checkstyle on Telegram-Android (about 12 minutes here). rasp names the tool after 5 minutes in each.
 - How `rasp fmt` with an installed RuboCop treats a huge Ruby file was not looked at. No row of the sweep shows it.
+- The branch wip-sweep-slow could not be deleted: the server refused it with 403 in this session. It holds only commits that are in sweep-slow (its tip is 6a9c037), so it can go.
 
 ## Entries for eval/wide.toml
 
