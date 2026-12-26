@@ -53,6 +53,8 @@ static KEYISH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_$][\w.:-]*$
 
 static JOINED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s*(?:\+|%\s*[\[\w(])"));
 
+static OPTIONS: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\[[\w-]+\]"));
+
 static SYMBOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|[^\w:])(?::)([a-z_]\w+)"));
 
 static CONTEXT: LazyLock<Regex> =
@@ -472,9 +474,25 @@ fn scan_regex(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<
     }
     for re in [&*ATTRS, &*FORMATJS] {
         for captures in re.captures_iter(text) {
-            if let Some((key, dynamic, at)) = string_of(&captures, 1)
-                && seen_offsets.insert(at)
-            {
+            let Some((key, dynamic, at)) = string_of(&captures, 1) else {
+                continue;
+            };
+            let start = captures.get(0).map_or(0, |attribute| attribute.start());
+            let before = text.get(..start).unwrap_or_default();
+            let name = text.get(start..at).unwrap_or_default();
+            let is_an_expression = name.starts_with("v-t") || before.ends_with(':');
+            let quoted = key
+                .strip_prefix('\'')
+                .and_then(|key| key.strip_suffix('\''))
+                .filter(|key| !key.contains('\''));
+            let (key, at) = match quoted {
+                Some(inner) if is_an_expression => (inner.to_owned(), at + 1),
+                _ if is_an_expression => continue,
+                _ => (key, at),
+            };
+            let key = OPTIONS.replace(&key, "").into_owned();
+            let is_html = name.starts_with("translate") && matches!(key.as_str(), "yes" | "no");
+            if !is_html && seen_offsets.insert(at) {
                 push(key, dynamic, false, false, Vec::new(), at);
             }
         }
@@ -581,6 +599,9 @@ fn scan_regex(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<
                 if let Some(double) = captures.get(2) {
                     let inner = double.as_str();
                     let at = base + double.start();
+                    if inner.contains(['\'', '`']) {
+                        regions.push((at, inner));
+                    }
                     if is_ruby
                         && !seen_offsets.contains(&at)
                         && let Some((prefix, _)) = inner.split_once("#{")

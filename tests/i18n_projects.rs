@@ -328,6 +328,28 @@ fn a_call_with_a_context_or_a_count_uses_the_forms_of_the_key() {
 }
 
 #[test]
+fn vue_attributes_with_an_expression_are_read() {
+    let folder = project(&[
+        ("package.json", VUE),
+        (
+            "locales/en.json",
+            "{\"a\": {\"text\": \"Text\", \"path\": \"Path\", \"yes\": \"Yes\", \"none\": \"None\"}}",
+        ),
+        (
+            "src/App.vue",
+            "<template><p v-t=\"'a.text'\" translate=\"no\" /><i18n-t :keypath=\"'a.path'\" /><i18n-t :keypath=\"name.of\" /><b :label=\"ok ? 'a.yes' : ''\" /><p v-t=\"'a.gone'\" /></template>\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    let undefined = of(&found, "undefined-key");
+    assert_eq!(undefined.len(), 1, "{found:?}");
+    assert!(undefined[0].contains("`a.gone`"), "{found:?}");
+    let unused = of(&found, "unused-key");
+    assert_eq!(unused.len(), 1, "{found:?}");
+    assert!(unused[0].contains("`a.none`"), "{found:?}");
+}
+
+#[test]
 fn a_regional_overlay_is_not_the_source() {
     let folder = project(&[
         ("package.json", VUE),
