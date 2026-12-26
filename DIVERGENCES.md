@@ -3253,6 +3253,17 @@ Sass 2 rejects `$a +#{$b}`, because it could be a sum or a list of two values. P
 
 Sass accepts no line break between the two closing parentheses of `(not (...))`. Prettier 3.10.3 breaks a long condition there, and the file no longer compiles. rasp breaks only inside the inner parentheses.
 
+## Astro and Vue: a style block in indented Sass is not moved
+
+```astro
+<style lang="sass">
+.card
+  color: red
+</style>
+```
+
+Sass rejects the indented syntax when its first line is indented. prettier-plugin-astro 1.1.2 indents this block by one step, and Prettier 3.10.3 does the same in a Vue file with `vueIndentScriptAndStyle`, so the page no longer builds. rasp leaves the block as it was written in these two cases.
+
 ## Rust: files that rustfmt would damage are left alone
 
 rustfmt 1.11.0 deletes some code and comments that it does not print. rasp compares the tokens and the comments before and after, and leaves the file as it was when one is missing. It names the place, so you can move the comment or put `#[rustfmt::skip]` on the item. When the code is in a macro definition, only that definition stays as it was written, apart from its indent and the spaces at the end of code lines. The rest of the file is formatted, and rasp does not name the macro. For example, rustfmt turns this:
