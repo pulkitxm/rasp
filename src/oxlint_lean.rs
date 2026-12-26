@@ -112,6 +112,10 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((name.to_owned(), None))
 }
 
+pub(crate) const fn takes(_: &str, _: &[serde_json::Value]) -> Result<(), String> {
+    Ok(())
+}
+
 pub(crate) fn validate(_: &serde_json::Value) -> Result<()> {
     Ok(())
 }

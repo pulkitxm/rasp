@@ -13,6 +13,21 @@ use super::merge::Effective;
 use crate::config::{Config, Tree};
 use crate::diagnostic::{Diagnostic, Severity};
 
+const TARGETS: std::ops::RangeInclusive<u32> = 7..=15;
+const OLDEST_NODE: &[(&str, u32)] = &[
+    ("eslint/no-var", 6),
+    ("eslint/prefer-template", 6),
+    ("promise/prefer-await-to-then", 8),
+    ("unicorn/prefer-string-replace-all", 15),
+    ("unicorn/prefer-node-protocol", 16),
+    ("unicorn/prefer-at", 17),
+    ("unicorn/no-array-reverse", 20),
+    ("unicorn/no-array-sort", 20),
+];
+const UNUSED_NOQA: &str = "RUF100";
+const EXPECT_RULE: &str = "vitest/expect-expect";
+const EXPECT_RUNNERS: &[&str] = &["vitest", "jest", "@jest/globals", "bun-types", "@types/bun"];
+
 pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
     let mut ignored = effective.ignore_patterns.clone();
     for pattern in &project.files.exclude {
@@ -357,6 +372,7 @@ fn oxlint(
     let text = String::from_utf8(stdout).context("oxlint printed invalid UTF-8")?;
     let (found, _) = crate::pipeline::parse_lint(&text, root, root)
         .context("oxlint printed output rasp cannot read")?;
+    let mut packages = BTreeMap::new();
     Ok(found
         .into_iter()
         .map(|mut diagnostic| {
@@ -365,10 +381,140 @@ fn oxlint(
             diagnostic.source = Some("oxlint".to_owned());
             diagnostic
         })
+        .filter(|diagnostic| {
+            let path = root.join(&diagnostic.path);
+            fits_packages(root, &path, &diagnostic.rule, &mut packages)
+        })
         .collect())
 }
 
-fn ruff_config(effective: &Effective) -> Result<String> {
+#[derive(Default)]
+struct Package {
+    node: Option<u32>,
+    has_expect: bool,
+}
+
+fn oldest_node(range: &str) -> Option<u32> {
+    let oldest_in = |alternative: &str| {
+        let spaced = alternative.replace([' ', '='], "");
+        let lower = spaced.trim_start_matches(['>', '^', '~', 'v']);
+        let digits = lower.trim_start_matches(|c: char| c.is_ascii_digit());
+        lower.strip_suffix(digits)?.parse().ok()
+    };
+    range.split("||").map(oldest_in).min().flatten()
+}
+
+fn package_in(dir: &Path) -> Package {
+    let read = || {
+        let text = crate::engine::read_text(dir.join("package.json")).ok()?;
+        serde_json::from_str::<Value>(&text).ok()
+    };
+    let Some(manifest) = read() else {
+        return Package::default();
+    };
+    Package {
+        node: manifest
+            .pointer("/engines/node")
+            .and_then(Value::as_str)
+            .and_then(oldest_node),
+        has_expect: ["dependencies", "devDependencies"].iter().any(|key| {
+            let listed = manifest.get(key).and_then(Value::as_object);
+            listed.is_some_and(|names| EXPECT_RUNNERS.iter().any(|name| names.contains_key(*name)))
+        }),
+    }
+}
+
+fn fits_packages(
+    root: &Path,
+    file: &Path,
+    rule: &str,
+    known: &mut BTreeMap<PathBuf, Package>,
+) -> bool {
+    let needed = OLDEST_NODE.iter().find(|(name, _)| *name == rule);
+    if needed.is_none() && rule != EXPECT_RULE {
+        return true;
+    }
+    let dirs = file
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(root));
+    for dir in dirs {
+        let package = known
+            .entry(dir.to_path_buf())
+            .or_insert_with(|| package_in(dir));
+        match (needed, package.node) {
+            (Some((_, needed)), Some(oldest)) => return oldest >= *needed,
+            (None, _) if package.has_expect => return true,
+            _ => {}
+        }
+    }
+    needed.is_some()
+}
+
+fn oldest_python(requires: &str) -> Option<u32> {
+    let compact: String = requires.chars().filter(|c| !c.is_whitespace()).collect();
+    compact
+        .split(',')
+        .filter(|part| !part.starts_with(['<', '!']))
+        .filter_map(|part| {
+            let version = part.trim_start_matches(|c: char| !c.is_ascii_digit());
+            let minor = version.strip_prefix("3.")?;
+            let digits = minor.trim_start_matches(|c: char| c.is_ascii_digit());
+            minor.strip_suffix(digits)?.parse().ok()
+        })
+        .max()
+        .map(|minor: u32| minor.max(*TARGETS.start()))
+        .filter(|minor| TARGETS.contains(minor))
+}
+
+fn target_in(dir: &Path) -> Option<String> {
+    let table = |name: &str| {
+        let text = crate::engine::read_text(dir.join(name)).ok()?;
+        text.parse::<toml::Table>().ok()
+    };
+    let target = |table: &toml::Table| {
+        let named = table.get("target-version")?.as_str()?;
+        let minor = named.strip_prefix("py3")?.parse().ok()?;
+        TARGETS.contains(&minor).then(|| named.to_owned())
+    };
+    let named = [".ruff.toml", "ruff.toml"]
+        .into_iter()
+        .find_map(|name| target(&table(name)?));
+    if named.is_some() {
+        return named;
+    }
+    let pyproject = table("pyproject.toml")?;
+    let own = pyproject
+        .get("tool")
+        .and_then(|tool| tool.get("ruff"))
+        .and_then(toml::Value::as_table)
+        .and_then(target);
+    own.or_else(|| {
+        let requires = pyproject.get("project")?.get("requires-python")?.as_str()?;
+        Some(format!("py3{}", oldest_python(requires)?))
+    })
+}
+
+fn by_target(root: &Path, files: &[PathBuf]) -> BTreeMap<Option<String>, Vec<PathBuf>> {
+    let mut known: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
+    let mut groups: BTreeMap<Option<String>, Vec<PathBuf>> = BTreeMap::new();
+    for file in files {
+        let target = file
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .find_map(|dir| {
+                known
+                    .entry(dir.to_path_buf())
+                    .or_insert_with(|| target_in(dir))
+                    .clone()
+            });
+        groups.entry(target).or_default().push(file.clone());
+    }
+    groups
+}
+
+fn ruff_config(effective: &Effective, target: Option<&str>) -> Result<String> {
     let Some(ruff) = &effective.ruff else {
         return Ok(String::new());
     };
@@ -385,19 +531,41 @@ fn ruff_config(effective: &Effective) -> Result<String> {
     drop(lint.insert("select".to_owned(), codes(&ruff.select)));
     drop(lint.insert("ignore".to_owned(), codes(&ruff.ignore)));
     drop(table.insert("lint".to_owned(), toml::Value::Table(lint)));
+    if let Some(target) = target {
+        _ = table
+            .entry("target-version")
+            .or_insert_with(|| target.into());
+    }
     Ok(toml::to_string(&table)?)
+}
+
+fn unused_for_everyone(message: &str) -> Option<String> {
+    let (start, codes) = message.split_once('(')?;
+    let unused = codes
+        .trim_end_matches(')')
+        .split("; ")
+        .find(|part| part.starts_with("unused: "))?;
+    Some(format!("{start}({unused})"))
 }
 
 fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Diagnostic>> {
     let dir = tempfile::tempdir()?;
-    let config = dir.path().join("ruff.toml");
-    std::fs::write(&config, ruff_config(effective)?)?;
+    let mut runs = Vec::new();
+    for (at, (target, files)) in by_target(root, files).into_iter().enumerate() {
+        let config = dir.path().join(format!("{at}.toml"));
+        std::fs::write(&config, ruff_config(effective, target.as_deref())?)?;
+        runs.extend(
+            files
+                .chunks(256)
+                .map(|chunk| (config.clone(), chunk.to_vec())),
+        );
+    }
     let mut found = Vec::new();
-    for chunk in files.chunks(256) {
+    for (config, chunk) in &runs {
         let output = crate::child::rasp()?
             .arg("lint")
             .arg("--config")
-            .arg(&config)
+            .arg(config)
             .args(["--output-format", "json", "--exit-zero", "--no-cache"])
             .args(chunk.iter().map(|path| crate::engine::relative(root, path)))
             .current_dir(root)
@@ -413,11 +581,14 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
         }
         let (diagnostics, _) = crate::pipeline::parse_lint(&text, root, root)
             .context("ruff printed output rasp cannot read")?;
-        found.extend(diagnostics.into_iter().map(|mut diagnostic| {
+        found.extend(diagnostics.into_iter().filter_map(|mut diagnostic| {
             let code = diagnostic.rule.trim_start_matches("ruff/");
+            if code == UNUSED_NOQA {
+                diagnostic.message = unused_for_everyone(&diagnostic.message)?;
+            }
             diagnostic.severity = effective.ruff_level(code);
             diagnostic.source = Some("ruff".to_owned());
-            diagnostic
+            Some(diagnostic)
         }));
     }
     Ok(found)
@@ -487,6 +658,63 @@ mod tests {
             "react-hooks/exhaustive-deps"
         );
         assert_eq!(rule_id("oxlint/eslint/no-debugger"), "eslint/no-debugger");
+    }
+
+    #[test]
+    fn the_oldest_python_is_read_from_every_kind_of_requirement() {
+        for (requires, minor) in [
+            (">=3.8", Some(8)),
+            (">=3.8,<4", Some(8)),
+            (">= 3.10, < 3.13", Some(10)),
+            ("<4,>=3.9.1", Some(9)),
+            ("~=3.11", Some(11)),
+            ("==3.12.*", Some(12)),
+            (">=3.6", Some(7)),
+            (">=3.9,!=3.9.7", Some(9)),
+            ("<3.12", None),
+            (">=3", None),
+            (">=3.99", None),
+            ("", None),
+        ] {
+            assert_eq!(oldest_python(requires), minor, "{requires}");
+        }
+    }
+
+    #[test]
+    fn the_oldest_node_is_read_from_every_kind_of_range() {
+        for (range, major) in [
+            (">=10", Some(10)),
+            (">= 18.12", Some(18)),
+            ("^20.19.0 || >=22.12.0", Some(20)),
+            ("v16.x", Some(16)),
+            (">=0.8", Some(0)),
+            (">=14 <21", Some(14)),
+            ("14 || 16", Some(14)),
+            ("<21", None),
+            ("*", None),
+            ("* || >=20", None),
+        ] {
+            assert_eq!(oldest_node(range), major, "{range}");
+        }
+    }
+
+    #[test]
+    fn a_noqa_counts_as_unused_only_for_rules_that_ran() {
+        for (message, kept) in [
+            (
+                "Unused `noqa` directive (unused: `E402`)",
+                Some("Unused `noqa` directive (unused: `E402`)"),
+            ),
+            (
+                "Unused `noqa` directive (unused: `F401`; non-enabled: `D205`)",
+                Some("Unused `noqa` directive (unused: `F401`)"),
+            ),
+            ("Unused `noqa` directive (non-enabled: `D205`)", None),
+            ("Unused `noqa` directive (unknown: `WPS110`)", None),
+            ("Unused blanket `noqa` directive", None),
+        ] {
+            assert_eq!(unused_for_everyone(message).as_deref(), kept, "{message}");
+        }
     }
 
     #[test]
