@@ -47,7 +47,9 @@ fn a_program_from_the_cache_can_still_be_run() {
         "dist/**",
     );
     let cli = dir.path().join("dist/cli");
-    cached_after(dir.path(), || std::fs::remove_dir_all(dir.path().join("dist")).unwrap());
+    cached_after(dir.path(), || {
+        std::fs::remove_dir_all(dir.path().join("dist")).unwrap();
+    });
     assert_eq!(mode(&cli), 0o755, "written anew");
     std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o644)).unwrap();
     let again = run(dir.path(), &["run", "make"]);

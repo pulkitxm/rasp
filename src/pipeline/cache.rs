@@ -122,6 +122,14 @@ fn is_empty(folder: &Path) -> bool {
     std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none())
 }
 
+#[expect(
+    clippy::filetype_is_file,
+    reason = "a pipe or a socket must not be read; links are followed before"
+)]
+fn is_plain(kind: std::fs::FileType) -> bool {
+    kind.is_file()
+}
+
 fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
     let mut files: Vec<Entry> = ignore::WalkBuilder::new(dir)
         .hidden(false)
@@ -139,8 +147,8 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
         .filter_map(|entry| {
             let kind = match entry.file_type()? {
                 kind if kind.is_symlink() => Kind::Link,
-                kind if !kind.is_dir() => Kind::File,
-                _ if !honor_ignore => Kind::Folder,
+                kind if is_plain(kind) => Kind::File,
+                kind if kind.is_dir() && !honor_ignore => Kind::Folder,
                 _ => return None,
             };
             let name = entry.path().strip_prefix(dir).ok()?;
@@ -280,7 +288,9 @@ fn named_inputs(
             continue;
         };
         if !meta.is_dir() {
-            wanted.push((start.to_owned(), path));
+            if meta.is_file() {
+                wanted.push((start.to_owned(), path));
+            }
             continue;
         }
         let below = format!("{start}/");
@@ -421,9 +431,9 @@ pub(crate) fn hash_inputs(
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
     let mut files = all_inputs(dir);
-    let named = named_inputs(dir, inputs, &files);
-    if !named.is_empty() {
-        files.extend(named);
+    let in_full = named_inputs(dir, inputs, &files);
+    if !in_full.is_empty() {
+        files.extend(in_full);
         files.sort();
         files.dedup_by(|left, right| left.0 == right.0);
     }
@@ -509,7 +519,7 @@ pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     let mut env: BTreeMap<&str, String> = BTreeMap::new();
     for name in &parts.node.spec.pass_env {
         if let Some(value) = std::env::var_os(name) {
-            drop(env.insert(name, format!("{value:?}")));
+            drop(env.insert(name, hex(value.as_encoded_bytes())));
         }
     }
     for name in TOOLCHAIN {

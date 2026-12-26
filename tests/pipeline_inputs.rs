@@ -429,3 +429,35 @@ fn an_upstream_task_is_found_behind_a_package_without_it() {
         write(root, "packages/utils/src/a.js", "export const a = 2;\n");
     });
 }
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_among_the_files_does_not_stop_a_run() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "rasp.toml", "[tasks.show]\nrun = \"cat a\"\ncache = true\n");
+    write(root, "a", "one");
+    let made = Command::new("mkfifo").arg(root.join("pipe")).status();
+    assert!(made.unwrap().success());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", "show"])
+        .current_dir(root)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let ended = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status.success();
+        }
+        if started.elapsed() > std::time::Duration::from_secs(60) {
+            child.kill().unwrap();
+            _ = child.wait().unwrap();
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert!(ended, "the run waits for the pipe");
+    let again = run(root, &["run", "show"]);
+    assert!(is_cached(&again, "show"), "{again}");
+}
