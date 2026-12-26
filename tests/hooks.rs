@@ -2006,7 +2006,7 @@ fn lint_staged_without_a_config_keeps_running() {
     let (out, err) = migrate(dir.path(), &["--dry-run"]);
     assert!(out.contains("run = \"npx lint-staged\""), "{out}{err}");
     assert!(
-        err.contains("lint-staged has no config in the top folder"),
+        err.contains("note: lint-staged is called but no lint-staged config was found"),
         "{out}{err}"
     );
 }

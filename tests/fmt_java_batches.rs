@@ -40,8 +40,10 @@ fn many_files_are_split_over_the_cores_and_a_broken_one_is_named_alone() {
     let output = fmt(project.path(), &["."]);
     let said = said(&output);
     assert_eq!(output.status.code(), Some(2), "{said}");
-    assert!(said.contains("Broken.java"), "{said}");
-    assert!(!said.contains("C1.java"), "{said}");
+    let failed = said.lines().filter(|line| line.starts_with("failed "));
+    let failed: Vec<&str> = failed.collect();
+    assert_eq!(failed.len(), 1, "{said}");
+    assert!(failed[0].contains("Broken.java"), "{said}");
     for name in &names {
         let want = if name == "Broken.java" {
             broken
