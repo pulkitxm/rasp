@@ -471,7 +471,7 @@ pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
     files
         .iter()
         .filter(|file| {
-            !std::fs::read(file)
+            !rasp_write::read(file)
                 .is_ok_and(|text| shader::is_shader(&String::from_utf8_lossy(&text)))
         })
         .cloned()
@@ -488,7 +488,7 @@ pub(super) enum Flow {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let (scripts, shaders): (Vec<Script>, Vec<Skipped>) = files.par_iter().partition_map(|file| {
-        let bytes = std::fs::read(file).unwrap_or_default();
+        let bytes = rasp_write::read(file).unwrap_or_default();
         let text = String::from_utf8_lossy(&bytes);
         let rel = crate::engine::relative(root, file);
         if shader::is_shader(&text) {

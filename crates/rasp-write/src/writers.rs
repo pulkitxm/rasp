@@ -4,11 +4,13 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
+use crate::free::let_the_waiting_go_first;
 use crate::names::{Fix, put_unless_linked, together};
 use crate::room::Rooms;
 use crate::{EVERY_NAME, put};
 
 const THREADS: usize = 64;
+const OPEN_FILES_FOR_EACH: usize = 8;
 
 #[derive(Debug)]
 pub struct Unsaved {
@@ -136,6 +138,7 @@ impl Desk {
             let Ok(job) = job else {
                 return;
             };
+            let_the_waiting_go_first();
             self.save(job);
         }
     }
@@ -206,7 +209,12 @@ pub const fn has_too_many_open_files(_: &io::Error) -> bool {
 }
 
 pub(crate) fn most_threads() -> usize {
-    (open_files() / 8).clamp(1, THREADS)
+    fitting(open_files(), already_open())
+}
+
+fn fitting(most: usize, open: usize) -> usize {
+    let free = most.saturating_sub(open);
+    free.div_euclid(OPEN_FILES_FOR_EACH).clamp(1, THREADS)
 }
 
 #[cfg(unix)]
@@ -218,7 +226,37 @@ fn open_files() -> usize {
         .unwrap_or(usize::MAX)
 }
 
+#[cfg(unix)]
+fn already_open() -> usize {
+    match std::fs::read_dir("/dev/fd") {
+        Ok(open) => open.count(),
+        Err(error) if has_too_many_open_files(&error) => usize::MAX,
+        Err(_) => 0,
+    }
+}
+
 #[cfg(not(unix))]
 const fn open_files() -> usize {
     usize::MAX
+}
+
+#[cfg(not(unix))]
+const fn already_open() -> usize {
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{THREADS, fitting};
+
+    #[test]
+    fn writers_leave_numbers_of_open_files_to_the_readers() {
+        assert_eq!(fitting(16, 12), 1);
+        assert_eq!(fitting(16, 5), 1);
+        assert_eq!(fitting(32, 10), 2);
+        assert_eq!(fitting(256, 240), 2);
+        assert_eq!(fitting(256, usize::MAX), 1);
+        assert_eq!(fitting(1024, 10), THREADS);
+        assert_eq!(fitting(usize::MAX, 0), THREADS);
+    }
 }

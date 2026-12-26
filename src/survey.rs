@@ -230,6 +230,12 @@ impl ignore::ParallelVisitor for Visitor<'_> {
     fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
         match entry {
             Ok(entry) => {
+                if let Some(error) = entry
+                    .error()
+                    .filter(|error| rasp_write::refusal_in_walk(error).is_some())
+                {
+                    self.walked.errors.push(error.clone());
+                }
                 let kind = entry.file_type();
                 if let Some(trail) = &mut self.walked.trail {
                     trail.follow(entry.path(), kind.is_some_and(|kind| kind.is_dir()));
@@ -308,11 +314,30 @@ fn expected(dirs: &[PathBuf]) -> usize {
 }
 
 fn walk(dirs: &[PathBuf], vendored: bool, followed: bool, globally: bool) -> (Walked, LeftOut) {
+    let mut found = None;
+    let mut threads = python::walkers(expected(dirs));
+    drop(rasp_write::once_a_file_is_free(|| {
+        let (seen, _) = &*found.insert(walk_with(threads, dirs, vendored, followed, globally));
+        threads = 1;
+        seen.errors
+            .iter()
+            .find_map(rasp_write::refusal_in_walk)
+            .map_or(Ok(()), Err)
+    }));
+    found.unwrap_or_default()
+}
+
+fn walk_with(
+    threads: usize,
+    dirs: &[PathBuf],
+    vendored: bool,
+    followed: bool,
+    globally: bool,
+) -> (Walked, LeftOut) {
     let all = Mutex::new(Walked::new(followed));
     let skipped = Arc::new(Mutex::new(LeftOut::default()));
     if let Some(mut builder) = tools::walk_builder(dirs) {
         let left_out = Arc::clone(&skipped);
-        let threads = python::walkers(expected(dirs));
         _ = builder
             .threads(threads)
             .hidden(false)

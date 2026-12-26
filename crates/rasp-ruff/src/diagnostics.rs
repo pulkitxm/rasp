@@ -197,9 +197,20 @@ impl AddAssign for FixMap {
     }
 }
 
+pub(crate) fn source_at(
+    path: &Path,
+    source_type: SourceType,
+) -> Result<Option<SourceKind>, SourceError> {
+    let read = || match SourceKind::from_path(path, source_type) {
+        Err(SourceError::Io(error)) => Err(error),
+        read => Ok(read),
+    };
+    rasp_write::once_a_file_is_free(read)?
+}
+
 fn read_source(path: &Path, source_type: SourceType) -> Result<Option<SourceKind>, SourceError> {
     if !rasp_write::is_held(path) {
-        return SourceKind::from_path(path, source_type);
+        return source_at(path, source_type);
     }
     SourceKind::from_source_code(rasp_write::read_to_string(path)?, source_type)
 }

@@ -1398,7 +1398,8 @@ pub(crate) fn rebased(root: &Path, home: &Home, mut diagnostic: Diagnostic) -> D
 }
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
-    let mut text = std::fs::read_to_string(path)?;
+    let path = path.as_ref();
+    let mut text = rasp_write::once_a_file_is_free(|| std::fs::read_to_string(path))?;
     if text.starts_with('\u{feff}') {
         text.replace_range(..'\u{feff}'.len_utf8(), "");
     }
@@ -1554,55 +1555,8 @@ pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
     decode(read_bytes(path)?)
 }
 
-struct Patience {
-    longest: Duration,
-    once_spent: Duration,
-    is_spent: AtomicBool,
-}
-
-static UNTIL_A_FILE_IS_FREE: Patience =
-    Patience::new(Duration::from_secs(10), Duration::from_secs(1));
-const LONGEST_PAUSE: Duration = Duration::from_millis(100);
-
-impl Patience {
-    const fn new(longest: Duration, once_spent: Duration) -> Self {
-        Self {
-            longest,
-            once_spent,
-            is_spent: AtomicBool::new(false),
-        }
-    }
-
-    fn open<T>(&self, open: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
-        let started = Instant::now();
-        let mut pause = Duration::from_millis(1);
-        loop {
-            match open() {
-                Err(error) if rasp_write::has_too_many_open_files(&error) => {
-                    let longest = if self.is_spent.load(Ordering::Relaxed) {
-                        self.once_spent
-                    } else {
-                        self.longest
-                    };
-                    if started.elapsed() >= longest {
-                        self.is_spent.store(true, Ordering::Relaxed);
-                        return Err(error);
-                    }
-                    std::thread::sleep(pause);
-                    pause = LONGEST_PAUSE.min(pause * 2);
-                }
-                done => return done,
-            }
-        }
-    }
-}
-
-pub(crate) fn once_a_file_is_free<T>(open: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
-    UNTIL_A_FILE_IS_FREE.open(open)
-}
-
 pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
-    once_a_file_is_free(|| rasp_write::read(path))
+    rasp_write::read(path)
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
 }
@@ -1611,7 +1565,7 @@ pub(crate) fn read_known(path: &Path, len: u64) -> Option<Vec<u8>> {
     if let Some(held) = rasp_write::held(path) {
         return Some(held);
     }
-    once_a_file_is_free(|| read_whole(&mut std::fs::File::open(path)?, len))
+    rasp_write::once_a_file_is_free(|| read_whole(&mut std::fs::File::open(path)?, len))
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
 }
@@ -3045,36 +2999,5 @@ mod tests {
                 "tool/build/steps/run.py"
             ]
         );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_file_is_waited_for_longer_than_a_slow_start_of_a_helper() {
-        let started = std::time::Instant::now();
-        let read = super::once_a_file_is_free(|| {
-            if started.elapsed() < std::time::Duration::from_secs(2) {
-                Err(nix::errno::Errno::EMFILE.into())
-            } else {
-                Ok("text")
-            }
-        });
-        assert_eq!(read.unwrap(), "text");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn files_that_never_get_free_are_waited_for_once() {
-        let millis = std::time::Duration::from_millis;
-        let patience = super::Patience::new(millis(200), millis(0));
-        let waits = || {
-            let tries = std::cell::Cell::new(0);
-            let read = patience.open(|| -> std::io::Result<()> {
-                tries.set(tries.get() + 1);
-                Err(nix::errno::Errno::EMFILE.into())
-            });
-            assert!(rasp_write::has_too_many_open_files(&read.unwrap_err()));
-            tries.get() > 1
-        };
-        assert_eq!([waits(), waits(), waits()], [true, false, false]);
     }
 }

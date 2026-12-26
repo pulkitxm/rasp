@@ -386,13 +386,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     all
 }
 
-fn read(file: &Path) -> std::io::Result<String> {
-    crate::engine::once_a_file_is_free(|| rasp_write::read_to_string(file))
-}
-
 fn fix_and_save(root: &Path, file: &Path) -> Fixed {
     let mut fixed = Fixed::default();
-    let Ok(text) = read(file) else {
+    let Ok(text) = rasp_write::read_to_string(file) else {
         return fixed;
     };
     let refused = |reason| RefusedFix {
@@ -494,7 +490,7 @@ const MOST_RUNS: usize = 5;
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
     let replies = largest_first(files, PathBuf::as_path, |file| {
         let path = crate::engine::relative(root, file);
-        let reply = read(file).map_or_else(
+        let reply = rasp_write::read_to_string(file).map_or_else(
             |error| Reply::Failed(error.to_string()),
             |text| {
                 let shown = path.clone();

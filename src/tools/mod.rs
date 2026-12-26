@@ -1105,7 +1105,9 @@ impl<'a> Lintable<'a> {
                 .map(|file| Skipped::new(&relative(file), crate::skipped::TURNED_OFF)),
         );
         if linter == Linter::Shellcheck && !files.is_empty() {
-            off.retain(|file| std::fs::File::open(file).is_ok());
+            off.retain(|file| {
+                rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).is_ok()
+            });
             self.only_sourced.extend(off.iter().map(relative));
             files.append(&mut off);
             files.sort();
@@ -1295,11 +1297,11 @@ const TEXT_ONLY: &[Linter] = &[
 fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let reports_bytes = linter == Linter::Dart && dart::available();
     let is_text = if TEXT_ONLY.contains(&linter) && !reports_bytes {
-        std::fs::read(file).map(|bytes| engine::decode(bytes).is_some())
+        rasp_write::read(file).map(|bytes| engine::decode(bytes).is_some())
     } else if linter == Linter::Mago {
-        std::fs::read(file).map(|bytes| php::is_wide(&bytes) || !engine::is_binary(&bytes))
+        rasp_write::read(file).map(|bytes| php::is_wide(&bytes) || !engine::is_binary(&bytes))
     } else {
-        std::fs::File::open(file).map(|_| true)
+        rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).map(|_| true)
     };
     let reason = match is_text {
         Ok(true) => return None,

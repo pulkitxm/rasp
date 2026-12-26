@@ -636,7 +636,7 @@ fn few_open_files_leave_no_sql_unchecked() {
 #[test]
 fn sqruff_never_runs_inside_rasp_when_its_processes_cannot_start() {
     let dir = project(&[("a.sql", UNFORMATTED), ("b.sql", UNFORMATTED)]);
-    for args in ["fmt", "fmt --check", "lint", "lint --fix"] {
+    let ends_with_a_reason = |args: &str| {
         let mut command = Command::new("sh");
         _ = command
             .current_dir(dir.path())
@@ -649,7 +649,12 @@ fn sqruff_never_runs_inside_rasp_when_its_processes_cannot_start() {
         assert_eq!(output.status.code(), Some(2), "{args}: {text}");
         assert!(text.contains("Too many open files"), "{args}: {text}");
         assert_eq!(read(dir.path(), "b.sql"), UNFORMATTED, "{args}: {text}");
-    }
+    };
+    std::thread::scope(|scope| {
+        for args in ["fmt", "fmt --check", "lint", "lint --fix"] {
+            drop(scope.spawn(|| ends_with_a_reason(args)));
+        }
+    });
 }
 
 #[test]

@@ -183,7 +183,13 @@ impl<W: WriteColor> SearchWorker<W> {
         self.searcher.set_binary_detection(bin);
         if haystack.is_stdin() {
             self.search_reader(path, &mut io::stdin().lock())
-        } else if self.should_preprocess(path) {
+        } else {
+            rasp_write::once_a_file_is_free(|| self.search_file(path))
+        }
+    }
+
+    fn search_file(&mut self, path: &Path) -> io::Result<SearchResult> {
+        if self.should_preprocess(path) {
             self.search_preprocessor(path)
         } else if self.should_decompress(path) {
             self.search_decompress(path)

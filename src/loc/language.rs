@@ -103,7 +103,8 @@ impl Lang {
 
     pub(crate) fn from_shebang(path: &Path) -> Option<Self> {
         let mut buf = [0_u8; 128];
-        let len = std::fs::File::open(path).ok()?.read(&mut buf).ok()?;
+        let file = rasp_write::once_a_file_is_free(|| std::fs::File::open(path));
+        let len = file.ok()?.read(&mut buf).ok()?;
         let head = buf.get(..len)?;
         let line = head.split(|b| *b == b'\n').next()?;
         let line = std::str::from_utf8(line).ok()?;

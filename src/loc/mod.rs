@@ -220,7 +220,7 @@ impl Visitor<'_> {
             return;
         }
         let _ = self.found.inaccurate.entry(lang).or_default();
-        match std::fs::read(path) {
+        match rasp_write::once_a_file_is_free(|| std::fs::read(path)) {
             Ok(bytes) => {
                 let text = syntax::decode(bytes);
                 let report = Report {
