@@ -75,6 +75,7 @@ pub(super) struct Linked<'a> {
     pub(super) features: Features<'a>,
     pub(super) issues: Vec<Issue>,
     pub(super) unknown: bool,
+    pub(super) has_unknown_name: bool,
 }
 
 #[derive(Debug, Default)]
@@ -120,6 +121,7 @@ struct Linker<'p, 'a> {
     unknown: bool,
     issues: Vec<Issue>,
     keys: HashMap<usize, Found>,
+    has_unknown_name: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -333,6 +335,7 @@ impl<'a> Program<'a> {
             unknown: linked.unknown,
             issues: Vec::new(),
             keys: HashMap::new(),
+            has_unknown_name: false,
         })
     }
 
@@ -443,6 +446,10 @@ impl<'a> Program<'a> {
         found
     }
 
+    pub(super) fn has_unknown_public(&self, unit: usize) -> bool {
+        self.public_closure(unit).1
+    }
+
     fn public_closure(&self, unit: usize) -> (HashSet<usize>, bool) {
         let mut found = HashSet::new();
         let mut unknown = false;
@@ -478,6 +485,7 @@ impl<'a> Program<'a> {
             unknown: false,
             issues: Vec::new(),
             keys: HashMap::new(),
+            has_unknown_name: false,
         };
         linker.unknown = linker.visible.unknown;
         let members = (0..unit.members.len())
@@ -534,6 +542,7 @@ impl<'a> Program<'a> {
             options,
             issues: linker.issues,
             unknown: linker.unknown,
+            has_unknown_name: linker.has_unknown_name,
         })
     }
 }
@@ -674,7 +683,7 @@ impl<'a> Linker<'_, 'a> {
         };
         if !want.kinds.contains(&symbol.kind) {
             if self.unknown {
-                return Found::Unknown;
+                return self.unknown_name(want);
             }
             let full_name = self.program.full_name(symbol);
             self.wrong(span, want, symbol.kind.noun(), full_name);
@@ -689,10 +698,13 @@ impl<'a> Linker<'_, 'a> {
             .get(&symbol.unit)
             .is_some_and(|seen| seen.option_only);
         if !self.is_exported(symbol) {
+            if self.unknown {
+                return self.unknown_name(want);
+            }
             let noun = symbol.kind.noun();
             let full_name = self.program.full_name(symbol);
             self.issue(span, want, format!("found unexported {noun} `{full_name}`"));
-        } else if option_only && !want.options {
+        } else if option_only && !want.options && !self.unknown {
             self.issue(
                 span,
                 want,
@@ -718,9 +730,14 @@ impl<'a> Linker<'_, 'a> {
         self.issue(span, want, message);
     }
 
+    const fn unknown_name(&mut self, want: Want) -> Found {
+        self.has_unknown_name |= !want.quiet;
+        Found::Unknown
+    }
+
     fn missing(&mut self, span: Span, name: &str, want: Want) -> Found {
         if self.unknown {
-            return Found::Unknown;
+            return self.unknown_name(want);
         }
         self.issue(span, want, format!("cannot find `{name}` in this scope"));
         Found::Missing
@@ -839,6 +856,7 @@ impl<'a> Linker<'_, 'a> {
                 Some((_, name)) => self.resolve(scope, name, after_slash(tokens, span), ANY),
                 None => self.resolve(scope, &name, span, KEY),
             };
+            self.has_unknown_name |= found == Found::Unknown;
             self.keys.insert(span.start, found);
         }
         if let Some(value) = &field.value {

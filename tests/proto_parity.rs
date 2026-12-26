@@ -398,11 +398,16 @@ fn a_proto_import_that_only_the_build_provides_is_waited_for() {
     ]);
     let output = rasp(&root, &["lint", "."]);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(proto_findings(&root), []);
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let person = "src/main/proto/demo/person.proto";
+    let certain = |file: &str| {
+        let rule = "buf/PACKAGE_VERSION_SUFFIX".to_owned();
+        [(file.to_owned(), 3, 1, rule)]
+    };
+    assert_eq!(proto_findings(&root), certain(person));
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
     assert!(
         stderr.contains(
-            "buf did not lint 1 file, for example src/main/proto/demo/person.proto, which is waiting for an import that its build adds (line 5 imports validate/validate.proto, which is not in the project)"
+            "buf checked 1 file without an import, for example src/main/proto/demo/person.proto, which is waiting for an import that its build adds (line 5 imports validate/validate.proto, which is not in the project)"
         ),
         "{stderr}"
     );

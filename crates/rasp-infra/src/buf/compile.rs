@@ -6,6 +6,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::Absent;
 use super::eval::Evaluated;
 use super::lines::Range;
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind, Target};
@@ -40,6 +41,7 @@ pub(super) struct Compiled<'s> {
     pub(super) known: &'s HashMap<String, usize>,
     pub(super) broken: &'s [Option<(Range, String)>],
     pub(super) unknown: bool,
+    pub(super) absent: &'s Absent,
 }
 
 pub(super) struct Compiler<'p, 'a> {
@@ -63,14 +65,20 @@ impl Compiled<'_> {
             .collect()
     }
 
-    pub(super) fn targets(&self, unit: &Unit<'_>) -> Vec<Target> {
+    pub(super) fn targets(&self, unit: &Unit<'_>, external: &str) -> Vec<Target> {
+        let absent = self.absent.get(external);
         unit.imports
             .iter()
-            .map(|import| match self.known.get(&import_key(&import.path)) {
-                Some(at) if self.broken.get(*at) == Some(&None) => Target::Unit(*at),
-                Some(_) => Target::Unknown,
-                None if self.unknown => Target::Unknown,
-                None => Target::Missing,
+            .map(|import| {
+                let key = import_key(&import.path);
+                match self.known.get(&key) {
+                    Some(at) if self.broken.get(*at) == Some(&None) => Target::Unit(*at),
+                    Some(_) => Target::Unknown,
+                    None if self.unknown || absent.is_some_and(|names| names.contains(&key)) => {
+                        Target::Unknown
+                    }
+                    None => Target::Missing,
+                }
             })
             .collect()
     }
