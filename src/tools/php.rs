@@ -133,11 +133,15 @@ fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
     })
 }
 
-fn workspace(root: &Path, file: &Path) -> PathBuf {
-    file.ancestors()
-        .skip(1)
-        .take_while(|dir| dir.starts_with(root))
-        .find(|dir| dir.join("mago.toml").is_file() || dir.join("composer.json").is_file())
+fn workspace(root: &Path, folder: &Path) -> PathBuf {
+    let nearest = |names: &[&str]| {
+        folder
+            .ancestors()
+            .take_while(|dir| dir.starts_with(root))
+            .find(|dir| names.iter().any(|name| dir.join(name).is_file()))
+    };
+    nearest(&CONFIG_NAMES)
+        .or_else(|| nearest(&["composer.json"]))
         .unwrap_or(root)
         .to_path_buf()
 }
@@ -199,15 +203,19 @@ struct Position {
 
 fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
     let mut groups: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+    let mut workspaces: HashMap<&Path, PathBuf> = HashMap::new();
     for file in files {
-        let dir = workspace(root, file);
-        let rel = crate::engine::relative(&dir, file);
+        let folder = file.parent().unwrap_or(root);
+        let dir = workspaces
+            .entry(folder)
+            .or_insert_with(|| workspace(root, folder));
+        let rel = crate::engine::relative(dir, file);
         let rel = if rel.starts_with('-') {
             format!("./{rel}")
         } else {
             rel
         };
-        groups.entry(dir).or_default().push(rel);
+        groups.entry(dir.clone()).or_default().push(rel);
     }
     groups
 }
