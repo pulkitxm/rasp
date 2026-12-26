@@ -165,3 +165,61 @@ fn saves_that_take_long_leave_files_for_the_readers() {
     assert!(output.status.success(), "{}", said(&output));
     assert!(!took_the_rest, "{}", said(&output));
 }
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const TAKEN: &str = r#"
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <string.h>
+static int seen;
+DIR *opendir(const char *name) {
+    DIR *(*real)(const char *) = dlsym(RTLD_NEXT, "opendir");
+    const char *last = strrchr(name, '/');
+    if (last && !strcmp(last, "/taken") && __sync_add_and_fetch(&seen, 1) > 1) {
+        errno = EMFILE;
+        return 0;
+    }
+    return real(name);
+}
+"#;
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn a_folder_that_no_free_file_was_left_for_is_named_and_the_others_are_linted() {
+    let tools = tempfile::tempdir().unwrap();
+    let source = tools.path().join("taken.c");
+    let library = tools.path().join("taken.so");
+    std::fs::write(&source, TAKEN).unwrap();
+    let built = Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .args([&library, &source])
+        .arg("-ldl")
+        .status()
+        .unwrap();
+    assert!(built.success());
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("taken")).unwrap();
+    for (name, text) in [
+        (".oxlintrc.json", "{\"rules\":{\"no-var\":\"error\"}}\n"),
+        ("one.js", "var text = 1;\nconsole.log(text);\n"),
+        ("taken/two.js", "var text = 2;\nconsole.log(text);\n"),
+    ] {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .current_dir(dir.path())
+        .env("LD_PRELOAD", &library)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = said(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("one.js\n"), "{text}");
+    let named = text.lines().filter(|line| line.contains("taken")).count();
+    assert_eq!(named, 1, "{text}");
+}
