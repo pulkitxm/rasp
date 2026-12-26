@@ -1010,7 +1010,7 @@ fn a_module_whose_go_files_git_ignores_still_needs_go() {
 fn a_file_that_is_no_text_is_named_as_such() {
     let project = Bare::new(&[]);
     std::fs::write(project.root.join("a.dart"), b"var a = '\xe9';\n").unwrap();
-    for (args, code) in [(&["fmt", "--check"][..], 2), (&["fmt"], 0), (&["lint"], 0)] {
+    for (args, code) in [(&["fmt", "--check"][..], 2), (&["fmt"], 0), (&["lint"], 2)] {
         let ran = project.rasp(args);
         assert_eq!(ran.code, Some(code), "{args:?}: {}", ran.both());
         assert!(ran.stdout.contains("kipped"), "{args:?}: {}", ran.both());
