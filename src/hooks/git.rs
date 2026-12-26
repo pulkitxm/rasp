@@ -401,7 +401,7 @@ pub(crate) fn staged_entries(top: &Path) -> Result<Vec<Staged>> {
         "--no-renames",
         "--diff-filter=d",
     ];
-    let found = output(top, &args)?;
+    let found = look(top, &args)?.stdout;
     let items: Vec<&[u8]> = found.split(|byte| *byte == 0).collect();
     Ok(items
         .as_chunks()
