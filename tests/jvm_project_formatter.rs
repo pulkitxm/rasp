@@ -156,6 +156,28 @@ fn java_is_left_alone_when_the_build_names_another_formatter() {
 }
 
 #[test]
+fn java_is_left_alone_when_the_project_uses_prettier_for_it() {
+    let plugin = "{\"devDependencies\": {\"prettier-plugin-java\": \"2.6.0\"}}\n";
+    let file = "src/main/java/demo/App.java";
+    for (name, text) in [
+        ("package.json", plugin),
+        (".prettierrc", "plugins:\n  - prettier-plugin-java\n"),
+    ] {
+        for (rel, build) in [
+            ("pom.xml", "<project/>\n"),
+            ("build.gradle", "plugins { id 'java' }\n"),
+        ] {
+            let (_dir, root) = project(&[(rel, build), (name, text), (file, JAVA)]);
+            assert_left_alone(&root, file, "prettier-plugin-java", name);
+            assert_eq!(read(&root, file), JAVA);
+        }
+    }
+    let google = spotless("googleJavaFormat()");
+    let files = [("build.gradle", google.as_str()), ("package.json", plugin)];
+    assert_eq!(formatted(&files, OWN_ORDER), GOOGLE_ORDER);
+}
+
+#[test]
 fn an_import_order_without_a_formatter_is_named() {
     let pom = |step: &str| {
         format!(

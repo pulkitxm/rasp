@@ -94,6 +94,13 @@ const OTHER_JAVA: &[(&str, &str)] = &[
 ];
 
 const PRETTIER_JAVA: &str = "prettier-plugin-java";
+const PRETTIER_SETUPS: &[&str] = &[
+    ".prettierrc",
+    ".prettierrc.json",
+    ".prettierrc.yaml",
+    ".prettierrc.yml",
+    "package.json",
+];
 const SIGNS: &[&str] = &[
     "<eclipse",
     "JavaFormat",
@@ -738,6 +745,18 @@ fn apply(known: &mut Build, dir: &Path, change: &Change) {
     }
 }
 
+fn by_prettier(dir: &Path) -> Option<Change> {
+    let mut setups = PRETTIER_SETUPS.iter().map(|name| dir.join(name));
+    let build = setups.find(|path| text_of(path).is_ok_and(|text| text.contains(PRETTIER_JAVA)))?;
+    Some(Change {
+        formatter: Some(Java::Other(PRETTIER_JAVA)),
+        settings: Settings::default(),
+        scope: Scope::All,
+        build,
+        tool: PRETTIER_JAVA,
+    })
+}
+
 fn build_below(known: &mut Build, dir: &Path) {
     let is_anchored = ANCHORS.iter().any(|name| dir.join(name).is_file());
     let own = |(project, _): &(PathBuf, Change)| project == dir;
@@ -777,6 +796,13 @@ fn build_below(known: &mut Build, dir: &Path) {
     }
     if has_modules && known.java.is_none() {
         known.java.clone_from(&known.for_modules);
+    }
+    let has_formatter = known
+        .java
+        .as_ref()
+        .is_some_and(|java| java.formatter.is_some());
+    if let Some(change) = (!has_formatter).then(|| by_prettier(dir)).flatten() {
+        apply(known, dir, &change);
     }
 }
 
