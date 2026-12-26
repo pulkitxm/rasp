@@ -1282,3 +1282,16 @@ fn a_macro_call_that_would_lose_an_import_is_kept_and_the_rest_is_formatted() {
         "m!(n, |a| {\n    use b::C;\n    use b::D;\n    f();\n});\n"
     );
 }
+
+#[test]
+fn a_quote_and_a_comparison_in_a_comment_are_wrapped() {
+    let config = nightly("wrap_comments = true\ncomment_width = 30\n");
+    assert_eq!(
+        format(
+            "// a is one of the words and b > c is one\nfn f() {}\n// > a quote of some words that is too long\nfn g() {}\n// one of the words we need and\n// > b is one of the words\nfn h() {}\n",
+            &config
+        )
+        .unwrap(),
+        "// a is one of the words and b\n// > c is one\nfn f() {}\n// > a quote of some words\n// > that is too long\nfn g() {}\n// one of the words we need\n// and\n// > b is one of the words\nfn h() {}\n"
+    );
+}

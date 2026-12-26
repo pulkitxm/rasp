@@ -210,7 +210,7 @@ fn exact_tokens<'a>(source: &Source<'a>) -> Vec<&'a str> {
 
 pub(crate) fn digest(code: &str) -> Option<String> {
     let source = read_whole(code)?;
-    let mut parts = vec![prose(&[source.comment_texts()])];
+    let mut parts = vec![prose(&[source.comment_texts()]).replace(QUOTE, ">")];
     parts.extend(exact_tokens(&source).into_iter().map(str::to_owned));
     let rules = Rules {
         marks: &Marks::default(),
@@ -329,6 +329,8 @@ fn all_lines(chunks: &[Vec<&str>]) -> Vec<String> {
         .collect()
 }
 
+const QUOTE: &str = "\u{1}";
+
 fn prose(chunks: &[Vec<&str>]) -> String {
     let mut out = String::new();
     for line in chunks.iter().flatten().flat_map(|text| text.lines()) {
@@ -337,6 +339,9 @@ fn prose(chunks: &[Vec<&str>]) -> String {
         let quoted = line
             .strip_prefix('>')
             .filter(|quoted| quoted.is_empty() || quoted.starts_with(' '));
+        if quoted.is_some() {
+            out.push_str(QUOTE);
+        }
         out.push_str(quoted.unwrap_or(line));
         out.push(' ');
     }
@@ -344,22 +349,26 @@ fn prose(chunks: &[Vec<&str>]) -> String {
 }
 
 fn changed_prose(before: &str, after: &str) -> Option<String> {
-    let mut words = after.split_whitespace();
-    let mut rest = "";
+    let mut words = after.split_whitespace().peekable();
     for word in before.split_whitespace() {
+        if word == QUOTE {
+            _ = words.next_if(|next| matches!(*next, ">" | QUOTE));
+            continue;
+        }
+        if word == ">" && words.next_if_eq(&QUOTE).is_some() {
+            continue;
+        }
         let mut wanted = word;
         while !wanted.is_empty() {
-            if rest.is_empty() {
-                rest = words.next().unwrap_or_default();
-            }
-            let Some(left) = wanted.strip_prefix(rest).filter(|_| !rest.is_empty()) else {
+            while words.next_if_eq(&QUOTE).is_some() {}
+            let next = words.next().unwrap_or_default();
+            let Some(left) = wanted.strip_prefix(next).filter(|_| !next.is_empty()) else {
                 return Some(word.to_owned());
             };
             wanted = left;
-            rest = "";
         }
     }
-    words.next().map(str::to_owned)
+    words.find(|word| *word != QUOTE).map(str::to_owned)
 }
 
 fn movable<'a>(source: &Source<'a>, allowed: Allowed) -> Vec<Vec<&'a str>> {
