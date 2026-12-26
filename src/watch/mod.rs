@@ -931,6 +931,8 @@ impl<'a> Session<'a> {
             return Ok(());
         };
         let job = running.join();
+        let vanished = self.tree.vanished(&outcome.listed);
+        self.tell_of(vanished);
         let nothing = outcome.answers.is_empty() && outcome.failed.is_empty();
         let mut difference = Difference::default();
         difference.failures.append(&mut self.untold);

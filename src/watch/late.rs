@@ -1032,6 +1032,10 @@ fn save_again(name: &str) -> Step {
     Step::SaveAgain(name.to_owned(), How::Replaced)
 }
 
+fn remove(name: &str) -> Step {
+    Step::Remove(name.to_owned())
+}
+
 fn rename(from: &str, to: &str) -> Step {
     Step::Rename(from.to_owned(), to.to_owned())
 }
@@ -1154,6 +1158,15 @@ fn a_moved_file_leaves_its_old_name_when_only_the_new_one_is_told() {
         .at("after check", vec![])
         .at("after check", vec![rename("a.js", "z.js"), tell(&["z.js"])])
         .then(vec![save("a.js", "three"), tell(&["a.js"])]);
+}
+
+#[test]
+fn the_findings_of_a_file_that_vanished_untold_go_away() {
+    Script::new(Engine::Check, &[("a.js", "one"), ("b.js", "two")]).then(vec![
+        remove("a.js"),
+        save("b.js", "three"),
+        tell(&["b.js"]),
+    ]);
 }
 
 #[test]

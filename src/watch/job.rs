@@ -142,6 +142,7 @@ pub(super) struct Outcome {
     pub(super) answers: Vec<Answer>,
     pub(super) failed: Vec<Failure>,
     pub(super) units: Option<BTreeSet<String>>,
+    pub(super) listed: Vec<PathBuf>,
     pub(super) what: String,
     pub(super) took: Duration,
 }
@@ -403,6 +404,8 @@ impl Work {
         } else {
             self.dependents(&files)?
         };
+        outcome.listed = files;
+        outcome.listed.sort_unstable();
         outcome.took = started.elapsed();
         Some(outcome)
     }

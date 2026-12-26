@@ -129,6 +129,10 @@ impl Known {
 
 type Identity = (Option<(u64, u64)>, u64, Option<SystemTime>);
 
+fn is_same(one: &Path, two: &Path) -> bool {
+    one.as_os_str() == two.as_os_str()
+}
+
 fn file_at(path: &Path) -> Option<(u64, u64)> {
     stamp(path)?.file
 }
@@ -692,6 +696,21 @@ impl Tree {
                 _ = self.old_names.insert(path.clone());
             }
         }
+    }
+
+    pub(super) fn vanished(&self, listed: &[PathBuf]) -> Vec<PathBuf> {
+        let mut unlisted: Vec<PathBuf> = Vec::new();
+        let mut known = self.files.keys().peekable();
+        for path in listed {
+            while let Some(missing) = known.next_if(|known| !is_same(known, path) && *known < path)
+            {
+                unlisted.push(missing.clone());
+            }
+            _ = known.next_if(|known| is_same(known, path));
+        }
+        unlisted.extend(known.cloned());
+        unlisted.retain(|path| path.symlink_metadata().is_err());
+        unlisted
     }
 
     pub(super) fn old_names(&mut self) -> BTreeSet<PathBuf> {
