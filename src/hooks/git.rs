@@ -61,25 +61,46 @@ pub(crate) fn index_behind_a_partial_commit() -> Option<PathBuf> {
     (is_partial && index.is_file()).then_some(index)
 }
 
+pub(crate) const LONGEST_COMMAND: usize = if cfg!(windows) { 28_000 } else { 120_000 };
+
+pub(crate) fn batches<S: AsRef<OsStr>>(items: &[S], room: usize) -> impl Iterator<Item = &[S]> {
+    let mut left = items;
+    std::iter::from_fn(move || {
+        let mut used = 0_usize;
+        let fitting = left
+            .iter()
+            .take_while(|item| {
+                used += item.as_ref().len() + 1;
+                used <= room
+            })
+            .count();
+        let (part, rest) = left.split_at_checked(fitting.max(1))?;
+        left = rest;
+        Some(part)
+    })
+}
+
 pub(crate) fn add(top: &Path, index: Option<&Path>, files: &[PathBuf]) -> Result<()> {
-    let add = |options: &[&str]| {
+    let add = |options: &[&str], part: &[PathBuf]| {
         let mut command = git(top);
         _ = command
             .args(["--literal-pathspecs", "add", "--update"])
             .args(options)
             .arg("--")
-            .args(files);
+            .args(part);
         if let Some(index) = index {
             _ = command.env("GIT_INDEX_FILE", index);
         }
         command.output().context("cannot run git")
     };
-    let out = add(&[])?;
-    if !out.status.success() && !add(&["--sparse"])?.status.success() {
-        bail!(
-            "git cannot stage the fixes of the hook: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
+    for part in batches(files, LONGEST_COMMAND) {
+        let out = add(&[], part)?;
+        if !out.status.success() && !add(&["--sparse"], part)?.status.success() {
+            bail!(
+                "git cannot stage the fixes of the hook: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
     }
     Ok(())
 }

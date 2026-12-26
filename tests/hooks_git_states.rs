@@ -390,6 +390,54 @@ fn a_file_with_the_name_of_an_argument_is_passed_as_it_is() {
     assert_eq!(seen, "text\n");
 }
 
+const MANY: usize = 1500;
+
+fn many(parallel: bool, command: &str) -> Project {
+    let project = project_with(
+        &format!(
+            "[hooks.pre-commit]\nparallel = {parallel}\ncommands = [{{ name = 'own', run = '''{command}''' }}]\n"
+        ),
+        &[],
+    );
+    let long = "a-name-that-is-long".repeat(5);
+    for number in 0..MANY {
+        project.put(&format!("{long}-{number}"), "bad\n");
+    }
+    drop(project.git(&["add", "-A"]));
+    project
+}
+
+#[test]
+fn a_commit_of_more_files_than_fit_in_one_command_runs_it_in_parts() {
+    let command = "echo {staged_files} >> ../seen; for f in {staged_files}; do case $f in *-1499) echo good > $f;; esac; done; echo part";
+    for parallel in [true, false] {
+        let project = many(parallel, command);
+        let said = passes(&project.commit());
+        assert!(said.contains("restaged 1 fixed file"), "{said}");
+        let seen = std::fs::read_to_string(project.room.path().join("seen")).unwrap();
+        assert!(seen.lines().count() > 1, "one part, parallel = {parallel}");
+        assert_eq!(said.matches("part\n").count(), seen.lines().count());
+        let mut names: Vec<&str> = seen.split_whitespace().collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), MANY, "parallel = {parallel}");
+        let last = names.iter().find(|name| name.ends_with("-1499")).unwrap();
+        assert_eq!(project.git(&["show", &format!("HEAD:{last}")]), "good\n");
+    }
+}
+
+#[test]
+fn a_failure_in_one_part_of_a_long_list_blocks_the_commit() {
+    for parallel in [true, false] {
+        let command = "for f in {staged_files}; do case $f in *-0) exit 3;; esac; done";
+        let project = many(parallel, command);
+        let out = project.commit();
+        let said = told(&out);
+        assert!(!out.status.success(), "parallel = {parallel}: {said}");
+        assert!(said.contains("fail own exit 3"), "{said}");
+    }
+}
+
 #[cfg(unix)]
 fn stopped(parallel: bool, signal: rustix::process::Signal) {
     use std::os::unix::process::CommandExt as _;

@@ -504,6 +504,30 @@ fn fill(run: &str, files: &[(&str, Vec<String>)]) -> String {
     })
 }
 
+fn within_the_limit(run: &str, files: &[(&str, Vec<String>)]) -> Vec<String> {
+    let whole = fill(run, files);
+    let length = |files: &[String]| files.iter().map(|file| file.len() + 1).sum::<usize>();
+    let longest = files.iter().max_by_key(|(_, files)| length(files));
+    let Some((name, names)) = longest.filter(|_| whole.len() > git::LONGEST_COMMAND) else {
+        return vec![whole];
+    };
+    let times = run.matches(name).count();
+    let others = whole.len().saturating_sub(times * length(names));
+    let room = git::LONGEST_COMMAND.saturating_sub(others) / times.max(1);
+    if room == 0 {
+        return vec![whole];
+    }
+    git::batches(names, room)
+        .map(|part| {
+            let parts: Vec<(&str, Vec<String>)> = files
+                .iter()
+                .map(|(other, all)| (*other, if other == name { part } else { all }.to_vec()))
+                .collect();
+            fill(run, &parts)
+        })
+        .collect()
+}
+
 #[derive(Debug)]
 enum Plan {
     Skip(String),
@@ -512,7 +536,7 @@ enum Plan {
 
 #[derive(Debug)]
 struct Prepared {
-    script: String,
+    scripts: Vec<String>,
     dir: PathBuf,
     env: Vec<(String, String)>,
     restage: Vec<PathBuf>,
@@ -643,7 +667,7 @@ fn plan(
     let selected = used_files.then(|| (crate::skipped::IGNORE_UNKNOWN.to_owned(), "1".to_owned()));
     let set = command.env.iter().map(|(k, v)| (k.clone(), v.clone()));
     Ok(Plan::Run(Prepared {
-        script: fill(&script, &filled),
+        scripts: within_the_limit(&script, &filled),
         dir,
         env: selected.into_iter().chain(set).collect(),
         restage,
@@ -688,11 +712,16 @@ fn path_with_rasp() -> Option<std::ffi::OsString> {
     std::env::join_paths(entries).ok()
 }
 
-fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<ProcessTree> {
+fn spawn(
+    ctx: &Context<'_>,
+    prepared: &Prepared,
+    script: &str,
+    capture: bool,
+) -> Result<ProcessTree> {
     let mut command = Command::new(shell());
     _ = command
         .arg("-c")
-        .arg(&prepared.script)
+        .arg(script)
         .arg(ctx.hook)
         .args(ctx.args)
         .current_dir(&prepared.dir)
@@ -760,13 +789,22 @@ fn run_sequential(
             Plan::Run(prepared) => {
                 announce(style, &label)?;
                 let started = Instant::now();
-                let status = spawn(ctx, &prepared, false)?.wait()?;
-                if status.success() {
+                let mut failure = None;
+                for script in &prepared.scripts {
+                    let status = spawn(ctx, &prepared, script, false)?.wait()?;
+                    if !status.success() {
+                        _ = failure.get_or_insert(status.code());
+                    }
+                    if failure.is_some() && fail_fast || is_interrupted() {
+                        break;
+                    }
+                }
+                if let Some(code) = failure {
+                    stop = fail_fast;
+                    Status::Failed(started.elapsed(), code)
+                } else {
                     restage.extend(prepared.restage);
                     Status::Passed(started.elapsed())
-                } else {
-                    stop = fail_fast;
-                    Status::Failed(started.elapsed(), status.code())
                 }
             }
         };
@@ -790,8 +828,11 @@ struct Running {
     index: usize,
     child: ProcessTree,
     started: Instant,
-    readers: Vec<std::thread::JoinHandle<Vec<u8>>>,
-    restage: Vec<PathBuf>,
+    readers: [std::thread::JoinHandle<Vec<u8>>; 2],
+    prepared: Prepared,
+    left: std::vec::IntoIter<String>,
+    output: Vec<u8>,
+    failure: Option<Option<i32>>,
 }
 
 fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
@@ -815,15 +856,18 @@ fn run_parallel(
     for (index, (label, plan)) in plans.into_iter().enumerate() {
         let status = match plan {
             Plan::Skip(reason) => Status::Skipped(reason),
-            Plan::Run(prepared) => {
-                let mut child = spawn(ctx, &prepared, true)?;
-                let readers = vec![drain(child.take_stdout()), drain(child.take_stderr())];
+            Plan::Run(mut prepared) => {
+                let mut left = std::mem::take(&mut prepared.scripts).into_iter();
+                let (child, readers) = captured(ctx, &prepared, &left.next().unwrap_or_default())?;
                 running.push(Running {
                     index,
                     child,
                     started: Instant::now(),
                     readers,
-                    restage: prepared.restage,
+                    prepared,
+                    left,
+                    output: Vec::new(),
+                    failure: None,
                 });
                 Status::NotRun
             }
@@ -850,13 +894,28 @@ fn run_parallel(
                 }
                 None => still.push(job),
                 Some(status) => {
-                    let elapsed = job.started.elapsed();
-                    let result = if status.success() {
-                        restage.append(&mut job.restage);
-                        Status::Passed(elapsed)
-                    } else {
+                    if !status.success() {
                         failed = true;
-                        Status::Failed(elapsed, status.code())
+                        _ = job.failure.get_or_insert(status.code());
+                    }
+                    let next = job.left.next().filter(|_| !(failed && fail_fast));
+                    if let Some(script) = next {
+                        let (child, readers) = captured(ctx, &job.prepared, &script)?;
+                        job.child = child;
+                        let before = std::mem::replace(&mut job.readers, readers);
+                        job.output.extend(before.into_iter().flat_map(read_whole));
+                        still.push(job);
+                        continue;
+                    }
+                    let elapsed = job.started.elapsed();
+                    let is_cut_short = job.left.len() > 0;
+                    let result = match job.failure {
+                        Some(code) => Status::Failed(elapsed, code),
+                        None if is_cut_short => Status::NotRun,
+                        None => {
+                            restage.append(&mut job.prepared.restage);
+                            Status::Passed(elapsed)
+                        }
                     };
                     finish_job(&mut outcomes, job, result);
                 }
@@ -870,15 +929,27 @@ fn run_parallel(
     Ok(outcomes)
 }
 
+fn captured(
+    ctx: &Context<'_>,
+    prepared: &Prepared,
+    script: &str,
+) -> Result<(ProcessTree, [std::thread::JoinHandle<Vec<u8>>; 2])> {
+    let mut child = spawn(ctx, prepared, script, true)?;
+    let readers = [drain(child.take_stdout()), drain(child.take_stderr())];
+    Ok((child, readers))
+}
+
+fn read_whole(reader: std::thread::JoinHandle<Vec<u8>>) -> Vec<u8> {
+    reader.join().unwrap_or_default()
+}
+
 fn finish_job(outcomes: &mut [Outcome], job: Running, status: Status) {
-    let output: Vec<u8> = job
-        .readers
-        .into_iter()
-        .flat_map(|reader| reader.join().unwrap_or_default())
-        .collect();
     if let Some(outcome) = outcomes.get_mut(job.index) {
         outcome.status = status;
-        outcome.output = output;
+        outcome.output = job.output;
+        outcome
+            .output
+            .extend(job.readers.into_iter().flat_map(read_whole));
     }
 }
 
@@ -916,10 +987,10 @@ fn restage_files(top: &Path, candidates: &[PathBuf], dirty: &BTreeSet<PathBuf>) 
         return Ok(0);
     }
     let files: Vec<&OsStr> = files.iter().map(|file| file.as_os_str()).collect();
-    let diff = ["diff", "--name-only", "-z", "--"].map(OsStr::new);
-    let changed = git::names(top, &[&diff[..], &files].concat())?;
-    if changed.is_empty() {
-        return Ok(0);
+    let mut changed = Vec::new();
+    for part in git::batches(&files, git::LONGEST_COMMAND) {
+        let diff = ["diff", "--name-only", "-z", "--"].map(OsStr::new);
+        changed.extend(git::names(top, &[&diff[..], part].concat())?);
     }
     git::add(top, None, &changed)?;
     if let Some(index) = git::index_behind_a_partial_commit() {
