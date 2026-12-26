@@ -401,6 +401,38 @@ fn links_to_headings_of_mdx_are_not_reported() {
 }
 
 #[test]
+fn links_to_headings_behind_a_byte_order_mark_and_in_a_folder_are_checked() {
+    if official().is_none() {
+        return;
+    }
+    let (_dir, root) = project();
+    std::fs::create_dir_all(root.join("docs/more")).unwrap();
+    let write = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
+    write(
+        "docs/a.md",
+        "[a](marked.md#first) [b](marked.md#gone) [c](more/#inside) [d](more/#gone)\n",
+    );
+    write("docs/marked.md", "\u{feff}# First\n");
+    write("docs/more/README.md", "# Inside\n");
+    let missing = || -> Vec<String> {
+        let (_, messages) = rasp_findings(&root);
+        let mut missing: Vec<String> = messages
+            .iter()
+            .filter_map(|message| message.strip_prefix("Cannot find fragment: "))
+            .filter(|target| target.contains("marked") || target.contains("more"))
+            .map(str::to_owned)
+            .collect();
+        missing.sort_unstable();
+        missing
+    };
+    let gone = ["docs/marked.md#gone", "docs/more#gone"];
+    assert_eq!(missing(), gone);
+    assert_eq!(missing(), gone);
+    write("docs/more/README.md", "# Other\n");
+    assert_eq!(missing(), [gone[0], gone[1], "docs/more#inside"]);
+}
+
+#[test]
 fn a_report_file_in_the_config_is_not_written() {
     if official().is_none() {
         return;

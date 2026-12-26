@@ -3135,6 +3135,15 @@ links that work. rasp leaves these links out until `root_dir` is set in
 `links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known` in
 `tests/links_parity.rs`.
 
+## Markdown links: headings behind a byte order mark and in a folder count
+
+`[Setup](docs/#setup)` leads to the heading in `docs/README.md`, which GitHub
+shows for the folder. lychee 0.24.2 reports it as missing, and it does not find
+the first heading of a file that starts with a byte order mark. rasp finds
+both. Test:
+`links_to_headings_behind_a_byte_order_mark_and_in_a_folder_are_checked` in
+`tests/links_parity.rs`.
+
 ## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
 
 actionlint 1.7.12 gives these steps to pyflakes when it is installed and skips them otherwise, so its findings depend on the machine. rasp checks them with the Pyflakes rules that `rasp lint` uses for `.py` files. The finding names the rule and the place in the script:
