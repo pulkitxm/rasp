@@ -734,6 +734,13 @@ pub(crate) fn source_type(ext: &str) -> Option<SourceType> {
     SourceType::from_extension(ext).ok()
 }
 
+fn searched_as_text(rel: &str, reason: &str) {
+    crate::skipped::warn(
+        std::path::Path::new(rel),
+        &format!("{rel} is {reason}, so its keys are searched as plain text"),
+    );
+}
+
 pub(crate) fn scan_blocks(
     rel: &str,
     text: &str,
@@ -742,10 +749,13 @@ pub(crate) fn scan_blocks(
     functions: &HashSet<String>,
     segments: Option<&HashSet<String>>,
 ) -> Option<Vec<Usage>> {
-    if blocks
+    let too_deep = blocks
         .iter()
-        .any(|block| crate::deadcode::is_too_deep(block.source))
-    {
+        .find(|block| crate::deadcode::is_too_deep(block.source));
+    if let Some(block) = too_deep {
+        let jsx = block.source_type.is_jsx();
+        let reason = crate::nesting::script_too_deep(block.source.as_bytes(), jsx);
+        searched_as_text(rel, reason.as_deref().unwrap_or("nested too deeply"));
         return None;
     }
     crate::deadcode::with_room(text, || {
@@ -766,10 +776,7 @@ fn usages(
     for block in blocks {
         let jsx = block.source_type.is_jsx();
         if let Some(reason) = crate::nesting::script_too_deep(block.source.as_bytes(), jsx) {
-            crate::skipped::warn(
-                std::path::Path::new(rel),
-                &format!("{rel} is {reason}, so its keys are searched as plain text"),
-            );
+            searched_as_text(rel, &reason);
             return None;
         }
         let allocator = Allocator::default();

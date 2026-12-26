@@ -196,6 +196,10 @@ fn translations_are_checked_next_to_deep_scripts() {
             levels > 20_000,
             "{levels}: {text}"
         );
+        assert!(
+            text.contains("so its keys are searched as plain text"),
+            "{levels}: {text}"
+        );
     }
 }
 
