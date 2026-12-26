@@ -483,3 +483,40 @@ fn a_list_of_packages_that_picks_nothing_is_an_error() {
         assert!(!shown.contains("passed"), "{shown}");
     }
 }
+
+#[test]
+fn an_input_whose_name_holds_brackets_is_read() {
+    let repo = repo();
+    let dir = repo.path();
+    let task = |name: &str, inputs: &str| {
+        format!("[tasks.{name}]\nrun = \"echo {name}\"\ncache = true\ninputs = [{inputs}]\n")
+    };
+    let config = [
+        task("page", r#""app/[id]/page.tsx""#),
+        task("folder", r#""app/[id]""#),
+        task("below", r#""app/[id]/**""#),
+        task("rest", r#""app/[[...rest]]/*.tsx""#),
+        task("ignored", r#""app/[id]/made.txt""#),
+        task("class", r#""lib/[ab].ts""#),
+        task("without", r#""app/**", "!app/[id]""#),
+    ]
+    .concat();
+    write(dir, "rasp.toml", &config);
+    write(dir, ".gitignore", "made.txt\n");
+    let page = "app/[id]/page.tsx";
+    for id in ["page", "folder", "below"] {
+        write(dir, page, "1");
+        runs_again(dir, id, || write(dir, page, "2"));
+    }
+    write(dir, "app/[[...rest]]/page.tsx", "1");
+    runs_again(dir, "rest", || {
+        write(dir, "app/[[...rest]]/page.tsx", "2");
+    });
+    write(dir, "app/[id]/made.txt", "1");
+    runs_again(dir, "ignored", || write(dir, "app/[id]/made.txt", "2"));
+    write(dir, "lib/a.ts", "1");
+    runs_again(dir, "class", || write(dir, "lib/a.ts", "2"));
+    drop(run(dir, &["run", "without"]));
+    write(dir, page, "3");
+    assert!(is_cached(&run(dir, &["run", "without"]), "without"));
+}
