@@ -735,6 +735,10 @@ A repair that would delete a comment together with code is left out as well. Two
 
 The npm package of oxlint 1.98.0 runs the ESLint plugins that `jsPlugins` names. rasp runs every built-in rule, names the rules of `jsPlugins` that it left out in a warning, and exits as if they had found nothing. It reports no unused disable comment then and does not change `oxlint-suppressions.json`, because either may belong to a rule that did not run. A rule of a plugin that is neither built in nor in `jsPlugins` is an error, as in the npm package.
 
+## JavaScript: a template of `htm` keeps the case of its attributes
+
+Prettier 3.10.3 reads every `` html`...` `` as HTML, where the case of a name does not count, and writes `tabIndex` as `tabindex`. rasp does the same. The library `htm` makes elements of React or Preact from such a template, and there the names are properties: React focuses `<input autoFocus />` and not `<input autofocus />`. In a file that imports `htm`, such as `import { html } from "htm/preact"`, rasp keeps the names of tags and attributes as written.
+
 ## JavaScript: a template tag that is a statement stays on its line
 
 A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript reads the tag as a block inside a block, and Prettier 3.10.3 writes it over five lines:

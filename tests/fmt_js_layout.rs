@@ -793,3 +793,28 @@ fn declarations_that_are_the_body_of_a_loop_break_as_elsewhere() {
 fn a_comment_alone_in_the_dependencies_of_a_hook_breaks_the_call() {
     matches_prettier("hook-comment-in-empty-dependencies.js");
 }
+
+#[test]
+fn known_names_in_an_html_template_are_lowercase() {
+    matches_prettier("html-template-names.js");
+}
+
+#[test]
+fn an_htm_template_keeps_the_case_of_its_properties() {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for module in ["htm", "htm/preact", "https://esm.sh/htm@3.1.1/react"] {
+        let text = format!(
+            "import {{ html }} from \"{module}\";\nconst a = html`<input autoFocus tabIndex=${{i}} />`;\n"
+        );
+        assert_eq!(
+            format_stdin(rasp, &["fmt"], "a.js", &text),
+            text,
+            "{module}"
+        );
+    }
+    let lit = "import { html } from \"lit-html\";\nconst a = html`<input autoFocus />`;\n";
+    assert_eq!(
+        format_stdin(rasp, &["fmt"], "a.js", lit),
+        lit.replace("autoFocus", "autofocus")
+    );
+}
