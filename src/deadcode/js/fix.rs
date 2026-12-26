@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use anyhow::{Context as _, Result};
@@ -12,6 +12,8 @@ use crate::write::{Fix, Seen};
 #[derive(Debug, Clone)]
 pub(crate) struct Removal {
     pub(crate) path: PathBuf,
+    pub(crate) file: String,
+    pub(crate) name: String,
     pub(crate) digest: u128,
     pub(crate) kind: Kind,
     pub(crate) ranges: Vec<(u32, u32)>,
@@ -159,18 +161,26 @@ impl Plan {
         save(fixes, checked.map(PathBuf::as_path), unsaved)
     }
 
-    pub(crate) fn retain(&mut self, issues: &[Issue]) {
+    pub(crate) fn retain(&mut self, root: &Path, issues: &[Issue]) {
         let kinds: BTreeSet<Kind> = issues.iter().map(|i| i.kind).collect();
-        if !kinds.contains(&Kind::Files) {
-            self.files.clear();
-        }
-        self.exports.retain(|r| kinds.contains(&r.kind));
-        let shown = |section: &str| {
-            (section == "dependencies" && kinds.contains(&Kind::Dependencies))
-                || (section == "devDependencies" && kinds.contains(&Kind::DevDependencies))
+        let shown: BTreeSet<(Kind, &str, &str)> = issues
+            .iter()
+            .map(|i| (i.kind, i.file.as_str(), i.name.as_str()))
+            .collect();
+        self.files.retain(|(path, _)| {
+            let file = super::rel_path(root, path);
+            shown.contains(&(Kind::Files, &file, &file))
+        });
+        self.exports
+            .retain(|r| shown.contains(&(r.kind, &r.file, &r.name)));
+        let kind = |section: &str| match section {
+            "dependencies" => Kind::Dependencies,
+            _ => Kind::DevDependencies,
         };
-        self.dependencies.retain(|(_, section, _)| shown(section));
-        self.kept.retain(|section| shown(section));
+        self.dependencies.retain(|(path, section, name)| {
+            shown.contains(&(kind(section), &super::rel_path(root, path), name))
+        });
+        self.kept.retain(|section| kinds.contains(&kind(section)));
     }
 
     pub(crate) fn apply(&self, types: &BTreeSet<String>, remove_files: bool) -> Result<Applied> {

@@ -3258,6 +3258,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 if !export.fix.is_empty() {
                     plan.exports.push(fix::Removal {
                         path: node.path.clone(),
+                        file: node.rel.clone(),
+                        name: export.name.clone(),
                         digest: node.module.digest,
                         kind,
                         ranges: export.fix.clone(),
@@ -3642,7 +3644,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             .is_some_and(|l| l == "warn")
             || (issue.kind == Kind::Cycles && !config.rules.contains_key("cycles"));
     }
-    plan.retain(&issues);
+    plan.retain(root, &issues);
     Ok(Analysis {
         issues,
         fixes: plan,

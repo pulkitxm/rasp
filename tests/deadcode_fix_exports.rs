@@ -105,3 +105,22 @@ fn a_module_without_exports_stays_a_module() {
     assert_eq!(read(&dir, "idle.ts"), idle);
     assert_eq!(read(&dir, "list.ts"), "const c = 1;\n\nexport {};\n");
 }
+
+#[test]
+fn a_finding_that_the_configuration_hides_is_not_fixed() {
+    let lib = "export const used = 1;\nexport const idle = 2;\n";
+    let dir = fix(&[
+        ("knip.json", r#"{"ignoreIssues":{"hidden.ts":["exports"]}}"#),
+        (
+            "index.ts",
+            "import { used } from './hidden';\nimport { used as shown } from './shown';\nconsole.log(used, shown);\n",
+        ),
+        ("hidden.ts", lib),
+        ("shown.ts", lib),
+    ]);
+    assert_eq!(read(&dir, "hidden.ts"), lib);
+    assert_eq!(
+        read(&dir, "shown.ts"),
+        lib.replace("export const idle", "const idle")
+    );
+}
