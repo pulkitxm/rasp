@@ -289,3 +289,14 @@ fn a_task_of_a_package_runs_again_when_the_lockfile_changes() {
         write(root, "package-lock.json", "{\"lockfileVersion\": 3}");
     });
 }
+
+#[test]
+fn a_task_of_a_package_runs_again_when_the_package_moves() {
+    let dir = workspace(
+        "[tasks.build]\nrun = \"pwd\"\nworkspaces = true\ninputs = [\"src/**\"]\n",
+    );
+    let root = dir.path();
+    runs_again(root, "build#ui", || {
+        std::fs::rename(root.join("packages/ui"), root.join("apps/ui")).unwrap();
+    });
+}

@@ -325,8 +325,8 @@ fn node_key(
         dep_keys,
         inputs: inputs_hash.clone(),
         config: ring.loaded.config_text.clone(),
-        extra: shared_by_packages(ring.graph, node)?
-            .into_iter()
+        extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
+            .chain(shared_by_packages(ring.graph, node)?)
             .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
