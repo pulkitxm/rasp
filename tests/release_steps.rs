@@ -384,3 +384,35 @@ const FILES: &str = "manifests/p/Pulkitxm/Rasp/9.9.9/Pulkitxm.Rasp.installer.yam
 manifests/p/Pulkitxm/Rasp/9.9.9/Pulkitxm.Rasp.locale.en-US.yaml
 manifests/p/Pulkitxm/Rasp/9.9.9/Pulkitxm.Rasp.yaml
 ";
+
+#[test]
+fn an_open_winget_pull_request_moves_after_a_failure_half_way() {
+    let release = winget();
+    write(&release.path("pending"), "7 pulkitxm-rasp-9.9.8 9.9.8\n");
+    write(&release.path("refuse-pukbot"), "pr edit");
+    assert!(!submit(&release).status.success());
+    assert_eq!(in_fork(&release, "pulkitxm-rasp-9.9.8"), FILES);
+    std::fs::remove_file(release.path("refuse-pukbot")).unwrap();
+    let output = submit(&release);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(in_fork(&release, "pulkitxm-rasp-9.9.8"), FILES);
+    assert_eq!(
+        read(&release.path("pukbot")),
+        "commit create\npr edit\npr edit\n"
+    );
+}
+
+#[test]
+fn a_new_winget_pull_request_is_opened_after_a_failure_half_way() {
+    let release = winget();
+    write(&release.path("refuse-pukbot"), "pr create");
+    assert!(!submit(&release).status.success());
+    std::fs::remove_file(release.path("refuse-pukbot")).unwrap();
+    let output = submit(&release);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(in_fork(&release, "pulkitxm-rasp-9.9.9"), FILES);
+    assert_eq!(
+        read(&release.path("pukbot")),
+        "ref create\ncommit create\npr create\npr create\n"
+    );
+}
