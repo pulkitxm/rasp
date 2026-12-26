@@ -965,7 +965,7 @@ fn decode(bytes: &[u8]) -> Result<String> {
 }
 
 fn is_test_file(path: &Path) -> bool {
-    let text = path.to_string_lossy();
+    let text = separators(&path.to_string_lossy());
     ["*/test/*", "*/tests/*", "*/test*.py", "*[-_]test.py"]
         .iter()
         .filter_map(|p| fnmatch(p, false))
@@ -1337,6 +1337,15 @@ mod tests {
         ));
         let messages: Vec<&str> = found.iter().map(|f| f.0.as_str()).collect();
         assert_eq!(messages, ["unused import 'unused'"]);
+    }
+
+    #[test]
+    fn a_folder_of_tests_is_known_by_the_separators_of_every_system() {
+        let file = |names: [&str; 3]| is_test_file(&names.iter().collect::<PathBuf>());
+        assert!(file(["shop", "tests", "prices.py"]));
+        assert!(file(["shop", "src", "test_prices.py"]));
+        assert!(file(["shop", "src", "prices_test.py"]));
+        assert!(!file(["shop", "src", "prices.py"]));
     }
 
     #[test]
