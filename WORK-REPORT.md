@@ -8,6 +8,7 @@ Work in progress. Base: main at ca7944cbe with train-67-2 at 0b970b23c merged in
 | --- | --- | --- |
 | migrate-far | 759dbfedf | WORK-REPORT.md on migrate-far |
 | any-system | 698a61a31 | WORK-REPORT.md on any-system |
+| watch-first-look | b9bd10316 | WORK-REPORT.md on watch-first-look |
 
 ## Conflicts, and how both sides stay in force
 
@@ -19,3 +20,9 @@ Work in progress. Base: main at ca7944cbe with train-67-2 at 0b970b23c merged in
 
 - `rasp init --ci github` (migrate-far) asked git for the default branch without the function `look`, so settings of the project were not turned off. It uses `look` now, and `the_git_settings_of_a_project_start_no_program` runs the command.
 - The folder of the Lighthouse worker was still made in the folder that TMPDIR names, also when that is missing (any-system repaired the other places). Test: `a_temporary_folder_that_is_missing_does_not_stop_the_audit`.
+
+## Tested so far
+
+- The 59 new or changed tests of the first three branches: 30 runs on idle cores, no failure.
+- Whole workspace at f9a3d00f7: 9271 tests. 13 tests of `swift_parity` failed because the folder of SwiftLint in the container was empty; with the tool in place they pass. `a_temporary_folder_that_is_missing_does_not_stop_the_audit` failed because its site had no page; it has one now, passes, and fails without the repair in `src/child.rs`.
+- Instruction count at f9a3d00f7 against main: every command between -0.7% and +0.3%.
