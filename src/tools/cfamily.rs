@@ -1578,6 +1578,8 @@ impl Tidy<'_> {
                 .or_else(|| (!only_warned()).then(|| super::reason(output)))
         } else if failed && placed.is_none() {
             unplaced().or_else(crashed)
+        } else if !failed && !is_a_report(&stdout) {
+            Some("clang-tidy printed something that is no report".to_owned())
         } else {
             None
         };
@@ -1634,6 +1636,13 @@ impl Tidy<'_> {
 const UNREAD: &str = "could not be read: ";
 
 const TOO_MANY_ERRORS: &str = "too many errors emitted";
+
+fn is_a_report(stdout: &str) -> bool {
+    let is_finding = |line: &str| {
+        line.ends_with(']') && (line.contains("warning: ") || line.contains("error: "))
+    };
+    stdout.trim().is_empty() || stdout.lines().any(is_finding)
+}
 
 fn lacks_removed_arg(stderr: &str) -> bool {
     stderr

@@ -69,6 +69,13 @@ fn mago_that_says_nothing_is_told() {
 }
 
 #[test]
+fn clang_tidy_that_prints_no_report_is_told() {
+    let project = project(&[("main.c", b"int a;\n")]);
+    stand_in(&project, "clang-tidy", "echo 'this is no result'");
+    assert_refused(&rasp(&project, &["lint"]), "clang-tidy");
+}
+
+#[test]
 fn a_source_with_a_zero_byte_is_named() {
     let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
     for command in ["check", "spell"] {
