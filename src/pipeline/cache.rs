@@ -123,7 +123,8 @@ fn tracked_but_ignored(dir: &Path) -> Vec<String> {
             .unwrap_or_else(PoisonError::into_inner)
             .entry(top.to_path_buf())
             .or_insert_with(|| {
-                let mut paths = crate::hooks::git::paths(top, &args).unwrap_or_default();
+                let found = crate::hooks::git::look(top, &args).map(|found| found.stdout);
+                let mut paths = crate::hooks::git::listed(&found.unwrap_or_default());
                 paths.sort_unstable();
                 paths.into()
             }),

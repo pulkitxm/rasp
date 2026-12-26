@@ -58,8 +58,8 @@ fn compare(top: &Path, base: &str, form: &str) -> Result<Compared> {
     if base.starts_with('-') {
         bail!("`{base}` is not a git revision to compare with");
     }
-    match git::output(top, &["diff", "-z", form, "--no-renames", base, "--"]) {
-        Ok(found) => Ok(Compared::With(items(&found))),
+    match git::look(top, &["diff", "-z", form, "--no-renames", base, "--"]) {
+        Ok(found) => Ok(Compared::With(items(&found.stdout))),
         Err(_)
             if matches!(base, "HEAD" | "@")
                 && !git::succeeds(top, &["rev-parse", "-q", "--verify", "HEAD"]) =>
@@ -74,7 +74,7 @@ fn compare(top: &Path, base: &str, form: &str) -> Result<Compared> {
 }
 
 pub(crate) fn untracked(top: &Path) -> Result<Untracked> {
-    let found = git::answer(top, &["ls-files", "-z", "--others", "--exclude-standard"])?;
+    let found = git::look(top, &["ls-files", "-z", "--others", "--exclude-standard"])?;
     let unreadable = String::from_utf8_lossy(&found.stderr)
         .lines()
         .filter_map(|line| line.strip_prefix(UNREADABLE)?.rsplit_once("': "))
@@ -90,7 +90,7 @@ pub(crate) fn untracked(top: &Path) -> Result<Untracked> {
 }
 
 fn files(top: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
-    let found = git::output(top, args)?;
+    let found = git::look(top, args)?.stdout;
     Ok(items(&found).iter().map(|name| top.join(name)).collect())
 }
 

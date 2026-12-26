@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
 
@@ -91,12 +92,89 @@ pub(crate) fn is_elsewhere(top: &Path, entries: &HashMap<PathBuf, Entry>) -> boo
     }
 }
 
-pub(crate) fn output<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Vec<u8>> {
-    Ok(answer(dir, args)?.stdout)
+const PROGRAMS: &str = r"^(core\.(fsmonitor|sshcommand|askpass|gitproxy|alternaterefscommand)|filter\..*\.(clean|smudge|process|required)|hook\..*\.command|credential\.(.*\.)?helper|remote\..*\.uploadpack|protocol\.(.*\.)?allow)$";
+
+fn without_program(key: &str, value: &str) -> Vec<String> {
+    let (whole, name) = key.rsplit_once('.').unwrap_or((key, ""));
+    let section = key.split('.').next().unwrap_or_default();
+    match (section, name) {
+        ("core", "fsmonitor") if matches!(value, "true" | "false" | "1" | "0") => Vec::new(),
+        ("core", "sshcommand") => vec![format!("{key}=ssh")],
+        ("filter", "required") => vec![format!("{key}=false")],
+        ("filter", _) => vec![format!("{key}="), format!("{whole}.required=false")],
+        ("hook", _) => vec![format!("{whole}.enabled=false")],
+        ("remote", _) => vec![format!("{key}=git-upload-pack")],
+        ("protocol", _) => vec!["protocol.ext.allow=never".to_owned()],
+        _ => vec![format!("{key}=")],
+    }
 }
 
-pub(crate) fn answer<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Output> {
-    let out = git(dir)
+fn programs_of_the_project(dir: &Path) -> Result<Vec<String>> {
+    let ask = |scope: &[&str]| {
+        git(dir)
+            .arg("config")
+            .args(scope)
+            .args(["-z", "--get-regexp", PROGRAMS])
+            .output()
+            .context("cannot run git")
+    };
+    let mut found = ask(&["--show-scope"])?;
+    let has_scopes = found.status.code() != Some(129);
+    if !has_scopes {
+        found = ask(&[])?;
+    }
+    let text = String::from_utf8_lossy(&found.stdout);
+    let mut fields = text.split_terminator('\0');
+    let mut settings = Vec::new();
+    while let Some(mut field) = fields.next() {
+        if has_scopes {
+            let is_own = matches!(field, "local" | "worktree");
+            field = fields.next().unwrap_or_default();
+            if !is_own {
+                continue;
+            }
+        }
+        let (key, value) = field.split_once('\n').unwrap_or((field, "true"));
+        if key.contains(['=', char::REPLACEMENT_CHARACTER]) {
+            bail!("the git settings of this project hold `{key}`, which rasp cannot turn off");
+        }
+        settings.extend(without_program(key, value));
+    }
+    Ok(settings)
+}
+
+pub(crate) fn runs_nothing(dir: &Path) -> Result<Vec<String>> {
+    type Known = Mutex<HashMap<PathBuf, Arc<[String]>>>;
+    static KNOWN: OnceLock<Known> = OnceLock::new();
+    let mut known = KNOWN
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let settings = if let Some(settings) = known.get(dir) {
+        Arc::clone(settings)
+    } else {
+        let settings: Arc<[String]> = programs_of_the_project(dir)?.into();
+        Arc::clone(known.entry(dir.to_path_buf()).or_insert(settings))
+    };
+    drop(known);
+    Ok(std::iter::once("core.hooksPath=/dev/null")
+        .chain(settings.iter().map(String::as_str))
+        .flat_map(|setting| ["-c".to_owned(), setting.to_owned()])
+        .collect())
+}
+
+pub(crate) fn look<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Output> {
+    let mut command = git(dir);
+    _ = command.args(runs_nothing(dir)?);
+    answered(command, args)
+}
+
+pub(crate) fn output<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Vec<u8>> {
+    Ok(answered(git(dir), args)?.stdout)
+}
+
+fn answered<S: AsRef<OsStr>>(mut command: Command, args: &[S]) -> Result<Output> {
+    let out = command
         .arg("--literal-pathspecs")
         .args(args)
         .output()
@@ -135,7 +213,8 @@ pub(crate) struct Entry {
 }
 
 pub(crate) fn index(top: &Path) -> Result<HashMap<PathBuf, Entry>> {
-    Ok(output(top, &["ls-files", "-z", "-v", "-s"])?
+    Ok(look(top, &["ls-files", "-z", "-v", "-s"])?
+        .stdout
         .split(|byte| *byte == 0)
         .filter_map(|line| {
             let tab = line.iter().position(|byte| *byte == b'\t')?;
@@ -152,12 +231,13 @@ pub(crate) fn index(top: &Path) -> Result<HashMap<PathBuf, Entry>> {
 pub(crate) fn staged(top: &Path, file: &Path) -> Result<Vec<u8>> {
     let mut object = OsString::from(":0:");
     object.push(crate::slash::path_buf(inside(top, file)));
-    output(top, &[OsStr::new("cat-file"), OsStr::new("blob"), &object])
+    Ok(look(top, &[OsStr::new("cat-file"), OsStr::new("blob"), &object])?.stdout)
 }
 
 pub(crate) fn ignored_or_filtered(top: &Path, file: &Path) -> Result<bool> {
     let file = inside(top, file).as_os_str();
     let ignored = git(top)
+        .args(runs_nothing(top)?)
         .args(["check-ignore", "-q", "--no-index", "--"])
         .arg(Path::new(".").join(file))
         .env_remove("GIT_LITERAL_PATHSPECS")
@@ -165,7 +245,7 @@ pub(crate) fn ignored_or_filtered(top: &Path, file: &Path) -> Result<bool> {
         .status()
         .context("cannot run git")?;
     let named = ["filter", "working-tree-encoding"].map(OsStr::new);
-    let attributes = output(
+    let attributes = look(
         top,
         &[
             OsStr::new("check-attr"),
@@ -175,7 +255,8 @@ pub(crate) fn ignored_or_filtered(top: &Path, file: &Path) -> Result<bool> {
             OsStr::new("--"),
             file,
         ],
-    )?;
+    )?
+    .stdout;
     Ok(ignored.success()
         || attributes
             .split(|byte| *byte == 0)
@@ -239,11 +320,15 @@ pub(crate) fn name(bytes: &[u8]) -> PathBuf {
 }
 
 pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
-    Ok(output(dir, args)?
+    Ok(listed(&output(dir, args)?))
+}
+
+pub(crate) fn listed(names: &[u8]) -> Vec<String> {
+    names
         .split(|b| *b == 0)
         .filter(|item| !item.is_empty())
         .map(|item| String::from_utf8_lossy(item).into_owned())
-        .collect())
+        .collect()
 }
 
 pub(crate) fn ignored(dir: &Path, files: &[&str]) -> Result<Vec<String>> {

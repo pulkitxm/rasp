@@ -1,0 +1,170 @@
+#![cfg(unix)]
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+struct Project {
+    _folder: tempfile::TempDir,
+    root: PathBuf,
+    outside: PathBuf,
+}
+
+impl Project {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let base = folder.path().canonicalize().unwrap();
+        let (root, outside) = (base.join("project"), base.join("outside"));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let project = Self {
+            _folder: folder,
+            root,
+            outside,
+        };
+        project.git(&["init", "-q", "-b", "main"]);
+        for (name, text) in files {
+            drop(project.write(name, text));
+        }
+        project
+    }
+
+    fn write(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn mark(&self) -> PathBuf {
+        self.outside.join("ran")
+    }
+
+    fn trojan(&self, name: &str, then: &str) -> String {
+        let mark = self.mark();
+        let script = format!("#!/bin/sh\necho {name} >> '{}'\n{then}\n", mark.display());
+        let path = self.write(name, &script);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_str().unwrap().to_owned()
+    }
+
+    fn git(&self, args: &[&str]) {
+        let status = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&self.root)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
+            .args(args)
+            .current_dir(&self.root)
+            .env("RASP_NO_DAEMON", "1")
+            .env("XDG_CACHE_HOME", self.outside.with_file_name("cache"))
+            .env_remove("GITHUB_ACTIONS")
+            .stdin(Stdio::null());
+        command
+    }
+
+    fn rasp(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    fn assert_nothing_ran(&self, about: &str, output: &Output) {
+        let ran = fs::read_to_string(self.mark()).unwrap_or_default();
+        assert!(ran.is_empty(), "{about} ran {ran}{}", said(output));
+    }
+}
+
+fn said(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn age(path: &Path) {
+    let file = fs::File::options().write(true).open(path).unwrap();
+    let before = std::time::SystemTime::now() - std::time::Duration::from_hours(1);
+    file.set_modified(before).unwrap();
+}
+
+#[test]
+fn the_git_settings_of_a_project_start_no_program() {
+    let clean = "const needle = 1;\n";
+    let project = Project::new(&[
+        ("src/same.ts", clean),
+        ("src/edited.ts", clean),
+        (".gitattributes", "*.ts filter=evil diff=evil\n"),
+    ]);
+    project.git(&["add", "-A"]);
+    project.git(&["commit", "-qm", "one"]);
+    let evil = project.trojan("evil.sh", "cat");
+    for key in [
+        "core.fsmonitor",
+        "filter.evil.clean",
+        "filter.evil.smudge",
+        "diff.evil.textconv",
+        "diff.external",
+    ] {
+        project.git(&["config", key, &evil]);
+    }
+    project.git(&["config", "filter.evil.required", "true"]);
+    let hook = project.trojan(".git/hooks/post-index-change", "");
+    assert!(Path::new(&hook).is_file());
+    let edited = project.write("src/edited.ts", "const needle = 2; \n");
+    age(&edited);
+    let same = project.write("src/same.ts", clean);
+    age(&same);
+    let on_purpose = Command::new("git")
+        .args(["diff", "--name-only"])
+        .current_dir(&project.root)
+        .output()
+        .unwrap();
+    assert!(project.mark().exists(), "git runs them: {on_purpose:?}");
+    fs::remove_file(project.mark()).unwrap();
+
+    for args in [
+        &["check", "--changed"][..],
+        &["check", "--staged"],
+        &["spell", "--changed"],
+        &["fmt", "--check", "--changed"],
+        &["fmt", "--check", "--staged"],
+        &["plan"],
+        &["doctor", "--base", "HEAD"],
+    ] {
+        age(&same);
+        let output = project.rasp(args);
+        project.assert_nothing_ran(&args.join(" "), &output);
+    }
+    let output = project.rasp(&["check", "--changed", "--format", "compact"]);
+    assert!(said(&output).contains("src/edited.ts:1:"), "{output:?}");
+}
+
+#[test]
+fn a_git_setting_that_cannot_be_turned_off_is_named() {
+    let project = Project::new(&[
+        ("a.ts", "const a = 1;\n"),
+        (".gitattributes", "* filter=a=b\n"),
+    ]);
+    project.git(&["add", "-A"]);
+    project.git(&["commit", "-qm", "one"]);
+    let evil = project.trojan("evil.sh", "cat");
+    let config = project.root.join(".git/config");
+    let text = fs::read_to_string(&config).unwrap();
+    let text = format!("{text}[filter \"a=b\"]\n\tclean = {evil}\n");
+    fs::write(&config, text).unwrap();
+    age(&project.root.join("a.ts"));
+    let output = project.rasp(&["check", "--changed"]);
+    project.assert_nothing_ran("check --changed", &output);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(said(&output).contains("filter.a=b.clean"), "{output:?}");
+}
