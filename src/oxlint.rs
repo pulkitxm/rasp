@@ -11,6 +11,7 @@ use oxlint::cli::{
 };
 
 use crate::diagnostic::Fix;
+use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
 use crate::style::plural;
 use oxc_linter::{FixKind, PossibleFixes};
@@ -277,6 +278,17 @@ fn runner(command: LintCommand) -> CliRunner {
         oxc_linter::see_messages_with(see);
     }
     oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
+    oxc_linter::leave_files_with(|path, text| {
+        let jsx = path
+            .extension()
+            .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
+        depth::is_too_deep(text, depth::Syntax::Script { jsx }).then(|| {
+            format!(
+                "nested more than {} levels deep, too deep to lint",
+                depth::MAX_NESTING
+            )
+        })
+    });
     CliRunner::new(command, None)
 }
 

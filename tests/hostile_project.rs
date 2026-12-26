@@ -382,6 +382,7 @@ fn a_file_of_endless_nesting_ends_no_run() {
         ("fmt", ".prettierrc.json5", &config),
         ("fmt", "biome.json", &config),
         ("fmt", "deep.md", &deep("> ")),
+        ("lint", "deep.js", &deep("(")),
     ] {
         let project = Project::new(&[("a.ts", "const a = 1;\n"), (name, text)]);
         let output = project.rasp(&[command]);
