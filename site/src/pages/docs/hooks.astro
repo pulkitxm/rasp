@@ -41,14 +41,14 @@ const sections: Section[] = [
   {
     title: "Which files a command gets",
     blocks: [
-      "A command receives files only through placeholders in its `run` string. rasp replaces each one with shell-quoted paths. If a placeholder expands to nothing after filtering, the command is skipped with `no matching files`.",
+      "A command receives files only through placeholders in its `run` string. rasp replaces each one with shell-quoted paths. If a placeholder expands to nothing after filtering, the command is skipped with `no matching files`. Symbolic links and submodules are left out, because a command would follow them to files that you did not stage. A list that is too long for one command runs the command several times, each time with a part of the files.",
       {
         table: {
           head: ["Placeholder", "Expands to"],
           rows: [
             [
               "`{staged_files}`",
-              "Files added, copied, modified or renamed in the index. Deleted files are left out.",
+              "Files added, copied, modified, renamed or turned from a link into a file in the index. Deleted files are left out.",
             ],
             [
               "`{push_files}`",
@@ -57,7 +57,7 @@ const sections: Section[] = [
             ["`{all_files}`", "Every tracked file that exists on disk."],
             [
               "`{files}`",
-              "The natural list for the hook: staged files for pre-commit, pre-merge-commit, prepare-commit-msg and commit-msg; pushed files for pre-push; files that changed between the two commits for post-checkout on a branch switch (and none for a file checkout), files that changed between `ORIG_HEAD` and `HEAD` for post-merge and post-rewrite; every tracked file for other hooks. With `rasp hooks run --all-files`, every tracked file.",
+              "The natural list for the hook: staged files for pre-commit, pre-merge-commit, prepare-commit-msg and commit-msg; pushed files for pre-push; files that changed between the two commits for post-checkout on a branch switch (and none for a file checkout), files that changed between `ORIG_HEAD` and `HEAD` for post-merge and for post-rewrite after a rebase, and between the old and the new commit for post-rewrite after `git commit --amend`; every tracked file for other hooks. With `rasp hooks run --all-files`, every tracked file.",
             ],
             ["`{0}`", "All hook arguments, quoted and joined with spaces."],
             [
@@ -85,7 +85,7 @@ const sections: Section[] = [
         code: "error: a hook changed lines on or right next to your unstaged edits; src/math.ts is as you left it and only the staged version has the changes of the hook, commit again to use it",
       },
       "What you save in a partly staged file while the hooks run is never thrown away, but rasp cannot tell it from the work of a hook. When the hooks pass, it is staged and committed with their fixes. When it is not staged, it is merged into your file, or, if it touches the same lines as your unstaged edits, moved to a folder under `rasp-kept` in the git directory. rasp names that file, puts your unstaged edits back and never deletes it. On a file system without hard links that cannot move a file without replacing another, such as a VirtualBox shared folder, a save at the very instant your unstaged edits are put back can be replaced.",
-      "If rasp is killed while the commands run, your files are still in the `rasp-unstaged` folder of the git directory, under the same paths. rasp refuses to run hooks while that folder exists, so nothing is lost by accident: move the files back and delete the folder. Each worktree has its own folder.",
+      "When you press Ctrl-C or something ends rasp with a signal, rasp puts your unstaged edits back and the hook fails, so the commit does not go through. If rasp is killed with SIGKILL while the commands run, your files are still in the `rasp-unstaged` folder of the git directory, under the same paths. rasp refuses to run hooks while that folder exists, so nothing is lost by accident: move the files back and delete the folder. Each worktree has its own folder.",
     ],
   },
   {

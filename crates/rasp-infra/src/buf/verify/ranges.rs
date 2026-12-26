@@ -250,6 +250,9 @@ impl Verifier<'_, '_> {
         for (extend, found) in unit.extends.iter().zip(&self.linked.extendees) {
             let Found::Symbol(symbol) = found else {
                 for member in &extend.members {
+                    if *found == Found::Unknown && self.fits_a_message_set(*member) {
+                        continue;
+                    }
                     self.member_number(*member, Numbers::Field);
                 }
                 continue;
@@ -289,6 +292,15 @@ impl Verifier<'_, '_> {
         let mut known = self.held.borrow_mut();
         let new = || Rc::new(Held::new(unit, symbol.at, kind));
         Rc::clone(known.entry(symbol).or_insert_with(new))
+    }
+
+    fn fits_a_message_set(&self, at: usize) -> bool {
+        let member = self.unit.members.get(at).and_then(|member| member.def);
+        let value = member.and_then(|def| def.value.as_ref());
+        value.is_some_and(|value| {
+            let number = Numbers::Set.read(self.tokens(), value, false, false);
+            matches!(number, Number::Good(_))
+        })
     }
 
     fn member_number(&mut self, at: usize, kind: Numbers) -> Option<(i128, Span)> {
