@@ -10,6 +10,8 @@ Work in progress. Base: main at ca7944cbe with train-67-2 at 0b970b23c merged in
 | any-system | 698a61a31 | WORK-REPORT.md on any-system |
 | watch-first-look | b9bd10316 | WORK-REPORT.md on watch-first-look |
 | i18n-schema-env-far | b22057c16 | WORK-REPORT.md on i18n-schema-env-far |
+| fuzz-all | 3a2d1fe5a | WORK-REPORT.md on fuzz-all |
+| ci-minutes | 55660dece | WORK-REPORT.md on ci-minutes |
 
 ## Conflicts, and how both sides stay in force
 
@@ -17,6 +19,12 @@ Work in progress. Base: main at ca7944cbe with train-67-2 at 0b970b23c merged in
 - `src/migrate/eslint.rs`: an `.eslintrc` is read with the limit for deep nesting (train) and, when it is no JSON5, as YAML without its comments (migrate-far). `src/migrate/mod.rs` reads `biome.json` with the same limit, which migrate-far did not know.
 - `src/engine.rs`, `relative`: a path below a folder whose name is not UTF-8 is shown short (any-system), and a path that is not below the project is shown without the long form of Windows (train).
 - i18n-schema-env-far stands on options-honest too. Only its own work was taken: first its commits up to 13fb04770, then those after its merges of main. `src/hooks/git.rs`, `src/hooks/run.rs`, `src/i18n/mod.rs` and `src/i18n/check.rs` conflicted where it carried the older form of options-honest or of main; the form of the train stays there.
+- fuzz-all and the train both brought a limit for deep nesting. One of each stays:
+  - Settings in JSON are read by `src/deep_json.rs` (fuzz-all, 500 levels) everywhere. The `json5` of `src/fmt/depth.rs` (train) is gone, and its callers in `src/migrate/mod.rs` and `src/migrate/eslint.rs` use the other one. The message holds the words that the tests of both sides look for: "nested more than 500 levels deep, too deep to read".
+  - `src/fmt/depth.rs`: `is_script_deeper_than` with the quick count `most_levels` stays as it is in the train. The function of fuzz-all with the same purpose for chains of operators is called `is_chain_longer_than`. Both use one helper, `levels`, and the scanner has one field `limit`.
+  - The linter has one hook that leaves a file out, `leave_files_with` of the train. The second one of fuzz-all (`refuse_texts_with` in `crates/rasp-oxc-linter`) did not go in. `src/oxlint.rs` asks both questions in the one hook, so a script that either side refuses is refused.
+  - The price that fuzz-all names stays: a script with a chain of more than 1,000 `else if` or 12,000 operators is named as not checked, with exit code 2, also where the release build could have read it.
+- ci-minutes touched no line that the others changed, except in WORK-REPORT.md. The tools for the parity tests are now in `scripts/install-parity-tools.sh`: a version that another batch changes in `.github/actions/parity-tools/action.yml` belongs there.
 
 ## Faults found in the joined code, and fixes
 
