@@ -2612,3 +2612,13 @@ fn a_file_in_a_new_folder_is_formatted_through_a_link_too() {
     let edits = client.format(&path).unwrap();
     assert_eq!(apply_lines(text, &edits), "x = 'a'\n");
 }
+
+#[test]
+fn an_editor_that_miscounts_line_endings_sends_the_whole_text() {
+    let dir = project(&[]);
+    for (name, change) in [("helix", 1), ("Neovim", 2), ("Visual Studio Code", 2)] {
+        let client = Client::start_as(dir.path(), &json!({}), name);
+        let sync = &client.ready()["capabilities"]["textDocumentSync"];
+        assert_eq!(sync["change"], change, "{name}: {sync}");
+    }
+}

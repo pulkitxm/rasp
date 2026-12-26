@@ -119,8 +119,9 @@ pub(super) fn serve() -> Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     };
     let encoding = Encoding::negotiate(&names(&params, "/capabilities/general/positionEncodings"));
+    let client = params.pointer("/clientInfo/name").and_then(Value::as_str);
     let result = InitializeResult {
-        capabilities: offered(encoding),
+        capabilities: offered(encoding, client),
         server_info: Some(ServerInfo {
             name: "rasp".to_owned(),
             version: Some(env!("CARGO_PKG_VERSION").to_owned()),
@@ -185,13 +186,18 @@ pub(super) fn serve() -> Result<ExitCode> {
     Ok(code)
 }
 
-fn offered(encoding: Encoding) -> ServerCapabilities {
+fn offered(encoding: Encoding, client: Option<&str>) -> ServerCapabilities {
+    let miscounts_returns = client == Some("helix");
     ServerCapabilities {
         position_encoding: Some(encoding.kind()),
         text_document_sync: Some(TextDocumentSyncCapability::Options(
             TextDocumentSyncOptions {
                 open_close: Some(true),
-                change: Some(TextDocumentSyncKind::INCREMENTAL),
+                change: Some(if miscounts_returns {
+                    TextDocumentSyncKind::FULL
+                } else {
+                    TextDocumentSyncKind::INCREMENTAL
+                }),
                 save: Some(TextDocumentSyncSaveOptions::SaveOptions(SaveOptions {
                     include_text: Some(false),
                 })),
