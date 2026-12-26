@@ -23,6 +23,7 @@ use crate::{
     context::LintContext,
     fixer::{RuleFix, RuleFixer},
     rule::Rule,
+    utils::pad_fix_with_token_boundary,
 };
 use const_eval::{ConstEval, is_array_from, is_new_typed_array, is_surely_new};
 
@@ -496,10 +497,10 @@ fn check_useless_clone<'a>(
                     return;
                 }
                 ctx.diagnostic_with_fix(clone(span, is_array, name), |fixer| {
-                    fixer.replace(
-                        array_or_obj_span,
-                        format!("{}.fill()", fixer.source_range(spread_elem.argument.span())),
-                    )
+                    let value = fixer.source_range(spread_elem.argument.span());
+                    let mut value = format!("{value}.fill()");
+                    pad_fix_with_token_boundary(ctx.source_text(), array_or_obj_span, &mut value);
+                    fixer.replace(array_or_obj_span, value)
                 });
                 return;
             }
@@ -512,12 +513,10 @@ fn check_useless_clone<'a>(
 
         let needs_parentheses = needs_parentheses(node, &spread_elem.argument, ctx);
         ctx.diagnostic_with_fix(clone(span, is_array, name), |fixer| {
-            if needs_parentheses {
-                let value = fixer.source_range(spread_elem.argument.span());
-                fixer.replace(array_or_obj_span, format!("({value})"))
-            } else {
-                fix_by_removing_array_spread(fixer, &array_or_obj_span, spread_elem)
-            }
+            let value = fixer.source_range(spread_elem.argument.span());
+            let mut value = if needs_parentheses { format!("({value})") } else { value.to_owned() };
+            pad_fix_with_token_boundary(ctx.source_text(), array_or_obj_span, &mut value);
+            fixer.replace(array_or_obj_span, value)
         });
     }
 }
@@ -953,6 +952,13 @@ fn test() {
         ("[...foo.values().filter(Boolean)]", "[...foo.values().filter(Boolean)]"),
         ("[...arr.reduce((a, b) => a.push(b), [])]", "[...arr.reduce((a, b) => a.push(b), [])]"),
         ("[...new Array(...foo)]", "[...new Array(...foo)]"),
+        ("[...new Array(3).map(a)]", "[...new Array(3).map(a)]"),
+        ("[...a ? new Array(3) : []]", "[...a ? new Array(3) : []]"),
+        ("[...[1, , 2].map(a)]", "[...[1, , 2].map(a)]"),
+        ("foo = { ...(a ? { get b() {} } : {}) }", "foo = { ...(a ? { get b() {} } : {}) }"),
+        ("foo = { ...(a ? { __proto__: b } : {}) }", "foo = { ...(a ? { __proto__: b } : {}) }"),
+        ("() => { return[...Object.keys(foo)] }", "() => { return Object.keys(foo) }"),
+        ("typeof[...new Array(3)]", "typeof new Array(3).fill()"),
         ("[...new Array('a')]", "[...new Array('a')]"),
         ("foo(...[], a)", "foo(...[], a)"),
         ("foo(a, ...[])", "foo(a, ...[])"),

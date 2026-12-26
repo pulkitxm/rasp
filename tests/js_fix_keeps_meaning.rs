@@ -249,3 +249,35 @@ it('a', async () => { expect(await b, 'a reason').toBe(1); });
 ";
     assert_eq!(fixed_file("a.test.js", config, source), source);
 }
+
+#[test]
+fn a_repair_keeps_the_word_before_it_apart() {
+    let rule = "unicorn/no-useless-spread";
+    for (source, expected) in [
+        (
+            "export function a(x) { return[...Object.keys(x)]; }\n",
+            "export function a(x) { return Object.keys(x); }\n",
+        ),
+        (
+            "export async function a(x) { return await[...Object.keys(x)]; }\n",
+            "export async function a(x) { return await Object.keys(x); }\n",
+        ),
+        (
+            "export function a(x) { return{...Object.fromEntries(x)}; }\n",
+            "export function a(x) { return Object.fromEntries(x); }\n",
+        ),
+    ] {
+        assert_eq!(fixed_by(rule, "a.js", source), expected);
+    }
+}
+
+#[test]
+fn a_copy_that_fills_holes_or_reads_getters_stays() {
+    let source = "export const a = (f) => [...new Array(3).map(f)];
+export const b = (c) => [...(c ? new Array(3) : [])];
+export const c = (f) => [...[1, , 2].map(f)];
+export const d = (c, f) => ({ ...(c ? { get a() { return f(); } } : {}) });
+";
+    let rule = "unicorn/no-useless-spread";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+}
