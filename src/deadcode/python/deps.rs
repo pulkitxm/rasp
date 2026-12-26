@@ -4,7 +4,8 @@ use std::sync::LazyLock;
 
 use rayon::prelude::*;
 use ruff_python_ast::statement_visitor::{StatementVisitor, walk_stmt};
-use ruff_python_ast::{Expr, Stmt};
+use ruff_python_ast::{Expr, Mod, PySourceType, Stmt};
+use ruff_python_parser::{ParseOptions, parse_unchecked};
 use ruff_text_size::Ranged;
 
 use super::super::report::Finding;
@@ -263,6 +264,21 @@ fn ignored_rules(source: &str, line: usize) -> Vec<String> {
         })
 }
 
+const PYTHON_MAGICS: [&str; 6] = ["capture", "prun", "python", "python3", "time", "timeit"];
+
+fn runs_python(cell: &str) -> bool {
+    let first = cell.lines().find(|line| !line.trim().is_empty());
+    first
+        .and_then(|line| line.trim_start().strip_prefix("%%"))
+        .is_none_or(|magic| {
+            let mut words = magic.split_whitespace();
+            let name = words.next().unwrap_or_default();
+            PYTHON_MAGICS.contains(&name)
+                || (matches!(name, "file" | "writefile")
+                    && words.any(|word| Path::new(word).extension().is_some_and(|ext| ext == "py")))
+        })
+}
+
 fn notebook_code(raw: &str) -> String {
     let Ok(notebook) = serde_json::from_str::<serde_json::Value>(raw) else {
         return String::new();
@@ -285,9 +301,9 @@ fn notebook_code(raw: &str) -> String {
             Some(serde_json::Value::String(text)) => text.clone(),
             _ => String::new(),
         };
+        let is_python = runs_python(&text);
         for line in text.lines() {
-            let trimmed = line.trim_start();
-            if !(trimmed.starts_with('%') || trimmed.starts_with('!')) {
+            if is_python {
                 out.push_str(line);
             }
             out.push('\n');
@@ -329,15 +345,20 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 None
             });
             let raw = raw.unwrap_or_default();
+            let mut visitor = Imports::default();
             let source = if path.extension().is_some_and(|e| e == "ipynb") {
-                notebook_code(&raw)
+                let source = notebook_code(&raw);
+                let options = ParseOptions::from(PySourceType::Ipynb);
+                if let Mod::Module(module) = parse_unchecked(&source, options).syntax() {
+                    visitor.visit_body(&module.body);
+                }
+                source
             } else {
+                if let Ok(parsed) = ruff_python_parser::parse_module(&raw) {
+                    visitor.visit_body(&parsed.syntax().body);
+                }
                 raw
             };
-            let mut visitor = Imports::default();
-            if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
-                visitor.visit_body(&parsed.syntax().body);
-            }
             let file = path
                 .strip_prefix(cwd)
                 .unwrap_or(path)

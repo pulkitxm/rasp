@@ -158,6 +158,19 @@ struct Target {
     root: PathBuf,
     discovered: bool,
     python_paths: Option<Vec<PathBuf>>,
+    elsewhere: Vec<PathBuf>,
+}
+
+impl Target {
+    const fn at(lang: Lang, root: PathBuf, discovered: bool) -> Self {
+        Self {
+            lang,
+            root,
+            discovered,
+            python_paths: None,
+            elsewhere: Vec::new(),
+        }
+    }
 }
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
@@ -176,10 +189,43 @@ fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
     Ok(all)
 }
 
+fn python_across(folders: &[&Path]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut roots = Vec::new();
+    let mut files = BTreeSet::new();
+    for folder in folders {
+        let mut nested = discover::nested(folder, &[Lang::Python]);
+        files.extend(nested.python_files);
+        if discover::has_manifest(folder, Lang::Python) {
+            roots.push(folder.to_path_buf());
+        } else {
+            roots.append(nested.roots.entry(Lang::Python).or_default());
+        }
+    }
+    (discover::shallowest(roots), files.into_iter().collect())
+}
+
+fn python_targets(base: &Path, roots: Vec<PathBuf>, files: Vec<PathBuf>) -> Vec<Target> {
+    let loose = discover::has_loose(&files, &roots).then(|| Target {
+        python_paths: Some(files),
+        elsewhere: roots.clone(),
+        ..Target::at(Lang::Python, base.to_path_buf(), true)
+    });
+    let projects = roots
+        .into_iter()
+        .map(|root| Target::at(Lang::Python, root, true));
+    projects.chain(loose).collect()
+}
+
 fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
     let explicit_python = paths
         .iter()
         .any(|p| p.is_file() && p.extension().is_some_and(|e| e == "py"));
+    let folders: Vec<&Path> = paths
+        .iter()
+        .map(PathBuf::as_path)
+        .filter(|path| path.is_dir())
+        .collect();
+    let has_more_folders = folders.len() > 1;
     let mut requested = if args.lang.is_empty() {
         vec![Lang::Js, Lang::Python, Lang::Rust]
     } else {
@@ -187,42 +233,50 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
     };
     requested.sort();
     requested.dedup();
+    let wants_python = requested.contains(&Lang::Python);
     let at_base: Vec<Lang> = requested
         .iter()
         .copied()
         .filter(|&lang| discover::has_manifest(base, lang))
         .collect();
-    let at = |lang: Lang, root: PathBuf, discovered: bool| Target {
-        lang,
-        root,
-        discovered,
-        python_paths: None,
-    };
+    let here = |lang: Lang| Target::at(lang, base.to_path_buf(), false);
     if !at_base.is_empty() {
-        return at_base
-            .into_iter()
-            .map(|lang| at(lang, base.to_path_buf(), false))
-            .collect();
+        let leaves_python = wants_python && !at_base.contains(&Lang::Python);
+        let mut found: Vec<Target> = at_base.into_iter().map(here).collect();
+        if leaves_python && explicit_python {
+            found.push(here(Lang::Python));
+        } else if leaves_python && has_more_folders {
+            let (roots, files) = python_across(&folders);
+            found.extend(python_targets(base, roots, files));
+        }
+        return found;
     }
-    if explicit_python && requested.contains(&Lang::Python) {
-        return vec![at(Lang::Python, base.to_path_buf(), false)];
+    if explicit_python && wants_python {
+        return vec![here(Lang::Python)];
     }
-    let nested = discover::nested(base, &requested);
+    let mut nested = discover::nested(base, &requested);
+    if wants_python && has_more_folders {
+        let (roots, files) = python_across(&folders);
+        nested.roots.extend([(Lang::Python, roots)]);
+        nested.python_files = files;
+    }
     let mut found = Vec::new();
     for &lang in &requested {
-        match nested.roots.get(&lang) {
+        match nested.roots.remove(&lang) {
             Some(roots) if !roots.is_empty() => {
-                found.extend(roots.iter().map(|root| at(lang, root.clone(), true)));
+                if lang == Lang::Python {
+                    let files = std::mem::take(&mut nested.python_files);
+                    found.extend(python_targets(base, roots, files));
+                } else {
+                    found.extend(roots.into_iter().map(|root| Target::at(lang, root, true)));
+                }
             }
-            _ if !args.lang.is_empty() => found.push(at(lang, base.to_path_buf(), false)),
+            _ if !args.lang.is_empty() => found.push(here(lang)),
             _ => {}
         }
     }
-    if found.is_empty() && requested.contains(&Lang::Python) && !nested.python_files.is_empty() {
-        found.push(Target {
-            python_paths: Some(nested.python_files),
-            ..at(Lang::Python, base.to_path_buf(), true)
-        });
+    if wants_python && args.lang.is_empty() {
+        found.extend(python_targets(base, Vec::new(), nested.python_files));
     }
     found
 }
@@ -230,6 +284,7 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PythonOptions {
     pub(crate) paths: Vec<PathBuf>,
+    pub(crate) elsewhere: Vec<PathBuf>,
     pub(crate) min_confidence: u8,
     pub(crate) ignore_names: Vec<String>,
     pub(crate) ignore_decorators: Vec<String>,
@@ -307,6 +362,7 @@ fn analyze_python(
     });
     let options = PythonOptions {
         paths: python_paths,
+        elsewhere: target.elsewhere.clone(),
         min_confidence: args.min_confidence,
         ignore_names: args.ignore_names.clone(),
         ignore_decorators: args.ignore_decorators.clone(),

@@ -40,6 +40,7 @@ pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
         .add_custom_ignore_filename(".raspignore")
         .git_global(false)
         .require_git(false)
+        .hidden(false)
         .filter_entry(move |entry| {
             entry.depth() == 0
                 || !(entry.file_type().is_some_and(|kind| kind.is_dir())
@@ -68,7 +69,7 @@ pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
         };
         let name = name.to_string_lossy();
         for &lang in langs {
-            if dir != base && is_manifest(lang, &name) {
+            if dir != base && is_manifest(lang, &name) && !is_hidden(base, path) {
                 found.entry(lang).or_default().push(dir.to_path_buf());
             }
         }
@@ -84,7 +85,20 @@ pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
     }
 }
 
-fn shallowest(mut dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+fn is_hidden(base: &Path, path: &Path) -> bool {
+    path.strip_prefix(base)
+        .unwrap_or(path)
+        .iter()
+        .any(|part| part.to_string_lossy().starts_with('.'))
+}
+
+pub(crate) fn has_loose(files: &[PathBuf], roots: &[PathBuf]) -> bool {
+    files
+        .iter()
+        .any(|file| !roots.iter().any(|root| file.starts_with(root)))
+}
+
+pub(crate) fn shallowest(mut dirs: Vec<PathBuf>) -> Vec<PathBuf> {
     dirs.sort_by(|a, b| {
         a.components()
             .count()
