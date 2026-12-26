@@ -528,3 +528,19 @@ fn json_that_its_tool_reads_with_comments_is_checked_as_such() {
     );
     assert_eq!(run.code, Some(1), "{}", run.both());
 }
+
+#[test]
+fn a_template_of_a_toml_file_is_checked_without_its_tags() {
+    let template = "{{ range $i, $e := until 2 }}\n[routers.r{{ $e }}]\nrule = \"Host({{ $e }})\"\nweight = {{ .Weight }}\n{{ end }}\n{% if a %}\nb = 1\n{% endif %}\n";
+    let broken = format!("{template}c = \n");
+    let dir = project(&[
+        ("good.toml", template),
+        ("broken.toml", &broken),
+        ("plain.toml", "a = \"{{ b }}\"\na = 2\n"),
+    ]);
+    let run = compact(dir.path(), &["--rule", "toml-syntax"]);
+    assert!(!run.stdout.contains("good.toml"), "{}", run.both());
+    for name in ["broken.toml", "plain.toml"] {
+        assert!(run.stdout.contains(name), "{name}: {}", run.both());
+    }
+}

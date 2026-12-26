@@ -279,7 +279,9 @@ export const ruleDocs: Record<string, RuleDoc> = {
     ],
   },
   "toml-syntax": {
-    flags: ["`.toml` files that do not parse."],
+    flags: [
+      "`.toml` files that do not parse. A template is checked without its `{{ }}` and `{% %}` tags.",
+    ],
     example: {
       path: "Cargo.toml",
       code: "name = ",

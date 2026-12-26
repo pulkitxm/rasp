@@ -1305,8 +1305,25 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 
+static TAG_LINES: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*(?:(?:\{\{.*?\}\}|\{%.*?%\})[ \t\r]*)+$").ok());
+static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\{\{.*?\}\}|\{%.*?%\}").ok());
+
+fn parses_without_tags(text: &str) -> bool {
+    let (Some(lines), Some(tag)) = (TAG_LINES.as_ref(), TAG.as_ref()) else {
+        return false;
+    };
+    tag.is_match(text) && {
+        let rest = lines.replace_all(text, "");
+        toml::from_str::<toml::Table>(&tag.replace_all(&rest, "0")).is_ok()
+    }
+}
+
 pub(crate) fn toml_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if let Err(error) = toml::from_str::<toml::Table>(ctx.text) {
+        if parses_without_tags(ctx.text) {
+            return;
+        }
         let offset = error.span().map_or(0, |span| span.start);
         let message = error.message().to_owned();
         out.push(Finding::new(
