@@ -821,8 +821,8 @@ fn a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it() {
     assert_eq!(project.status(), Value::Null);
     let left = std::fs::read_dir(project.home.path().join("rasp/daemon")).unwrap();
     assert_eq!(left.count(), 0);
-    project.warm_up(&["check"]);
     settle();
+    project.warm_up(&["check"]);
     drop(project.assert_served(&["check"], "nothing changed"));
     assert_eq!(without_threads(&["check"]), project.cold(&["check"]));
     project.write("src/one.ts", "export const one = 3;  \n");
