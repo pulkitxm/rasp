@@ -49,7 +49,15 @@ struct Module {
     build_adds_imports: bool,
 }
 
-const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
+const BUILD_FILES: [&str; 7] = [
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "build.sbt",
+    "MODULE.bazel",
+    "WORKSPACE",
+    "WORKSPACE.bazel",
+];
 
 fn configured(inputs: &mut Inputs<'_, Disk>, root: &Path, dir: &Path) -> Option<PathBuf> {
     if !dir.starts_with(root) {
@@ -146,6 +154,7 @@ struct Project<'a> {
     root: &'a Path,
     roots: Roots,
     shown: Arc<HashSet<String>>,
+    configured: BTreeSet<String>,
     whole: OnceLock<Modules>,
     options: &'a ProtobufLint,
 }
@@ -181,6 +190,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
         root,
         roots,
         shown: Arc::new(shown(root, &modules)),
+        configured: modules
+            .iter()
+            .filter(|(module, _)| module.configured)
+            .flat_map(|(_, files)| files.iter().cloned())
+            .collect(),
         whole: OnceLock::new(),
         options,
     };
@@ -249,11 +263,15 @@ const UNKNOWN: &str = "cannot find";
 const CONFLICTS: [&str; 2] = ["declared multiple times", "used more than once"];
 
 fn needs_the_project(report: &Report) -> bool {
-    report.findings.iter().any(|found| {
-        found.rule == buf::COMPILE
-            && (found.message == buf::MISSING_IMPORT
-                || CONFLICTS.iter().any(|text| found.message.contains(text)))
-    })
+    let errors = report.findings.iter();
+    let errors = errors.filter(|found| found.rule == buf::COMPILE);
+    let causes = report.unchecked.iter().map(|unchecked| &unchecked.message);
+    errors
+        .map(|found| &found.message)
+        .chain(causes)
+        .any(|message| {
+            message == buf::MISSING_IMPORT || CONFLICTS.iter().any(|text| message.contains(text))
+        })
 }
 
 fn found(path: String, finding: buf::Finding) -> Found {
@@ -267,6 +285,7 @@ fn found(path: String, finding: buf::Finding) -> Found {
         end_column: finding.range.end_column.max(1),
         message: finding.message,
         fixes: Vec::new(),
+        has_fix: false,
     }
 }
 
@@ -289,6 +308,7 @@ impl Run {
         report: Report,
         wanted: &BTreeSet<String>,
         unsure: &BTreeSet<String>,
+        reported: &BTreeSet<String>,
         real: impl Fn(String) -> String,
     ) {
         for mut finding in report.findings {
@@ -307,7 +327,7 @@ impl Run {
             if path == cause {
                 let reason = format!("line {line}: {message}");
                 self.linted.failed.push(unread(path, reason));
-            } else if wanted.contains(&cause) && !unsure.contains(&cause) {
+            } else if reported.contains(&cause) && !unsure.contains(&cause) {
                 self.linted.skipped.push(Skipped::new(
                     &path,
                     format!("not reached, because it imports a file with an error ({cause})"),
@@ -332,7 +352,8 @@ impl Run {
         for file in project.beside(module, wanted) {
             let path = &crate::engine::relative(root, &file);
             let target = crate::engine::relative(&module.dir, &file);
-            let needs = match roots.needs(&module.dir, &target, !module.build_adds_imports) {
+            let adds = |file: &Path| module.build_adds_imports || has_build_file(root, file);
+            let needs = match roots.needs(&module.dir, &target, adds) {
                 Ok(needs) => needs,
                 Err(missing) => {
                     if wanted.contains(path) {
@@ -449,7 +470,7 @@ impl Run {
                 _ = unsure.insert(path);
             }
         }
-        self.settle(report, wanted, &unsure, real);
+        self.settle(report, wanted, &unsure, wanted, real);
     }
 }
 
@@ -509,6 +530,7 @@ fn stands_without_imports(message: &str, text: &str) -> bool {
     STARTS.iter().any(|start| message.starts_with(start))
         || (message.starts_with("expected ") && !message.contains(" type"))
         || message.ends_with(" declared multiple times")
+        || (message.starts_with("missing ") && message.ends_with(" in declaration"))
         || message == "field number out of range"
         || (message.ends_with(" used more than once") && !extends(text))
 }
@@ -546,7 +568,12 @@ fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>
         }
         note_outside(wanted, &report.checked, &folder);
         outside.extend(wanted.difference(&report.checked).cloned());
-        run.settle(report, wanted, &BTreeSet::new(), |path| path);
+        let reported = if module.configured {
+            &project.configured
+        } else {
+            wanted
+        };
+        run.settle(report, wanted, &BTreeSet::new(), reported, |path| path);
     }
     run.linted.skipped.extend(
         outside
@@ -679,6 +706,7 @@ fn official(root: &Path, dir: &Path, binary: &Path, limits: Limits) -> Result<Ve
             end_line: annotation.end_line.max(1),
             end_column: annotation.end_column.max(1),
             message: annotation.message,
+            has_fix: false,
             fixes: Vec::new(),
         });
     }

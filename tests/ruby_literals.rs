@@ -74,3 +74,21 @@ fn ruby_literals_keep_their_text() {
         );
     }
 }
+
+#[test]
+fn a_heredoc_is_indented_in_a_file_that_names_itself() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let env: &[(&str, &Path)] = &[("RASP_RUBOCOP", &rubocop)];
+    let (_dir, root) = project(&[(
+        "lib/usage.rb",
+        "TEXT = <<'USAGE'\none\ntwo\nUSAGE\nputs TEXT, __FILE__\n",
+    )]);
+    let run = rasp(&root, &["fmt", "."], env);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("lib/usage.rb")).unwrap(),
+        "TEXT = <<~'USAGE'\n  one\n  two\nUSAGE\nputs TEXT, __FILE__\n"
+    );
+}

@@ -1,10 +1,12 @@
-use oxc_ast::Comment;
+use oxc_ast::{Comment, ast::TSType};
 use oxc_span::GetSpan;
 
 use crate::{
-    Format,
-    formatter::{JsFormatContext, JsFormatter, JsFormatterExt as _},
+    Format, format_args,
+    formatter::{JsFormatContext, JsFormatter, prelude::*, trivia::FormatTrailingComments},
+    print::{sole_member, union_operand},
     utils::typecast::cast_target_end,
+    write,
 };
 
 /// Generic wrapper for formatting a node without its trailing comments.
@@ -37,19 +39,47 @@ where
     }
 }
 
+pub fn is_suppressed_across_lines(start: u32, next_start: u32, f: &JsFormatter<'_, '_>) -> bool {
+    let comments = f.comments().comments_in_range(start, next_start);
+    if !comments.iter().any(Comment::is_multiline_block) {
+        return false;
+    }
+    let (_, behind_token) = f.comments().split_at_token_before(next_start);
+    let before_token = &comments[..comments.len().saturating_sub(behind_token.len())];
+    before_token.iter().any(Comment::is_multiline_block)
+        && before_token.iter().any(|comment| f.comments().is_suppression_comment(comment))
+}
+
+/// `is_suppressed_across_lines` for a type, also when the suppression comment stands behind the `|` of a union of one member.
+pub fn is_type_suppressed_across_lines(
+    ty: &TSType<'_>,
+    next_start: u32,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let member = sole_member(ty).span();
+    let comments = f.comments();
+    is_suppressed_across_lines(member.end, next_start, f)
+        || comments
+            .comments_in_range(ty.span().start, member.start)
+            .iter()
+            .any(|comment| comments.is_suppression_comment(comment))
+            && comments
+                .comments_in_range(member.end, next_start)
+                .iter()
+                .any(Comment::is_multiline_block)
+}
+
 pub struct FormatBeforeSameLineToken<'b, T> {
     pub node: &'b T,
+    pub node_end: u32,
     pub next_start: u32,
     pub keeps_comments_in_parentheses: bool,
 }
 
-impl<T: GetSpan> FormatBeforeSameLineToken<'_, T> {
+impl<T> FormatBeforeSameLineToken<'_, T> {
     pub fn hidden_comments_start(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
-        let node_end = self.node.span().end;
-        let comments = f.comments().comments_in_range(node_end, self.next_start);
-        if !comments.iter().any(Comment::is_multiline_block)
-            || comments.iter().any(|comment| f.comments().is_suppression_comment(comment))
-        {
+        let comments = f.comments().comments_in_range(self.node_end, self.next_start);
+        if !comments.iter().any(Comment::is_multiline_block) {
             return None;
         }
         let (_, behind_token) = f.comments().split_at_token_before(self.next_start);
@@ -64,11 +94,35 @@ impl<T: GetSpan> FormatBeforeSameLineToken<'_, T> {
         }
         first.or(behind_token.first()).map(|comment| comment.span.start)
     }
+
+    pub fn line_comment_run_start(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
+        match f.comments().split_at_token_before(self.next_start).1 {
+            // A lone line comment ends the line behind the type, unless a block of several lines follows it
+            [init @ .., last]
+                if init.iter().any(Comment::is_line)
+                    && (last.is_line()
+                        || init.iter().filter(|comment| comment.is_line()).count() > 1
+                        || init.iter().chain([last]).any(Comment::is_multiline_block)) =>
+            {
+                Some(init.first().unwrap_or(last).span.start)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn leaves_line_comments_to(&self, right: &TSType<'_>, f: &JsFormatter<'_, '_>) -> bool {
+        union_operand(right).is_some()
+            && !f
+                .comments()
+                .comments_before(self.next_start)
+                .iter()
+                .any(|comment| f.comments().is_suppression_comment(comment))
+    }
 }
 
 impl<'a, T> Format<'a, JsFormatContext<'a>> for FormatBeforeSameLineToken<'_, T>
 where
-    T: Format<'a, JsFormatContext<'a>> + GetSpan,
+    T: Format<'a, JsFormatContext<'a>>,
 {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let Some(hidden_start) = self.hidden_comments_start(f) else {
@@ -79,6 +133,36 @@ where
         self.node.fmt(f);
         f.context_mut().comments_mut().restore_view_limit(previous_limit);
     }
+}
+
+pub fn write_type_behind_line_comments<'a, T>(
+    left: &FormatBeforeSameLineToken<'_, T>,
+    run_start: u32,
+    token: &impl Format<'a, JsFormatContext<'a>>,
+    right: &impl Format<'a, JsFormatContext<'a>>,
+    f: &mut JsFormatter<'_, 'a>,
+) where
+    T: Format<'a, JsFormatContext<'a>>,
+{
+    let previous_limit = f.context_mut().comments_mut().limit_comments_up_to(run_start);
+    write!(f, left);
+    f.context_mut().comments_mut().restore_view_limit(previous_limit);
+
+    let comments = f.context().comments().comments_before(left.next_start);
+    if comments.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
+        f.context_mut().comments_mut().mark_suppressed(left.next_start);
+    }
+    write!(
+        f,
+        [
+            token,
+            indent(&format_args!(
+                FormatTrailingComments::Comments(comments),
+                hard_line_break(),
+                right
+            ))
+        ]
+    );
 }
 
 /// Formats `content` while hiding comments that start at or after `end`,

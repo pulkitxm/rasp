@@ -11,7 +11,7 @@ use super::{
     engine_args, engine_reports, format_web, json_for, open, set_up, show_lint,
 };
 use crate::diagnostic::Diagnostic;
-use crate::memory::{self, Memory};
+use crate::memory::{self, Memory, Record};
 use crate::{fmt, left_out, output, oxlint, python, tools};
 
 pub(super) enum Python {
@@ -68,13 +68,13 @@ pub(super) fn format(
     set_up(opened, Gone::Format, memory).map(ControlFlow::Continue)
 }
 
-pub(super) fn remember_lint(reports: &mut Reports, scan: &Scan, scripts: bool) {
-    let Some((memory, trail, reach)) = reports.recall.take() else {
-        return;
-    };
-    let Some((found, failed)) = &reports.python else {
-        return;
-    };
+pub(super) fn remember_lint(
+    reports: &mut Reports,
+    scan: &Scan,
+    scripts: bool,
+) -> Option<impl FnOnce() -> Option<Record> + Send + use<>> {
+    let (memory, trail, reach) = reports.recall.take()?;
+    let (found, failed) = reports.python.as_ref()?;
     let unreadable = |finding: &Diagnostic| finding.rule == UNREADABLE;
     if reports.python_code > 1
         || !failed.is_empty()
@@ -82,21 +82,16 @@ pub(super) fn remember_lint(reports: &mut Reports, scan: &Scan, scripts: bool) {
         || !memory::holds_all(&trail, &scan.external)
         || !memory.sees_workflows(&trail)
     {
-        return;
+        return None;
     }
-    let Some(said) = python::repeatable_warnings() else {
-        return;
-    };
+    let said = python::repeatable_warnings()?;
     let code = reports.python_code;
-    if let Some(answer) =
-        memory::Linted::new((code, found), scan, scripts, said, reports.python_checked)
-    {
-        _ = memory.keep(trail, &reach, &answer);
-    }
+    let answer = memory::Linted::new((code, found), scan, scripts, said, reports.python_checked)?;
+    Some(move || memory.record(trail, &reach, &answer))
 }
 
 pub(super) fn say(said: &[String]) -> Result<()> {
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     for line in said {
         writeln!(err, "{line}")?;
     }
@@ -133,64 +128,74 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
     show_lint(setup, started, &scan, Vec::new(), reports)
 }
 
+pub(super) fn with_left_out(record: Record) -> Option<Record> {
+    record.with(&left_out::State::now())
+}
+
 pub(super) fn remember_format(
-    prepared: Prepared,
-    ruff: Ruff,
+    prepared: &mut Prepared,
     codes: &[u8],
-    Picked {
+    selected: Option<Picked>,
+    known: Option<((python::Reach, python::BlockKeys), &Ruff)>,
+) -> Option<impl FnOnce() -> Option<Record> + Send + use<>> {
+    let Picked {
         files: mut selected,
         passed_by,
-    }: Picked,
-    (reach, blocks): (python::Reach, python::BlockKeys),
-) {
+    } = selected?;
+    let ((reach, blocks), ruff) = known?;
     let repeatable = ruff.captured.as_ref().map_or(codes.is_empty(), |captured| {
         captured.repeatable && codes == [captured.code]
     });
-    let (true, Some(said), Some((memory, trail))) =
-        (repeatable, python::repeatable_warnings(), prepared.memory)
-    else {
-        return;
-    };
-    let sizes = trail.sizes();
-    let mut held = true;
-    selected.retain(|path| {
-        let size = sizes.get(path.as_os_str());
-        held &= size.is_some();
-        fmt::may_format(&prepared.root, path)
-            || tools::linter(path).is_some()
-            || size.is_none_or(|size| *size > crate::skipped::MAX_BYTES)
-    });
-    if !held {
-        return;
+    if !repeatable {
+        return None;
     }
-    let answer = memory::Formatted {
+    let said = python::repeatable_warnings()?;
+    let (memory, trail) = prepared.memory.take()?;
+    let root = prepared.root.clone();
+    let mut answer = memory::Formatted {
         said,
-        paths: prepared.paths,
-        overrides: prepared.overrides,
-        captured: ruff.captured,
+        paths: prepared.paths.clone(),
+        overrides: prepared.overrides.clone(),
+        captured: ruff.captured.clone(),
         others: ruff.others,
-        selected,
+        selected: Vec::new(),
         passed_by,
         blocks,
-        left_out: left_out::State::now(),
     };
-    _ = memory.keep(trail, &reach, &answer);
+    Some(move || {
+        let sizes = trail.sizes();
+        let mut held = true;
+        selected.retain(|path| {
+            let size = sizes.get(path.as_os_str());
+            held &= size.is_some();
+            fmt::may_format(&root, path)
+                || tools::linter(path).is_some()
+                || size.is_none_or(|size| *size > crate::skipped::MAX_BYTES)
+        });
+        drop(sizes);
+        if !held {
+            return None;
+        }
+        answer.selected = selected;
+        memory.record(trail, &reach, &answer)
+    })
 }
 
 fn repeat_format(
     setup: Setup,
     flags: &WebFlags,
-    answer: memory::Formatted,
+    (answer, left_out): (memory::Formatted, left_out::State),
     started: Instant,
 ) -> Result<ExitCode> {
     say(&answer.said)?;
-    answer.left_out.restore();
+    left_out.restore();
     let ruff_args = setup.extras.rest;
     let files = Files {
         selected: Some(Picked {
             files: answer.selected,
             passed_by: answer.passed_by,
         }),
+        begun: None,
         blocks: python::Blocks::known(answer.blocks, &ruff_args, &answer.overrides),
     };
     let prepared = Prepared {
@@ -214,6 +219,6 @@ fn repeat_format(
         unexplained: false,
     };
     let code = ruff.captured.as_ref().map_or(0, |captured| captured.code);
-    let (web, _) = format_web(&prepared, flags, None, Some(&ruff), files)?;
+    let web = format_web(&prepared, flags, None, Some(&ruff), files)?;
     Ok(combine(&[code, web]))
 }

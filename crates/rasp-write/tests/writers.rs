@@ -161,7 +161,7 @@ fn only_an_old_text_beside_a_file_is_forgotten() {
 }
 
 #[test]
-fn all_hard_links_of_a_file_are_replaced_in_one_run() {
+fn all_hard_links_of_a_file_get_the_text_of_one_run() {
     let (folder, mut paths) = repository(1);
     for n in 0..5 {
         let link = folder.path().join(format!("link{n}.txt"));
@@ -173,7 +173,38 @@ fn all_hard_links_of_a_file_are_replaced_in_one_run() {
     let unsaved = save(&paths);
     assert!(unsaved.is_empty(), "{unsaved:?}");
     assert!(texts(&paths).iter().all(|text| text == "new"));
-    assert_eq!(fs::read_to_string(&other).unwrap(), OLD);
+    assert_eq!(fs::read_to_string(&other).unwrap(), "new");
+    assert_eq!(
+        everything(folder.path())
+            .iter()
+            .filter(|name| name.to_string_lossy().contains(".rasp-"))
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn whole_texts_of_two_names_are_written_when_all_names_agree() {
+    for (second, agrees) in [(Some("new"), true), (Some("another"), false), (None, false)] {
+        let (folder, paths) = repository(1);
+        let link = folder.path().join("link.txt");
+        fs::hard_link(&paths[0], &link).unwrap();
+        let writers = Writers::of_whole_texts();
+        writers.update(&paths[0], OLD, "new");
+        if let Some(second) = second {
+            writers.update(&link, OLD, second);
+        }
+        let unsaved = writers.finish_among([paths[0].as_path(), &link]);
+        assert_eq!(unsaved.is_empty(), agrees, "{unsaved:?}");
+        for path in [&paths[0], &link] {
+            let text = fs::read_to_string(path).unwrap();
+            assert_eq!(text, if agrees { "new" } else { OLD });
+        }
+        for unsaved in unsaved {
+            let said = unsaved.error.to_string();
+            assert!(said.contains("it is the same file as "), "{said}");
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -309,8 +340,8 @@ fn an_editor_that_saves_all_the_time_never_loses_its_last_text() {
 }
 
 #[test]
-fn hard_links_that_are_replaced_at_the_same_time_are_no_edits() {
+fn hard_links_that_are_written_at_the_same_time_are_no_edits() {
     for _ in 0..60 {
-        all_hard_links_of_a_file_are_replaced_in_one_run();
+        all_hard_links_of_a_file_get_the_text_of_one_run();
     }
 }

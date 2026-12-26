@@ -128,11 +128,13 @@ fn has_here_document(text: &str) -> bool {
             *latest = at.max(*latest);
             closed
         });
+    let mut is_substituted = false;
     text.lines()
         .enumerate()
         .filter(|(_, line)| !line.starts_with('#') && !line.trim_start().starts_with("//"))
         .any(|(at, line)| {
-            let ends = if ["$(", "<(", "`"].iter().any(|open| line.contains(open)) {
+            is_substituted |= line.contains("$(");
+            let ends = if is_substituted || ["<(", "`"].iter().any(|open| line.contains(open)) {
                 &closed
             } else {
                 &last
@@ -156,15 +158,28 @@ fn here_documents(line: &str) -> impl Iterator<Item = (bool, String)> {
             }
             let end = word.strip_prefix('-');
             let name = end.unwrap_or(word);
-            let is_a_shift = name
-                .trim_start()
-                .strip_prefix(|c: char| c.is_ascii_digit())
-                .is_some_and(|_| name.starts_with(char::is_whitespace));
+            let is_a_shift = name.starts_with(char::is_whitespace) && is_number(name.trim_start());
             if let Some(name) = delimiter(name.trim_start()).filter(|_| !is_a_shift) {
                 return Some((end.is_some(), name));
             }
         }
     })
+}
+
+fn is_number(text: &str) -> bool {
+    let number = text
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(['u', 'U']);
+    let hex = number
+        .strip_prefix("0x")
+        .or_else(|| number.strip_prefix("0X"));
+    !number.is_empty()
+        && hex.map_or_else(
+            || number.chars().all(|c| c.is_ascii_digit()),
+            |digits| digits.chars().all(|c| c.is_ascii_hexdigit()),
+        )
 }
 
 fn delimiter(word: &str) -> Option<String> {
@@ -179,6 +194,9 @@ fn delimiter(word: &str) -> Option<String> {
             ('\'' | '"', None) => {
                 quote = Some(c);
                 is_quoted = true;
+            }
+            ('\\', Some('"')) if !matches!(chars.peek(), Some('$' | '`' | '"' | '\\')) => {
+                name.push(c);
             }
             ('\\', None | Some('"')) => name.extend(chars.next()),
             (';' | '&' | '|' | '<' | '>' | '(' | ')' | '`', None) => break,
@@ -256,11 +274,24 @@ fn code_lines(text: &str) -> Vec<&str> {
 
 fn comment_start(line: &str) -> Option<usize> {
     line.match_indices('/').map(|(at, _)| at).find(|at| {
-        line.get(*at..)
-            .is_some_and(|rest| rest.starts_with("//") || rest.starts_with("/*"))
-            && line.get(..*at).is_some_and(|before| {
-                before.is_empty() || before.ends_with([' ', '\t', ',', ';', '{', '}', ')', ']'])
-            })
+        let (Some(before), Some(rest)) = (line.get(..*at), line.get(*at..)) else {
+            return false;
+        };
+        let is_comment = rest.starts_with("//") || rest.starts_with("/*");
+        let is_after_a_name = before.ends_with([',', ']']);
+        is_comment
+            && !before.contains("${")
+            && (before.is_empty()
+                || before.ends_with([' ', '\t', ';', '{', '}', ')'])
+                || is_after_a_name && !is_a_glob(rest))
+    })
+}
+
+fn is_a_glob(text: &str) -> bool {
+    text.strip_prefix("/*").is_some_and(|rest| {
+        !rest.contains("*/")
+            && !rest.is_empty()
+            && !rest.starts_with(|c: char| c.is_whitespace() || c == '*')
     })
 }
 
@@ -338,6 +369,8 @@ mod tests {
             "#define A 1\nfloat  y; /* start\n costs $x\n*/\n",
             "uniform vec4 u_a;\n/*\n  printf doesn't work here\n*/\n#define A 1\n",
             "#import \"common.sh\"\n#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec4 u_a;\n",
+            "#define A 1\nuint t[3] = uint[3](\na << 8,\n8,\na << 0x1Fu\n+\n0x1Fu\n);\nvec4 b;\n",
+            "uniform vec4 u[2]/* 5\" wide\n */;\n#include \"common.sh\"\nvoid main()\n{\n}\n",
             "#pragma include \"common.sh\"\n#define PI 3.14\nuniform vec4 u_a;\n",
             "#if !defined(A)\n#error \"no A\"\n#endif\n#define B 1\nuniform vec4 u_a;\n",
         ] {
@@ -415,6 +448,14 @@ mod tests {
             "true || echo \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "cc -x c - <<<\"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n",
             "export SRC='// Probe.\n#include <a.h>\nint a;\nint b;\nint c;\n'\n",
+            "cc -x c ${CFLAGS[@]//-g/} -o a - <<< '\n#include <a.h>\nint a;\nint b;\nint c;\n'\n./a\n",
+            "echo ${names[@]//-/_} '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "echo ${a}//b '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "rm -f out[0-9]/*.o; echo '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "ls {a,b,/*}; echo '\n#include <a.h>\nint a;\nint b;\nint c;\n' >a.c\n",
+            "cat << 2EOF >a.c\n#include <a.h>\nint a;\nint b;\nint c;\n2EOF\n",
+            "a=$(\n  cat <<EOF\n#include <a.h>\nint a;\nint b;\nint c;\nEOF)\n",
+            "cat <<\"a\\b\" >a.c\n#include <a.h>\nint a;\nint b;\nint c;\na\\b\n",
             "# Write the \"probe\"\necho '\n#define A 1\nint a;\nint b;\n' >a.c\n",
         ] {
             assert!(!is_shader(text), "{text:?}");

@@ -139,7 +139,7 @@ pub(crate) fn show(args: &ShowArgs) -> Result<ExitCode> {
         .iter()
         .map(|item| item.files.join(", "))
         .collect();
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     if args.format == ShowFormat::Json {
         let value = json!({
             "name": pack.name,
@@ -309,7 +309,7 @@ pub(crate) fn verify(args: &VerifyArgs) -> Result<ExitCode> {
     let project = super::update::project(args.config.as_deref())?;
     let Some(lock) = lock::read(&project.root)? else {
         writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "rasp: there is no {}, so there is nothing to verify; run rasp doctor update and commit it",
             lock::PATH
         )?;
@@ -328,7 +328,7 @@ pub(crate) fn verify(args: &VerifyArgs) -> Result<ExitCode> {
             .filter_map(|entry: &PackEntry| entry.options().map(|options| (entry.spec(), options)))
             .collect(),
     };
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     let mut failed = 0;
     for entry in &lock.packs {
         let label = format!("{} {}", entry.name, entry.version);

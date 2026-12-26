@@ -240,10 +240,14 @@ fn yaml(text: &str) -> Option<serde_yaml_ng::Value> {
     Some(value)
 }
 
+pub(super) fn is_a_file_of_sqruff(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    matches!(name, Some(".sqruff" | ".sqlfluff"))
+}
+
 pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     let text = config(path)?;
-    let name = path.file_name().and_then(|name| name.to_str());
-    let is_of_sqruff = matches!(name, Some(".sqruff" | ".sqlfluff"));
+    let is_of_sqruff = is_a_file_of_sqruff(path);
     let mut inside = false;
     let mut found = None;
     for line in text.lines() {

@@ -13,7 +13,6 @@ categories = ["development-tools"]
 [lib]
 name = "ruff"
 path = "src/lib.rs"
-test = false
 doctest = false
 
 [dependencies]
@@ -28,13 +27,13 @@ colored = { version = "3.0.0", default-features = false }
 fern = { version = "0.7.1", default-features = false }
 filetime = { version = "0.2.23", default-features = false }
 globwalk = { version = "0.9.1", default-features = false }
+globset = { version = "0.4.14", default-features = false }
 ignore = { version = "0.4.30", default-features = false }
 indexmap = { version = "2.6.0", default-features = false, features = ["std"] }
 is-macro = { version = "0.3.5", default-features = false }
 itertools = { version = "0.15.0", default-features = false, features = ["use_std"] }
 jiff = { version = "0.2.0", default-features = false, features = ["std"] }
 log = { version = "0.4.17", default-features = false }
-notify = { version = "9.0", default-features = false, features = ["macos_fsevent"] }
 path-absolutize = { version = "4.0.0", default-features = false, features = ["fixed_workdir"] }
 rayon = { version = "1.10.0", default-features = false }
 regex = { version = "1.10.2", default-features = false, features = ["perf", "std", "unicode"] }

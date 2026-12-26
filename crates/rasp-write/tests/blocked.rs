@@ -9,7 +9,7 @@ fn the_holder_of_the_block_can_still_write() {
     let path = directory.path().join("a.txt");
     fs::write(&path, "a long original text").unwrap();
     let blocked = rasp_write::wait_and_block();
-    rasp_write::replace_while_blocked(&blocked, &path, "new").unwrap();
+    rasp_write::put_while_blocked(&blocked, &path, Some(b"a long original text"), "new").unwrap();
     drop(blocked);
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     assert_eq!(fs::read_dir(&git).unwrap().count(), 1);

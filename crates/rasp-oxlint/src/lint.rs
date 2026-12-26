@@ -362,6 +362,7 @@ impl CliRunner {
             );
             files_to_lint.retain(|path| !ignore_matcher.should_ignore(Path::new(path)));
         }
+        let files_to_lint = crate::walk::drop_skipped_files(files_to_lint);
 
         if debug_files && !misc_options.print_config {
             return crate::mode::run_debug_files(

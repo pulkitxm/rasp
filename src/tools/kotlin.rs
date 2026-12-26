@@ -66,8 +66,8 @@ pub(crate) fn is_kotlin(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext == "kt" || ext == "kts")
 }
 
-pub(crate) fn java() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+fn found_java() -> Option<&'static (PathBuf, Option<String>)> {
+    static FOUND: OnceLock<Option<(PathBuf, Option<String>)>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
             let name = if cfg!(windows) { "java.exe" } else { "java" };
@@ -83,21 +83,55 @@ pub(crate) fn java() -> Option<&'static PathBuf> {
                 .into_iter()
                 .chain(on_path)
                 .filter(|path| path.is_file());
-            explicit
-                .into_iter()
-                .chain(installed)
-                .find(|path| runs(path))
+            explicit.into_iter().chain(installed).find_map(with_version)
         })
         .as_ref()
 }
 
-fn runs(java: &Path) -> bool {
-    let mut command = Command::new(java);
+pub(crate) fn java() -> Option<&'static PathBuf> {
+    found_java().map(|(path, _)| path)
+}
+
+pub(super) fn java_version() -> Option<&'static str> {
+    found_java().and_then(|(_, version)| version.as_deref())
+}
+
+fn with_version(java: PathBuf) -> Option<(PathBuf, Option<String>)> {
+    let mut command = Command::new(&java);
     _ = command.arg("-version");
-    match crate::child::output(&mut command, None, Limits::per_file(1)) {
-        Ok(output) => output.status.success(),
-        Err(error) => error.is::<crate::child::Stopped>(),
-    }
+    let version = match crate::child::output(&mut command, None, Limits::per_file(1)) {
+        Ok(output) if output.status.success() => {
+            Some(without_logs(&String::from_utf8_lossy(&output.stderr)))
+        }
+        Err(error) if error.is::<crate::child::Stopped>() => None,
+        _ => return None,
+    };
+    Some((java, version))
+}
+
+fn without_logs(text: &str) -> String {
+    text.lines()
+        .filter(|line| !line.starts_with('['))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub(super) fn java_locale() -> Option<String> {
+    let mut command = Command::new(java()?);
+    _ = command.args(["-XshowSettings:locale", "-version"]);
+    let output = crate::child::output(&mut command, None, Limits::per_file(1))
+        .ok()
+        .filter(|output| output.status.success())?;
+    Some(default_locale(&String::from_utf8_lossy(&output.stderr)))
+}
+
+fn default_locale(settings: &str) -> String {
+    settings
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("default ") && line.contains("locale"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub(crate) fn available() -> bool {
@@ -461,7 +495,13 @@ fn lint_reports(rest: Vec<String>, cwd: &Path, limits: Limits) -> Result<Vec<Rep
         }
         bail!("ktlint failed: {}", failure(&output));
     }
-    serde_json::from_str(&text).context("ktlint failed: its report cannot be read")
+    let mut reports: Vec<Report> =
+        serde_json::from_str(&text).context("ktlint failed: its report cannot be read")?;
+    let errors = reports.iter_mut().flat_map(|report| &mut report.errors);
+    for error in errors.filter(|error| error.rule.is_empty()) {
+        error.message = super::message::message(&error.message);
+    }
+    Ok(reports)
 }
 
 #[derive(Debug, Deserialize)]
@@ -529,7 +569,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let chunks = batches::within_args(names, most);
     super::lint_chunks(KTLINT.name, at_once, chunks, |rels| {
         let limits = Limits::per_batch(rels.len());
-        let reports = lint_reports(rels.to_vec(), root, limits)?;
+        let mut largest_first = rels.to_vec();
+        largest_first.sort_by_cached_key(|rel| {
+            std::cmp::Reverse(std::fs::metadata(root.join(rel)).map_or(0, |meta| meta.len()))
+        });
+        let reports = lint_reports(largest_first, root, limits)?;
         Ok(reports
             .into_iter()
             .flat_map(|report| found(root, report))
@@ -547,6 +591,7 @@ fn found(root: &Path, report: Report) -> impl Iterator<Item = Found> {
         column: error.column,
         end_line: error.line,
         end_column: error.column,
+        has_fix: error.message.ends_with("(can be auto-corrected)"),
         message: error.message,
         fixes: Vec::new(),
     })
@@ -589,6 +634,25 @@ mod run_tests {
         assert_eq!(
             flags_for(Compiler::Full, []),
             ["-XX:+UseSerialGC", "-Xss4m"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{default_locale, without_logs};
+
+    #[test]
+    fn what_java_says_about_itself_is_the_same_on_every_run() {
+        let text = "openjdk version \"21\"\n[0.003s][warning][gc] slow\nOpenJDK Server VM\n";
+        assert_eq!(
+            without_logs(text),
+            "openjdk version \"21\"\nOpenJDK Server VM"
+        );
+        let settings = "Locale settings:\n    default locale = English\n    default display locale = Deutsch\n    default timezone = UTC\n    available locales = af\n";
+        assert_eq!(
+            default_locale(settings),
+            "default locale = English\ndefault display locale = Deutsch"
         );
     }
 }

@@ -1,0 +1,2 @@
+f=()=>(//prettier-ignore
+{}/c)

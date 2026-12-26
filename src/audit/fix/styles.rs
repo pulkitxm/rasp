@@ -89,11 +89,44 @@ struct Rule {
     selector: Selector,
     declarations: Arc<[Declaration]>,
     always: bool,
+    medium: Medium,
+    in_print: bool,
     settles_here: Option<bool>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Medium {
+    #[default]
+    All,
+    Screen,
+    Print,
+}
+
+fn is_unconditional(query: &str) -> bool {
+    matches!(query.trim(), "" | "all" | "screen" | "print")
+}
+
+fn medium_of(query: &str) -> Medium {
+    let all = |medium: &str| {
+        query.split(',').all(|part| {
+            let part = part.trim().to_ascii_lowercase();
+            let part = part.strip_prefix("only ").unwrap_or(&part).trim_start();
+            part.strip_prefix(medium)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+        })
+    };
+    if all("screen") {
+        Medium::Screen
+    } else if all("print") {
+        Medium::Print
+    } else {
+        Medium::All
+    }
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Sheet {
+    pub(crate) medium: Medium,
     text: String,
     rules: Vec<Rule>,
     by_id: HashMap<String, Vec<usize>>,
@@ -151,13 +184,6 @@ fn block_end(bytes: &[u8], open: usize) -> usize {
         at += 1;
     }
     bytes.len()
-}
-
-fn only_print(query: &str) -> bool {
-    query.split(',').all(|part| {
-        let part = part.trim().to_ascii_lowercase();
-        part.starts_with("print") || part.starts_with("only print")
-    })
 }
 
 fn shorthand(name: &str) -> &str {
@@ -481,8 +507,11 @@ fn key_of(selector: &str) -> Key {
 }
 
 impl Sheet {
-    pub(crate) fn parse(css: &str) -> Self {
-        let mut sheet = Self::default();
+    pub(crate) fn parse(css: &str, medium: Medium) -> Self {
+        let mut sheet = Self {
+            medium,
+            ..Self::default()
+        };
         let clean = without_comments(css.trim_start_matches('\u{feff}'));
         sheet.block(&clean, true, None);
         sheet.partly |= !is_balanced(&clean);
@@ -549,10 +578,14 @@ impl Sheet {
             return;
         }
         if let Some(query) = after_name(prelude, "@media") {
-            if !only_print(query) {
-                let everywhere = matches!(query.trim(), "" | "all" | "screen");
-                self.inside(body, always && everywhere, parent);
+            let medium = self.medium;
+            let asked = medium_of(query);
+            let fits = medium == Medium::All || asked == Medium::All || asked == medium;
+            if fits && asked != Medium::All {
+                self.medium = asked;
             }
+            self.inside(body, always && fits && is_unconditional(query), parent);
+            self.medium = medium;
             return;
         }
         if let Some(rest) = prelude.strip_prefix('@') {
@@ -671,7 +704,9 @@ impl Sheet {
             selector,
             declarations: Arc::clone(found),
             settles_here,
-            always: always && plain == text,
+            always: always && plain == text && self.medium != Medium::Print,
+            medium: self.medium,
+            in_print: always && plain == text && self.medium != Medium::Screen,
         });
         match key_of(&plain) {
             Key::Id(id) => self.by_id.entry(id).or_default(),
@@ -1114,15 +1149,40 @@ impl Styles {
         if undone {
             return false;
         }
+        let sets = |found: &[Declaration]| {
+            found
+                .iter()
+                .any(|found| found.property == property && is_length(&found.value))
+        };
+        sets(&declarations(element.attr("style").unwrap_or_default()))
+            || (self
+                .rules(element)
+                .any(|rule| rule.always && sets(&rule.declarations))
+                && (self
+                    .rules(element)
+                    .any(|rule| rule.in_print && sets(&rule.declarations))
+                    || !self.changes_off_screen(element, &sizes_or_auto)))
+    }
+
+    fn changes_off_screen(
+        &self,
+        element: &ElementRef<'_>,
+        matters: &dyn Fn(&Declaration) -> bool,
+    ) -> bool {
         self.rules(element)
-            .filter(|rule| rule.always)
-            .flat_map(|rule| rule.declarations.iter())
-            .any(|declaration| declaration.property == property && is_length(&declaration.value))
+            .filter(|rule| rule.medium != Medium::Screen)
+            .any(|rule| rule.declarations.iter().any(matters))
             || declarations(element.attr("style").unwrap_or_default())
                 .iter()
-                .any(|declaration| {
-                    declaration.property == property && is_length(&declaration.value)
-                })
+                .any(matters)
+    }
+
+    fn is_for_screens(&self, element: &ElementRef<'_>) -> bool {
+        let matters =
+            |found: &Declaration| sizes_or_auto(found) || aligns(found) || makes_a_box(found);
+        let parent = element.parent().and_then(ElementRef::wrap);
+        !self.changes_off_screen(element, &matters)
+            && !parent.is_some_and(|parent| self.changes_off_screen(&parent, &matters))
     }
 
     pub(crate) fn sets_everywhere(&self, element: &ElementRef<'_>, property: &str) -> bool {
@@ -1131,6 +1191,10 @@ impl Styles {
             || self
                 .rules(element)
                 .any(|rule| rule.always && sets(&rule.declarations))
+                && (self
+                    .rules(element)
+                    .any(|rule| rule.in_print && sets(&rule.declarations))
+                    || self.is_for_screens(element))
     }
 
     pub(crate) fn shifts(&self) -> bool {
@@ -1318,8 +1382,8 @@ mod tests {
     use scraper::{ElementRef, Html, Selector};
 
     use super::{
-        Key, Sheet, Styles, is_balanced, key_of, may_be_dropped, mentions_attribute, place_of,
-        relaxed, selects_attribute, without_states,
+        Key, Medium, Sheet, Styles, is_balanced, key_of, may_be_dropped, mentions_attribute,
+        place_of, relaxed, selects_attribute, without_states,
     };
 
     #[test]
@@ -1334,20 +1398,27 @@ mod tests {
             "p{background:url(x.png}img{ height:auto }",
             "p[a{}img{ height:auto }",
         ] {
-            assert!(Sheet::parse(css).partly, "{css}");
+            assert!(Sheet::parse(css, Medium::All).partly, "{css}");
         }
         for css in [
             "@charset 'utf-8';@layer a,b;@import 'a.css';@import url(b.css) layer(x);p{ color:red }",
             "p{background:url(x.png);content:')'}@media print{a{b:c}}",
             "@layer{p{color:red}}@layer base.a-b{p{color:red}}",
         ] {
-            assert!(!Sheet::parse(css).partly, "{css}");
+            assert!(!Sheet::parse(css, Medium::All).partly, "{css}");
         }
         assert_eq!(
-            Sheet::parse(".a{width:1px};img{ height:auto }").rules.len(),
+            Sheet::parse(".a{width:1px};img{ height:auto }", Medium::All)
+                .rules
+                .len(),
             1
         );
-        assert_eq!(Sheet::parse(".a{width:1px;;height:auto}").rules.len(), 1);
+        assert_eq!(
+            Sheet::parse(".a{width:1px;;height:auto}", Medium::All)
+                .rules
+                .len(),
+            1
+        );
         assert!(is_balanced("a{b:c('(')}") && !is_balanced("a}"));
     }
 
@@ -1408,7 +1479,7 @@ mod tests {
     }
 
     fn styles(css: &str) -> Styles {
-        Styles::new(vec![Arc::new(Sheet::parse(css))], true)
+        Styles::new(vec![Arc::new(Sheet::parse(css, Medium::All))], true)
     }
 
     fn first<'a>(document: &'a Html, selector: &str) -> ElementRef<'a> {
@@ -1483,7 +1554,10 @@ mod tests {
     #[test]
     fn deep_nesting_ends_and_is_unclear() {
         let deep = Styles::new(
-            vec![Arc::new(Sheet::parse(&"a{color:red\n".repeat(20_000)))],
+            vec![Arc::new(Sheet::parse(
+                &"a{color:red\n".repeat(20_000),
+                Medium::All,
+            ))],
             true,
         );
         assert!(deep.unclear(&["width"]), "too deep");

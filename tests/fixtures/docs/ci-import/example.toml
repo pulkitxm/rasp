@@ -1,0 +1,5 @@
+[[step]]
+git = ["init", "-q", "-b", "main"]
+
+[[step]]
+rasp = ["ci", "import"]

@@ -171,6 +171,71 @@ puts list, text, first, last
 }
 
 #[test]
+fn a_literal_in_a_string_prints_the_same() {
+    let source = "# frozen_string_literal: true
+
+puts \"a #{[__FILE__, __LINE__]}\", \"b #{[1, 'x']}\"
+puts <<~OUT
+  one #{[12, <<~IN]}
+    two
+  IN
+OUT
+";
+    assert_fixed(source, source);
+}
+
+#[test]
+fn a_heredoc_keeps_the_text_that_ruby_reads() {
+    let cases = [
+        (
+            "def m\n    p  <<B\n      B\nB\nend\nm\n",
+            "def m\n  p <<B\n      B\nB\nend\nm\n",
+        ),
+        ("p  <<~B\n    \n  \nB\n", "p <<~B\n    \n  \nB\n"),
+        (
+            "p  <<~SQL\n  \n    in\n\ta\nSQL\n",
+            "p <<~SQL\n  \n    in\n\ta\nSQL\n",
+        ),
+        (
+            "p  <<SQL\n  in #{<<~B} t\n  q\n \t  \na\n    B\nSQL\n",
+            "p <<SQL\n  in #{<<~B} t\n  q\n \t  \na\n  B\nSQL\n",
+        ),
+        ("p  <<-' B'\n B\n", "p <<-' B'\n B\n"),
+        (
+            "p  <<~'A'\n    \n  x\n      y\nA\n",
+            "p <<~'A'\n    \n  x\n      y\nA\n",
+        ),
+        ("p  <<-B\n\\  b\n x\nB\n", "p <<~B\n  \\  b\n   x\nB\n"),
+        ("p  <<~A\n    a \\\n  b\nA\n", "p <<~A\n    a \\\n  b\nA\n"),
+        ("p  <<~A\n    a\n      b\nA\n", "p <<~A\n  a\n    b\nA\n"),
+        ("p  <<~A\n    \\\n\\t c\nA\n", "p <<~A\n    \\\n\\t c\nA\n"),
+        (
+            "p  <<~A\n      a\n    \n    b\nA\n",
+            "p <<~A\n    a\n  \n  b\nA\n",
+        ),
+    ];
+    for version in ["2.7", "3.3"] {
+        let config = format!("AllCops:\n  NewCops: enable\n  TargetRubyVersion: {version}\n");
+        for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+            let project = Project::new(&[(".rubocop.yml", &config)]);
+            let head = "# frozen_string_literal: true\n\n";
+            for (index, (source, _)) in cases.iter().enumerate() {
+                project.write(&format!("a{index}.rb"), &format!("{head}{source}"));
+            }
+            let output = project.rasp(args);
+            for (index, (source, expected)) in cases.iter().enumerate() {
+                assert_eq!(
+                    project.read(&format!("a{index}.rb")),
+                    format!("{head}{expected}"),
+                    "{version} {args:?} {source}{}",
+                    shown(&output)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn corrections_that_break_the_syntax_are_left_out_alone() {
     let project = Project::new(&[
         (
@@ -1152,6 +1217,53 @@ fn a_nested_standard_configuration_ignores_its_files() {
     for ignored in ["api/old/a.rb", "api/db/schema.rb", "api/bin/a.rb"] {
         assert_eq!(project.read(ignored), text, "{ignored}");
     }
+}
+
+fn assert_only_checked(config: &str, files: &[(&str, bool)]) {
+    let text = "x = [1,2]\nputs x\n";
+    let mut all = vec![(".rubocop.yml", config)];
+    all.extend(files.iter().map(|(file, _)| (*file, text)));
+    let project = Project::new(&all);
+    let whole = shown(&project.rasp(&["lint", "."]));
+    for (file, is_checked) in files {
+        let named = shown(&project.rasp(&["lint", file]));
+        for output in [&whole, &named] {
+            let is_reported = output.lines().any(|line| line == *file);
+            assert_eq!(is_reported, *is_checked, "{file}: {output}");
+        }
+    }
+    drop(project.rasp(&["fmt", "."]));
+    for (file, is_checked) in files {
+        let is_formatted = project.read(file) == "x = [1, 2]\nputs x\n";
+        assert_eq!(is_formatted, *is_checked, "{file}");
+    }
+}
+
+#[test]
+fn ruby_files_in_hidden_folders_are_checked_and_formatted() {
+    assert_only_checked(
+        "AllCops:\n  Exclude:\n    - lib/.old/**/*\n",
+        &[
+            ("test/.excludes/a.rb", true),
+            (".ci/Rakefile", true),
+            (".ci/.irbrc", true),
+            ("lib/.old/a.rb", false),
+        ],
+    );
+}
+
+#[test]
+fn an_include_also_covers_hidden_names() {
+    assert_only_checked(
+        "AllCops:\n  Include:\n    - lib/**/*.rb\n    - .toys/**/*.rb\n",
+        &[
+            ("lib/.kept/a.rb", true),
+            (".toys/.lib/a.rb", true),
+            (".toys/.preload.rb", true),
+            (".other/a.rb", false),
+            (".lib/a.rb", false),
+        ],
+    );
 }
 
 #[test]

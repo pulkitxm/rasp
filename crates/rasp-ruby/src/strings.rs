@@ -246,6 +246,13 @@ fn digits(text: &[u8], at: usize, end: usize, most: usize, radix: u32) -> (Optio
 
 const TAB_WIDTH: usize = 8;
 
+pub(crate) fn width_after(start: usize, blanks: &[u8]) -> usize {
+    blanks.iter().fold(start, |width, &byte| match byte {
+        b'\t' => width + TAB_WIDTH - width % TAB_WIDTH,
+        _ => width + 1,
+    })
+}
+
 pub(crate) fn indent_of(line: &[u8]) -> Option<usize> {
     let mut level = 0;
     for &byte in line {
@@ -263,6 +270,7 @@ pub(crate) fn indent_of(line: &[u8]) -> Option<usize> {
 pub(crate) struct Dedenter {
     pub(crate) level: usize,
     pub(crate) at_line_begin: bool,
+    pub(crate) like_ruby: bool,
 }
 
 impl Dedenter {
@@ -292,7 +300,24 @@ impl Dedenter {
         out
     }
 
+    fn removed_by_ruby(&self, line: &[u8]) -> usize {
+        let mut width = 0;
+        line.iter()
+            .take_while(|byte| {
+                width = match byte {
+                    b' ' => width + 1,
+                    b'\t' => width + TAB_WIDTH - width % TAB_WIDTH,
+                    _ => return false,
+                };
+                width <= self.level
+            })
+            .count()
+    }
+
     fn removable(&self, line: &[u8]) -> usize {
+        if self.like_ruby {
+            return self.removed_by_ruby(line);
+        }
         let mut left = self.level;
         let mut remove = 0;
         for &byte in line {

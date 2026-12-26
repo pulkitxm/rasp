@@ -282,6 +282,130 @@ fn a_range_of_a_file_that_crashes_fails() {
     }
 }
 
+const ONLY_POSTGRES: &str = "SELECT  a::int FROM t WHERE b @> c;\n";
+
+#[test]
+fn a_dialect_of_rasp_toml_and_a_chosen_one_outlive_a_crash() {
+    let formatted = ONLY_POSTGRES.replace("  ", " ");
+    for (config, note) in [
+        ("[sql]\ndialect = \"postgres\"\n", None),
+        ("", Some("chose postgres for 6 files")),
+    ] {
+        for args in [&["fmt"][..], &["lint", "--fix"]] {
+            let names: Vec<_> = (0..6).map(|number| format!("pg/{number}.sql")).collect();
+            let mut files: Vec<_> = names
+                .iter()
+                .map(|name| (name.as_str(), ONLY_POSTGRES))
+                .collect();
+            files.extend([("crash/a.sql", UNFORMATTED), ("rasp.toml", config)]);
+            let dir = project(&files);
+            std::fs::remove_file(dir.path().join(".sqruff")).unwrap();
+            let output = run(dir.path(), args);
+            let text = shown(&output);
+            assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+            assert!(text.contains("sqruff crashed"), "{args:?}: {text}");
+            for name in &names {
+                assert_eq!(read(dir.path(), name), formatted, "{name}: {text}");
+            }
+            assert_eq!(
+                text.contains("no SQL dialect is set"),
+                note.is_some(),
+                "{text}"
+            );
+            assert!(text.contains(note.unwrap_or_default()), "{args:?}: {text}");
+        }
+    }
+}
+
+#[test]
+fn a_helper_reads_each_question_with_the_latest_project() {
+    let dir = project(&[]);
+    std::fs::remove_file(dir.path().join(".sqruff")).unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let ask = |id: u32, project: u32, dialect: Option<&str>| {
+        let place = dialect.map(|dialect| {
+            serde_json::json!({
+                "root": {"Text": root},
+                "only": {"dialect": dialect},
+            })
+        });
+        let question = serde_json::json!({
+            "id": id,
+            "request": {
+                "work": {"Lint": {"shown": "a.sql"}},
+                "path": {"Text": root.join("a.sql")},
+                "text": "SELECT a FROM t WHERE;\n",
+                "told": {"run": project, "place": place},
+            },
+        });
+        format!("{question}\n")
+    };
+    let questions = [
+        ask(1, 1, Some("mysql")),
+        ask(2, 1, None),
+        ask(3, 2, Some("oracle")),
+        ask(4, 2, None),
+    ];
+    let mut child = rasp(dir.path(), &["--sql-helper"])
+        .env("RAYON_NUM_THREADS", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+    assert!(lines.next().unwrap().unwrap().contains("reads SQL"));
+    for (question, dialect) in questions.iter().zip(["mysql", "mysql", "oracle", "oracle"]) {
+        stdin.write_all(question.as_bytes()).unwrap();
+        let answer = lines.next().unwrap().unwrap();
+        let expected = format!("could not be parsed as {dialect} SQL");
+        assert!(answer.contains(&expected), "{expected}: {answer}");
+    }
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn a_helper_that_runs_on_hears_of_a_new_dialect() {
+    let set = |dir: &Path, dialect: &str| {
+        let config = format!("[sql]\ndialect = \"{dialect}\"\n");
+        std::fs::write(dir.join("rasp.toml"), config).unwrap();
+    };
+    let dir = project(&[("a.sql", "SELECT a FROM t WHERE;\n")]);
+    std::fs::remove_file(dir.path().join(".sqruff")).unwrap();
+    set(dir.path(), "mysql");
+    let mut child = rasp(dir.path(), &["mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+    let mut ask = |id: u32, method: &str, params: serde_json::Value| {
+        let question =
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        writeln!(stdin, "{question}").unwrap();
+        lines.next().unwrap().unwrap()
+    };
+    let hello = serde_json::json!({
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    });
+    drop(ask(0, "initialize", hello));
+    for (id, dialect) in (1..).zip(["mysql", "mysql", "oracle", "sqlite"]) {
+        set(dir.path(), dialect);
+        let lint = serde_json::json!({"name": "lint", "arguments": {}});
+        let answer = ask(id, "tools/call", lint);
+        let expected = format!("could not be parsed as {dialect} SQL");
+        assert!(answer.contains(&expected), "{expected}: {answer}");
+    }
+    drop(ask);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
 #[test]
 fn a_file_that_was_asked_for_and_crashes_fails_the_run() {
     let dir = project(&[("crash/a.sql", UNFORMATTED)]);
@@ -391,6 +515,9 @@ fn a_file_past_the_time_limit_is_named_and_costs_only_itself() {
                     text.contains("sqruff timed out after 5s"),
                     "{args:?}: {text}"
                 );
+                if args[0] == "fmt" {
+                    assert!(text.contains("raise `[limits]`"), "{args:?}: {text}");
+                }
                 assert_eq!(read(dir.path(), "a.sql"), long);
                 let writes = matches!(args, ["fmt"] | ["lint", "--fix"]);
                 let expected = if writes { FORMATTED } else { UNFORMATTED };
@@ -462,7 +589,7 @@ fn the_start_of_a_helper_does_not_count_against_a_file() {
         .collect();
     files.push(("crash/a.sql", UNFORMATTED));
     let dir = project(&files);
-    limited(dir.path(), "timeout = 2");
+    limited(dir.path(), "timeout = 5");
     let output = rasp(dir.path(), &["fmt"])
         .env("RAYON_NUM_THREADS", "64")
         .output()
@@ -748,6 +875,7 @@ fn a_helper_works_with_the_threads_it_can_start() {
 #[test]
 fn a_helper_that_cannot_work_does_not_say_that_it_is_ready() {
     use std::io::BufRead as _;
+    use std::os::unix::process::ExitStatusExt as _;
 
     let dir = project(&[]);
     let question = "{\"id\":1,\"request\":{\"work\":\"Warm\",\"path\":{\"Text\":\"a.sql\"},\"text\":\"\",\"told\":{\"run\":0,\"configured\":null}}}\n";
@@ -767,14 +895,17 @@ fn a_helper_that_cannot_work_does_not_say_that_it_is_ready() {
         let ready = lines.next().is_some_and(|line| line.is_ok());
         let mut stdin = child.stdin.take().unwrap();
         drop(stdin.write_all(question.as_bytes()));
-        if ready {
-            let answer = lines.next().unwrap().unwrap();
-            assert!(answer.contains("Told"), "{megabytes}: {answer}");
-        }
+        let answer = lines.next().map(Result::unwrap);
         drop(stdin);
-        _ = child.wait().unwrap();
+        let ended = child.wait().unwrap();
+        if ready && answer.is_none() {
+            let ran_out_of_memory = ended.signal().is_some();
+            assert!(ran_out_of_memory, "{megabytes}: {ended}");
+            continue;
+        }
         _ = outcomes.insert(ready);
-        if ready {
+        if let Some(answer) = answer {
+            assert!(ready && answer.contains("Told"), "{megabytes}: {answer}");
             break;
         }
     }

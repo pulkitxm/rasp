@@ -18,6 +18,8 @@ const SKILLS: [(&str, &str); 3] = [
     ),
 ];
 
+pub(super) const SHARED: &str = "AGENTS.md";
+
 pub(super) enum Part {
     Json(Settings),
     CodexServer(&'static str),
@@ -26,6 +28,7 @@ pub(super) enum Part {
         content: String,
         executable: bool,
     },
+    Section(String),
 }
 
 impl Part {
@@ -33,7 +36,7 @@ impl Part {
         match self {
             Self::Json(settings) => settings.file,
             Self::CodexServer(file) => file,
-            Self::Owned { file, .. } => file,
+            Self::Owned { file, .. } | Self::Section(file) => file,
         }
     }
 }
@@ -271,7 +274,26 @@ impl Hook {
 }
 
 pub(super) fn of(target: Target) -> Vec<Part> {
-    settings(target).into_iter().chain(skills(target)).collect()
+    let section = instructions(target).map(|file| Part::Section(file.to_owned()));
+    settings(target)
+        .into_iter()
+        .chain(skills(target))
+        .chain(section)
+        .collect()
+}
+
+const fn instructions(target: Target) -> Option<&'static str> {
+    match target {
+        Target::Claude => Some("CLAUDE.md"),
+        Target::Codex | Target::Cursor | Target::Windsurf | Target::Zed | Target::Opencode => {
+            Some(SHARED)
+        }
+        Target::Gemini => Some("GEMINI.md"),
+        Target::Qwen => Some("QWEN.md"),
+        Target::Copilot => Some(".github/copilot-instructions.md"),
+        Target::Cline => Some(".clinerules/rasp.md"),
+        Target::All => None,
+    }
 }
 
 #[expect(

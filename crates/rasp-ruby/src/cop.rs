@@ -157,7 +157,8 @@ pub struct Options {
     pub keep_code: bool,
 }
 
-const CHANGES_CODE: [&str; 7] = [
+const CHANGES_CODE: [&str; 8] = [
+    "Lint/LiteralInInterpolation",
     "Lint/RedundantSplatExpansion",
     "Lint/UselessAccessModifier",
     "Lint/UselessAssignment",

@@ -1,0 +1,2 @@
+/**/Omit<ImageAttributes,"">{
+  dark}

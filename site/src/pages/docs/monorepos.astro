@@ -90,6 +90,7 @@ const sections: Section[] = [
           "Each changed file belongs to the deepest package whose directory contains it. Those packages are the changed packages.",
           "Every package that depends on a changed package, directly or through other packages, is added. Together they are the affected packages.",
           "If a workspace-wide file changed, every package is affected. These files are, at the workspace root: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `.yarnrc.yml`, `bun.lock`, `bun.lockb`, `Cargo.toml`, `Cargo.lock`, `go.work`, `go.work.sum`, `pyproject.toml`, `uv.lock`, `turbo.json`, `turbo.jsonc`, `nx.json`, `rasp.toml`, `.rasp.toml`, `tsconfig.json` and `tsconfig.base.json`.",
+          "Two packages may share a name, such as a crate and its npm wrapper. The second one is then listed by its path. In `workspaces`, the name selects both and a path selects one.",
           "The command then works on every file inside the affected packages, plus changed files that are not inside any package, such as files at the root.",
         ],
       },

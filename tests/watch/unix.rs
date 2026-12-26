@@ -77,6 +77,54 @@ fn ctrl_c_leaves_no_process_behind() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn the_first_process_of_a_container_stops_in_order() {
+    let alone = [
+        "--user",
+        "--map-root-user",
+        "--pid",
+        "--fork",
+        "--kill-child",
+    ];
+    if !Command::new("unshare")
+        .args(alone)
+        .args(["pgrep", "--version"])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+    {
+        return;
+    }
+    let project = Project::new(&[("a.js", "debugger;\n")]);
+    let rasp = project.rasp(&["watch", "--only", "check", "--exit-code"]);
+    let mut inside = Command::new("unshare");
+    _ = inside
+        .args(alone)
+        .arg(rasp.get_program())
+        .args(rasp.get_args())
+        .current_dir(rasp.get_current_dir().unwrap());
+    for (name, value) in rasp.get_envs() {
+        _ = match value {
+            Some(value) => inside.env(name, value),
+            None => inside.env_remove(name),
+        };
+    }
+    let mut watch = crate::watching::Watch::start(inside);
+    drop(watch.next());
+    let found = Command::new("pgrep")
+        .args(["-x", "rasp", "-P", &watch.pid().to_string()])
+        .output()
+        .unwrap();
+    let pid = String::from_utf8(found.stdout).unwrap();
+    let sent = Command::new("kill")
+        .args(["-TERM", pid.trim()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    assert_eq!(watch.wait().code(), Some(1), "{:?}", watch.seen);
+}
+
 #[test]
 fn ctrl_c_during_a_burst_stops() {
     for round in 0..5 {
@@ -109,6 +157,28 @@ fn a_check_that_has_not_finished_is_not_a_success() {
     let mut watch = project.watch_with(&["--exit-code"], &[("RASP_SHELLCHECK", &tool)]);
     drop(wait_for(&started));
     assert_eq!(watch.interrupt().code(), Some(2));
+}
+
+#[test]
+fn a_fix_that_could_not_be_taken_out_is_named() {
+    let source = |number| format!("pub fn one() -> i32 {{\n    return {number};\n}}\n");
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", &source(1)),
+    ]);
+    let tool = fake(
+        &project,
+        "cargo",
+        "if [ \"$1\" = clippy ] && ! grep -q return src/lib.rs && [ ! -e \"$0.ran\" ]; then\n: > \"$0.ran\"\necho '// mine' >> src/lib.rs\nsleep 1\nexit 1\nfi\nexec cargo \"$@\"",
+    );
+    let mut watch = project.watch_with(&["--fix", "--only", "lint"], &[("RASP_CARGO", &tool)]);
+    drop(watch.whole_project());
+    project.write("src/lib.rs", &source(2));
+    watch.until_said("its fix could not be taken out");
+    assert!(project.read("src/lib.rs").ends_with("// mine\n"));
 }
 
 #[test]

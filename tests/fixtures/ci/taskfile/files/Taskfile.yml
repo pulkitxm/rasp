@@ -1,0 +1,25 @@
+version: "3"
+tasks:
+  default:
+    cmds:
+      - task: lint
+  lint:
+    desc: Lint everything
+    cmds:
+      - golangci-lint run
+  test:
+    deps: [generate]
+    cmds:
+      - go test ./...
+  generate:
+    internal: true
+    cmds:
+      - protoc --go_out=gen orchard.proto
+  verify:
+    cmds:
+      - task: lint
+      - task: test
+  test:push:
+    cmds:
+      - docker push orchard:latest
+  build: go build ./...

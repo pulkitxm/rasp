@@ -16,6 +16,7 @@ use crate::style::plural;
 use oxc_linter::{FixKind, PossibleFixes};
 
 mod config;
+mod named;
 
 #[derive(Debug)]
 pub(crate) struct Invocation {
@@ -41,29 +42,72 @@ impl Rejected {
 }
 
 pub(crate) fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
+    let command = match parse_shortened(args) {
+        Some(command) => command,
+        None => parse_whole(args).map_err(Rejected)?,
+    };
+    Ok(Invocation {
+        command,
+        args: args.to_vec(),
+    })
+}
+
+fn parse_whole(args: &[OsString]) -> Result<LintCommand, bpaf::ParseFailure> {
+    lint_command().run_inner(bpaf::Args::from(args).set_name("rasp lint"))
+}
+
+fn parse_shortened(args: &[OsString]) -> Option<LintCommand> {
+    let shortened = named::Shortened::of(args);
+    if shortened.is_whole() {
+        return None;
+    }
+    let mut command = parse_whole(&shortened.args).ok()?;
+    command.paths = shortened.restore(std::mem::take(&mut command.paths))?;
+    Some(command)
+}
+
+fn paths_in(args: &[&str]) -> Option<Vec<PathBuf>> {
     lint_command()
-        .run_inner(bpaf::Args::from(args).set_name("rasp lint"))
-        .map(|command| Invocation {
-            command,
-            args: args.to_vec(),
-        })
-        .map_err(Rejected)
+        .run_inner(bpaf::Args::from(args))
+        .map(|command| command.paths)
+        .ok()
+}
+
+fn wants_a_value(reason: &str) -> bool {
+    reason.contains(" requires an argument ")
 }
 
 pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
-    let parses = |args: &[&str]| {
-        lint_command()
-            .run_inner(bpaf::Args::from(args))
-            .map(|command| command.paths)
-    };
-    if parses(&[flag]).is_ok() {
-        return Some(false);
+    let command = lint_command();
+    let run = |args: &[&str]| command.run_inner(bpaf::Args::from(args));
+    match run(&[flag]) {
+        Ok(_) => return Some(false),
+        Err(bpaf::ParseFailure::Stderr(reason)) if wants_a_value(&reason.to_string()) => {}
+        Err(_) => return None,
     }
+    let paths = |args: &[&str]| run(args).ok().map(|command| command.paths);
     let probe = "rasp-flag-probe";
-    parses(&[flag, probe]).map_or_else(
-        |_| parses(&[flag, "1"]).is_ok().then_some(true),
+    paths(&[flag, probe]).map_or_else(
+        || {
+            let takes = |value: &&str| paths(&[flag, value]).is_some();
+            ["1", "warn", "json", "timings"]
+                .iter()
+                .any(takes)
+                .then_some(true)
+        },
         |paths| Some(!paths.iter().any(|path| path == Path::new(probe))),
     )
+}
+
+fn is_long(option: &str) -> bool {
+    let name = option.strip_prefix("--");
+    name.is_some_and(|name| name.starts_with(|c: char| c.is_ascii_alphabetic()))
+}
+
+pub(crate) fn is_name(text: &str) -> bool {
+    text != "-"
+        && !is_long(text)
+        && paths_in(&[text]).is_some_and(|paths| paths.iter().any(|path| path == Path::new(text)))
 }
 
 impl Invocation {
@@ -127,8 +171,8 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
         return Ok(Finished::Linted(0));
     }
     command.handle_threads();
-    let mut stdout = BufWriter::new(std::io::stdout());
-    let mut stderr = BufWriter::new(std::io::stderr());
+    let mut stdout = BufWriter::new(rasp_write::stdout());
+    let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stdout.flush()?;
@@ -194,13 +238,17 @@ fn finished(result: CliRunResult) -> Finished {
     }
 }
 
+pub(crate) fn register_barrier_before_threads() {
+    drop(seize::Collector::new());
+}
+
 pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran> {
     let command = invocation.command;
     init_tracing();
     crate::child::watch_signals();
     command.handle_threads();
     let mut stdout = Vec::new();
-    let mut stderr = BufWriter::new(std::io::stderr());
+    let mut stderr = BufWriter::new(rasp_write::stderr());
     let left_out: Arc<OnceLock<LeftOut>> = Arc::default();
     let result = lenient(command, &left_out).run(&mut stdout, &mut stderr);
     stderr.flush()?;
@@ -219,6 +267,7 @@ fn runner(command: LintCommand) -> CliRunner {
     if details::wanted() {
         oxc_linter::see_messages_with(see);
     }
+    oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     CliRunner::new(command, None)
 }
 
@@ -322,10 +371,75 @@ pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     #[test]
     fn a_running_thread_pool_is_reused() {
         rayon::join(|| (), || ());
         super::parse(&[]).unwrap().command.handle_threads();
+    }
+
+    fn args(given: &[&str]) -> Vec<std::ffi::OsString> {
+        let files = (0..20).map(|at| format!("src/{at}.ts"));
+        given
+            .iter()
+            .flat_map(|arg| match *arg {
+                "FILES" => files.clone().collect(),
+                arg => vec![arg.to_owned()],
+            })
+            .map(Into::into)
+            .collect()
+    }
+
+    #[test]
+    fn a_long_list_of_files_is_read_like_a_short_one() {
+        for given in [
+            &["FILES"][..],
+            &["-D", "FILES"],
+            &["--fix", "FILES", "--quiet"],
+            &["--format", "json", "FILES", "-A", "no-debugger", "FILES"],
+            &["--ignore-pattern", "FILES", "--ignore-pattern=x", "FILES"],
+            &["FILES", "", "FILES"],
+            &["-", "FILES"],
+            &["FILES", "--", "FILES"],
+            &["FILES", "--", "-x", "--fix", "FILES"],
+            &["--", "FILES", "--", "FILES"],
+            &["a b", "\u{e9}", "FILES"],
+        ] {
+            let args = args(given);
+            let expected = super::parse_whole(&args);
+            let short = super::parse_shortened(&args);
+            match expected {
+                Ok(expected) => {
+                    let short = short.unwrap_or_else(|| panic!("{given:?} is not shortened"));
+                    assert_eq!(format!("{short:?}"), format!("{expected:?}"), "{given:?}");
+                }
+                Err(_) => assert!(short.is_none(), "{given:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_list_that_oxlint_rejects_is_still_rejected() {
+        for given in [
+            &["FILES", "../x.ts"][..],
+            &["FILES", "../x.ts", "FILES"],
+            &["FILES", "--no-such-flag", "FILES"],
+            &["FILES", "--threads"],
+            &["--threads", "FILES"],
+        ] {
+            let args = args(given);
+            let expected = super::parse_whole(&args).unwrap_err();
+            assert!(super::parse_shortened(&args).is_none(), "{given:?}");
+            let rejected = super::parse(&args).unwrap_err();
+            assert_eq!(format!("{:?}", rejected.0), format!("{expected:?}"));
+        }
+    }
+
+    #[test]
+    fn a_few_files_are_not_shortened() {
+        let few: Vec<_> = args(&["FILES"]).into_iter().take(4).collect();
+        assert!(super::parse_shortened(&few).is_none());
     }
 
     #[test]
@@ -344,5 +458,119 @@ mod tests {
             Some(("typescript/no-explicit-any".to_owned(), Some("typescript")))
         );
         assert_eq!(super::rule("no-restricted-syntax"), None);
+    }
+
+    #[test]
+    fn every_option_says_whether_it_takes_a_value() {
+        let help = super::lint_command()
+            .run_inner(bpaf::Args::from(&["--help"]))
+            .unwrap_err()
+            .unwrap_stdout();
+        let is_option = |word: &&str| word.starts_with("--");
+        let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        let options: Vec<&str> = help
+            .lines()
+            .filter(|line| line.starts_with("  "))
+            .flat_map(str::split_whitespace)
+            .filter(is_option)
+            .map(|word| word.split(|c| !is_name(c)).next().unwrap_or_default())
+            .collect();
+        assert!(options.len() > 30, "{options:?}");
+        let ends_the_run = ["--help", "--version"];
+        for option in options.iter().filter(|name| !ends_the_run.contains(name)) {
+            assert!(super::flag_takes_value(option).is_some(), "{option}");
+        }
+    }
+    #[test]
+    fn a_long_option_is_never_the_name_of_a_file() {
+        let is_read_as_a_name = |text: &str| {
+            let paths = super::paths_in(&[text]);
+            paths.is_some_and(|paths| paths.iter().any(|path| path == Path::new(text)))
+        };
+        for option in [
+            "--fix",
+            "--no-fix",
+            "--check",
+            "--unknown",
+            "--format=json",
+            "--a",
+            "--config",
+            "--x=y",
+        ] {
+            assert!(
+                super::is_long(option) && !is_read_as_a_name(option),
+                "{option}"
+            );
+        }
+        for text in [
+            "-", "--", "--=x", "-xyz", "-D", "a.js", "--1", "-Dall", "-abc.js",
+        ] {
+            assert!(!super::is_long(text), "{text}");
+            assert_eq!(
+                super::is_name(text),
+                text != "-" && is_read_as_a_name(text),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_parse_tells_whether_an_option_takes_a_value() {
+        let by_probes = |flag: &str| {
+            let probe = "rasp-flag-probe";
+            if super::paths_in(&[flag]).is_some() {
+                return Some(false);
+            }
+            super::paths_in(&[flag, probe]).map_or_else(
+                || {
+                    let takes = |value: &&str| super::paths_in(&[flag, value]).is_some();
+                    let values = ["1", "warn", "json", "timings"];
+                    values.iter().any(takes).then_some(true)
+                },
+                |paths| Some(!paths.iter().any(|path| path == Path::new(probe))),
+            )
+        };
+        for flag in [
+            "--fix",
+            "--check",
+            "--unknown",
+            "--diff",
+            "--select",
+            "--quiet",
+            "--threads",
+            "--format",
+            "--debug",
+            "--max-warnings",
+            "--deny",
+            "--config",
+            "--tsconfig",
+            "--rules",
+            "--init",
+            "--lsp",
+            "-c",
+            "-f",
+            "-D",
+            "-A",
+            "-W",
+            "-x",
+            "-q",
+            "-xyz",
+            "-DA",
+            "--",
+            "-",
+            "--fi",
+            "--stdin-filename",
+            "--ignore-path",
+            "--fix=1",
+            "--threads=2",
+            "--format=json",
+        ] {
+            assert_eq!(super::flag_takes_value(flag), by_probes(flag), "{flag}");
+        }
+    }
+    #[test]
+    fn no_parser_wants_a_value_after_check() {
+        assert_ne!(super::flag_takes_value("--check"), Some(true));
+        assert_ne!(crate::python::flag_takes_value("--check"), Some(true));
     }
 }

@@ -20,12 +20,13 @@ use oxc_formatter_core::{
     },
     write,
 };
+use oxc_span::Span;
 
 use crate::{
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent},
     format::to_span,
     print::{
-        CssFormatter, format_with, less, normalize_whitespace,
+        CssFormatter, format_with, has_comments_between, less, normalize_whitespace,
         selector_interpolation::{gaps_inside, write_selector_interpolation},
         split_verbatim, value, write_maybe_lowercase,
     },
@@ -102,6 +103,15 @@ pub(super) fn write_selector_list<'a>(
             write_text_with_placeholders(source.slice_range(start, end), placeholder, f);
             return;
         }
+    }
+
+    let span = to_span(list.span);
+    if has_comments_between(span.start, span.end, f) && !holds_placeholder(span, f) {
+        for &comment in f.context().comments().take_before(span.start) {
+            write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::HardLine));
+        }
+        value::write_verbatim(span, f);
+        return;
     }
 
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
@@ -188,7 +198,18 @@ pub(super) fn write_complex_selector<'a>(
     complex: &ComplexSelector<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    let span = to_span(complex.span());
+    let holds_comment = has_comments_between(span.start, span.end, f);
+    if holds_comment && !holds_placeholder(span, f) {
+        value::write_verbatim_value(span, f);
+        return;
+    }
     write_relative_selector(None, complex, f);
+}
+
+fn holds_placeholder(span: Span, f: &CssFormatter<'_, '_>) -> bool {
+    let raw = f.context().source_text().text_for(&span);
+    f.context().template_placeholder().is_some_and(|placeholder| placeholder.is_in(raw))
 }
 
 fn write_relative_selector<'a>(

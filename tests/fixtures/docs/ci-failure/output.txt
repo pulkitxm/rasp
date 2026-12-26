@@ -1,0 +1,12 @@
+rasp ci pipeline: 3 tasks, up to 1 at once
+✗ style failed, exit 1, 32ms
+  recipes/black.txt: no name for this tea
+- test-green skipped, style did not pass
+- test-black skipped, style did not pass
+
+summary
+  style       failed   32ms
+  test-black  skipped  skipped, style did not pass
+  test-green  skipped  skipped, style did not pass
+run one again with `rasp ci --job style`
+✗ pipeline ci: 0 passed (0 cached), 1 failed, 2 skipped in 38ms

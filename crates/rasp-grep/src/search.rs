@@ -2,6 +2,8 @@ use std::{io, path::Path};
 
 use {grep::matcher::Matcher, termcolor::WriteColor};
 
+use crate::ignore;
+
 #[derive(Clone, Debug)]
 struct Config {
     preprocessor: Option<std::path::PathBuf>,

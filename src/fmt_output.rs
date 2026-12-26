@@ -53,7 +53,7 @@ pub(crate) fn style(args: &[OsString]) -> Option<Style> {
     }
 }
 
-pub(crate) const FMT_LETTERS: &str = "hlnqsv";
+pub(crate) const FMT_LETTERS: &str = "hlnqsuv";
 pub(crate) const LINT_LETTERS: &str = "ehnqsvw";
 
 pub(crate) fn apart(args: Vec<OsString>, known: &str) -> Vec<OsString> {
@@ -164,6 +164,13 @@ fn ruff_items(captured: Option<&Captured>) -> Vec<Value> {
     })
 }
 
+fn unformatted(kept: Option<&str>) -> String {
+    kept.map_or_else(
+        || "File would be reformatted".to_owned(),
+        |reason| format!("File would be reformatted ({reason})"),
+    )
+}
+
 fn entries(root: &Path, mut items: Vec<Value>, report: &Report) -> Vec<Value> {
     if report.failed.iter().any(|failed| failed.unread) {
         items.retain(|item| item["code"] != "io" || !item["filename"].is_null());
@@ -172,7 +179,7 @@ fn entries(root: &Path, mut items: Vec<Value>, report: &Report) -> Vec<Value> {
         report
             .changed
             .iter()
-            .map(|file| entry(root, &file.path, "unformatted", "File would be reformatted")),
+            .map(|file| entry(root, &file.path, "unformatted", &unformatted(file.kept))),
     );
     items.extend(
         report
@@ -180,6 +187,10 @@ fn entries(root: &Path, mut items: Vec<Value>, report: &Report) -> Vec<Value> {
             .iter()
             .map(|file| entry(root, &file.path, "failed-to-format", &file.message)),
     );
+    items.extend(crate::skipped::all_unread().iter().map(|(path, reason)| {
+        let rel = crate::engine::relative(root, path);
+        entry(root, &rel, "failed-to-format", reason)
+    }));
     let base = dunce::simplified(root);
     items.sort_by_cached_key(|item| {
         let filename = Path::new(item["filename"].as_str().unwrap_or_default());
@@ -314,13 +325,13 @@ pub(crate) fn write(root: &Path, python: &Python<'_>, report: &Report, style: St
     }
     for failed in &report.failed {
         writeln!(
-            std::io::stderr(),
+            rasp_write::stderr(),
             "error: {}: {}",
             failed.path,
             failed.message
         )?;
     }
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     if style == Style::Array {
         let whole = json!({ "diagnostics": items, "skipped": report.skipped });
         serde_json::to_writer_pretty(&mut out, &whole)?;

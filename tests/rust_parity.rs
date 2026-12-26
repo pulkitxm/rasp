@@ -1928,6 +1928,153 @@ fn lint_shows_and_fixes_what_clippy_finds_behind_a_link() {
 }
 
 #[test]
+fn lint_fix_writes_a_file_with_two_names_only_when_one_workspace_holds_both() {
+    if cargo().is_none() {
+        return;
+    }
+    let package = |name: &str, own: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{own}")
+    };
+    for is_one in [true, false] {
+        let own = if is_one { "" } else { "\n[workspace]\n" };
+        let (one, two) = (package("one", own), package("two", own));
+        let mut files = vec![
+            ("a/Cargo.toml", one.as_str()),
+            ("a/src/lib.rs", "pub mod file;\n"),
+            ("a/src/file.rs", UNTIDY),
+            ("b/Cargo.toml", &two),
+            ("b/src/lib.rs", "pub mod file;\n"),
+        ];
+        if is_one {
+            files.push((
+                "Cargo.toml",
+                "[workspace]\nresolver = \"3\"\nmembers = [\"a\", \"b\"]\n",
+            ));
+        }
+        let (_dir, root) = project_with("two-names", &files);
+        let [here, there] = ["a/src/file.rs", "b/src/file.rs"].map(|rel| root.join(rel));
+        std::fs::hard_link(&here, &there).unwrap();
+        let output = rasp(&root, &["lint", "--fix", "."]);
+        let after = std::fs::read_to_string(&here).unwrap();
+        assert_eq!(after != UNTIDY, is_one, "{output:?}");
+        assert_eq!(std::fs::read_to_string(&there).unwrap(), after);
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(!said.contains("changed while"), "{said}");
+        if !is_one {
+            let found = String::from_utf8_lossy(&output.stdout);
+            for rel in ["a/src/file.rs", "b/src/file.rs"] {
+                assert!(found.contains(rel), "{rel}: {found}");
+            }
+        }
+    }
+}
+
+const LINKED: &str = "[package]\nname = \"NAME\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\ndefault = []\nextra = []\n";
+
+const SHARED: &str = "use std::fmt::Debug;\n\n#[cfg(feature = \"extra\")]\npub fn show(value: &impl Debug) -> String {\n    format!(\"{value:?}\")\n}\n";
+
+#[test]
+fn lint_fix_takes_back_a_fix_that_breaks_the_crate_of_the_other_name() {
+    if cargo().is_none() {
+        return;
+    }
+    let one = LINKED.replace("NAME", "one");
+    let two = LINKED
+        .replace("NAME", "two")
+        .replace("default = []", "default = [\"extra\"]");
+    let modules = "pub mod other;\npub mod shared;\n";
+    for (bad, is_built) in [("", true), ("pub fn (\n", false)] {
+        let (_dir, root) = project_with(
+            "breaks",
+            &[
+                (
+                    "Cargo.toml",
+                    "[workspace]\nresolver = \"3\"\nmembers = [\"one\", \"two\"]\n",
+                ),
+                ("one/Cargo.toml", &one),
+                ("one/src/lib.rs", modules),
+                ("one/src/other.rs", UNTIDY),
+                ("one/src/shared.rs", SHARED),
+                ("two/Cargo.toml", &two),
+                ("two/src/lib.rs", &format!("{modules}{bad}")),
+                ("two/src/other.rs", UNTIDY),
+            ],
+        );
+        let names = ["one/src/shared.rs", "two/src/shared.rs"].map(|rel| root.join(rel));
+        std::fs::hard_link(&names[0], &names[1]).unwrap();
+        let output = rasp(&root, &["lint", "--fix", "."]);
+        for name in &names {
+            assert_eq!(std::fs::read_to_string(name).unwrap(), SHARED, "{output:?}");
+        }
+        let is_fixed = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap() != UNTIDY;
+        assert!(is_fixed("one/src/other.rs"), "{output:?}");
+        assert_eq!(is_fixed("two/src/other.rs"), is_built, "{output:?}");
+    }
+}
+
+#[test]
+fn lint_fix_leaves_a_file_alone_that_another_workspace_reads_under_any_name() {
+    if cargo().is_none() {
+        return;
+    }
+    let package = |name: &str| {
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
+        )
+    };
+    let two = package("two");
+    for (manifest, lib, twin) in [
+        (
+            two.as_str(),
+            "#[path = \"../../one/src/b.rs\"]\npub mod b;\n",
+            "one/src/b.rs",
+        ),
+        ("[package\n", "pub mod b;\n", "two/src/b.rs"),
+    ] {
+        let (_dir, root) = project_with(
+            "other-workspace",
+            &[
+                ("one/Cargo.toml", &package("one")),
+                ("one/src/lib.rs", "pub mod a;\n"),
+                ("one/src/a.rs", UNTIDY),
+                ("two/Cargo.toml", manifest),
+                ("two/src/lib.rs", lib),
+            ],
+        );
+        let path = root.join("one/src/a.rs");
+        std::fs::hard_link(&path, root.join(twin)).unwrap();
+        let output = rasp(&root, &["lint", "--fix", "."]);
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(after, UNTIDY, "{twin}: {output:?}");
+        let found = String::from_utf8_lossy(&output.stdout);
+        assert!(found.contains("one/src/a.rs"), "{twin}: {output:?}");
+    }
+}
+
+#[test]
+fn names_with_two_rustfmt_styles_are_left_alone_beside_a_biome_config() {
+    if cargo().is_none() {
+        return;
+    }
+    let (_dir, root) = project_with(
+        "biome",
+        &[
+            ("biome.json", "{}\n"),
+            ("a/x.rs", "fn main() {\n    run();\n}\n"),
+            ("b/rustfmt.toml", "hard_tabs = true\n"),
+        ],
+    );
+    let names = ["a/x.rs", "b/x.rs"].map(|rel| root.join(rel));
+    std::fs::hard_link(&names[0], &names[1]).unwrap();
+    let before = std::fs::read_to_string(&names[0]).unwrap();
+    let output = rasp(&root, &["fmt"]);
+    assert_eq!(std::fs::read_to_string(&names[1]).unwrap(), before);
+    assert_ne!(output.status.code(), Some(0), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("it is the same file as "), "{said}");
+}
+
+#[test]
 fn lint_fix_leaves_a_file_of_another_crate_alone() {
     let Some(_) = cargo() else {
         return;

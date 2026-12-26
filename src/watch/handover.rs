@@ -99,11 +99,12 @@ pub(crate) fn expand(args: Vec<OsString>) -> Result<Vec<OsString>> {
         .to_str()
         .and_then(|text| text.strip_prefix(FLAG))
         .unwrap_or_default();
-    expanded.extend(
-        read(Path::new(list))?
-            .into_iter()
-            .map(PathBuf::into_os_string),
-    );
+    expanded.extend(read(Path::new(list))?.into_iter().map(|name| {
+        match name.as_os_str().as_encoded_bytes().first() {
+            Some(b'-') => Path::new(".").join(name).into_os_string(),
+            _ => name.into_os_string(),
+        }
+    }));
     Ok(expanded)
 }
 

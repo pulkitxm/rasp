@@ -10,7 +10,7 @@ use crate::files::filesystem::strip_current_dir;
 
 #[derive(Debug)]
 enum DirEntryInner {
-    Normal(ignore::DirEntry),
+    Normal(rasp_grep::ignore::DirEntry),
     BrokenSymlink { path: PathBuf, depth: Option<usize> },
 }
 
@@ -27,7 +27,7 @@ pub(crate) struct DirEntry {
 )]
 impl DirEntry {
     #[inline]
-    pub(crate) const fn normal(e: ignore::DirEntry) -> Self {
+    pub(crate) const fn normal(e: rasp_grep::ignore::DirEntry) -> Self {
         Self {
             inner: DirEntryInner::Normal(e),
             metadata: OnceCell::new(),
