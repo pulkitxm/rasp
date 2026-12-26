@@ -310,7 +310,7 @@ pub(crate) fn lint(
         args.extend(
             chunk
                 .iter()
-                .map(|p| globset::escape(&crate::engine::relative(root, p))),
+                .map(|p| super::argument(&globset::escape(&crate::engine::relative(root, p)))),
         );
         let output = run_tool_with(
             &LYCHEE,

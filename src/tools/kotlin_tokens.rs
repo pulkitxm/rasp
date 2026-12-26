@@ -260,12 +260,12 @@ fn ends_empty_body(tokens: &[Token<'_>], semicolon: usize) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct AccessorSemicolon {
+pub(crate) struct AccessorSemicolon {
     pub(super) start: usize,
     pub(super) split: bool,
 }
 
-pub(super) fn accessor_semicolons(text: &str) -> Vec<AccessorSemicolon> {
+pub(crate) fn accessor_semicolons(text: &str) -> Vec<AccessorSemicolon> {
     let tokens = tokens(text);
     tokens
         .iter()
@@ -284,7 +284,7 @@ pub(super) fn accessor_semicolons(text: &str) -> Vec<AccessorSemicolon> {
         .collect()
 }
 
-pub(super) fn empty_else_branches(text: &str) -> usize {
+pub(crate) fn empty_else_branches(text: &str) -> usize {
     tokens(text)
         .windows(2)
         .filter(

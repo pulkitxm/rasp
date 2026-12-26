@@ -142,6 +142,25 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+#[cfg(feature = "php")]
+pub(super) fn glued_open_tag(text: &str) -> Option<&str> {
+    let is_glued = |tag: &str| {
+        let name = tag.get(.."<?php".len());
+        let after = tag.as_bytes().get("<?php".len());
+        name.is_some_and(|name| name.eq_ignore_ascii_case("<?php"))
+            && after.is_some_and(|byte| !matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+    };
+    let mut glued = text
+        .match_indices("<?")
+        .filter_map(|(at, _)| Some((at, text.get(at..)?)))
+        .filter(|(_, tag)| is_glued(tag))
+        .peekable();
+    _ = glued.peek()?;
+    let lexed = crate::comments::lex(text, crate::lang::Lang::Php);
+    let is_code = |at| !lexed.in_string(at) && lexed.comment_at(at).is_none();
+    glued.find(|(at, _)| is_code(*at)).map(|(_, tag)| tag)
+}
+
 #[derive(Deserialize)]
 struct Report {
     issues: Vec<Issue>,
@@ -202,11 +221,6 @@ fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
     for file in files {
         let dir = workspace(root, file);
         let rel = crate::engine::relative(&dir, file);
-        let rel = if rel.starts_with('-') {
-            format!("./{rel}")
-        } else {
-            rel
-        };
         groups.entry(dir).or_default().push(rel);
     }
     groups
@@ -287,7 +301,7 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
             "--only".to_owned(),
             rules.join(","),
         ]);
-        args.extend(chunk.iter().cloned());
+        args.extend(chunk.iter().map(|rel| super::argument(rel)));
         let texts: Texts = chunk
             .iter()
             .filter_map(|file| {
@@ -496,10 +510,14 @@ fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
     Ok(linted)
 }
 
+fn own_path(dir: &Path, name: &Path) -> PathBuf {
+    dir.join(name).components().collect()
+}
+
 fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
-    args.extend(names.iter().cloned());
+    args.extend(names.iter().map(|name| super::argument(name)));
     let limits = crate::child::Limits::per_batch(names.len());
     let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
     if output.status.code().is_none() {
@@ -530,7 +548,7 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             } else {
                 Severity::Warn
             },
-            path: crate::engine::relative(root, &dir.join(&span.file_id.path)),
+            path: crate::engine::relative(root, &own_path(dir, &span.file_id.path)),
             line: span.start.line,
             column: span.start.column,
             end_line: span.end.line,
