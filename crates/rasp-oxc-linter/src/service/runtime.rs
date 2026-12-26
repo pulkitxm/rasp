@@ -26,6 +26,7 @@ use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{SourceType, VALID_EXTENSIONS};
 use oxc_str::CompactStr;
 
+use crate::fixer::note_fixed;
 use crate::{
     DirectivesStore, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
     context::{ContextSubHost, ContextSubHostOptions},
@@ -1125,7 +1126,7 @@ impl Runtime {
                                 dep.source_text,
                                 new_source_text,
                             ) {
-                                Ok(true) => {}
+                                Ok(true) => note_fixed(path, &unfixed, &messages),
                                 Ok(false) => {
                                     let fix = rasp_write::Fix::new(
                                         path,
@@ -1153,7 +1154,10 @@ impl Runtime {
         let written = rasp_write::update_linked(&fixes, checked);
         for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
             let messages = match written {
-                Ok(()) => left,
+                Ok(()) => {
+                    note_fixed(&fix.path, &unfixed, &left);
+                    left
+                }
                 Err(error) => {
                     tx_error.send(vec![not_written(&fix.path, &error)]).unwrap();
                     unfixed
