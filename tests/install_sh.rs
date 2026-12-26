@@ -108,3 +108,32 @@ fn a_curl_that_does_not_know_every_option_still_installs() {
     assert!(text.contains("Installed rasp 9.9.9"), "{text}");
     assert_eq!(installed(dir.path()), ["rasp"]);
 }
+
+#[test]
+fn a_missing_program_is_named_before_anything_is_written() {
+    for missing in ["curl", "tar"] {
+        let dir = tempfile::tempdir().unwrap();
+        release(dir.path(), WORKS);
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for other in ["curl", "tar"].iter().filter(|name| **name != missing) {
+            program(&bin.join(other), "#!/bin/sh\n");
+        }
+        let (output, text) = install(dir.path(), bin.to_str().unwrap());
+        assert_eq!(output.status.code(), Some(1), "{text}");
+        assert_eq!(text, format!("rasp: install {missing} first\n"));
+        assert!(!dir.path().join("home").exists());
+    }
+}
+
+#[test]
+fn an_archive_that_tar_cannot_read_is_explained() {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), WORKS);
+    let path = path_with(dir.path(), "tar", "#!/bin/sh\nexit 2\n");
+    let (output, text) = install(dir.path(), &path);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("could not unpack"), "{text}");
+    assert!(text.contains("install xz"), "{text}");
+    assert!(!dir.path().join("home").exists());
+}

@@ -5,6 +5,12 @@ repo="pulkitxm/rasp"
 default_dir="$HOME/.rasp/bin"
 dir="${RASP_INSTALL_DIR:-$default_dir}"
 
+for tool in curl tar; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    printf 'rasp: install %s first\n' "$tool" >&2
+    exit 1
+  fi
+done
 refused=""
 if curl --retry-connrefused --version >/dev/null 2>&1; then
   refused="--retry-connrefused"
@@ -83,7 +89,8 @@ if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
   fail "checksum mismatch for $asset"
 fi
 
-tar -xJf "$tmp/$asset" -C "$tmp" rasp
+tar -xJf "$tmp/$asset" -C "$tmp" rasp ||
+  fail "could not unpack $asset; if tar found no xz above, install xz (xz-utils on Debian and Ubuntu) and try again"
 mkdir -p "$dir"
 dir="$(cd "$dir" && pwd)"
 install -m 755 "$tmp/rasp" "$dir/rasp"
