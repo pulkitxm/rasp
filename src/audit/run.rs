@@ -17,6 +17,7 @@ use super::problem::Audits;
 use super::store::{Record, Store, changed_since, file_print};
 use super::summary::Failure;
 use super::worker::Worker;
+use crate::cache::Later;
 
 const ALWAYS_READ: [&str; 2] = ["/robots.txt", "/favicon.ico"];
 
@@ -93,6 +94,7 @@ fn measure(
     worker: &mut Option<Worker>,
 ) -> Result<(Record, Vec<String>)> {
     let started = SystemTime::now();
+    let mut later = Later::from_now();
     let own = |folder| {
         let url = url::Url::parse(&job.url).ok()?;
         file_print(folder, url.path())
@@ -141,6 +143,7 @@ fn measure(
         .into_iter()
         .map(|url| settings.store.print_of(&url).map(|print| (url, print)))
         .collect();
+    let mut is_in_doubt = false;
     let mut touched = job.folder.as_ref().and_then(own) != own_before;
     let files = job.folder.as_ref().map(|folder| {
         requested.extend(ALWAYS_READ.map(|path| format!("{}{path}", folder.mount)));
@@ -149,6 +152,10 @@ fn measure(
             .iter()
             .any(|address| changed_since(folder, address, started))
             || served.iter().any(|address| folder.file(address).is_none());
+        is_in_doubt = !requested
+            .iter()
+            .chain(&served)
+            .all(|address| folder.held(address, &mut later));
         requested
             .iter()
             .map(|address| (address.clone(), file_print(folder, address)))
@@ -157,6 +164,7 @@ fn measure(
     let record = Record {
         saved: 0,
         touched,
+        is_in_doubt,
         files,
         elsewhere,
         audits: typical.audits,
@@ -204,6 +212,7 @@ fn combined(first: Record, second: Record, because: Vec<String>) -> Record {
     Record {
         saved: 0,
         touched: false,
+        is_in_doubt: first.is_in_doubt || second.is_in_doubt,
         files: first
             .files
             .zip(second.files)
@@ -291,7 +300,8 @@ fn save(job: &Job, store: Option<&Store>, record: &Record) {
     let Some(store) = store else {
         return;
     };
-    if record.touched || record.elsewhere.is_none() {
+    let is_in_doubt = record.touched || record.is_in_doubt || !store.has_the_same_tools();
+    if is_in_doubt || record.elsewhere.is_none() {
         return store.forget(&job.key(store));
     }
     if let Err(error) = store.save(&job.key(store), record.clone()) {

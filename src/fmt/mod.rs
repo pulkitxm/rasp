@@ -1050,20 +1050,32 @@ fn settle_external(
         return crate::tools::settle(path, text);
     }
     let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
+    let since = crate::cache::Later::from_now();
+    let open =
+        || external_cache::Caches::open(root, vec![(tool, path.to_path_buf(), Arc::clone(home))]);
+    let early = external_cache::takes_longer_than_its_key(tool).then(open);
+    if let Some(caches) = &early {
+        caches.begin(tool, path);
+    }
     let first = match stable::first(text, format)? {
         Ok(first) => first,
         Err(settled) => return Ok(settled),
     };
-    let caches =
-        external_cache::Caches::open(root, vec![(tool, path.to_path_buf(), Arc::clone(home))]);
-    match caches.lookup_text(tool, path, rel, text) {
-        external_cache::Cached::Known(settled) => Ok(settled),
+    let is_guarded = early.is_some();
+    let caches = early.unwrap_or_else(open);
+    let pending = match caches.lookup_text(tool, path, rel, text) {
+        external_cache::Cached::Known(known) => match known.of(text) {
+            Some(settled) => return Ok(settled),
+            None => None,
+        },
         external_cache::Cached::Miss(pending) => {
-            let settled = stable::resume(text, first, format)?;
-            caches.store(tool, path, pending, &settled);
-            Ok(settled)
+            pending.filter(|_| is_guarded || caches.were_quiet(tool, path, since))
         }
-    }
+    };
+    let settled = stable::resume(text, first, format)?;
+    caches.store(tool, path, pending, text, &settled);
+    caches.keep();
+    Ok(settled)
 }
 
 const NOT_TEXT: [&str; 3] = [
@@ -1391,6 +1403,7 @@ pub(crate) fn run(
             .collect();
         anyhow::Ok((outcomes, batched))
     })?;
+    on_large_stacks(|| caches.keep())?;
     let mut outcomes = outcomes?;
     if files.iter().any(|file| settings_last::is_last(view, file)) {
         outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);
@@ -1960,9 +1973,13 @@ fn external(
     }
     let printer = external_printer(tool, path, config);
     let pending = match caches.lookup(tool, path, rel) {
-        external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
-        external_cache::Cached::Known(settled) => {
-            if let Some(text) = source(tool, path, rel) {
+        external_cache::Cached::Known(known) if known.is_clean() => {
+            return Some(FileOutcome::Clean);
+        }
+        external_cache::Cached::Known(known) => {
+            if let Some(text) = source(tool, path, rel)
+                && let Some(settled) = known.of(&text)
+            {
                 return Some(finish(path, rel, &text, &settled, mode, &printer));
             }
             None
@@ -1987,7 +2004,7 @@ fn external(
     };
     Some(match settled {
         Ok(settled) => {
-            caches.store(tool, path, pending, &settled);
+            caches.store(tool, path, pending, &text, &settled);
             finish(path, rel, &text, &settled, mode, &printer)
         }
         Err(error) => FileOutcome::external_error(rel, tool, &error),
@@ -2188,8 +2205,8 @@ fn format_home_batch(
                     .or_else(|error| LeftAlone::settled(error).map(Some));
                 match settled {
                     Ok(Some(settled)) => {
-                        caches.store(tool, file.path, file.pending, &settled);
                         let text = file.passes.original();
+                        caches.store(tool, file.path, file.pending, text, &settled);
                         Looked::Known(finish(
                             file.path,
                             file.rel,
@@ -2239,11 +2256,13 @@ fn look_up<'a>(
     config: &crate::config::FmtConfig,
 ) -> Option<Looked<'a>> {
     let pending = match caches.lookup(tool, path, rel) {
-        external_cache::Cached::Known(Settled::Clean) => {
+        external_cache::Cached::Known(known) if known.is_clean() => {
             return Some(Looked::Known(FileOutcome::Clean));
         }
-        external_cache::Cached::Known(settled) => {
-            if let Some(text) = source(tool, path, rel) {
+        external_cache::Cached::Known(known) => {
+            if let Some(text) = source(tool, path, rel)
+                && let Some(settled) = known.of(&text)
+            {
                 let printer = external_printer(tool, path, config);
                 return Some(Looked::Known(finish(
                     path, rel, &text, &settled, mode, &printer,

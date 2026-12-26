@@ -10,6 +10,7 @@ use regex::Regex;
 
 use super::cfamily::is_include_fragment;
 use super::tidy_commands::Folders;
+use crate::cache::Later;
 
 const INCLUDERS: usize = 8;
 
@@ -374,6 +375,22 @@ impl Includers {
 
     pub(super) fn tree(&self, root: &Path) -> &str {
         self.tree.get_or_init(|| tree(root))
+    }
+
+    pub(super) fn held(root: &Path, later: &mut Later) -> bool {
+        let files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
+        let folders: BTreeSet<&Path> = files
+            .iter()
+            .filter_map(|file| file.parent())
+            .filter(|folder| folder.starts_with(root))
+            .collect();
+        folders
+            .into_iter()
+            .all(|folder| later.holds_the_same_names(folder))
+            && files
+                .iter()
+                .filter(|file| may_include(file))
+                .all(|file| later.held(file))
     }
 
     pub(super) fn reach(&self, root: &Path, rel: &str) -> Reach {

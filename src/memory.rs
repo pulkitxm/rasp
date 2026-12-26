@@ -9,7 +9,7 @@ use rayon::prelude::*;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::cache::{self, FileState, Seen, Stamp};
+use crate::cache::{self, FileState, Later, Seen, Stamp};
 use crate::config::Config;
 use crate::engine;
 use crate::python::Reach;
@@ -159,6 +159,7 @@ impl Evidence {
 #[derive(Debug)]
 struct Watched {
     since: SystemTime,
+    later: Later,
     around: Vec<(PathBuf, Seen)>,
     index: Option<(PathBuf, Seen)>,
 }
@@ -262,6 +263,7 @@ impl Memory {
     pub(crate) fn watch(&self) {
         engine::note_entered();
         _ = self.watched.get_or_init(|| Watched::now(&self.root));
+        rasp_write::pause_at("remembering");
     }
 
     pub(crate) fn record<T: Serialize>(
@@ -270,6 +272,7 @@ impl Memory {
         reach: &Reach,
         answer: &T,
     ) -> Option<Record> {
+        rasp_write::pause_at("remembered");
         let watched = self.watched.get()?.as_ref()?;
         if crate::skipped::any()
             || crate::keep::has_left()
@@ -281,6 +284,7 @@ impl Memory {
             || !holds_entered(&trail)
             || may_enter_vendored(&trail)
             || holds_a_config_beside(&self.root, &trail)
+            || !watched.held()
         {
             return None;
         }
@@ -566,12 +570,21 @@ impl Watched {
     fn now(root: &Path) -> Option<Self> {
         Some(Self {
             since: SystemTime::now(),
+            later: Later::from_now(),
             around: look_around(root)?,
             index: engine::index_asked_for(&root.join("any")).map(|index| {
                 let seen = Seen::now(&index);
                 (index, seen)
             }),
         })
+    }
+
+    fn held(&self) -> bool {
+        let mut later = self.later.clone();
+        self.around
+            .iter()
+            .filter(|(_, seen)| matches!(seen, Seen::Nothing))
+            .all(|(path, _)| later.held(path))
     }
 }
 

@@ -17,7 +17,8 @@ use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 
 use super::graph::Node;
-use crate::cache::removal;
+use super::scene::{Look, look};
+use crate::cache::{Mark, mark, removal};
 use crate::diagnostic::Diagnostic;
 use crate::output::hex;
 
@@ -80,8 +81,64 @@ impl Patterns {
     }
 }
 
-fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
-    let mut files: Vec<(String, PathBuf)> = ignore::WalkBuilder::new(dir)
+#[derive(Debug)]
+pub(super) struct Reads {
+    include: Patterns,
+    produced: Patterns,
+    starts: Vec<String>,
+    chooses_sql: bool,
+}
+
+impl Reads {
+    pub(super) fn new(inputs: &[String], outputs: &[String], chooses_sql: bool) -> Result<Self> {
+        let starts = inputs
+            .iter()
+            .filter(|pattern| !pattern.starts_with('!'))
+            .map(|pattern| {
+                let raw = pattern.trim_start_matches("./");
+                raw.find(['*', '?', '[', '{', '\\']).map_or_else(
+                    || format!("{}/", raw.trim_end_matches('/')),
+                    |special| raw.get(..special).unwrap_or_default().to_owned(),
+                )
+            })
+            .collect();
+        Ok(Self {
+            include: Patterns::new(inputs)?,
+            produced: Patterns::new(outputs)?,
+            starts,
+            chooses_sql,
+        })
+    }
+
+    pub(super) fn file(&self, relative: &str) -> bool {
+        self.include.matches(relative) && !self.produced.matches(relative)
+            || self.chooses_sql && crate::tools::may_choose_sql_dialect(Path::new(relative))
+    }
+
+    pub(super) fn may_be_below(&self, folder: &str) -> bool {
+        if folder.is_empty() || self.chooses_sql {
+            return true;
+        }
+        let folder = format!("{folder}/");
+        let probe = format!("{folder}_");
+        !self.include.exclude.is_match(&probe)
+            && !self.produced.matches(&probe)
+            && self
+                .starts
+                .iter()
+                .any(|start| start.starts_with(&folder) || folder.starts_with(start.as_str()))
+    }
+}
+
+#[derive(Debug, Default)]
+struct Walked {
+    files: Vec<(String, PathBuf)>,
+    folders: Vec<(String, Mark)>,
+}
+
+fn walk(dir: &Path, honor_ignore: bool) -> Walked {
+    let mut walked = Walked::default();
+    let found = ignore::WalkBuilder::new(dir)
         .hidden(false)
         .standard_filters(honor_ignore)
         .ignore(false)
@@ -93,16 +150,21 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
                 && (name == ".git" || name == ".rasp"))
         })
         .build()
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
-        .filter_map(|entry| {
-            let relative = entry.path().strip_prefix(dir).ok()?;
-            let relative = relative.to_string_lossy().replace('\\', "/");
-            Some((relative, entry.path().to_path_buf()))
-        })
-        .collect();
-    files.sort();
-    files
+        .filter_map(Result::ok);
+    for entry in found {
+        let Some((relative, kind)) = entry.path().strip_prefix(dir).ok().zip(entry.file_type())
+        else {
+            continue;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        if !kind.is_dir() {
+            walked.files.push((relative, entry.into_path()));
+        } else if honor_ignore {
+            walked.folders.push((relative, mark(entry.path())));
+        }
+    }
+    walked.files.sort();
+    walked
 }
 
 fn tracked_but_ignored(dir: &Path) -> Vec<String> {
@@ -145,8 +207,8 @@ fn tracked_but_ignored(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-fn all_inputs(dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut files = walk(dir, true);
+fn all_inputs(dir: &Path) -> Walked {
+    let Walked { mut files, folders } = walk(dir, true);
     let hidden = tracked_but_ignored(dir);
     let found = files.len();
     files.extend(
@@ -159,7 +221,7 @@ fn all_inputs(dir: &Path) -> Vec<(String, PathBuf)> {
         files.sort();
         files.dedup();
     }
-    files
+    Walked { files, folders }
 }
 
 #[cfg(unix)]
@@ -211,11 +273,11 @@ fn digest(path: &Path) -> std::io::Result<String> {
         Ok(target) => {
             let mut bytes = format!("symlink {}\0", target.to_string_lossy()).into_bytes();
             if std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
-                bytes.extend(std::fs::read(path)?);
+                bytes.extend(rasp_write::read(path)?);
             }
             bytes
         }
-        Err(_) => std::fs::read(path)?,
+        Err(_) => rasp_write::read(path)?,
     };
     let run = if can_run(path) { "+x" } else { "" };
     let digest = hex(&Sha256::digest(&bytes)) + run;
@@ -230,14 +292,41 @@ fn digest(path: &Path) -> std::io::Result<String> {
     Ok(digest)
 }
 
-pub(crate) fn hash_inputs(
-    dir: &Path,
-    inputs: &[String],
-    outputs: &[String],
-) -> Result<(String, Vec<String>)> {
+#[derive(Debug, Default)]
+pub(crate) struct Content {
+    pub(super) hash: String,
+    pub(super) files: Vec<String>,
+    pub(super) looks: Vec<Look>,
+    pub(super) folders: Vec<(String, Mark)>,
+    pub(super) choosers: Vec<(PathBuf, Look)>,
+}
+
+impl Content {
+    pub(crate) fn unread(dir: &Path) -> Self {
+        let Walked { files, folders } = all_inputs(dir);
+        let seen = |(_, path): &(String, PathBuf)| look(path);
+        let looks = crate::fmt::on_large_stacks(|| files.par_iter().map(seen).collect());
+        Self {
+            looks: looks.unwrap_or_else(|_| files.iter().map(seen).collect()),
+            files: files.into_iter().map(|(relative, _)| relative).collect(),
+            folders,
+            ..Self::default()
+        }
+    }
+}
+
+pub(crate) fn hash_inputs(dir: &Path, inputs: &[String], outputs: &[String]) -> Result<Content> {
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
-    let files: Vec<(String, PathBuf)> = all_inputs(dir)
+    let Walked { files, folders } = all_inputs(dir);
+    let choosers = files
+        .iter()
+        .filter(|(relative, path)| {
+            !include.matches(relative) && crate::tools::may_choose_sql_dialect(path)
+        })
+        .map(|(_, path)| (path.clone(), look(path)))
+        .collect();
+    let files: Vec<(String, PathBuf)> = files
         .into_iter()
         .filter(|(relative, _)| include.matches(relative))
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
@@ -250,7 +339,14 @@ pub(crate) fn hash_inputs(
                 .with_context(|| format!("cannot read {}", path.display())),
         ),
     };
-    let digests: Vec<(String, String)> = if rasp_write::has_workers() {
+    let looked = |(_, path): &(String, PathBuf)| look(path);
+    let has_workers = rasp_write::has_workers();
+    let looks = if has_workers {
+        files.par_iter().map(looked).collect()
+    } else {
+        files.iter().map(looked).collect()
+    };
+    let digests: Vec<(String, String)> = if has_workers {
         files.par_iter().filter_map(digested).collect::<Result<_>>()
     } else {
         files.iter().filter_map(digested).collect()
@@ -262,8 +358,13 @@ pub(crate) fn hash_inputs(
         hasher.update(content.as_bytes());
         hasher.update([0]);
     }
-    let names = files.into_iter().map(|(relative, _)| relative).collect();
-    Ok((hex(&hasher.finalize()), names))
+    Ok(Content {
+        hash: hex(&hasher.finalize()),
+        files: files.into_iter().map(|(relative, _)| relative).collect(),
+        looks,
+        folders,
+        choosers,
+    })
 }
 
 #[derive(Debug)]
@@ -407,7 +508,7 @@ impl Cache {
         std::fs::create_dir_all(&all)?;
         let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;
         let cache = dunce::canonicalize(&self.dir)?;
-        for (relative, path) in walk(&dunce::canonicalize(&node.dir)?, false) {
+        for (relative, path) in walk(&dunce::canonicalize(&node.dir)?, false).files {
             if !produced.matches(&relative) || path.starts_with(&cache) {
                 continue;
             }
@@ -463,13 +564,13 @@ impl Cache {
         for relative in &record.outputs {
             let cached = source.join(relative);
             let destination = node.dir.join(relative);
-            let bytes = std::fs::read(&cached).with_context(|| {
+            let bytes = rasp_write::read(&cached).with_context(|| {
                 format!(
                     "cached output {} is missing; rerun with --force",
                     cached.display()
                 )
             })?;
-            if std::fs::read(&destination).ok().as_deref() == Some(bytes.as_slice()) {
+            if rasp_write::read(&destination).ok().as_deref() == Some(bytes.as_slice()) {
                 continue;
             }
             if let Some(parent) = destination.parent() {

@@ -11,8 +11,9 @@ use serde::Deserialize;
 use self::partial::{Missing, Partial, Plugins, Why, lacks_a_gem};
 use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
-use super::tool_key::Key;
+use super::tool_key::{Above, Key};
 use super::{Corrected, FileFailure, Fixed, Found, Linter, Skipped};
+use crate::cache::Later;
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 use crate::style::plural;
@@ -57,6 +58,7 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
     }
     let rubocop = rubocop()?;
     key.binary(rubocop)?;
+    let mut later = Later::from_now();
     let own = tempfile::tempdir().ok()?;
     let script = own.path().join("list.rb");
     std::fs::write(&script, LIST_GEMS).ok()?;
@@ -79,6 +81,22 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
         || gems(root),
         || folders.par_iter().map(|dir| gems(dir)).collect(),
     );
+    let told = below.iter().chain(std::iter::once(&here)).flatten();
+    let places: BTreeSet<PathBuf> = told
+        .flat_map(|told| told.lines())
+        .filter_map(|line| Some(PathBuf::from(line.strip_prefix("in ")?)))
+        .filter(|path| path.is_absolute())
+        .collect();
+    for path in places {
+        if !later.held(&path) {
+            return None;
+        }
+        key.watch(if path.ends_with("*") {
+            path.with_file_name("")
+        } else {
+            path
+        });
+    }
     key.part(here)?;
     for (dir, gems) in folders.iter().zip(below) {
         key.part(Some(format!("{}: {gems:?}", dir.display())))?;
@@ -551,17 +569,19 @@ fn gemspecs(dir: &Path) -> Vec<PathBuf> {
 }
 
 pub(crate) fn gemspecs_above(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    let folders: BTreeSet<PathBuf> = files
+    Above::the(files)
+        .dirs
         .iter()
-        .filter_map(|file| std::path::absolute(file).ok())
-        .flat_map(|file| {
-            file.ancestors()
-                .skip(1)
-                .map(Path::to_path_buf)
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    folders.iter().flat_map(|dir| gemspecs(dir)).collect()
+        .flat_map(|dir| gemspecs(dir))
+        .collect()
+}
+
+pub(crate) fn gemspec_places(files: &[PathBuf]) -> Vec<PathBuf> {
+    Above::the(files)
+        .dirs
+        .iter()
+        .map(|dir| dir.join("*.gemspec"))
+        .collect()
 }
 
 pub(super) fn nearest<'a>(

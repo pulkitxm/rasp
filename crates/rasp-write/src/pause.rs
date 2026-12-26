@@ -5,8 +5,16 @@ pub(crate) enum Point {
     Returned,
 }
 
-#[cfg(debug_assertions)]
 pub(crate) fn at(point: Point) {
+    pause_at(match point {
+        Point::Checked => "checked",
+        Point::Swapped => "swapped",
+        Point::Returned => "returned",
+    });
+}
+
+#[cfg(debug_assertions)]
+pub fn pause_at(name: &str) {
     use std::path::PathBuf;
     use std::sync::LazyLock;
     use std::time::{Duration, Instant};
@@ -16,11 +24,7 @@ pub(crate) fn at(point: Point) {
     let Some(folder) = &*FOLDER else {
         return;
     };
-    let asked = folder.join(match point {
-        Point::Checked => "checked",
-        Point::Swapped => "swapped",
-        Point::Returned => "returned",
-    });
+    let asked = folder.join(name);
     if std::fs::rename(&asked, asked.with_extension("reached")).is_err() {
         return;
     }
@@ -31,4 +35,4 @@ pub(crate) fn at(point: Point) {
 }
 
 #[cfg(not(debug_assertions))]
-pub(crate) const fn at(_: Point) {}
+pub const fn pause_at(_: &str) {}

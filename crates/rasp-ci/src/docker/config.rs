@@ -106,7 +106,7 @@ impl Config {
     }
 
     #[must_use]
-    pub fn find(root: &Path, locations: &Locations) -> Option<PathBuf> {
+    pub fn places(root: &Path, locations: &Locations) -> Vec<PathBuf> {
         let mut candidates = vec![root.join(".hadolint")];
         candidates.extend(
             locations
@@ -123,7 +123,13 @@ impl Config {
         candidates
             .into_iter()
             .flat_map(|base| ["yaml", "yml"].map(|extension| with_suffix(&base, extension)))
-            .find(|path| rasp_write::is_there(path))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn find(root: &Path, locations: &Locations) -> Option<PathBuf> {
+        let mut places = Self::places(root, locations).into_iter();
+        places.find(|path| rasp_write::is_there(path))
     }
 
     #[must_use]

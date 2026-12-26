@@ -121,31 +121,32 @@ mod checker {
     }
 
     fn wait_for_configs(dir: &Path) -> Result<()> {
-        for ancestor in dir.ancestors() {
-            for name in typos_cli::config::SUPPORTED_FILE_NAMES {
-                let file = ancestor.join(name);
-                match rasp_write::read(&file) {
-                    Err(error) if !rasp_write::is_absent(&error) => {
-                        bail!("cannot read {}: {error}", file.display());
-                    }
-                    _ => {}
+        for file in config_places(dir) {
+            match rasp_write::read(&file) {
+                Err(error) if !rasp_write::is_absent(&error) => {
+                    bail!("cannot read {}: {error}", file.display());
                 }
+                _ => {}
             }
         }
         Ok(())
     }
 
+    fn config_places(dir: &Path) -> impl Iterator<Item = PathBuf> {
+        dir.ancestors().flat_map(|ancestor| {
+            let names = typos_cli::config::SUPPORTED_FILE_NAMES.iter();
+            names.map(|name| ancestor.join(name))
+        })
+    }
+
     fn config_key(dir: &Path) -> Result<u128> {
-        for ancestor in dir.ancestors() {
-            for name in typos_cli::config::SUPPORTED_FILE_NAMES {
-                let file = ancestor.join(name);
-                if file.exists()
-                    && with_configs(dir, || typos_cli::config::Config::from_file(&file))?.is_some()
-                {
-                    let mut seen = file.as_os_str().as_encoded_bytes().to_vec();
-                    seen.extend_from_slice(&rasp_write::read(&file)?);
-                    return Ok(twox_hash::XxHash3_128::oneshot(&seen));
-                }
+        for file in config_places(dir) {
+            if file.exists()
+                && with_configs(dir, || typos_cli::config::Config::from_file(&file))?.is_some()
+            {
+                let mut seen = file.as_os_str().as_encoded_bytes().to_vec();
+                seen.extend_from_slice(&rasp_write::read(&file)?);
+                return Ok(twox_hash::XxHash3_128::oneshot(&seen));
             }
         }
         Ok(0)
@@ -171,6 +172,7 @@ mod checker {
         engine: typos_cli::policy::ConfigEngine<'s>,
         locales: HashMap<PathBuf, Locales>,
         starts: Vec<Start>,
+        is_in_doubt: bool,
     }
 
     impl<'s> Speller<'s> {
@@ -187,6 +189,7 @@ mod checker {
             };
             let mut locales = HashMap::new();
             let mut starts = Vec::with_capacity(explicit.len());
+            let mut later = crate::cache::Later::from_now();
             for path in explicit {
                 let (dir, file) = if path.is_file() {
                     let dir = path
@@ -197,6 +200,7 @@ mod checker {
                     (path, None)
                 };
                 with_configs(&dir, || engine.init_dir(&dir))?;
+                rasp_write::pause_at("spelling");
                 let config = with_configs(&dir, || engine.load_config(&dir))?;
                 locales.extend([(dir.clone(), Locales::new(&config))]);
                 let walk = engine.walk(&dir);
@@ -218,10 +222,16 @@ mod checker {
                     file,
                 });
             }
+            let is_in_doubt = !starts
+                .iter()
+                .flat_map(|start| config_places(&start.dir))
+                .all(|place| later.held(&place));
+            rasp_write::pause_at("spelled");
             Ok(Self {
                 engine,
                 locales,
                 starts,
+                is_in_doubt,
             })
         }
 
@@ -466,7 +476,11 @@ mod checker {
         let storage = typos_cli::policy::ConfigStorage::new();
         let speller = Speller::new(&storage, request.root, &request.paths)?;
         let groups = speller.groups(request)?;
-        let shared = crate::cache::ResultCache::open(request.root, "spell", 0);
+        let shared = if speller.is_in_doubt {
+            crate::cache::ResultCache::off()
+        } else {
+            crate::cache::ResultCache::open(request.root, "spell", 0)
+        };
         let scopes = engine::scopes(request, &groups, "spell", &shared)?;
         let files = engine::scoped_files(&scopes);
         let done = AtomicUsize::new(0);

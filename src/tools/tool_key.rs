@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
@@ -9,13 +10,44 @@ use twox_hash::XxHash3_128;
 use super::kotlin;
 use super::managed::Tool;
 use super::ruby_loads::{self, Loads};
-use crate::cache::{Mark, mark};
+use crate::cache::{Mark, Quiet, mark};
 use crate::child::Limits;
+
+#[derive(Default)]
+pub(super) struct Above {
+    seen: FxHashSet<OsString>,
+    pub(super) dirs: Vec<PathBuf>,
+}
+
+impl Above {
+    pub(super) fn the(files: &[PathBuf]) -> Self {
+        let mut above = Self::default();
+        for file in files {
+            if let Ok(file) = std::path::absolute(file)
+                && let Some(folder) = file.parent()
+            {
+                above.add(folder);
+            }
+        }
+        above
+    }
+
+    pub(super) fn add(&mut self, folder: &Path) {
+        for dir in folder.ancestors() {
+            if !self.seen.insert(dir.as_os_str().to_owned()) {
+                break;
+            }
+            self.dirs.push(dir.to_path_buf());
+        }
+    }
+}
 
 const MOST_INHERITED: usize = 4096;
 
+#[derive(Clone)]
 pub(crate) struct Key {
     parts: Vec<String>,
+    binaries: Vec<(PathBuf, String)>,
     candidates: BTreeSet<PathBuf>,
     watched: Vec<(PathBuf, Mark)>,
     whole_run: bool,
@@ -25,6 +57,7 @@ impl Key {
     pub(crate) fn new(settings: String) -> Self {
         Self {
             parts: vec![settings],
+            binaries: Vec::new(),
             candidates: BTreeSet::new(),
             watched: Vec::new(),
             whole_run: false,
@@ -48,11 +81,13 @@ impl Key {
         let path = std::env::var_os(tool.env)
             .map(PathBuf::from)
             .or_else(|| tool.installed_path().ok())?;
-        self.part(stamp(&path))
+        self.binary(&path)
     }
 
     pub(crate) fn binary(&mut self, path: &Path) -> Option<()> {
-        self.part(stamp(path))
+        let stamp = stamp(path)?;
+        self.binaries.push((path.to_path_buf(), stamp.clone()));
+        self.part(Some(stamp))
     }
 
     pub(crate) fn java(&mut self) -> Option<()> {
@@ -65,12 +100,26 @@ impl Key {
         self.watched.push((path, mark));
     }
 
-    pub(crate) fn watched(&self) -> &[(PathBuf, Mark)] {
-        &self.watched
+    pub(crate) fn quiet<'a>(&'a self, more: impl IntoIterator<Item = &'a PathBuf>) -> Quiet {
+        let binaries = self.binaries.iter().map(|(path, _)| path);
+        let watched = self.watched.iter().map(|(path, _)| path);
+        Quiet::over(
+            self.candidates
+                .iter()
+                .chain(binaries)
+                .chain(watched)
+                .chain(more),
+        )
     }
 
-    pub(crate) fn inputs(&self) -> impl Iterator<Item = &PathBuf> {
-        self.candidates.iter()
+    pub(crate) fn has_the_same_tools(&self) -> bool {
+        self.binaries
+            .iter()
+            .all(|(path, before)| stamp(path).as_ref() == Some(before))
+            && self
+                .watched
+                .iter()
+                .all(|(path, before)| mark(path) == *before)
     }
 
     pub(crate) fn ancestors(&mut self, files: &[PathBuf], names: &[&str]) -> Option<()> {

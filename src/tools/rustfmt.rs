@@ -1,5 +1,5 @@
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::hash::Hash;
 use std::io::ErrorKind;
@@ -10,9 +10,11 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use anyhow::{Context as _, Result};
 use ignore::gitignore::GitignoreBuilder;
 use rasp_rustfmt::{Channel, Config};
+use rustc_hash::FxHashMap;
 
 use super::rust::is_rust;
 use super::rust_scope::{Scope, normal};
+use super::tool_key::Above;
 
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
 
@@ -73,7 +75,7 @@ fn note(settings: &Settings, config: &Config) {
         .extend(found);
 }
 
-type Memo<K, V> = RefCell<HashMap<K, V>>;
+type Memo<K, V> = RefCell<FxHashMap<K, V>>;
 
 fn once<K: Clone + Eq + Hash, V: Clone>(memo: &Memo<K, V>, key: &K, find: impl FnOnce() -> V) -> V {
     if let Some(known) = memo.borrow().get(key) {
@@ -116,16 +118,18 @@ struct Rustup {
 }
 
 impl Rustup {
-    fn load() -> Self {
-        let mut found = Self::default();
+    fn places() -> impl Iterator<Item = PathBuf> {
         let home = set("RUSTUP_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::home_dir().map(|home| home.join(".rustup")));
-        let files = home
-            .map(|home| home.join("settings.toml"))
+        home.map(|home| home.join("settings.toml"))
             .into_iter()
-            .chain(cfg!(unix).then(|| PathBuf::from("/etc/rustup/settings.toml")));
-        for (index, file) in files.enumerate() {
+            .chain(cfg!(unix).then(|| PathBuf::from("/etc/rustup/settings.toml")))
+    }
+
+    fn load() -> Self {
+        let mut found = Self::default();
+        for (index, file) in Self::places().enumerate() {
             let Some(settings) = table(&file) else {
                 continue;
             };
@@ -242,7 +246,7 @@ type Edition = Result<Option<String>, String>;
 
 #[derive(Default)]
 struct Project {
-    nearest: Memo<(PathBuf, &'static str), Nearest>,
+    nearest: Memo<(OsString, &'static str), Nearest>,
     tables: Memo<PathBuf, Table>,
     texts: Memo<PathBuf, Result<String, String>>,
     editions: Memo<PathBuf, Edition>,
@@ -256,7 +260,7 @@ impl Project {
         let mut found = Ok(None);
         for dir in dir.ancestors() {
             let key = (
-                dir.to_path_buf(),
+                dir.as_os_str().to_owned(),
                 names.first().copied().unwrap_or_default(),
             );
             if let Some(known) = self.nearest.borrow().get(&key) {
@@ -455,13 +459,49 @@ fn folder_of(path: &Path) -> Result<PathBuf> {
         .to_path_buf())
 }
 
-pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
+#[derive(Default)]
+pub(crate) struct Read {
+    folders: Vec<PathBuf>,
+    manifests: Vec<PathBuf>,
+}
+
+pub(crate) fn places(read: &Read) -> Vec<PathBuf> {
+    let mut folders = Above::default();
+    for folder in &read.folders {
+        folders.add(folder);
+        if let Ok(resolved) = dunce::canonicalize(folder) {
+            folders.add(&resolved);
+        }
+    }
+    let mut places: Vec<PathBuf> = folders
+        .dirs
+        .iter()
+        .flat_map(|dir| {
+            let names = CONFIG.iter().chain(TOOLCHAIN).chain(MANIFEST);
+            names.map(|name| dir.join(name))
+        })
+        .chain(
+            user_dirs()
+                .iter()
+                .flat_map(|dir| CONFIG.iter().map(|name| dir.join(name))),
+        )
+        .chain(Rustup::places())
+        .collect();
+    places.extend(read.manifests.iter().cloned());
+    places
+}
+
+pub(crate) fn identity(files: &[PathBuf]) -> Option<(String, Read)> {
     let project = Project::default();
     let folders: BTreeSet<PathBuf> = files
         .iter()
         .map(|file| folder_of(file))
         .collect::<Result<_>>()
         .ok()?;
+    let mut read = Read {
+        folders: folders.iter().cloned().collect(),
+        manifests: Vec::new(),
+    };
     let mut groups: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     for folder in folders {
         let settings = match project.settings(&folder) {
@@ -475,10 +515,12 @@ pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
         };
         groups.entry(settings).or_default().push(folder);
     }
-    Some(match groups.len() {
+    read.manifests = project.tables.into_inner().into_keys().collect();
+    let identity = match groups.len() {
         1 => format!("{:?}", groups.keys()),
         _ => format!("{groups:?}"),
-    })
+    };
+    Some((identity, read))
 }
 
 pub(crate) fn leaves_out(path: &Path) -> bool {
@@ -563,7 +605,7 @@ mod tests {
         let files = [dir.path().join("lib.rs")];
         let with = |text: &str| {
             std::fs::write(&manifest, text).unwrap();
-            identity(&files).unwrap()
+            identity(&files).unwrap().0
         };
         let untidy = with("[package]\nname=\"a\"\nedition   =   \"2021\"\n");
         assert_eq!(

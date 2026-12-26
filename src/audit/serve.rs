@@ -100,7 +100,7 @@ pub(crate) fn content_type(path: &Path) -> &'static str {
     }
 }
 
-pub(crate) fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
+pub(crate) fn places(root: &Path, url_path: &str) -> Option<[PathBuf; 3]> {
     let path = url_path.split(['?', '#']).next().unwrap_or("/");
     let decoded = percent_encoding::percent_decode_str(path)
         .decode_utf8_lossy()
@@ -115,12 +115,15 @@ pub(crate) fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
     }
     let mut with_extension = target.clone().into_os_string();
     with_extension.push(".html");
-    let candidates = [
+    Some([
         target.clone(),
         target.join("index.html"),
         PathBuf::from(with_extension),
-    ];
-    candidates
+    ])
+}
+
+pub(crate) fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
+    places(root, url_path)?
         .into_iter()
         .filter_map(|candidate| candidate.canonicalize().ok())
         .find(|candidate| candidate.is_file() && candidate.starts_with(root))
