@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -864,6 +866,14 @@ fn named_locales(bundles: &[LoadedBundle]) -> BTreeSet<&str> {
         .collect()
 }
 
+fn warn_once(text: &str) -> Result<()> {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    if !SAID.swap(true, Ordering::Relaxed) {
+        writeln!(rasp_write::stderr().lock(), "warning: {text}")?;
+    }
+    Ok(())
+}
+
 pub(crate) fn refuse_unknown_locales(
     root: &std::path::Path,
     config: &crate::config::Config,
@@ -888,17 +898,25 @@ pub(crate) fn refuse_unknown_locales(
     }
     let mut every = config.clone();
     every.i18n.locales.clear();
-    let project = discover::discover(root, &every)?;
-    let all = load(&project, &every.i18n, &mut Vec::new());
+    let bundles_of = |config: &crate::config::Config| -> Result<Vec<LoadedBundle>> {
+        let project = discover::discover(root, config)?;
+        Ok(load(&project, &config.i18n, &mut Vec::new()))
+    };
+    let all = bundles_of(&every)?;
     let found = named_locales(&all);
     if found.is_empty() {
-        if !i18n.paths.is_empty() {
-            anyhow::bail!(
-                "no locale file matches `paths` in [i18n]: {}",
-                i18n.paths.join(", ")
-            );
+        if i18n.paths.is_empty() {
+            return Ok(());
         }
-        return Ok(());
+        let missed = format!(
+            "no locale file matches `paths` in [i18n]: {}",
+            i18n.paths.join(", ")
+        );
+        every.i18n.paths.clear();
+        if let Some(other) = bundles_of(&every)?.first() {
+            anyhow::bail!("{missed}; found {}", other.bundle.template);
+        }
+        return warn_once(&missed);
     }
     let Some((key, locale)) = unknown(&found) else {
         return Ok(());

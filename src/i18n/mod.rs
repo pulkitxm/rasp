@@ -213,11 +213,13 @@ pub(crate) fn context(config_path: Option<&Path>) -> Result<Context> {
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let agents = &loaded.config.i18n.translate.agents;
     if let Some((name, _)) = agents.iter().find(|(_, agent)| agent.command.is_empty()) {
-        anyhow::bail!("[i18n.translate.agents.{name}] has an empty `command`");
+        anyhow::bail!(
+            "[i18n.translate.agents.{name}] has an empty `command`; list the program and its arguments"
+        );
     }
     let i18n = &loaded.config.i18n;
     if i18n.key_separator.as_deref() == Some("") {
-        anyhow::bail!("`key-separator` in [i18n] may not be empty");
+        anyhow::bail!("`key-separator` in [i18n] may not be empty; the default is `.`");
     }
     let names = i18n.usage.functions.iter().chain(&i18n.extract.attributes);
     if names.into_iter().any(|name| name.trim().is_empty()) {
@@ -289,11 +291,13 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     let mut out = rasp_write::stdout().lock();
     let style = Style::stdout();
     if report.bundles.is_empty() && format == Format::Pretty {
-        writeln!(
-            out,
-            "{} no locale files found; set [i18n] paths in rasp.toml if they use a custom layout",
-            style.yellow("!")
-        )?;
+        if ctx.config.i18n.paths.is_empty() {
+            writeln!(
+                out,
+                "{} no locale files found; set [i18n] paths in rasp.toml if they use a custom layout",
+                style.yellow("!")
+            )?;
+        }
         crate::footer::say("Found no locale files");
         return Ok(ExitCode::SUCCESS);
     }
@@ -493,7 +497,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     if let Some(name) = function
         && !is_a_name(name)
     {
-        anyhow::bail!("`{name}` is not the name of a translation function");
+        anyhow::bail!(
+            "`{name}` is not the name of a translation function; use one such as t, $t or i18n.t in --function or [i18n.extract] function"
+        );
     }
     let options = extract::Options {
         attributes,
@@ -792,10 +798,12 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
 }
 
 fn is_a_name(text: &str) -> bool {
-    let mut letters = text.chars();
     let is_letter = |letter: char| letter.is_alphabetic() || matches!(letter, '_' | '$');
-    letters.next().is_some_and(is_letter)
-        && letters.all(|letter| is_letter(letter) || letter.is_numeric())
+    text.split('.').all(|part| {
+        let mut letters = part.chars();
+        letters.next().is_some_and(is_letter)
+            && letters.all(|letter| is_letter(letter) || letter.is_numeric())
+    })
 }
 
 fn agent_named(name: &str, found: &[translate::Agent]) -> Result<translate::Agent> {
@@ -858,7 +866,11 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    if let Some(name) = &args.agent {
+    if let Some(name) = args
+        .agent
+        .as_ref()
+        .filter(|name| !translate::is_known(name))
+    {
         drop(agent_named(name, &found_agents)?);
     }
     if let Some(file) = args.apply.as_ref().filter(|file| !file.exists()) {

@@ -521,7 +521,9 @@ const S = {
     </dt>
     <dd>
       Replace discovery with your own file templates. <code>{"{locale}"}</code>{" "}
-      and <code>{"{namespace}"}</code> mark the parts that vary.
+      and <code>{"{namespace}"}</code> mark the parts that vary. Before the first
+      locale file exists, templates that match nothing are a warning. When rasp
+      finds locale files in another place, they are an error.
     </dd>
     <dt>
       <code>exclude</code>
@@ -603,7 +605,8 @@ const S = {
       <code>function</code>
     </dt>
     <dd>
-      The function written into JSX. Default: <code>t</code>.{" "}
+      The function written into JSX, such as <code>$t</code> or{" "}
+      <code>i18n.t</code>. Default: <code>t</code>.{" "}
       <code>--function</code> wins.
     </dd>
     <dt>
