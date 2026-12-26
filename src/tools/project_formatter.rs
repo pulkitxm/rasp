@@ -282,7 +282,7 @@ pub(crate) fn java_style(path: &Path, configured: Option<Style>) -> Result<Style
     if let Some(style) = configured {
         return Ok(style);
     }
-    let known = folder(path).map(|dir| build_of(&dir)).unwrap_or_default();
+    let known = folder(path).map_or_default(|dir| build_of(&dir));
     let Some((formatter, build)) = known.java else {
         return without(known.unread).map(|()| Style::default());
     };
@@ -343,10 +343,10 @@ mod tests {
     fn a_file_is_left_alone_when_its_build_cannot_be_read() {
         for (build, source) in [("pom.xml", "A.java"), ("build.gradle.kts", "A.kt")] {
             let dir = tempfile::tempdir().unwrap();
-            std::fs::create_dir(dir.path().join(".git")).unwrap();
+            std::fs::create_dir_all(dir.path().join(".git")).unwrap();
             let build = dir.path().join(build);
             std::fs::write(&build, "").unwrap();
-            std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0o000)).unwrap();
             if std::fs::File::open(&build).is_ok() {
                 return;
             }

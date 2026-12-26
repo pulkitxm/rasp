@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -160,11 +160,11 @@ fn catalog_entry(root: &Path, catalog: &str) -> Option<String> {
     })
 }
 
-fn read_json(path: &PathBuf) -> Option<Value> {
+fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&rasp_write::own_utf8(path)?).ok()
 }
 
-fn read_yaml(path: &PathBuf) -> Option<Value> {
+fn read_yaml(path: &Path) -> Option<Value> {
     serde_yaml_ng::from_str(&rasp_write::own_utf8(path)?).ok()
 }
 

@@ -116,7 +116,7 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
     }
     let mut builds: Vec<PathBuf> = rasp_write::list(root)?
         .iter()
-        .map(|entry| entry.path())
+        .map(std::fs::DirEntry::path)
         .filter(|dir| rasp_write::is_there(&dir.join(DATABASE)))
         .collect();
     builds.sort();

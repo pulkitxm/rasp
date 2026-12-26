@@ -82,7 +82,7 @@ fn found_java() -> Option<&'static (PathBuf, Option<String>)> {
             let installed = home
                 .into_iter()
                 .chain(on_path)
-                .filter(|path| rasp_write::is_there(path));
+                .filter(|path| path.is_file());
             explicit.into_iter().chain(installed).find_map(with_version)
         })
         .as_ref()

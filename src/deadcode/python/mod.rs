@@ -1062,7 +1062,9 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
         } else if path.is_dir() {
             let mut walk = ignore::WalkBuilder::new(path);
             let (entries, errors) = rasp_write::walk(walk.standard_filters(false));
-            errors.iter().for_each(|error| name(error, paths));
+            for error in &errors {
+                name(error, paths);
+            }
             let mut found: Vec<PathBuf> = entries
                 .into_iter()
                 .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))

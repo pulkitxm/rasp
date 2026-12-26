@@ -435,11 +435,16 @@ impl Project {
     }
 
     fn run(&self, under: &[String], args: &[&str]) -> Ran {
+        Ran::of(&self.command(under, args).output().unwrap())
+    }
+
+    fn command(&self, under: &[String], args: &[&str]) -> Command {
         let mut words = under
             .iter()
             .map(String::as_str)
             .chain([env!("CARGO_BIN_EXE_rasp")]);
-        let output = Command::new(words.next().unwrap())
+        let mut command = Command::new(words.next().unwrap());
+        _ = command
             .args(words)
             .args(args)
             .current_dir(self.root())
@@ -449,10 +454,8 @@ impl Project {
             .env("RASP_NO_CACHE", "1")
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("GITHUB_ACTIONS")
-            .env_remove("CI")
-            .output()
-            .unwrap();
-        Ran::of(&output)
+            .env_remove("CI");
+        command
     }
 }
 
@@ -512,7 +515,7 @@ fn each(check: impl Fn(&Case) + Sync) {
 }
 
 fn close(path: &Path) -> bool {
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
     std::fs::File::open(path).is_err()
 }
 
@@ -624,6 +627,32 @@ fn a_file_is_not_rewritten_while_its_config_cannot_be_read() {
             assert_eq!(left, *text, "{config}: {name}: {}", ran.text);
         }
     }
+}
+
+#[test]
+fn a_closed_folder_on_the_path_holds_no_program() {
+    let project = Project::new(&[
+        ("go.mod", "module a\n\ngo 1.21\n"),
+        ("a.go", "package a\n"),
+        ("a.dart", "void main() {}\n"),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\n",
+        ),
+        ("src/lib.rs", ""),
+        (".rubocop.yml", "AllCops:\n  DisabledByDefault: true\n"),
+        ("a.rb", "a = 1\n"),
+    ]);
+    let [open_one, closed] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    if close(closed.path()) {
+        let [with, without] = [&closed, &open_one].map(|folder| {
+            let mut command = project.command(&[], LINT);
+            Ran::of(&command.env("PATH", folder.path()).output().unwrap())
+        });
+        assert_eq!(with.code, without.code, "{}", with.text);
+        assert_eq!(with.lines(), without.lines());
+    }
+    open(closed.path());
 }
 
 #[test]

@@ -55,7 +55,7 @@ fn go_binary() -> Option<PathBuf> {
     let name = if cfg!(windows) { "go.exe" } else { "go" };
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(name))
-        .find(|path| rasp_write::is_there(path))
+        .find(|path| path.is_file())
 }
 
 fn untidy(root: &Path, module: &Path) -> Found {

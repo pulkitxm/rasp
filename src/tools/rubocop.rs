@@ -35,7 +35,7 @@ fn rubocop() -> Option<&'static PathBuf> {
                 names
                     .iter()
                     .map(|name| dir.join(name))
-                    .find(|path| rasp_write::is_there(path))
+                    .find(|path| path.is_file())
                     .map(anywhere)
             })
         })

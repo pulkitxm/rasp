@@ -1,6 +1,6 @@
 use std::fs::DirEntry;
 use std::io::{self, ErrorKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::free::{innermost, once_a_file_is_free};
@@ -32,10 +32,19 @@ fn is_closed(folder: &Path) -> bool {
     inside.is_err_and(|error| error.kind() == ErrorKind::PermissionDenied)
 }
 
+fn homes() -> impl Iterator<Item = PathBuf> {
+    let named = ["XDG_CONFIG_HOME", "RUSTUP_HOME", "CARGO_HOME"];
+    let named = named.into_iter().filter_map(std::env::var_os);
+    std::env::home_dir()
+        .into_iter()
+        .chain(named.map(PathBuf::from))
+        .filter(|home| home.is_absolute())
+}
+
 fn is_out_of_reach(path: &Path, error: &io::Error) -> bool {
     is_absent(error)
         || error.kind() == ErrorKind::PermissionDenied
-            && std::env::home_dir().is_some_and(|home| path.starts_with(&home) && is_closed(&home))
+            && homes().any(|home| path.starts_with(&home) && is_closed(&home))
 }
 
 pub fn name(path: &Path, error: &io::Error) {
