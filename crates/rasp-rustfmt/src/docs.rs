@@ -234,7 +234,7 @@ fn expanded(line: &str) -> String {
 
 fn trim_line(line: &str) -> &str {
     let line = line.trim_end_matches('\r');
-    if (line.ends_with("  ") || line.trim_end().ends_with('\\')) && !line.trim().is_empty() {
+    if line.ends_with("  ") && !line.trim().is_empty() {
         line
     } else {
         line.trim_end()
@@ -449,7 +449,9 @@ struct Markdown {
     in_table: bool,
     in_html: bool,
     in_nested_html: bool,
-    opens_raw: bool,
+    is_html_above: bool,
+    raw_tag: Option<&'static str>,
+    raw_text: Option<&'static str>,
 }
 
 impl Markdown {
@@ -466,6 +468,7 @@ impl Markdown {
             && let [.., above, blank] = self.lines.as_slice()
             && blank.is_empty()
             && !above.starts_with('<')
+            && !self.is_html_above
         {
             _ = self.lines.pop();
         }
@@ -487,14 +490,37 @@ impl Markdown {
                 .trim_start_matches('/')
                 .starts_with(|c: char| c.is_ascii_alphabetic())
             && (starts_html(text, true) || !self.in_paragraph && is_lone_tag(text));
-        let lower = text.to_ascii_lowercase();
-        let keeps_spaces = ["<pre", "<script", "<style", "<textarea"]
-            .iter()
-            .any(|tag| lower.contains(tag));
-        self.opens_raw = keeps_spaces && (self.in_html || starts);
-        if text.is_empty() || keeps_spaces || !(self.in_html || starts) {
+        if text.is_empty() || !(self.in_html || starts) || opens_raw(text, 0).is_some() {
             self.in_html = false;
+            self.raw_tag = None;
             return false;
+        }
+        let raw = self
+            .raw_tag
+            .map(|end| (0, end))
+            .or_else(|| last_raw_tag(text));
+        if let Some((at, end)) = raw {
+            let close = text.get(at..).unwrap_or_default().find('>');
+            let (tag, rest) = close
+                .and_then(|close| text.split_at_checked(at.plus(close).plus(1)))
+                .unwrap_or((text, ""));
+            if self.in_html {
+                self.append(tag);
+            } else {
+                self.start(0, tag);
+            }
+            self.is_html_above = true;
+            if !rest.is_empty() {
+                self.lines.push(rest.to_owned());
+            }
+            self.raw_tag = close.is_none().then_some(end);
+            self.raw_text = close
+                .is_some()
+                .then_some(end)
+                .filter(|end| !rest.to_ascii_lowercase().contains(end));
+            self.in_html = self.raw_text.is_none();
+            self.in_paragraph = false;
+            return true;
         }
         if self.in_html {
             self.append(text);
@@ -502,6 +528,7 @@ impl Markdown {
             self.start(0, text);
         }
         self.in_html = true;
+        self.is_html_above = true;
         self.in_paragraph = false;
         true
     }
@@ -543,6 +570,7 @@ impl Markdown {
             self.in_table = false;
             return;
         }
+        self.is_html_above = false;
         self.in_nested_html &= self.list.is_none() || indent >= self.content;
         if self.ends_list(indent) && !starts_item(text, false) {
             self.list = None;
@@ -568,9 +596,9 @@ impl Markdown {
             .then(|| text.trim_start_matches([' ', '\t', '>']))
             .filter(|_| quotes <= self.outer_quotes);
         let is_in_item = self.list.is_none() || indent >= self.content;
-        let is_inside = is_in_item && quotes >= self.quotes;
+        let is_inside = is_in_item && outer_quotes >= self.quotes;
         if self.in_nested_html && is_inside && !content.is_empty() {
-            self.start(indent, text);
+            self.lines.push(" ".repeat(indent) + text);
             return;
         }
         self.in_nested_html = false;
@@ -908,6 +936,20 @@ fn starts_raw(line: &str, start: &str) -> bool {
     })
 }
 
+fn opens_raw(text: &str, at: usize) -> Option<&'static str> {
+    let text = text.get(at..)?.to_ascii_lowercase();
+    RAW_BLOCKS
+        .iter()
+        .filter(|(start, _)| start.ends_with(|c: char| c.is_ascii_alphabetic()))
+        .find(|(start, _)| starts_raw(&text, start))
+        .map(|(_, end)| *end)
+}
+
+fn last_raw_tag(text: &str) -> Option<(usize, &'static str)> {
+    text.rmatch_indices('<')
+        .find_map(|(at, _)| opens_raw(text, at).map(|end| (at, end)))
+}
+
 fn is_raw_line(line: &str) -> bool {
     let line = inner(line).to_ascii_lowercase();
     let is_declaration = line
@@ -921,25 +963,25 @@ fn is_raw_line(line: &str) -> bool {
 
 struct Raw {
     end: &'static str,
+    in_html: bool,
+    is_nested: bool,
     in_quote: bool,
     list_width: usize,
 }
 
 impl Raw {
-    fn starting(line: &str, opens_raw: bool) -> Option<Self> {
+    fn starting(line: &str) -> Option<Self> {
         let content = inner(line);
         let text = content.to_ascii_lowercase();
-        let (_, end) = RAW_BLOCKS.iter().find(|(start, end)| {
-            starts_raw(&text, start) && !text.contains(end)
-                || opens_raw
-                    && text
-                        .rsplit_once(start)
-                        .is_some_and(|(_, rest)| !rest.contains(end))
-        })?;
+        let (_, end) = RAW_BLOCKS
+            .iter()
+            .find(|(start, end)| starts_raw(&text, start) && !text.contains(end))?;
         let in_quote = line.trim_start().starts_with('>');
         let item = line.trim_start();
         Some(Self {
             end,
+            in_html: false,
+            is_nested: false,
             in_quote,
             list_width: if starts_item(item, false) {
                 indent_of(line).plus(item_width(item))
@@ -994,14 +1036,26 @@ fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
         .peekable();
     while let Some((line, exact)) = lines.next() {
         raw = raw.filter(|raw| !raw.is_left_by(line));
-        if let Some(found) = &raw {
-            markdown.lines.push(line.trim_end().to_owned());
+        if let Some(found) = &mut raw {
+            found.in_html &= !line.trim().is_empty();
+            let is_kept = found.is_nested && line.ends_with("  ");
+            markdown
+                .lines
+                .push(line.trim_end().to_owned() + if is_kept { "  " } else { "" });
             if line.to_ascii_lowercase().contains(found.end) {
+                markdown.in_html = found.in_html;
                 raw = None;
             }
             continue;
         }
         if open.is_none() && markdown.html(line) {
+            raw = markdown.raw_text.take().map(|end| Raw {
+                end,
+                in_html: true,
+                is_nested: true,
+                in_quote: false,
+                list_width: 0,
+            });
             continue;
         }
         if let Some(block) = open.take_if(|block| block.in_quote && inner(line).len() == line.len())
@@ -1041,7 +1095,7 @@ fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
                 is_rust: is_rust(info) && !is_nested,
                 code: Vec::new(),
             });
-        } else if let Some(found) = Raw::starting(line, markdown.opens_raw) {
+        } else if let Some(found) = Raw::starting(line) {
             markdown.lines.push(line.trim_end().to_owned());
             markdown.in_paragraph = false;
             reads_code &= line.starts_with('<');
@@ -1055,9 +1109,13 @@ fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
                 && row.quotes == markdown.quotes
                 && !starts_block(row.text, true)
                 && !starts_item(row.text, false);
-            markdown.in_table |= lines
-                .peek()
-                .is_some_and(|(next, _)| separates_table(line, next));
+            markdown.in_table |= lines.peek().is_some_and(|(next, _)| {
+                let is_lazy = markdown.in_paragraph
+                    && markdown.list.is_some()
+                    && row.width == 0
+                    && columns(next) < markdown.content;
+                !is_lazy && separates_table(line, next)
+            });
             markdown.line(line);
         }
     }

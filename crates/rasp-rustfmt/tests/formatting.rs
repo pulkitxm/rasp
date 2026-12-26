@@ -1119,6 +1119,52 @@ fn html_and_breaks_without_a_meaning_are_wrapped() {
 }
 
 #[test]
+fn a_comment_is_kept_when_other_lines_would_change_what_it_shows() {
+    for kept in [
+        "/// </pre>one two three four five six seven  \n/// ten\nfn f() {}\n",
+        "/**\n</pre>one two  \nthree\n*/\nfn f() {}\n",
+        "/**\none two  \n===three\n*/\nfn f() {}\n",
+        "/**\none two  \n---</div>\n*/\nfn f() {}\n",
+        "/**\none two  \n```three`\n*/\nfn f() {}\n",
+        "/**\none | two  \n--|--three\n*/\nfn f() {}\n",
+        "/**\none two  \n--|--\n*/\nfn f() {}\n",
+        "/// - one two  \n/// ===\nfn f() {}\n",
+        "/// > > one two  \n/// > > three\nfn f() {}\n",
+        "/// - # One two three four five six seven\nfn f() {}\n",
+        "/// > | one | two | three |\n/// > | --- | --- | --- |\n/// > | four | five | six seven eight nine |\nfn f() {}\n",
+        "/// > - > one two three four five six seven eight\nfn f() {}\n",
+        "/// > <p>\n/// > > one two three four five six seven eight\nfn f() {}\n",
+        "/// </b>\n/// > one two three four five six seven eight\nfn f() {}\n",
+        "/// -\n///\n///     one two three four five six seven\nfn f() {}\n",
+        "/// - one\n/// # Two\n///     three four five six seven eight\nfn f() {}\n",
+        "/// - one\n/// > two  \n/// > three\nfn f() {}\n",
+        "/**\n- one\n> two  \n> three\n*/\nfn f() {}\n",
+        "/// - <div>\n/// one two  \n/// three\nfn f() {}\n",
+        "/**\n- <div>\none two  \nthree\n*/\nfn f() {}\n",
+        "/// <p>one <pre>\n/// two three four five six seven eight nine\n/// </pre>\nfn f() {}\n",
+        "/**\n<p>one <pre>\ntwo three four five six seven eight nine\n</pre>\n*/\nfn f() {}\n",
+        "/// <div><pre>\n/// one two three four five six seven eight nine\n/// </pre>\nfn f() {}\n",
+        "/// - 10. one two three four five six 10.\nfn f() {}\n",
+    ] {
+        assert_eq!(
+            format(kept, &nightly("wrap_comments = true\nmax_width = 40\n")).unwrap(),
+            kept
+        );
+    }
+}
+
+#[test]
+fn a_tag_that_opens_a_pre_may_be_wrapped() {
+    assert_settles(
+        &[(
+            "/// <div class=\"one two\"><pre class=\"three\">\n///\n/// a\n/// </pre></div>\nfn f() {}\n",
+            "/// <div class=\"one two\"><pre\n/// class=\"three\">\n///\n/// a\n/// </pre></div>\nfn f() {}\n",
+        )],
+        &nightly(COMMENTS),
+    );
+}
+
+#[test]
 fn an_import_of_a_crate_joins_what_it_holds() {
     let config = nightly("imports_granularity = \"Crate\"\n");
     assert_settles(
