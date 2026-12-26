@@ -125,9 +125,23 @@ impl Job {
         foreign: BTreeSet<PathBuf>,
         late: BTreeSet<PathBuf>,
     ) {
+        let passed: Vec<PathBuf> = delta
+            .removed
+            .intersection(&self.delta.created)
+            .cloned()
+            .collect();
         self.delta.merge(delta);
+        self.delta.removed.extend(passed);
         self.foreign.extend(foreign);
         self.late.extend(late);
+    }
+
+    pub(super) fn add_removed(&mut self, removed: BTreeSet<PathBuf>) {
+        let delta = Delta {
+            removed,
+            ..Delta::default()
+        };
+        self.add(delta, BTreeSet::new(), BTreeSet::new());
     }
 
     pub(super) fn follow(&mut self, later: Self) {
@@ -143,6 +157,7 @@ pub(super) struct Outcome {
     pub(super) failed: Vec<Failure>,
     pub(super) units: Option<BTreeSet<String>>,
     pub(super) listed: Vec<PathBuf>,
+    pub(super) named: BTreeSet<String>,
     pub(super) what: String,
     pub(super) took: Duration,
 }
@@ -434,7 +449,7 @@ impl Work {
                         .report(Engine::Lint, Target::Everything(&self.named), false)
                 })
             });
-            let (mut answers, units) = self.deadcode(files, None)?;
+            let mut outcome = self.deadcode(files, None)?;
             if let Some(lint) = lint {
                 let mut lint = lint.join().ok().flatten()?;
                 lint.found.retain(|found| {
@@ -442,32 +457,29 @@ impl Work {
                         || !depends::is_script(Path::new(&found.path))
                         || self.root.join(&found.path).is_symlink()
                 });
-                answers.push(lint);
+                outcome.answers.push(lint);
             }
             if let Some(check) = check {
-                answers.push(check.join().ok().flatten()?);
+                outcome.answers.push(check.join().ok().flatten()?);
             }
             Some(Outcome {
                 what: "checked the whole project".to_owned(),
-                answers,
-                units,
-                ..Outcome::default()
+                ..outcome
             })
         })
     }
 
-    fn deadcode(
-        &self,
-        files: &[PathBuf],
-        only: Option<&Delta>,
-    ) -> Option<(Vec<Answer>, Option<BTreeSet<String>>)> {
+    fn deadcode(&self, files: &[PathBuf], only: Option<&Delta>) -> Option<Outcome> {
         if !self.runs(Engine::Deadcode) {
-            return Some((Vec::new(), None));
+            return Some(Outcome::default());
         }
         let units = crate::deadcode::units(&self.root);
         let names = units.iter().map(|unit| unit.name.clone()).collect();
         let known = self.names(files);
-        let mut answers = Vec::new();
+        let mut outcome = Outcome {
+            units: Some(names),
+            ..Outcome::default()
+        };
         for unit in units.iter().filter(|unit| {
             only.is_none_or(|delta| {
                 !self.analyzed.contains(&unit.name)
@@ -477,15 +489,19 @@ impl Work {
             })
         }) {
             let mut answer = self.runner().deadcode(unit)?;
+            let found = answer.found.iter().map(|found| &found.path);
+            outcome
+                .named
+                .extend(found.filter(|name| !known.contains(*name)).cloned());
             answer.found.retain(|found| {
                 is_inside(&self.named, &self.root, &found.path)
                     && (known.contains(&found.path)
                         || !self.root.join(&found.path).is_file()
                         || self.root.join(&found.path).is_symlink())
             });
-            answers.push(answer);
+            outcome.answers.push(answer);
         }
-        Some((answers, Some(names)))
+        Some(outcome)
     }
 
     fn fix_later(&self) -> Option<Vec<Failure>> {
@@ -554,9 +570,10 @@ impl Work {
                 self.runner()
             };
             let mut answers = side_by_side(&check, &lint, runner)?;
-            let (unused, units) = unused.join().ok().flatten()?;
-            answers.extend(unused);
-            outcome.units = units;
+            let unused = unused.join().ok().flatten()?;
+            answers.extend(unused.answers);
+            outcome.units = unused.units;
+            outcome.named = unused.named;
             Some(answers)
         })?;
         for answer in &mut answers {
@@ -592,4 +609,23 @@ pub(super) fn texts(files: &BTreeSet<PathBuf>) -> Texts {
             Some((path.clone(), Text { content, stamp }))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_came_and_went_during_a_run_is_still_looked_at() {
+        let file = BTreeSet::from([PathBuf::from("a")]);
+        let created = Delta {
+            created: file.clone(),
+            ..Delta::default()
+        };
+        let mut job = Job::default();
+        job.add(created, BTreeSet::new(), BTreeSet::new());
+        job.add_removed(file.clone());
+        assert_eq!(job.delta.removed, file);
+        assert!(job.delta.present().is_empty());
+    }
 }

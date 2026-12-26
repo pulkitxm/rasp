@@ -129,6 +129,12 @@ impl Known {
 
 type Identity = (Option<(u64, u64)>, u64, Option<SystemTime>);
 
+fn has_moved_here(folder: &Path) -> bool {
+    folder.is_dir()
+        && stamp(folder)
+            .is_some_and(|stamp| stamp.modified.is_some_and(|at| stamp.changed_after(at)))
+}
+
 fn is_same(one: &Path, two: &Path) -> bool {
     one.as_os_str() == two.as_os_str()
 }
@@ -147,6 +153,17 @@ impl Stamp {
             || one
                 .zip(two)
                 .is_some_and(|(one, two)| one.is_same_file(&two))
+    }
+
+    fn changed_after(&self, time: SystemTime) -> bool {
+        let time = time
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        self.changed.is_some_and(|(seconds, nanos)| {
+            let seconds = u64::try_from(seconds).unwrap_or_default();
+            let nanos = u32::try_from(nanos).unwrap_or_default();
+            Duration::new(seconds, nanos) > time
+        })
     }
 
     fn is_same_file(&self, other: &Self) -> bool {
@@ -210,6 +227,12 @@ impl Delta {
     }
 }
 
+#[derive(Debug, Default)]
+pub(super) struct Compared {
+    pub(super) unlisted: Vec<PathBuf>,
+    pub(super) unknown: Vec<PathBuf>,
+}
+
 pub(super) struct Tree {
     pub(super) root: PathBuf,
     pub(super) starts: Vec<PathBuf>,
@@ -227,6 +250,9 @@ pub(super) struct Tree {
     just_left_out: Vec<PathBuf>,
     written_again: BTreeSet<PathBuf>,
     old_names: BTreeSet<PathBuf>,
+    passed_by: BTreeSet<PathBuf>,
+    glimpsed: BTreeSet<PathBuf>,
+    was_elsewhere: bool,
     folders: BTreeMap<PathBuf, Option<(u64, u64)>>,
     debouncer: Debouncer<Listening>,
     pub(super) python: Arc<PythonFiles>,
@@ -385,6 +411,9 @@ impl Tree {
             just_left_out: Vec::new(),
             written_again: BTreeSet::new(),
             old_names: BTreeSet::new(),
+            passed_by: BTreeSet::new(),
+            glimpsed: BTreeSet::new(),
+            was_elsewhere: false,
             folders: BTreeMap::new(),
             debouncer,
             python: Arc::default(),
@@ -657,6 +686,7 @@ impl Tree {
             self.look_outside(&mut delta);
         }
         self.look_at_ignored_configs(&paths, &mut delta);
+        self.find_passed_by(&paths, everything, &delta.removed);
         self.python.follow(
             &self.root,
             &delta,
@@ -698,19 +728,72 @@ impl Tree {
         }
     }
 
-    pub(super) fn vanished(&self, listed: &[PathBuf]) -> Vec<PathBuf> {
-        let mut unlisted: Vec<PathBuf> = Vec::new();
+    fn find_passed_by(&mut self, named: &[PathBuf], everything: bool, removed: &BTreeSet<PathBuf>) {
+        let is_unknown = |path: &&PathBuf| {
+            depends::is_linted(path)
+                && !self.files.contains_key(*path)
+                && !removed.contains(*path)
+                && self.is_beside_files(path)
+                && path.symlink_metadata().is_err()
+        };
+        self.passed_by = named.iter().filter(is_unknown).cloned().collect();
+        self.was_elsewhere = named.iter().any(|path| {
+            !self.folders.contains_key(path) && self.is_beside_files(path) && has_moved_here(path)
+        });
+        let named: BTreeSet<&Path> = named.iter().map(PathBuf::as_path).collect();
+        let told = |path: &PathBuf| everything || path.ancestors().any(|at| named.contains(at));
+        let glimpsed = self.glimpsed.extract_if(.., |path| told(path));
+        self.passed_by
+            .extend(glimpsed.filter(|path| !self.files.contains_key(path)));
+    }
+
+    fn is_beside_files(&self, path: &Path) -> bool {
+        path.parent()
+            .is_some_and(|folder| self.folders.contains_key(folder))
+    }
+
+    pub(super) const fn was_elsewhere(&mut self) -> bool {
+        std::mem::replace(&mut self.was_elsewhere, false)
+    }
+
+    pub(super) fn compare(&self, listed: Vec<PathBuf>) -> Compared {
+        let mut compared = Compared::default();
         let mut known = self.files.keys().peekable();
         for path in listed {
-            while let Some(missing) = known.next_if(|known| !is_same(known, path) && *known < path)
+            while let Some(missing) =
+                known.next_if(|known| !is_same(known, &path) && **known < path)
             {
-                unlisted.push(missing.clone());
+                compared.unlisted.push(missing.clone());
             }
-            _ = known.next_if(|known| is_same(known, path));
+            if known.next_if(|known| is_same(known, &path)).is_none()
+                && !self.output_files.contains(&path)
+            {
+                compared.unknown.push(path);
+            }
         }
-        unlisted.extend(known.cloned());
-        unlisted.retain(|path| path.symlink_metadata().is_err());
-        unlisted
+        compared.unlisted.extend(known.cloned());
+        compared
+            .unlisted
+            .retain(|path| path.symlink_metadata().is_err());
+        compared
+    }
+
+    pub(super) fn never_known(
+        &mut self,
+        seen: impl IntoIterator<Item = PathBuf>,
+    ) -> BTreeSet<PathBuf> {
+        let is_unknown =
+            |path: &PathBuf| depends::is_linted(path) && !self.files.contains_key(path);
+        let (gone, there): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = seen
+            .into_iter()
+            .filter(is_unknown)
+            .partition(|path| path.symlink_metadata().is_err());
+        self.glimpsed.extend(there);
+        gone
+    }
+
+    pub(super) fn passed_by(&mut self) -> BTreeSet<PathBuf> {
+        std::mem::take(&mut self.passed_by)
     }
 
     pub(super) fn old_names(&mut self) -> BTreeSet<PathBuf> {

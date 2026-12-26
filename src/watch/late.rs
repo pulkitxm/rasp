@@ -1188,6 +1188,46 @@ fn what_was_away_during_a_run_is_checked_again() {
 }
 
 #[test]
+fn what_was_there_for_a_moment_during_a_run_leaves_no_findings() {
+    let files = [("a.js", "one"), ("package.json", "{}")];
+    Script::new(Engine::Deadcode, &files)
+        .at("deadcode", vec![save("b.js", "two")])
+        .at("after deadcode", vec![remove("b.js")])
+        .then(vec![tell(&["b.js"])]);
+    let files = [
+        ("a.js", "one"),
+        ("sub/b.js", "two"),
+        (".gitignore", "sub/\n"),
+        ("package.json", "{}"),
+    ];
+    let imports = [
+        ("a.js", "one"),
+        ("sub/b.js", "two"),
+        (".gitignore", "sub/\n"),
+        (".oxlintrc.json", "{ \"plugins\": [\"import\"] }\n"),
+    ];
+    Script::new(Engine::Lint, &imports)
+        .at("lint", vec![rename("sub", "other")])
+        .at("after lint", vec![rename("other", "sub")])
+        .then(vec![tell(&["sub"]), tell(&["other"])]);
+    let mut script = Script::new(Engine::Deadcode, &files);
+    script.args.only.push(Engine::Check);
+    script
+        .at("check", vec![rename("sub", "other")])
+        .at("after deadcode", vec![rename("other", "sub")])
+        .then(vec![tell(&["other", "sub"])]);
+    let files = [
+        ("a.js", "one"),
+        ("sub/b.js", "two"),
+        (".gitignore", "sub/\n"),
+        ("package.json", "{}"),
+    ];
+    Script::new(Engine::Deadcode, &files)
+        .at("deadcode", vec![rename("sub", "other")])
+        .then(vec![rename("other", "sub"), tell(&["other", "sub"])]);
+}
+
+#[test]
 fn a_tool_that_writes_what_was_there_does_not_run_forever() {
     let mut script = Script::new(Engine::Check, &[("a.js", "one")]);
     let most = 1 + super::MOST_LOOKS_AGAIN;

@@ -186,11 +186,12 @@ impl Looks {
 struct Doubts {
     everything: bool,
     again: BTreeSet<PathBuf>,
+    passed: BTreeSet<PathBuf>,
 }
 
 impl Doubts {
     fn are_any(&self) -> bool {
-        self.everything || !self.again.is_empty()
+        self.everything || !self.again.is_empty() || !self.passed.is_empty()
     }
 }
 
@@ -704,6 +705,7 @@ impl<'a> Session<'a> {
             running.give_way();
         }
         if batch.lost
+            || doubts.everything
             || is_revived
             || (self.findings.has_unchecked_projects()
                 && delta
@@ -725,6 +727,7 @@ impl<'a> Session<'a> {
         let saved = delta.present().into_iter().filter(is_watched).collect();
         let foreign = self.foreign(&saved, &delta, &arrived);
         delta.changed.extend(doubts.again);
+        delta.removed.extend(doubts.passed);
         let present: BTreeSet<PathBuf> = delta.present().into_iter().filter(is_watched).collect();
         if self.args.writes() && !foreign.is_empty() {
             let Some(failed) = self.write(&foreign, &mut delta) else {
@@ -815,10 +818,18 @@ impl<'a> Session<'a> {
     fn doubts(&mut self, lost: bool, delta: &Delta) -> Doubts {
         let mut again = self.tree.written_again(delta);
         again.retain(|path| self.looks.may_be_at(path));
+        let passed = self.tree.passed_by();
+        let everything = self.tree.was_elsewhere() || lost;
         Doubts {
-            everything: lost && self.looks.may_be_at_everything(),
+            everything: everything && self.looks.may_be_at_everything(),
             again,
+            passed: self.a_few_times(passed),
         }
+    }
+
+    fn a_few_times(&mut self, mut passed: BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        passed.retain(|path| self.looks.may_be_at(path.parent().unwrap_or(path)));
+        passed
     }
 
     fn tell_of(&mut self, gone: impl IntoIterator<Item = PathBuf>) {
@@ -922,7 +933,7 @@ impl<'a> Session<'a> {
         let Some(running) = self.running.take() else {
             return Ok(());
         };
-        let touched = running.touched.clone();
+        let mut touched = running.touched.clone();
         let Some(outcome) = outcome else {
             let later = std::mem::take(&mut self.pending);
             self.pending = running.join();
@@ -931,8 +942,18 @@ impl<'a> Session<'a> {
             return Ok(());
         };
         let job = running.join();
-        let vanished = self.tree.vanished(&outcome.listed);
-        self.tell_of(vanished);
+        let compared = self.tree.compare(outcome.listed);
+        self.tell_of(compared.unlisted);
+        let named = outcome
+            .named
+            .iter()
+            .filter(|name| !self.findings.has_any_in(name))
+            .map(|name| self.tree.root.join(name));
+        let seen: Vec<PathBuf> = compared.unknown.into_iter().chain(named).collect();
+        let passed = self.tree.never_known(seen);
+        touched.extend(passed.iter().map(|path| self.tree.relative(path)));
+        let passed = self.a_few_times(passed);
+        self.pending.add_removed(passed);
         let nothing = outcome.answers.is_empty() && outcome.failed.is_empty();
         let mut difference = Difference::default();
         difference.failures.append(&mut self.untold);
