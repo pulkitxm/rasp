@@ -17,9 +17,10 @@ test = false
 doctest = false
 
 [dependencies]
+rasp-grep = { version = "=0.1.6", path = "../rasp-grep", default-features = false }
+rasp-write = { version = "=0.1.6", path = "../rasp-write" }
 bpaf = { version = "0.9.26", optional = true }
 fast-glob = { version = "1.1.1" }
-ignore = { version = "0.4.30" }
 oxc_diagnostics = { version = "=0.163.0" }
 rustc-hash = { version = "2" }
 schemars = { package = "oxc-schemars", version = "0.9.1" }

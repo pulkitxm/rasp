@@ -83,7 +83,7 @@ fn chain(
                 "{reference} is part of a cycle of configurations"
             )));
         }
-        if !path.is_file() {
+        if !rasp_write::is_there(&path) {
             warnings.push(format!(
                 "the SwiftLint configuration {reference} does not exist, so it is ignored"
             ));
@@ -135,7 +135,7 @@ impl Direction {
 }
 
 fn read(path: &Path) -> Result<Configuration, String> {
-    std::fs::read_to_string(path)
+    rasp_write::read_to_string(path)
         .map_err(|error| error.to_string())
         .and_then(|text| Configuration::from_yaml(&text))
         .map(|config| config.placed_in(path.parent().unwrap_or(Path::new(""))))

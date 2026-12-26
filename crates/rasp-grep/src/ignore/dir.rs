@@ -12,7 +12,7 @@ use rasp_write::once_a_file_is_free;
 use crate::ignore::{
     gitignore::{self, Gitignore, GitignoreBuilder},
     overrides::{self, Override},
-    pathutil::{is_hidden_entry, strip_prefix},
+    pathutil::{is_hidden_entry, is_hidden_path_only, strip_prefix},
     types::{self, Types},
     walk::DirEntry,
     {Error, Match, PartialErrorBuilder},
@@ -359,6 +359,11 @@ impl Ignore {
             return Match::Ignore(IgnoreMatch::hidden());
         }
         m
+    }
+
+    pub(crate) fn leaves_out(&self, path: &Path, is_dir: bool) -> bool {
+        let m = self.matched(path, is_dir);
+        m.is_ignore() || m.is_none() && self.inner.opts.hidden && is_hidden_path_only(path)
     }
 
     pub(crate) fn matched<'a, P: AsRef<Path>>(

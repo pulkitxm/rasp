@@ -30,11 +30,9 @@ pub(crate) fn is_virtualenv(dir: &Path) -> bool {
 }
 
 fn holds_site_packages(lib: &Path) -> bool {
-    std::fs::read_dir(lib).is_ok_and(|entries| {
-        entries
-            .flatten()
-            .any(|entry| entry.path().join("site-packages").is_dir())
-    })
+    rasp_write::own_folder(lib)
+        .iter()
+        .any(|entry| entry.path().join("site-packages").is_dir())
 }
 const RASPIGNORE: &str = ".raspignore";
 const DOT_IGNORE: &str = ".ignore";
@@ -187,7 +185,7 @@ fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignor
         Some(error) if error.is_io() => error.into_io_error().map_or(Ok(None), Err),
         added => Ok(added),
     });
-    errors.extend(added.ok().flatten());
+    errors.extend(rasp_write::named(file, added).flatten());
     builder.build().unwrap_or_else(|error| {
         errors.push(error);
         Gitignore::empty()

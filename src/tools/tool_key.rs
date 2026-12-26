@@ -145,8 +145,8 @@ impl Key {
 
     pub(crate) fn mentions(&self, texts: &[&str]) -> bool {
         self.candidates.iter().any(|path| {
-            std::fs::read_to_string(path)
-                .is_ok_and(|content| texts.iter().any(|text| content.contains(text)))
+            rasp_write::own_text(path)
+                .is_some_and(|content| texts.iter().any(|text| content.contains(text)))
         })
     }
 
@@ -157,7 +157,7 @@ impl Key {
         };
         let mut queue: Vec<PathBuf> = self.candidates.iter().filter(is_yaml).cloned().collect();
         while let Some(path) = queue.pop() {
-            let Ok(text) = std::fs::read_to_string(&path) else {
+            let Some(text) = rasp_write::own_text(&path) else {
                 continue;
             };
             let read = serde_yaml_ng::from_str(&text).ok();
@@ -204,12 +204,12 @@ impl Key {
             .map(Path::to_path_buf)
             .filter(|folder| own.as_ref().is_none_or(|own| !own.starts_with(folder)));
         let beside: Vec<PathBuf> = folder.as_ref().map_or_default(|folder| {
-            ignore::WalkBuilder::new(folder)
-                .standard_filters(false)
+            let mut walk = rasp_grep::ignore::WalkBuilder::new(folder);
+            walk.standard_filters(false)
                 .follow_links(true)
-                .build()
-                .flatten()
-                .map(ignore::DirEntry::into_path)
+                .own()
+                .into_iter()
+                .map(rasp_grep::ignore::DirEntry::into_path)
                 .collect()
         });
         let is = |path: &PathBuf, wanted: &str| path.extension().is_some_and(|ext| ext == wanted);
@@ -220,7 +220,7 @@ impl Key {
             if !read.insert(path.clone()) {
                 continue;
             }
-            let text = std::fs::read(&path).unwrap_or_default();
+            let text = rasp_write::own_file(&path).unwrap_or_default();
             let text = String::from_utf8_lossy(&text);
             match ruby_loads::of(&text) {
                 Loads::Named => {}
@@ -290,7 +290,7 @@ pub(crate) fn contents(path: &Path) -> Option<Vec<u8>> {
     match meta.len() {
         _ if !meta.is_file() => None,
         0 => Some(Vec::new()),
-        _ => std::fs::read(path).ok(),
+        _ => rasp_write::read(path).ok(),
     }
 }
 

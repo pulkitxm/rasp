@@ -6,9 +6,11 @@ use std::sync::{Mutex, PoisonError, RwLock};
 
 use anyhow::{Context as _, Result, anyhow};
 use globset::{Candidate, GlobSet};
-use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState};
 use itertools::Itertools;
 use log::debug;
+use rasp_grep::ignore::{
+    DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState,
+};
 use ruff_linter::fs;
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::is_package;
@@ -224,7 +226,7 @@ fn is_file_left_out(path: &Path, resolver: &Resolver<'_>) -> bool {
     false
 }
 
-type Listed = Vec<Result<ResolvedFile, ignore::Error>>;
+type Listed = Vec<Result<ResolvedFile, rasp_grep::ignore::Error>>;
 
 struct Walk<'a> {
     resolver: RwLock<Resolver<'a>>,
@@ -232,6 +234,20 @@ struct Walk<'a> {
     configurations: ConfigurationCache,
     transformer: &'a (dyn ConfigurationTransformer + Sync),
     rooted: Option<&'a Path>,
+}
+
+fn refusal(error: &anyhow::Error) -> Option<std::io::Error> {
+    let mut causes = error.chain().filter_map(|cause| cause.downcast_ref());
+    causes.find_map(rasp_write::refusal)
+}
+
+pub fn once_a_file_is_free<T>(mut open: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut done = None;
+    drop(rasp_write::once_a_file_is_free(|| {
+        let refused = done.insert(open()).as_ref().err().and_then(refusal);
+        refused.map_or(Ok(()), Err)
+    }));
+    done.unwrap_or_else(open)
 }
 
 fn unpoisoned<T>(result: Result<T, PoisonError<T>>) -> T {
@@ -269,7 +285,7 @@ struct Visitor<'w, 'a> {
 
 impl Visitor<'_, '_> {
     fn enter(&mut self, entry: &DirEntry) -> WalkState {
-        match self.walk.project_of(entry.path()) {
+        match once_a_file_is_free(|| self.walk.project_of(entry.path())) {
             Ok(Some(project)) => {
                 unpoisoned(self.walk.resolver.write()).add(entry.path(), project);
             }
@@ -295,9 +311,14 @@ impl Visitor<'_, '_> {
 }
 
 impl ParallelVisitor for Visitor<'_, '_> {
-    fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
+    fn visit(&mut self, entry: Result<DirEntry, rasp_grep::ignore::Error>) -> WalkState {
         let entry = match entry {
-            Ok(entry) => entry,
+            Ok(entry) => {
+                if let Some(error) = entry.error().filter(|error| error.refusal().is_some()) {
+                    self.files.push(Err(error.clone()));
+                }
+                entry
+            }
             Err(error) => {
                 self.files.push(Err(error));
                 return WalkState::Continue;
@@ -395,7 +416,7 @@ fn files_below<'a>(
                 if !seen.insert(folder) {
                     break;
                 }
-                if let Some(project) = walk.project_of(folder)? {
+                if let Some(project) = once_a_file_is_free(|| walk.project_of(folder))? {
                     unpoisoned(walk.resolver.write()).add(folder, project);
                     break;
                 }
@@ -432,10 +453,20 @@ fn files_below<'a>(
     }
     builder
         .standard_filters(rules.respect_gitignore)
-        .hidden(false)
-        .threads(threads);
+        .hidden(false);
     rasp_write::can_start(threads).context("cannot start the threads that look for files")?;
-    builder.build_parallel().visit(&mut &walk);
+    let mut threads = threads;
+    drop(rasp_write::once_a_file_is_free(|| {
+        *unpoisoned(walk.found.lock()) = (Vec::new(), Ok(()));
+        let walker = builder.threads(threads).build_parallel();
+        walker.visit(&mut &walk);
+        threads = 1;
+        let found = unpoisoned(walk.found.lock());
+        let mut errors = found.0.iter().filter_map(|file| file.as_ref().err());
+        let refused = errors.find_map(rasp_grep::ignore::Error::refusal);
+        let refused = refused.or_else(|| found.1.as_ref().err().and_then(refusal));
+        refused.map_or(Ok(()), Err)
+    }));
     let (files, error) = unpoisoned(walk.found.into_inner());
     error?;
     Ok((

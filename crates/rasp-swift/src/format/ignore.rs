@@ -12,7 +12,7 @@ pub fn is_ignored(path: &Path) -> bool {
     };
     let mut should_ignore = false;
     for directory in directories_with_ignore_files(&file).into_iter().rev() {
-        let Ok(content) = std::fs::read_to_string(directory.join(SWIFT_FORMAT_IGNORE_FILENAME))
+        let Some(content) = rasp_write::own_utf8(&directory.join(SWIFT_FORMAT_IGNORE_FILENAME))
         else {
             continue;
         };
@@ -32,10 +32,10 @@ pub fn is_ignored(path: &Path) -> bool {
 fn directories_with_ignore_files(file: &Path) -> Vec<&Path> {
     let mut directories = Vec::new();
     for directory in file.ancestors().skip(1) {
-        if directory.join(SWIFT_FORMAT_IGNORE_FILENAME).exists() {
+        if rasp_write::may_exist(&directory.join(SWIFT_FORMAT_IGNORE_FILENAME)) {
             directories.push(directory);
         }
-        if directory.join(SWIFT_FORMAT_FILENAME).exists() {
+        if rasp_write::may_exist(&directory.join(SWIFT_FORMAT_FILENAME)) {
             break;
         }
     }

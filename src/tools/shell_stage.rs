@@ -90,7 +90,7 @@ impl Stage {
             .scripts
             .par_iter()
             .map(|script| {
-                let bytes = std::fs::read(project.join(&script.rel)).ok()?;
+                let bytes = rasp_write::read(&project.join(&script.rel)).ok()?;
                 std::fs::write(self.root.join(&script.rel), &bytes).ok()?;
                 let text = String::from_utf8_lossy(&bytes);
                 let encoded = is_encoded(&text);
@@ -127,10 +127,9 @@ impl Stage {
                 return None;
             }
             pending.extend(folder.parent().map(Path::to_path_buf));
-            let entries = std::fs::read_dir(project.join(&folder)).ok()?;
+            let entries = rasp_write::list(&project.join(&folder)).ok()?;
             _ = project.join(&folder).join("..").metadata().ok()?;
             for entry in entries {
-                let entry = entry.ok()?;
                 let kind = entry.file_type().ok()?;
                 let name = entry.file_name();
                 let below = folder.join(&name);
@@ -160,7 +159,7 @@ impl Stage {
 
     pub(super) fn run(&self, args: &[String], limits: Limits) -> Result<Output> {
         let mut command = Command::new(&self.launch);
-        let stdin = std::fs::File::open(&self.root)?;
+        let stdin = rasp_write::once_a_file_is_free(|| std::fs::File::open(&self.root))?;
         _ = command
             .args(args)
             .current_dir(&self.root)
@@ -236,8 +235,15 @@ impl Outside<'_> {
                 continue;
             }
             pending.extend(folder.parent().map(Path::to_path_buf));
-            let entries = std::fs::read_dir(&folder).into_iter().flatten().flatten();
-            for entry in entries.filter(|entry| is_mentioned(&entry.file_name(), self.names)) {
+            let entries = match rasp_write::list(&folder) {
+                Ok(entries) => entries,
+                Err(error) if is_shut(&error) => Vec::new(),
+                Err(_) => return true,
+            };
+            for entry in entries
+                .into_iter()
+                .filter(|entry| is_mentioned(&entry.file_name(), self.names))
+            {
                 let real = dunce::canonicalize(entry.path());
                 pending.extend(
                     real.ok()
@@ -247,6 +253,10 @@ impl Outside<'_> {
         }
         false
     }
+}
+
+fn is_shut(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::PermissionDenied || rasp_write::is_absent(error)
 }
 
 fn is_plain(c: char) -> bool {
@@ -410,7 +420,7 @@ fn copy_configs(from: &Path, to: &Path) -> std::io::Result<Vec<String>> {
     for name in CONFIGS {
         let config = from.join(name);
         if config.symlink_metadata().is_ok() {
-            let bytes = std::fs::read(config)?;
+            let bytes = rasp_write::read(&config)?;
             std::fs::write(to.join(name), &bytes)?;
             texts.push(String::from_utf8_lossy(&bytes).into_owned());
         }

@@ -29,7 +29,7 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
         path.ancestors()
             .skip(1)
             .map(|dir| dir.join(name))
-            .find(|config| config.is_file())
+            .find(|config| rasp_write::is_there(config))
     };
     find(".swiftformat").filter(|_| find(".swift-format").is_none())
 }
@@ -89,7 +89,7 @@ fn format_configuration(path: &Path) -> Result<FormatConfiguration> {
     let Some(config) = config_path(path) else {
         return Ok(FormatConfiguration::default());
     };
-    let text = std::fs::read_to_string(&config)
+    let text = rasp_write::read_to_string(&config)
         .with_context(|| format!("cannot read {}", config.display()))?;
     FormatConfiguration::from_json(&text)
         .map_err(|error| anyhow!("cannot read {}: {error}", config.display()))
@@ -134,7 +134,7 @@ fn for_each<T: Send>(
             }
         };
         note_problems(&folder.configuration);
-        let text = match std::fs::read(file).map(String::from_utf8) {
+        let text = match rasp_write::read(file).map(String::from_utf8) {
             Ok(Ok(text)) => text,
             Ok(Err(_)) => return Ok(failed_file(relative, "it is not valid UTF-8".to_owned())),
             Err(error) => return Ok(failed_file(relative, error.to_string())),

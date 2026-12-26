@@ -24,7 +24,8 @@ const LONGEST_RANGE: usize = 10_000;
 
 impl EditorConfig {
     pub(super) fn read(file: &Path) -> Option<Self> {
-        Self::parse(&crate::engine::read_text(file).ok()?, file.parent()?)
+        let text = rasp_write::own_utf8(file)?;
+        Self::parse(text.trim_start_matches('\u{feff}'), file.parent()?)
     }
 
     fn parse(text: &str, dir: &Path) -> Option<Self> {
@@ -99,7 +100,7 @@ pub(crate) fn turns_ktlint_off(path: &Path) -> bool {
 fn is_without_ktlint(path: &Path) -> Option<bool> {
     let mut configs = Vec::new();
     for dir in path.ancestors().skip(1) {
-        let text = match std::fs::read(dir.join(".editorconfig")) {
+        let text = match rasp_write::read(&dir.join(".editorconfig")) {
             Ok(bytes) => String::from_utf8(bytes).ok()?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => return None,

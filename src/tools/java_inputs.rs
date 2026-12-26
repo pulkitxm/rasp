@@ -92,7 +92,7 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
     }
     key.part(Some(rules.source.display().to_string()))?;
     if Path::new(&rules.config) != rules.source {
-        key.part(std::fs::read_to_string(&rules.config).ok())?;
+        key.part(rasp_write::read_to_string(Path::new(&rules.config)).ok())?;
     }
     match options.engine {
         Engine::Checkstyle => {
@@ -177,7 +177,7 @@ fn checkstyle_reads(root: &Path, rules: &Prepared) -> Option<Reads> {
             packages,
         });
     }
-    let text = std::fs::read_to_string(source).ok()?;
+    let text = rasp_write::read_to_string(source).ok()?;
     let folder = dunce::simplified(source.parent()?);
     let mut reads = Reads {
         files: vec![source.clone()],
@@ -250,11 +250,11 @@ fn is_unset(value: &str) -> bool {
 
 fn pmd_libraries(tool: &Tool) -> Option<String> {
     let folder = tool.binary().ok()?.parent()?.join("lib");
-    let mut jars: Vec<PathBuf> = std::fs::read_dir(folder)
+    let mut jars: Vec<PathBuf> = rasp_write::list(&folder)
         .ok()?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<Result<_, _>>()
-        .ok()?;
+        .iter()
+        .map(std::fs::DirEntry::path)
+        .collect();
     if jars
         .iter()
         .any(|jar| PMD_FOLDERS.iter().any(|name| jar.ends_with(name)))
@@ -273,7 +273,7 @@ fn pmd_reads(root: &Path, source: &Path) -> Option<Vec<PathBuf>> {
     if source == Path::new(PMD_RULES) {
         return Some(Vec::new());
     }
-    let text = std::fs::read_to_string(source).ok()?;
+    let text = rasp_write::read_to_string(source).ok()?;
     elements(&text, |element| {
         if attribute(element, "value").is_some_and(|value| root.join(value).is_file()) {
             return None;

@@ -93,10 +93,8 @@ pub fn modules(root: &Path) -> Vec<PathBuf> {
     let mut at = 0;
     while let Some(dir) = found.get(at).cloned() {
         at += 1;
-        let mut inner: Vec<PathBuf> = std::fs::read_dir(root.join(&dir))
+        let mut inner: Vec<PathBuf> = rasp_write::folder_if_allowed(&root.join(&dir))
             .into_iter()
-            .flatten()
-            .flatten()
             .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
             .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
             .map(|entry| dir.join(entry.file_name()))
@@ -147,7 +145,7 @@ fn local_config(root: &Path, dir: &Path) -> Result<(String, Config), Finding> {
     for name in [".tflint.hcl", ".tflint.json"] {
         let path = dir.join(name);
         let shown = slashed(&path);
-        let text = match std::fs::read(root.join(&path)) {
+        let text = match rasp_write::read(&root.join(&path)) {
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
             Err(error) => {
                 return Err(Finding {

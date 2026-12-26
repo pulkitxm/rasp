@@ -6,9 +6,9 @@ use std::{
     sync::mpsc,
 };
 
-use ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use oxc_config::{all_paths_have_vcs_boundary, configure_walk_builder};
 use oxc_linter::LINTABLE_EXTENSIONS;
+use rasp_grep::ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use rayon::prelude::*;
 
 use crate::cli::IgnoreOptions;
@@ -49,28 +49,27 @@ impl Default for Extensions {
     }
 }
 
-enum Walker {
-    Files(Box<ignore::Walk>),
-    Folders(ignore::WalkParallel, usize),
-}
-
 pub struct Walk {
-    inner: Walker,
+    inner: rasp_grep::ignore::WalkBuilder,
+    only_files: bool,
     /// The file extensions to include during the traversal.
     extensions: Extensions,
     skip_folder: Option<SkipFolder>,
 }
 
+type Collected = (Vec<Arc<OsStr>>, Option<std::io::Error>);
+
 struct WalkBuilder {
-    sender: mpsc::Sender<Vec<Arc<OsStr>>>,
+    sender: mpsc::Sender<Collected>,
     extensions: Extensions,
     skip_folder: Option<SkipFolder>,
 }
 
-impl<'s> ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
-    fn build(&mut self) -> Box<dyn ignore::ParallelVisitor + 's> {
+impl<'s> rasp_grep::ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
+    fn build(&mut self) -> Box<dyn rasp_grep::ignore::ParallelVisitor + 's> {
         Box::new(WalkCollector {
             paths: vec![],
+            refused: None,
             sender: self.sender.clone(),
             extensions: self.extensions.clone(),
             skip_folder: self.skip_folder,
@@ -80,7 +79,8 @@ impl<'s> ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
 
 struct WalkCollector {
     paths: Vec<Arc<OsStr>>,
-    sender: mpsc::Sender<Vec<Arc<OsStr>>>,
+    refused: Option<std::io::Error>,
+    sender: mpsc::Sender<Collected>,
     extensions: Extensions,
     skip_folder: Option<SkipFolder>,
 }
@@ -88,33 +88,49 @@ struct WalkCollector {
 impl Drop for WalkCollector {
     fn drop(&mut self) {
         let paths = std::mem::take(&mut self.paths);
-        self.sender.send(paths).unwrap();
+        self.sender.send((paths, self.refused.take())).unwrap();
     }
 }
 
-impl ignore::ParallelVisitor for WalkCollector {
-    fn visit(&mut self, entry: Result<ignore::DirEntry, ignore::Error>) -> ignore::WalkState {
+impl rasp_grep::ignore::ParallelVisitor for WalkCollector {
+    fn visit(
+        &mut self,
+        entry: Result<rasp_grep::ignore::DirEntry, rasp_grep::ignore::Error>,
+    ) -> rasp_grep::ignore::WalkState {
         match entry {
             Ok(entry) => {
+                if let Some(refused) = entry.error().and_then(rasp_grep::ignore::Error::refusal) {
+                    self.refused = Some(refused);
+                }
                 // Skip VCS metadata directories because they are not special cases for `.hidden(false)`.
                 // <https://github.com/BurntSushi/ripgrep/issues/3099#issuecomment-3052460027>
                 if entry.file_type().is_some_and(|ty| ty.is_dir())
                     && (entry.file_name() == ".git" || entry.file_name() == ".jj")
                 {
-                    return ignore::WalkState::Skip;
+                    return rasp_grep::ignore::WalkState::Skip;
                 }
                 if entry.depth() > 0
                     && entry.file_type().is_some_and(|ty| ty.is_dir())
                     && self.skip_folder.is_some_and(|skip| skip(entry.path()))
                 {
-                    return ignore::WalkState::Skip;
+                    return rasp_grep::ignore::WalkState::Skip;
                 }
                 if Walk::is_wanted_entry(&entry, &self.extensions) {
                     self.paths.push(entry.path().as_os_str().into());
                 }
-                ignore::WalkState::Continue
+                rasp_grep::ignore::WalkState::Continue
             }
-            Err(_err) => ignore::WalkState::Skip,
+            Err(error) => {
+                if let Some(refused) = error.refusal() {
+                    self.refused = Some(refused);
+                } else if error
+                    .io_error()
+                    .is_some_and(|error| error.kind() != std::io::ErrorKind::PermissionDenied)
+                {
+                    error.name_unread(Path::new("."));
+                }
+                rasp_grep::ignore::WalkState::Skip
+            }
         }
     }
 }
@@ -129,7 +145,7 @@ impl Walk {
     ) -> Self {
         assert!(!paths.is_empty(), "At least one path must be provided to Walk::new");
 
-        let mut inner = ignore::WalkBuilder::new(
+        let mut inner = rasp_grep::ignore::WalkBuilder::new(
             paths
                 .iter()
                 .next()
@@ -153,38 +169,47 @@ impl Walk {
         let respect_gitignore = !options.no_ignore.vcs;
         // `require_git` is inert once the git layer is off, so skip the boundary stats.
         let has_vcs_boundary = respect_gitignore && all_paths_have_vcs_boundary(paths, cwd);
-        // Use the same thread count as rayon (controlled by `--threads`)
-        let threads = rayon::current_num_threads();
-        let inner = configure_walk_builder(&mut inner, has_vcs_boundary, respect_gitignore)
-            .follow_links(true)
-            .threads(threads);
-        let inner = if paths.iter().all(|path| path.is_file()) {
-            Walker::Files(Box::new(inner.build()))
-        } else {
-            Walker::Folders(inner.build_parallel(), threads)
-        };
+        configure_walk_builder(&mut inner, has_vcs_boundary, respect_gitignore).follow_links(true);
+        let only_files = paths.iter().all(|path| path.is_file());
         let skip_folder = SKIP_FOLDER.get().copied().filter(|_| !options.no_ignore.cli);
-        Self { inner, extensions: Extensions::default(), skip_folder }
+        Self { inner, only_files, extensions: Extensions::default(), skip_folder }
     }
 
-    pub fn paths(self) -> std::io::Result<Vec<Arc<OsStr>>> {
-        let (sender, receiver) = mpsc::channel::<Vec<Arc<OsStr>>>();
-        let mut builder =
-            WalkBuilder { sender, extensions: self.extensions, skip_folder: self.skip_folder };
-        match self.inner {
-            Walker::Files(files) => {
-                let mut collector = builder.build();
-                for entry in files {
-                    _ = collector.visit(entry);
-                }
+    pub fn paths(mut self) -> std::io::Result<Vec<Arc<OsStr>>> {
+        // Use the same thread count as rayon (controlled by `--threads`)
+        let mut threads = rayon::current_num_threads();
+        if !self.only_files {
+            rasp_write::can_start(threads)?;
+        }
+        let mut paths = Vec::new();
+        drop(rasp_write::once_a_file_is_free(|| {
+            let refused = self.collect(threads, &mut paths);
+            threads = 1;
+            refused.map_or(Ok(()), Err)
+        }));
+        Ok(paths)
+    }
+
+    fn collect(&mut self, threads: usize, paths: &mut Vec<Arc<OsStr>>) -> Option<std::io::Error> {
+        let (sender, receiver) = mpsc::channel::<Collected>();
+        let extensions = self.extensions.clone();
+        let mut builder = WalkBuilder { sender, extensions, skip_folder: self.skip_folder };
+        if self.only_files {
+            let mut collector = builder.build();
+            for entry in self.inner.build() {
+                _ = collector.visit(entry);
             }
-            Walker::Folders(folders, threads) => {
-                rasp_write::can_start(threads)?;
-                folders.visit(&mut builder);
-            }
+        } else {
+            self.inner.threads(threads).build_parallel().visit(&mut builder);
         }
         drop(builder);
-        Ok(receiver.into_iter().flatten().collect())
+        paths.clear();
+        let mut refused = None;
+        for (found, error) in receiver {
+            paths.extend(found);
+            refused = refused.or(error);
+        }
+        refused
     }
 
     #[cfg_attr(not(test), expect(dead_code))]
@@ -218,7 +243,7 @@ impl Walk {
 mod test {
     use std::{env, ffi::OsString, fs, path::Path, slice};
 
-    use ignore::overrides::OverrideBuilder;
+    use rasp_grep::ignore::overrides::OverrideBuilder;
 
     use super::{Extensions, Walk};
     use crate::cli::{IgnoreOptions, NoIgnoreKinds};

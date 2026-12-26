@@ -53,7 +53,7 @@ fn extended(dir: &Path, specifier: &str) -> Option<PathBuf> {
             path.join("tsconfig.json"),
         ]
         .into_iter()
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| rasp_write::is_there(candidate))
     };
     if specifier.starts_with('.') || Path::new(specifier).is_absolute() {
         return found(dir.join(specifier));
@@ -107,7 +107,7 @@ fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
 
 pub(crate) fn included(root: &Path, dir: &Path) -> Option<Patterns> {
     let path = dir.join("tsconfig.json");
-    if !path.is_file() {
+    if !rasp_write::is_there(&path) {
         return None;
     }
     let options = load(&path, &mut HashSet::new());

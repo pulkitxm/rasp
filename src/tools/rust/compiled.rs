@@ -139,10 +139,8 @@ fn dep_infos(artifact: &Path) -> Vec<PathBuf> {
 }
 
 fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
-    std::fs::read_dir(folder)
+    rasp_write::own_folder(folder)
         .into_iter()
-        .flatten()
-        .flatten()
         .map(|entry| entry.path())
 }
 
@@ -197,7 +195,7 @@ impl Compiled {
             .collect();
         self.unsure |= infos.is_empty();
         for info in infos {
-            match std::fs::read_to_string(info) {
+            match rasp_write::read_to_string(&info) {
                 Ok(text) => {
                     for file in sources(&text) {
                         let file = canonical(&workspace.join(file));
@@ -309,7 +307,7 @@ impl Compiled {
         }
         let is_excused = targets.iter().any(|target| self.is_excused(target));
         let is_missed = is_excused || self.awaits_tests(targets);
-        (is_missed && std::fs::read_to_string(file).is_ok_and(|text| has_tests(&text)))
+        (is_missed && rasp_write::own_text(file).is_some_and(|text| has_tests(&text)))
             .then_some(is_excused)
     }
 
@@ -344,7 +342,7 @@ impl Compiled {
         for info in targets
             .iter()
             .flat_map(|target| fresh_dep_infos(target, &names, since))
-            .filter_map(|info| std::fs::read_to_string(info).ok())
+            .filter_map(|info| rasp_write::own_text(&info))
         {
             let files: Vec<PathBuf> = sources(&info)
                 .map(|file| canonical(&workspace.join(file)))

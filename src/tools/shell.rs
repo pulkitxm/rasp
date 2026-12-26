@@ -434,7 +434,7 @@ struct Indexed {
 
 impl Indexed {
     fn read(path: &Path) -> Self {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let text = rasp_write::own_utf8(path).unwrap_or_default();
         let index = LineIndex::new(&text);
         Self { text, index }
     }
@@ -488,7 +488,7 @@ pub(super) enum Flow {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let (scripts, shaders): (Vec<Script>, Vec<Skipped>) = files.par_iter().partition_map(|file| {
-        let bytes = rasp_write::read(file).unwrap_or_default();
+        let bytes = rasp_write::own_file(file).unwrap_or_default();
         let text = String::from_utf8_lossy(&bytes);
         let rel = crate::engine::relative(root, file);
         if shader::is_shader(&text) {

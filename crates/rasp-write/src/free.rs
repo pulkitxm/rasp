@@ -85,6 +85,49 @@ pub fn once_a_program_can_start<T>(start: impl FnMut() -> io::Result<T>) -> io::
     UNTIL_A_PROGRAM_STARTS.open(start)
 }
 
+pub fn refusal(error: &io::Error) -> Option<io::Error> {
+    let error = innermost(error);
+    let code = error.raw_os_error()?;
+    has_too_many_open_files(error).then(|| io::Error::from_raw_os_error(code))
+}
+
+pub fn refusal_in_text(text: &str) -> Option<io::Error> {
+    refusals().find(|refused| text.contains(&refused.to_string()))
+}
+
+#[cfg(unix)]
+fn refusals() -> impl Iterator<Item = io::Error> {
+    use nix::errno::Errno;
+    [Errno::EMFILE, Errno::ENFILE]
+        .into_iter()
+        .map(io::Error::from)
+}
+
+#[cfg(not(unix))]
+fn refusals() -> impl Iterator<Item = io::Error> {
+    std::iter::empty()
+}
+
+pub(crate) fn innermost(error: &io::Error) -> &io::Error {
+    let mut inner = error
+        .get_ref()
+        .map(|error| error as &(dyn std::error::Error + 'static));
+    while let Some(error) = inner {
+        if let Some(error) = error.downcast_ref::<io::Error>() {
+            return innermost(error);
+        }
+        inner = error.source();
+    }
+    error
+}
+
+pub fn refusal_in_walk(error: &ignore::Error) -> Option<io::Error> {
+    match error {
+        ignore::Error::Partial(errors) => errors.iter().find_map(refusal_in_walk),
+        error => error.io_error().and_then(refusal),
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use std::io;

@@ -119,18 +119,17 @@ impl Files for Disk {
                 "the file is too large",
             ));
         }
-        fs::read(path).map(Some)
+        rasp_write::read(&path).map(Some)
     }
 
     fn list(&self, dir: &str) -> io::Result<Vec<Entry>> {
-        let entries = match fs::read_dir(self.root.join(dir)) {
+        let entries = match rasp_write::list(&self.root.join(dir)) {
             Ok(entries) => entries,
             Err(error) if is_absent(&error) => return Ok(Vec::new()),
             Err(error) => return Err(error),
         };
         let mut output = Vec::new();
         for entry in entries {
-            let entry = entry?;
             let mut kind = entry.file_type()?;
             let is_link = kind.is_symlink();
             if is_link {

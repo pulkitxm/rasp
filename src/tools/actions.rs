@@ -42,7 +42,7 @@ pub(crate) fn lint(
     for file in files {
         let path = crate::engine::relative(root, file);
         let checked = project_of(&mut projects, file).and_then(|project| {
-            let source = std::fs::read(file).map_err(|error| error.to_string())?;
+            let source = rasp_write::read(file).map_err(|error| error.to_string())?;
             let analysis = analyze(&source, file, &path, project);
             Ok(Workflow {
                 deps: dependencies(&mut seen, file, project, &analysis),

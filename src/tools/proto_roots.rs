@@ -167,7 +167,7 @@ impl Group {
                 BORROWED
             };
             _ = folders.insert(folder);
-            let text = std::fs::read(file).map_err(|error| (file.as_path(), error))?;
+            let text = rasp_write::read(file).map_err(|error| (file.as_path(), error))?;
             memory.add(format!("{folder}/{name}"), text);
         }
         let folders: Vec<&str> = folders.into_iter().collect();
@@ -239,7 +239,7 @@ impl Roots {
         if let Some(source) = held().get(file) {
             return Arc::clone(source);
         }
-        let text = std::fs::read(file).unwrap_or_default();
+        let text = rasp_write::own_file(file).unwrap_or_default();
         let source = Arc::new(proto_names::read(&String::from_utf8_lossy(&text)));
         Arc::clone(held().entry(file.to_path_buf()).or_insert(source))
     }
@@ -351,8 +351,9 @@ impl Roots {
         let Some((first, others)) = best.split_first() else {
             return Err(Missing::Nowhere);
         };
-        let text = std::fs::read(first).ok();
-        if others.iter().all(|other| std::fs::read(other).ok() == text) {
+        let text = rasp_write::own_file(first);
+        let is_same = |other: &&PathBuf| text.is_some() && rasp_write::own_file(other) == text;
+        if others.iter().all(is_same) {
             return Ok((*first).clone());
         }
         Err(Missing::Several(

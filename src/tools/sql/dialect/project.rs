@@ -175,9 +175,12 @@ pub(super) fn read(path: &Path, most: u64) -> Option<String> {
     if !known.is_file() || known.len() > most {
         return None;
     }
-    let mut bytes = Vec::new();
-    let file = std::fs::File::open(path).ok()?;
-    _ = file.take(most).read_to_end(&mut bytes).ok()?;
+    let read = rasp_write::once_a_file_is_free(|| std::fs::File::open(path)).and_then(|file| {
+        let mut bytes = Vec::new();
+        _ = file.take(most).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    });
+    let bytes = rasp_write::named(path, read)?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -855,10 +858,9 @@ fn datasource(text: &str) -> Option<DialectKind> {
 }
 
 fn names_in(folder: &Path) -> BTreeSet<String> {
-    std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+    rasp_write::folder_if_allowed(folder)
+        .iter()
+        .filter_map(|entry| entry.file_name().into_string().ok())
         .collect()
 }
 

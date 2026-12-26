@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use anyhow::Result;
 use colored::Colorize;
-use ignore::Error;
 use log::{debug, warn};
+use rasp_grep::ignore::Error;
 use ruff_linter::message::{RenderContext, create_panic_diagnostic};
 use ruff_python_ast::{SourceType, TomlSourceType};
 use rustc_hash::{FxHashMap, FxHashSet};

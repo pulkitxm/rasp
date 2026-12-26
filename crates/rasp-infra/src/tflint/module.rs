@@ -565,11 +565,8 @@ fn listed(root: &Path, dir: &Path) -> Result<Vec<OsString>, Vec<Finding>> {
             ..super::nowhere(format!("the directory cannot be read: {error}"))
         }]
     };
-    let mut names = Vec::new();
-    for entry in std::fs::read_dir(root.join(dir)).map_err(failed)? {
-        let entry = entry.map_err(failed)?;
-        names.push(entry.file_name());
-    }
+    let entries = rasp_write::list(&root.join(dir)).map_err(failed)?;
+    let mut names: Vec<OsString> = entries.iter().map(std::fs::DirEntry::file_name).collect();
     names.sort();
     Ok(names)
 }

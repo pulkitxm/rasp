@@ -37,11 +37,17 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
     for number in 0..300 {
         let folder = dir.path().join(format!("d{number}/e"));
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join(".gitignore"), "*.log\n").unwrap();
-        std::fs::write(folder.join("a.log"), "text\n").unwrap();
-        std::fs::write(folder.join("a.txt"), "text\n").unwrap();
-        std::fs::write(folder.with_file_name("a.py"), "text = 1\n").unwrap();
-        std::fs::write(folder.with_file_name("b.js"), "export const text = 1;\n").unwrap();
+        for (name, text) in [
+            ("e/.gitignore", "*.log\n"),
+            ("e/a.log", "text\n"),
+            ("e/a.txt", "text\n"),
+            ("pyproject.toml", "[tool.ruff]\nline-length = 90\n"),
+            ("a.py", "import os\n"),
+            (".oxlintrc.json", "{\"rules\":{\"no-var\":\"error\"}}\n"),
+            ("b.js", "var text = 1;\nconsole.log(text);\n"),
+        ] {
+            std::fs::write(folder.with_file_name(name), text).unwrap();
+        }
     }
     for args in [
         "grep -j32 -c text",
@@ -55,6 +61,65 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
         for _ in 0..4 {
             let output = limited(dir.path(), 9, args).output().unwrap();
             let text = said(&output);
+            assert!(!text.contains("open files"), "{args}: {text}");
+            assert_eq!(output.status, expected.status, "{args}: {text}");
+            assert_eq!(lines(&output), lines(&expected), "{args}: {text}");
+        }
+    }
+}
+
+#[test]
+fn no_config_is_lost_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(
+        dir.path().join("rasp.toml"),
+        "[rules]\nclang-tidy = \"off\"\nshellcheck = \"off\"\ndart = \"off\"\n",
+    )
+    .unwrap();
+    for number in 0..60 {
+        let folder = dir.path().join(format!("d{number}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, text) in [
+            (".gitignore", "ignored.py\n"),
+            ("ignored.py", "import os\n"),
+            (".clang-format", "IndentWidth: 8\n"),
+            ("a.c", "int main() {\n        return 0;\n}\n"),
+            (".swiftlint.yml", "disabled_rules:\n  - force_cast\n"),
+            ("a.swift", "let number = text as! String\n"),
+            (".rubocop.yml", "AllCops:\n  DisabledByDefault: true\n"),
+            ("a.rb", "a = 1\n"),
+            ("pubspec.yaml", "name: a\nenvironment:\n  sdk: ^3.5.0\n"),
+            ("analysis_options.yaml", "formatter:\n  page_width: 40\n"),
+            ("a.dart", "void main() {\n  print('a');\n}\n"),
+            (
+                ".tflint.hcl",
+                "rule \"terraform_unused_declarations\" {\n  enabled = false\n}\n",
+            ),
+            ("main.tf", "variable \"a\" {\n  type = string\n}\n"),
+            (
+                ".editorconfig",
+                "[*.js]\nindent_style = space\nindent_size = 4\n",
+            ),
+            ("a.js", "if (a) {\n    b();\n}\n"),
+            ("typos.toml", "[default.extend-words]\nteh = \"teh\"\n"),
+            ("a.txt", "teh\n"),
+            ("package.json", "{ \"name\": \"a\", \"main\": \"a.js\" }\n"),
+        ] {
+            std::fs::write(folder.join(name), text).unwrap();
+        }
+    }
+    for args in [
+        "lint --quiet",
+        "fmt --check --quiet",
+        "spell --quiet d1",
+        "deadcode --quiet",
+    ] {
+        let expected = limited(dir.path(), 256, args).output().unwrap();
+        for _ in 0..4 {
+            let output = limited(dir.path(), 9, args).output().unwrap();
+            let text = said(&output);
+            assert!(!text.contains("cannot read"), "{args}: {text}");
             assert!(!text.contains("open files"), "{args}: {text}");
             assert_eq!(output.status, expected.status, "{args}: {text}");
             assert_eq!(lines(&output), lines(&expected), "{args}: {text}");

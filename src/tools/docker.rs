@@ -36,7 +36,7 @@ pub(crate) fn is_image(path: &Path, text: &str) -> bool {
 }
 
 pub(crate) fn holds_image(path: &Path) -> bool {
-    path.is_file()
+    rasp_write::is_there(path)
         && rasp_write::read(path).map_or_else(
             |error| error.kind() != ErrorKind::NotFound,
             |bytes| is_image(path, &String::from_utf8_lossy(&bytes)),
@@ -58,7 +58,7 @@ pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
 
 fn config(root: &Path) -> Result<Config> {
     let config = match config_file(root) {
-        Some(path) => std::fs::read_to_string(&path)
+        Some(path) => rasp_write::read_to_string(&path)
             .map_err(|error| error.to_string())
             .and_then(|text| Config::parse(&text))
             .map_err(|reason| anyhow::anyhow!("hadolint failed: {}: {reason}", path.display()))?,
@@ -86,7 +86,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut checked: Vec<(String, Analysis)> = Vec::new();
     for file in files {
         let path = crate::engine::relative(root, file);
-        match std::fs::read(file) {
+        match rasp_write::read(file) {
             Ok(source) => {
                 checked.push((path, analyse(&String::from_utf8_lossy(&source), &config)));
             }

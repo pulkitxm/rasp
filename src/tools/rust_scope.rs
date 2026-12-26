@@ -14,7 +14,7 @@ const TARGET_FOLDERS: &[(&str, &str)] = &[
 ];
 
 fn entries(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
-    std::fs::read_dir(dir).into_iter().flatten().flatten()
+    rasp_write::folder_if_allowed(dir).into_iter()
 }
 
 fn holds_sources(folder: &Path) -> bool {
@@ -251,7 +251,7 @@ impl Scope {
 }
 
 fn read(file: &Path) -> Option<String> {
-    crate::engine::read_text(file).ok()
+    rasp_write::own_text(file)
 }
 
 fn declared_in(file: &Path, known: &mut BTreeMap<PathBuf, Modules>) -> Option<Modules> {

@@ -141,7 +141,7 @@ pub(super) fn find_upwards<'a>(
     let name = name.to_owned();
     dirs.into_iter()
         .map(move |dir| join(dir, &name))
-        .filter(|file| Path::new(file).exists())
+        .filter(|file| rasp_write::may_exist(Path::new(file)))
 }
 
 fn hidden_file(path: &str) -> bool {
@@ -386,11 +386,8 @@ fn glob_segment(dir: &str, segment: &str, last: bool, cwd: &str) -> Vec<String> 
 }
 
 pub(super) fn names(dir: &str) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut names: Vec<String> = entries
-        .flatten()
+    let mut names: Vec<String> = rasp_write::folder_if_allowed(Path::new(dir))
+        .into_iter()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
     names.sort_unstable();

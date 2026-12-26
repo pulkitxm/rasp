@@ -57,7 +57,11 @@ impl Walked {
         };
         let skips = |path: &Path| unentered.iter().any(|name| path.ends_with(name));
         let mut skipped: Vec<PathBuf> = Vec::new();
-        for entry in ignore::WalkBuilder::new(top).hidden(false).build().skip(1) {
+        for entry in rasp_grep::ignore::WalkBuilder::new(top)
+            .hidden(false)
+            .build()
+            .skip(1)
+        {
             let entry = entry.unwrap();
             let path = entry.path().to_path_buf();
             if skipped.iter().any(|above| path.starts_with(above)) {
@@ -113,6 +117,13 @@ fn compare(folder: &Path, cwd: &str, paths: &[&str], strategy: PyprojectDiscover
     seen
 }
 
+fn names<E: std::fmt::Debug>(files: &[Result<ResolvedFile, E>]) -> Vec<PathBuf> {
+    files
+        .iter()
+        .map(|file| file.as_ref().unwrap().path().to_path_buf())
+        .collect()
+}
+
 fn compare_below(
     folder: &Path,
     cwd: &str,
@@ -136,12 +147,6 @@ fn compare_below(
         listing,
     )
     .unwrap();
-    let names = |files: &[Result<ResolvedFile, ignore::Error>]| {
-        files
-            .iter()
-            .map(|file| file.as_ref().unwrap().path().to_path_buf())
-            .collect::<Vec<_>>()
-    };
     let (our_names, their_names) = (names(&ours), names(&theirs));
     let our_paths: Vec<&Path> = our_names.iter().map(PathBuf::as_path).collect();
     let their_paths: Vec<&Path> = their_names.iter().map(PathBuf::as_path).collect();
