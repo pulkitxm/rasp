@@ -684,12 +684,14 @@ mod checker {
     ) -> (Option<&'static str>, Option<Source>) {
         let is_odd = is_odd_utf16(&bytes);
         let source = decode(bytes, resolved.explicit, &resolved.policy);
-        let reason = if crate::fmt::Kind::detect(rel).is_some() {
-            "contains a NUL byte"
-        } else {
-            "binary"
+        let reason = || {
+            if crate::fmt::Kind::detect(rel).is_some() {
+                "contains a NUL byte"
+            } else {
+                "binary"
+            }
         };
-        ((is_odd || source.is_none()).then_some(reason), source)
+        ((is_odd || source.is_none()).then(reason), source)
     }
 
     fn diagnose(
