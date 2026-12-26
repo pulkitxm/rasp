@@ -133,6 +133,10 @@ pub struct Tree<'a> {
     vue_script_language: &'static str,
     /// See [`Self::tailwind`].
     tailwind: Option<TailwindAttributes<'a>>,
+    /// See [`Self::copies_style_values`].
+    copies_style_values: bool,
+    /// See [`Self::misread_text_in`].
+    misread_texts: ArenaVec<'a, u32>,
 }
 
 impl std::ops::Index<NodeId> for Tree<'_> {
@@ -146,6 +150,43 @@ impl std::ops::Index<NodeId> for Tree<'_> {
 impl<'a> Tree<'a> {
     pub fn source(&self) -> &'a str {
         self.source
+    }
+
+    /// The compiler of Astro 6 and older copies each `style` value into a JS string on one line,
+    /// for the variables of a `<style define:vars>`: a line break in one ends the string.
+    pub fn copies_style_values(&self) -> bool {
+        self.copies_style_values
+    }
+
+    /// The compiler of Astro 6 and older reads a quote or a `/` in the text of a fragment as the start of a string or a regex
+    /// that ends with the line, and misses all markup on the rest of that line. Inside an element with a name it reads it right.
+    /// Where the first such text in `from..to` holds the first one.
+    pub fn misread_text_in(&self, from: u32, to: u32) -> Option<u32> {
+        let first = self.misread_texts.partition_point(|&start| start < from);
+        self.misread_texts.get(first).copied().filter(|&start| start < to)
+    }
+
+    /// Where text `id` holds the first `/`, or quote that its word does not close.
+    #[expect(clippy::cast_possible_truncation, reason = "the source's offsets are `u32`")]
+    pub fn misread_start(&self, id: NodeId) -> Option<u32> {
+        if !self.is_text(id) {
+            return None;
+        }
+        let span = self[id].span;
+        let text = span.slice(self.source);
+        let mut at = 0;
+        let mut word_end = 0;
+        loop {
+            at += text[at..].find(['\'', '"', '`', '/'])?;
+            if word_end <= at {
+                let after = text[at..].find(|c: char| c.is_ascii_whitespace());
+                word_end = after.map_or(text.len(), |after| at + after);
+            }
+            let (mark, rest) = text[at..word_end].split_at(1);
+            let closed = rest.find(mark).filter(|_| mark != "/");
+            let Some(closed) = closed else { return Some(span.start + at as u32) };
+            at += closed + 2;
+        }
     }
 
     /// The attributes whose Tailwind classes sort; `None` when none do.
@@ -242,9 +283,12 @@ impl<'a> Tree<'a> {
     /// an Angular block's, which are no tags, an Astro fragment's `<>` / `</>`, which have no name to break after,
     /// and an Astro expression's markup chunk, which has none.
     pub fn lends_no_marker(&self, id: NodeId) -> bool {
-        self.is_block(id)
-            || self.element(id).is_some_and(|el| el.key.is_empty())
-            || matches!(self.kind(id), NodeKind::AstroChunk)
+        self.is_block(id) || self.is_fragment(id) || matches!(self.kind(id), NodeKind::AstroChunk)
+    }
+
+    /// An Astro fragment (`<>`), whose markers have no name to break after: no line break goes beside one glued to its neighbor.
+    pub fn is_fragment(&self, id: NodeId) -> bool {
+        self.element(id).is_some_and(|el| el.key.is_empty())
     }
 
     pub fn is_astro_html(&self) -> bool {
@@ -461,6 +505,12 @@ impl<'a> Tree<'a> {
 
     pub fn parent(&self, id: NodeId) -> NodeId {
         self[id].parent.expect("only the document has no parent")
+    }
+
+    /// `id` is in the markup of an expression of Astro.
+    pub fn is_in_astro_expression(&self, id: NodeId) -> bool {
+        std::iter::successors(self.root[id].parent, |&up| self.root[up].parent)
+            .any(|up| matches!(self.kind(up), NodeKind::AstroExpression(_)))
     }
 
     /// The printed children, in order.

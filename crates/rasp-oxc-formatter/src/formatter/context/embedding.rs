@@ -1,6 +1,6 @@
 //! What an embedded part's host reads of it ([`crate::format_to_ir`]), for the context: a file sets none of it.
 
-use oxc_formatter_core::{FormatElement, Preformatted, SourceRun};
+use oxc_formatter_core::{FormatElement, PartKind, Preformatted, SourceRun};
 use oxc_span::Span;
 
 use crate::{ExpressionLayout, ExpressionRoot, JsEmbeddedIn, ast_nodes::AstNodes};
@@ -35,6 +35,21 @@ pub enum TopLevelSemicolons {
     Separated,
 }
 
+/// The kinds of the host's markup, by the program offset of the node each stands at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartKinds<'a> {
+    shift: u32,
+    kinds: &'a [(u32, PartKind)],
+}
+
+impl PartKinds<'_> {
+    pub(crate) fn get(self, start: u32) -> Option<PartKind> {
+        let at = start.checked_sub(self.shift)?;
+        let index = self.kinds.binary_search_by_key(&at, |&(part, _)| part).ok()?;
+        Some(self.kinds[index].1)
+    }
+}
+
 /// The host's syntax in the code ([`crate::format_to_ir`]'s `preformatted`), whose offsets are the code's:
 /// the program's less [`Self::shift`], where the wrapper JS parses the code in ends.
 pub struct HostText<'a> {
@@ -58,10 +73,8 @@ impl<'a> HostText<'a> {
         self.preformatted.parts.binary_search_by_key(&at, |&(at, _)| at).ok()
     }
 
-    pub(crate) fn is_comment(&self, start: u32) -> bool {
-        start
-            .checked_sub(self.shift)
-            .is_some_and(|at| self.preformatted.comments.binary_search(&at).is_ok())
+    pub(crate) fn part_kinds(&self) -> PartKinds<'a> {
+        PartKinds { shift: self.shift, kinds: self.preformatted.kinds }
     }
 
     pub(crate) fn is_glued(&self, start: u32) -> bool {
@@ -175,6 +188,11 @@ impl<'ast> JsFormatContext<'ast> {
     /// strings print in `'`, whatever they hold.
     pub(crate) fn in_html_attribute(&self) -> bool {
         self.embedding.embedded_in.in_html_attribute
+    }
+
+    /// The host cuts an `export` statement in two ([`crate::JsEmbeddedIn::cuts_exports`]). A file is cut by none.
+    pub(crate) fn cuts_exports(&self) -> bool {
+        self.embedding.embedded_in.cuts_exports
     }
 
     /// The host reads a pipe the code holds as `(a) | new (~"name")((x))` ([`crate::JsEmbeddedIn::pipes`]). A file has none.

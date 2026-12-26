@@ -13,18 +13,22 @@
 //! What JSX reads otherwise in a text is masked so that JS lays it out as the word it is, and prints as written ([`JsText::mask`]):
 //! `{`, `}`, `<`, `>` as `_`, a comment in a line of text as one word of `_`.
 
+use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
-    builders::{group, host_frame, text},
+    builders::{expand_parent, group, host_frame, text},
     write,
 };
 use oxc_htmlish_parser::{
     Span,
-    ast::{AstroElement, AstroExpressionKind, Attribute, AttributeKind, NodeId, NodeKind, Quote},
+    ast::{
+        AstroElement, AstroExpressionKind, Attribute, AttributeKind, Element, EndTag, NodeId,
+        NodeKind, Quote,
+    },
 };
 
 use super::{
     AstroExpressionPosition, JsInAstroExpression, JsText, becomes_shorthand, is_ascii_identifier,
-    markup_ir, spread_head,
+    markup_ir, spread_head, starts_with_markup_in_parens,
 };
 use crate::format::is_wide_space;
 use crate::print::{HtmlishFormatter, attribute, end_with_content, format_ir, write_child};
@@ -66,7 +70,7 @@ pub fn write_template<'a>(t: &'a Tree<'a>, skip: usize, f: &mut HtmlishFormatter
     }
 }
 
-/// Writes node `id` as written, a hole: an element whose name JSX cannot read.
+/// Writes node `id` as written, a hole: an element whose name JSX cannot read, or with a comment beside it.
 fn as_written<'a>(
     t: &'a Tree<'a>,
     id: NodeId,
@@ -75,7 +79,7 @@ fn as_written<'a>(
 ) {
     let span = written(t, id);
     let ir = markup_ir(f, |f| write!(f, text(span.slice(t.source()))));
-    s.hole(ir, span, has_end_tag(t, id));
+    s.element_hole(ir, span, t, id);
 }
 
 /// Writes node `id` as a markup hole, formatted by this.
@@ -83,11 +87,26 @@ fn hole<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     let ir = markup_ir(f, |f| write_child(t, id, f));
     if matches!(t.kind(id), NodeKind::Comment(_)) {
         s.comment_hole(ir, written(t, id));
-    } else if has_end_tag(t, id) {
-        s.unparenthesized_hole(ir, written(t, id), true);
+    } else if is_hoisted_style(t, id) {
+        s.style_hole(ir, written(t, id));
     } else {
-        s.hole(ir, written(t, id), false);
+        if t.element(id).is_some_and(|el| el.end_tag.is_some()) {
+            s.unparenthesize();
+        }
+        s.element_hole(ir, written(t, id), t, id);
     }
+}
+
+/// A `<style>` the compiler takes out of the page, which it does not in an expression.
+fn is_hoisted_style(t: &Tree<'_>, id: NodeId) -> bool {
+    t.element(id).is_some_and(|el| {
+        el.name.slice(t.source()) == "style"
+            && el.end_tag.is_some()
+            && !el.attributes.iter().any(|attribute| {
+                matches!(attribute.name.slice(t.source()), "is:inline" | "set:html")
+            })
+            && !t.is_in_astro_expression(id)
+    })
 }
 
 /// Node `id` as written: an unclosed element up to its content's end, trailing whitespace aside, as a suppressed node prints (`write_child`).
@@ -98,8 +117,38 @@ fn written(t: &Tree<'_>, id: NodeId) -> Span {
     Span::new(start, start + raw.len() as u32)
 }
 
-fn has_end_tag(t: &Tree<'_>, id: NodeId) -> bool {
-    t.element(id).is_some_and(|el| el.end_tag.is_some())
+/// A text of `id` is white space to its compiler, and holds a character that is none in HTML.
+fn holds_only_no_break_spaces(t: &Tree<'_>, id: NodeId) -> bool {
+    t.chunks(id).any(|child| {
+        let text = t[child].span.slice(t.source());
+        t.is_text(child) && !text.trim_ascii().is_empty() && text.trim().is_empty()
+    })
+}
+
+/// What `end` ignores after its name is comments alone, each ending before its `>`.
+fn ignores_only_comments(end: EndTag, source: &str) -> bool {
+    let Some(ignored) = end.ignored else { return true };
+    let mut rest = Span::new(ignored.start, end.span.end - 1).slice(source).trim_ascii_start();
+    while !rest.is_empty() {
+        let after = match rest.strip_prefix("//") {
+            Some(comment) => comment.split_once(['\r', '\n']),
+            None => rest.strip_prefix("/*").and_then(|comment| comment.split_once("*/")),
+        };
+        let Some((_, after)) = after else { return false };
+        rest = after.trim_ascii_start();
+    }
+    true
+}
+
+/// `</* c */p>`, `</ /* c */ p>` or `</p /* c */>`.
+fn has_comment_beside_name(el: &Element<'_>, source: &str) -> bool {
+    let is_written = |from: u32, to: u32| {
+        from < to && !Span::new(from, to).slice(source).trim_ascii().is_empty()
+    };
+    is_written(el.start_tag.start + 1, el.name.start)
+        || el.end_tag.is_some_and(|tag| {
+            tag.ignored.is_some() || is_written(tag.span.start + 2, tag.name.start)
+        })
 }
 
 fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishFormatter<'_, 'a>) {
@@ -111,13 +160,27 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     }
     match t.kind(id) {
         NodeKind::Element(el) => {
+            // The compiler of these rules reads no more than a name and comments in an end tag, and JSX has no place for it:
+            // an end tag without its `>` takes in the next tag (`</span⏎<Icon name="a" />`)
+            if let Some(end) = el.end_tag
+                && let Some(ignored) = end.ignored
+                && !ignores_only_comments(end, source)
+            {
+                f.context_mut().set_syntax_error(
+                    OxcDiagnostic::error("Syntax error: expected `>` after the name of an end tag")
+                        .with_label(oxc_span::Span::new(ignored.start, ignored.end)),
+                );
+                return;
+            }
             if t[id].whitespace_sensitive() {
                 hole(t, id, s, f);
                 return;
             }
             let name = el.name.slice(source);
             // A name JSX cannot read, or with type arguments (`C<T>`): as written;
-            // the host's children element's name too, which JS would print without its tags.
+            // the host's children element's name too, which JS would print without its tags,
+            // a tag with a comment beside its name, which is in no node,
+            // and a component's content that a line break would take a no-break space from.
             // Not laid out then (the plugin formats it): JS telling the children element by its offset would lay it out
             let before_name = Span::new(t[id].span.start, el.name.start).slice(source);
             let closes_oddly = el.end_tag.is_some_and(|tag| {
@@ -134,6 +197,8 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
                 || name != el.key
                 || !jsx_element_name(name)
                 || name == JsInAstroExpression::MARKUP_CHILDREN
+                || has_comment_beside_name(el, source)
+                || (el.astro == AstroElement::Component && holds_only_no_break_spaces(t, id))
             {
                 as_written(t, id, s, f);
                 return;
@@ -174,6 +239,9 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
                             write!(f, text(attribute.span().slice(source)));
                         } else {
                             attribute::write_attribute(t, id, attribute, f);
+                        }
+                        if attribute::is_line_comment(attribute) {
+                            write!(f, expand_parent());
                         }
                     });
                     s.attribute_hole(ir, attribute.span());
@@ -262,6 +330,7 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
         }
         // A comment of one line reads as a word in a text, as JSX's printer lays out one in `prettier-plugin-astro`
         NodeKind::Comment(_) if in_text(t, id) => s.mask_all(t[id].span),
+        NodeKind::AstroExpression(_) if starts_with_markup_in_parens(t, id) => hole(t, id, s, f),
         // Markup up to the `}` too (`{<a/> && b}`, which Astro reads as children): its chunk JSX's children, in no tags
         NodeKind::AstroExpression(_) => {
             s.anchor(t[id].span.start);
@@ -274,9 +343,29 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
     }
 }
 
+/// The space between comment `id` and a tag of the component around it, which renders, and as a line break would not.
+fn has_space_at_component_edge(t: &Tree<'_>, id: NodeId) -> bool {
+    let item = &t[id];
+    let Some(parent) =
+        item.parent.filter(|&parent| t.astro_element(parent) == AstroElement::Component)
+    else {
+        return false;
+    };
+    let is_one_line = |from, to| t.line_breaks(from, to) == 0;
+    (item.prev.is_none()
+        && item.has_leading_spaces
+        && is_one_line(t.content_start(parent), item.span.start))
+        || (item.next.is_none()
+            && item.has_trailing_spaces
+            && t.end_tag_start(parent).is_some_and(|end| is_one_line(item.span.end, end)))
+}
+
 /// Comment `id` has a text next to it (`a <!-- c --> b`).
 fn in_text(t: &Tree<'_>, id: NodeId) -> bool {
-    [t[id].prev, t[id].next].into_iter().flatten().any(|other| t.is_text(other))
+    let beside = [t[id].prev, t[id].next];
+    beside.into_iter().flatten().any(|other| t.is_text(other))
+        && !has_space_at_component_edge(t, id)
+        && !beside.into_iter().flatten().any(|other| is_space(t, other))
 }
 
 /// An attribute of element `element` JSX reads as Astro does: a name JSX reads (`a`, `a-b`, `a:b`), and a string JSX can quote,

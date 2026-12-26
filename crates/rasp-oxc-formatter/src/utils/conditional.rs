@@ -11,7 +11,7 @@ use crate::{
         prelude::*,
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
-    print::{host_pipe, sole_member},
+    print::{host_markup, host_pipe, sole_member},
     utils::format_node_without_trailing_comments::{
         FormatBeforeSameLineToken, FormatNodeWithoutTrailingComments,
         write_type_behind_line_comments,
@@ -648,8 +648,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatJsxChainExpression<'a, '_> {
             }
         });
 
+        let is_group = matches!(self.expression.as_kind(), AstNodeKind::JSXElement(element) if host_markup::is_group(&element, f));
+
         if no_wrap {
             write!(f, [format_expression]);
+        } else if is_group {
+            write!(f, ["(", soft_block_indent(&format_expression), ")"]);
         } else {
             write!(
                 f,

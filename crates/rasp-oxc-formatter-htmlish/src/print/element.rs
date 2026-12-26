@@ -66,7 +66,10 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
     }
 
     let hug = item.only_child().is_some_and(|only| {
-        t.is_interpolation(only) && t[only].glued_before() && t[only].glued_after()
+        t.is_interpolation(only)
+            && !matches!(t.kind(only), NodeKind::AstroExpression(_))
+            && t[only].glued_before()
+            && t[only].glued_after()
     });
     // No attributes: the opening tag cannot break, so it needs a group only for `hug` to read its id
     let attr_group = hug || t.element(id).is_some_and(|el| !el.attributes.is_empty());
@@ -157,15 +160,17 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
             write!(f, if_group_breaks(&soft_line_break()).with_group_id(Some(attr_group_id)));
         } else if t[first].has_leading_spaces && t[first].leading_sensitive {
             write!(f, soft_line_break_or_space());
+        } else if t.is_fragment(id) && t[first].glued_before() {
+            // `<>` lends no `>` for a line break to go before
         } else if t.is_text(first) && item.pre_like {
             let content = &t.source()[t.content_start(id) as usize..];
             let after_line_break =
                 content.strip_prefix("\r\n").or_else(|| content.strip_prefix(['\n', '\r']));
             let holds_reference = t.element(id).is_some_and(|el| el.ignores_first_lf)
                 && is_line_break_reference(after_line_break.unwrap_or(content));
-            let keeps_glued = holds_reference && after_line_break.is_none();
+            let keeps_glued = (holds_reference || t.rules().keeps_pre_start) && after_line_break.is_none();
             if !keeps_glued && !opening_end_borrowed(t, id) {
-                if holds_reference {
+                if holds_reference || t.rules().keeps_pre_start {
                     write!(f, dedent_to_root(&hard_line_break()));
                 } else {
                     write!(f, dedent_to_root(&soft_line_break()));
@@ -193,6 +198,9 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
             write!(f, if_group_breaks(&soft_line_break()).with_group_id(Some(attr_group_id)));
         } else if t[last].has_trailing_spaces && t[last].trailing_sensitive {
             write!(f, soft_line_break_or_space());
+        } else if t.is_fragment(id) && t[last].glued_after() && !item.borrows.last_child_closing_end
+        {
+            // Nor `</>` its `</`
         } else if t[last].ends_in_pre {
             // `<div><pre />⏎<b>x</b></div>`: the unclosed `pre` ends here, so a line break would be its content
             // (DIVERGENCES.md#pre-content-without-end-tag).
@@ -315,10 +323,13 @@ fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
         NodeKind::ConditionalComment(_) => t.keeps_condition_content(id),
         // `<pre>` with markup inside, a Vue block that is no markup, Astro's `is:raw`
         _ => {
-            (item.pre_like && t.children(id).any(|child| !t.is_text_content(child)))
+            (item.pre_like
+                && t.children(id)
+                    .any(|child| !t.is_text_content(child) || t.chunks(child).next().is_some()))
                 || item.raw
                 || t.is_non_html_sfc_block(id)
                 || t.holds_markdown(id)
+                || has_markup_after_misread_text(t, id)
         }
     }
 }
@@ -370,7 +381,63 @@ fn forces_break(t: &Tree<'_>, grandchild: NodeId) -> bool {
     }
 }
 
+/// The content of fragment `id` from its first misread text on ([`Tree::misread_text_in`]).
+fn misread_content<'a>(t: &'a Tree<'a>, id: NodeId) -> Option<&'a str> {
+    let last = t[id].last_child.filter(|_| t.is_fragment(id))?;
+    let end = t[last].span.end;
+    let start = t.misread_text_in(t.content_start(id), end)?;
+    Some(&t.source()[start as usize..end as usize])
+}
+
+/// Markup after a misread text, which another line could hide or show, or a `</>` right after a text on a later line.
+fn has_markup_after_misread_text(t: &Tree<'_>, id: NodeId) -> bool {
+    misread_content(t, id).is_some_and(|content| {
+        content.contains(['{', '<'])
+            || (content.contains('\n')
+                && t[id].last_child.is_some_and(|last| !t[last].has_trailing_spaces))
+    })
+}
+
+/// As [`has_markup_after_misread_text`], for the texts of a page before its first tag, where no frontmatter is before them.
+/// In a fragment there, a `</>` on the line of the text shows as text, and so does all else on that line.
+pub(super) fn has_markup_after_misread_page_text(t: &Tree<'_>) -> bool {
+    t.rules().misreads_quotes
+        && first_misread_page_text(t, NodeId::DOCUMENT).flatten().is_some_and(|(start, parent)| {
+            let rest = &t.source()[start as usize..];
+            if parent == NodeId::DOCUMENT {
+                rest.contains(['{', '<'])
+            } else {
+                rest.lines().next().is_some_and(|line| line.contains("</>"))
+            }
+        })
+}
+
+/// The first misread text in `parent` and what it is in, `Some(None)` where a tag is before it.
+fn first_misread_page_text(t: &Tree<'_>, parent: NodeId) -> Option<Option<(u32, NodeId)>> {
+    t.children(parent).find_map(|id| {
+        if t.is_fragment(id) {
+            return first_misread_page_text(t, id);
+        }
+        let is_tag = t.element(id).is_some()
+            || t.chunks(id).next().is_some()
+            || matches!(t.kind(id), NodeKind::AstroFrontmatter(_));
+        if is_tag {
+            return Some(None);
+        }
+        t.misread_start(id).map(|start| Some((start, parent)))
+    })
+}
+
+/// The `</>` stands on a line after a misread text, and stays off its line.
+fn hides_fragment_end(t: &Tree<'_>, id: NodeId) -> bool {
+    t[id].last_child.is_some_and(|last| t[last].has_trailing_spaces)
+        && misread_content(t, id).is_some()
+}
+
 fn force_break_content(t: &Tree<'_>, id: NodeId) -> bool {
+    if hides_fragment_end(t, id) {
+        return true;
+    }
     let item = &t[id];
     if t.element(id).is_some()
         && (item.script_like

@@ -42,8 +42,9 @@ pub use binary_like_expression::{BinaryLikeExpression, BinaryLikeOperator, shoul
 pub use call_like_expression::FormatChainArguments;
 pub use class::write_static;
 pub use embedded::{
-    FormatName, FormatRoot, check_root, host_js_string, host_markup, host_pipe, host_raw_text,
-    object_prints_double_brace, printed_root_wrapper, root_wrapper, split_host_suffix,
+    FormatName, FormatRoot, check_root, host_exports, host_js_string, host_markup, host_pipe,
+    host_raw_text, object_prints_double_brace, printed_root_wrapper, root_wrapper,
+    split_host_suffix,
 };
 pub use intersection_type::{printed_member, sole_member, union_operand};
 pub use semicolon::write_comments_before_closing_paren;

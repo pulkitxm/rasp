@@ -21,7 +21,7 @@ mod builders;
 pub mod comments;
 mod context;
 
-pub use context::HostText;
+pub use context::{HostText, PartKinds};
 pub mod formatter_js;
 pub mod jsdoc;
 pub mod prelude;

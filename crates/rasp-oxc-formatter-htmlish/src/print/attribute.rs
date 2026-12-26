@@ -152,7 +152,7 @@ fn is_one_line_string(t: &Tree<'_>, attribute: &Attribute<'_>) -> bool {
     })
 }
 
-/// A start-tag comment `//` (Angular), which runs to the line's end.
+/// A start-tag comment `//`, which runs to the line's end.
 pub(super) fn is_line_comment(attribute: &Attribute<'_>) -> bool {
     matches!(attribute.kind, AttributeKind::StartTagComment(StartTagComment::Line))
 }
@@ -279,7 +279,7 @@ pub(super) fn write_attribute<'a>(
     let is_jsx = t.rules().jsx_template;
     let embedded = if !reformat {
         None
-    } else if is("style") && !is_jsx {
+    } else if is("style") && !is_jsx && !t.copies_style_values() {
         Some(("css", &CssInHtmlStyleAttribute as &dyn Any))
     } else if is_event_handler(name) && !is_astro {
         Some(("js", &JsInHtmlEventHandler as &dyn Any))

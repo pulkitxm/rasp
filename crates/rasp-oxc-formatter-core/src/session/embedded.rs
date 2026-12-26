@@ -71,9 +71,25 @@ pub struct Preformatted<'a> {
     /// Each is host IR in the child's, so the parent writes it as a `host_part`, and the child's IR in a `host_frame`
     /// (`builders::host_part`).
     pub parts: &'a [(u32, &'a [FormatElement<'a>])],
-    pub comments: &'a [u32],
+    /// How the child lays out the parts it does not lay out as elements of its own, in ascending order.
+    pub kinds: &'a [(u32, PartKind)],
     pub unparenthesized: &'a [u32],
     pub glued: &'a [u32],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartKind {
+    Comment,
+    /// The host moves it out of the page (Astro's `<style>`): what is before it can be the last of the page.
+    Hoisted,
+    /// Has a `slot` attribute: a component around it takes it out of its default slot.
+    Slotted,
+    /// Takes no parens when it breaks (`=> <li>…</li>`).
+    Bare,
+    /// Always in parens (`a && (<b /><i />)`).
+    Group,
+    /// In parens where nothing would print after it (`a && (<tr>…</tr>)`), and [`Self::Bare`] elsewhere.
+    GroupAtEnd,
 }
 
 /// `len` bytes at `at` in a child's text are at `src` in the parent's source ([`Preformatted::runs`]).

@@ -20,8 +20,8 @@ use oxc_formatter_css::{CssEmbeddedIn, CssFormatOptions, CssVariant};
 use oxc_formatter_graphql::GraphqlFormatOptions;
 use oxc_formatter_htmlish::{
     AstroExpressionPosition, CssInHtmlStyleAttribute, HtmlishEmbeddedIn, HtmlishFormatOptions,
-    HtmlishVariant, JsInAngularTemplate, JsInAstroExpression, JsInHtmlEventHandler,
-    JsInVueTemplate,
+    HtmlishVariant, JsInAngularTemplate, JsInAstroExpression, JsInAstroFrontmatter,
+    JsInHtmlEventHandler, JsInVueTemplate,
 };
 use oxc_formatter_json::{JsonFormatOptions, JsonVariant};
 use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock, mdx};
@@ -943,7 +943,12 @@ fn js_root_of(request: &DispatchRequest<'_, '_>) -> (JsRoot, JsEmbeddedIn) {
             semicolons,
             layout: ProgramLayout::Bare,
         },
-        JsEmbeddedIn::default(),
+        JsEmbeddedIn {
+            cuts_exports: request
+                .parent_context_as::<JsInAstroFrontmatter>()
+                .is_some_and(|part| part.cuts_exports),
+            ..JsEmbeddedIn::default()
+        },
     )
 }
 
@@ -1040,6 +1045,7 @@ fn astro_root(part: JsInAstroExpression) -> (JsRoot, JsEmbeddedIn) {
     } = part;
     let embedded_in = JsEmbeddedIn {
         inlines_code: true,
+        joins_last_line: position != AstroExpressionPosition::Markup,
         jsx_markup: Some(JsxMarkup {
             children: JsInAstroExpression::MARKUP_CHILDREN,
             in_markdown: false,

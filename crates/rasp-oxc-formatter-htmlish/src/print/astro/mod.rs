@@ -2,15 +2,17 @@
 //! whose JS goes to the session's dispatcher with its markup formatted first (`JsInAstroExpression`).
 
 use oxc_allocator::{ArenaVec, StringBuilder};
+use std::any::Any;
+
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
-    DispatchRequest, DispatchResponse, EmbeddedIr, FormatElement, InputKind, Preformatted,
-    SourceRun,
+    DispatchRequest, DispatchResponse, EmbeddedIr, FormatElement, InputKind, PartKind,
+    Preformatted, SourceRun,
     builders::{
-        empty_line, group, hard_line_break, host_frame, host_part, line_suffix_boundary, space,
-        text,
+        empty_line, group, hard_line_break, host_frame, host_part, line_suffix_boundary,
+        soft_block_indent, space, text,
     },
-    write,
+    format_args, write,
 };
 use oxc_htmlish_parser::Span;
 use oxc_htmlish_parser::ast::{
@@ -180,6 +182,13 @@ pub(super) fn write_leading_frontmatter<'a>(
     usize::from(before.is_some()) + 1
 }
 
+/// Parent→child context for the frontmatter's JS, dispatched as TSX.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JsInAstroFrontmatter {
+    /// The compiler that `html` and `none` stand for cuts an `export` statement in two at some line breaks.
+    pub cuts_exports: bool,
+}
+
 /// The frontmatter, `---` through `---`, its code a TSX module (as Astro's compiler reads it);
 /// as written where `skipFrontmatter` asks, or with no dispatcher.
 pub fn write_frontmatter<'a>(
@@ -196,8 +205,11 @@ pub fn write_frontmatter<'a>(
         }
         // As written where JS cannot parse it: its fences bound it
         let has_fenced_markup = code.contains("</") && code.contains("---");
+        let part = JsInAstroFrontmatter { cuts_exports: !t.rules().jsx_template };
+        let runs = [source_run(0, frontmatter.code)];
         if !has_fenced_markup
-            && let Ok(Some(ir)) = dispatch_js(code, None, None, &[source_run(0, frontmatter.code)], f) {
+            && let Ok(Some(ir)) = dispatch_js(code, Some(&part), None, &runs, f)
+        {
             write!(f, ["---", hard_line_break(), format_ir(ir), hard_line_break(), "---"]);
             return;
         }
@@ -229,7 +241,7 @@ pub struct JsText<'a> {
     masked: ArenaVec<'a, (u32, &'a str)>,
     /// The markup's IR, by the offset of its hole in [`Self::code`].
     parts: ArenaVec<'a, (u32, &'a [FormatElement<'a>])>,
-    comments: ArenaVec<'a, u32>,
+    kinds: ArenaVec<'a, (u32, PartKind)>,
     unparenthesized: ArenaVec<'a, u32>,
     glued: ArenaVec<'a, u32>,
 }
@@ -242,7 +254,7 @@ impl<'a> JsText<'a> {
             runs: ArenaVec::new_in(&allocator),
             masked: ArenaVec::new_in(&allocator),
             parts: ArenaVec::new_in(&allocator),
-            comments: ArenaVec::new_in(&allocator),
+            kinds: ArenaVec::new_in(&allocator),
             unparenthesized: ArenaVec::new_in(&allocator),
             glued: ArenaVec::new_in(&allocator),
         }
@@ -305,21 +317,60 @@ impl<'a> JsText<'a> {
         self.glued.push(at);
     }
 
-    pub fn unparenthesized_hole(
+    /// The next hole hugs the code around it, in no parens.
+    pub fn unparenthesize(&mut self) {
+        let at = self.offset();
+        self.unparenthesized.push(at);
+    }
+
+    /// [`Self::hole`] for element `id` of a page laid out as JSX.
+    pub fn element_hole(
         &mut self,
         ir: ArenaVec<'a, FormatElement<'a>>,
         span: Span,
-        closed: bool,
+        t: &Tree<'_>,
+        id: NodeId,
     ) {
-        let at = self.offset();
-        self.unparenthesized.push(at);
-        self.hole(ir, span, closed);
+        let element = t.element(id);
+        let is_slotted = element.is_some_and(|el| {
+            el.attributes.iter().any(|attribute| {
+                attribute.name.slice(self.source) == "slot" && attribute.value.is_some()
+            })
+        });
+        // The compiler bundles such a script and leaves a comment in its place
+        let is_bundled = t.tag(id) == "script"
+            && element.is_some_and(|el| {
+                el.attributes.iter().all(|attribute| match attribute.name.slice(self.source) {
+                    "src" => true,
+                    "type" => attribute
+                        .value
+                        .is_some_and(|value| value.span.slice(self.source) == "module"),
+                    _ => false,
+                })
+            });
+        if is_slotted || is_bundled {
+            let at = self.offset();
+            self.kinds.push((at, if is_slotted { PartKind::Slotted } else { PartKind::Hoisted }));
+        }
+        self.hole(ir, span, element.is_some_and(|el| el.end_tag.is_some()));
     }
 
     pub fn comment_hole(&mut self, ir: ArenaVec<'a, FormatElement<'a>>, span: Span) {
         let at = self.offset();
-        self.comments.push(at);
-        self.unparenthesized_hole(ir, span, true);
+        self.kinds.push((at, PartKind::Comment));
+        self.unparenthesize();
+        self.hole(ir, span, true);
+    }
+
+    /// Writes a `<style>` as [`Self::hole`]: the compiler takes it out of the page.
+    pub fn style_hole(&mut self, ir: ArenaVec<'a, FormatElement<'a>>, span: Span) {
+        self.chunk_hole(ir, span, PartKind::Hoisted);
+    }
+
+    fn chunk_hole(&mut self, ir: ArenaVec<'a, FormatElement<'a>>, span: Span, kind: PartKind) {
+        let at = self.offset();
+        self.kinds.push((at, kind));
+        self.hole(ir, span, false);
     }
 
     /// Writes attribute hole `ir` (`host_part`), `span` of the source, as a valueless attribute (`x`).
@@ -345,14 +396,14 @@ impl<'a> JsText<'a> {
         part: JsInAstroExpression,
         f: &HtmlishFormatter<'_, 'a>,
     ) -> Result<Option<ArenaVec<'a, FormatElement<'a>>>, OxcDiagnostic> {
-        let Self { source, code, runs, masked, parts, comments, unparenthesized, glued } = self;
+        let Self { source, code, runs, masked, parts, kinds, unparenthesized, glued } = self;
         let runs = runs.into_arena_slice();
         let preformatted = Preformatted {
             source,
             runs,
             masked: masked.into_arena_slice(),
             parts: parts.into_arena_slice(),
-            comments: comments.into_arena_slice(),
+            kinds: kinds.into_arena_slice(),
             unparenthesized: unparenthesized.into_arena_slice(),
             glued: glued.into_arena_slice(),
         };
@@ -365,7 +416,7 @@ impl<'a> JsText<'a> {
 /// `Err` where JS cannot parse it, its labels mapped to the file through `runs` (htmlish's AGENTS.md "Embedded languages", rule 2).
 pub fn dispatch_js<'a>(
     text: &'a str,
-    part: Option<&JsInAstroExpression>,
+    part: Option<&dyn Any>,
     preformatted: Option<Preformatted<'a>>,
     runs: &[SourceRun],
     f: &HtmlishFormatter<'_, 'a>,
@@ -374,7 +425,7 @@ pub fn dispatch_js<'a>(
         language: "tsx",
         text,
         input_kind: InputKind::Fragment,
-        parent_context: part.map(|part| part as &dyn std::any::Any),
+        parent_context: part,
         preformatted,
         host_language: true,
     };
@@ -400,6 +451,10 @@ pub fn write_expression<'a>(
     f: &mut HtmlishFormatter<'_, 'a>,
 ) {
     let NodeKind::AstroExpression(expression) = t.kind(id) else { return };
+    if starts_with_markup_in_parens(t, id) || holds_text_or_code(t, id) {
+        write!(f, text(Span::new(t[id].span.start + 1, t[id].span.end - 1).slice(t.source())));
+        return;
+    }
     // Markup up to the `}` (`{<a/> && b}`), which Astro reads as children, its chunk's;
     // after a comment, laid out by JS as a container's, the chunk a hole (`format_expression`), as a line comment needs its line
     if expression.kind == AstroExpressionKind::Markup
@@ -409,7 +464,16 @@ pub fn write_expression<'a>(
             .trim_ascii()
             .is_empty()
     {
-        write_chunk(t, chunk, f);
+        let in_parens = matches!(
+            chunk_kind(t, chunk, expression.code),
+            Some(PartKind::Group | PartKind::GroupAtEnd)
+        );
+        if in_parens {
+            let chunk = format_with(|f| write_chunk(t, chunk, f));
+            write!(f, group(&format_args!("(", soft_block_indent(&chunk), ")")));
+        } else {
+            write_chunk(t, chunk, f);
+        }
         return;
     }
     let position = if expression.kind == AstroExpressionKind::Empty {
@@ -435,6 +499,44 @@ pub fn write_expression<'a>(
         // Code JS cannot parse fails the format (htmlish's AGENTS.md "Embedded languages", rule 2)
         Err(err) => f.context_mut().set_syntax_error(err),
     }
+}
+
+/// Astro expression `id` starts with markup in parens, and holds more code after it (`{(<a/>) || b}`, `{(<a/> /* c */)}`).
+/// Astro reads all up to the `}` as text of the page where no paren is before the markup, so the code stays as written.
+pub(super) fn starts_with_markup_in_parens(t: &Tree<'_>, id: NodeId) -> bool {
+    let NodeKind::AstroExpression(expression) = t.kind(id) else { return false };
+    let Some(chunk) = t.chunks(id).next() else { return false };
+    let before = Span::new(expression.code.start, t[chunk].span.start).slice(t.source());
+    let after = Span::new(t[chunk].span.end, expression.code.end).slice(t.source());
+    let is_code = |b: u8| !b.is_ascii_whitespace() && b != b')';
+    after.bytes().any(is_code) && opens_paren(before)
+}
+
+/// `code` holds a `(`, and nothing else but white space and comments.
+fn opens_paren(mut code: &str) -> bool {
+    let mut holds_paren = false;
+    loop {
+        let rest = code.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '(');
+        holds_paren |= code[..code.len() - rest.len()].contains('(');
+        let after = if rest.starts_with("//") {
+            rest.split_once('\n')
+        } else if rest.starts_with("/*") {
+            rest.split_once("*/")
+        } else {
+            return holds_paren && rest.is_empty();
+        };
+        let Some((_, after)) = after else { return false };
+        code = after;
+    }
+}
+
+/// Astro expression `id` starts with markup and holds text after it (`{<a/> || b}`),
+/// which Astro 6 and older read as code and Astro 7 as text of the page: neither may lose a space or a line break of it.
+fn holds_text_or_code(t: &Tree<'_>, id: NodeId) -> bool {
+    matches!(
+        t.kind(id),
+        NodeKind::AstroExpression(expression) if expression.kind == AstroExpressionKind::Markup
+    ) && t.chunks(id).any(|chunk| t.children(chunk).any(|child| t.is_text(child)))
 }
 
 /// What is between spread `id`'s `{` and its argument: its `...`, and comments before it (`{/* c */ ...a}`).
@@ -487,11 +589,15 @@ fn format_expression<'a>(
     let mut at = code.start;
     for chunk in chunks {
         js.copy(Span::new(at, t[chunk].span.start));
+        let span = t[chunk].span;
         let ir = markup_ir(f, |f| write_chunk(t, chunk, f));
-        if prints_as_jsx(t, chunk) {
-            js.hole(ir, t[chunk].span, false);
+        if let Some(kind) = chunk_kind(t, chunk, code) {
+            js.chunk_hole(ir, span, kind);
         } else {
-            js.unparenthesized_hole(ir, t[chunk].span, false);
+            if !prints_as_jsx(t, chunk) {
+                js.unparenthesize();
+            }
+            js.hole(ir, span, false);
         }
         at = t[chunk].span.end;
     }
@@ -515,6 +621,40 @@ fn write_chunk<'a>(t: &'a Tree<'a>, chunk: NodeId, f: &mut HtmlishFormatter<'_, 
     if t[chunk].last_child.is_some_and(|last| t.renders_trailing_space(last)) {
         write!(f, space());
     }
+}
+
+/// How JS holds markup chunk `chunk` of `code` where it breaks; `None` for as a JSX element, in parens.
+///
+/// Astro 6 and older misread three chunks without parens, which stay as the page has them:
+/// several nodes (`{a && <b /><i />}`), a fragment right after the `{` (`{<>…</>}` calls `void 0`),
+/// and a part of a table right before the `}`, whose table takes in what follows it.
+fn chunk_kind(t: &Tree<'_>, chunk: NodeId, code: Span) -> Option<PartKind> {
+    let Some(first) = t[chunk].first_child else { return Some(PartKind::Bare) };
+    if t[first].next.is_some() {
+        let holds_text = t.children(chunk).any(|child| t.is_text(child));
+        return Some(if holds_text { PartKind::Bare } else { PartKind::Group });
+    }
+    if t.rules().jsx_template {
+        return None;
+    }
+    let span = t[first].span;
+    let source = t.source();
+    if t.is_fragment(first) {
+        let is_code = |b: u8| !b.is_ascii_whitespace() && b != b'(' && b != b')';
+        let is_alone = !Span::new(code.start, span.start).slice(source).bytes().any(is_code)
+            && !Span::new(span.end, code.end).slice(source).bytes().any(is_code);
+        let glued = source[..span.start as usize].ends_with('{')
+            && source[span.end as usize..].starts_with('}');
+        return (is_alone && !glued).then_some(PartKind::Group);
+    }
+    let is_table_part = matches!(
+        t.tag(first),
+        "table" | "caption" | "colgroup" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th"
+    );
+    if is_table_part && !source[span.end as usize..].starts_with('}') {
+        return Some(PartKind::GroupAtEnd);
+    }
+    t[first].first_child.is_some().then_some(PartKind::Bare)
 }
 
 /// The IR of a markup hole: this host's, which JS writes at the hole (`host_part`).

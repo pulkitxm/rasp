@@ -21,6 +21,6 @@ pub use crate::{
     },
     print::{
         AstroExpressionPosition, CssInHtmlStyleAttribute, JsInAngularTemplate, JsInAstroExpression,
-        JsInHtmlEventHandler, JsInVueTemplate,
+        JsInAstroFrontmatter, JsInHtmlEventHandler, JsInVueTemplate,
     },
 };

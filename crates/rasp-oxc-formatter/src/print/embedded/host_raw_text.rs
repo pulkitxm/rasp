@@ -4,14 +4,17 @@
 //! Asked from one line where the JSX printer lays out an element and splits its children (find them by `host_raw_text::`).
 
 use oxc_allocator::ArenaVec;
-use oxc_ast::ast::{JSXChild, JSXElement, JSXElementName};
+use oxc_ast::ast::{JSXChild, JSXElement, JSXElementName, JSXExpression};
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
     format_args,
-    formatter::{JsFormatContext, JsFormatter, prelude::*},
-    print::jsx::child_list::{FormatJsxChildList, JsxChildListLayout},
-    utils::jsx::{JsxChild, is_whitespace_jsx_expression},
+    formatter::{HostText, JsFormatContext, JsFormatter, PartKinds, prelude::*},
+    print::{
+        embedded::host_markup,
+        jsx::child_list::{FormatJsxChildList, JsxChildListLayout},
+    },
+    utils::jsx::{DropsSpaces, JsxChild, is_whitespace_jsx_expression},
     write,
 };
 
@@ -39,6 +42,51 @@ impl RawEdge {
 /// The host reads element `name`'s direct text as written: its children are whitespace sensitive.
 pub fn reads_raw_text(name: &JSXElementName<'_>, f: &JsFormatter<'_, '_>) -> bool {
     f.context().reads_raw_text(name)
+}
+
+/// The host drops a space between two of `element`'s children that a line break would be, after an expression or at the start before one
+/// (`<Card>{a} {b}</Card>` renders `ab` in Astro 7) or where each child has a named slot, as a default slot of a space alone is none:
+/// a component's or `<Fragment>`'s. Any other element drops one that only comments are before or after.
+pub fn drops_spaces<'a>(element: &JSXElement<'_>, f: &JsFormatter<'_, 'a>) -> DropsSpaces<'a> {
+    let name = &element.opening_element.name;
+    let is_component = match name {
+        JSXElementName::Identifier(_) | JSXElementName::NamespacedName(_) => false,
+        JSXElementName::IdentifierReference(name) => !name.name.contains('-'),
+        JSXElementName::MemberExpression(_) | JSXElementName::ThisExpression(_) => true,
+    };
+    if !is_component || !reads_raw_text(name, f) {
+        return drops_spaces_beside_comments(f);
+    }
+    let mut drops = DropsSpaces::Always;
+    for child in &element.children {
+        let holds_content = match child {
+            // A no-break space is no content to the host either
+            JSXChild::Text(text) => !text.value.trim().is_empty(),
+            JSXChild::Element(child) => !host_markup::is_out_of_default_slot(child, f),
+            JSXChild::ExpressionContainer(container)
+                if is_whitespace_jsx_expression(container, f.context().comments()) =>
+            {
+                drops = DropsSpaces::OnlySpaceExpressions;
+                false
+            }
+            JSXChild::ExpressionContainer(container) => {
+                !matches!(container.expression, JSXExpression::EmptyExpression(_))
+            }
+            _ => true,
+        };
+        if holds_content {
+            return part_kinds(f).map_or(DropsSpaces::Never, DropsSpaces::AfterExpressions);
+        }
+    }
+    drops
+}
+
+pub fn drops_spaces_beside_comments<'a>(f: &JsFormatter<'_, 'a>) -> DropsSpaces<'a> {
+    part_kinds(f).map_or(DropsSpaces::Never, DropsSpaces::BesideComments)
+}
+
+fn part_kinds<'a>(f: &JsFormatter<'_, 'a>) -> Option<PartKinds<'a>> {
+    f.context().host_text().map(HostText::part_kinds)
 }
 
 /// The edges of `element`'s children, where a text is at one.

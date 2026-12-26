@@ -172,13 +172,17 @@ pub enum ExpressionLayout {
 pub struct JsEmbeddedIn {
     /// The code is a `"`-quoted HTML attribute's value: strings print in `'`.
     pub in_html_attribute: bool,
+    /// The host moves each `export` statement out of the code, and finds the end of one only by its line breaks and brackets
+    /// (the compiler of Astro 6 and older): one it would cut in two as it prints stays as written, see `print/embedded/host_exports.rs`.
+    pub cuts_exports: bool,
     /// The host puts the code in its output as written (Vue makes a render function around it):
     /// a line comment the code ends in must be closed by a line break,
     /// and a top-level sequence (`a, b`), which there reads as more than one value, is left as written
     /// (but in parens, the source's or the host's: [`ExpressionRoot::in_parens`]).
     pub inlines_code: bool,
-    /// The host puts its own text right after the last line of the code (Vue's `{{ (a // c⏎) }}` is `f(a // c)` without its parens):
-    /// code that would print a line comment last is left as written.
+    /// The host puts its own text right after the last line of the code, without the line break there
+    /// (Vue's `toDisplayString(a // b)`, a child of Astro 6 and older, the quote of an attribute): a line comment that prints last takes it in.
+    /// Code whose last comment something else closes in the source (`(a // b⏎)`, `a// b⏎ / 2`) is left as written where it would print last.
     pub joins_last_line: bool,
     /// The host reads the code with a parser of its own, for a subset of JS (Angular's expressions):
     /// code holding syntax outside it, which the host reads otherwise or not at all, is left as written (`delete(x)` calls `delete`, `/* a */` is a regex),

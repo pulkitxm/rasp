@@ -135,8 +135,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AnyJsxTagWithChildren<'a, '_> {
                 && host_markup::is_children(element, f)
             {
                 let children = self.children();
+                let is_in_code = !f.context().is_embedded_root(self.parent());
                 FormatJsxChildList::default()
                     .with_options(JsxChildListLayout::Multiline)
+                    .with_plain_spaces(is_in_code)
                     .fmt_children(&children, f)
                     .fmt_unindented(f);
                 return;
@@ -220,6 +222,27 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AnyJsxTagWithChildren<'a, '_> {
         // It's a nested JSX element or fragment, no need for parenthesis or wrapping.
         if matches!(self.parent(), AstNodes::JSXElement(_) | AstNodes::JSXFragment(_)) {
             return write!(f, [format_tag]);
+        }
+
+        if let Self::Element(element) = self
+            && host_markup::is_group(element, f)
+            && !matches!(self.parent(), AstNodes::ConditionalExpression(conditional) if conditional.test.span() != self.span())
+        {
+            // Where the element has parens of its own, they do
+            let own_parens = !self.needs_parentheses(f);
+            write!(
+                f,
+                group(&format_args!(
+                    own_parens.then_some("("),
+                    soft_block_indent(&format_args!(
+                        &format_with(|f| { self.format_leading_comments(f) }),
+                        format_tag,
+                        &format_with(|f| { self.format_trailing_comments(f) }),
+                    )),
+                    own_parens.then_some(")")
+                ))
+            );
+            return;
         }
 
         let wrap = self.get_wrap_state(f);

@@ -28,13 +28,13 @@ mod vue;
 pub use astro::jsx::is_space_expression;
 
 pub use angular::JsInAngularTemplate;
-pub use astro::{AstroExpressionPosition, JsInAstroExpression};
+pub use astro::{AstroExpressionPosition, JsInAstroExpression, JsInAstroFrontmatter};
 pub use embed::{CssInHtmlStyleAttribute, JsInHtmlEventHandler};
 pub use vue::JsInVueTemplate;
 
 use block::write_block;
 use children::write_siblings;
-use element::write_element;
+use element::{has_markup_after_misread_page_text, write_element};
 use tag::{
     after_html_word, closing_end_borrowed, closing_end_marker, closing_tag_suffix,
     opening_start_borrowed, opening_start_marker, opening_tag_prefix, write_closing_tag_end,
@@ -82,6 +82,10 @@ pub fn write_root(f: &mut HtmlishFormatter<'_, '_>) {
     let skip = astro::write_leading_frontmatter(t, f);
     if t.rules().jsx_template {
         astro::jsx::write_template(t, skip, f);
+        return;
+    }
+    if has_markup_after_misread_page_text(t) {
+        write!(f, text(t.source().trim_ascii()));
         return;
     }
     write!(
