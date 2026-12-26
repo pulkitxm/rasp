@@ -275,15 +275,6 @@ impl<'a> JsText<'a> {
         }
     }
 
-    /// Writes `span` of the source, which JS reads as one word of `_`s of its length.
-    pub fn mask_all(&mut self, span: Span) {
-        let text = span.slice(self.source);
-        self.runs.push(source_run(self.code.len(), span));
-        let at = self.offset();
-        self.masked.push((at, text));
-        self.code.push_ascii_byte_repeat(b'_', text.len());
-    }
-
     /// Writes markup hole `ir` (`host_part`), `span` of the source, as an element of its line breaks
     /// (`<x⏎/>`; a template literal's `${}` reads them), with an end tag where `closed`, as the element it stands for has one (`<x></x>`).
     pub fn hole(&mut self, ir: ArenaVec<'a, FormatElement<'a>>, span: Span, closed: bool) {

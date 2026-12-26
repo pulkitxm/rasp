@@ -4,14 +4,14 @@
 //! its expressions' code in it as written; what JSX cannot hold is a markup hole this formats first ([`JsText::hole`]):
 //! - a suppressed node, as in every mode
 //! - an element: one whose content is no markup (`<script>`, `<style>`, `<pre>`, `<textarea>`, `is:raw`),
-//!   one whose name JSX cannot read (as written), a doctype, a comment of its own line
+//!   one whose name JSX cannot read (as written), a doctype, a comment
 //! - an attribute: one `prettier-ignore-attribute` names (as written), one `astro.allowShorthand` prints as a shorthand, as in every mode,
 //!   one whose name JSX cannot read (`@click`), a shorthand (`{a}`), a template literal value, a value holding both quotes,
 //!   a value HTML's printer formats (`style`, `on*`, `srcset`, `allow`) but a component's prop, as in every mode,
 //!   and a sequence in an HTML element's value or a spread (`x={a, b}`), as written: parens would make it one of its call's arguments
 //!
 //! What JSX reads otherwise in a text is masked so that JS lays it out as the word it is, and prints as written ([`JsText::mask`]):
-//! `{`, `}`, `<`, `>` as `_`, a comment in a line of text as one word of `_`.
+//! `{`, `}`, `<`, `>` as `_`.
 
 use oxc_formatter_core::{
     builders::{group, host_frame, text},
@@ -222,8 +222,6 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             s.mask(t.text(id).trim_ascii(), &['{', '}', '<', '>']);
             s.anchor(end(t, id));
         }
-        // A comment of one line reads as a word in a text, as JSX's printer lays out one in `prettier-plugin-astro`
-        NodeKind::Comment(_) if in_text(t, id) => s.mask_all(t[id].span),
         // Markup up to the `}` too (`{<a/> && b}`, which Astro reads as children): its chunk JSX's children, in no tags
         NodeKind::AstroExpression(_) => {
             s.anchor(t[id].span.start);
@@ -234,22 +232,6 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
         }
         _ => hole(t, id, s, f),
     }
-}
-
-/// Comment `id` is on one line with a text next to it on that line (`a <!-- c --> b`).
-fn in_text(t: &Tree<'_>, id: NodeId) -> bool {
-    let span = t[id].span;
-    let text_on_line = |neighbor: Option<NodeId>, before: bool| {
-        neighbor.is_some_and(|other| {
-            t.is_text(other) && {
-                let (from, to) =
-                    if before { (end(t, other), span.start) } else { (span.end, start(t, other)) };
-                from <= to && t.line_breaks(from, to) == 0
-            }
-        })
-    };
-    t.line_breaks(span.start, span.end) == 0
-        && (text_on_line(t[id].prev, true) || text_on_line(t[id].next, false))
 }
 
 /// An attribute of element `element` JSX reads as Astro does: a name JSX reads (`a`, `a-b`, `a:b`), and a string JSX can quote,
