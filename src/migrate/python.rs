@@ -8,6 +8,7 @@ use super::toml_doc::{self, Set};
 use super::{Files, Removal, Source, ini};
 
 const BLACK_WIDTH: i64 = 88;
+const OLDEST_TARGET: u32 = 7;
 
 #[derive(Debug, Clone)]
 enum Raw {
@@ -266,6 +267,14 @@ fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Resul
                         .min()
                 });
                 match oldest {
+                    Some((minor, version)) if minor < OLDEST_TARGET => {
+                        let target = format!("py3{OLDEST_TARGET}");
+                        source.dropped(
+                            format!("target-version {version}"),
+                            format!("the oldest version ruff can target is {target}"),
+                        );
+                        writer.set(&mut source, &[], "target-version", target.into());
+                    }
                     Some((_, version)) => {
                         writer.set(&mut source, &[], "target-version", version.into());
                     }

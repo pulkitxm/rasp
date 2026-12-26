@@ -28,7 +28,7 @@ const guide: CommandGuide = {
             rows: [
               [
                 "`[tool.black]` in `pyproject.toml`",
-                '`line-length`, the oldest `target-version`, `skip-string-normalization` as `quote-style = "preserve"`, `skip-magic-trailing-comma`, `preview`, and `exclude`, `extend-exclude` and `force-exclude` when the pattern is a list of plain paths',
+                '`line-length`, the oldest `target-version` (`py37` when it is older than ruff supports), `skip-string-normalization` as `quote-style = "preserve"`, `skip-magic-trailing-comma`, `preview`, and `exclude`, `extend-exclude` and `force-exclude` when the pattern is a list of plain paths',
               ],
               [
                 "`.isort.cfg`, `[tool.isort]`, or `[isort]` in `setup.cfg` or `tox.ini`",

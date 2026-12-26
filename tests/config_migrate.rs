@@ -331,6 +331,25 @@ fn a_repo_without_old_configs_has_nothing_to_migrate() {
 }
 
 #[test]
+fn a_black_target_older_than_ruff_knows_becomes_the_oldest_one_it_knows() {
+    let repo = Repo::new(&[
+        (
+            "pyproject.toml",
+            "[tool.black]\ntarget-version = [\"py36\", \"py37\", \"py38\"]\n",
+        ),
+        ("app.py", "total = 1\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("left out target-version py36: the oldest version ruff can target is py37"),
+        "{out}"
+    );
+    let written = repo.read("pyproject.toml");
+    assert!(written.contains("target-version = \"py37\""), "{written}");
+    drop(repo.rasp(&["lint", "app.py"]));
+}
+
+#[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[
         (".flake8", "[flake8]\nmax-line-length = 88\n"),
