@@ -828,7 +828,8 @@ fn write_grouped_arguments<'a>(
             }))
         } else {
             f.intern(&FormatGroupedLastArgument { argument: &argument, is_only: only_one_argument })
-        }
+        };
+        grouped_breaks = grouped_element.as_ref().is_some_and(FormatElement::will_break);
     }
 
     // Write the second variant that forces the group of the first/last argument to expand.

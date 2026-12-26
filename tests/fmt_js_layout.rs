@@ -773,3 +773,8 @@ fn a_comment_after_in_of_a_mapped_type_prints_above_the_union() {
 fn a_language_comment_in_front_of_a_longer_expression_formats_no_template() {
     matches_prettier("embedded-language-comment.ts");
 }
+
+#[test]
+fn a_curried_last_argument_with_a_pattern_stays_on_a_line_that_fits() {
+    matches_prettier("curried-last-argument.ts");
+}
