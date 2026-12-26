@@ -397,6 +397,7 @@ struct Graph<'r> {
     workspace_names: HashMap<String, usize>,
     workspace_paths: Vec<PathBuf>,
     string_files: HashSet<PathBuf>,
+    twins: HashMap<PathBuf, BTreeSet<PathBuf>>,
     tells: bool,
 }
 
@@ -414,6 +415,12 @@ fn is_declaration(path: &Path) -> bool {
             .iter()
             .any(|ext| p.ends_with(ext))
     })
+}
+
+fn script_beside(path: &Path, specifier: &str) -> Option<PathBuf> {
+    let ext = Path::new(specifier).extension()?;
+    let script = path.with_extension(ext);
+    (is_script(&script) && script != path && script.is_file()).then_some(script)
 }
 
 fn declared_script(path: &Path) -> Option<PathBuf> {
@@ -641,6 +648,11 @@ impl Graph<'_> {
         Err(false)
     }
 
+    fn twins(&self, file: &Path) -> Vec<PathBuf> {
+        let named = self.twins.get(file).into_iter().flatten().cloned();
+        declared_script(file).into_iter().chain(named).collect()
+    }
+
     fn target(&self, from: &Path, specifier: &str) -> (Target, Option<PathBuf>) {
         if specifier.is_empty() {
             return (Target::Skip, None);
@@ -780,6 +792,36 @@ impl Graph<'_> {
             .collect()
     }
 
+    fn twin_imports(
+        &self,
+        module: &Module,
+        imports: &[(Target, Option<PathBuf>)],
+        reexports: &[(Target, Option<PathBuf>)],
+    ) -> Vec<(Import, PathBuf)> {
+        let mut out = Vec::new();
+        for (import, (_, file)) in module.imports.iter().zip(imports) {
+            let beside = file
+                .as_ref()
+                .and_then(|file| script_beside(file, &import.specifier));
+            let scripts = file.iter().flat_map(|file| self.twins(file));
+            let scripts = scripts.chain(beside);
+            out.extend(scripts.map(|script| (import.clone(), script)));
+        }
+        for (reexport, (_, file)) in module.reexports.iter().zip(reexports) {
+            let names = match &reexport.kind {
+                ReExportKind::Named { imported, .. } => vec![parse::Binding {
+                    name: imported.clone(),
+                    members: None,
+                }],
+                _ => Vec::new(),
+            };
+            let import = quiet_import(names);
+            let scripts = file.iter().flat_map(|file| self.twins(file));
+            out.extend(scripts.map(|script| (import.clone(), script)));
+        }
+        out
+    }
+
     fn build(&mut self, entries: &BTreeSet<PathBuf>) {
         let mut frontier: Vec<PathBuf> = entries
             .iter()
@@ -854,14 +896,9 @@ impl Graph<'_> {
                         .iter()
                         .map(|r| self.target(path, &r.specifier))
                         .collect();
-                    for at in 0..imports.len() {
-                        if let Some((_, Some(file))) = imports.get(at)
-                            && let Some(script) = declared_script(file)
-                            && let Some(import) = module.imports.get(at).cloned()
-                        {
-                            module.imports.push(import);
-                            imports.push((Target::Skip, Some(script)));
-                        }
+                    for (import, script) in self.twin_imports(&module, &imports, &reexports) {
+                        module.imports.push(import);
+                        imports.push((Target::Skip, Some(script)));
                     }
                     (path.clone(), module, imports, reexports)
                 })
@@ -2622,6 +2659,29 @@ fn is_referenced(ws: &Ws, dependency: &str, visited: &mut BTreeSet<String>) -> b
     hosts.iter().any(|h| is_referenced(ws, h, visited))
 }
 
+fn condition_twins(workspaces: &[Ws]) -> HashMap<PathBuf, BTreeSet<PathBuf>> {
+    let mut out: HashMap<PathBuf, BTreeSet<PathBuf>> = HashMap::new();
+    let imports = workspaces.iter().filter_map(|ws| {
+        let imports = ws.manifest.get("imports")?.as_object()?;
+        Some(imports.values().map(move |value| (ws, value)))
+    });
+    for (ws, value) in imports.flatten() {
+        let mut names = Vec::new();
+        value_strings(value, &mut names);
+        let files: BTreeSet<PathBuf> = names
+            .iter()
+            .filter(|name| name.starts_with('.'))
+            .flat_map(|name| source_candidates(&ws.dir, name))
+            .filter(|path| is_script(path))
+            .collect();
+        for file in &files {
+            let others = files.iter().filter(|other| *other != file).cloned();
+            out.entry(file.clone()).or_default().extend(others);
+        }
+    }
+    out
+}
+
 fn is_type_export(nodes: &[Node], file: usize, name: &str, depth: u8) -> bool {
     let Some(node) = nodes.get(file).filter(|_| depth < REEXPORTS) else {
         return false;
@@ -3283,6 +3343,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         workspace_names,
         workspace_paths: workspaces.iter().map(|w| w.dir.clone()).collect(),
         string_files,
+        twins: condition_twins(&workspaces),
         tells: true,
     };
     graph.build(&entries);

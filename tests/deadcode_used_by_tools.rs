@@ -373,3 +373,25 @@ fn a_composite_action_and_the_workflows_use_packages_of_every_workspace() {
     ]);
     assert_eq!(found, ["devDependencies idle"]);
 }
+
+#[test]
+fn every_condition_of_an_import_of_the_package_is_used() {
+    let found = findings(&[
+        (
+            "package.json",
+            r##"{"private":true,"type":"module","main":"index.js","imports":{"#env":{"browser":"./env/browser.js","default":"./env/node.js"}}}"##,
+        ),
+        (
+            "index.js",
+            "import { env } from '#env';\nimport './both.js';\nconsole.log(env);\n",
+        ),
+        ("both.js", "console.log(1);\n"),
+        ("both.ts", "console.log(1);\n"),
+        ("env/browser.js", "export const env = 1;\n"),
+        (
+            "env/node.js",
+            "export const env = 2;\nexport const idle = 3;\n",
+        ),
+    ]);
+    assert_eq!(found, ["exports idle"]);
+}
