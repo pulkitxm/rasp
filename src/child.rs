@@ -2318,7 +2318,7 @@ fn heeded_when_raised() -> Option<Vec<i32>> {
     use nix::sys::pthread::{pthread_kill, pthread_self};
     use nix::sys::signal::{SigmaskHow, Signal};
     let last = Signal::SIGWINCH;
-    let seen = std::sync::Arc::new(AtomicBool::new(false));
+    let seen = Arc::new(AtomicBool::new(false));
     _ = signal_hook::flag::register(last as i32, seen).ok()?;
     let mut raised = signals();
     raised.add(last);
