@@ -143,7 +143,7 @@ pub(super) fn names_the_same(root: &Path, build: &Path, text: &str) -> bool {
         && named.all(|found| {
             [root, folder].iter().any(|dir| {
                 let path = named_path(dir, &found);
-                path.is_some_and(|path| path == used)
+                path.is_some_and(|path| is_same(&path, &used))
             })
         })
 }
@@ -480,7 +480,42 @@ fn checks(root: &Path, value: &str) -> Option<String> {
 }
 
 fn gradle(root: &Path) -> Option<Declared> {
-    checkstyle_scripts(root).find_map(|text| named_in_gradle(root, &text))
+    checkstyle_scripts(root)
+        .find_map(|text| named_in_gradle(root, &text))
+        .or_else(|| of_the_modules(root))
+}
+
+fn of_the_modules(root: &Path) -> Option<Declared> {
+    let has = |names: &[&str]| names.iter().any(|name| root.join(name).is_file());
+    if !has(&["settings.gradle", "settings.gradle.kts"]) || has(&["checkstyle.xml", USUAL]) {
+        return None;
+    }
+    let mut modules: Vec<PathBuf> = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|dir| dir.is_dir())
+        .collect();
+    modules.sort_unstable();
+    let mut named = modules.iter().flat_map(|module| {
+        let scripts = ["build.gradle", "build.gradle.kts"].map(|name| module.join(name));
+        scripts.into_iter().filter_map(|script| {
+            let text = text_of(&script).ok()?;
+            let text = text.contains("heckstyle").then(|| for_all_files(&text))?;
+            named_in_gradle(root, &text).or_else(|| named_in_gradle(module, &text))
+        })
+    });
+    let first = named.next()?;
+    let config = Path::new(&first.config);
+    named
+        .all(|other| is_same(config, Path::new(&other.config)))
+        .then_some(first)
+}
+
+fn is_same(path: &Path, other: &Path) -> bool {
+    path == other
+        || dunce::canonicalize(path)
+            .is_ok_and(|path| dunce::canonicalize(other).is_ok_and(|other| path == other))
 }
 
 pub(super) fn gradle_files(root: &Path) -> Vec<PathBuf> {
