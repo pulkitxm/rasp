@@ -947,8 +947,7 @@ impl Run {
         if message.level == "error" && !message.is_a_summary() {
             self.record_error(&from, &path, &message);
         }
-        if message.primary().is_some()
-            && Path::new(&path).extension() != Some("rs".as_ref())
+        if Path::new(&path).extension() != Some("rs".as_ref())
             && let Some(target) = &from.target
         {
             let by = self.included.entry(path.clone()).or_default();
@@ -969,11 +968,11 @@ impl Run {
 
     fn record_error(&mut self, from: &From<'_>, path: &str, message: &Message) {
         let (primary, stops) = (message.primary(), message.stops_the_crate());
+        self.compiled
+            .stop_at(from.line, if stops { Stop::Error } else { Stop::Lint });
         if primary.is_none() && !stops {
             return;
         }
-        self.compiled
-            .stop_at(from.line, if stops { Stop::Error } else { Stop::Lint });
         if stops {
             _ = self.broken.insert(Breakage {
                 package: from.package.clone(),
@@ -994,10 +993,21 @@ impl Run {
         }
     }
 
+    fn has_error(&self) -> bool {
+        let mut found = self.found.iter();
+        !self.errors.is_empty() || found.any(|item| item.severity == Severity::Error)
+    }
+
     fn record(&mut self, from: From<'_>, path: String, message: &Message) {
-        let Some(span) = message.primary() else {
+        if message.is_a_summary() || (message.primary().is_none() && message.stops_the_crate()) {
             return;
-        };
+        }
+        let (start, end) = message.primary().map_or(((1, 1), (1, 1)), |span| {
+            (
+                (span.line_start, span.column_start),
+                (span.line_end, span.column_end),
+            )
+        });
         let mut has_fix = false;
         if let Ok(Suggested { message: told }) = serde_json::from_str(from.line)
             && let Some(suggestion) = rustfix::collect_suggestions(
@@ -1021,10 +1031,10 @@ impl Run {
                 Severity::Warn
             },
             path,
-            line: span.line_start,
-            column: span.column_start,
-            end_line: span.line_end,
-            end_column: span.column_end,
+            line: start.0,
+            column: start.1,
+            end_line: end.0,
+            end_column: end.1,
             message: message.text.clone(),
             fixes: Vec::new(),
             has_fix,
@@ -1098,6 +1108,8 @@ struct Note {
 impl Message {
     fn is_a_summary(&self) -> bool {
         self.text.starts_with("aborting due to ")
+            || self.text.ends_with(" warning emitted")
+            || self.text.ends_with(" warnings emitted")
     }
 
     fn rule(&self) -> String {
@@ -1346,7 +1358,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     if let Some(output) = &untested {
         run.read(root, workspace, output, None);
     }
-    let has_error = !run.errors.is_empty();
+    let has_error = run.has_error();
     run.trouble = no_target
         .or_else(|| trouble::of(&output, has_error || untested.is_some(), online))
         .or_else(|| trouble::of(untested.as_ref()?, has_error, online));
