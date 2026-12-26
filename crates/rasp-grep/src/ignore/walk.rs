@@ -403,7 +403,19 @@ pub struct WalkBuilder {
     sorter: Option<Sorter>,
     threads: usize,
     skip: Option<Arc<Handle>>,
+    filter: Option<Filter>,
     global_gitignores_relative_to: OnceLock<Result<PathBuf, Arc<std::io::Error>>>,
+}
+
+#[derive(Clone)]
+struct Filter(Arc<ChooseEntry>);
+
+type ChooseEntry = dyn Fn(&DirEntry) -> bool + Send + Sync;
+
+impl Filter {
+    fn leaves_out(filter: Option<&Self>, entry: &DirEntry) -> bool {
+        filter.is_some_and(|Filter(is_wanted)| !is_wanted(entry))
+    }
 }
 
 #[derive(Clone)]
@@ -450,6 +462,7 @@ impl WalkBuilder {
             sorter: None,
             threads: 0,
             skip: None,
+            filter: None,
             global_gitignores_relative_to: OnceLock::new(),
         }
     }
@@ -501,6 +514,7 @@ impl WalkBuilder {
             max_depth: self.max_depth,
             max_filesize: self.max_filesize,
             skip: self.skip.clone(),
+            filter: self.filter.clone(),
         }
     }
 
@@ -516,6 +530,7 @@ impl WalkBuilder {
             same_file_system: self.same_file_system,
             threads: self.threads,
             skip: self.skip.clone(),
+            filter: self.filter.clone(),
         }
     }
 
@@ -659,6 +674,14 @@ impl WalkBuilder {
         self
     }
 
+    pub fn filter_entry(
+        &mut self,
+        is_wanted: impl Fn(&DirEntry) -> bool + Send + Sync + 'static,
+    ) -> &mut WalkBuilder {
+        self.filter = Some(Filter(Arc::new(is_wanted)));
+        self
+    }
+
     pub fn skip_stdout(&mut self, yes: bool) -> &mut WalkBuilder {
         if yes {
             self.skip = stdout_handle().map(Arc::new);
@@ -697,7 +720,7 @@ impl WalkBuilder {
         result.as_ref().ok().map(|path| &**path)
     }
 
-    fn build_ignore(&self) -> Ignore {
+    pub(super) fn build_ignore(&self) -> Ignore {
         self.get_or_set_current_dir()
             .map(|cwd| self.ig_builder.build_with_cwd(Some(cwd.to_path_buf())))
             .unwrap_or_else(|| self.ig_builder.build())
@@ -712,6 +735,7 @@ pub struct Walk {
     max_depth: Option<usize>,
     max_filesize: Option<u64>,
     skip: Option<Arc<Handle>>,
+    filter: Option<Filter>,
 }
 
 impl Walk {
@@ -737,7 +761,7 @@ impl Walk {
         {
             return Ok(true);
         }
-        Ok(false)
+        Ok(Filter::leaves_out(self.filter.as_ref(), ent))
     }
 }
 
@@ -946,6 +970,7 @@ pub struct WalkParallel {
     same_file_system: bool,
     threads: usize,
     skip: Option<Arc<Handle>>,
+    filter: Option<Filter>,
 }
 
 impl WalkParallel {
@@ -1012,6 +1037,7 @@ impl WalkParallel {
                 max_filesize: self.max_filesize,
                 follow_links: self.follow_links,
                 skip: self.skip.clone(),
+                filter: self.filter.clone(),
             })
             .rev()
             .collect();
@@ -1233,6 +1259,7 @@ struct Worker<'s> {
     max_filesize: Option<u64>,
     follow_links: bool,
     skip: Option<Arc<Handle>>,
+    filter: Option<Filter>,
 }
 
 impl<'s> Worker<'s> {
@@ -1406,7 +1433,7 @@ impl<'s> Worker<'s> {
         let should_skip_filesize = self.max_filesize.is_some_and(|max_filesize| {
             !dent.is_dir() && skip_filesize(max_filesize, dent.path(), &dent.metadata().ok())
         });
-        if !should_skip_filesize {
+        if !should_skip_filesize && !Filter::leaves_out(self.filter.as_ref(), &dent) {
             self.send(Work {
                 dent,
                 ignore: ig.clone(),
@@ -1721,6 +1748,20 @@ mod tests {
         assert_eq!(got, mkpaths(expected), "single threaded");
         let got = walk_collect_parallel(prefix, builder);
         assert_eq!(got, mkpaths(expected), "parallel");
+    }
+
+    #[test]
+    fn filter() {
+        let td = tmpdir();
+        mkdirp(td.path().join("a/b/c"));
+        mkdirp(td.path().join("x/y"));
+        wfile(td.path().join("a/b/foo"), "");
+        wfile(td.path().join("x/y/foo"), "");
+        assert_paths(
+            td.path(),
+            WalkBuilder::new(td.path()).filter_entry(|entry| entry.file_name() != "a"),
+            &["x", "x/y", "x/y/foo"],
+        );
     }
 
     #[test]

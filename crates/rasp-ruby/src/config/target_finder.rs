@@ -51,10 +51,7 @@ impl Walk<'_> {
     }
 
     fn visit(&mut self, dir: &str) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
+        for entry in rasp_write::folder_if_allowed(Path::new(dir)) {
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
@@ -211,10 +208,10 @@ impl ConfigStore {
 
 fn first_line(file: &str) -> Option<Vec<u8>> {
     let mut line = Vec::new();
-    BufReader::new(std::fs::File::open(file).ok()?)
-        .read_until(b'\n', &mut line)
-        .ok()?;
-    Some(line)
+    let path = Path::new(file);
+    let read = rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
+        .and_then(|file| BufReader::new(file).read_until(b'\n', &mut line));
+    rasp_write::named(path, read).map(|_| line)
 }
 
 fn excluded_dirs(config: &Config, base: &str) -> Vec<String> {

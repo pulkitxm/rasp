@@ -10,6 +10,7 @@ mod room;
 mod spare;
 mod swap;
 mod turns;
+mod unread;
 mod workers;
 mod writers;
 
@@ -33,7 +34,9 @@ use std::time::Duration;
 use tempfile::{NamedTempFile, TempPath};
 
 pub use crate::address_space::{claim_stack, has_space_for};
-pub use crate::free::{once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_walk};
+pub use crate::free::{
+    once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_text, refusal_in_walk,
+};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
@@ -49,6 +52,10 @@ pub use crate::spare::can_start;
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
 pub use crate::turns::updated_files;
+pub use crate::unread::{
+    folder_if_allowed, is_absent, is_closed, is_there, list, may_exist, name, named, on_unread,
+    own_file, own_folder, own_text, own_utf8,
+};
 pub use crate::workers::start_workers;
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 

@@ -760,7 +760,8 @@ impl Report {
             crate::skipped::take_unread()
                 .into_iter()
                 .filter(|(path, _)| {
-                    !broken.contains(path) && !resolver.is_listed(path, path.is_dir())
+                    crate::skipped::is_needed(path)
+                        || !broken.contains(path) && !resolver.is_listed(path, path.is_dir())
                 })
                 .map(|(path, reason)| Failed {
                     path: engine::relative(root, &path),

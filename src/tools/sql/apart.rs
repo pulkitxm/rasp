@@ -222,7 +222,10 @@ impl Work {
     }
 }
 
-fn take(request: &Request, reply: Reply, learned: Learned) -> Reply {
+fn take(request: &Request, reply: Reply, mut learned: Learned) -> Reply {
+    for (path, reason) in learned.unread.drain(..) {
+        crate::skipped::needed(&path.path(), &reason);
+    }
     if request.work.chooses_a_dialect() {
         dialect::learn(&request.path(), learned);
     }

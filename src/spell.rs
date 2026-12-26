@@ -31,7 +31,7 @@ mod checker {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
-    use anyhow::Result;
+    use anyhow::{Result, bail};
     use rayon::prelude::*;
 
     use crate::config::Group;
@@ -108,13 +108,42 @@ mod checker {
         }
     }
 
+    const MOST_TRIES: usize = 10;
+
+    fn with_configs<T>(dir: &Path, mut load: impl FnMut() -> Result<T>) -> Result<T> {
+        for _ in 1..MOST_TRIES {
+            match load() {
+                Err(error) if error.is::<std::io::Error>() => wait_for_configs(dir)?,
+                loaded => return loaded,
+            }
+        }
+        load()
+    }
+
+    fn wait_for_configs(dir: &Path) -> Result<()> {
+        for ancestor in dir.ancestors() {
+            for name in typos_cli::config::SUPPORTED_FILE_NAMES {
+                let file = ancestor.join(name);
+                match rasp_write::read(&file) {
+                    Err(error) if !rasp_write::is_absent(&error) => {
+                        bail!("cannot read {}: {error}", file.display());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn config_key(dir: &Path) -> Result<u128> {
         for ancestor in dir.ancestors() {
             for name in typos_cli::config::SUPPORTED_FILE_NAMES {
                 let file = ancestor.join(name);
-                if file.exists() && typos_cli::config::Config::from_file(&file)?.is_some() {
+                if file.exists()
+                    && with_configs(dir, || typos_cli::config::Config::from_file(&file))?.is_some()
+                {
                     let mut seen = file.as_os_str().as_encoded_bytes().to_vec();
-                    seen.extend_from_slice(&std::fs::read(&file)?);
+                    seen.extend_from_slice(&rasp_write::read(&file)?);
                     return Ok(twox_hash::XxHash3_128::oneshot(&seen));
                 }
             }
@@ -167,8 +196,9 @@ mod checker {
                 } else {
                     (path, None)
                 };
-                engine.init_dir(&dir)?;
-                locales.extend([(dir.clone(), Locales::new(&engine.load_config(&dir)?))]);
+                with_configs(&dir, || engine.init_dir(&dir))?;
+                let config = with_configs(&dir, || engine.load_config(&dir))?;
+                locales.extend([(dir.clone(), Locales::new(&config))]);
                 let walk = engine.walk(&dir);
                 let anchor = if dir.starts_with(root) { root } else { &dir };
                 let mut excludes = ignore::gitignore::GitignoreBuilder::new(anchor);

@@ -10,6 +10,7 @@ pub mod gitignore;
 pub mod overrides;
 mod pathutil;
 pub mod types;
+mod unread;
 mod walk;
 
 #[derive(Debug)]

@@ -175,6 +175,8 @@ pub(super) struct Told {
 pub(super) struct Learned {
     chosen: Option<Choice>,
     tried: Option<Choice>,
+    #[serde(default)]
+    pub(super) unread: Vec<(Name, String)>,
 }
 
 #[derive(Default)]
@@ -266,6 +268,10 @@ pub(super) fn learned(file: &Path) -> Learned {
     Learned {
         chosen: run.chosen.get(file).cloned(),
         tried: run.tried.get(file).cloned(),
+        unread: crate::skipped::take_needed()
+            .into_iter()
+            .map(|(path, reason)| (Name::of(&path), reason))
+            .collect(),
     }
 }
 
@@ -455,13 +461,9 @@ fn is_foreign(folder: &Path) -> bool {
 }
 
 fn sql_files(folder: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let mut entries: Vec<_> = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let entry = entry.ok()?;
-            Some((entry.path(), entry.file_type().ok()?))
-        })
+    let mut entries: Vec<_> = rasp_write::folder_if_allowed(folder)
+        .iter()
+        .filter_map(|entry| Some((entry.path(), entry.file_type().ok()?)))
         .collect();
     entries.sort_by(|(one, _), (other, _)| one.cmp(other));
     let (folders, files): (Vec<_>, Vec<_>) =
@@ -522,7 +524,11 @@ impl Project {
         let home = std::env::home_dir();
         let ends = |path: &&Path| path.parent().is_none() || Some(*path) == home.as_deref();
         let own = around.iter().position(ends).unwrap_or(around.len());
-        let names_a_project = |path: &&Path| MANIFESTS.iter().any(|name| path.join(name).is_file());
+        let names_a_project = |path: &&Path| {
+            MANIFESTS
+                .iter()
+                .any(|name| rasp_write::is_there(&path.join(name)))
+        };
         let marked = around
             .iter()
             .position(|path| path.join(".git").exists())

@@ -686,7 +686,7 @@ pub(super) fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let config = candidates
         .iter()
         .map(|name| root.join(name))
-        .find(|path| path.is_file())
+        .find(|path| rasp_write::is_there(path))
         .map_or_else(
             || fallback.to_owned(),
             |path| path.to_string_lossy().into_owned(),
@@ -765,7 +765,7 @@ fn without_closed(
         let reason = if file.to_str().is_none() {
             "its path is not valid UTF-8".to_owned()
         } else {
-            match std::fs::File::open(root.join(&path)) {
+            match rasp_write::once_a_file_is_free(|| std::fs::File::open(root.join(&path))) {
                 Ok(_) => return Either::Right(file.clone()),
                 Err(error) => format!("the file cannot be opened: {error}"),
             }
@@ -942,7 +942,7 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], rules: &Prepared) -> Resu
         Err(error) => error,
     };
     let config = PathBuf::from(&rules.config);
-    if !config.is_file() {
+    if !rasp_write::is_there(&config) {
         return Err(failed);
     }
     let folder = rules.source.parent().unwrap_or(root);
@@ -1163,7 +1163,7 @@ fn project_paths<'a>(
         .iter()
         .any(|file| !Path::new(file).is_absolute())
         .then(|| {
-            let config = std::fs::read_to_string(&rules.config).ok()?;
+            let config = rasp_write::own_text(Path::new(&rules.config))?;
             let folder = dunce::simplified(rules.source.parent()?);
             checkstyle_compat::basedir(&config, folder, &rules.properties)
         })
@@ -1338,7 +1338,7 @@ fn take(
     for error in report.processing_errors {
         let path = crate::engine::relative(root, &root.join(&error.filename));
         let problem = Problem::read(&error.message, &error.filename);
-        let text = || std::fs::read(root.join(&path)).unwrap_or_default();
+        let text = || rasp_write::own_file(&root.join(&path)).unwrap_or_default();
         let older = level
             .asked_for(&problem)
             .or_else(|| level.for_old_name(&problem, &String::from_utf8_lossy(&text())));
@@ -1410,7 +1410,8 @@ fn violations(root: &Path, files: Vec<PmdFile>) -> Vec<Found> {
 }
 
 fn is_java_only(ruleset: &str) -> bool {
-    ruleset == PMD_RULES || std::fs::read_to_string(ruleset).is_ok_and(|text| reads_java(&text))
+    ruleset == PMD_RULES
+        || rasp_write::own_text(Path::new(ruleset)).is_some_and(|text| reads_java(&text))
 }
 
 fn reads_java(ruleset: &str) -> bool {

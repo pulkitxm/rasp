@@ -123,7 +123,7 @@ impl Config {
         candidates
             .into_iter()
             .flat_map(|base| ["yaml", "yml"].map(|extension| with_suffix(&base, extension)))
-            .find(|path| path.is_file())
+            .find(|path| rasp_write::is_there(path))
     }
 
     #[must_use]

@@ -292,7 +292,7 @@ pub(super) fn read(path: &Path, shown: String) -> Result<Source, Finding> {
     if kind.is_ok_and(|is_file| !is_file) {
         return Err(failure("this is not a regular file".to_owned()));
     }
-    let bytes = std::fs::read(path)
+    let bytes = rasp_write::read(path)
         .map_err(|error| failure(format!("the file cannot be read: {error}")))?;
     decode(&shown, bytes).map(|text| Source::new(shown, text))
 }

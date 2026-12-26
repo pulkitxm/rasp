@@ -273,7 +273,7 @@ fn whole(edits: Vec<FileEdit>, texts: &Texts, split: &mut BTreeSet<PathBuf>) -> 
     let mut left: Vec<(PathBuf, String)> = unasked
         .into_iter()
         .map(|edit| {
-            let text = std::fs::read_to_string(&edit.file).unwrap_or_default();
+            let text = rasp_write::own_text(&edit.file).unwrap_or_default();
             (edit.file, text)
         })
         .collect();
@@ -539,7 +539,7 @@ impl Job<'_> {
             .iter()
             .filter_map(|package| self.files.get(package))
             .flatten()
-            .filter_map(|file| Some((file.clone(), Text::new(std::fs::read_to_string(file).ok()?))))
+            .filter_map(|file| Some((file.clone(), Text::new(rasp_write::own_utf8(file)?))))
             .collect();
         if texts.is_empty() {
             return;

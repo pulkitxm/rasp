@@ -196,7 +196,7 @@ pub(crate) fn may_list_ignored(cwd: &Path, config: &Config, user_args: &[OsStrin
                 [".ruff.toml", "ruff.toml", "pyproject.toml"].map(|name| dir.join(name))
             })
             .chain(find_user_settings_toml())
-            .filter_map(|file| Some((std::fs::read_to_string(&file).ok()?, file)))
+            .filter_map(|file| Some((rasp_write::own_text(&file)?, file)))
             .any(|(text, file)| {
                 text.contains("respect-gitignore") || (names_extend(&text) && extends(&file, &text))
             })
@@ -1509,7 +1509,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Mutex;
 
-    use ignore::{WalkBuilder, WalkState};
+    use rasp_grep::ignore::{WalkBuilder, WalkState};
     use ruff::removed::was_removed;
 
     use super::{may_list_ignored, relayed};

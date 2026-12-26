@@ -112,7 +112,7 @@ pub(super) fn only_text(
 ) -> Vec<PathBuf> {
     let texts: Vec<(&PathBuf, String)> = files
         .iter()
-        .filter_map(|file| Some((file, std::fs::read_to_string(file).ok()?)))
+        .filter_map(|file| Some((file, rasp_write::own_utf8(file)?)))
         .collect();
     let read: HashSet<PathBuf> = texts
         .iter()

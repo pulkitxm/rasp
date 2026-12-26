@@ -353,7 +353,7 @@ impl Settings {
         if let Ok(value) = std::env::var("MAGO_NO_VERSION_CHECK") {
             settings.no_version_check = parse_bool(&value)?;
         }
-        if let Some(version) = project_version(dir, Some(OLDEST_PHP)) {
+        if let Some(version) = project_version(dir, Some(OLDEST_PHP))? {
             settings.php_version = version
                 .parse()
                 .map_err(|error| anyhow!("invalid PHP version {version}: {error}"))?;
@@ -493,7 +493,7 @@ fn local_config(dir: &Path) -> Option<PathBuf> {
     CONFIG_NAMES
         .into_iter()
         .map(|name| dir.join(name))
-        .find(|path| path.is_file())
+        .find(|path| rasp_write::is_there(path))
 }
 
 fn shared_config() -> Option<PathBuf> {
@@ -506,14 +506,14 @@ fn shared_config() -> Option<PathBuf> {
     .into_iter()
     .flatten()
     .flat_map(|dir| shared_names().map(move |name| dir.join(name)))
-    .find(|path| path.is_file())
+    .find(|path| rasp_write::is_there(path))
 }
 
 fn load_layer(path: &Path, visited: &mut HashSet<PathBuf>) -> Result<Value> {
     if !visited.insert(path.canonicalize()?) {
         bail!("{} extends itself", path.display());
     }
-    let text = std::fs::read_to_string(path)?;
+    let text = rasp_write::read_to_string(path)?;
     let extension = path
         .extension()
         .map(|extension| extension.to_string_lossy().to_ascii_lowercase());

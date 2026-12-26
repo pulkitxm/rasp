@@ -1927,7 +1927,7 @@ fn to_diagnostics(plans: &Plans<'_>, root: &Path, found: Vec<Found>) -> Result<V
             continue;
         }
         let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = rasp_write::read_to_string(&root.join(&item.path)).unwrap_or_default();
+            let text = rasp_write::own_utf8(&root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
             (text, index, BTreeMap::new())
         });
@@ -2190,9 +2190,9 @@ pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
-pub(crate) fn walk_builder(dirs: &[PathBuf]) -> Option<ignore::WalkBuilder> {
+fn walk_builder(dirs: &[PathBuf]) -> Option<rasp_grep::ignore::WalkBuilder> {
     let (first, rest) = dirs.split_first()?;
-    let mut builder = ignore::WalkBuilder::new(first);
+    let mut builder = rasp_grep::ignore::WalkBuilder::new(first);
     for dir in rest {
         _ = builder.add(dir);
     }
@@ -2216,24 +2216,18 @@ pub(crate) fn workflows(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
 
 pub(crate) fn paths(
     roots: &[PathBuf],
-    configure: impl FnOnce(&mut ignore::WalkBuilder),
+    configure: impl FnOnce(&mut rasp_grep::ignore::WalkBuilder),
 ) -> impl Iterator<Item = PathBuf> {
     let (files, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
         roots.iter().cloned().partition(|root| root.is_file());
-    let walked = walk_builder(&dirs).map(|mut builder| {
+    let walked = walk_builder(&dirs).map_or_default(|mut builder| {
         configure(&mut builder);
-        builder.build()
+        crate::skipped::walked(&builder)
     });
     files.into_iter().chain(
         walked
             .into_iter()
-            .flatten()
-            .filter_map(|entry| {
-                entry
-                    .map_err(|error| crate::skipped::walk_error(&error))
-                    .ok()
-            })
-            .map(ignore::DirEntry::into_path),
+            .map(rasp_grep::ignore::DirEntry::into_path),
     )
 }
 

@@ -6,9 +6,11 @@ use std::sync::{Mutex, PoisonError, RwLock};
 
 use anyhow::{Context as _, Result, anyhow};
 use globset::{Candidate, GlobSet};
-use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState};
 use itertools::Itertools;
 use log::debug;
+use rasp_grep::ignore::{
+    DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState,
+};
 use ruff_linter::fs;
 use ruff_linter::package::PackageRoot;
 use ruff_linter::packaging::is_package;
@@ -224,7 +226,7 @@ fn is_file_left_out(path: &Path, resolver: &Resolver<'_>) -> bool {
     false
 }
 
-type Listed = Vec<Result<ResolvedFile, ignore::Error>>;
+type Listed = Vec<Result<ResolvedFile, rasp_grep::ignore::Error>>;
 
 struct Walk<'a> {
     resolver: RwLock<Resolver<'a>>,
@@ -283,7 +285,7 @@ struct Visitor<'w, 'a> {
 
 impl Visitor<'_, '_> {
     fn enter(&mut self, entry: &DirEntry) -> WalkState {
-        match self.walk.project_of(entry.path()) {
+        match once_a_file_is_free(|| self.walk.project_of(entry.path())) {
             Ok(Some(project)) => {
                 unpoisoned(self.walk.resolver.write()).add(entry.path(), project);
             }
@@ -309,13 +311,10 @@ impl Visitor<'_, '_> {
 }
 
 impl ParallelVisitor for Visitor<'_, '_> {
-    fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
+    fn visit(&mut self, entry: Result<DirEntry, rasp_grep::ignore::Error>) -> WalkState {
         let entry = match entry {
             Ok(entry) => {
-                if let Some(error) = entry
-                    .error()
-                    .filter(|error| rasp_write::refusal_in_walk(error).is_some())
-                {
+                if let Some(error) = entry.error().filter(|error| error.refusal().is_some()) {
                     self.files.push(Err(error.clone()));
                 }
                 entry
@@ -464,7 +463,7 @@ fn files_below<'a>(
         threads = 1;
         let found = unpoisoned(walk.found.lock());
         let mut errors = found.0.iter().filter_map(|file| file.as_ref().err());
-        let refused = errors.find_map(rasp_write::refusal_in_walk);
+        let refused = errors.find_map(rasp_grep::ignore::Error::refusal);
         let refused = refused.or_else(|| found.1.as_ref().err().and_then(refusal));
         refused.map_or(Ok(()), Err)
     }));

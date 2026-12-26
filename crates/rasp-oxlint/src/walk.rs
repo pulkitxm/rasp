@@ -6,9 +6,9 @@ use std::{
     sync::mpsc,
 };
 
-use ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use oxc_config::{all_paths_have_vcs_boundary, configure_walk_builder};
 use oxc_linter::LINTABLE_EXTENSIONS;
+use rasp_grep::ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use rayon::prelude::*;
 
 use crate::cli::IgnoreOptions;
@@ -50,30 +50,16 @@ impl Default for Extensions {
 }
 
 pub struct Walk {
-    inner: ignore::WalkBuilder,
+    inner: rasp_grep::ignore::WalkBuilder,
     names_only_files: bool,
     /// The file extensions to include during the traversal.
     extensions: Extensions,
     skip_folder: Option<SkipFolder>,
 }
 
-type Refused = Vec<(PathBuf, std::io::Error)>;
+type Refused = Vec<rasp_grep::ignore::Error>;
 
 type Collected = (Vec<Arc<OsStr>>, Refused);
-
-fn path_of(error: &ignore::Error) -> Option<&Path> {
-    match error {
-        ignore::Error::Partial(errors) => errors
-            .iter()
-            .filter(|error| rasp_write::refusal_in_walk(error).is_some())
-            .find_map(path_of),
-        ignore::Error::WithPath { path, .. } => Some(path),
-        ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
-            path_of(err)
-        }
-        _ => None,
-    }
-}
 
 struct WalkBuilder {
     sender: mpsc::Sender<Collected>,
@@ -81,8 +67,8 @@ struct WalkBuilder {
     skip_folder: Option<SkipFolder>,
 }
 
-impl<'s> ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
-    fn build(&mut self) -> Box<dyn ignore::ParallelVisitor + 's> {
+impl<'s> rasp_grep::ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
+    fn build(&mut self) -> Box<dyn rasp_grep::ignore::ParallelVisitor + 's> {
         Box::new(WalkCollector {
             paths: vec![],
             refused: vec![],
@@ -101,14 +87,6 @@ struct WalkCollector {
     skip_folder: Option<SkipFolder>,
 }
 
-impl WalkCollector {
-    fn note_refusal(&mut self, error: &ignore::Error, near: &Path) {
-        if let Some(refused) = rasp_write::refusal_in_walk(error) {
-            self.refused.push((path_of(error).unwrap_or(near).to_path_buf(), refused));
-        }
-    }
-}
-
 impl Drop for WalkCollector {
     fn drop(&mut self) {
         let paths = std::mem::take(&mut self.paths);
@@ -116,34 +94,44 @@ impl Drop for WalkCollector {
     }
 }
 
-impl ignore::ParallelVisitor for WalkCollector {
-    fn visit(&mut self, entry: Result<ignore::DirEntry, ignore::Error>) -> ignore::WalkState {
+impl rasp_grep::ignore::ParallelVisitor for WalkCollector {
+    fn visit(
+        &mut self,
+        entry: Result<rasp_grep::ignore::DirEntry, rasp_grep::ignore::Error>,
+    ) -> rasp_grep::ignore::WalkState {
         match entry {
             Ok(entry) => {
-                if let Some(error) = entry.error() {
-                    self.note_refusal(error, entry.path());
+                if let Some(error) = entry.error().filter(|error| error.refusal().is_some()) {
+                    self.refused.push(error.clone());
                 }
                 // Skip VCS metadata directories because they are not special cases for `.hidden(false)`.
                 // <https://github.com/BurntSushi/ripgrep/issues/3099#issuecomment-3052460027>
                 if entry.file_type().is_some_and(|ty| ty.is_dir())
                     && (entry.file_name() == ".git" || entry.file_name() == ".jj")
                 {
-                    return ignore::WalkState::Skip;
+                    return rasp_grep::ignore::WalkState::Skip;
                 }
                 if entry.depth() > 0
                     && entry.file_type().is_some_and(|ty| ty.is_dir())
                     && self.skip_folder.is_some_and(|skip| skip(entry.path()))
                 {
-                    return ignore::WalkState::Skip;
+                    return rasp_grep::ignore::WalkState::Skip;
                 }
                 if Walk::is_wanted_entry(&entry, &self.extensions) {
                     self.paths.push(entry.path().as_os_str().into());
                 }
-                ignore::WalkState::Continue
+                rasp_grep::ignore::WalkState::Continue
             }
             Err(error) => {
-                self.note_refusal(&error, Path::new("."));
-                ignore::WalkState::Skip
+                if error.refusal().is_some() {
+                    self.refused.push(error);
+                } else if error
+                    .io_error()
+                    .is_some_and(|error| error.kind() != std::io::ErrorKind::PermissionDenied)
+                {
+                    error.name_unread(Path::new("."));
+                }
+                rasp_grep::ignore::WalkState::Skip
             }
         }
     }
@@ -159,7 +147,7 @@ impl Walk {
     ) -> Self {
         assert!(!paths.is_empty(), "At least one path must be provided to Walk::new");
 
-        let mut inner = ignore::WalkBuilder::new(
+        let mut inner = rasp_grep::ignore::WalkBuilder::new(
             paths
                 .iter()
                 .next()
@@ -200,10 +188,10 @@ impl Walk {
         drop(rasp_write::once_a_file_is_free(|| {
             left_out = self.collect(threads, &mut paths);
             threads = 1;
-            left_out.iter().find_map(|(_, error)| rasp_write::refusal(error)).map_or(Ok(()), Err)
+            left_out.iter().find_map(rasp_grep::ignore::Error::refusal).map_or(Ok(()), Err)
         }));
-        for (path, error) in &left_out {
-            oxc_linter::tell_of_unread_file(path, &error.to_string());
+        for error in &left_out {
+            error.name_unread(Path::new("."));
         }
         Ok(paths)
     }
@@ -261,7 +249,7 @@ impl Walk {
 mod test {
     use std::{env, ffi::OsString, fs, path::Path, slice};
 
-    use ignore::overrides::OverrideBuilder;
+    use rasp_grep::ignore::overrides::OverrideBuilder;
 
     use super::{Extensions, Walk};
     use crate::cli::{IgnoreOptions, NoIgnoreKinds};

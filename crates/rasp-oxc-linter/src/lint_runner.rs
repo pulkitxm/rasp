@@ -96,7 +96,8 @@ impl DirectivesStore {
                 continue;
             }
 
-            let source_text = rasp_write::read_to_string(path.as_path()).unwrap_or_default();
+            let source_text = rasp_write::named(path, rasp_write::read_to_string(path.as_path()))
+                .unwrap_or_default();
             if fix_kind.is_some() && directives.matches_source(&source_text) {
                 messages = create_unused_directives_messages(
                     directives,

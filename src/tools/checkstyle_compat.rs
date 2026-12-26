@@ -29,7 +29,7 @@ pub(crate) fn adapt(
     };
     let dir = tempfile::tempdir()?;
     let adapted = dir.path().join("checkstyle.xml");
-    let mut text = std::fs::read_to_string(config)?;
+    let mut text = rasp_write::read_to_string(config)?;
     let english = in_english(&text);
     if english != text {
         std::fs::write(&adapted, english)?;

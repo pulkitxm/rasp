@@ -51,7 +51,7 @@ fn manifest_of(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .skip(1)
         .map(|dir| dir.join("Cargo.toml"))
-        .find(|manifest| manifest.is_file())
+        .find(|manifest| rasp_write::is_there(manifest))
 }
 
 fn keep_going(cargo: &Path, command: &Command) -> Result<Output> {
@@ -361,7 +361,7 @@ fn metadata(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspace> {
     let configured = |dir: &Path| {
         ["config.toml", "config"]
             .iter()
-            .any(|name| dir.join(".cargo").join(name).is_file())
+            .any(|name| rasp_write::is_there(&dir.join(".cargo").join(name)))
     };
     let below_root = canonical(&manifest)
         .ancestors()
@@ -467,8 +467,7 @@ fn take_patches(found: &mut Workspace) {
 }
 
 fn joins_build_features(root: &Path) -> bool {
-    let manifest: toml::Table = std::fs::read_to_string(root.join("Cargo.toml"))
-        .ok()
+    let manifest: toml::Table = rasp_write::own_text(&root.join("Cargo.toml"))
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_default();
     let package = manifest.get("package");
@@ -1592,7 +1591,7 @@ fn check(
     let before = own
         .iter()
         .filter_map(|file| {
-            let digest = XxHash3_128::oneshot(&rasp_write::read(file).ok()?);
+            let digest = XxHash3_128::oneshot(&rasp_write::own_file(file)?);
             Some((crate::engine::relative(root, file), digest))
         })
         .collect();
@@ -1808,7 +1807,7 @@ fn apply(
             continue;
         };
         let file = root.join(&path);
-        let saved = std::fs::read_to_string(&file).and_then(|before| {
+        let saved = rasp_write::read_to_string(&file).and_then(|before| {
             if XxHash3_128::oneshot(before.as_bytes()) != *digest {
                 return Err(crate::write::changed());
             }
@@ -1943,7 +1942,7 @@ fn paths(root: &Path, files: &[&PathBuf]) -> Vec<String> {
 }
 
 fn is_a_package(manifest: &Path) -> bool {
-    let text = crate::engine::read_text(manifest).unwrap_or_default();
+    let text = rasp_write::own_text(manifest).unwrap_or_default();
     toml::from_str::<toml::Table>(&text).map_or(true, |table| table.contains_key("package"))
 }
 
@@ -1954,7 +1953,7 @@ pub(super) fn in_package(file: &Path) -> bool {
 pub(super) fn in_template(file: &Path) -> bool {
     let is_template = |text: &str| text.contains("{{");
     manifest_of(file)
-        .and_then(|manifest| crate::engine::read_text(manifest).ok())
+        .and_then(|manifest| rasp_write::own_text(&manifest))
         .is_some_and(|text| {
             toml::from_str::<toml::Table>(&text).map_or_else(
                 |error| is_template(&error.to_string()),
@@ -2551,7 +2550,7 @@ impl<'a> Holders<'a> {
 
     fn waits_with_features(&self, file: &Path) -> bool {
         self.waiting.contains(&canonical(file))
-            && crate::engine::read_text(file).is_ok_and(|text| text.contains("feature"))
+            && rasp_write::own_text(file).is_some_and(|text| text.contains("feature"))
     }
 }
 

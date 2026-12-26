@@ -14,7 +14,7 @@ struct Pubspec {
 
 impl Pubspec {
     fn of(package: &Path) -> Option<Self> {
-        let text = crate::engine::read_text(package.join("pubspec.yaml")).ok()?;
+        let text = rasp_write::own_text(&package.join("pubspec.yaml"))?;
         serde_yaml_ng::from_str(&text).ok()
     }
 
@@ -34,10 +34,11 @@ pub(super) struct Members(Vec<(PathBuf, Pubspec)>);
 
 impl Members {
     pub(super) fn under(root: &Path) -> Self {
-        let pubspecs = ignore::WalkBuilder::new(root)
+        let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+        let pubspecs = walk
             .require_git(false)
-            .build()
-            .flatten()
+            .own()
+            .into_iter()
             .filter(|entry| entry.file_name() == "pubspec.yaml");
         let members = pubspecs.filter_map(|entry| {
             let package = dunce::simplified(entry.path().parent()?).to_path_buf();
@@ -85,14 +86,13 @@ struct ResolvedPackage {
 }
 
 fn knows(dir: &Path, package: &str) -> bool {
-    std::fs::read(dir.join(".dart_tool/package_config.json"))
-        .ok()
+    rasp_write::own_file(&dir.join(".dart_tool/package_config.json"))
         .and_then(|config| serde_json::from_slice::<Resolved>(&config).ok())
         .is_some_and(|config| config.packages.iter().any(|found| found.name == package))
 }
 
 pub(super) fn missing(package: &Path) -> Option<&'static str> {
-    let text = crate::engine::read_text(package.join("pubspec.yaml")).ok()?;
+    let text = rasp_write::own_text(&package.join("pubspec.yaml"))?;
     let pubspec: Pubspec = serde_yaml_ng::from_str(&text).unwrap_or_default();
     if package.ancestors().any(|dir| knows(dir, &pubspec.name)) {
         return None;

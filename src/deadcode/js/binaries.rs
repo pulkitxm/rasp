@@ -169,7 +169,7 @@ pub(crate) fn used_by_files(
     files: &[(std::path::PathBuf, String)],
 ) -> BTreeSet<&'static str> {
     let mut out = BTreeSet::new();
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    for entry in rasp_write::own_folder(dir) {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         out.extend(

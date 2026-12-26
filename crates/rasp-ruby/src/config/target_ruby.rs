@@ -79,9 +79,9 @@ impl Lookup<'_> {
         for (name, pattern) in version_files() {
             let text = self
                 .find_file(name)
-                .filter(|path| Path::new(path).is_file());
+                .filter(|path| rasp_write::is_there(Path::new(path)));
             let version = text
-                .and_then(|path| std::fs::read(path).ok())
+                .and_then(|path| rasp_write::own_file(Path::new(&path)))
                 .and_then(|text| first_version(pattern, &String::from_utf8_lossy(&text)));
             if let Some(version) = version {
                 let source = format!("`{name}`");
@@ -89,7 +89,7 @@ impl Lookup<'_> {
             }
         }
         let path = lockfile_path(self.base_dir)?;
-        let text = std::fs::read(&path).ok()?;
+        let text = rasp_write::own_file(Path::new(&path))?;
         let version = lockfile_version(&String::from_utf8_lossy(&text))?;
         let source = format!("`{path}`");
         Some(TargetRuby { version, source })
@@ -189,10 +189,7 @@ fn leading_float(text: &str) -> f64 {
 }
 
 fn gemspec_version(path: &str) -> Result<Option<f64>, ConfigError> {
-    let Some(text) = std::fs::read(path)
-        .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-    else {
+    let Some(text) = rasp_write::own_utf8(Path::new(path)) else {
         return Ok(None);
     };
     if !text.contains("required_ruby_version") {

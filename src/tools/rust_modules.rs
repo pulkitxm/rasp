@@ -29,7 +29,7 @@ pub(super) fn may_hold(start: &Path, package: &Path) -> BTreeSet<PathBuf> {
         if !seen.insert((file.clone(), owns_folder)) {
             continue;
         }
-        let text = crate::engine::read_text(&file).unwrap_or_default();
+        let text = rasp_write::own_text(&file).unwrap_or_default();
         let mut files = BTreeSet::new();
         let mut inline = BTreeSet::new();
         let mut paths = BTreeSet::new();
@@ -83,7 +83,7 @@ fn folders(file: &Path, owns_folder: bool, inline: &BTreeSet<&str>) -> BTreeSet<
 pub(super) fn listed_by_rustc(artifact: &Path, root: &Path) -> Option<BTreeSet<PathBuf>> {
     let name = artifact.file_stem()?.to_str()?;
     let list = artifact.with_file_name(format!("{}.d", name.strip_prefix("lib").unwrap_or(name)));
-    let list = std::fs::read_to_string(list).ok()?;
+    let list = rasp_write::own_text(&list)?;
     Some(
         list.lines()
             .filter_map(|line| line.strip_suffix(':'))

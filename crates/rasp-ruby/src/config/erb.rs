@@ -427,7 +427,7 @@ impl Run<'_> {
                 return Some(joined.map(Data::Text));
             }
             ("File", "read", [Data::Text(name)]) => {
-                return Some(std::fs::read_to_string(path(name)).ok().map(Data::Text));
+                return Some(rasp_write::own_utf8(Path::new(&path(name))).map(Data::Text));
             }
             ("Dir", "pwd" | "getwd", []) => Data::Text(self.scope.cwd.to_owned()),
             ("RuboCop::Version", "document_version", []) => Data::Text(

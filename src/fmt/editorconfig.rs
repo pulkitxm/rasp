@@ -24,7 +24,8 @@ const LONGEST_RANGE: usize = 10_000;
 
 impl EditorConfig {
     pub(super) fn read(file: &Path) -> Option<Self> {
-        Self::parse(&crate::engine::read_text(file).ok()?, file.parent()?)
+        let text = rasp_write::own_utf8(file)?;
+        Self::parse(text.trim_start_matches('\u{feff}'), file.parent()?)
     }
 
     fn parse(text: &str, dir: &Path) -> Option<Self> {
