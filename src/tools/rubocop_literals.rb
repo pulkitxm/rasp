@@ -332,6 +332,17 @@ module KeepBlockLocals
     def args_on_beginning_line?(node)
       super || node.arguments.any?(&:shadowarg_type?)
     end
+
+    def autocorrect(corrector, node)
+      super unless comment_before_body?(node)
+    end
+
+    def comment_before_body?(node)
+      return false unless node.arguments?
+
+      head = node.loc.begin.join(node.arguments.source_range.end)
+      processed_source.comments.any? { |comment| head.contains?(comment.source_range) }
+    end
   end
 end
 

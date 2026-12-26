@@ -585,3 +585,12 @@ fn a_generated_file_fails_only_for_a_correction_that_the_built_in_cops_would_mak
         assert_eq!(left, source);
     }
 }
+
+#[test]
+fn a_comment_between_do_and_the_parameters_stays() {
+    let source = "# frozen_string_literal: true\n\n[1].each do | # first\n  number|\n  puts number\nend\n[1].each do |\n  number|\n  puts number\nend\n";
+    if let Some(fixed) = fixed(source, "disable") {
+        assert!(fixed.contains("# first\n"), "{fixed}");
+        assert!(fixed.contains("[1].each do |number|\n"), "{fixed}");
+    }
+}
