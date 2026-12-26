@@ -1,0 +1,210 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const KOTLIN: &str = "package demo\n\nclass  App {\n  val x=1\n}\n";
+const FOUR: &str = "package demo\n\nclass App {\n    val x = 1\n}\n";
+const TWO: &str = "package demo\n\nclass App {\n  val x = 1\n}\n";
+const THREE: &str = "package demo\n\nclass App {\n   val x = 1\n}\n";
+const SCRIPT: &str = "val x=1\n";
+const SCRIPT_DONE: &str = "val x = 1\n";
+const APP: &str = "src/main/kotlin/App.kt";
+
+fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for (rel, text) in files {
+        write(&root, rel, text);
+    }
+    (dir, root)
+}
+
+fn write(root: &Path, rel: &str, text: &str) {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn read(root: &Path, rel: &str) -> String {
+    std::fs::read_to_string(root.join(rel)).unwrap()
+}
+
+fn rasp(root: &Path, args: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(root)
+        .env("RASP_CACHE_DIR", root.join(".git/cache"))
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr)
+}
+
+fn assert_kept(root: &Path, file: &str, before: &str, reason: &str) {
+    let shown = rasp(root, &["fmt", "."]);
+    assert!(
+        shown.contains(&format!("warning: {file} {reason}")),
+        "{file}\n{shown}"
+    );
+    assert_eq!(read(root, file), before, "{shown}");
+}
+
+#[test]
+fn overrides_that_spotless_gives_ktlint_are_followed() {
+    let plugin = "class Style : Plugin<Project> {\n  override fun apply(target: Project) {\n    target.extensions.configure<SpotlessExtension> {\n      kotlin {\n        ktlint().editorConfigOverride(rules)\n      }\n    }\n  }\n}\n";
+    let map = "val rules: Map<String, String> = mapOf(\n  // two columns\n  \"indent_size\" to \"2\",\n)\n";
+    for files in [
+        &[(
+            "build.gradle",
+            "spotless {\n  kotlin {\n    ktlint('1.0').editorConfigOverride([\n      // two columns\n      'indent_size': '2',\n      ktlint_standard_filename: 'disabled',\n    ])\n  }\n}\n",
+        )][..],
+        &[(
+            "build.gradle.kts",
+            "subprojects {\n  apply(plugin = \"com.diffplug.spotless\")\n}\nallprojects {\n  configure<SpotlessExtension> {\n    kotlin {\n      ktlint(libs.versions.ktlint.get())\n        .editorConfigOverride(mapOf(\"indent_size\" to 2, \"android\" to true))\n    }\n  }\n}\n",
+        )],
+        &[(
+            "build.gradle.kts",
+            "spotless { kotlin { ktlint().editorConfigOverride(rules) } }\n\nprivate val rules = buildMap {\n  put(\"indent_size\", \"2\")\n  put(\"ktlint_standard_filename\", \"disabled\")\n}\n\nval other = 1\n",
+        )],
+        &[
+            ("buildSrc/build.gradle.kts", "plugins { `kotlin-dsl` }\n"),
+            ("buildSrc/src/main/kotlin/Style.kt", plugin),
+            ("buildSrc/src/main/kotlin/Rules.kt", map),
+            ("build.gradle.kts", "plugins { id(\"style\") }\n"),
+        ],
+    ] {
+        let (_dir, root) = project(files);
+        write(&root, APP, KOTLIN);
+        let shown = rasp(&root, &["fmt", "src"]);
+        assert_eq!(read(&root, APP), TWO, "{shown}");
+        assert!(!shown.contains("did not follow"), "{shown}");
+        let again = rasp(&root, &["fmt", "--check", "src"]);
+        assert!(again.contains("✓ 0 files need formatting"), "{again}");
+        let found = rasp(&root, &["lint", "src"]);
+        assert!(!found.contains("ktlint/"), "{found}");
+        assert!(!found.contains("did not follow"), "{found}");
+
+        write(&root, APP, KOTLIN);
+        let fixed = rasp(&root, &["lint", "--fix", "src"]);
+        assert_eq!(read(&root, APP), TWO, "{fixed}");
+    }
+}
+
+#[test]
+fn a_changed_override_is_not_hidden_by_the_cache() {
+    let build = |size: usize| {
+        format!(
+            "spotless {{ kotlin {{ ktlint().editorConfigOverride(['indent_size': '{size}']) }} }}\n"
+        )
+    };
+    let (_dir, root) = project(&[("build.gradle", &build(2)), (APP, TWO)]);
+    for _ in 0..2 {
+        let checked = rasp(&root, &["fmt", "--check", "src"]);
+        assert!(checked.contains("✓ 0 files need formatting"), "{checked}");
+        let found = rasp(&root, &["lint", "src"]);
+        assert!(!found.contains("ktlint/standard/indent"), "{found}");
+    }
+    write(&root, "build.gradle", &build(3));
+    let found = rasp(&root, &["lint", "src"]);
+    assert!(found.contains("ktlint/standard/indent"), "{found}");
+    let shown = rasp(&root, &["fmt", "src"]);
+    assert_eq!(read(&root, APP), THREE, "{shown}");
+}
+
+#[test]
+fn overrides_that_cannot_be_read_leave_the_kotlin_files_alone() {
+    for given in [
+        "rules",
+        "mapOf(\"indent_size\" to size)",
+        "mapOf(\"indent_size\" to \"2\") + more",
+        "if (a) mapOf(\"indent_size\" to \"2\") else mapOf()",
+        "mapOf(\"indent_size\" to \"$size\")",
+    ] {
+        let build = format!("spotless {{ kotlin {{ ktlint().editorConfigOverride({given}) }} }}\n");
+        let (_dir, root) = project(&[("build.gradle.kts", &build), (APP, KOTLIN)]);
+        let reason =
+            "belongs to Spotless, which gives ktlint an `editorConfigOverride` in build.gradle.kts";
+        assert_kept(&root, APP, KOTLIN, reason);
+        let found = rasp(&root, &["lint", "src"]);
+        assert!(
+            found.contains("did not follow `editorConfigOverride`"),
+            "{given}\n{found}"
+        );
+
+        write(
+            &root,
+            ".editorconfig",
+            "[*.kt]\nktlint_code_style = intellij_idea\n",
+        );
+        let shown = rasp(&root, &["fmt", "src"]);
+        assert_eq!(read(&root, APP), FOUR, "{given}\n{shown}");
+    }
+}
+
+#[test]
+fn kotlin_files_outside_the_targets_of_spotless_are_left_alone() {
+    let build = "subprojects {\n  spotless {\n    kotlin {\n      target 'src/**/*.kt'\n      targetExclude 'src/gen/**', '**/Old.kt'\n      ktlint()\n    }\n  }\n}\n";
+    let (_dir, root) = project(&[
+        ("settings.gradle", "include ':app'\n"),
+        ("build.gradle", build),
+        ("app/src/App.kt", KOTLIN),
+        ("app/src/a/Old.kt", KOTLIN),
+        ("app/src/gen/Made.kt", KOTLIN),
+        ("app/tools/Tool.kt", KOTLIN),
+    ]);
+    let excluded = "is under the Spotless `targetExclude` of build.gradle";
+    for file in ["app/src/a/Old.kt", "app/src/gen/Made.kt"] {
+        assert_kept(&root, file, KOTLIN, excluded);
+    }
+    let outside = "is outside the Spotless `target` of build.gradle";
+    assert_kept(&root, "app/tools/Tool.kt", KOTLIN, outside);
+    assert_eq!(read(&root, "app/src/App.kt"), FOUR);
+    let found = rasp(&root, &["lint", "app"]);
+    assert!(!found.contains("did not follow"), "{found}");
+}
+
+#[test]
+fn every_branch_of_a_target_with_a_condition_counts() {
+    let plugin = "class Style : Plugin<Project> {\n  override fun apply(target: Project) {\n    val spotless = target.extensions.getByName(\"spotless\") as SpotlessExtension\n    spotless.apply {\n      kotlin {\n        if (path == \":\") {\n          it.target(\"tools/src/**/*.kt\")\n        } else {\n          it.target(\"app/src/**/*.kt\")\n        }\n        it.ktlint()\n      }\n    }\n  }\n}\n";
+    let (_dir, root) = project(&[
+        ("buildSrc/src/main/kotlin/Style.kt", plugin),
+        ("build.gradle.kts", "plugins { id(\"style\") }\n"),
+        ("app/src/App.kt", KOTLIN),
+        ("tools/src/Tool.kt", KOTLIN),
+        ("other/Other.kt", KOTLIN),
+    ]);
+    let reason = "is outside the Spotless `target` of buildSrc/src/main/kotlin/Style.kt";
+    assert_kept(&root, "other/Other.kt", KOTLIN, reason);
+    assert_eq!(read(&root, "app/src/App.kt"), FOUR);
+    assert_eq!(read(&root, "tools/src/Tool.kt"), FOUR);
+}
+
+#[test]
+fn kotlin_scripts_follow_the_step_for_scripts() {
+    for (steps, kotlin, script) in [
+        (
+            "kotlin { ktlint() }\n  kotlinGradle { ktfmt() }",
+            FOUR,
+            SCRIPT,
+        ),
+        (
+            "kotlin { ktfmt() }\n  kotlinGradle { ktlint() }",
+            KOTLIN,
+            SCRIPT_DONE,
+        ),
+        (
+            "kotlin { ktfmt() }\n  kotlinGradle { target(\"*.kts\"); ktlint() }",
+            KOTLIN,
+            SCRIPT_DONE,
+        ),
+        ("kotlin { ktfmt() }", KOTLIN, SCRIPT),
+        ("kotlin { ktlint() }", FOUR, SCRIPT_DONE),
+        ("kotlin { target(\"**/*.kt\"); ktlint() }", FOUR, SCRIPT),
+    ] {
+        let build = format!("spotless {{\n  {steps}\n}}\n");
+        let (_dir, root) = project(&[("build.gradle", &build), (APP, KOTLIN), ("run.kts", SCRIPT)]);
+        let shown = rasp(&root, &["fmt", "src", "run.kts"]);
+        assert_eq!(read(&root, APP), kotlin, "{steps}\n{shown}");
+        assert_eq!(read(&root, "run.kts"), script, "{steps}\n{shown}");
+    }
+}

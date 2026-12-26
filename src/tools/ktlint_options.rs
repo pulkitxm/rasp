@@ -1,11 +1,13 @@
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::build_blocks::{blocks_where, parts, without_comments, without_strings};
 use super::build_options::{is_elsewhere, set_in, settings, statements};
-use super::spotless::{in_extension, named_in_tags};
+use super::spotless::named_in_tags;
+use super::spotless_ktlint::{is_followed, settings as settings_of_step};
 
 const FOR_ALL_FILES: &[&str] = &[
     "additionalEditorconfig",
@@ -40,7 +42,8 @@ static KOTLIN_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
     compile(r"(?:^|[\s.(])kotlin(?:Gradle)?\s*(?:\(\s*\)\s*)?$|\bKotlinExtension\b")
 });
 static SCRIPTS: LazyLock<Regex> = LazyLock::new(|| compile(r"\bkotlinScriptAdditionalPaths\b"));
-static KTLINT_STEP: LazyLock<Regex> = LazyLock::new(|| compile(r"\bktlint\s*\(|<ktlint\b"));
+static KTLINT_STEP: LazyLock<Regex> =
+    LazyLock::new(|| compile(r#"\bktlint(?:\s*\(|[ \t]+["'])|<ktlint\b"#));
 static KOTLIN_TAG: LazyLock<Regex> = LazyLock::new(|| compile("(?s)<kotlin>.*?</kotlin>"));
 
 fn of_all(text: &str) -> BTreeSet<String> {
@@ -53,7 +56,7 @@ fn of_all(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-pub(super) fn unread(text: &str, is_pom: bool) -> BTreeSet<String> {
+pub(super) fn unread(script: &Path, text: &str, is_pom: bool) -> BTreeSet<String> {
     if !text.contains("ktlint") && !text.contains("kotlinter") {
         return BTreeSet::new();
     }
@@ -91,8 +94,11 @@ pub(super) fn unread(text: &str, is_pom: bool) -> BTreeSet<String> {
         .iter()
         .filter(|block| KTLINT_STEP.is_match(&block.text))
     {
-        names.extend(of_all(&block.text));
-        names.extend(in_extension(&block.text).names());
+        let settings = settings_of_step(&block.text, (script, &text));
+        let mut set = of_all(&block.text);
+        set.extend(settings.names());
+        set.retain(|name| !is_followed(name, &block.text, &settings));
+        names.extend(set);
     }
     names
 }
@@ -114,6 +120,8 @@ fn in_tags(block: &str) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::unread;
 
     #[test]
@@ -130,9 +138,19 @@ mod tests {
                 "android",
             ),
             (
-                "spotless { kotlin { target 'src/**'; ktlint().editorConfigOverride([a: 1]) } }",
+                "spotless { kotlin { target files; ktlint().editorConfigOverride(rules()) } }",
                 false,
                 "editorConfigOverride target",
+            ),
+            (
+                "spotless { kotlin { target 'src/**'; ktlint().editorConfigOverride([a: 1]) } }",
+                false,
+                "",
+            ),
+            (
+                "spotless { kotlin { ktlint().editorConfigOverride([ktlint_code_style: 'google']) } }",
+                false,
+                "editorConfigOverride",
             ),
             (
                 "spotless { kotlin { ktlint('1.0') } java { target 'x' } }",
@@ -165,7 +183,9 @@ mod tests {
                 "editorConfigOverride excludes",
             ),
         ] {
-            let found: Vec<String> = unread(text, is_pom).into_iter().collect();
+            let found: Vec<String> = unread(Path::new("build.gradle"), text, is_pom)
+                .into_iter()
+                .collect();
             assert_eq!(found.join(" "), expected, "{text}");
         }
     }

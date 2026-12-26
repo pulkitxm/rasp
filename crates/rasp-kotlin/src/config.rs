@@ -204,6 +204,17 @@ impl Config {
         }
     }
 
+    #[must_use]
+    pub fn overridden_by(self, overrides: impl IntoIterator<Item = (String, String)>) -> Self {
+        let mut overrides = overrides.into_iter().peekable();
+        if overrides.peek().is_none() {
+            return self;
+        }
+        let mut properties = self.properties;
+        properties.extend(overrides);
+        Self::from_properties(properties)
+    }
+
     pub const fn set_max_line_length_rule_enabled(&mut self, enabled: bool) {
         self.max_line_length_rule_enabled = enabled;
     }

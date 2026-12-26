@@ -18,6 +18,7 @@ pub(super) struct Settings {
     pub(super) fences: Option<Vec<Fence>>,
     pub(super) targets: Option<Vec<String>>,
     pub(super) excludes: Option<Vec<String>>,
+    pub(super) overrides: Option<Vec<(String, String)>>,
     pub(super) unread: BTreeSet<String>,
 }
 
@@ -133,6 +134,12 @@ fn globs(from: &str, call: &Regex) -> Option<Vec<String>> {
         .get(2)
         .is_none_or(|next| matches!(next.as_str(), "" | ")" | "}" | ";"));
     (is_first && ends).then(|| groups(&LITERAL, call.get(1).map_or("", |given| given.as_str())))
+}
+
+pub(super) fn every_target(text: &str, plain: &str) -> Option<Vec<String>> {
+    let calls = TARGET.find_iter(plain);
+    let read = calls.map(|call| globs(text.get(call.start()..)?, &TARGET_CALL));
+    Some(read.collect::<Option<Vec<_>>>()?.concat())
 }
 
 fn without_comments(java: &str) -> String {

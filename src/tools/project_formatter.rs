@@ -10,6 +10,7 @@ use super::build_blocks::{
 use super::build_scripts::{applied_by, text_of, with_plugin_ids, with_properties};
 use super::java::{Imports, Steps, Style};
 use super::spotless::{Fence, Settings, in_extension, in_pom, listed, matches_below, matters};
+use super::spotless_ktlint::{KTFMT, OVERRIDE};
 use crate::fmt::LeftAlone;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -19,13 +20,14 @@ enum Java {
 }
 
 #[derive(Debug, Clone, Default)]
-struct JavaSetup {
+struct Setup {
     formatter: Option<Java>,
     build: PathBuf,
     of_a_parent: bool,
     fences: Vec<Fence>,
     targets: Option<Globs>,
     excludes: Option<Globs>,
+    overrides: Vec<(String, String)>,
     unread: BTreeMap<(PathBuf, &'static str), BTreeSet<String>>,
 }
 
@@ -54,10 +56,17 @@ struct Change {
 }
 
 #[derive(Debug, Clone, Default)]
-struct Build {
-    java: Option<JavaSetup>,
-    for_modules: Option<JavaSetup>,
+struct Lane {
+    own: Option<Setup>,
+    for_modules: Option<Setup>,
     of_modules: Vec<(PathBuf, Change)>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Build {
+    java: Lane,
+    kotlin: Lane,
+    kotlin_scripts: Lane,
     project: Option<PathBuf>,
     projects: Arc<Projects>,
     ktfmt: Option<PathBuf>,
@@ -187,7 +196,7 @@ static PROJECT_FOLDER: LazyLock<Regex> = LazyLock::new(|| {
         r#"\bproject\s*\(\s*["']:?([^"'$]+)["']\s*\)\s*\.\s*projectDir\s*=[^\n"']*["'](?:\$\{?(?:rootDir|rootProject\.projectDir)\}?/)?([^"'$\n]+)["']"#,
     )
 });
-static KTFMT: LazyLock<Regex> = LazyLock::new(|| {
+static KTFMT_SETUP: LazyLock<Regex> = LazyLock::new(|| {
     compile(r"\bktfmt\s*\(|<ktfmt\b|\bcom\.ncorti\.ktfmt\.gradle\b|\bplugins\.ktfmt\b")
 });
 static PLUGIN: LazyLock<Regex> = LazyLock::new(|| compile("(?s)<plugin>.*?</plugin>"));
@@ -536,7 +545,9 @@ fn changes_in(path: &Path, text: &str) -> Vec<Change> {
 
 #[derive(Default)]
 struct Scripts {
-    changes: Vec<Change>,
+    java: Vec<Change>,
+    kotlin: Vec<Change>,
+    gradle_files: Vec<Change>,
     ktfmt: Option<PathBuf>,
     ktlint: BTreeMap<PathBuf, BTreeSet<String>>,
 }
@@ -569,11 +580,11 @@ impl Change {
 
 fn sets_up_ktfmt(text: &str, is_pom: bool) -> bool {
     if is_pom {
-        return KTFMT.is_match(text);
+        return KTFMT_SETUP.is_match(text);
     }
     let text = super::build_blocks::without_comments(text);
     let (_, text) = blocks_where(&text, |header| KOTLIN_SCRIPTS.is_match(header));
-    KTFMT.is_match(&text)
+    KTFMT_SETUP.is_match(&text)
 }
 
 fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
@@ -585,6 +596,8 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
     };
     let mut ktfmt = None;
     let mut ktlint = BTreeMap::new();
+    let mut kotlin = Vec::new();
+    let mut gradle_files = Vec::new();
     let mut found: Vec<Vec<Change>> = Vec::new();
     let mut chosen = 0;
     for path in scripts {
@@ -608,9 +621,23 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
         if ktfmt.is_none() && text.contains("ktfmt") && sets_up_ktfmt(&text, is_pom) {
             ktfmt = Some(path.clone());
         }
-        let unread = super::ktlint_options::unread(&text, is_pom);
+        let unread = super::ktlint_options::unread(&path, &text, is_pom);
         if !unread.is_empty() {
             drop(ktlint.insert(path.clone(), unread));
+        }
+        for step in super::spotless_ktlint::steps(&path, &text) {
+            let lane = if step.is_for_scripts {
+                &mut gradle_files
+            } else {
+                &mut kotlin
+            };
+            lane.push(Change {
+                formatter: Some(Java::Other(step.tool)),
+                settings: step.settings,
+                scope: Scope::new(&step.around),
+                build: path.clone(),
+                tool: "Spotless",
+            });
         }
         if !SIGNS.iter().any(|sign| text.contains(sign)) {
             continue;
@@ -640,7 +667,9 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
         .collect();
     changes.extend(others);
     Scripts {
-        changes,
+        java: changes,
+        kotlin,
+        gradle_files,
         ktfmt,
         ktlint,
     }
@@ -686,59 +715,110 @@ fn parent_poms(dir: &Path) -> Vec<PathBuf> {
     poms
 }
 
-fn apply(known: &mut Build, dir: &Path, change: &Change) {
-    match &change.scope {
-        Scope::Projects(names) => {
-            for name in names {
-                let project = known.projects.by_name.get(name).cloned();
-                let project = project.unwrap_or_else(|| dir.join(name));
-                known.of_modules.push((project, change.clone()));
-            }
+impl Lane {
+    fn names(&self, dir: &Path) -> bool {
+        self.of_modules.iter().any(|(project, _)| project == dir)
+    }
+
+    fn enter(&mut self, dir: &Path) {
+        for (_, change) in self
+            .of_modules
+            .extract_if(.., |(project, _)| project == dir)
+        {
+            let base = self.own.take();
+            self.own = Some(Setup::changed(base, &change, Some(dir)));
         }
-        Scope::Modules => {
-            let base = known.for_modules.take();
-            known.for_modules = Some(JavaSetup::changed(base, change, None));
+    }
+
+    fn follow(&mut self, projects: &Projects, dir: &Path, changes: &[Change]) {
+        for change in changes {
+            self.apply(projects, dir, change);
         }
-        Scope::All => {
-            let base = known.for_modules.take();
-            known.for_modules = Some(JavaSetup::changed(base, change, None));
-            known.java = Some(JavaSetup::changed(known.java.take(), change, None));
+        if self.own.is_none() && changes.iter().any(|change| change.scope == Scope::Modules) {
+            self.own.clone_from(&self.for_modules);
         }
-        Scope::ThisProject => {
-            known.java = Some(JavaSetup::changed(known.java.take(), change, Some(dir)));
-            match known.for_modules.take() {
-                Some(shared) if !shared.of_a_parent => {
-                    let step = Change {
-                        settings: Settings::default(),
-                        ..change.clone()
-                    };
-                    known.for_modules = Some(if shared.formatter.is_none() {
-                        JavaSetup::changed(Some(shared), &step, None)
-                    } else {
-                        shared
-                    });
+    }
+
+    fn apply(&mut self, projects: &Projects, dir: &Path, change: &Change) {
+        match &change.scope {
+            Scope::Projects(names) => {
+                for name in names {
+                    let project = projects.by_name.get(name).cloned();
+                    let project = project.unwrap_or_else(|| dir.join(name));
+                    self.of_modules.push((project, change.clone()));
                 }
-                base => {
-                    known.for_modules = Some(JavaSetup {
-                        of_a_parent: true,
-                        ..JavaSetup::changed(base, change, Some(dir))
-                    });
+            }
+            Scope::Modules => {
+                let base = self.for_modules.take();
+                self.for_modules = Some(Setup::changed(base, change, None));
+            }
+            Scope::All => {
+                let base = self.for_modules.take();
+                self.for_modules = Some(Setup::changed(base, change, None));
+                self.own = Some(Setup::changed(self.own.take(), change, None));
+            }
+            Scope::ThisProject => {
+                self.own = Some(Setup::changed(self.own.take(), change, Some(dir)));
+                match self.for_modules.take() {
+                    Some(shared) if !shared.of_a_parent => {
+                        let step = Change {
+                            settings: Settings::default(),
+                            ..change.clone()
+                        };
+                        self.for_modules = Some(if shared.formatter.is_none() {
+                            Setup::changed(Some(shared), &step, None)
+                        } else {
+                            shared
+                        });
+                    }
+                    base => {
+                        self.for_modules = Some(Setup {
+                            of_a_parent: true,
+                            ..Setup::changed(base, change, Some(dir))
+                        });
+                    }
                 }
             }
         }
     }
 }
 
+fn shared_with_all(dir: &Path, changes: &mut [Change]) {
+    for change in changes {
+        if change.scope != Scope::ThisProject || !is_applied_by(dir, &change.build) {
+            change.scope = Scope::All;
+        }
+    }
+}
+
+fn together(changes: Vec<Change>) -> Vec<Change> {
+    let (shared, mut own): (Vec<_>, Vec<_>) = changes
+        .into_iter()
+        .partition(|change| change.scope == Scope::All);
+    let settings = shared.iter().map(|change| change.settings.clone());
+    let settings = super::spotless_ktlint::merged(settings);
+    if let Some(first) = shared.into_iter().next() {
+        own.insert(0, Change { settings, ..first });
+    }
+    own
+}
+
 fn build_below(known: &mut Build, dir: &Path) {
     let is_anchored = ANCHORS.iter().any(|name| dir.join(name).is_file());
-    let own = |(project, _): &(PathBuf, Change)| project == dir;
-    if is_anchored || known.projects.folders.contains(dir) || known.of_modules.iter().any(own) {
-        known.java.clone_from(&known.for_modules);
+    let projects = Arc::clone(&known.projects);
+    let mut lanes = [
+        &mut known.java,
+        &mut known.kotlin,
+        &mut known.kotlin_scripts,
+    ];
+    if is_anchored || projects.folders.contains(dir) || lanes.iter().any(|lane| lane.names(dir)) {
+        for lane in &mut lanes {
+            lane.own.clone_from(&lane.for_modules);
+        }
         known.project = Some(dir.to_path_buf());
     }
-    for (_, change) in known.of_modules.extract_if(.., |entry| own(entry)) {
-        let base = known.java.take();
-        known.java = Some(JavaSetup::changed(base, &change, Some(dir)));
+    for lane in lanes {
+        lane.enter(dir);
     }
     if !is_anchored {
         return;
@@ -748,37 +828,38 @@ fn build_below(known: &mut Build, dir: &Path) {
         known.projects = Arc::new(projects);
     }
     let mut conventions = read_scripts(shared_scripts(dir));
-    for change in &mut conventions.changes {
-        if change.scope != Scope::ThisProject || !is_applied_by(dir, &change.build) {
-            change.scope = Scope::All;
-        }
+    shared_with_all(dir, &mut conventions.java);
+    for changes in [&mut conventions.kotlin, &mut conventions.gradle_files] {
+        shared_with_all(dir, changes);
+        *changes = together(std::mem::take(changes));
     }
     let parents = parent_poms(dir).into_iter().rev();
     let own = read_scripts(scripts_in(dir));
     let mut all: Vec<Scripts> = parents.map(|pom| read_scripts(vec![pom])).collect();
     all.extend([conventions, own]);
-    let mut has_modules = false;
+    let mut found = Scripts::default();
     for scripts in all {
         known.ktfmt = scripts.ktfmt.or_else(|| known.ktfmt.take());
         known.ktlint.extend(scripts.ktlint);
-        for change in scripts.changes {
-            has_modules |= change.scope == Scope::Modules;
-            apply(known, dir, &change);
-        }
+        found.java.extend(scripts.java);
+        found.kotlin.extend(scripts.kotlin);
+        found.gradle_files.extend(scripts.gradle_files);
     }
-    if has_modules && known.java.is_none() {
-        known.java.clone_from(&known.for_modules);
-    }
+    known.java.follow(&known.projects, dir, &found.java);
+    known.kotlin.follow(&known.projects, dir, &found.kotlin);
+    known
+        .kotlin_scripts
+        .follow(&known.projects, dir, &found.gradle_files);
 }
 
-fn build_of(dir: &Path) -> Build {
-    static BUILDS: LazyLock<Mutex<HashMap<PathBuf, Build>>> = LazyLock::new(Mutex::default);
+fn build_of(dir: &Path) -> Arc<Build> {
+    static BUILDS: LazyLock<Mutex<HashMap<PathBuf, Arc<Build>>>> = LazyLock::new(Mutex::default);
     let mut builds = BUILDS.lock().unwrap_or_else(PoisonError::into_inner);
     let mut below = Vec::new();
-    let mut known = Build::default();
+    let mut known = Arc::new(Build::default());
     for dir in dir.ancestors() {
         if let Some(build) = builds.get(dir) {
-            known = build.clone();
+            known = Arc::clone(build);
             break;
         }
         below.push(dir);
@@ -787,8 +868,8 @@ fn build_of(dir: &Path) -> Build {
         }
     }
     for dir in below.into_iter().rev() {
-        build_below(&mut known, dir);
-        drop(builds.insert(dir.to_path_buf(), known.clone()));
+        build_below(Arc::make_mut(&mut known), dir);
+        drop(builds.insert(dir.to_path_buf(), Arc::clone(&known)));
     }
     known
 }
@@ -848,24 +929,11 @@ fn folder(path: &Path) -> Option<PathBuf> {
 }
 
 pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<Steps, LeftAlone> {
-    let build = folder(path).map_or_else(Build::default, |dir| build_of(&dir));
-    let Some(setup) = build.java else {
+    let build = folder(path).map_or_default(|dir| build_of(&dir));
+    let Some(setup) = build.java.own.clone() else {
         return Ok(Steps::default());
     };
-    if let Some(build) = setup.leaves_out(path, build.project.as_deref()) {
-        return Err(LeftAlone::new(format!(
-            "{}{}",
-            crate::skipped::SPOTLESS_EXCLUDES,
-            shown(build, path)
-        )));
-    }
-    if let Some(build) = setup.is_outside(path) {
-        return Err(LeftAlone::new(format!(
-            "{}{}",
-            crate::skipped::SPOTLESS_LACKS,
-            shown(build, path)
-        )));
-    }
+    setup.covers(path, build.project.as_deref())?;
     let build = setup.build;
     let formatter = setup.formatter;
     match formatter.unwrap_or_else(|| Java::GoogleJavaFormat(Steps::default())) {
@@ -912,7 +980,7 @@ impl Change {
     }
 }
 
-impl JavaSetup {
+impl Setup {
     fn changed(base: Option<Self>, change: &Change, folder: Option<&Path>) -> Self {
         let has_step = change.formatter.is_some();
         let mut setup = base
@@ -933,6 +1001,9 @@ impl JavaSetup {
         if let Some(fences) = &settings.fences {
             setup.fences.clone_from(fences);
         }
+        if let Some(overrides) = &settings.overrides {
+            setup.overrides.clone_from(overrides);
+        }
         setup.targets = settings.targets.as_ref().map(located).or(setup.targets);
         setup.excludes = settings.excludes.as_ref().map(located).or(setup.excludes);
         if !settings.unread.is_empty() {
@@ -944,6 +1015,27 @@ impl JavaSetup {
                 .extend(settings.unread.clone());
         }
         setup
+    }
+
+    fn covers(&self, path: &Path, project: Option<&Path>) -> Result<(), LeftAlone> {
+        let (reason, build) = if let Some(build) = self.leaves_out(path, project) {
+            (crate::skipped::SPOTLESS_EXCLUDES, build)
+        } else if let Some(build) = self.is_outside(path) {
+            (crate::skipped::SPOTLESS_LACKS, build)
+        } else {
+            return Ok(());
+        };
+        Err(LeftAlone::new(format!("{reason}{}", shown(build, path))))
+    }
+
+    fn uses(&self, tool: &str) -> bool {
+        matches!(&self.formatter, Some(Java::Other(used)) if *used == tool)
+    }
+
+    fn unread_overrides(&self) -> Option<&Path> {
+        let unread = |names: &BTreeSet<String>| names.contains(OVERRIDE);
+        let mut builds = self.unread.iter().filter(|(_, names)| unread(names));
+        builds.next().map(|((build, _), _)| build.as_path())
     }
 
     fn leaves_out(&self, path: &Path, project: Option<&Path>) -> Option<&Path> {
@@ -1043,7 +1135,11 @@ fn included_projects(root: &Path) -> Projects {
 
 pub(super) fn java_setup(path: &Path) -> Option<String> {
     let build = build_of(&folder(path)?);
-    Some(format!("{:?} {:?}", build.java?, build.project))
+    Some(format!(
+        "{:?} {:?}",
+        build.java.own.as_ref()?,
+        build.project
+    ))
 }
 
 fn ktlint_line(build: &str, names: &BTreeSet<String>) -> String {
@@ -1055,7 +1151,7 @@ fn ktlint_line(build: &str, names: &BTreeSet<String>) -> String {
 
 pub(super) fn unread_by_ktlint(root: &Path, dirs: &BTreeSet<&Path>) -> Vec<String> {
     let mut lines: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (build, names) in dirs.iter().flat_map(|dir| build_of(dir).ktlint) {
+    for (build, names) in dirs.iter().flat_map(|dir| build_of(dir).ktlint.clone()) {
         let build = crate::engine::relative(root, &build);
         _ = lines
             .entry(ktlint_line(BUILD, &names))
@@ -1077,7 +1173,46 @@ fn sets_up_ktlint(dir: &Path) -> bool {
     })
 }
 
-pub(crate) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
+impl Build {
+    fn kotlin(&self, path: &Path) -> Option<&Setup> {
+        let is_script = path.extension().is_some_and(|ext| ext == "kts");
+        let scripts = self.kotlin_scripts.own.as_ref().filter(|_| is_script);
+        scripts.or(self.kotlin.own.as_ref())
+    }
+
+    fn ktfmt_of(&self, path: &Path) -> Option<&Path> {
+        let is_script = path.extension().is_some_and(|ext| ext == "kts");
+        let scripts = self.kotlin_scripts.own.as_ref().filter(|_| is_script);
+        scripts.map_or(self.ktfmt.as_deref(), |setup| {
+            setup.uses(KTFMT).then_some(&setup.build)
+        })
+    }
+}
+
+pub(crate) type Overrides = Vec<(String, String)>;
+
+pub(super) fn ktlint_overrides(path: &Path) -> Overrides {
+    let build = folder(path).map_or_default(|dir| build_of(&dir));
+    let setup = build.kotlin(path);
+    setup.map_or_default(|setup| setup.overrides.clone())
+}
+
+pub(crate) fn kotlin_setup(path: &Path) -> String {
+    let Some(dir) = folder(path) else {
+        return String::new();
+    };
+    let build = build_of(&dir);
+    format!(
+        "{:?} {:?} {:?} {:?} {}",
+        build.kotlin.own,
+        build.kotlin_scripts.own,
+        build.project,
+        build.ktfmt,
+        sets_up_ktlint(&dir)
+    )
+}
+
+pub(super) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
     let Some(dir) = folder(path) else {
         return Ok(());
     };
@@ -1085,18 +1220,28 @@ pub(crate) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
     for (build, names) in &build.ktlint {
         note(build, |build| ktlint_line(build, names));
     }
-    let Some(build) = build.ktfmt else {
+    if let Some(build) = build.ktfmt_of(path)
+        && !sets_up_ktlint(&dir)
+    {
+        return Err(formatted_by(
+            KTFMT,
+            build,
+            path,
+            "set `ktlint_code_style` in .editorconfig to use ktlint",
+        ));
+    }
+    let Some(setup) = build.kotlin(path) else {
         return Ok(());
     };
-    if sets_up_ktlint(&dir) {
-        return Ok(());
+    setup.covers(path, build.project.as_deref())?;
+    match setup.unread_overrides() {
+        Some(build) if !sets_up_ktlint(&dir) => Err(LeftAlone::new(format!(
+            "{}Spotless, which gives ktlint an `{OVERRIDE}` in {} that rasp cannot read (set `ktlint_code_style` in .editorconfig to format without it)",
+            crate::skipped::OWNED,
+            shown(build, path)
+        ))),
+        _ => Ok(()),
     }
-    Err(formatted_by(
-        "ktfmt",
-        &build,
-        path,
-        "set `ktlint_code_style` in .editorconfig to use ktlint",
-    ))
 }
 
 pub(crate) fn identity(files: &[PathBuf], treatment: impl Fn(&Path) -> String) -> String {
