@@ -62,15 +62,20 @@ pub(crate) fn index_behind_a_partial_commit() -> Option<PathBuf> {
 }
 
 pub(crate) fn add(top: &Path, index: Option<&Path>, files: &[PathBuf]) -> Result<()> {
-    let mut command = git(top);
-    _ = command
-        .args(["--literal-pathspecs", "add", "--"])
-        .args(files);
-    if let Some(index) = index {
-        _ = command.env("GIT_INDEX_FILE", index);
-    }
-    let out = command.output().context("cannot run git")?;
-    if !out.status.success() {
+    let add = |options: &[&str]| {
+        let mut command = git(top);
+        _ = command
+            .args(["--literal-pathspecs", "add"])
+            .args(options)
+            .arg("--")
+            .args(files);
+        if let Some(index) = index {
+            _ = command.env("GIT_INDEX_FILE", index);
+        }
+        command.output().context("cannot run git")
+    };
+    let out = add(&[])?;
+    if !out.status.success() && !add(&["--sparse"])?.status.success() {
         bail!(
             "git cannot stage the fixes of the hook: {}",
             String::from_utf8_lossy(&out.stderr).trim()
