@@ -20,7 +20,7 @@ mod tsconfig;
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
 use ignore::gitignore::Gitignore;
@@ -1325,9 +1325,13 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
 }
 
 fn css_dependencies(dir: &Path) -> Vec<String> {
-    let Ok(regex) = regex::Regex::new(
-        r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']?~?([^"'()\s.~/:;{}][^"'()\s:;{}]*)["')]"#,
-    ) else {
+    static NAMED: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
+        regex::Regex::new(
+            r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']?~?([^"'()\s.~/:;{}][^"'()\s:;{}]*)["')]"#,
+        )
+        .ok()
+    });
+    let Some(regex) = &*NAMED else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -2554,6 +2558,16 @@ fn is_ambient(module: &Module, source: &str) -> bool {
         || source.contains("declare module")
 }
 
+#[derive(Debug, Default)]
+struct Inputs {
+    entries: BTreeSet<PathBuf>,
+    string_files: HashSet<PathBuf>,
+    config_texts: Vec<(usize, String)>,
+    config_patterns: Vec<Patterns>,
+    ws_scripts: Vec<(usize, String, bool)>,
+    project: BTreeSet<PathBuf>,
+}
+
 #[expect(clippy::too_many_lines, reason = "the analysis is one pipeline")]
 pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let config = config::load(root, options.config.as_deref())?;
@@ -2716,7 +2730,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut config_texts: Vec<(usize, String)> = Vec::new();
     let mut config_patterns: Vec<Patterns> = Vec::new();
     let mut ws_scripts: Vec<(usize, String, bool)> = Vec::new();
-    let mut project_sets: Vec<BTreeSet<PathBuf>> = vec![BTreeSet::new(); workspaces.len()];
+    let mut project_sets: Vec<BTreeSet<PathBuf>> = Vec::with_capacity(workspaces.len());
     entries.extend(
         config
             .file
@@ -2724,7 +2738,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             .filter(|path| is_script(path) && path.starts_with(root))
             .cloned(),
     );
-    for (index, ws) in workspaces.iter().enumerate() {
+    let inputs = |(index, ws): (usize, &Ws)| {
+        let Inputs {
+            mut entries,
+            mut string_files,
+            mut config_texts,
+            mut config_patterns,
+            mut ws_scripts,
+            mut project,
+        } = Inputs::default();
         let files = owned.get(index).map_or_default(Vec::as_slice);
         for (path, rel) in files {
             if ws.entry.iter().any(|p| p.matches(rel))
@@ -2732,10 +2754,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             {
                 _ = entries.insert(path.clone());
             }
-            if ws.project.matches(rel)
-                && let Some(set) = project_sets.get_mut(index)
-            {
-                _ = set.insert(path.clone());
+            if ws.project.matches(rel) {
+                _ = project.insert(path.clone());
             }
         }
         if ws
@@ -2936,6 +2956,23 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 ws_scripts.push((index, script, false));
             }
         }
+        Inputs {
+            entries,
+            string_files,
+            config_texts,
+            config_patterns,
+            ws_scripts,
+            project,
+        }
+    };
+    let found: Vec<Inputs> = workspaces.par_iter().enumerate().map(inputs).collect();
+    for inputs in found {
+        entries.extend(inputs.entries);
+        string_files.extend(inputs.string_files);
+        config_texts.extend(inputs.config_texts);
+        config_patterns.extend(inputs.config_patterns);
+        ws_scripts.extend(inputs.ws_scripts);
+        project_sets.push(inputs.project);
     }
     let mut parsed_scripts: Vec<(usize, scripts::Parsed, bool)> = Vec::new();
     let mut build_scripts: BTreeSet<PathBuf> = BTreeSet::new();
