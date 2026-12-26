@@ -266,3 +266,24 @@ fn a_comment_behind_an_ignored_operand_prints_once() {
         );
     }
 }
+
+#[test]
+fn a_statement_that_starts_with_a_type_cast_is_no_call_of_the_line_above() {
+    for (source, formatted) in [
+        (
+            "foo();\n/** @type {T} */ (await b);\n",
+            "foo()\n;/** @type {T} */ (await b)\n",
+        ),
+        (
+            "foo();\n/** @type {T} */ (/** @type {U} */ (new B()));\n",
+            "foo()\n;/** @type {T} */ (/** @type {U} */ (new B()))\n",
+        ),
+        (
+            "function* f() {\n  foo();\n  /** @type {T} */ (yield b);\n}\n",
+            "function* f() {\n  foo()\n  ;/** @type {T} */ (yield b)\n}\n",
+        ),
+    ] {
+        assert_eq!(format_without_semicolons("a.js", source), formatted);
+        assert_eq!(format_without_semicolons("a.js", formatted), formatted);
+    }
+}
