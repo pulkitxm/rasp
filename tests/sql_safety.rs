@@ -1886,3 +1886,22 @@ fn a_function_that_may_be_of_clickhouse_keeps_its_case_when_no_dialect_is_set() 
     assert_eq!(read(dir.path(), "x/a.sql"), expected);
     assert!(shown(&output).contains("CP03"), "{output:?}");
 }
+
+#[test]
+fn a_config_with_the_templater_of_dbt_says_what_to_do() {
+    let sqlfluff = (".sqlfluff", "[sqlfluff]\ndialect = ansi\ntemplater = dbt\n");
+    let model = ("a.sql", "SELECT a FROM {{ ref('b') }}\n");
+    let dir = project(&[sqlfluff, model]);
+    for command in ["lint", "fmt"] {
+        let output = rasp(dir.path(), &[command, "."]);
+        let hint = "`templater = raw` in a `.sqruff` file";
+        assert!(shown(&output).contains(hint), "{output:?}");
+        assert_eq!(output.status.code(), Some(2));
+    }
+    let sqruff = (".sqruff", "[sqruff]\ntemplater = raw\n");
+    let dir = project(&[sqlfluff, sqruff, model]);
+    for command in ["lint", "fmt"] {
+        let output = rasp(dir.path(), &[command, "."]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+    }
+}

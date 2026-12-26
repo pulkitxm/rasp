@@ -219,7 +219,14 @@ fn allowed_case(codes: &[&str], config: &FluffConfig) -> Case {
 }
 
 fn with_rules(config: &FluffConfig) -> Result<Linter> {
-    let linter = Linter::new(config.clone(), None, None, true).map_err(|e| anyhow!(e))?;
+    let linter = Linter::new(config.clone(), None, None, true).map_err(|reason| {
+        let hint = if reason.starts_with("Unknown templater") {
+            "; `templater = raw` in a `.sqruff` file beside the config lets rasp read around the tags"
+        } else {
+            ""
+        };
+        anyhow!("{reason}{hint}")
+    })?;
     linter
         .set_ruleset(&rules::RULES)
         .map_err(|error| anyhow!("{}", error.value))?;
