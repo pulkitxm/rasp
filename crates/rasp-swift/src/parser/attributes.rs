@@ -32,6 +32,7 @@ pub(super) const DECLARATION_ATTRIBUTES_WITH_SPECIAL_SYNTAX: [Keyword; 20] = [
 pub(super) enum AttributeArgumentMode {
     Required,
     CustomAttribute,
+    TypeAttribute,
     Optional,
     NoArgument,
 }
@@ -70,6 +71,11 @@ impl<'a> Parser<'a> {
             AttributeArgumentMode::Required => true,
             AttributeArgumentMode::CustomAttribute | AttributeArgumentMode::Optional => {
                 self.at_attribute_or_specifier_argument(name_has_trailing_space)
+            }
+            AttributeArgumentMode::TypeAttribute => {
+                self.at_attribute_or_specifier_argument(name_has_trailing_space)
+                    && !(self.language_mode == LanguageMode::Swift5
+                        && self.at_function_type_parameters())
             }
             AttributeArgumentMode::NoArgument => false,
         };
@@ -612,8 +618,18 @@ impl Look<'_> {
         let has_space = self.current.trailing_len > 0;
         self.skip_token();
         if self.at_attribute_or_specifier_argument(has_space) {
+            let before = *self;
             self.skip_single();
+            if self.lookahead().can_parse_function_type_arrow() {
+                *self = before;
+            }
         }
         true
+    }
+
+    fn at_function_type_parameters(&self) -> bool {
+        let mut lookahead = self.lookahead();
+        lookahead.skip_single();
+        lookahead.can_parse_function_type_arrow()
     }
 }

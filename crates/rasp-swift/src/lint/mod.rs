@@ -506,6 +506,21 @@ pub mod tests {
     }
 
     #[test]
+    fn a_function_type_right_after_an_attribute_is_linted() {
+        for declaration in [
+            "let a: @MainActor() -> Bool",
+            "let a: @MainActor(Int, Int) async throws -> Void",
+            "let a: (@MainActor() -> (b: Int?, c: Int?))?",
+            "func a(b: @escaping @MainActor([Int]) -> Void) {}",
+        ] {
+            let source = format!("{declaration}\nlet d = 1 as! Int\n");
+            assert_eq!(findings("force_cast", "{}", &source), ["2:11"], "{source}");
+        }
+        let source = "let a = B<@MainActor() -> Void>(1 as! Int)\n";
+        assert_eq!(findings("force_cast", "{}", source), ["1:35"]);
+    }
+
+    #[test]
     fn the_branch_of_another_compiler_is_not_linted() {
         let source =
             "#if compiler(>=99)\nlet a = <new syntax> as! Int\n#else\nlet a = 1 as! Int\n#endif\n";

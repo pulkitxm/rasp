@@ -506,7 +506,7 @@ impl<'a> Parser<'a> {
                     parser.parse_isolated_attribute_arguments()
                 }),
             Some(Keyword::Convention | Keyword::UOpaqueReturnTypeOf) | None => self
-                .parse_attribute_with(AttributeArgumentMode::CustomAttribute, |parser| {
+                .parse_attribute_with(AttributeArgumentMode::TypeAttribute, |parser| {
                     let arguments = parser.parse_argument_list_elements(
                         PatternContext::None,
                         ExprFlavor::Basic,
