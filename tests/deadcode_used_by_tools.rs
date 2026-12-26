@@ -186,3 +186,29 @@ fn a_package_that_a_tool_knows_by_a_short_name_is_used() {
     ]);
     assert_eq!(found, ["devDependencies idle"]);
 }
+
+#[test]
+fn what_the_browser_or_a_type_argument_uses_is_not_reported() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.ts","dependencies":{"astro":"5"},"scripts":{"build":"astro build"}}"#,
+        ),
+        (
+            "index.ts",
+            "import './element';\nimport * as all from './shapes';\nconsole.log(load<typeof import('./part')>(), all.one);\nrequire.resolve('./worker');\n",
+        ),
+        (
+            "element.ts",
+            "export class First {}\ncustomElements.define('first-x', First);\n@customElement('second-x')\nexport class Second {}\nexport class Idle {}\n",
+        ),
+        ("part.ts", "export const part = 1;\n"),
+        ("shapes.ts", "export const one = 1;\n"),
+        ("worker.ts", "export const run = 1;\n"),
+        (
+            "src/pages/index.astro",
+            "---\nexport const prerender = true;\n---\n<p>text</p>\n",
+        ),
+    ]);
+    assert_eq!(found, ["exports Idle"]);
+}

@@ -644,6 +644,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         imports: Vec::new(),
         globs: Vec::new(),
         strings: Vec::new(),
+        elements: BTreeSet::new(),
         inputs: Vec::new(),
         folders: Vec::new(),
         joined: false,
@@ -673,11 +674,15 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     module.urls = collector.urls;
     module.strings = collector.strings;
     module.augmented = environments(raw);
+    for export in &mut module.exports {
+        let name = export.local.as_ref();
+        export.public |= name.is_some_and(|name| collector.elements.contains(name));
+    }
     module.inputs = collector.inputs;
     module.folders = collector.folders;
     if path
         .extension()
-        .is_some_and(|ext| ext == "svelte" || ext == "mdx")
+        .is_some_and(|ext| ext == "astro" || ext == "svelte" || ext == "mdx")
     {
         module.exports.clear();
     }
@@ -1526,6 +1531,7 @@ struct Collector<'a> {
     imports: Vec<Import>,
     globs: Vec<ImportGlob>,
     strings: Vec<String>,
+    elements: BTreeSet<String>,
     inputs: Vec<Input>,
     folders: Vec<String>,
     joined: bool,
@@ -1850,6 +1856,9 @@ impl<'a> Collector<'a> {
     fn visit_call(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
         let before = self.place;
         self.visit_expression(&call.callee);
+        if let Some(types) = &call.type_arguments {
+            self.visit_ts_type_parameter_instantiation(types);
+        }
         let name = called_name(&call.callee);
         let builds = starts_at_mix(&call.callee);
         for (index, argument) in call.arguments.iter().enumerate() {
@@ -2028,6 +2037,18 @@ impl<'a> Visit<'a> for Collector<'a> {
         walk::walk_variable_declarator(self, it);
     }
 
+    fn visit_class(&mut self, it: &oxc_ast::ast::Class<'a>) {
+        if let Some(id) = &it.id
+            && it.decorators.iter().any(|decorator| {
+                matches!(&decorator.expression, Expression::CallExpression(call)
+                    if call.callee.is_specific_id("customElement"))
+            })
+        {
+            _ = self.elements.insert(id.name.as_str().to_owned());
+        }
+        walk::walk_class(self, it);
+    }
+
     fn visit_import_expression(&mut self, it: &oxc_ast::ast::ImportExpression<'a>) {
         if let Some((specifier, pos)) = literal_specifier(&it.source) {
             self.side_effect(specifier, pos, true);
@@ -2059,6 +2080,13 @@ impl<'a> Visit<'a> for Collector<'a> {
 
     fn visit_call_expression(&mut self, it: &oxc_ast::ast::CallExpression<'a>) {
         self.globs.extend(import_glob(it));
+        if let Expression::StaticMemberExpression(member) = &it.callee
+            && member.object.is_specific_id("customElements")
+            && member.property.name == "define"
+            && let Some(Argument::Identifier(id)) = it.arguments.get(1)
+        {
+            _ = self.elements.insert(id.name.as_str().to_owned());
+        }
         let reads = self.reads;
         if self.collect_strings {
             self.read_stream(it);
@@ -2080,7 +2108,7 @@ impl<'a> Visit<'a> for Collector<'a> {
                 let mock = matches!(property, "requireActual" | "importActual")
                     && (object.is_specific_id("vi") || object.is_specific_id("jest"));
                 if resolve || mock {
-                    self.side_effect(specifier, pos, mock);
+                    self.side_effect(specifier, pos, true);
                 }
             }
         }
