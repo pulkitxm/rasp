@@ -697,3 +697,19 @@ fn a_setting_of_the_daemon_that_is_no_number_is_said() {
         assert!(text(&output).contains(name), "{}", text(&output));
     }
 }
+
+#[test]
+fn a_text_of_the_config_in_a_warning_sends_nothing_to_the_terminal() {
+    let dir = project(&[
+        ("rasp.toml", "[env]\nfiles = [\".env.\\u001bcred\"]\n"),
+        ("package.json", "{\"main\": \"index.js\"}"),
+        ("index.js", "console.log(1);\n"),
+        ("knip.json", "{\"\\u001bcred\": true}"),
+    ]);
+    for args in [["env", "check"], ["deadcode", "."]] {
+        let output = rasp(dir.path(), &args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+        assert!(text(&output).contains("cred"), "{}", text(&output));
+        assert!(!text(&output).contains('\u{1b}'), "{:?}", text(&output));
+    }
+}

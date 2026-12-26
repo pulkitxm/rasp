@@ -601,6 +601,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     let (root, analysis) = analyze_js(args, &target)?;
                     has_workspace |= analysis.has_workspace;
                     for note in &analysis.notes {
+                        let note = crate::audit::static_audit::printable(note.clone());
                         writeln!(err, "warning: {note}")?;
                     }
                     let mut issues = analysis.issues;
