@@ -385,6 +385,10 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
     found
 }
 
+const RANGE: &str = "Only format these lines of one file, both included, such as 10-20. With \
+                     columns, as in 10:1-20:5, Python stops right before the end, and other \
+                     languages format whole lines";
+
 fn command(mode: Mode) -> clap::Command {
     let base = Args::command().bin_name("rasp");
     match mode {
@@ -407,6 +411,7 @@ fn command(mode: Mode) -> clap::Command {
                         "Format files in place: Python with ruff, other languages with \
                          rasp's engines and official tools",
                     )
+                    .mut_arg("range", |arg| arg.help(RANGE).long_help(RANGE))
                     .arg(
                         clap::Arg::new("rasp_list_different")
                             .short('l')
@@ -459,7 +464,13 @@ fn command(mode: Mode) -> clap::Command {
                 })
                 .about(
                     "Lint files: Python with ruff, JavaScript and TypeScript with oxlint, \
-                     other languages with their official tools",
+                     other languages with rasp's engines and official tools",
+                )
+                .arg(
+                    clap::Arg::new("rasp_deny_warnings")
+                        .long("deny-warnings")
+                        .action(clap::ArgAction::SetTrue)
+                        .help("Exit non-zero when warnings are found"),
                 )
                 .arg(
                     clap::Arg::new("rasp_explain")

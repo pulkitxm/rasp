@@ -69,13 +69,16 @@ enum Command {
     Check(CheckArgs),
     #[command(about = "List every rule with its default levels")]
     Rules {
-        #[arg(long)]
+        #[arg(long, help = "Print the rules as JSON")]
         json: bool,
     },
     #[command(about = "Explain one rule")]
-    Explain { rule: String },
+    Explain {
+        #[arg(help = "Rule id, such as trailing-whitespace")]
+        rule: String,
+    },
     #[command(
-        about = "Format files: Python through ruff format with full parity, everything else with the bundled formatters",
+        about = "Format files: Python through ruff format with full parity, other languages with built-in formatters and official tools",
         disable_help_flag = true
     )]
     Fmt {
@@ -83,7 +86,7 @@ enum Command {
         args: Vec<OsString>,
     },
     #[command(
-        about = "Lint files: Python through ruff check with full parity, JS and TS through oxlint",
+        about = "Lint files: Python through ruff check with full parity, JS and TS through oxlint, other languages with built-in linters and official tools",
         disable_help_flag = true
     )]
     Lint {
@@ -265,7 +268,7 @@ enum CacheCommand {
     Stats {
         #[arg(long, help = "Report every repository, not just this one")]
         all: bool,
-        #[arg(long)]
+        #[arg(long, help = "Print the numbers as JSON")]
         json: bool,
     },
     #[command(about = "Delete cached task results and per-file results")]
