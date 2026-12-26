@@ -327,6 +327,32 @@ fn a_repo_without_old_configs_has_nothing_to_migrate() {
 }
 
 #[test]
+fn configs_below_the_top_folder_are_named() {
+    let repo = Repo::new(&[
+        (".flake8", "[flake8]\nmax-line-length = 88\n"),
+        (
+            "backend/setup.cfg",
+            "[metadata]\nname = shop\n\n[flake8]\nmax-line-length = 100\n",
+        ),
+        ("docs/setup.cfg", "[metadata]\nname = docs\n"),
+        ("web/.eslintrc.json", "{}\n"),
+    ]);
+    for args in [
+        &["config", "migrate", "--dry-run"][..],
+        &["config", "migrate"],
+    ] {
+        let out = repo.rasp(args);
+        assert!(
+            out.contains("not read backend/setup.cfg, web/.eslintrc.json: only the configs in the top folder of the repository are imported"),
+            "{out}"
+        );
+    }
+    let only = Repo::new(&[("web/.flake8", "[flake8]\n")]);
+    let out = only.rasp(&["config", "migrate"]);
+    assert!(out.contains("not read web/.flake8: only"), "{out}");
+}
+
+#[test]
 fn package_json_keeps_its_layout_and_its_numbers() {
     let repo = Repo::new(&[(
         "package.json",

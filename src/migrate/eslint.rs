@@ -28,6 +28,10 @@ const SETTINGS: &[&str] = &["react", "jsx-a11y", "next", "jsdoc", "vitest"];
 const SHOWN: usize = 8;
 static EMPTY: std::sync::LazyLock<Map<String, Json>> = std::sync::LazyLock::new(Map::new);
 
+pub(super) fn is_config(name: &str) -> bool {
+    FLAT.contains(&name) || LEGACY.contains(&name)
+}
+
 #[derive(Default)]
 struct Converted {
     plugins: Vec<&'static str>,
