@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn every_lint_of_a_manifest_is_read() {
-        let stderr = "warning: a/Cargo.toml: unused manifest key: package.licens\nwarning: unused dependency `b`\n --> a b/Cargo.toml:7:1\n  |\n7 | b = \"2\"\n  | ^^^^^^^\n  |\n  = note: `cargo::unused_dependencies` is set to `warn` by default\nhelp: consider removing the dependency on `b`\nwarning: unused dependency `c`\r\n --> C:\\a\\Cargo.toml:8:3\r\n  |\nhelp: consider removing the dependency on `c`\nwarning: `a` (manifest) generated 2 warnings\n    Checking a v0.1.0 (/a)\nerror: could not compile `a` (lib) due to 1 previous error\nerror: unknown lint: `x`\n  --> Cargo.toml:12:4\n   = note: `cargo::unknown_lints` is set to `deny` in `[lints]`\nerror: could not finalize `a` (manifest) due to 1 previous error\n";
+        let stderr = "warning: a/Cargo.toml: unused manifest key: package.nosuch\nwarning: unused dependency `b`\n --> a b/Cargo.toml:7:1\n  |\n7 | b = \"2\"\n  | ^^^^^^^\n  |\n  = note: `cargo::unused_dependencies` is set to `warn` by default\nhelp: consider removing the dependency on `b`\nwarning: unused dependency `c`\r\n --> C:\\a\\Cargo.toml:8:3\r\n  |\nhelp: consider removing the dependency on `c`\nwarning: `a` (manifest) generated 2 warnings\n    Checking a v0.1.0 (/a)\nerror: could not compile `a` (lib) due to 1 previous error\nerror: unknown lint: `x`\n  --> Cargo.toml:12:4\n   = note: `cargo::unknown_lints` is set to `deny` in `[lints]`\nerror: could not finalize `a` (manifest) due to 1 previous error\n";
         let found: Vec<String> = told(stderr)
             .iter()
             .map(|told| {
