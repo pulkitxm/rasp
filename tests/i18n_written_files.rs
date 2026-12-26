@@ -144,6 +144,24 @@ fn an_android_catalog_stays_valid_and_has_each_name_once() {
 }
 
 #[test]
+fn a_strings_file_keeps_its_blank_lines() {
+    let en = "\"a\" = \"Good day\";\n\"b\" = \"Bye now\";\n";
+    let de = "\"b\" = \"Ade\";\n\n/* a */\n\n  \"a\" = \"\";\n";
+    let found = written(
+        &[
+            ("en.lproj/Localizable.strings", en),
+            ("de.lproj/Localizable.strings", de),
+        ],
+        "{\"de\": {\"Localizable:a\": \"Guten Tag\"}}",
+        "de.lproj/Localizable.strings",
+    );
+    assert_eq!(
+        found,
+        "\"b\" = \"Ade\";\n\n/* a */\n\n  \"a\" = \"Guten Tag\";\n"
+    );
+}
+
+#[test]
 fn an_android_array_gets_its_items() {
     let en = "<resources>\n    <string-array name=\"days\">\n        <item>Monday</item>\n        <item>Tuesday</item>\n        <item>Friday</item>\n    </string-array>\n    <string-array name=\"sizes\">\n        <item>Small</item>\n        <item>Large</item>\n    </string-array>\n</resources>\n";
     let de = "<resources>\n    <string-array name=\"days\">\n        <item>Montag</item>\n        <item/>\n    </string-array>\n</resources>\n";

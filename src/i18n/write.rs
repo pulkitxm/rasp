@@ -569,11 +569,12 @@ fn strings(existing: &str, additions: &[(String, Message)]) -> Result<String> {
         let value = strings_escape(&message_text(message)?);
         let line = format!("\"{}\" = \"{value}\";", strings_escape(key));
         let re = regex::Regex::new(&format!(
-            r#"(?m)^\s*"{}"\s*=\s*"(?:[^"\\]|\\.)*"\s*;"#,
+            r#"(?m)^([ \t]*)"{}"\s*=\s*"(?:[^"\\]|\\.)*"\s*;"#,
             regex::escape(&strings_escape(key))
         ))?;
         if re.is_match(&text) {
-            text = re.replace(&text, regex::NoExpand(&line)).into_owned();
+            let kept = |found: &regex::Captures<'_>| format!("{}{line}", &found[1]);
+            text = re.replace(&text, kept).into_owned();
         } else {
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');
