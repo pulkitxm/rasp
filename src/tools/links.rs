@@ -293,16 +293,16 @@ pub(crate) fn lint(
     if track {
         base.push("--verbose".to_owned());
     }
-    let roots = crate::schema::fetch::root_file()?;
+    let reports = crate::crash::folder()?;
+    let roots = crate::schema::fetch::root_file(reports.path())?;
     let settings: Vec<_> = roots
         .iter()
-        .map(|file| ("SSL_CERT_FILE", file.path()))
+        .map(|file| ("SSL_CERT_FILE", file.as_path()))
         .collect();
     let mut found = Vec::new();
     let mut headings = HashMap::new();
     let started = SystemTime::now();
     let mut targets: BTreeMap<String, BTreeSet<Target>> = BTreeMap::new();
-    let reports = tempfile::tempdir()?;
     let written = reports.path().join("report.json");
     base.push(format!("--output={}", written.display()));
     for chunk in files.chunks(256) {

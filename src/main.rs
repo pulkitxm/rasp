@@ -27,6 +27,7 @@ mod config;
 mod confined;
 #[cfg(windows)]
 mod cradle;
+mod crash;
 mod daemon;
 mod deadcode;
 mod diagnostic;
@@ -115,28 +116,40 @@ fn main() -> ExitCode {
         drop(writeln!(std::io::stderr().lock(), "rasp: {error}"));
         return ExitCode::from(2);
     }
-    footer::start();
-    let mut args = std::env::args_os();
-    let command = args.nth(1);
-    if command.as_ref().is_some_and(|command| command == "grep") {
-        return cli::grep(args.collect());
+    #[cfg(any(feature = "php", feature = "sql"))]
+    if let Some(code) = help() {
+        return code;
     }
+    crash::watch();
+    crash::settle(run())
+}
+
+#[cfg(any(feature = "php", feature = "sql"))]
+fn help() -> Option<ExitCode> {
+    let command = std::env::args_os().nth(1)?;
     #[cfg(feature = "php")]
-    if command
-        .as_ref()
-        .is_some_and(|command| command == tools::php_format::CHILD)
-    {
-        return match tools::php_format::serve() {
+    if command == tools::php_format::CHILD {
+        return Some(match tools::php_format::serve() {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));
                 ExitCode::from(2)
             }
-        };
+        });
     }
     #[cfg(feature = "sql")]
-    if command.is_some_and(|command| command == tools::SQL_HELPER) {
-        return tools::serve_sql();
+    if command == tools::SQL_HELPER {
+        return Some(tools::serve_sql());
+    }
+    None
+}
+
+fn run() -> ExitCode {
+    footer::start();
+    let mut args = std::env::args_os();
+    let command = args.nth(1);
+    if command.as_ref().is_some_and(|command| command == "grep") {
+        return cli::grep(args.collect());
     }
     if cfg!(windows) {
         enter_real_folder();

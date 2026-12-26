@@ -36,7 +36,7 @@ impl Probe {
 
 impl Mirror {
     pub(crate) fn new(files: &[(&Path, &str)]) -> Result<Self> {
-        let dir = crate::child::private_temp_folder()?;
+        let dir = crate::crash::folder()?;
         let targets = files
             .iter()
             .map(|(path, _)| Ok(mirrored(&std::path::absolute(path)?)))

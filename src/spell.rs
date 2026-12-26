@@ -426,6 +426,47 @@ mod checker {
             .collect()
     }
 
+    const ENGINE: &str = "spell";
+
+    fn fixed_before(path: &Path) -> Option<usize> {
+        rasp_crash::kept(ENGINE, path)?.parse().ok()
+    }
+
+    #[derive(Default)]
+    struct Fixes {
+        files: AtomicUsize,
+        applied: AtomicUsize,
+        unsaved: std::sync::Mutex<Vec<engine::ToolFailure>>,
+    }
+
+    impl Fixes {
+        fn recall(&self, path: &Path) {
+            if let Some(before) = fixed_before(path) {
+                _ = self.files.fetch_add(1, Ordering::Relaxed);
+                _ = self.applied.fetch_add(before, Ordering::Relaxed);
+            }
+        }
+
+        fn settle(&self, path: &Path, count: usize) {
+            if fixed_before(path).is_none() {
+                _ = self.files.fetch_add(1, Ordering::Relaxed);
+            }
+            _ = self.applied.fetch_add(count, Ordering::Relaxed);
+        }
+
+        fn fail(&self, path: &Path, error: std::io::Error) {
+            let error = engine::Unsaved::new(path, error).into();
+            push(&self.unsaved, engine::ToolFailure::new("spell", &error));
+        }
+    }
+
+    fn noted(path: &Path, count: usize, text: String, updated: &str) -> Fix {
+        let place = path.to_path_buf();
+        let fixes = fixed_before(path).unwrap_or(0) + count;
+        Fix::new(path, text, updated)
+            .and_then(move || rasp_crash::keep(ENGINE, &place, fixes.to_string()))
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "reads, fixes and reports in one parallel pass"
@@ -440,20 +481,11 @@ mod checker {
         let files = engine::scoped_files(&scopes);
         let done = AtomicUsize::new(0);
         let unread = AtomicUsize::new(0);
-        let fixed_files = AtomicUsize::new(0);
-        let fixes_applied = AtomicUsize::new(0);
+        let crashed = AtomicUsize::new(0);
+        let repairs = Fixes::default();
         let too_big = std::sync::Mutex::new(Vec::new());
         let left_out = std::sync::Mutex::new(Vec::new());
-        let unsaved = std::sync::Mutex::new(Vec::new());
         let linked = std::sync::Mutex::new(Vec::new());
-        let fail = |path: &Path, error| {
-            let error = engine::Unsaved::new(path, error).into();
-            push(&unsaved, engine::ToolFailure::new("spell", &error));
-        };
-        let settle = |count| {
-            _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-            _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-        };
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
             .flat_map_iter(|(scope, path)| {
@@ -461,6 +493,11 @@ mod checker {
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
+                repairs.recall(path);
+                let Some(_working) = rasp_crash::working(ENGINE, path) else {
+                    _ = crashed.fetch_add(1, Ordering::Relaxed);
+                    return Vec::new();
+                };
                 let home = &scope.group.home;
                 let rel = home.rel(path);
                 let level = scope.plan.engine_level(RULE, &rel);
@@ -515,20 +552,15 @@ mod checker {
                     let Some((count, text, updated)) = fixed(keeps, path, &rel, &resolved) else {
                         return cached;
                     };
-                    let is_written = match engine::overwrite_unless_linked(
-                        path,
-                        &text,
-                        &updated,
-                        crate::keep::Change::Content,
-                    ) {
+                    let fix = noted(path, count, text, &updated);
+                    let change = crate::keep::Change::Content;
+                    let is_written = match engine::overwrite_unless_linked(&fix, change) {
                         Ok(is_written) => is_written,
                         Err(error) => {
-                            fail(path, error);
+                            repairs.fail(path, error);
                             return cached;
                         }
                     };
-                    let fix =
-                        (!is_written).then(|| Fix::new(path.as_path(), text, updated.as_str()));
                     let left = diagnose(
                         keeps,
                         path,
@@ -541,10 +573,10 @@ mod checker {
                             lossless: true,
                         }),
                     );
-                    let Some(fix) = fix else {
-                        settle(count);
+                    if is_written {
+                        repairs.settle(path, count);
                         return left;
-                    };
+                    }
                     let held = (count, from_root(left), from_root(cached));
                     push(&linked, Linked { fix, held });
                     Vec::new()
@@ -563,11 +595,11 @@ mod checker {
         for ((count, fixed, left), path, written) in update_linked(linked, examined) {
             diagnostics.extend(match written {
                 Ok(()) => {
-                    settle(count);
+                    repairs.settle(&path, count);
                     fixed
                 }
                 Err(error) => {
-                    fail(&path, error);
+                    repairs.fail(&path, error);
                     left
                 }
             });
@@ -577,9 +609,10 @@ mod checker {
         let mut notes = unlocked(too_big);
         notes.sort();
         let mut skipped = unlocked(left_out);
-        let files_checked = files.len() - skipped.len() - unread.into_inner();
+        let files_checked =
+            files.len() - skipped.len() - unread.into_inner() - crashed.into_inner();
         let mut failed = crate::skipped::failures("spell");
-        failed.extend(unlocked(unsaved));
+        failed.extend(unlocked(repairs.unsaved));
         skipped.extend(crate::skipped::reported(request.root));
         skipped.sort();
         crate::lsp::details::notes(&notes);
@@ -590,8 +623,8 @@ mod checker {
             diagnostics,
             files_checked,
             files_failed: 0,
-            files_fixed: fixed_files.into_inner(),
-            fixes_applied: fixes_applied.into_inner(),
+            files_fixed: repairs.files.into_inner(),
+            fixes_applied: repairs.applied.into_inner(),
             duration: started.elapsed(),
         })
     }

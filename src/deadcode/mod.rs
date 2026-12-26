@@ -24,6 +24,8 @@ pub(crate) use self::units::{Unit, units};
 use crate::style::plural;
 use crate::write::Fix;
 
+const ENGINE: &str = "deadcode";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Lang {
     Js,

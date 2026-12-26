@@ -6,6 +6,8 @@ use rayon::iter::{IntoParallelIterator as _, IntoParallelRefIterator as _, Paral
 
 use super::rust::is_rust;
 
+pub(super) const MODULES: &str = "rustfmt modules";
+
 const TARGET_FOLDERS: &[(&str, &str)] = &[
     ("bin", "src/bin"),
     ("test", "tests"),
@@ -198,7 +200,7 @@ impl Scope {
         let may_skip = files.par_iter().any(|file| {
             read(file).is_some_and(|text| {
                 may_skip_modules(&text) && {
-                    let modules = declared_modules(&text);
+                    let modules = modules_of(file, &text);
                     modules.opts_out || !modules.skipped.is_empty()
                 }
             })
@@ -209,7 +211,7 @@ impl Scope {
         let mut known: BTreeMap<PathBuf, Modules> = files
             .into_par_iter()
             .filter_map(|file| {
-                let modules = declared_modules(&read(&file)?);
+                let modules = modules_of(&file, &read(&file)?);
                 Some((file, modules))
             })
             .collect();
@@ -250,6 +252,10 @@ impl Scope {
     }
 }
 
+fn modules_of(file: &Path, text: &str) -> Modules {
+    rasp_crash::working(MODULES, file).map_or_default(|_working| declared_modules(text))
+}
+
 fn read(file: &Path) -> Option<String> {
     crate::engine::read_text(file).ok()
 }
@@ -258,7 +264,7 @@ fn declared_in(file: &Path, known: &mut BTreeMap<PathBuf, Modules>) -> Option<Mo
     if let Some(modules) = known.get(file) {
         return Some(modules.clone());
     }
-    let modules = declared_modules(&read(file)?);
+    let modules = modules_of(file, &read(file)?);
     drop(known.insert(file.to_path_buf(), modules.clone()));
     Some(modules)
 }

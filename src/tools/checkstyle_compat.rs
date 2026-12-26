@@ -27,7 +27,7 @@ pub(crate) fn adapt(
     let Some(mut error) = load(config)? else {
         return Ok(None);
     };
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let adapted = dir.path().join("checkstyle.xml");
     let mut text = std::fs::read_to_string(config)?;
     let english = in_english(&text);

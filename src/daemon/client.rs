@@ -57,6 +57,7 @@ fn off(variable: &str) -> bool {
 
 fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
     if request.fix
+        || !rasp_crash::crashes().is_empty()
         || !request.tree.home(request.root).is_ok_and(|home| {
             home.config.daemon.enabled && !names_an_excluded_project(request, &home)
         })

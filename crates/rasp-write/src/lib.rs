@@ -27,8 +27,10 @@ use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::time::Duration;
+use std::sync::{
+    Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError,
+};
+use std::time::{Duration, Instant};
 
 use tempfile::{NamedTempFile, TempPath};
 
@@ -38,8 +40,8 @@ pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read,
 pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
 pub use crate::names::{
-    Fix, disputes, is_linked, names_of_linked, refuse, update_all, update_linked,
-    update_unless_linked,
+    Fix, disputes, is_linked, names_of_linked, refuse, save_unless_linked, update_all,
+    update_linked, update_unless_linked,
 };
 pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
@@ -119,6 +121,29 @@ pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
     let blocked = WRITING.write().unwrap_or_else(PoisonError::into_inner);
     room::abandon();
     blocked
+}
+
+pub fn block_within(patience: Duration) -> Option<RwLockWriteGuard<'static, ()>> {
+    let blocked = lock_within(&WRITING, patience)?;
+    room::abandon();
+    Some(blocked)
+}
+
+pub fn lock_within(lock: &RwLock<()>, patience: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
+    let asked = Instant::now();
+    loop {
+        match lock.try_write() {
+            Ok(locked) => return Some(locked),
+            Err(TryLockError::Poisoned(locked)) => return Some(locked.into_inner()),
+            Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
+pub fn undivided<T>(work: impl FnOnce() -> T) -> T {
+    let _writing = writing();
+    work()
 }
 
 enum Found {
@@ -238,10 +263,22 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    update_and(path, read, contents, || {})
+}
+
+pub fn update_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
     let read = Some(read.as_ref());
-    put(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)
-        .map(drop)
-        .inspect_err(|_| note_unsaved(path))
+    undivided(|| {
+        _ = put_now(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)?;
+        written();
+        Ok(())
+    })
+    .inspect_err(|_| note_unsaved(path))
 }
 
 static UNSAVED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
@@ -204,10 +204,8 @@ impl Platform {
     fn told(root: &Path, online: bool, target: Option<&str>, flags: &[String]) -> Option<Self> {
         let rustc = program("RUSTC", "rustc")?;
         let run = |args: &[&str]| {
-            let output = from_toolchain(&rustc, online)
-                .args(args)
-                .current_dir(root)
-                .output();
+            let mut command = from_toolchain(&rustc, online);
+            let output = crate::child::unlimited(command.args(args).current_dir(root));
             let output = output.ok().filter(|output| output.status.success())?;
             String::from_utf8(output.stdout).ok()
         };
@@ -1186,15 +1184,12 @@ impl Span {
 }
 
 fn ignored(root: &Path, path: &Path) -> bool {
-    Command::new("git")
-        .arg("check-ignore")
-        .arg("-q")
+    let mut command = Command::new("git");
+    _ = command
+        .args(["check-ignore", "-q"])
         .arg(path)
-        .current_dir(root)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .current_dir(root);
+    crate::child::unlimited(&mut command).is_ok_and(|output| output.status.success())
 }
 
 fn private_target(root: &Path, workspace: &Path, target: &Path) -> Option<PathBuf> {

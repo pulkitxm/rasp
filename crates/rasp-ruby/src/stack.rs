@@ -19,11 +19,14 @@ pub fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Option<T> {
     thread::scope(|scope| {
         let thread = thread::Builder::new()
             .stack_size(LARGE)
-            .spawn_scoped(scope, || {
-                MAX_NESTING.set(DEEP);
-                let done = work();
-                (done, take_given_up())
-            })
+            .spawn_scoped(
+                scope,
+                rasp_crash::carried(|| {
+                    MAX_NESTING.set(DEEP);
+                    let done = work();
+                    (done, take_given_up())
+                }),
+            )
             .ok()?;
         let (done, gave_up) = thread
             .join()

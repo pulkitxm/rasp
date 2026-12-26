@@ -277,7 +277,7 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
         let hidden = without.tests.keys().map(|test| (test, "")).collect();
         let replaced: BTreeMap<&str, BTreeMap<&PathBuf, &str>> =
             BTreeMap::from([("Replace", hidden)]);
-        let overlay = tempfile::NamedTempFile::new()?;
+        let overlay = crate::crash::file()?;
         serde_json::to_writer(&overlay, &replaced)?;
         let overlay = overlay.path().to_string_lossy();
         for names in without.names.chunks(PACKAGES_PER_RUN) {

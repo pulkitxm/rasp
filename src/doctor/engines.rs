@@ -331,7 +331,7 @@ fn oxlint(
     ignored: &[String],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let file = dir.path().join("oxlintrc.json");
     std::fs::write(&file, serde_json::to_vec(config)?)?;
     let mut args: Vec<OsString> = vec![
@@ -389,7 +389,7 @@ fn ruff_config(effective: &Effective) -> Result<String> {
 }
 
 fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Diagnostic>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let config = dir.path().join("ruff.toml");
     std::fs::write(&config, ruff_config(effective)?)?;
     let mut found = Vec::new();
@@ -404,15 +404,21 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             .stdin(std::process::Stdio::null())
             .output()?;
         let text = String::from_utf8_lossy(&output.stdout);
+        let reason = String::from_utf8_lossy(&output.stderr);
+        if !output.status.success() && text.trim().is_empty() {
+            bail!("ruff failed: {}", reason.trim());
+        }
+        let (diagnostics, failed) = crate::pipeline::parse_lint(&text, root, root)
+            .context("ruff printed output rasp cannot read")?;
+        if let Some(failure) = failed
+            .iter()
+            .find(|failure| failure.problem != crate::engine::Problem::Unread)
+        {
+            bail!("ruff failed: {}", failure.message);
+        }
         if !output.status.success() {
-            let reason = String::from_utf8_lossy(&output.stderr);
-            if text.trim().is_empty() {
-                bail!("ruff failed: {}", reason.trim());
-            }
             write!(rasp_write::stderr().lock(), "{reason}")?;
         }
-        let (diagnostics, _) = crate::pipeline::parse_lint(&text, root, root)
-            .context("ruff printed output rasp cannot read")?;
         found.extend(diagnostics.into_iter().map(|mut diagnostic| {
             let code = diagnostic.rule.trim_start_matches("ruff/");
             diagnostic.severity = effective.ruff_level(code);

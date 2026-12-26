@@ -388,6 +388,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 fn fix_and_save(root: &Path, file: &Path) -> Fixed {
     let mut fixed = Fixed::default();
+    let Some(_working) = rasp_crash::working(SQRUFF, file) else {
+        return fixed;
+    };
     let Ok(text) = rasp_write::read_to_string(file) else {
         return fixed;
     };
@@ -490,6 +493,11 @@ const MOST_RUNS: usize = 5;
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
     let replies = largest_first(files, PathBuf::as_path, |file| {
         let path = crate::engine::relative(root, file);
+        if let Some(reason) = rasp_crash::left_out(SQRUFF, file) {
+            rasp_crash::tell(SQRUFF, file);
+            return (path, Reply::Crashed(reason));
+        }
+        let _working = rasp_crash::working(SQRUFF, file);
         let reply = rasp_write::read_to_string(file).map_or_else(
             |error| Reply::Failed(error.to_string()),
             |text| {

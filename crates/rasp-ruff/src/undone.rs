@@ -2,6 +2,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use rasp_write::Fix;
 use ruff_linter::source_kind::SourceError;
 use ruff_notebook::NotebookError;
 
@@ -51,12 +52,7 @@ pub(crate) fn unsaved(path: &Path, error: &io::Error) {
     );
 }
 
-pub(crate) fn save(
-    path: &Path,
-    read: impl AsRef<[u8]>,
-    contents: impl Into<Vec<u8>>,
-    unwritten: &Unwritten,
-) -> io::Result<()> {
-    crate::linked::update(path, read.as_ref(), contents, unwritten)
-        .inspect_err(|error| unsaved(path, error))
+pub(crate) fn save(fix: Fix, unwritten: &Unwritten) -> io::Result<()> {
+    let path = fix.path.clone();
+    crate::linked::update(fix, unwritten).inspect_err(|error| unsaved(&path, error))
 }

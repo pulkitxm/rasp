@@ -1217,7 +1217,7 @@ pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<Linted> {
 }
 
 fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<Linted> {
-    let report = tempfile::NamedTempFile::new()?.into_temp_path();
+    let report = crate::crash::file()?.into_temp_path();
     let mut args: Vec<OsString> = ["--output-format", "json", "--output-file"]
         .into_iter()
         .map(OsString::from)

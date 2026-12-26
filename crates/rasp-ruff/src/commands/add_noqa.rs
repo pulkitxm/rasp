@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use log::{debug, error};
+use rasp_write::Fix;
 #[cfg(not(target_family = "wasm"))]
 use rayon::prelude::*;
 
@@ -95,6 +96,7 @@ pub(crate) fn add_noqa(
             if is_excluded(resolved_file, settings, &settings.linter.exclude) {
                 return Ok(0);
             }
+            let _reading = rasp_crash::reading(crate::diagnostics::ENGINE, path);
             let source_kind = match SourceKind::from_path(path, source_type) {
                 Ok(Some(source_kind)) => source_kind,
                 Ok(None) => return Ok(0),
@@ -266,7 +268,7 @@ fn add_suppressions_to_path(
         crate::diagnostics::mark_refused();
         return Ok(0);
     }
-    save(path, contents, output, unwritten)?;
+    save(Fix::new(path, contents, output), unwritten)?;
     Ok(by_line.len())
 }
 

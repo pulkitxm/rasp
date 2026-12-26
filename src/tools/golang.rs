@@ -168,12 +168,8 @@ fn platform(go: Option<&Path>, root: &Path) -> rasp_go::Platform {
         .and_then(|go| {
             let mut command = Command::new(go);
             stay_offline(&mut command);
-            command
-                .arg("env")
-                .args(NAMES)
-                .current_dir(root)
-                .output()
-                .ok()
+            _ = command.arg("env").args(NAMES).current_dir(root);
+            crate::child::unlimited(&mut command).ok()
         })
         .filter(|output| output.status.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
@@ -212,6 +208,9 @@ fn vet_package(
     dir: &Path,
     files: &[&PathBuf],
 ) -> Vec<Found> {
+    let Some(_working) = rasp_crash::working(VET, dir) else {
+        return Vec::new();
+    };
     let Ok(texts) = go_sources(dir) else {
         return Vec::new();
     };
@@ -262,6 +261,7 @@ fn module_of(folder: &Path) -> Option<PathBuf> {
 }
 
 pub(super) const COMPILE: &str = "govet/compile";
+const VET: &str = "go vet";
 const COMMENTS: [&str; 2] = ["govet/buildtag", "govet/directive"];
 
 pub(super) fn waits_for_the_build(reason: &str) -> bool {
@@ -331,9 +331,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     let go = go_binary();
     let platform: Platform<'_> = LazyLock::new(Box::new(|| platform(go.as_deref(), root)));
     vet_without_types(&platform, root, &outside, &mut linted);
-    linted
-        .skipped
-        .extend(outside.iter().map(|file| skip(root, file, OUTSIDE)));
+    linted.skipped.extend(
+        outside
+            .iter()
+            .filter(|file| !is_lost(file))
+            .map(|file| skip(root, file, OUTSIDE)),
+    );
     let mut without_go = Vec::new();
     for (dir, sources) in modules {
         let manifest = dir.join("go.mod");
@@ -376,6 +379,23 @@ fn skip(root: &Path, file: &Path, reason: &str) -> Skipped {
     Skipped::new(&crate::engine::relative(root, file), reason)
 }
 
+fn left_out(root: &Path, path: &Path) -> Option<FileFailure> {
+    let reason = rasp_crash::left_out(VET, path)?;
+    rasp_crash::tell(VET, path);
+    Some(FileFailure {
+        tool: VET,
+        path: Some(crate::engine::relative(root, path))
+            .filter(|path| !path.is_empty())
+            .unwrap_or_else(|| ".".to_owned()),
+        reason,
+    })
+}
+
+fn is_lost(file: &Path) -> bool {
+    file.parent()
+        .is_some_and(|dir| rasp_crash::left_out(VET, dir).is_some())
+}
+
 fn vet_without_types(
     platform: &Platform<'_>,
     root: &Path,
@@ -398,6 +418,13 @@ fn vet_without_types(
         .filter(|item| item.rule == COMPILE)
         .map(|item| (item.path.clone(), item.line))
         .collect();
+    linted
+        .failed
+        .extend(dirs.keys().filter_map(|dir| left_out(root, dir)));
+    let lost = sources.iter().filter(|file| is_lost(file));
+    linted
+        .unlinted
+        .extend(lost.map(|file| crate::engine::relative(root, file)));
     linted.found.par_extend(
         dirs.into_par_iter()
             .flat_map_iter(|(dir, files)| vet_package(platform, root, dir, &files))
@@ -480,9 +507,7 @@ fn lint_module(
     let mut vetted = match vetted {
         Ok(vetted) => vetted,
         Err(error) => {
-            linted
-                .failed
-                .push(failure(root, module.dir, "go vet", &error));
+            linted.failed.push(failure(root, module.dir, VET, &error));
             linted
                 .unlinted
                 .extend(sources.iter().map(|file| skip(root, file, "").path));
@@ -562,7 +587,7 @@ fn lint_module(
         vetted
             .problems
             .into_iter()
-            .map(|problem| failure(root, module.dir, "go vet", &anyhow!(problem))),
+            .map(|problem| failure(root, module.dir, VET, &anyhow!(problem))),
     );
     if !is_loaded || is_left {
         return;

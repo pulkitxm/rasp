@@ -4,10 +4,10 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
+use crate::EVERY_NAME;
 use crate::free::let_the_waiting_go_first;
-use crate::names::{Fix, put_unless_linked, together};
+use crate::names::{Fix, put_fix, put_unless_linked, together};
 use crate::room::Rooms;
-use crate::{EVERY_NAME, put};
 
 const THREADS: usize = 64;
 const OPEN_FILES_FOR_EACH: usize = 8;
@@ -67,11 +67,17 @@ impl Writers {
     }
 
     pub fn update(&self, path: &Path, read: impl Into<Vec<u8>>, contents: impl Into<Vec<u8>>) {
-        let job = Fix {
-            path: path.to_path_buf(),
-            read: read.into(),
-            contents: contents.into(),
-        };
+        self.update_and(path, read, contents, || {});
+    }
+
+    pub fn update_and(
+        &self,
+        path: &Path,
+        read: impl Into<Vec<u8>>,
+        contents: impl Into<Vec<u8>>,
+        written: impl Fn() + Send + Sync + 'static,
+    ) {
+        let job = Fix::new(path, read, contents).and_then(written);
         let mut threads = lock(&self.threads);
         if threads.len() < self.most {
             let desk = Arc::clone(&self.desk);
@@ -157,15 +163,10 @@ impl Desk {
     }
 
     fn put(&self, job: &Fix) -> io::Result<()> {
-        let Fix {
-            path,
-            read,
-            contents,
-        } = job;
         if self.merges {
-            return put(&self.rooms, path, Some(read), contents, EVERY_NAME).map(drop);
+            return put_fix(&self.rooms, job, EVERY_NAME).map(drop);
         }
-        if !put_unless_linked(&self.rooms, path, read, contents, false)? {
+        if !put_unless_linked(&self.rooms, job, false)? {
             lock(&self.linked).push(job.clone());
         }
         Ok(())

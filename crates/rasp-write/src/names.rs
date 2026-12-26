@@ -1,18 +1,32 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::platform::{Identity, Seen};
 use crate::room::Rooms;
 use crate::writers::{lock, most_threads};
-use crate::{EVERY_NAME, Manner, Names, Put, changed, note_unsaved, put};
+use crate::{EVERY_NAME, Manner, Names, Put, changed, note_unsaved, put_now, undivided};
+
+#[derive(Clone)]
+struct Note(Arc<dyn Fn() + Send + Sync>);
+
+impl std::panic::UnwindSafe for Note {}
+
+impl std::panic::RefUnwindSafe for Note {}
+
+impl std::fmt::Debug for Note {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Note")
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Fix {
     pub path: PathBuf,
     pub read: Vec<u8>,
     pub contents: Vec<u8>,
+    written: Option<Note>,
 }
 
 impl Fix {
@@ -25,6 +39,19 @@ impl Fix {
             path: path.into(),
             read: read.into(),
             contents: contents.into(),
+            written: None,
+        }
+    }
+
+    #[must_use]
+    pub fn and_then(mut self, written: impl Fn() + Send + Sync + 'static) -> Self {
+        self.written = Some(Note(Arc::new(written)));
+        self
+    }
+
+    fn is_written(&self) {
+        if let Some(Note(written)) = &self.written {
+            written();
         }
     }
 }
@@ -48,28 +75,29 @@ pub fn update_unless_linked(
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
 ) -> io::Result<bool> {
-    put_unless_linked(
-        &Rooms::default(),
-        path,
-        read.as_ref(),
-        contents.as_ref(),
-        true,
-    )
-    .inspect_err(|_| note_unsaved(path))
+    save_unless_linked(&Fix::new(path, read.as_ref(), contents.as_ref()))
 }
 
-pub(crate) fn put_unless_linked(
-    rooms: &Rooms,
-    path: &Path,
-    read: &[u8],
-    contents: &[u8],
-    merges: bool,
-) -> io::Result<bool> {
+pub fn save_unless_linked(fix: &Fix) -> io::Result<bool> {
+    put_unless_linked(&Rooms::default(), fix, true).inspect_err(|_| note_unsaved(&fix.path))
+}
+
+pub(crate) fn put_fix(rooms: &Rooms, fix: &Fix, manner: Manner) -> io::Result<Put> {
+    undivided(|| {
+        let put = put_now(rooms, &fix.path, Some(&fix.read), &fix.contents, manner)?;
+        if put == Put::Done {
+            fix.is_written();
+        }
+        Ok(put)
+    })
+}
+
+pub(crate) fn put_unless_linked(rooms: &Rooms, fix: &Fix, merges: bool) -> io::Result<bool> {
     let manner = Manner {
         merges,
         names: Names::Leave,
     };
-    put(rooms, path, Some(read), contents, manner).map(|done| done == Put::Done)
+    put_fix(rooms, fix, manner).map(|done| done == Put::Done)
 }
 
 pub fn update_all<'a>(
@@ -80,7 +108,7 @@ pub fn update_all<'a>(
     let mut linked = Vec::new();
     let mut written: Vec<io::Result<()>> = Vec::new();
     for (index, fix) in fixes.iter().enumerate() {
-        let done = put_unless_linked(&rooms, &fix.path, &fix.read, &fix.contents, true);
+        let done = put_unless_linked(&rooms, fix, true);
         if matches!(done, Ok(false)) {
             linked.push((index, fix));
         }
@@ -176,6 +204,7 @@ pub fn refuse(fix: &Fix, other: &Path) -> io::Result<()> {
 fn settled(fix: &Fix, other: &Path) -> io::Result<()> {
     let now = std::fs::read(&fix.path)?;
     if now == fix.contents {
+        fix.is_written();
         Ok(())
     } else if now == fix.read {
         Err(disputed(other))
@@ -255,6 +284,7 @@ impl File<'_> {
         }
         if self.fixes.iter().any(|fix| fix.read != first.read) {
             return if std::fs::read(&first.path)? == first.contents {
+                self.fixes.iter().for_each(|fix| fix.is_written());
                 Ok(())
             } else {
                 Err(changed())
@@ -264,14 +294,12 @@ impl File<'_> {
             merges,
             ..EVERY_NAME
         };
-        put(
-            rooms,
-            &first.path,
-            Some(&first.read),
-            &first.contents,
-            manner,
-        )
-        .map(drop)
+        undivided(|| {
+            let read = Some(first.read.as_slice());
+            _ = put_now(rooms, &first.path, read, &first.contents, manner)?;
+            self.fixes.iter().for_each(|fix| fix.is_written());
+            Ok(())
+        })
     }
 }
 

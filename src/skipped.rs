@@ -254,6 +254,29 @@ pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
     _ = enter(&UNSAVED, path, error);
 }
 
+pub(crate) type Noted = [Vec<(serde_json::Value, String)>; 5];
+
+const NOTED: [&Ledger; 5] = [&REPORTED, &LEFT_OUT, &UNREAD, &UNCHECKED, &UNSAVED];
+
+pub(crate) fn noted() -> Noted {
+    NOTED.map(|ledger| {
+        entries(ledger)
+            .into_iter()
+            .map(|(path, reason)| (rasp_crash::exact::to_json(&path), reason))
+            .collect()
+    })
+}
+
+pub(crate) fn note_again(noted: Noted) {
+    for (ledger, noted) in NOTED.into_iter().zip(noted) {
+        for (path, reason) in noted {
+            if let Some(path) = rasp_crash::exact::from_json(&path) {
+                _ = enter(ledger, &path, &reason);
+            }
+        }
+    }
+}
+
 pub(crate) fn is_closed(path: &Path, error: &std::io::Error) -> bool {
     let closed = error.kind() == std::io::ErrorKind::PermissionDenied;
     if closed {
@@ -514,7 +537,8 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
 }
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
-    if enter(&REPORTED, path, reason) {
+    rasp_crash::wait_if_stopped();
+    if enter(&REPORTED, path, reason) && crate::crash::first_time("skipped", path) {
         let note = format!("skipped {}: {reason}", shown(path));
         drop(writeln!(rasp_write::stderr().lock(), "warning: {note}"));
         crate::lsp::details::unchecked(note, true);
@@ -537,12 +561,16 @@ pub(crate) fn walk_error(error: &ignore::Error) {
         }
         ignore::Error::Partial(errors) => errors.iter().for_each(walk_error),
         ignore::Error::Loop { child, .. } => walk_warning(child, &"it is a symlink loop"),
-        other => drop(writeln!(rasp_write::stderr().lock(), "warning: {other}")),
+        other => {
+            rasp_crash::wait_if_stopped();
+            crate::crash::say_once(&format!("warning: {other}"));
+        }
     }
 }
 
 fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
-    if enter(&WALK, path, reason) {
+    rasp_crash::wait_if_stopped();
+    if enter(&WALK, path, reason) && crate::crash::first_time("not walked", path) {
         drop(writeln!(
             rasp_write::stderr().lock(),
             "warning: {}: {reason}",
@@ -616,6 +644,18 @@ mod tests {
             ))),
         };
         assert_eq!(reason(&error), "permission denied");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_noted_file_keeps_a_name_that_is_not_utf_8() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let odd = Path::new(std::ffi::OsStr::from_bytes(b"/noted/\xe9.py"));
+        unread(odd, &std::io::ErrorKind::PermissionDenied.into());
+        note_again(noted());
+        let paths = entries(&UNREAD).into_iter().map(|(path, _)| path);
+        let found: Vec<PathBuf> = paths.filter(|path| path.starts_with("/noted")).collect();
+        assert_eq!(found, [odd]);
     }
 
     fn is_reported(path: &Path) -> bool {

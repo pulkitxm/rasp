@@ -476,7 +476,7 @@ fn format_chunk(cwd: &Path, chunk: &[String]) -> Result<Vec<Report>> {
 }
 
 fn lint_reports(rest: Vec<String>, cwd: &Path, limits: Limits) -> Result<Vec<Report>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let report = dir.path().join("ktlint.json");
     let mut args = vec![
         format!("--reporter=json,output={}", report.display()),

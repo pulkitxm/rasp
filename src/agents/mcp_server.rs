@@ -51,7 +51,7 @@ pub(crate) fn serve() -> Result<ExitCode> {
                 .to_owned();
             match (method.as_str(), id) {
                 ("notifications/cancelled", None) => cancel(running, &message),
-                ("tools/call", Some(id)) => {
+                ("tools/call" | "prompts/get", Some(id)) => {
                     let cancelled = Arc::new(AtomicBool::new(false));
                     drop(lock(running).insert(id.clone(), Arc::clone(&cancelled)));
                     let call = std::thread::Builder::new()

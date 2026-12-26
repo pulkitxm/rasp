@@ -162,7 +162,7 @@ pub(super) fn check(scripts: &[&PythonScript]) -> Vec<Result<Vec<PythonIssue>, S
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK + STACK_PER_BYTE * longest.min(MAX_LENGTH))
-            .spawn_scoped(scope, work)
+            .spawn_scoped(scope, rasp_crash::carried(work))
             .map_err(|error| error.to_string())
             .and_then(|thread| thread.join().map_err(|_| "the check panicked".to_owned()))
             .unwrap_or_else(|reason| vec![Err(reason); scripts.len()])

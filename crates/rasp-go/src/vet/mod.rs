@@ -139,13 +139,14 @@ fn parse<'s>(arena: &'s Bump, source: &Source<'s>) -> Result<Parsed<'s>, ParseFa
 
 fn on_deep_stack(check: impl FnOnce(&mut Vec<Finding>) + Send) -> Option<Vec<Finding>> {
     let mut findings = thread::scope(|scope| {
-        let worker = thread::Builder::new()
-            .stack_size(DEEP_STACK)
-            .spawn_scoped(scope, || {
+        let worker = thread::Builder::new().stack_size(DEEP_STACK).spawn_scoped(
+            scope,
+            rasp_crash::carried(|| {
                 let mut findings = Vec::new();
                 check(&mut findings);
                 findings
-            });
+            }),
+        );
         worker.ok()?.join().ok()
     })?;
     findings.sort();

@@ -155,28 +155,21 @@ pub(crate) fn format(
                 let cache = caches.get(cache_root);
 
                 let unwritten = Unwritten::new();
-                let formatted = match catch_unwind(|| {
-                    format_path(
-                        path,
-                        project,
-                        config_arguments,
-                        source_type,
-                        mode,
-                        cli.range,
-                        cache,
-                        &unwritten,
-                        limit,
-                    )
-                }) {
-                    Ok(inner) => inner.map(|result| FormatPathResult {
-                        path: resolved_file.path().to_path_buf(),
-                        result,
-                    }),
-                    Err(error) => Err(FormatCommandError::Panic(
-                        Some(resolved_file.path().to_path_buf()),
-                        Box::new(error),
-                    )),
-                };
+                let formatted = format_or_leave_out(
+                    path,
+                    project,
+                    config_arguments,
+                    source_type,
+                    mode,
+                    cli.range,
+                    cache,
+                    &unwritten,
+                    limit,
+                )
+                .map(|result| FormatPathResult {
+                    path: resolved_file.path().to_path_buf(),
+                    result,
+                });
                 linked.hold(unwritten, formatted)
             }
             Err(err) => Some(Err(FormatCommandError::Ignore(err.clone()))),
@@ -279,6 +272,55 @@ pub(crate) fn format(
     })
 }
 
+pub(crate) const ENGINE: &str = "ruff format";
+
+fn format_or_leave_out(
+    path: &Path,
+    project: &Project,
+    overrides: &ConfigArguments,
+    source_type: SourceType,
+    mode: FormatMode,
+    range: Option<FormatRange>,
+    cache: Option<&Cache>,
+    unwritten: &Unwritten,
+    limit: &DepthLimit,
+) -> Result<FormatResult, FormatCommandError> {
+    let written = rasp_crash::kept(ENGINE, path).is_some();
+    if let Some(reason) = rasp_crash::left_out(ENGINE, path) {
+        if written {
+            return Ok(FormatResult::Formatted);
+        }
+        rasp_crash::tell(ENGINE, path);
+        return Err(FormatCommandError::Crashed(path.to_path_buf(), reason));
+    }
+    let _working = rasp_crash::working(ENGINE, path);
+    let format = || {
+        rasp_crash::rehearse("inside ruff format", path);
+        format_path(
+            path,
+            project,
+            overrides,
+            source_type,
+            mode,
+            range,
+            cache,
+            unwritten,
+            limit,
+        )
+    };
+    let result = if rasp_crash::panics_are_final() {
+        format()?
+    } else {
+        catch_unwind(format).map_err(|error| {
+            FormatCommandError::Panic(Some(path.to_path_buf()), Box::new(error))
+        })??
+    };
+    Ok(match result {
+        FormatResult::Unchanged if written => FormatResult::Formatted,
+        result => result,
+    })
+}
+
 /// Format the file at the given [`Path`].
 #[tracing::instrument(level = "debug", skip_all, fields(path = %path.display()))]
 pub(crate) fn format_path(
@@ -369,7 +411,10 @@ pub(crate) fn format_path(
                 if unformatted.as_ipy_notebook().is_some() {
                     text = crate::notebook::in_order(read, text);
                 }
-                update(path, read, text.as_slice(), unwritten).map_err(|err| {
+                let formatted_file = path.to_path_buf();
+                let fix = rasp_write::Fix::new(path, read, text.as_slice())
+                    .and_then(move || rasp_crash::keep(ENGINE, &formatted_file, String::new()));
+                update(fix, unwritten).map_err(|err| {
                     FormatCommandError::Write(Some(path.to_path_buf()), err.into())
                 })?;
                 let reads_the_same = matches!(script_mode, ScriptCacheMode::MetadataDisabled)
@@ -1012,6 +1057,7 @@ pub(crate) enum FormatCommandError {
         source_file: SourceFile,
         notebook_index: Option<NotebookIndex>,
     },
+    Crashed(PathBuf, String),
     Panic(Option<PathBuf>, Box<PanicError>),
     Read(Option<PathBuf>, SourceError),
     Format(Option<PathBuf>, FormatModuleError),
@@ -1049,6 +1095,7 @@ impl FormatCommandError {
             }
             Self::Configuration(path, _) => Some(path),
             Self::Parse { error, .. } => error.path(),
+            Self::Crashed(path, _) => Some(path),
             Self::Panic(path, _)
             | Self::Read(path, _)
             | Self::Format(path, _)
@@ -1084,6 +1131,9 @@ impl From<&FormatCommandError> for Diagnostic {
             }
             FormatCommandError::Panic(path, panic_error) => {
                 return create_panic_diagnostic(panic_error, path.as_deref());
+            }
+            FormatCommandError::Crashed(_, reason) => {
+                Diagnostic::new(DiagnosticId::Panic, Severity::Fatal, reason)
             }
             FormatCommandError::Read(_, source_error)
             | FormatCommandError::Write(_, source_error) => {
@@ -1230,6 +1280,13 @@ impl Display for FormatCommandError {
                     )
                 }
             }
+            Self::Crashed(path, reason) => write!(
+                f,
+                "{}{}{} {reason}",
+                "Failed to format ".bold(),
+                fs::relativize_path(path).bold(),
+                ":".bold()
+            ),
         }
     }
 }

@@ -3668,15 +3668,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxc-css-parser"
-version = "0.0.29"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31355068b867702f0f8bc5c376fd54fc40daa8ea0cd4b349eb400ba274837e18"
-dependencies = [
- "oxc_allocator",
-]
-
-[[package]]
 name = "oxc-graphql-parser"
 version = "0.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4730,6 +4721,7 @@ dependencies = [
 name = "rasp-cfamily"
 version = "0.1.6"
 dependencies = [
+ "rasp-crash",
  "regex",
  "rustc-hash",
  "tempfile",
@@ -4743,6 +4735,7 @@ dependencies = [
  "dunce",
  "globset",
  "indexmap",
+ "rasp-crash",
  "regex",
  "serde",
  "serde_json",
@@ -4834,6 +4827,7 @@ dependencies = [
  "quick-xml",
  "rasp-cfamily",
  "rasp-ci",
+ "rasp-crash",
  "rasp-dart",
  "rasp-go",
  "rasp-grep",
@@ -4911,10 +4905,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-crash"
+version = "0.1.6"
+dependencies = [
+ "rasp-write",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rasp-dart"
 version = "0.1.6"
 dependencies = [
  "dunce",
+ "rasp-crash",
  "regex",
  "serde",
  "serde_json",
@@ -4929,6 +4933,7 @@ version = "0.1.6"
 dependencies = [
  "bumpalo",
  "memchr",
+ "rasp-crash",
  "unicode-general-category",
 ]
 
@@ -4959,6 +4964,7 @@ dependencies = [
 name = "rasp-infra"
 version = "0.1.6"
 dependencies = [
+ "rasp-crash",
  "regex",
  "serde_json",
  "serde_yaml_ng",
@@ -4976,6 +4982,15 @@ dependencies = [
  "ignore",
  "oxc-schemars",
  "oxc_diagnostics",
+ "rustc-hash",
+ "serde",
+]
+
+[[package]]
+name = "rasp-oxc-css-parser"
+version = "0.1.6"
+dependencies = [
+ "oxc_allocator",
  "rustc-hash",
  "serde",
 ]
@@ -5027,11 +5042,11 @@ version = "0.1.6"
 dependencies = [
  "cow-utils",
  "memchr",
- "oxc-css-parser",
  "oxc_allocator",
  "oxc_diagnostics",
  "oxc_span",
  "phf 0.14.0",
+ "rasp-oxc-css-parser",
  "rasp-oxc-formatter-core",
  "smallvec",
 ]
@@ -5172,6 +5187,7 @@ dependencies = [
  "oxc_syntax",
  "papaya",
  "phf 0.14.0",
+ "rasp-crash",
  "rasp-oxc-config",
  "rasp-oxc-macros",
  "rasp-write",
@@ -5236,6 +5252,7 @@ dependencies = [
  "encoding_rs",
  "fancy-regex 0.21.0",
  "indexmap",
+ "rasp-crash",
  "rasp-ruby-parser",
  "regex",
  "rustix",
@@ -5271,6 +5288,7 @@ dependencies = [
  "jiff",
  "log",
  "path-absolutize 4.0.1",
+ "rasp-crash",
  "rasp-write",
  "rayon",
  "regex",
@@ -5314,6 +5332,7 @@ dependencies = [
  "bitflags 2.13.2",
  "itertools 0.15.0",
  "memchr",
+ "rasp-crash",
  "regex",
  "rustc-hash",
  "rustc-literal-escaper",

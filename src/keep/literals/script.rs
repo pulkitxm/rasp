@@ -55,7 +55,7 @@ pub(super) fn of_script(rel: &str, text: &str) -> Option<Vec<Range<usize>>> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(SMALLEST_STACK + text.len() * STACK_FOR_A_BYTE)
-            .spawn_scoped(scope, || read(rel, text))
+            .spawn_scoped(scope, rasp_crash::carried(|| read(rel, text)))
             .ok()?
             .join()
             .ok()?

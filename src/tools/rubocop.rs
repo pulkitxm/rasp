@@ -57,7 +57,7 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
     }
     let rubocop = rubocop()?;
     key.binary(rubocop)?;
-    let own = tempfile::tempdir().ok()?;
+    let own = crate::crash::folder().ok()?;
     let script = own.path().join("list.rb");
     std::fs::write(&script, LIST_GEMS).ok()?;
     let mut known = HashMap::new();
@@ -319,7 +319,7 @@ fn name_from(dir: &Path, path: &Path) -> String {
 const ASK_FOR_EXCLUDES: &str = include_str!("rubocop_excluded.rb");
 
 pub(super) fn excluded(dir: &Path, files: &[PathBuf], ignores_parents: bool) -> Result<Vec<bool>> {
-    let own = tempfile::tempdir()?;
+    let own = crate::crash::folder()?;
     let script = own.path().join("excluded.rb");
     std::fs::write(&script, ASK_FOR_EXCLUDES)?;
     let mut args = Vec::new();
@@ -396,7 +396,7 @@ fn format_alone(dir: &Path, path: &Path, text: &str, plugins: Plugins) -> Result
     ];
     let limits = crate::child::Limits::per_file(1);
     let partial = plugins.partial()?;
-    let own = tempfile::tempdir()?;
+    let own = crate::crash::folder()?;
     let output = run_correction(&args, Some(text), dir, partial.as_ref(), limits, own.path())?;
     let told = String::from_utf8_lossy(&output.stderr);
     let noted = told
@@ -837,7 +837,7 @@ fn together(files: &[Source<'_>], plugins: Plugins) -> Vec<Answer> {
 
 fn answers(files: &[Source<'_>], plugins: Plugins, only_asks: bool) -> Vec<Answer> {
     let answers = || {
-        let dir = tempfile::tempdir().ok()?;
+        let dir = crate::crash::folder().ok()?;
         ask(files, only_asks, dir.path(), plugins)?;
         std::fs::read_to_string(dir.path().join("answers")).ok()
     };
@@ -1020,6 +1020,7 @@ fn corrected(report: &Path, texts: &mut Texts) -> Result<Corrected> {
         .ok()
         .and_then(|found| texts.remove(&found))
         .with_context(|| format!("RuboCop corrected another file: {}", path.display()))?;
+    let _working = rasp_crash::working("rubocop", &path);
     let after = like_before(&before, text.get(1..).unwrap_or_default());
     Ok(Corrected {
         path,
@@ -1067,7 +1068,7 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
     let mut found = BTreeSet::new();
     for (folder, files) in by_project(root, files) {
         for chunk in files.chunks(256) {
-            let dir = crate::child::private_temp_folder()?;
+            let dir = crate::crash::folder()?;
             let script = dir.path().join("corrections.rb");
             let report = dir.path().join("report.json");
             std::fs::write(&script, CORRECTIONS)?;
@@ -1112,7 +1113,7 @@ fn autocorrect(
     partial: Option<&Partial>,
     fixed: &mut Fixed,
 ) -> Result<bool> {
-    let dir = crate::child::private_temp_folder()?;
+    let dir = crate::crash::folder()?;
     let script = dir.path().join("corrections.rb");
     let reports = dir.path().join("corrected");
     std::fs::write(&script, CORRECTIONS)?;
@@ -1256,14 +1257,14 @@ struct Run {
 
 impl Run {
     fn new(dir: &Path, files: &[&PathBuf], partial: Option<&Partial>) -> Result<Self> {
-        let report = tempfile::NamedTempFile::new()?.into_temp_path();
+        let report = crate::crash::file()?.into_temp_path();
         let mut args = vec![
             "--format=json".to_owned(),
             format!("--out={}", report.display()),
             "--force-exclusion".to_owned(),
         ];
         let own = asks_for_another_job(dir)
-            .then(crate::child::private_temp_folder)
+            .then(crate::crash::folder)
             .transpose()?;
         if let Some(own) = &own {
             let script = own.path().join("report.rb");

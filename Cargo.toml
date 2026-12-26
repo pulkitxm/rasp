@@ -15,6 +15,7 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "editors/", "packag
 
 [workspace]
 members = [
+  "crates/rasp-crash",
   "crates/rasp-cfamily",
   "crates/rasp-dart",
   "crates/rasp-ci",
@@ -23,6 +24,7 @@ members = [
   "crates/rasp-infra",
   "crates/rasp-svelte-fmt",
   "crates/rasp-oxc-config",
+  "crates/rasp-oxc-css-parser",
   "crates/rasp-oxc-formatter",
   "crates/rasp-oxc-formatter-core",
   "crates/rasp-oxc-formatter-css",
@@ -74,6 +76,7 @@ rasp-dart = { version = "=0.1.6", path = "crates/rasp-dart" }
 rasp-ci = { version = "=0.1.6", path = "crates/rasp-ci" }
 rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
+rasp-crash = { version = "=0.1.6", path = "crates/rasp-crash" }
 rasp-infra = { version = "=0.1.6", path = "crates/rasp-infra" }
 rasp-ruby = { version = "=0.1.6", path = "crates/rasp-ruby" }
 rasp-swift = { version = "=0.1.6", path = "crates/rasp-swift" }
@@ -210,7 +213,7 @@ sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
 php = ["dep:blake3", "dep:mago-allocator", "dep:mago-database", "dep:mago-formatter", "dep:mago-php-version", "dep:mago-span", "dep:mago-syntax", "dep:mago-syntax-core"]
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs", "resource", "socket"] }
+nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "pthread", "fs", "resource", "socket"] }
 signal-hook = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]

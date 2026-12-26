@@ -133,7 +133,11 @@ impl Utf8Views {
         };
         let folder = match &shown.dir {
             Some(dir) => dir.path().to_path_buf(),
-            None => shown.dir.insert(tempfile::tempdir()?).path().to_path_buf(),
+            None => shown
+                .dir
+                .insert(crate::crash::folder()?)
+                .path()
+                .to_path_buf(),
         };
         let number = shown.copies.len();
         let copy = folder.join(format!("{number}.txt"));

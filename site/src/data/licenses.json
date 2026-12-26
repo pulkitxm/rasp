@@ -323,6 +323,7 @@
     {
       "name": "oxc-css-parser and raffia",
       "url": "https://github.com/oxc-project/oxc-css-parser",
+      "version": "0.0.29",
       "license": "MIT"
     },
     {
@@ -2129,11 +2130,6 @@
       "name": "oxc-browserslist",
       "license": "MIT",
       "url": "https://github.com/oxc-project/oxc-browserslist"
-    },
-    {
-      "name": "oxc-css-parser",
-      "license": "MIT",
-      "url": "https://github.com/oxc-project/oxc-css-parser"
     },
     {
       "name": "oxc-graphql-parser",

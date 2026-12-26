@@ -72,25 +72,27 @@ fn undo(path: &Path, trial: &Trial) -> io::Result<()> {
     })
 }
 
-pub(crate) fn no_more_trials() -> impl FnOnce() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
-    let trials = trials();
-    move || {
-        let started = Instant::now();
-        for (path, trial) in trials.iter() {
-            let mut undone = undo(path, trial);
-            while undone
-                .as_ref()
-                .is_err_and(|error| error.to_string() == rasp_write::HELD)
-                && started.elapsed() < PATIENCE_AT_THE_END
-            {
-                std::thread::sleep(BETWEEN_TRIES);
-                undone = undo(path, trial);
-            }
-            if let Err(error) = undone {
-                tell(path, &error);
-            }
+pub(crate) type Trials = Option<MutexGuard<'static, BTreeMap<PathBuf, Trial>>>;
+
+pub(crate) fn no_more_trials(patience: Duration) -> Trials {
+    crate::child::held_within(&TRIALS, patience)
+}
+
+pub(crate) fn take_back_all(trials: &Trials) {
+    let started = Instant::now();
+    for (path, trial) in trials.iter().flat_map(|trials| trials.iter()) {
+        let mut undone = undo(path, trial);
+        while undone
+            .as_ref()
+            .is_err_and(|error| error.to_string() == rasp_write::HELD)
+            && started.elapsed() < PATIENCE_AT_THE_END
+        {
+            std::thread::sleep(BETWEEN_TRIES);
+            undone = undo(path, trial);
         }
-        trials
+        if let Err(error) = undone {
+            tell(path, &error);
+        }
     }
 }
 
@@ -123,9 +125,9 @@ pub(crate) fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::
     rasp_write::replace_this_name(path, contents)
 }
 
-pub(crate) fn update_unless_linked(path: &Path, read: &str, contents: &str) -> io::Result<bool> {
+pub(crate) fn save_unless_linked(fix: &Fix) -> io::Result<bool> {
     crate::child::watch_signals();
-    rasp_write::update_unless_linked(path, read, contents)
+    rasp_write::save_unless_linked(fix)
 }
 
 pub(crate) struct Linked<T> {
@@ -161,8 +163,17 @@ pub(crate) fn update(
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
 ) -> io::Result<()> {
+    update_and(path, read, contents, || {})
+}
+
+pub(crate) fn update_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
     crate::child::watch_signals();
-    rasp_write::update(path, read, contents)
+    rasp_write::update_and(path, read, contents, written)
 }
 
 pub(crate) fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {

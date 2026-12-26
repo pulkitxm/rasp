@@ -63,15 +63,9 @@ pub fn rehearse<T>(runs: impl FnOnce() -> T) -> T {
     done
 }
 
-pub(crate) fn update(
-    path: &Path,
-    read: &[u8],
-    contents: impl Into<Vec<u8>>,
-    unwritten: &Unwritten,
-) -> io::Result<()> {
-    let contents = contents.into();
-    if !rasp_write::update_unless_linked(path, read, &contents)? {
-        _ = unwritten.set(Fix::new(path, read, contents));
+pub(crate) fn update(fix: Fix, unwritten: &Unwritten) -> io::Result<()> {
+    if !rasp_write::save_unless_linked(&fix)? {
+        _ = unwritten.set(fix);
     }
     Ok(())
 }

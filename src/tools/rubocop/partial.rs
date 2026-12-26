@@ -68,7 +68,7 @@ impl Plugins {
 
 impl Partial {
     pub(super) fn new() -> Result<Self> {
-        let dir = tempfile::tempdir()?;
+        let dir = crate::crash::folder()?;
         let script = dir.path().join("partial.rb");
         std::fs::write(&script, SHIM)?;
         Ok(Self { dir, script })

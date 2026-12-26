@@ -39,7 +39,7 @@ impl From<Option<python::Invocation>> for Python {
 const UNREADABLE: &str = "ruff/E902";
 
 fn memory_of(opened: &Opened, command: memory::Command, args: &[OsString]) -> Option<Memory> {
-    if opened.root != opened.cwd {
+    if opened.root != opened.cwd || !rasp_crash::crashes().is_empty() {
         return None;
     }
     Memory::of(command, args, &opened.root, &opened.home.config)

@@ -321,10 +321,19 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
     if !args.is_object() {
         return Err("`arguments` must be a JSON object".to_owned());
     }
+    if matches!(name, "fix" | "i18n_check" | "i18n_missing" | "i18n_apply")
+        && std::env::var_os(commands::ALONE).is_none()
+    {
+        let writes = match name {
+            "fix" => !bool_arg(&args, "dry_run").unwrap_or_default(),
+            name => name == "i18n_apply",
+        };
+        return Ok(commands::apart("tools/call", params, writes, cancelled)
+            .unwrap_or_else(|ToolError(message)| failed(&message)));
+    }
     let outcome = match name {
-        "check" => tool_check(&args),
+        "check" | "lint" | "spell" => commands::findings(name, &args, cancelled),
         "fix" => tool_fix(&args, cancelled),
-        "lint" | "spell" => commands::findings(name, &args, cancelled),
         "format" => commands::format(&args, cancelled),
         "deadcode" => commands::deadcode(&args, cancelled),
         "audit" => audit::audit(&args, cancelled),
@@ -347,10 +356,12 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
             let text = serde_json::to_string(&structured).unwrap_or_default();
             json!({ "content": [{ "type": "text", "text": text }], "structuredContent": structured, "isError": false })
         }
-        Err(ToolError(message)) => {
-            json!({ "content": [{ "type": "text", "text": message }], "isError": true })
-        }
+        Err(ToolError(message)) => failed(&message),
     })
+}
+
+fn failed(message: &str) -> Value {
+    json!({ "content": [{ "type": "text", "text": message }], "isError": true })
 }
 
 fn rule_json(meta: &Meta) -> Value {
@@ -451,43 +462,6 @@ fn one_check() -> std::sync::MutexGuard<'static, ()> {
     let guard = CHECKING.lock().unwrap_or_else(PoisonError::into_inner);
     crate::skipped::start_afresh();
     guard
-}
-
-fn tool_check(args: &Value) -> ToolResult {
-    let _checking = one_check();
-    let _alone = FILES.write().unwrap_or_else(PoisonError::into_inner);
-    crate::keep::forget();
-    let (root, _) = project()?;
-    let paths = path_args(args, &root)?;
-    let only = if bool_arg(args, "changed")? {
-        Some(changed_files(&root).map_err(|e| {
-            ToolError(format!(
-                "{e:#}; `changed` needs a git repository, call without it to check everything"
-            ))
-        })?)
-    } else {
-        None
-    };
-    let outcome = check(&root, paths, only, false).map_err(|e| fail(&e))?;
-    let found = outcome
-        .diagnostics
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| fail(&anyhow!(e)))?;
-    let (diagnostics, omitted) = limited(found);
-    let skipped = as_json(&outcome.skipped);
-    let left_out = left_out(&root);
-    Ok(json!({
-        "diagnostics": diagnostics,
-        "omitted": omitted,
-        "errors": outcome.count(Severity::Error),
-        "warnings": outcome.count(Severity::Warn),
-        "files_checked": outcome.files_checked,
-        "failed": super::unchecked(&outcome),
-        "skipped": limited(skipped).0,
-        "left_out": left_out
-    }))
 }
 
 pub(super) const LEFT_OUT: &str = "Folders that were left out by default, some of them only in part; name one in `paths` to include it";
@@ -816,6 +790,10 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
         .cloned()
         .unwrap_or_else(|| json!({}));
     match name {
+        "fix-findings" if std::env::var_os(commands::ALONE).is_none() => {
+            commands::apart("prompts/get", params, false, &AtomicBool::new(false))
+                .map_err(|ToolError(message)| message)
+        }
         "fix-findings" => {
             let (root, _) = project().map_err(|ToolError(m)| m)?;
             let paths = args

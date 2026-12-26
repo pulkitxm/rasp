@@ -203,7 +203,7 @@ fn sysroot() -> Option<&'static str> {
         if !cfg!(target_os = "macos") {
             return None;
         }
-        let output = Command::new("xcrun").arg("--show-sdk-path").output().ok()?;
+        let output = crate::child::unlimited(Command::new("xcrun").arg("--show-sdk-path")).ok()?;
         let path = String::from_utf8(output.stdout).ok()?.trim().to_owned();
         (output.status.success() && !path.is_empty()).then_some(path)
     })
@@ -1284,7 +1284,7 @@ impl Tidy<'_> {
     }
 
     fn config_of(&self, rel: &str) -> Result<tempfile::NamedTempFile> {
-        let file = tempfile::NamedTempFile::new()?;
+        let file = crate::crash::file()?;
         let folder = self.root.join(rel).parent().map(Path::to_path_buf);
         let Some(folder) = folder.as_deref().and_then(config_folder) else {
             std::fs::write(file.path(), format!("Checks: '{DEFAULT_CHECKS}'\n"))?;
@@ -1703,7 +1703,7 @@ fn found_folders(reach: &Reach) -> Result<tempfile::NamedTempFile> {
         .names
         .iter()
         .map(|name| quoted(&format!("--no-system-header-prefix={name}")));
-    let file = tempfile::NamedTempFile::new()?;
+    let file = crate::crash::file()?;
     std::fs::write(file.path(), folders.chain(names).collect::<String>())?;
     Ok(file)
 }

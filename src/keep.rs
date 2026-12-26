@@ -45,7 +45,9 @@ pub(crate) use places::{Places, yaml_blocks, yaml_values};
 pub(crate) use rasp_write::Change;
 pub(crate) use spans::{Spans, damaged};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub(crate) enum Keep {
     Encrypted,
     Signed,
@@ -421,6 +423,16 @@ fn note(keep: Keep, rel: String) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert((keep, rel));
+}
+
+pub(crate) fn left_so_far() -> BTreeSet<(Keep, String)> {
+    LEFT.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+pub(crate) fn note_again(left: BTreeSet<(Keep, String)>) {
+    for (keep, rel) in left {
+        note(keep, rel);
+    }
 }
 
 pub(crate) fn note_left(path: &Path, keep: Keep) {

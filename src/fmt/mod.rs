@@ -18,7 +18,7 @@ mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;
 #[cfg(feature = "js")]
-mod mdx;
+pub(crate) mod mdx;
 mod node_config;
 pub(crate) mod options;
 #[cfg(feature = "js")]
@@ -148,6 +148,25 @@ impl Kind {
             #[cfg(feature = "python")]
             Self::Python => false,
             _ => true,
+        }
+    }
+
+    const fn engine(self) -> &'static str {
+        match self {
+            Self::External(tool) => tool.name(),
+            _ => match self.group() {
+                Group::Script => "the JavaScript formatter",
+                Group::Json => "the JSON formatter",
+                Group::Css => "the CSS formatter",
+                Group::Yaml => "the YAML formatter",
+                Group::Toml => "the TOML formatter",
+                Group::Graphql => "the GraphQL formatter",
+                Group::Markdown => "the Markdown formatter",
+                Group::Html => "the HTML formatter",
+                Group::Svelte => "the Svelte formatter",
+                Group::Python => "ruff format",
+                Group::External => "the formatter",
+            },
         }
     }
 
@@ -331,7 +350,7 @@ pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new()
             .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, work)
+            .spawn_scoped(scope, rasp_crash::carried(work))
             .with_context(|| {
                 format!(
                     "cannot start a formatter thread with a {} MiB stack",
@@ -911,10 +930,15 @@ pub(crate) fn format_file(
         return Ok(None);
     }
     if let Kind::External(formatter) = kind {
-        if formatter == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::leaves_out(path)
-        {
-            return Ok(None);
+        if kind == RUST {
+            if let Some(reason) = crate::tools::rustfmt::unknown_modules(Path::new(".")) {
+                bail!("{reason}");
+            }
+            if crate::tools::rustfmt::leaves_out(path) {
+                return Ok(None);
+            }
         }
+        let _working = rasp_crash::reading(kind.engine(), path);
         let home = resolver.home(path)?;
         return on_large_stack(|| {
             let settled = settle_external(root, formatter, path, rel, text, &home)?;
@@ -937,6 +961,7 @@ pub(crate) fn format_file(
         }
     };
     on_large_stack(|| {
+        let _working = rasp_crash::reading(kind.engine(), path);
         let kept = Cell::default();
         let printer = Printer {
             yaml: yaml_in(kind),
@@ -1269,6 +1294,25 @@ fn sorted_out(
     Ok((files, unhandled))
 }
 
+fn without_modules(rel: &str, message: String) -> FileOutcome {
+    FileOutcome::Failed(Failed {
+        path: rel.to_owned(),
+        message,
+        missing: None,
+        unread: false,
+    })
+}
+
+fn mark_told(skipped: &mut [Skipped], root: &Path, named: &HashSet<&PathBuf>) {
+    let named: HashSet<String> = named
+        .iter()
+        .map(|path| engine::relative(root, path))
+        .collect();
+    for file in skipped {
+        file.said |= crate::skipped::is_left_out_by_project(file) && !named.contains(&file.path);
+    }
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     groups: Vec<crate::config::Group>,
@@ -1296,6 +1340,14 @@ pub(crate) fn run(
     on_large_stacks(|| ())?;
     let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
         count_file(&done, progress);
+        if *kind == RUST
+            && let Some(message) = crate::tools::rustfmt::unknown_modules(request.root)
+        {
+            return Some((without_modules(rel, message), None));
+        }
+        let Some(_working) = rasp_crash::working(kind.engine(), path) else {
+            return Some((crashed_before(kind.engine(), path, rel, view), None));
+        };
         if let Kind::External(formatter) = kind {
             return external_with(&caches, *formatter, path, rel, resolver, view)
                 .map(|outcome| (outcome, None));
@@ -1382,16 +1434,10 @@ pub(crate) fn run(
             .chain(batched_outcomes),
     );
     report.excuse(request.root, resolver)?;
-    let named: HashSet<String> = named
-        .iter()
-        .map(|path| engine::relative(request.root, path))
-        .collect();
-    for file in &mut report.skipped {
-        file.said |= crate::skipped::is_left_out_by_project(file) && !named.contains(&file.path);
-    }
+    mark_told(&mut report.skipped, request.root, &named);
     let batched = batched.iter().flat_map(|(_, batch)| batch);
-    let checked = files.iter().chain(batched);
-    report.close(request.root, mode.saves, looked_at(resolver, checked));
+    let checked = looked_at(resolver, files.iter().chain(&php).chain(batched), &sql);
+    report.close(request.root, mode.saves, checked);
     report.duration = started.elapsed();
     Ok(report)
 }
@@ -1399,10 +1445,12 @@ pub(crate) fn run(
 fn looked_at<'a>(
     resolver: &Resolver,
     files: impl Iterator<Item = &'a (PathBuf, String, Kind)>,
+    sql: &'a [SqlFile],
 ) -> impl Iterator<Item = &'a Path> {
     files
         .filter(|(path, _, kind)| !is_left_out(resolver, path, *kind))
         .map(|(path, ..)| path.as_path())
+        .chain(sql.iter().map(|(path, ..)| path.as_path()))
 }
 
 fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
@@ -1546,6 +1594,20 @@ fn unsupported(parser: Parser) -> String {
     )
 }
 
+fn crashed_before(engine: &str, path: &Path, rel: &str, mode: &Mode) -> FileOutcome {
+    let before = clean(path, rel, mode);
+    if matches!(before, FileOutcome::Changed(_)) {
+        return before;
+    }
+    rasp_crash::tell(engine, path);
+    FileOutcome::Failed(Failed {
+        path: rel.to_owned(),
+        message: rasp_crash::left_out(engine, path).unwrap_or_default(),
+        missing: None,
+        unread: false,
+    })
+}
+
 fn uncached(
     resolver: &Resolver,
     mode: &Mode,
@@ -1619,9 +1681,9 @@ impl Verdict {
         matches!(self, Self::Clean) || !(mode.saves.is_some() || mode.diff)
     }
 
-    fn outcome(self, rel: &str) -> FileOutcome {
+    fn outcome(self, path: &Path, rel: &str, mode: &Mode) -> FileOutcome {
         match self {
-            Self::Clean => FileOutcome::Clean,
+            Self::Clean => clean(path, rel, mode),
             Self::Changes { added, removed } => FileOutcome::Changed(Changed {
                 path: rel.to_owned(),
                 added,
@@ -1693,7 +1755,7 @@ fn cached(
     );
     let mut pending = match results.lookup(path, &key, |verdict: &Verdict| verdict.is_enough(mode))
     {
-        Lookup::Hit(verdict) => return Some((verdict.outcome(rel), trace)),
+        Lookup::Hit(verdict) => return Some((verdict.outcome(path, rel, mode), trace)),
         Lookup::Miss(pending) => pending,
     };
     let bytes = pending
@@ -1751,8 +1813,8 @@ fn native(
     match settled {
         Ok(Settled::Clean) => match kept.get().whole_file() {
             Some(reason) => FileOutcome::Skipped(Skipped::new(rel, reason)),
-            None if kept.get() == Kept::Part => FileOutcome::Clean.partly(rel),
-            None => FileOutcome::Clean,
+            None if kept.get() == Kept::Part => clean(path, rel, mode).partly(rel),
+            None => clean(path, rel, mode),
         },
         Ok(settled) => {
             let outcome = finish(path, rel, text, &settled, mode, &printer);
@@ -1929,7 +1991,7 @@ fn external(
     }
     let printer = external_printer(tool, path, config);
     let pending = match caches.lookup(tool, path, rel) {
-        external_cache::Cached::Known(Settled::Clean) => return Some(FileOutcome::Clean),
+        external_cache::Cached::Known(Settled::Clean) => return Some(clean(path, rel, mode)),
         external_cache::Cached::Known(settled) => {
             if let Some(text) = source(tool, path, rel) {
                 return Some(finish(path, rel, &text, &settled, mode, &printer));
@@ -2048,6 +2110,9 @@ fn format_sql(
         |(path, ..)| path,
         |(path, rel, tool)| {
             count();
+            let Some(_working) = rasp_crash::working(tool.name(), path) else {
+                return Some(crashed_before(tool.name(), path, rel, mode));
+            };
             external_with(caches, *tool, path, rel, resolver, mode)
         },
     );
@@ -2151,6 +2216,7 @@ fn format_home_batch(
             .into_par_iter()
             .zip(results)
             .map(|(mut file, output)| {
+                let _working = rasp_crash::working(tool.name(), file.path);
                 let settled = file
                     .passes
                     .step_with(output)
@@ -2187,6 +2253,24 @@ fn format_home_batch(
     outcomes
 }
 
+const WRITTEN: &str = "formatted";
+
+fn clean(path: &Path, rel: &str, mode: &Mode) -> FileOutcome {
+    let before = rasp_crash::kept(WRITTEN, path)
+        .filter(|_| mode.saves.is_some())
+        .and_then(|lines| lines.split_once(' '))
+        .and_then(|(added, removed)| Some((added.parse().ok()?, removed.parse().ok()?)));
+    before.map_or(FileOutcome::Clean, |(added, removed)| {
+        FileOutcome::Changed(Changed {
+            path: rel.to_owned(),
+            added,
+            removed,
+            diff: None,
+            kept: None,
+        })
+    })
+}
+
 struct Unsettled<'a> {
     path: &'a Path,
     rel: &'a str,
@@ -2207,9 +2291,12 @@ fn look_up<'a>(
     caches: &external_cache::Caches,
     config: &crate::config::FmtConfig,
 ) -> Option<Looked<'a>> {
+    let Some(_working) = rasp_crash::working(tool.name(), path) else {
+        return Some(Looked::Known(crashed_before(tool.name(), path, rel, mode)));
+    };
     let pending = match caches.lookup(tool, path, rel) {
         external_cache::Cached::Known(Settled::Clean) => {
-            return Some(Looked::Known(FileOutcome::Clean));
+            return Some(Looked::Known(clean(path, rel, mode)));
         }
         external_cache::Cached::Known(settled) => {
             if let Some(text) = source(tool, path, rel) {
@@ -2258,7 +2345,7 @@ fn finish(
     printer: &Printer<impl Fn(&str) -> Result<String>>,
 ) -> FileOutcome {
     let formatted = match settled {
-        Settled::Clean => return FileOutcome::Clean,
+        Settled::Clean => return clean(path, rel, mode),
         Settled::Never if mode.saves.is_none() => return unchecked(rel, &stable::never()),
         Settled::Never => {
             return FileOutcome::Skipped(Skipped::new(rel, stable::never()));
@@ -2279,7 +2366,7 @@ fn finish(
         }
     };
     if formatted == text {
-        FileOutcome::Clean
+        clean(path, rel, mode)
     } else {
         changed(path, rel, text, &formatted, mode)
     }
@@ -2301,7 +2388,10 @@ fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> 
     };
     let (added, removed) = count(text, formatted);
     if let Some(saves) = &mode.saves {
-        saves.update(path, text, formatted);
+        let place = path.to_path_buf();
+        saves.update_and(path, text, formatted, move || {
+            rasp_crash::keep(WRITTEN, &place, format!("{added} {removed}"));
+        });
     }
     FileOutcome::Changed(Changed {
         path: rel.to_owned(),

@@ -141,6 +141,28 @@ pub(crate) enum Formatter {
     Sqruff,
 }
 
+impl Formatter {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Shfmt => "shfmt",
+            Self::Gofmt => "gofmt",
+            Self::SwiftFormat => "swift-format",
+            Self::Ktlint => "ktlint",
+            Self::Dart => "dart format",
+            Self::Terraform => "terraform fmt",
+            Self::Rustfmt => "rustfmt",
+            Self::ClangFormat => "clang-format",
+            Self::GoogleJavaFormat => "google-java-format",
+            Self::Buf => "buf format",
+            #[cfg(feature = "php")]
+            Self::Mago => "mago format",
+            Self::Rubocop => "rubocop",
+            #[cfg(feature = "sql")]
+            Self::Sqruff => "sqruff fix",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Linter {
     Shellcheck,
@@ -433,6 +455,27 @@ pub(crate) struct Fixed {
     notes: Vec<String>,
 }
 
+fn begin(tool: &'static str, root: &Path, file: &Path) -> Result<rasp_crash::Working, FileFailure> {
+    rasp_crash::working(tool, file).ok_or_else(|| {
+        rasp_crash::tell(tool, file);
+        FileFailure {
+            tool,
+            path: engine::relative(root, file),
+            reason: rasp_crash::left_out(tool, file).unwrap_or_default(),
+        }
+    })
+}
+
+const SAVED: &str = "saved by a fixer";
+
+fn keep_saved(file: &Path) {
+    rasp_crash::keep(SAVED, file, String::new());
+}
+
+fn saved_before(file: &Path) -> bool {
+    rasp_crash::kept(SAVED, file).is_some()
+}
+
 impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
         let writers = crate::write::writers();
@@ -444,11 +487,14 @@ impl Fixed {
                 self.fail(engine::Unsaved::new(&file.path, error));
                 continue;
             }
-            self.files += 1;
-            writers.update(&file.path, file.before, file.after);
+            self.files += usize::from(!saved_before(&file.path));
+            let place = file.path.clone();
+            writers.update_and(&file.path, file.before, file.after, move || {
+                keep_saved(&place);
+            });
         }
         for unsaved in writers.finish() {
-            self.files -= 1;
+            self.files -= usize::from(!saved_before(&unsaved.path));
             self.fail(engine::Unsaved::new(&unsaved.path, unsaved.error));
         }
     }
@@ -1754,6 +1800,12 @@ fn digests(shares: &Shares) -> HashMap<PathBuf, u128> {
         .collect()
 }
 
+const WRITTEN_FIXES: &str = "lint fixes";
+
+fn written_fixes(file: &Path) -> Option<usize> {
+    rasp_crash::kept(WRITTEN_FIXES, file)?.parse().ok()
+}
+
 fn write_fixes(
     root: &Path,
     found: &mut [Found],
@@ -1805,7 +1857,12 @@ fn write_fixes(
     }
     let writers = crate::write::writers();
     for (path, text, updated) in updates {
-        writers.update(&path, text, updated);
+        let count = counts.get(&path).copied().unwrap_or_default();
+        let total = written_fixes(&path).unwrap_or(0) + count;
+        let place = path.clone();
+        writers.update_and(&path, text, updated, move || {
+            rasp_crash::keep(WRITTEN_FIXES, &place, total.to_string());
+        });
     }
     let failed = writers.finish().into_iter();
     unsaved.extend(failed.map(|failed| (failed.path, failed.error)));
@@ -1814,7 +1871,8 @@ fn write_fixes(
         let unsaved = engine::Unsaved::new(&path, error);
         unfixed.extend(linter(&path).map(|tool| (tool, unsaved.into())));
     }
-    outcome.files_fixed += counts.len();
+    let first = counts.keys().filter(|path| written_fixes(path).is_none());
+    outcome.files_fixed += first.count();
     outcome.fixes_applied += counts.values().sum::<usize>();
 }
 
@@ -1862,10 +1920,19 @@ fn run_fixers(
             continue;
         }
         sources.sort();
-        let result = run(root, &sources);
-        fixed += result.files;
-        notes.extend(result.notes);
-        unfixed.extend(result.failures.into_iter().map(|error| (fixer, error)));
+        let section = format!("fixes of {fixer:?}");
+        let (files, said) = crate::crash::done(&section).unwrap_or_else(|| {
+            let result = run(root, &sources);
+            let before = sources.iter().filter(|file| saved_before(file)).count();
+            let fixed = (result.files + before, result.notes);
+            if result.failures.is_empty() {
+                crate::crash::finish(&section, &fixed);
+            }
+            unfixed.extend(result.failures.into_iter().map(|error| (fixer, error)));
+            fixed
+        });
+        fixed += files;
+        notes.extend::<Vec<String>>(said);
     }
     (fixed, notes)
 }
@@ -1964,6 +2031,13 @@ fn lenient_ruby(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<BTreeSet<
     Ok(lenient)
 }
 
+fn add_written_fixes(files: &[PathBuf], outcome: &mut Outcome) {
+    for count in files.iter().filter_map(|file| written_fixes(file)) {
+        outcome.files_fixed += 1;
+        outcome.fixes_applied += count;
+    }
+}
+
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -1997,6 +2071,7 @@ pub(crate) fn lint(
     if fix {
         (outcome.files_fixed, warnings) =
             run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
+        add_written_fixes(files, &mut outcome);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -2040,6 +2115,13 @@ pub(crate) fn lint(
     skipped.extend(lintable.turned_off);
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);
+    unlinted.extend(
+        files
+            .iter()
+            .filter_map(|file| Some((file, linter(file)?)))
+            .filter(|(file, engine)| !crate::crash::was_read(engine.tool(), file))
+            .map(|(file, _)| engine::relative(root, file)),
+    );
     for file in &skipped {
         _ = unlinted.remove(&file.path);
     }

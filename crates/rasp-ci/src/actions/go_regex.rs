@@ -541,7 +541,7 @@ pub(crate) fn compile(pattern: &str, room: &mut usize) -> Result<Regex, String> 
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK)
-            .spawn_scoped(scope, || build(&translated, room))
+            .spawn_scoped(scope, rasp_crash::carried(|| build(&translated, room)))
             .map_err(|error| error.to_string())?
             .join()
             .map_err(|_| "the pattern cannot be read".to_owned())?

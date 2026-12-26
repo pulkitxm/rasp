@@ -739,7 +739,7 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>> {
                 has_fix: false,
             }]);
         }
-        Err((error, time)) => return Err(stopped(error, "the Dart rules", time)),
+        Err((error, time)) => return Err(stopped(error, RULES, time)),
     };
     {
         let mut unchecked = UNCHECKED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -767,6 +767,8 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>> {
         .collect())
 }
 
+const RULES: &str = "the Dart rules";
+
 enum Attempt {
     Unchanged,
     Changed(Corrected),
@@ -774,6 +776,9 @@ enum Attempt {
 }
 
 fn fixed(file: &Path) -> Result<Attempt> {
+    let Some(_working) = rasp_crash::working(RULES, file) else {
+        return Ok(Attempt::Unchanged);
+    };
     let settings = settings(file, false).map_err(anyhow::Error::msg)?;
     if settings.exclusion(file) != Exclusion::No {
         return Ok(Attempt::Unchanged);
@@ -876,16 +881,22 @@ pub(super) fn fix_syntax(root: &Path, files: &[PathBuf]) -> Fixed {
 fn lint_syntax(root: &Path, files: &[PathBuf]) -> Linted {
     let mut linted = Linted::from(Vec::new());
     let results = in_parallel(root, &sources(files), |file| {
+        let _working = super::begin(RULES, root, file)?;
         syntax_findings(file, &crate::engine::relative(root, file))
     });
     for (path, result) in results {
         match result {
             Ok(found) => linted.found.extend(found),
-            Err(reason) => linted.failed.push(super::FileFailure {
-                tool: super::Linter::Dart.runner(),
-                path,
-                reason: format!("{reason:#}"),
-            }),
+            Err(error) => {
+                let failure = error
+                    .downcast()
+                    .unwrap_or_else(|reason| super::FileFailure {
+                        tool: super::Linter::Dart.runner(),
+                        path,
+                        reason: format!("{reason:#}"),
+                    });
+                linted.failed.push(failure);
+            }
         }
     }
     if !files.is_empty() {

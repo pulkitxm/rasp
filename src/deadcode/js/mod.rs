@@ -774,6 +774,7 @@ impl Graph<'_> {
             let parsed: Vec<Parsed> = frontier
                 .par_iter()
                 .map(|path| {
+                    let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
                     let mut module = read_module(path, self.string_files.contains(path));
                     let mut imports: Vec<(Target, Option<PathBuf>)> = module
                         .imports
@@ -3138,6 +3139,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             let name = path.to_string_lossy();
             if name.ends_with(".d.ts") || name.ends_with(".d.mts") || name.ends_with(".d.cts") {
                 let source = crate::skipped::text(path).unwrap_or_default();
+                let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
                 let module = parse::parse(path, &source, false);
                 if is_ambient(&module, &source) {
                     continue;

@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use clap::CommandFactory;
-use colored::Colorize;
 use log::error;
 
 use args::GlobalConfigArgs;
@@ -58,6 +57,12 @@ pub mod undone;
 mod version;
 
 pub use commands::check::{folders_read, linted_files, named_read};
+
+pub fn watch_panics() {
+    if !rasp_crash::panics_are_final() {
+        drop(ruff_db::panic::catch_unwind(|| ()));
+    }
+}
 
 #[derive(Copy, Clone, Debug)]
 pub enum ExitStatus {
@@ -144,26 +149,7 @@ pub fn set_up(args: &Args) -> Result<()> {
         return Ok(());
     }
 
-    {
-        ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
-        let default_panic_hook = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            writeln!(
-                rasp_write::stderr().lock(),
-                r#"
-{}{} {} If you could open an issue at:
-
-    https://github.com/astral-sh/ruff/issues/new?title=%5BPanic%5D
-
-...quoting the executed command, along with the relevant file contents and `pyproject.toml` settings, we'd be very appreciative!
-"#,
-                "error".red().bold(),
-                ":".bold(),
-                "Ruff crashed.".bold(),
-            ).ok();
-            default_panic_hook(info);
-        }));
-    }
+    ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
 
     set_up_logging(args.global_options.log_level())?;
     Ok(())

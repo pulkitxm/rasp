@@ -57,11 +57,14 @@ pub(crate) fn run_limited<T: Send>(
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(STACK)
-            .spawn_scoped(scope, || {
-                BASE.set(stack_address());
-                LENGTH.set(length);
-                run()
-            })
+            .spawn_scoped(
+                scope,
+                rasp_crash::carried(|| {
+                    BASE.set(stack_address());
+                    LENGTH.set(length);
+                    run()
+                }),
+            )
             .map_err(|error| format!("cannot start a thread with a {STACK} byte stack: {error}"))?
             .join()
             .map_or_else(|panic| resume_unwind(panic), Ok)

@@ -1490,15 +1490,13 @@ pub(crate) fn overwrite(
 }
 
 pub(crate) fn overwrite_unless_linked(
-    path: &Path,
-    read: &str,
-    updated: &str,
+    fix: &crate::write::Fix,
     change: Change,
 ) -> std::io::Result<bool> {
-    if let Some(refusal) = refusal(path, read.as_bytes(), updated.as_bytes(), change) {
+    if let Some(refusal) = refusal(&fix.path, &fix.read, &fix.contents, change) {
         return Err(refusal);
     }
-    crate::write::update_unless_linked(path, read, updated)
+    crate::write::save_unless_linked(fix)
 }
 
 pub(crate) fn overwrite_all<'a>(
@@ -1898,7 +1896,12 @@ pub(crate) fn check_scopes(
     diagnostics.sort();
     progress(files);
     let mut skipped = skipped.into_inner().unwrap_or_else(PoisonError::into_inner);
-    let files_checked = files.saturating_sub(skipped.len() + unread.into_inner());
+    let left_out: usize = scopes
+        .iter()
+        .map(|scope| &scope.group.files)
+        .map(|files| files.len() - rasp_crash::looked_at(ENGINE, files))
+        .sum();
+    let files_checked = files.saturating_sub(skipped.len() + unread.into_inner() + left_out);
     skipped.extend(crate::skipped::reported(request.root));
     skipped.sort();
     let mut failed = failures
@@ -1941,7 +1944,7 @@ impl Held {
             Ok(()) => self.fixed,
             Err(error) => FileResult {
                 diagnostics: self.left,
-                fixes: 0,
+                fixes: fixed_before(path),
                 failure: Some(ToolFailure::new("check", &Unsaved::new(path, error).into())),
             },
         }
@@ -1954,6 +1957,8 @@ struct FileResult {
     fixes: usize,
     failure: Option<ToolFailure>,
 }
+
+const ENGINE: &str = "check";
 
 enum Checked {
     File(FileResult),
@@ -1972,6 +1977,13 @@ fn cached_check(
     if let Some(reason) = name_skip(rel) {
         return Checked::Skipped(reason);
     }
+    let Some(_working) = rasp_crash::working(ENGINE, path) else {
+        return Checked::File(FileResult {
+            diagnostics: Vec::new(),
+            fixes: fixed_before(path),
+            failure: None,
+        });
+    };
     let state = match state {
         Ok(state) => state,
         Err(error) => return unreadable(path, &error),
@@ -2024,9 +2036,20 @@ fn cached_check(
     found.extend(oversized);
     Checked::File(FileResult {
         diagnostics: found,
-        fixes: 0,
+        fixes: fixed_before(path),
         failure: None,
     })
+}
+
+fn fixed_before(path: &Path) -> usize {
+    rasp_crash::kept(ENGINE, path)
+        .and_then(|fixes| fixes.parse().ok())
+        .unwrap_or(0)
+}
+
+fn noting_fixes(path: &Path, fixes: usize) -> impl Fn() + Send + Sync + 'static {
+    let path = path.to_path_buf();
+    move || rasp_crash::keep(ENGINE, &path, fixes.to_string())
 }
 
 pub(crate) fn keep_all(diagnostics: &mut [Diagnostic], keep: crate::keep::Keep) {
@@ -2110,13 +2133,16 @@ impl FilePlan<'_> {
             fixes,
         }) = fixed
         {
-            match overwrite_unless_linked(path, &text, &updated, Change::Content) {
+            let total = fixes + fixed_before(path);
+            let fix = crate::write::Fix::new(path, text.as_str(), updated.as_str())
+                .and_then(noting_fixes(path, total));
+            match overwrite_unless_linked(&fix, Change::Content) {
                 Ok(is_written) => {
                     let mut diagnostics = to_diagnostics(rel, &updated, left);
                     diagnostics.extend(self.oversized(rel, updated.len() as u64));
                     let fixed = FileResult {
                         diagnostics,
-                        fixes,
+                        fixes: total,
                         failure,
                     };
                     if is_written {
@@ -2125,7 +2151,7 @@ impl FilePlan<'_> {
                     let mut left = to_diagnostics(rel, &text, found);
                     left.extend(self.oversized(rel, text.len() as u64));
                     return Some(Checked::Linked(Linked {
-                        fix: crate::write::Fix::new(path, text, updated),
+                        fix,
                         held: Held { fixed, left },
                     }));
                 }
@@ -2139,7 +2165,7 @@ impl FilePlan<'_> {
         diagnostics.extend(self.oversized(rel, text.len() as u64));
         Some(Checked::File(FileResult {
             diagnostics,
-            fixes: 0,
+            fixes: fixed_before(path),
             failure,
         }))
     }
@@ -2413,6 +2439,7 @@ pub(crate) fn preview_fix(
     if skip_by_name(rel) {
         return Ok(None);
     }
+    let _reading = rasp_crash::reading(ENGINE, path);
     let file = plan.for_file(rel);
     let len = std::fs::metadata(path).map_or(0, |about| about.len());
     if len > file.options.max_bytes && crate::skipped::too_large(path, len) {

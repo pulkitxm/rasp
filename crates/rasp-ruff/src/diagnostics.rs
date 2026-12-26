@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result};
 use colored::Colorize;
 use log::{debug, warn};
-use ruff_db::diagnostic::Diagnostic;
+use rasp_write::Fix;
+use ruff_db::diagnostic::{Diagnostic, DiagnosticId, LintName, SecondaryCode};
 use ruff_linter::codes::Rule;
 use ruff_linter::linter::{
     FixTable, FixerResult, ParseSource, lint_fix, lint_only, parse_unchecked_source,
@@ -167,6 +168,62 @@ impl FixMap {
     }
 }
 
+pub(crate) const ENGINE: &str = "ruff";
+const FIXES: &str = "ruff fixes";
+
+fn keeping_fixes(path: &Path, fixed: &FixTable) -> impl Fn() + Send + Sync + 'static {
+    let path = path.to_path_buf();
+    let lines: Vec<String> = fixed
+        .iter()
+        .map(|(id, code, count)| {
+            format!(
+                "{} {} {count}",
+                id.as_str(),
+                code.map_or("-", |code| code.as_str())
+            )
+        })
+        .collect();
+    move || {
+        let mut lines = lines.clone();
+        lines.extend(rasp_crash::kept(FIXES, &path).map(str::to_owned));
+        rasp_crash::keep(FIXES, &path, lines.join("\n"));
+    }
+}
+
+fn earlier_fixes(path: &Path) -> FixTable {
+    let mut fixed = FixTable::default();
+    for line in rasp_crash::kept(FIXES, path)
+        .into_iter()
+        .flat_map(str::lines)
+    {
+        let mut parts = line.split(' ');
+        if let (Some(name), Some(code), Some(Ok(count))) = (
+            parts.next(),
+            parts.next(),
+            parts.next().map(str::parse::<usize>),
+        ) {
+            let code = (code != "-").then(|| SecondaryCode::new(code.to_owned()));
+            *fixed
+                .entry(DiagnosticId::Lint(LintName::of(name)))
+                .or_default(code.as_ref()) += count;
+        }
+    }
+    fixed
+}
+
+impl Diagnostics {
+    pub(crate) fn with_earlier_fixes(self, path: &Path) -> Self {
+        let earlier = earlier_fixes(path);
+        if earlier.is_empty() {
+            return self;
+        }
+        self + Self {
+            fixed: FixMap::from_iter([(fs::relativize_path(path), earlier)]),
+            ..Self::default()
+        }
+    }
+}
+
 impl FromIterator<(String, FixTable)> for FixMap {
     fn from_iter<T: IntoIterator<Item = (String, FixTable)>>(iter: T) -> Self {
         Self(
@@ -304,12 +361,9 @@ pub(crate) fn lint_path(
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
-                                crate::undone::save(
-                                    path,
-                                    &contents,
-                                    transformed.as_bytes(),
-                                    unwritten,
-                                )?;
+                                let fix = Fix::new(path, contents.as_str(), transformed.as_bytes())
+                                    .and_then(keeping_fixes(path, &fixed));
+                                crate::undone::save(fix, unwritten)?;
                             }
                             flags::FixMode::Diff => {
                                 let diff = SourceKindDiff::from_text(
@@ -429,13 +483,14 @@ pub(crate) fn lint_path(
         if !fixed.is_empty() {
             match fix_mode {
                 flags::FixMode::Apply => {
-                    let mut fixed = Vec::new();
-                    transformed.write(&mut fixed)?;
+                    let mut contents = Vec::new();
+                    transformed.write(&mut contents)?;
                     let read = crate::unchanged::text(&source_kind, notebook.as_deref());
                     if source_kind.as_ipy_notebook().is_some() {
-                        fixed = crate::notebook::in_order(read, fixed);
+                        contents = crate::notebook::in_order(read, contents);
                     }
-                    crate::undone::save(path, read, fixed, unwritten)?;
+                    let fix = Fix::new(path, read, contents).and_then(keeping_fixes(path, &fixed));
+                    crate::undone::save(fix, unwritten)?;
                 }
                 flags::FixMode::Diff => {
                     let diff = source_kind.diff(&transformed, Some(path)).unwrap();
@@ -636,6 +691,7 @@ pub(crate) fn lint_stdin(
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
+    let _working = rasp_crash::reading(ENGINE, path.unwrap_or_else(|| Path::new("-")));
     let py_source_type = match source_type {
         SourceType::Toml(source_type) => match source_type {
             TomlSourceType::Pyproject | TomlSourceType::Ruff => {

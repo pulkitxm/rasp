@@ -12,7 +12,7 @@ use ignore::gitignore::GitignoreBuilder;
 use rasp_rustfmt::{Channel, Config};
 
 use super::rust::is_rust;
-use super::rust_scope::{Scope, normal};
+use super::rust_scope::{MODULES, Scope, normal};
 
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
 
@@ -392,6 +392,9 @@ impl Project {
     }
 
     fn scope(&self, files: &[&PathBuf]) -> Scope {
+        if rasp_crash::crashes_of(MODULES) > 0 {
+            return Scope::default();
+        }
         let folders: BTreeSet<&Path> = files.iter().filter_map(|file| file.parent()).collect();
         let packages: BTreeMap<PathBuf, Rc<toml::Table>> = folders
             .into_iter()
@@ -462,6 +465,7 @@ pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
         .ok()?;
     let mut groups: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     for folder in folders {
+        let _reading = rasp_crash::reading(super::Formatter::Rustfmt.name(), &folder);
         let settings = match project.settings(&folder) {
             Ok(settings) => {
                 if let Ok(config) = settings.config() {
@@ -477,6 +481,18 @@ pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
         1 => format!("{:?}", groups.keys()),
         _ => format!("{groups:?}"),
     })
+}
+
+pub(crate) fn unknown_modules(root: &Path) -> Option<String> {
+    let crash = rasp_crash::crashes()
+        .iter()
+        .find(|crash| crash.engine == MODULES)?;
+    rasp_crash::tell(MODULES, &crash.path);
+    Some(format!(
+        "rasp cannot tell which Rust files to leave alone, because {MODULES} crashed on {}: {}",
+        crate::engine::relative(root, &crash.path),
+        crash.reason
+    ))
 }
 
 pub(crate) fn leaves_out(path: &Path) -> bool {
