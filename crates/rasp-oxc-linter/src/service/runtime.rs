@@ -508,14 +508,13 @@ impl RuntimeFileSystem for OsFileSystem {
         source_type: SourceType,
         allocator: &'a Allocator,
     ) -> Result<Source<'a>, std::io::Error> {
-        let mut source = match rasp_write::held(path) {
-            Some(held) => Source::read_from_reader(held.as_slice(), source_type, allocator),
-            None => {
-                rasp_write::has_space_to_read(path)?;
-                rasp_write::once_a_file_is_free(|| {
-                    Source::read_from_file_with_source_type(path, source_type, allocator)
-                })
-            }
+        let mut source = if let Some(held) = rasp_write::held(path) {
+            Source::read_from_reader(held.as_slice(), source_type, allocator)
+        } else {
+            rasp_write::has_space_to_read(path)?;
+            rasp_write::once_a_file_is_free(|| {
+                Source::read_from_file_with_source_type(path, source_type, allocator)
+            })
         }?;
         match WHY_LEFT.get().and_then(|why| why(path, source.as_str().ok()?)) {
             Some(why) => Err(std::io::Error::other(why)),
