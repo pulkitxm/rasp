@@ -18,7 +18,7 @@ const guide: CommandGuide = {
           ],
         },
         "`rasp.toml` and `.rasp.toml` are also checked against rasp's own schema, whatever the steps above find, so a reference inside them is not followed.",
-        "Files with no schema are skipped silently, unless you named them on the command line, in which case you get a `schema-missing` warning.",
+        "Files with no schema are skipped silently, unless you named them or their folder on the command line, in which case you get a `schema-missing` warning.",
         "Validation uses the `jsonschema` crate with format checks on, so `email`, `uri`, `date-time` and the other formats are enforced. The draft comes from the schema's own `$schema` and defaults to 2020-12; draft 4, 6, 7 and 2019-09 schemas work too. YAML files with several documents are checked document by document, and JSONC and JSON5 comments and trailing commas are accepted.",
         "Remote schemas, and every `$ref` they reach, are downloaded once and cached under `.rasp/cache/schemas` in the project. Later runs read the cache. `--refresh` downloads them again, and `--offline` never touches the network.",
       ],
@@ -46,6 +46,10 @@ const guide: CommandGuide = {
               flag: "[PATHS]...",
               text: "Files or directories to validate.",
               default: "every file in the project that has a schema",
+            },
+            {
+              flag: "--staged",
+              text: "Validate only the files staged in git.",
             },
             {
               flag: "--schema <SCHEMA>",
@@ -145,7 +149,7 @@ const guide: CommandGuide = {
               [
                 "`schema-missing`",
                 "warning",
-                "A file you named has no schema.",
+                "A file you named, or one in a folder you named, has no schema.",
               ],
             ],
           },
@@ -219,7 +223,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "`$schema` is reported as an additional property",
-              'A schema with `additionalProperties: false` also rejects the `$schema` key that points at it. Add `"$schema": { "type": "string" }` to its properties.',
+              'In YAML and TOML, a schema with `additionalProperties: false` also rejects the `$schema` key that points at it. Use the schema comment instead, or add `"$schema": { "type": "string" }` to its properties.',
             ],
             [
               "A file is not checked",

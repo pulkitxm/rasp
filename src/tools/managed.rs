@@ -598,10 +598,6 @@ fn unpack<R: std::io::Read>(
 const BUSY_RETRIES: u32 = 6;
 const CANNOT_START: &str = "it cannot start here, because it was built for another system or the program in its first line is missing";
 
-pub(crate) fn spawn(command: &mut Command) -> std::io::Result<ProcessTree> {
-    rasp_write::once_a_program_can_start(|| spawn_now(command))
-}
-
 pub(crate) fn spawn_now(command: &mut Command) -> std::io::Result<ProcessTree> {
     let spawned = retry(
         Duration::from_millis(10),
@@ -968,7 +964,7 @@ mod tests {
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         let writer = std::fs::OpenOptions::new().write(true).open(&tool).unwrap();
         let started = std::time::Instant::now();
-        let spawned = super::spawn(&mut std::process::Command::new(&tool));
+        let spawned = super::spawn_now(&mut std::process::Command::new(&tool));
         assert_eq!(
             spawned.err().map(|error| error.kind()),
             Some(ErrorKind::ExecutableFileBusy)

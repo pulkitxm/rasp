@@ -35,7 +35,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "lint",
             "title": "Lint files",
-            "description": "Run the language linters: ruff for Python, oxlint for JavaScript and TypeScript, and the official tool for other languages. Set `fix: true` to apply safe fixes and report what is left.",
+            "description": "Run the linters of every language, such as ruff for Python and oxlint for JavaScript and TypeScript. Set `fix: true` to apply safe fixes and report what is left.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

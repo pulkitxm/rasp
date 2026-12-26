@@ -132,7 +132,7 @@ pub(crate) fn turns_ktlint_off(path: &Path) -> bool {
 fn is_without_ktlint(path: &Path) -> Option<bool> {
     let mut configs = Vec::new();
     for dir in path.ancestors().skip(1) {
-        let text = match std::fs::read(dir.join(".editorconfig")) {
+        let text = match rasp_write::read(&dir.join(".editorconfig")) {
             Ok(bytes) => String::from_utf8(bytes).ok()?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => return None,

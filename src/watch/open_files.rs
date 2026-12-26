@@ -68,9 +68,9 @@ const fn identity(_: &Path) -> Option<(u64, u64, u64)> {
 
 impl OpenFiles {
     pub(super) fn now() -> Self {
-        let own = std::process::id().to_string();
+        let own = std::fs::read_link("/proc/self").ok();
         let mut processes = entries(Path::new("/proc"));
-        processes.retain(|process| process.file_name().is_none_or(|name| *name != *own));
+        processes.retain(|process| own.as_ref().is_none_or(|own| !process.ends_with(own)));
         let share = processes.len().div_ceil(MOST_THREADS).max(1);
         let handles: Vec<(PathBuf, PathBuf)> = std::thread::scope(|scope| {
             let mut threads = Vec::with_capacity(MOST_THREADS);
@@ -106,11 +106,12 @@ impl OpenFiles {
     }
 
     pub(super) fn can_be_written(&self, file: &Path) -> bool {
-        if self
-            .0
-            .get(file)
-            .is_some_and(|handles| handles.iter().any(|handle| writes(handle)))
-        {
+        let is_still_open =
+            |handle: &PathBuf| std::fs::read_link(handle).is_ok_and(|at| at == file);
+        if self.0.get(file).is_some_and(|handles| {
+            let mut handles = handles.iter();
+            handles.any(|handle| writes(handle) && is_still_open(handle))
+        }) {
             return true;
         }
         let Some(same) = identity(file) else {

@@ -81,6 +81,10 @@ const guide: CommandGuide = {
               text: 'Exit `1` on warnings too, for when you set `typos` to `"warn"`.',
             },
             {
+              flag: "--strict",
+              text: "Exit `2` when a file that should have been checked was not. Also `strict = true` under `[spell]`, or `RASP_STRICT=1`.",
+            },
+            {
               flag: "-q, --quiet",
               text: "Print only the problem count, without findings or the timing line. `json`, `sarif`, `junit` and `gitlab` print in full, and `github` keeps its annotations.",
             },
@@ -131,7 +135,7 @@ const guide: CommandGuide = {
           code: spellCompact,
         },
         "`--format json` prints a summary and a `diagnostics` array with `rule`, `severity`, `path`, `line`, `column`, `end_line`, `end_column`, `message`, `source` and `fixable` for each finding. `sarif`, `junit` and `gitlab` write the reports CI systems read.",
-        "Files that were left out are counted by reason, for example `Skipped 3 files: 2 binary, 1 lock file`, and `--format json` lists each in `skipped` with its `path` and `reason`. They do not change the exit code unless the run is strict: with `--strict`, `strict = true` under `[spell]` in `rasp.toml` or `RASP_STRICT=1`, a file that should have been checked and was not makes the run exit 2.",
+        "Files that were left out are counted by reason, for example `Skipped 3 files: 2 binary, 1 lock file`, and `--format json` lists each in `skipped` with its `path` and `reason`, and with `byDesign: true` when it was left out on purpose. They do not change the exit code unless the run is strict: with `--strict`, `strict = true` under `[spell]` in `rasp.toml` or `RASP_STRICT=1`, a file that should have been checked and was not makes the run exit 2.",
         {
           table: {
             head: ["Exit code", "Meaning"],
