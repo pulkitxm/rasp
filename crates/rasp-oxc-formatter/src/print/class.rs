@@ -702,7 +702,8 @@ impl<'a, 'b> FormatClassElementWithSemicolon<'a, 'b> {
                         || def.readonly)
             }
             ClassElement::AccessorProperty(def) => {
-                starts_with_hazard
+                !next_element.computed()
+                    && starts_with_hazard
                     && !(def.accessibility.is_some() || def.r#static || def.r#override)
             }
             ClassElement::TSIndexSignature(_) => true,

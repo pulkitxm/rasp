@@ -848,7 +848,7 @@ fn is_migration(folders: &[&str], name: &str) -> bool {
         let last = folder.rsplit(['_', '-', '.', ' ']).next();
         matches!(
             last,
-            Some("migration" | "migrations" | "migrate" | "drizzle")
+            Some("migration" | "migrations" | "migrate" | "evolutions" | "drizzle")
         ) || folder.ends_with("dbmigrations")
     });
     versioned
@@ -1077,10 +1077,10 @@ pub(crate) fn summary(lead: &str, kept: &[(Keep, String)]) -> Vec<String> {
     kept.chunk_by(|a, b| a.0 == b.0)
         .filter_map(|group| {
             let (keep, _) = group.first()?;
-            let names: Vec<&str> = group
+            let names: Vec<_> = group
                 .iter()
                 .take(SHOWN)
-                .map(|(_, path)| path.as_str())
+                .map(|(_, path)| crate::style::visible(path))
                 .collect();
             let more = group.len().saturating_sub(SHOWN);
             let more = if more == 0 {

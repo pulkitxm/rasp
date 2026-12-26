@@ -255,6 +255,9 @@ impl ConfigStoreBuilder {
         // i.e., when the external JS linter is available/initialized. If the store is
         // disabled, configs that reference external plugins are accepted but the plugins
         // themselves are not loaded, to avoid failing config parsing.
+        if !external_plugins.is_empty() && !external_plugin_store.is_enabled() {
+            external_plugin_store.note_unloaded_plugins();
+        }
         if !external_plugins.is_empty() && external_plugin_store.is_enabled() {
             let Some(external_linter) = external_linter else {
                 #[expect(clippy::missing_panics_doc, reason = "infallible")]

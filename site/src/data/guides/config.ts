@@ -20,6 +20,7 @@ const guide: CommandGuide = {
         },
         "Rules oxlint does not implement, plugins it has no version of, and shared configs in `extends` are named as not imported. `eslint:recommended` and `prettier` are left out, because oxlint's default correctness rules and `rasp fmt` take their place.",
         "An `eslint.config.*` file is JavaScript, which only Node can evaluate. When `npx` is on your `PATH`, rasp runs `npx @oxlint/migrate`, pinned to the oxlint version rasp bundles, with `--js-plugins=false --details`, and writes what it produces. Without Node it prints that exact command. A `.eslintrc.js` or `.eslintrc.cjs` file is named with the command that turns it into a flat config first.",
+        "rasp formats the `.oxlintrc.json` it writes with the options of your Prettier config. When that config is JavaScript or TypeScript that computes its options, Node evaluates it too, so it runs code of the project just as an `eslint.config.*` file does.",
         { h3: "Black, isort and Flake8" },
         "rasp writes Python settings to `.ruff.toml` or `ruff.toml` when one exists, otherwise to `[tool.ruff]` in `pyproject.toml`, and creates `ruff.toml` when there is no `pyproject.toml`. It edits the file in place, so other tables, comments and formatting stay as they were.",
         {
