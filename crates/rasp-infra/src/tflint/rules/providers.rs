@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::Report;
 use crate::hcl::ast::{Attribute, Block, Body, Expr, ExprKind, Item};
-use crate::tflint::module::quoted;
+use crate::tflint::Finding;
+use crate::tflint::module::{Module, quoted};
 
 const BUILTIN: &str = "terraform.io/builtin/terraform";
 
@@ -53,7 +54,7 @@ fn blocks<'m, 'a>(body: &'m Body<'a>, name: &str) -> impl Iterator<Item = &'m Bl
 fn field<'e, 'a>(items: &'e [(Expr<'a>, Expr<'a>)], name: &str) -> Option<&'e Expr<'a>> {
     items
         .iter()
-        .find(|(key, _)| match &key.kind {
+        .rfind(|(key, _)| match &key.kind {
             ExprKind::Variable(text) => *text == name,
             _ => quoted(key).as_deref() == Some(name),
         })
@@ -73,6 +74,50 @@ fn problem(value: &Expr<'_>, source: bool, version: bool) -> Option<&'static str
         return Some("has no `source`");
     }
     (version && field(items, "version").is_none()).then_some("has no `version`")
+}
+
+fn is_label(text: &str, may_have_underscore: bool) -> bool {
+    text.starts_with(char::is_alphanumeric)
+        && text.ends_with(char::is_alphanumeric)
+        && !text.contains("--")
+        && text
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || (c == '_' && may_have_underscore))
+}
+
+fn is_source(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('/').collect();
+    match parts[..] {
+        [kind] => is_label(kind, false),
+        [space, kind] | [_, space, kind] => {
+            is_label(space, true)
+                && is_label(kind, false)
+                && !kind.starts_with("terraform-provider-")
+        }
+        _ => false,
+    }
+}
+
+pub(in crate::tflint) fn check_sources(module: &Module<'_, '_>) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for (index, file) in module.files.iter().enumerate() {
+        let required = blocks(&file.tree.body, "terraform")
+            .flat_map(|block| blocks(&block.body, "required_providers"))
+            .flat_map(|block| &block.body.items);
+        for item in required {
+            if let Item::Attribute(attribute) = item
+                && let ExprKind::Object(items) = &attribute.value.kind
+                && let Some(value) = field(items, "source")
+                && let Some(source) = quoted(value)
+                && !is_source(&source)
+            {
+                let message =
+                    format!("`{source}` is not the address of a provider, such as `hashicorp/aws`");
+                findings.push(module.error(index, value.span, message));
+            }
+        }
+    }
+    findings
 }
 
 pub(super) fn required(report: &mut Report<'_, '_, '_>) {

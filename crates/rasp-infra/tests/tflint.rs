@@ -761,3 +761,43 @@ fn a_version_is_read_as_terraform_reads_it() -> Outcome {
     }
     Ok(())
 }
+
+#[test]
+fn a_provider_source_that_terraform_refuses_is_an_error() -> Outcome {
+    for (index, (source, is_right)) in [
+        ("hashicorp/aws", true),
+        ("aws", true),
+        ("registry.example.com/a_b/c-d", true),
+        ("terraform.io/builtin/terraform", true),
+        ("terraform-providers/aws", true),
+        ("日本/x1", true),
+        ("a//b\"\n      source  = \"a/b", true),
+        ("hashicorp/terraform-provider-aws", false),
+        ("https://github.com/a/b", false),
+        ("hashicorp/aws/5.0", false),
+        ("hashicorp//aws", false),
+        ("a.b/c", false),
+        ("a/b_c", false),
+        ("a/b--c", false),
+        ("_a/b", false),
+        ("a/b ", false),
+        ("", false),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let text = format!(
+            "terraform {{\n  required_version = \"1\"\n  required_providers {{\n    p = {{\n      source  = \"{source}\"\n      version = \"1\"\n    }}\n  }}\n}}\nprovider \"p\" {{}}\n"
+        );
+        let root = directory(&format!("source{index}"), &[("main.tf", &text)])?;
+        let expected: &[&str] = if *is_right {
+            &[]
+        } else {
+            &["main.tf:5:17 error"]
+        };
+        let mut found = found(&run(&root, "")?);
+        found.retain(|found| found.ends_with(" error"));
+        assert_eq!(found, expected, "{source}");
+    }
+    Ok(())
+}
