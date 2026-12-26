@@ -38,15 +38,15 @@ const fn renamed(_: &Metadata) -> Option<SystemTime> {
 #[must_use]
 pub fn kept_its_names(folder: &Path, since: SystemTime) -> bool {
     let modified = std::fs::metadata(folder).and_then(|meta| meta.modified());
-    modified.is_ok_and(|modified| !is_after(modified, since) || is_explained(folder, since))
+    modified.is_ok_and(|modified| !is_after(modified, since) || is_explained(folder, since, since))
 }
 
 #[must_use]
-pub fn is_explained(folder: &Path, since: SystemTime) -> bool {
+pub fn is_explained(folder: &Path, from: SystemTime, looked: SystemTime) -> bool {
     let Some(own) = Spans::of(folder) else {
         return false;
     };
-    if own.reach(since) {
+    if own.reach(from) {
         return true;
     }
     let Ok(entries) = std::fs::read_dir(folder) else {
@@ -56,7 +56,7 @@ pub fn is_explained(folder: &Path, since: SystemTime) -> bool {
         .filter_map(|entry| entry.ok()?.metadata().ok())
         .flat_map(|meta| [meta.created().ok(), renamed(&meta)])
         .flatten()
-        .filter(|named| is_after(*named, since) && !own.hold(*named))
+        .filter(|named| *named > looked && !own.hold(*named))
         .any(|named| is_close(named, own.end()) || own.reach(named))
 }
 
@@ -75,6 +75,7 @@ mod tests {
         }
         std::thread::sleep(Duration::from_millis(60));
         let since = SystemTime::now();
+        std::thread::sleep(Duration::from_millis(20));
         during(dir.path());
         kept_its_names(dir.path(), since)
     }
@@ -106,6 +107,15 @@ mod tests {
             fs::write(top.join("left"), "text").unwrap();
             fs::write(top.join("log"), "text").unwrap();
         }));
+    }
+
+    #[test]
+    fn a_name_that_was_there_before_the_look_explains_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("neighbour"), "").unwrap();
+        let since = SystemTime::now();
+        come_and_go(dir.path());
+        assert!(!kept_its_names(dir.path(), since));
     }
 
     #[cfg(unix)]

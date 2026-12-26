@@ -17,6 +17,7 @@ struct Folder {
 #[derive(Debug)]
 pub(crate) struct Quiet {
     since: i64,
+    looked: SystemTime,
     files: Vec<(PathBuf, Mark)>,
     folders: BTreeMap<PathBuf, Folder>,
     inside: HashSet<PathBuf>,
@@ -75,33 +76,40 @@ impl Quiet {
         }
         let listener = listen::Listener::to(places.named.keys());
         let since = earliest_change_from_now();
-        if listener.is_none() {
+        if listener
+            .as_ref()
+            .is_none_or(listen::Listener::is_partly_deaf)
+        {
             rasp_write::note_own_changes();
         }
+        let files = places
+            .files
+            .into_iter()
+            .map(|path| {
+                let before = link_mark(&path);
+                (path, before)
+            })
+            .collect();
+        let folders = places
+            .named
+            .into_iter()
+            .map(|(path, names)| {
+                let before = mark(&path);
+                let is_unheard = listener.as_ref().is_none_or(|all| all.is_deaf_to(&path));
+                let modified = is_unheard.then(|| modified(&path)).flatten();
+                let folder = Folder {
+                    before,
+                    modified,
+                    names,
+                };
+                (path, folder)
+            })
+            .collect();
         Self {
             since,
-            files: places
-                .files
-                .into_iter()
-                .map(|path| {
-                    let before = link_mark(&path);
-                    (path, before)
-                })
-                .collect(),
-            folders: places
-                .named
-                .into_iter()
-                .map(|(path, names)| {
-                    let before = mark(&path);
-                    let modified = listener.is_none().then(|| modified(&path)).flatten();
-                    let folder = Folder {
-                        before,
-                        modified,
-                        names,
-                    };
-                    (path, folder)
-                })
-                .collect(),
+            looked: SystemTime::now(),
+            files,
+            folders,
             inside: places.inside,
             listener,
             is_lost,
@@ -118,17 +126,27 @@ impl Quiet {
         if !self.files.iter().all(same) {
             return false;
         }
-        if let Some(touched) = self.listener.as_ref().and_then(listen::Listener::touched) {
+        if let Some(listener) = &self.listener
+            && let Some(touched) = listener.touched()
+        {
             return touched
                 .iter()
-                .all(|(folder, name)| !self.names(folder, name));
+                .all(|(folder, name)| !self.names(folder, name))
+                && (!listener.is_partly_deaf()
+                    || self.kept_their_times(|folder| listener.is_deaf_to(folder)));
         }
+        self.kept_their_times(|_| true)
+    }
+
+    fn kept_their_times(&self, is_unheard: impl Fn(&Path) -> bool) -> bool {
         self.files
             .iter()
+            .filter(|(path, _)| path.parent().is_none_or(&is_unheard))
             .all(|(_, before)| !was_after(*before, self.since))
             && self
                 .folders
                 .iter()
+                .filter(|(path, _)| is_unheard(path))
                 .all(|(path, folder)| self.kept_its_names(path, folder))
     }
 
@@ -152,7 +170,7 @@ impl Quiet {
             }
             *is_explained.get_or_insert_with(|| {
                 mark(path).is_of_the_same_file(folder.before)
-                    && rasp_write::is_explained(path, from)
+                    && rasp_write::is_explained(path, from, self.looked)
             })
         })
     }
@@ -176,6 +194,7 @@ impl Quiet {
     pub(crate) fn later(&self) -> Later {
         Later {
             since: self.since,
+            looked: self.looked,
             known: HashMap::new(),
         }
     }
@@ -195,6 +214,7 @@ impl Quiet {
 #[derive(Debug, Clone)]
 pub(crate) struct Later {
     since: i64,
+    looked: SystemTime,
     known: HashMap<PathBuf, bool>,
 }
 
@@ -205,6 +225,7 @@ impl Later {
         }
         Self {
             since: earliest_change_from_now(),
+            looked: SystemTime::now(),
             known: HashMap::new(),
         }
     }
@@ -222,7 +243,7 @@ impl Later {
     fn kept_its_names(&self, folder: &Path) -> bool {
         !was_after(mark(folder), self.since)
             || cfg!(not(target_os = "linux"))
-                && rasp_write::is_explained(folder, moment(self.since))
+                && rasp_write::is_explained(folder, moment(self.since), self.looked)
     }
 
     fn look(&mut self, path: &Path, links: usize) -> bool {
@@ -283,13 +304,14 @@ fn is_temporary(folder: &Path) -> bool {
 mod listen {
     use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify, WatchDescriptor};
 
-    use super::{HashMap, OsString, Path, PathBuf};
+    use super::{HashMap, HashSet, OsString, Path, PathBuf};
     use crate::cache::keeps_folder_times;
 
     #[derive(Debug)]
     pub(super) struct Listener {
         inotify: Inotify,
         folders: HashMap<WatchDescriptor, Vec<PathBuf>>,
+        unheard: HashSet<PathBuf>,
     }
 
     impl Listener {
@@ -302,20 +324,32 @@ mod listen {
                 | AddWatchFlags::IN_ATTRIB
                 | AddWatchFlags::IN_ONLYDIR;
             let mut known: HashMap<WatchDescriptor, Vec<PathBuf>> = HashMap::new();
+            let mut unheard = HashSet::new();
             for folder in folders {
                 if !folder.is_dir() {
                     continue;
                 }
-                if !keeps_folder_times(folder) {
-                    return None;
+                if keeps_folder_times(folder)
+                    && let Ok(watch) = inotify.add_watch(folder.as_path(), wanted)
+                {
+                    known.entry(watch).or_default().push(folder.clone());
+                } else {
+                    _ = unheard.insert(folder.clone());
                 }
-                let watch = inotify.add_watch(folder.as_path(), wanted).ok()?;
-                known.entry(watch).or_default().push(folder.clone());
             }
             Some(Self {
                 inotify,
                 folders: known,
+                unheard,
             })
+        }
+
+        pub(super) fn is_partly_deaf(&self) -> bool {
+            !self.unheard.is_empty()
+        }
+
+        pub(super) fn is_deaf_to(&self, folder: &Path) -> bool {
+            self.unheard.contains(folder)
         }
 
         pub(super) fn touched(&self) -> Option<Vec<(&Path, OsString)>> {
@@ -352,6 +386,14 @@ mod listen {
             None
         }
 
+        pub(super) const fn is_partly_deaf(&self) -> bool {
+            match *self {}
+        }
+
+        pub(super) const fn is_deaf_to(&self, _: &Path) -> bool {
+            match *self {}
+        }
+
         pub(super) const fn touched(&self) -> Option<Vec<(&Path, OsString)>> {
             match *self {}
         }
@@ -366,9 +408,9 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    #[cfg(target_os = "linux")]
-    use super::Later;
     use super::Quiet;
+    #[cfg(target_os = "linux")]
+    use super::{Later, link_mark, was_after};
 
     fn held(names: &[&str], before: impl Fn(&Path), during: impl Fn(&Path)) -> [bool; 2] {
         [true, false].map(|listens| {
@@ -482,6 +524,52 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_just_before_does_not_hide_one_that_came_and_went() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().join("top");
+        fs::create_dir_all(&top).unwrap();
+        write(&top.join("other"), "a");
+        let mut quiet = Quiet::over([&top.join("config")]);
+        quiet.listener = None;
+        write(&top.join("config"), "a");
+        fs::remove_file(top.join("config")).unwrap();
+        assert!(!quiet.held());
+    }
+
+    #[test]
+    fn a_folder_that_may_not_be_read_does_not_hide_the_others() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let closed = |name: &'static str, during: &dyn Fn(&Path)| {
+            let dir = tempfile::tempdir().unwrap();
+            let top = dir.path().join("closed");
+            fs::create_dir_all(top.join("project")).unwrap();
+            let allow = |mode| {
+                fs::set_permissions(&top, fs::Permissions::from_mode(mode)).unwrap();
+            };
+            allow(0o311);
+            std::thread::sleep(Duration::from_millis(40));
+            let mut quiet = Quiet::over([&top.join(name)]);
+            during(&top);
+            let held = quiet.held();
+            allow(0o755);
+            held
+        };
+        let come_and_go = |path: &Path| {
+            write(path, "a");
+            fs::remove_file(path).unwrap();
+        };
+        assert!(closed("project/config", &|_| {}));
+        assert!(!closed("project/config", &|top| {
+            come_and_go(&top.join("project/config"));
+        }));
+        assert!(!closed("config", &|top| come_and_go(&top.join("config"))));
+        let other = closed("project/config", &|top| {
+            come_and_go(&top.join("project/other"));
+        });
+        assert_eq!(other, cfg!(target_os = "linux"));
+    }
+
+    #[test]
     fn links_in_a_circle_end() {
         let before = |top: &Path| {
             symlink("b/../a", top.join("a")).unwrap();
@@ -495,8 +583,13 @@ mod tests {
     fn a_change_in_the_tick_of_the_clock_of_the_first_look_is_in_doubt() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("config");
-        write(&file, "a");
-        let mut quiet = Quiet::over([&file]);
+        let mut quiet = loop {
+            write(&file, "a");
+            let quiet = Quiet::over([&file]);
+            if was_after(link_mark(&file), quiet.since) {
+                break quiet;
+            }
+        };
         assert!(quiet.held());
         quiet.listener = None;
         assert!(!quiet.held());
