@@ -33,8 +33,8 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "When the directory has none of those files, rasp looks in its subfolders, skipping what `.gitignore`, `.raspignore` and the default excludes (`node_modules`, virtualenvs, build output) leave out. Each language's shallowest folders with a manifest, such as `web/package.json` or `api/pyproject.toml`, are analyzed as separate projects, and rasp never looks inside a project it found, so a nested `package.json` stays with its parent or its workspaces. Paths stay relative to where you ran rasp. With no manifest anywhere, loose `.py` files are analyzed as one Python project.",
-        "A `.py` file you pass is analyzed as Python even without a manifest. If nothing is found, rasp prints `nothing to analyze` with the files it looked for on stderr, reports no issues and exits `0`, so a shared pipeline still passes on a docs-only repository.",
+        "When the directory has none of those files, rasp looks in its subfolders, skipping what `.gitignore`, `.raspignore` and the default excludes (`node_modules`, virtualenvs, build output) leave out. Each language's shallowest folders with a manifest, such as `web/package.json` or `api/pyproject.toml`, are analyzed as separate projects, and rasp never looks inside a project it found, so a nested `package.json` stays with its parent or its workspaces. Paths stay relative to where you ran rasp. Python files that belong to none of the Python projects found, those in hidden folders such as `.github` included, are analyzed together as one more project. When you name several folders, the Python of all of them is analyzed.",
+        "A `.py` file you pass is analyzed as Python even without a manifest, and also beside a `package.json` or a `Cargo.toml`. If nothing is found, rasp prints `nothing to analyze` with the files it looked for on stderr, reports no issues and exits `0`, so a shared pipeline still passes on a docs-only repository.",
         { h3: "JavaScript and TypeScript" },
         "Every workspace in the repository is analyzed together. rasp parses each file, resolves its imports, and walks the graph from the entry files. Entry files come from `package.json` (`main`, `bin`, `exports` and the scripts), from common names such as `index` and `main`, and from more than 220 built-in plugins for frameworks and tools. A plugin turns on when a workspace lists its package, so Next.js, Vite or Vitest entry files count only when those packages are dependencies.",
         "Anything the walk does not reach is reported. These are the issue types, the same keys knip uses:",
@@ -105,7 +105,7 @@ const guide: CommandGuide = {
               [
                 "`nsExports`, `nsTypes`",
                 "Exports in used namespace, Exported types in used namespace",
-                "Unused exports of a module imported as a namespace. Off unless you include them, and including them keeps every default type on.",
+                "Exports of a module whose namespace is passed on as a whole, that nothing reads by name. Off unless you include them or pass `--exports`, and including them keeps every default type on.",
               ],
               [
                 "`cycles`",
@@ -122,7 +122,7 @@ const guide: CommandGuide = {
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
         "Build tools name entry files too. rasp reads the first argument of a `src(...)` call in a `gulpfile.js` and of a `mix` call in the `webpack.mix.js` of Laravel Mix, and the `src` and `files` settings of a `Gruntfile.js`. It also reads the files that a `package.json` script passes to a bundler, and `entry`, `input` or `entryPoints` in a script that `package.json` runs and that imports a bundler such as esbuild. The names must be written out there: a glob behind a variable is not followed, and a glob that starts with a wildcard names no entry file. A task that only lints, watches or cleans names none either. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.",
         { h3: "Python" },
-        "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in.",
+        "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for unused parameters, for conditions that never hold and for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in. Virtualenvs and `node_modules` are left out.",
         {
           table: {
             head: ["Code", "Finding"],
@@ -139,7 +139,7 @@ const guide: CommandGuide = {
           },
         },
         "A `# noqa` comment on the line silences every finding there, and `# noqa: V103` silences one code. `F401` and `F841` work as aliases for `V104` and `V107`, as in vulture.",
-        "Then the dependency checks run, like deptry. rasp reads the dependencies declared in `pyproject.toml` (PEP 621 dependencies and optional dependencies, dependency groups, the Poetry, uv and PDM tables, and the files named by `[tool.setuptools.dynamic]`) or, when there are none, in `requirements.in` or `requirements.txt` and the dev requirements files, and compares them with the imports in your code:",
+        "Then the dependency checks run, like deptry. rasp reads the dependencies declared in `pyproject.toml` (PEP 621 dependencies and optional dependencies, dependency groups, the Poetry, uv and PDM tables, and the files named by `[tool.setuptools.dynamic]`) or, when that file describes no project, in `requirements.in` or `requirements.txt` and the dev requirements files, and compares them with the imports in your code:",
         {
           defs: [
             [
@@ -369,7 +369,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "`[tool.vulture]` `min_confidence`, `ignore_names`, `ignore_decorators`, `exclude`, `paths`",
-              "Defaults for the matching options. A flag on the command line replaces the value from the file.",
+              "Defaults for the matching options. A flag on the command line replaces the value from the file. A folder you name follows the file of the current folder, except `paths`, when it has no `[tool.vulture]` of its own.",
             ],
             [
               "`[tool.deptry]` `known_first_party`",
@@ -469,7 +469,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file or folder, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. JavaScript and TypeScript that nothing imports is listed as unused and not read. `--fix` then removes nothing that the file may use. Only a Rust crate that was read in full before it still loses its unused dependencies, because no other project uses those. `--no-exit-code` does not change this exit code.",
+                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file or folder, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. JavaScript and TypeScript that nothing imports is listed as unused and not read. `--fix` then removes nothing that the file may use. Only a Rust crate that was read in full before it still loses its unused dependencies, because no other project uses those. With `--no-exit-code`, a file or folder that rasp could not read is a warning, and the exit code is `0`.",
               ],
             ],
           },
@@ -605,8 +605,8 @@ const guide: CommandGuide = {
         {
           defs: [
             [
-              "Every binary in a script is reported as unlisted",
-              "rasp finds the binaries a package provides in `node_modules`. Install dependencies before you run it, as you would for knip.",
+              "A binary in a script is reported as unlisted, though its package is listed",
+              "rasp reads the binaries of a package from `node_modules` or the lockfile. Without them it goes by a built-in list and the name of the package. Install dependencies, or commit a lockfile. The `yarn.lock` of Yarn 1 names no binaries.",
             ],
             [
               "Files of a nested package are not checked",
