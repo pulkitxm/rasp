@@ -34,7 +34,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: [
       "`rasp --fix` replaces each em-dash with a comma and a space, and removes the spaces that surrounded it. `Fast <U+2014> and small.` becomes `Fast, and small.` and `End<U+2014>here.` becomes `End, here.` Read the result: a colon or a new sentence is sometimes the better choice.",
-      "Only prose is changed: comments, Markdown, and `.txt`, `.rst` and `.adoc` files. An em-dash in a string, in JSON, YAML, TOML, CSV or HTML, in a Markdown code block or link target, or alone in a table cell or at the edge of a line is reported and left for you, since a program may depend on it.",
+      "Only prose is changed: comments, sentences in Markdown, and plain paragraphs in `.txt`, `.rst` and `.adoc` files and in files such as `README` and `LICENSE`. An em-dash in a string, in JSON, YAML, TOML, CSV or HTML, in Markdown front matter, code, math, an HTML tag, a link target or a heading, in a table, a code example or an indented block of a text file, or at the edge of a line is reported and left for you, since a program or a link may depend on it. So is one inside quotes or backticks, between two numbers, next to a path, in a run of dashes, and in a comment that a program reads.",
     ],
     notes: [
       "The en-dash (U+2013) and the hyphen are not flagged.",
@@ -127,7 +127,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
       legend: "`<U+202E>` and `<U+200B>` stand for the invisible characters.",
     },
     fix: [
-      "`rasp --fix` deletes the characters. A byte order mark at the very start of a file is left alone, and so are the joiners and zero-width spaces named above. A character inside a string, or in JSON, YAML, TOML and other data files, is reported and left for you, since it is part of a value.",
+      "`rasp --fix` deletes the characters. A byte order mark at the very start of a file is left alone, and so are the joiners and zero-width spaces named above.",
+      "A character that may be there on purpose is reported and left for you: inside a string, in JSX and HTML text, in JSON, YAML, TOML and other data files, in a name or a word of a language that allows it there (such as Swift, C, CSS, PHP and shell), and in a comment or in Markdown next to punctuation, where it may keep two characters apart, as in `@<U+200B>name`.",
     ],
   },
   "debug-leftovers": {
@@ -171,7 +172,11 @@ export const ruleDocs: Record<string, RuleDoc> = {
       output:
         "src/cart.py:3:22: warning [trailing-whitespace] trailing whitespace",
     },
-    fix: ["`rasp --fix` removes the trailing spaces and tabs."],
+    fix: [
+      "`rasp --fix` removes the trailing spaces and tabs.",
+      "Spaces that belong to a value are reported and left for you, because removing them changes what the program reads: inside a string, a template literal or a heredoc over several lines, a YAML block (`|` or `>`), an HTML attribute, `<pre>` and `<textarea>`, the text of an XML element, an assignment line or a `define` block of a Makefile, a page that shows its white space, and after a backslash.",
+      "A file that rasp cannot read with certainty is reported and never changed. See [what a fix never touches](/docs/commands/check/#what-a-fix-never-touches).",
+    ],
   },
   "final-newline": {
     flags: [
@@ -183,8 +188,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
       output: "src/a.ts:1:11: warning [final-newline] missing final newline",
     },
     fix: [
-      "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style.",
-      "When a YAML file ends in a `|` or `>` block, its last line breaks are part of the value. A fix that would change the value is left for you.",
+      "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style. A file whose lines mostly end in CRLF gets CRLF, unless `no-crlf` is on. A `.bat` or `.cmd` file always gets CRLF.",
+      "When a YAML file ends in a `|` or `>` block, or a file ends inside a heredoc or a string, its last line breaks are part of the value. A fix that would change the value is left for you.",
     ],
     notes: [
       "A file with blank lines at the end is reported as `extra blank lines at end of file`. In a patch (`.patch`, `.diff`) such a line belongs to the change, so it is not reported.",
@@ -192,7 +197,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "no-crlf": {
     flags: [
-      "Windows CRLF line endings. Each one is reported, except in patches (`.patch`, `.diff`), where they belong to the changed lines. It is off in the recommended preset.",
+      "Windows CRLF line endings. Each one is reported, except in patches (`.patch`, `.diff`), where they belong to the changed lines, and in `.bat` and `.cmd` scripts, which need CRLF. It is off in the recommended preset.",
     ],
     example: {
       path: "src/a.ts",
@@ -202,11 +207,12 @@ export const ruleDocs: Record<string, RuleDoc> = {
       legend: "`<CR><LF>` stands for a Windows line ending.",
     },
     fix: [
-      "`rasp --fix` rewrites CRLF to LF. To stop CRLF coming back, add `* text=auto eol=lf` to `.gitattributes` or set `core.autocrlf` on Windows machines.",
+      "`rasp --fix` rewrites CRLF to LF. A CRLF inside a string or a heredoc is reported and left for you in a language that keeps it in the value, such as shell, PHP, C# and SQL, and so is one in a file that rasp cannot read with certainty.",
+      "To stop CRLF coming back, add `* text=auto eol=lf` to `.gitattributes` or set `core.autocrlf` on Windows machines.",
     ],
     notes: [
       "The `recommended` preset turns this rule off, so the example shows the `strict` preset. `rasp check --rule no-crlf` runs it at its strict level whatever the preset.",
-      "Turn it off for files that must keep CRLF, such as `.bat` scripts, with an `[[overrides]]` entry.",
+      "Turn it off for other files that must keep CRLF with an `[[overrides]]` entry.",
     ],
   },
   "max-lines": {
@@ -235,7 +241,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "max-file-size": {
     flags: [
-      "Text files larger than a byte budget. Large files slow every tool down and are often generated output that should not be committed. A file over the budget is reported once and no other rule reads it.",
+      "Text files larger than a byte budget. Large files slow every tool down and are often generated output that should not be committed. The other rules still read a file over the budget, up to 10 MiB. With the rule off, a file over 10 MiB is counted as skipped.",
     ],
     example: {
       path: "data/dump.json",
@@ -325,7 +331,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
         "src/a.ts:1:11: warning [no-smart-quotes] curly quote in code\nsrc/a.ts:1:17: warning [no-smart-quotes] curly quote in code",
     },
     fix: [
-      "`rasp --fix` replaces single curly quotes with `'` and double curly quotes with `\"`. Curly quotes inside a string are reported and left for you.",
+      "`rasp --fix` replaces single curly quotes with `'` and double curly quotes with `\"`. Only code in which a curly quote is always an error is changed: JavaScript, TypeScript, Python, Rust, Go, Java, Kotlin, Swift, C, C++ and C#, and comments. Curly quotes inside a string, in JSX and HTML text, or in a language where they are part of a word, such as shell, PHP and CSS, are reported and left for you.",
     ],
     notes: [
       "The `recommended` preset turns this rule off, so the example shows the `strict` preset. `rasp check --rule no-smart-quotes` runs it at its strict level whatever the preset.",

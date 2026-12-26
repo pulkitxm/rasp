@@ -65,7 +65,10 @@ pub(super) fn each<T: Send>(
                     break;
                 };
                 let thread = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
-                if thread.spawn_scoped(scope, move || help(seat)).is_err() {
+                if thread
+                    .spawn_scoped(scope, rasp_crash::carried(move || help(seat)))
+                    .is_err()
+                {
                     break;
                 }
             }

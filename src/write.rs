@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-pub(crate) use rasp_write::{Writers, changed};
+pub(crate) use rasp_write::{Fix, Writers, changed, replace_without_gap};
 
 const MARK: &str = "\u{feff}";
 
@@ -27,6 +27,8 @@ fn trials() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
 }
 
 pub(crate) fn try_out(path: &Path, before: &str, after: &str) -> io::Result<()> {
+    #[cfg(windows)]
+    crate::child::clean_up_after_ctrl_c();
     let mut trials = trials();
     update(path, before, after)?;
     let trial = Trial {
@@ -79,17 +81,81 @@ pub(crate) fn no_more_trials(patience: Duration) -> Trials {
 pub(crate) fn take_back_all(trials: &Trials) {
     let started = Instant::now();
     for (path, trial) in trials.iter().flat_map(|trials| trials.iter()) {
-        while undo(path, trial).is_err_and(|error| error.to_string() == rasp_write::HELD)
+        let mut undone = undo(path, trial);
+        while undone
+            .as_ref()
+            .is_err_and(|error| error.to_string() == rasp_write::HELD)
             && started.elapsed() < PATIENCE_AT_THE_END
         {
             std::thread::sleep(BETWEEN_TRIES);
+            undone = undo(path, trial);
         }
+        if let Err(error) = undone {
+            tell(path, &error);
+        }
+    }
+}
+
+fn tell(path: &Path, error: &io::Error) {
+    #[cfg(unix)]
+    use std::os::fd::AsFd as _;
+    #[cfg(windows)]
+    use std::os::windows::io::AsHandle as _;
+
+    let text = format!(
+        "rasp: {} has a fix that clippy did not confirm, and {NOT_TAKEN_BACK}: {error}\n",
+        path.display()
+    );
+    #[cfg(unix)]
+    let unlocked = io::stderr().as_fd().try_clone_to_owned();
+    #[cfg(windows)]
+    let unlocked = io::stderr().as_handle().try_clone_to_owned();
+    if let Ok(unlocked) = unlocked {
+        drop(std::fs::File::from(unlocked).write_all(text.as_bytes()));
     }
 }
 
 pub(crate) fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     crate::child::watch_signals();
     rasp_write::replace(path, contents)
+}
+
+pub(crate) fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    crate::child::watch_signals();
+    rasp_write::replace_this_name(path, contents)
+}
+
+pub(crate) fn save_unless_linked(fix: &Fix) -> io::Result<bool> {
+    crate::child::watch_signals();
+    rasp_write::save_unless_linked(fix)
+}
+
+pub(crate) struct Linked<T> {
+    pub(crate) fix: Fix,
+    pub(crate) held: T,
+}
+
+pub(crate) fn update_linked<'a, T>(
+    linked: Vec<Linked<T>>,
+    checked: impl IntoIterator<Item = &'a Path>,
+) -> impl Iterator<Item = (T, PathBuf, io::Result<()>)> {
+    let (fixes, held): (Vec<_>, Vec<_>) = linked
+        .into_iter()
+        .map(|linked| (linked.fix, linked.held))
+        .unzip();
+    let written = rasp_write::update_linked(&fixes, checked);
+    held.into_iter()
+        .zip(fixes)
+        .zip(written)
+        .map(|((held, fix), written)| (held, fix.path, written))
+}
+
+pub(crate) fn update_all<'a>(
+    fixes: &[Fix],
+    checked: impl IntoIterator<Item = &'a Path>,
+) -> Vec<io::Result<()>> {
+    crate::child::watch_signals();
+    rasp_write::update_all(fixes, checked)
 }
 
 pub(crate) fn update(
@@ -126,14 +192,19 @@ pub(crate) fn amend(path: &Path, read: Option<&str>, contents: &str) -> io::Resu
     let Some(read) = read else {
         return create_new(path, contents);
     };
+    let fix = amended(path, read, contents)?;
     crate::child::watch_signals();
-    marked(path, read)?.map_or_else(
-        || rasp_write::update(path, read, contents),
+    rasp_write::update(path, fix.read, fix.contents)
+}
+
+pub(crate) fn amended(path: &Path, read: &str, contents: &str) -> io::Result<Fix> {
+    Ok(marked(path, read)?.map_or_else(
+        || Fix::new(path, read, contents),
         |now| {
             let contents = [MARK, contents.trim_start_matches(MARK)].concat();
-            rasp_write::update(path, now, contents)
+            Fix::new(path, now, contents)
         },
-    )
+    ))
 }
 
 pub(crate) fn remove(path: &Path, read: &str) -> io::Result<()> {
@@ -203,11 +274,12 @@ pub(crate) fn name_left_texts() {
     if let Ok(folder) = std::env::current_dir() {
         rasp_write::sweep(&folder);
     }
-    for path in rasp_write::left_texts() {
+    let left = rasp_write::left_texts();
+    for path in left.iter().filter(|path| path.symlink_metadata().is_ok()) {
         drop(writeln!(
             io::stderr().lock(),
             "warning: a run of rasp that was stopped, or is still running, left a text in {}, and it may be yours; when no rasp is running, move it back or delete it",
-            dunce::simplified(&path).display()
+            dunce::simplified(path).display()
         ));
     }
 }

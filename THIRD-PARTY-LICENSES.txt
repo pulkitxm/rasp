@@ -383,6 +383,9 @@ fancy-regex (https://github.com/fancy-regex/fancy-regex)
 fern (https://github.com/daboross/fern)
     Copyright (c) 2014-2017 David Ross
 
+filedescriptor (https://github.com/wezterm/wezterm)
+    Copyright (c) 2018 Wez Furlong
+
 fixedbitset (https://github.com/petgraph/fixedbitset)
     Copyright (c) 2015-2017
 
@@ -521,6 +524,14 @@ lsp-types (https://github.com/gluon-lang/lsp-types)
 
 matchit (https://github.com/ibraheemdev/matchit)
     Copyright (c) 2025 Ibraheem Ahmed
+
+md-5 (https://github.com/RustCrypto/hashes)
+sha1 (https://github.com/RustCrypto/hashes)
+sha2 (https://github.com/RustCrypto/hashes)
+    Copyright (c) 2016-2026 The RustCrypto Project Developers
+    Copyright (c) 2016 Artyom Pavlov
+    Copyright (c) 2009-2013 Mozilla Foundation
+    Copyright (c) 2006-2009 Graydon Hoare
 
 memmap2 (https://github.com/RazrFalcon/memmap2-rs)
     Copyright (c) 2020 Yevhenii Reizner
@@ -697,12 +708,6 @@ seize (https://github.com/ibraheemdev/seize)
 
 serde-sarif (https://github.com/psastras/sarif-rs)
     Copyright (c) 2021 Paul Sastrasinh
-
-sha2 (https://github.com/RustCrypto/hashes)
-    Copyright (c) 2016-2026 The RustCrypto Project Developers
-    Copyright (c) 2016 Artyom Pavlov
-    Copyright (c) 2009-2013 Mozilla Foundation
-    Copyright (c) 2006-2009 Graydon Hoare
 
 sharded-slab (https://github.com/hawkw/sharded-slab)
     Copyright (c) 2019 Eliza Weisman
@@ -1924,6 +1929,38 @@ SOFTWARE.
 
 ==============================================================================
 
+dictgen (https://github.com/crate-ci/typos)
+typos (https://github.com/crate-ci/typos)
+typos v1.53.0 (https://github.com/crate-ci/typos)
+typos-cli (https://github.com/crate-ci/typos)
+typos-dict (https://github.com/crate-ci/typos)
+typos-vars (https://github.com/crate-ci/typos)
+varcon-core (https://github.com/crate-ci/typos)
+
+------------------------------------------------------------------------------
+
+Copyright (c) Individual contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+
 colored (https://github.com/mackwic/colored)
 cssparser (https://github.com/servo/rust-cssparser)
 cssparser-macros (https://github.com/servo/rust-cssparser)
@@ -2306,37 +2343,6 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
-
-==============================================================================
-
-dictgen (https://github.com/crate-ci/typos)
-typos (https://github.com/crate-ci/typos)
-typos-cli (https://github.com/crate-ci/typos)
-typos-dict (https://github.com/crate-ci/typos)
-typos-vars (https://github.com/crate-ci/typos)
-varcon-core (https://github.com/crate-ci/typos)
-
-------------------------------------------------------------------------------
-
-Copyright (c) Individual contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ==============================================================================
 

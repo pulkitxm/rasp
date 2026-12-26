@@ -15,8 +15,10 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result};
 use clap::{ArgAction, Args, ValueEnum};
-use ignore::overrides::OverrideBuilder;
-use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState};
+use rasp_grep::ignore::overrides::OverrideBuilder;
+use rasp_grep::ignore::{
+    DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState,
+};
 
 use crate::config;
 use crate::style::Style;
@@ -229,7 +231,7 @@ impl Visitor<'_> {
             _ = self.found.inaccurate.insert(lang, true);
             return;
         };
-        match std::fs::read(path) {
+        match rasp_write::once_a_file_is_free(|| std::fs::read(path)) {
             Ok(bytes) => {
                 let text = syntax::decode(bytes);
                 let report = Report {
@@ -252,10 +254,13 @@ impl Visitor<'_> {
 }
 
 impl ParallelVisitor for Visitor<'_> {
-    fn visit(&mut self, entry: std::result::Result<DirEntry, ignore::Error>) -> WalkState {
+    fn visit(
+        &mut self,
+        entry: std::result::Result<DirEntry, rasp_grep::ignore::Error>,
+    ) -> WalkState {
         match entry {
             Ok(entry) => self.visit_entry(&entry),
-            Err(error) => crate::skipped::walk_error(&error),
+            Err(error) => crate::skipped::walk_error(&reported(error)),
         }
         WalkState::Continue
     }
@@ -281,6 +286,34 @@ impl<'s> ParallelVisitorBuilder<'s> for Spawner<'s> {
             found: Found::default(),
             sink: self.sink,
         })
+    }
+}
+
+fn reported(error: rasp_grep::ignore::Error) -> ignore::Error {
+    use rasp_grep::ignore::Error;
+
+    let boxed = |error: Box<Error>| Box::new(reported(*error));
+    match error {
+        Error::Partial(errors) => {
+            ignore::Error::Partial(errors.into_iter().map(reported).collect())
+        }
+        Error::WithLineNumber { line, err } => ignore::Error::WithLineNumber {
+            line,
+            err: boxed(err),
+        },
+        Error::WithPath { path, err } => ignore::Error::WithPath {
+            path,
+            err: boxed(err),
+        },
+        Error::WithDepth { depth, err } => ignore::Error::WithDepth {
+            depth,
+            err: boxed(err),
+        },
+        Error::Loop { ancestor, child } => ignore::Error::Loop { ancestor, child },
+        Error::Io(error) => ignore::Error::Io(error),
+        Error::Glob { glob, err } => ignore::Error::Glob { glob, err },
+        Error::UnrecognizedFileType(name) => ignore::Error::UnrecognizedFileType(name),
+        Error::InvalidDefinition => ignore::Error::InvalidDefinition,
     }
 }
 
@@ -364,12 +397,6 @@ fn collect(found: Found) -> Languages {
         }
     }
     languages
-}
-
-impl LocArgs {
-    pub(crate) const fn reads_no_input(&self) -> bool {
-        self.file_input.is_none()
-    }
 }
 
 fn read_input(input: &str) -> Option<Languages> {
@@ -467,6 +494,7 @@ fn terminal_width() -> Option<usize> {
 }
 
 pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
+    crate::crash::may_restart(args.file_input.is_none());
     let mut out = std::io::BufWriter::new(std::io::stdout());
     if args.languages {
         print::languages_table(&mut out, terminal_width(), Style::stdout())?;

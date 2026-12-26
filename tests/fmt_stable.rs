@@ -160,6 +160,16 @@ fn every_pass_is_cached() {
 }
 
 #[test]
+fn later_passes_over_text_on_stdin_are_cached() {
+    let project = Project::new(CYCLE, true);
+    project.write("settled\n");
+    assert_eq!(project.stdin("late\n").0, "settled\n");
+    assert_eq!(project.runs(), 3);
+    assert_eq!(project.stdin("late\n").0, "settled\n");
+    assert_eq!(project.runs(), 4);
+}
+
+#[test]
 fn a_file_that_never_settles_is_left_alone_with_a_warning() {
     for cached in [false, true] {
         let project = Project::new(GROWING, cached);

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -152,9 +153,21 @@ struct Issue {
     code: String,
     message: String,
     annotations: Vec<Annotation>,
+    #[serde(default)]
+    edits: Vec<(serde_json::Value, Vec<Change>)>,
+}
+
+#[derive(Deserialize)]
+struct Change {
+    safety: String,
 }
 
 impl Issue {
+    fn has_fix(&self) -> bool {
+        let mut edits = self.edits.iter().flat_map(|(_, edits)| edits);
+        edits.any(|edit| edit.safety == "safe")
+    }
+
     fn needs_newer_php(&self) -> bool {
         self.code == "semantics" && self.message.contains("available in PHP")
     }
@@ -422,9 +435,22 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         .collect()
 }
 
+pub(super) const fn is_wide(bytes: &[u8]) -> bool {
+    matches!(bytes, [0xff, 0xfe, ..] | [0xfe, 0xff, ..])
+}
+
+fn starts_wide(path: &Path) -> bool {
+    let mut mark = [0; 2];
+    std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut mark).is_ok())
+        && is_wide(&mark)
+}
+
 const MOST_LINTED: usize = 2048;
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    for file in files.iter().filter(|file| starts_wide(file)) {
+        crate::skipped::unchecked(file, &"PHP cannot run UTF-16 text");
+    }
     let runs: Vec<(PathBuf, Result<Linted>)> = grouped(root, files)
         .into_par_iter()
         .map(|(dir, names)| {
@@ -509,6 +535,7 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             column: span.start.column,
             end_line: span.end.line,
             end_column: span.end.column,
+            has_fix: issue.has_fix(),
             message: issue.message,
             fixes: Vec::new(),
         });

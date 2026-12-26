@@ -367,6 +367,41 @@ fn is_a_run_of_rustfmt(got: &str, expected: &str, runs: impl Fn() -> Vec<String>
     without_marks(got) == without_marks(expected) && runs().iter().any(|run| run == got)
 }
 
+fn conditional_imports(text: &str) -> BTreeSet<(String, String)> {
+    let mut found = BTreeSet::new();
+    for part in text.split("#[cfg(").skip(1) {
+        let Some((condition, item)) = part.split_once(")]") else {
+            continue;
+        };
+        let item = item.trim_start();
+        let item = item.strip_prefix("pub ").unwrap_or(item);
+        let Some((path, _)) = item
+            .strip_prefix("use ")
+            .and_then(|item| item.split_once(';'))
+        else {
+            continue;
+        };
+        let (parent, names) = path
+            .strip_suffix('}')
+            .and_then(|path| path.split_once('{'))
+            .unwrap_or(("", path));
+        let names = names.split(',').map(str::trim);
+        for name in names.filter(|name| !name.is_empty()) {
+            _ = found.insert((condition.to_owned(), format!("{parent}{name}")));
+        }
+    }
+    found
+}
+
+fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &str) -> bool {
+    let after = conditional_imports(after);
+    matches!(reason_token(reason), Some("pub" | "use"))
+        && conditional_imports(before)
+            .iter()
+            .filter(|import| !after.contains(import))
+            .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
+}
+
 fn loses_a_configured_import(before: &str, after: &str, reason: &str) -> bool {
     let imports = |text: &str, attribute: &str| {
         let lines: Vec<&str> = text.lines().map(str::trim).collect();
@@ -496,11 +531,11 @@ type Blocks<'a> = Vec<(usize, Vec<&'a str>)>;
 fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
     let mut code = Vec::new();
     let mut blocks: Blocks<'_> = Vec::new();
-    let mut in_block = false;
+    let mut depth = 0;
     let mut last_kind = "";
     for written in text.lines() {
         let line = written.trim_start();
-        if !in_block {
+        if depth == 0 {
             let kinds = ["///", "//!", "//", "/*"];
             let Some(kind) = kinds.into_iter().find(|kind| line.starts_with(kind)) else {
                 code.push(written);
@@ -512,11 +547,9 @@ fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
             }
             last_kind = kind;
         }
-        let end = (in_block || line.starts_with("/*"))
-            .then(|| written.find("*/"))
-            .flatten()
-            .map(|end| end + 2);
-        in_block = (in_block || line.starts_with("/*")) && end.is_none();
+        let end = (depth > 0 || line.starts_with("/*"))
+            .then(|| end_of_block(written, &mut depth))
+            .flatten();
         let (comment, after) = written.split_at(end.unwrap_or(written.len()));
         if let Some((_, lines)) = blocks.last_mut() {
             lines.push(comment);
@@ -526,6 +559,30 @@ fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
         }
     }
     (code, blocks)
+}
+
+fn end_of_block(line: &str, depth: &mut usize) -> Option<usize> {
+    let mut from = 0;
+    while let Some(found) = line.get(from..)?.find(['/', '*']) {
+        let at = from + found;
+        let mark = line.get(at..at + 2);
+        from = at
+            + if matches!(mark, Some("/*" | "*/")) {
+                2
+            } else {
+                1
+            };
+        match mark {
+            Some("/*") => *depth += 1,
+            Some("*/") if *depth <= 1 => {
+                *depth = 0;
+                return Some(from);
+            }
+            Some("*/") => *depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn comment_words<'a>(lines: &[&'a str]) -> BTreeSet<&'a str> {
@@ -620,6 +677,86 @@ fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bo
     })
 }
 
+fn end_of_group(text: &str) -> Option<usize> {
+    let mut closing = Vec::new();
+    for (at, c) in text.char_indices() {
+        match c {
+            '(' => closing.push(')'),
+            '[' => closing.push(']'),
+            '{' => closing.push('}'),
+            ')' | ']' | '}' if closing.pop() != Some(c) => return None,
+            ')' | ']' | '}' if closing.is_empty() => return Some(at + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn split_macros(text: &str) -> Option<(Vec<&str>, Vec<&str>)> {
+    let (mut code, mut macros) = (Vec::new(), Vec::new());
+    let (mut start, mut from) = (0, 0);
+    while let Some(found) = text.get(from..)?.find('!') {
+        let bang = from + found;
+        from = bang + 1;
+        let is_named = text
+            .get(..bang)?
+            .ends_with(|c: char| c.is_alphanumeric() || c == '_');
+        let body = text.get(from..)?.trim_start();
+        if is_named && body.starts_with(['(', '[', '{']) {
+            let open = text.len() - body.len();
+            from = open + end_of_group(body)?;
+            code.push(text.get(start..open)?);
+            macros.push(text.get(open..from)?);
+            start = from;
+        }
+    }
+    code.push(text.get(start..)?);
+    Some((code, macros))
+}
+
+fn names_and_code(text: &str) -> (BTreeSet<String>, String) {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let text = lines.join("\n");
+    let mut parts = text.split("\nuse ");
+    let mut code = parts.next().unwrap_or_default().to_owned();
+    let mut names = BTreeSet::new();
+    for part in parts {
+        let (import, rest) = part.split_once(';').unwrap_or((part, ""));
+        let words = import.split(|c: char| !c.is_alphanumeric() && c != '_');
+        names.extend(words.map(str::to_owned));
+        code.push_str(rest);
+    }
+    code.retain(|c| !c.is_whitespace() && !",{}".contains(c));
+    (names, code)
+}
+
+fn differs_only_in_macros_with_imports(source: &str, got: &str, expected: &str) -> bool {
+    let lines = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let (Some(source), Some(kept), Some(split)) = (
+        split_macros(source),
+        split_macros(got),
+        split_macros(expected),
+    ) else {
+        return false;
+    };
+    let written: HashSet<Vec<String>> = source.1.iter().map(|text| lines(text)).collect();
+    got != expected
+        && kept.0 == split.0
+        && kept.1.len() == split.1.len()
+        && kept.1.iter().zip(&split.1).all(|(kept, split)| {
+            kept == split
+                || written.contains(&lines(kept))
+                    && split.matches("use ").count() > kept.matches("use ").count()
+                    && names_and_code(kept) == names_and_code(split)
+        })
+}
+
 fn without_blank_docs(text: &str) -> String {
     text.split_inclusive('\n')
         .filter(|line| !matches!(line.trim(), "///" | "//!"))
@@ -673,6 +810,26 @@ fn differs_only_in_the_comment_of_an_import(source: &str, got: &str, expected: &
 }
 
 #[test]
+fn a_comment_in_a_comment_is_a_part_of_it() {
+    let source = "/*\n * a\n  b();\n  /*\n  c();\n  */\n  d();\n*/\nfn  f() {}\n";
+    let got = "/*\n * a\n  b();\n  /*\n  c();\n  */\n  d();\n*/\nfn f() {}\n";
+    let expected = "// a\n// b();\n//\n// c();\n// /\n// d();\nfn f() {}\n";
+    let is_fine = differs_only_in_kept_comments;
+    assert!(is_fine(source, got, expected));
+    for expected in [
+        "// a\n// b();\n//\n// c();\n// /\nfn f() {}\n",
+        "// a\n// b();\n//\n// c();\n// /\n// d();\nfn f()  {}\n",
+        "// a\n// b();\n//\n// c();\n// /\nd();\nfn f() {}\n",
+    ] {
+        assert!(!is_fine(source, got, expected), "{expected}");
+    }
+    assert!(!is_fine(&source.replace("  c()", "  e()"), got, expected));
+    let (code, blocks) = split_comments("/* a /* b */ c */ d\n/**/ e\n");
+    assert_eq!(code, [" d", " e"]);
+    assert_eq!(blocks.len(), 2);
+}
+
+#[test]
 fn only_a_comment_that_stays_with_its_import_may_differ() {
     let source = "use b;\nuse a; // a\nfn  f() { x(); /* k */ y() }\n";
     let body = "fn f() {\n    x(); // k\n    y()\n}\n";
@@ -715,6 +872,36 @@ fn only_code_that_rustfmt_leaves_may_differ() {
             "{expected}"
         );
     }
+}
+
+#[test]
+fn only_a_macro_that_sees_a_split_import_may_differ() {
+    let source = "fn  f() {}\nm!({\n  use a::{b, c};\n  f( 1 )\n});\n";
+    let got = "fn f() {}\nm!({\n  use a::{b, c};\n  f( 1 )\n});\n";
+    let expected = "fn f() {}\nm!({\n    use a::b;\n    use a::c;\n    f(1)\n});\n";
+    let is_fine = differs_only_in_macros_with_imports;
+    assert!(is_fine(source, got, expected));
+    for expected in [
+        got,
+        "fn f() {}\nm!({\n    use a::{b, c};\n    f(1)\n});\n",
+        "fn f() {}\nm!({\n    use a::b;\n    use a::d;\n    f(1)\n});\n",
+        "fn f() {}\nm!({\n    use a::b;\n    use a::c;\n    f(2)\n});\n",
+        "fn f()  {}\nm!({\n    use a::b;\n    use a::c;\n    f(1)\n});\n",
+        "fn f() {}\nm!({\n    use a::b;\n    use a::c;\n    f(1)\n});\nn!();\n",
+        "fn f() {}\nm!({\n    use a::b;\n    use a::c;\n    f(1)\n);\n",
+    ] {
+        assert!(!is_fine(source, got, expected), "{expected}");
+    }
+    assert!(!is_fine(
+        &source.replace("f( 1 )", "f( 1  )"),
+        got,
+        expected
+    ));
+    assert!(!is_fine(
+        "use a::{b, c};\n",
+        "use a::{b, c};\n",
+        "use a::b;\nuse a::c;\n"
+    ));
 }
 
 #[test]
@@ -845,6 +1032,24 @@ fn only_a_lost_attribute_is_a_reason_to_refuse() {
 }
 
 #[test]
+fn only_a_lost_import_that_another_condition_keeps_is_a_reason_to_refuse() {
+    let before = "#[cfg(not(a))]\npub use b::{\n    C, D,\n};\n#[cfg(a)]\npub use b::{C, E};\n";
+    let split =
+        "#[cfg(not(a))]\npub use b::C;\n#[cfg(not(a))]\npub use b::D;\n#[cfg(a)]\npub use b::E;\n";
+    let whole = format!("{split}#[cfg(a)]\npub use b::C;\n");
+    let reason = "formatting would change the meaning of the code at `pub`";
+    let is_fine = loses_an_import_with_another_condition;
+    assert!(is_fine(before, split, reason));
+    assert!(!is_fine(before, &whole, reason));
+    assert!(!is_fine(before, "#[cfg(not(a))]\npub use b::D;\n", reason));
+    assert!(!is_fine(
+        before,
+        split,
+        "formatting would change the meaning of the code at `C`"
+    ));
+}
+
+#[test]
 fn only_a_lost_configured_import_is_a_reason_to_refuse() {
     let before = "#[cfg(a)]\npub use m::{X, Y};\n#[cfg(b)]\npub use m::X;\n";
     let lost = "#[cfg(a)]\npub use m::X;\n#[cfg(a)]\npub use m::Y;\n";
@@ -920,6 +1125,7 @@ struct Found {
     comments: Vec<String>,
     strings: Vec<String>,
     numbers: Vec<String>,
+    macros: Vec<String>,
     refused: Vec<String>,
     left: Vec<String>,
     wrong: Vec<String>,
@@ -932,7 +1138,11 @@ impl Found {
         case: &Case,
         got: &str,
         answers: (Option<&str>, Option<&str>),
-        (rustfmt_keeps, runs): (impl Fn() -> bool, impl Fn() -> Vec<String>),
+        (rustfmt_keeps, rustfmt_writes, runs): (
+            impl Fn() -> bool,
+            impl Fn() -> bool,
+            impl Fn() -> Vec<String>,
+        ),
     ) {
         let text = case.text.as_str();
         match answers {
@@ -945,6 +1155,7 @@ impl Found {
                         || loses_an_import(got, expected, reason)
                         || loses_a_configured_import(got, expected, reason)
                         || moves_a_comment_off_its_line(got, expected, reason)
+                        || loses_an_import_with_another_condition(got, expected, reason)
                         || moves_a_comment(got, expected, reason)
                         || turns_a_fence_beside_a_condition_into_a_comment(
                             got, expected, reason,
@@ -966,6 +1177,14 @@ impl Found {
             {
                 self.comments.push(name);
             }
+            (None, Some(expected)) if differs_only_in_macros_with_imports(text, got, expected) => {
+                self.macros.push(name);
+            }
+            (None, Some(expected))
+                if differs_only_in_kept_comments(got, got, expected) && rustfmt_writes() =>
+            {
+                self.comments.push(name);
+            }
             (None, Some(expected))
                 if differs_where_rustfmt_gives_up(text, got, expected) && rustfmt_keeps()
                     || differs_only_in_kept_macro_calls(text, got, expected) =>
@@ -983,6 +1202,7 @@ struct Limits {
     comments: usize,
     strings: usize,
     numbers: usize,
+    macros: usize,
     refused: usize,
     left: usize,
 }
@@ -1013,12 +1233,19 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
                         found.changed += usize::from(got != case.text);
                         let rustfmt_keeps =
                             || settled(rustfmt, dir, &case.edition, &got).as_ref() == Some(&got);
+                        let rustfmt_writes = || {
+                            let run =
+                                |text: &String| run_rustfmt(rustfmt, dir, &case.edition, text);
+                            std::iter::successors(run(&case.text), run)
+                                .take(8)
+                                .any(|written| written == got)
+                        };
                         found.add(
                             name,
                             case,
                             &got,
                             (refusal, expected.as_deref()),
-                            (rustfmt_keeps, runs),
+                            (rustfmt_keeps, rustfmt_writes, runs),
                         );
                     }
                     found
@@ -1050,6 +1277,11 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
             "keep a number that it changes",
             named(|found| &found.numbers),
             limits.numbers,
+        ),
+        (
+            "keep a macro whose imports it splits",
+            named(|found| &found.macros),
+            limits.macros,
         ),
         (
             "are refused because it changes their code",
@@ -1163,6 +1395,7 @@ fn rust_files_match_rustfmt() {
             comments: 2,
             strings: 2,
             numbers: 1,
+            macros: 0,
             refused: 0,
             left: 0,
         };
@@ -1177,6 +1410,7 @@ fn unstable_options_match_nightly_rustfmt() {
             comments: 35,
             strings: 0,
             numbers: 0,
+            macros: 6,
             refused: 6,
             left: 6,
         };

@@ -18,7 +18,7 @@ const guide: CommandGuide = {
           ],
         },
         "rasp then builds a graph. Every task's `deps` are added, workspace tasks expand into one instance per package, and the graph is split into levels: a task sits one level below the deepest task it depends on. A cycle is an error that names the loop, such as `task dependency cycle: a -> b -> a`.",
-        "Tasks start as soon as their dependencies pass and a slot is free. Each `run` command goes to `sh -c` (on Windows, `sh.exe` from `PATH` or from Git) in the task's directory, with stdin closed. Its stdout and stderr are captured and printed together when the task ends, so parallel output never interleaves. Built-in steps call the same rasp binary and read its findings: as JSON for `check`, `lint`, `spell`, `env` and `schema`, and from the `rasp fmt --check` output for `fmt`. An error-level finding counts as a failure. `loc`, `audit` and a `lint` step with `args` keep their output as plain text. Warnings are printed but do not fail the task.",
+        "Tasks start as soon as their dependencies pass and a slot is free. Each `run` command goes to `sh -c`, or to the task's `shell` (on Windows, `sh.exe` from `PATH` or from Git) in the task's directory, with stdin closed. Its stdout and stderr are captured and printed together when the task ends, so parallel output never interleaves. Built-in steps call the same rasp binary and read its findings: as JSON for `check`, `lint`, `spell`, `env` and `schema`, and from the `rasp fmt --check` output for `fmt`. An error-level finding counts as a failure. `loc`, `audit` and a `lint` step with `args` keep their output as plain text. Warnings are printed but do not fail the task.",
         "Before a task runs, rasp computes a cache key from its definition, the contents of its inputs, the keys of its dependencies, `rasp.toml`, the rasp version and any `pass_env` values. When a passing run with the same key is stored under `.rasp/cache`, the task is marked `cached`, its log and findings are replayed, and its outputs are copied back. The [pipelines guide](/docs/pipelines/#caching) explains the key in detail.",
       ],
     },
@@ -48,7 +48,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--affected [<REF>]",
-              text: "Limit workspace tasks to packages changed since `REF` and the packages that depend on them, and pass `--affected=REF` to the built-in `check`, `lint`, `fmt` and `spell` steps. Needs a monorepo workspace. Without a value it compares with `HEAD`.",
+              text: "Limit workspace tasks to packages changed since `REF` and the packages that depend on them, and pass `--affected=REF` to the built-in `check`, `lint`, `fmt` and `spell` steps. In a project without workspaces the steps get `--changed=REF`. Without a value it compares with `HEAD`.",
             },
             {
               flag: "--config <CONFIG>",
@@ -82,7 +82,7 @@ const guide: CommandGuide = {
               flag: "--force",
               text: "Ignore stored results and run every task. Passing results are still written, so the next run can hit them.",
             },
-            { flag: "--no-cache", text: "Neither read nor write the cache." },
+            { flag: "--no-cache", text: "Reuse and store no results." },
           ],
         },
         { h3: "Output" },
@@ -213,7 +213,6 @@ const guide: CommandGuide = {
             "A `run` task with no `inputs` is never cached and runs every time. Add `inputs`, or `cache = true` to hash its whole directory.",
             "A task that depends on an uncached task is not cached either, because its key needs the key of every dependency.",
             "Inputs skip files ignored by git, `.git` and `.rasp`. If a task reads a generated file that git ignores, make the task that writes it a dependency so its key carries the change.",
-            '`--affected` passes `--affected` to the built-in steps, which need a monorepo workspace. In a single-package repository the steps fail with `no workspace found`. Use a task with `args = ["--changed", "origin/main"]` on the `check` step instead.',
             "Run `rasp plan` to see the graph, what would run and what is cached, without running anything.",
           ],
         },
@@ -223,6 +222,7 @@ const guide: CommandGuide = {
   related: [
     { href: "/docs/pipelines/", label: "Pipelines guide" },
     { href: "/docs/ci/", label: "CI" },
+    { href: "/docs/commands/ci/", label: "rasp ci" },
     { href: "/docs/commands/plan/", label: "rasp plan" },
     { href: "/docs/commands/tasks/", label: "rasp tasks" },
     { href: "/docs/commands/cache/", label: "rasp cache" },

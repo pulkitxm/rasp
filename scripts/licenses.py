@@ -72,7 +72,7 @@ MARKS = {
     "WTFPL": ["what the fuck"],
     "CDLA-Permissive-2.0": ["community data license agreement", "permissive"],
     "Unlicense": ["free and unencumbered software released into the public domain"],
-    "BSL-1.0": ["boost software license"],
+    "BSL-1.0": ["boost software license", "version 1.0"],
     "CC-BY-SA-3.0": ["attribution-sharealike 3.0 unported"],
 }
 STARTS = [

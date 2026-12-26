@@ -45,7 +45,7 @@ pub fn is_correction<'a>(
     if let Some(is_correction) = check_alone(cx, &corrector, &is_kept) {
         return is_correction;
     }
-    let corrected = Source::new(cx.path(), corrector.process());
+    let corrected = cx.src.read_alike(corrector.process());
     let parsed = parse(&corrected, cx.ruby);
     parsed.is_valid()
         && parsed
@@ -376,7 +376,7 @@ impl<'a> Reparse<'a> {
             ),
             None => (cx.src.raw.as_str(), corrector.process()),
         };
-        let corrected = Source::new(cx.path(), (self.preprocess)(&corrected));
+        let corrected = cx.src.read_alike((self.preprocess)(&corrected));
         let corrected = parse(&corrected, cx.ruby);
         if !corrected.is_valid() {
             return false;
@@ -386,7 +386,7 @@ impl<'a> Reparse<'a> {
         };
         let preprocessed = (self.preprocess)(original);
         if preprocessed != original || original.contains("__LINE__") {
-            let source = Source::new(cx.path(), preprocessed);
+            let source = cx.src.read_alike(preprocessed);
             let parsed = parse(&source, cx.ruby);
             return self.parsed_tree(&parsed) == Some(corrected);
         }
@@ -420,7 +420,7 @@ pub fn is_merge_parsable<'a>(
     }
     if alone.error().is_none() {
         let merged = alone.process_within(outer.range());
-        if parse(&Source::new(cx.path(), merged), cx.ruby).is_valid() {
+        if parse(&cx.src.read_alike(merged), cx.ruby).is_valid() {
             return true;
         }
     }
@@ -455,7 +455,7 @@ fn is_parsable<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> bool {
         Some(range) => corrector.process_within(range),
         None => corrector.process(),
     };
-    parse(&Source::new(cx.path(), corrected), cx.ruby).is_valid()
+    parse(&cx.src.read_alike(corrected), cx.ruby).is_valid()
 }
 
 fn corrected_fragment(src: &Source, scope: Range<'_>, corrector: &Corrector<'_>) -> String {

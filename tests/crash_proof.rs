@@ -267,21 +267,25 @@ fn fixes_made_before_the_crash_are_still_counted() {
     let words: Vec<String> = names.iter().map(|name| format!("{name}.md")).collect();
     let mut files: Vec<(&str, &str)> = Vec::new();
     files.extend(python.iter().map(|name| (name.as_str(), "import os\n")));
-    files.extend(
-        words
-            .iter()
-            .map(|name| (name.as_str(), concat!("rec", "ieve\n"))),
-    );
+    files.extend(words.iter().map(|name| {
+        (
+            name.as_str(),
+            concat!("We rec", "ieve the letters today.\n"),
+        )
+    }));
     files.push(("z.py", "import os\n"));
-    files.push(("z.md", concat!("rec", "ieve\n")));
+    files.push(("z.md", concat!("We rec", "ieve the letters today.\n")));
     let project = Project::new(&files);
     let output = project.rasp(&["lint", "--fix", "z.py", "f00.py", "f01.py"], "ruff=z.py");
     assert_left_out(&output, "ruff", "z.py");
     let output = project.rasp(&["spell", "--fix", "--format", "json"], "spell=z.md");
     assert_left_out(&output, "spell", "z.md");
     assert_eq!(json(&output)["summary"]["fixesApplied"], 30);
-    assert_eq!(project.read("f07.md"), "receive\n");
-    assert_eq!(project.read("z.md"), concat!("rec", "ieve\n"));
+    assert_eq!(project.read("f07.md"), "We receive the letters today.\n");
+    assert_eq!(
+        project.read("z.md"),
+        concat!("We rec", "ieve the letters today.\n")
+    );
     assert_eq!(project.read("z.py"), "import os\n");
     assert_eq!(project.read("f00.py"), "");
 }
@@ -1287,7 +1291,8 @@ fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
         assert!(is_found(good), "{engine}: {found:?}");
         assert!(engine == "go vet" || !is_found(bad), "{engine}: {found:?}");
         assert_eq!(report["summary"]["complete"], false, "{report}");
-        assert_eq!(report["filesChecked"], 1, "{engine}: {report}");
+        let checked = usize::from(engine != "go vet");
+        assert_eq!(report["filesChecked"], checked, "{engine}: {report}");
     }
 }
 
@@ -1599,8 +1604,7 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
                 &tools,
                 "cargo",
                 "case $1 in\n\
-                 metadata) printf '{\"packages\":[],\"workspace_root\":\"%s\",\
-                 \"target_directory\":\"%s/target\"}' \"$PWD\" \"$PWD\" ;;\n\
+                 metadata) exec cargo \"$@\" ;;\n\
                  clippy)\n\
                  if test -s \"$TOOL_LOG\"; then wait=0; else wait=8; fi\n\
                  echo $$ >> \"$TOOL_LOG\"; echo > Cargo.lock\n\

@@ -238,8 +238,14 @@ pub(crate) fn audit_html(
     };
     let document = Html::parse_document(source);
     let lower = source.to_ascii_lowercase();
-    let is_document =
-        lower.contains("<html") || lower.contains("<head") || lower.contains("<!doctype");
+    let opens = |tag: &str| {
+        lower.match_indices(tag).any(|(at, _)| {
+            lower
+                .get(at + tag.len()..)
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_whitespace() || c == '>'))
+        })
+    };
+    let is_document = opens("<html") || opens("<head") || lower.contains("<!doctype");
     if is_document && markup::kind(source, path) != markup::Kind::Redirect {
         document_rules(&mut emitter, &document, source);
     }
@@ -582,6 +588,7 @@ mod tests {
         let found = rules("<html lang=\"en\"><head><title>x</title></head><body></body></html>");
         assert_eq!(found, vec![("meta-viewport".to_owned(), 1)], "viewport");
         assert!(rules("<p>fragment</p>").is_empty(), "fragment");
+        assert!(rules("<header>fragment</header>").is_empty(), "header");
     }
 
     #[test]

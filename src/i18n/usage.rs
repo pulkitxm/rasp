@@ -589,9 +589,7 @@ pub(crate) fn scan(
                 || scan(None),
                 |results| {
                     results
-                        .get_or_compute(path, rel, |bytes| {
-                            Some(crate::cache::Computed::keep(scan(Some(bytes?))))
-                        })
+                        .get_or_compute(path, rel, |bytes| Some(scan(Some(bytes?))))
                         .unwrap_or_default()
                 },
             )

@@ -1,0 +1,120 @@
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn limited(root: &Path, limit: u32, args: &str) -> Command {
+    let mut command = Command::new("sh");
+    _ = command
+        .args(["-c", &format!("ulimit -n {limit}; exec \"$0\" {args}")])
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .env("RAYON_NUM_THREADS", "32")
+        .env_remove("GITHUB_ACTIONS");
+    command
+}
+
+fn said(output: &Output) -> String {
+    [&*output.stdout, &*output.stderr]
+        .map(String::from_utf8_lossy)
+        .concat()
+}
+
+fn lines(output: &Output) -> Vec<String> {
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut lines: Vec<_> = text.lines().map(str::to_owned).collect();
+    lines.sort();
+    lines
+}
+
+#[test]
+fn no_command_loses_a_file_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for number in 0..300 {
+        let folder = dir.path().join(format!("d{number}/e"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(".gitignore"), "*.log\n").unwrap();
+        std::fs::write(folder.join("a.log"), "text\n").unwrap();
+        std::fs::write(folder.join("a.txt"), "text\n").unwrap();
+        std::fs::write(folder.with_file_name("a.py"), "text = 1\n").unwrap();
+        std::fs::write(folder.with_file_name("b.js"), "export const text = 1;\n").unwrap();
+    }
+    for args in [
+        "grep -j32 -c text",
+        "files -j32",
+        "loc --format json",
+        "check --quiet",
+        "lint --quiet",
+        "spell --quiet",
+    ] {
+        let expected = limited(dir.path(), 256, args).output().unwrap();
+        for _ in 0..4 {
+            let output = limited(dir.path(), 9, args).output().unwrap();
+            let text = said(&output);
+            assert!(!text.contains("open files"), "{args}: {text}");
+            assert_eq!(output.status, expected.status, "{args}: {text}");
+            assert_eq!(lines(&output), lines(&expected), "{args}: {text}");
+        }
+    }
+}
+
+#[test]
+fn every_program_starts_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    for number in 0..60 {
+        std::fs::write(dir.path().join(format!("{number}.sh")), "echo 1\n").unwrap();
+    }
+    let tools = tempfile::tempdir().unwrap();
+    let shfmt = tools.path().join("shfmt");
+    std::fs::write(&shfmt, "#!/bin/sh\nexec cat\n").unwrap();
+    std::fs::set_permissions(&shfmt, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = limited(dir.path(), 16, "fmt --check")
+        .env("RASP_SHFMT", &shfmt)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn saves_that_take_long_leave_files_for_the_readers() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().unwrap();
+    for number in 0..61 {
+        let path = dir.path().join(format!("{number}.json"));
+        std::fs::write(path, "{\"a\":1}\n").unwrap();
+    }
+    let pauses = tempfile::tempdir().unwrap();
+    for point in ["checked", "swapped"] {
+        std::fs::write(pauses.path().join(point), "").unwrap();
+    }
+    let mut run = limited(dir.path(), 16, "fmt 3<. 4<. 5<. 6<. 7<.")
+        .env("RASP_PAUSE_SAVES", pauses.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let [first, second] = ["checked.reached", "swapped.reached"].map(|at| pauses.path().join(at));
+    let started = Instant::now();
+    while !first.exists() {
+        assert!(started.elapsed() < Duration::from_mins(1), "no pause");
+        assert!(run.try_wait().unwrap().is_none(), "nothing was saved");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let took_the_rest = second.exists();
+    for point in [&first, &second] {
+        while std::fs::remove_file(point).is_err() && run.try_wait().unwrap().is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let output = run.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    assert!(!took_the_rest, "{}", said(&output));
+}

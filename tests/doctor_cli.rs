@@ -304,6 +304,20 @@ fn swift_files_are_linted_with_the_doctor_config() {
 }
 
 #[test]
+fn a_python_file_with_a_syntax_error_hides_no_other_finding() {
+    let (_dir, root) = project(&[
+        (
+            "pyproject.toml",
+            "[project]\nname = \"shop\"\nversion = \"1.0.0\"\n",
+        ),
+        ("ok.py", "import os\n\n\ndef f(a=[]):\n    return a\n"),
+        ("old.py", "print \"hello\"\n"),
+    ]);
+    let rules = rules(&report(&root, &[]));
+    assert!(rules.iter().any(|rule| rule.ends_with("F401")), "{rules:?}");
+}
+
+#[test]
 fn doctor_rules_in_rasp_toml_are_the_last_word() {
     let (_dir, root) = project(&[
         ("package.json", r#"{ "name": "shop" }"#),

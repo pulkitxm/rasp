@@ -272,7 +272,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     pick_locales(&mut ctx, &args.locales)?;
     let format = default_format(args.format);
     let mut report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     let style = Style::stdout();
     if report.bundles.is_empty() && format == Format::Pretty {
         writeln!(
@@ -285,7 +285,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     }
     report.outcome.failed = crate::skipped::failures("i18n");
     for failure in &report.outcome.failed {
-        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
     }
     if args.quiet {
         output::render_quiet(
@@ -484,9 +484,10 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             .function
             .as_deref()
             .or(i18n.extract.function.as_deref()),
+        writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     let style = Style::stdout();
     if !args.json {
         crate::footer::say(format!(
@@ -536,8 +537,9 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 "no source locale file found; pass --catalog or set [i18n.extract] catalog"
             );
         };
+        crate::keep::refuse_now([&path])?;
         write::apply(&path, kind, &locale, separator, &plan.additions, None)?;
-        let files = extract::rewrite(&plan)?;
+        let files = extract::rewrite(&plan, &files)?;
         if !args.json {
             writeln!(
                 out,
@@ -548,7 +550,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 discover::normalize(path.strip_prefix(&ctx.root).unwrap_or(&path))
             )?;
         }
-    } else if !args.json {
+    } else if !args.json && !plan.has_left {
         if plan.findings.is_empty() {
             writeln!(out, "{} no hardcoded strings", style.green("✓"))?;
         } else {
@@ -645,7 +647,10 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
     } else {
         std::collections::HashMap::new()
     };
-    let mut out = std::io::stdout().lock();
+    if args.remove && !args.dry_run {
+        crate::keep::refuse_now(&targets)?;
+    }
+    let mut out = rasp_write::stdout().lock();
     let style = Style::stdout();
     for target in &targets {
         let (value, _) = if *target == file {
@@ -737,12 +742,13 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
     let before = if is_stream || args.dry_run {
         None
     } else {
+        crate::keep::refuse_now([&out_path])?;
         crate::write::text_before(&out_path)
             .with_context(|| format!("cannot read {}", out_path.display()))?
     };
     let (merged, indent) = split::merge(&dir, &separator, !args.keep_prefix)?;
     let text = write::json_string(&merged, &indent)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     if args.dry_run {
         out.write_all(text.as_bytes())?;
         crate::footer::say_beside_data("Merged the catalog");

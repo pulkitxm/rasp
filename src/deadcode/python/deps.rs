@@ -149,6 +149,7 @@ struct ImportSite {
     line: usize,
     col: usize,
     ignored: Vec<String>,
+    is_left_out: bool,
 }
 
 #[derive(Default)]
@@ -301,7 +302,7 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
         .require_git(false)
         .build();
     let files: Vec<PathBuf> = walker
-        .flatten()
+        .filter_map(crate::skipped::or_walk_error)
         .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
         .map(ignore::DirEntry::into_path)
         .filter(|p| {
@@ -317,11 +318,18 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
             !exclude.iter().any(|r| r.is_match(&rel))
         })
         .collect();
+    let targets = [root.to_path_buf()];
+    let left_out = super::LeftOut::new(&targets, &files);
     let mut sites: Vec<ImportSite> = files
         .par_iter()
         .flat_map_iter(|path| {
             let _reading = rasp_crash::reading(crate::deadcode::ENGINE, path);
-            let raw = super::read_source(path).unwrap_or_default();
+            let is_left_out = left_out.is_unreported(path);
+            let raw = super::read(path).unwrap_or_else(|error| {
+                left_out.unchecked(path, &error);
+                None
+            });
+            let raw = raw.unwrap_or_default();
             let source = if path.extension().is_some_and(|e| e == "ipynb") {
                 notebook_code(&raw)
             } else {
@@ -347,6 +355,7 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                         line,
                         col,
                         ignored: ignored_rules(&source, line),
+                        is_left_out,
                     }
                 })
                 .collect::<Vec<_>>()
@@ -418,7 +427,8 @@ pub(crate) fn analyze(root: &Path, cwd: &Path) -> Vec<Finding> {
             used.extend(packages);
             continue;
         }
-        if module.is_empty()
+        if site.is_left_out
+            || module.is_empty()
             || module == "__future__"
             || local.contains(module)
             || known_module(module)

@@ -1,0 +1,25 @@
+[tasks.ci-lint]
+source = "Taskfile.yml#lint"
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "task lint"
+
+[tasks.test]
+source = "Taskfile.yml#test"
+deps = ["build"]
+env = { CI = "true" }
+shell = "bash"
+run = "task test"
+
+[tasks.build]
+source = "Taskfile.yml#build"
+env = { CI = "true" }
+shell = "bash"
+run = "task build"
+
+[pipelines.ci]
+description = "What the hosted CI runs, on this machine"
+fail_fast = false
+tasks = ["ci-lint", "test", "build"]
+parallel = 1

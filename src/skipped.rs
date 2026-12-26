@@ -13,6 +13,49 @@ pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static ANY: AtomicBool = AtomicBool::new(false);
 
+pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
+    _ = enter(&UNCHECKED, path, reason);
+}
+
+pub(crate) fn text(path: &Path) -> Option<String> {
+    or_named(path, crate::engine::read_text(path))
+}
+
+pub(crate) fn text_in_any_encoding(path: &Path) -> Option<String> {
+    let bytes = or_named(path, std::fs::read(path))?;
+    let text = crate::engine::utf16(&bytes);
+    Some(text.unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+fn or_named<T>(path: &Path, read: std::io::Result<T>) -> Option<T> {
+    named(path, read).ok()
+}
+
+pub(crate) fn named<T>(path: &Path, read: std::io::Result<T>) -> std::io::Result<T> {
+    use std::io::ErrorKind::{InvalidData, IsADirectory, NotADirectory, NotFound};
+
+    read.inspect_err(|error| match error.kind() {
+        InvalidData => unchecked(path, &"it is not UTF-8 text"),
+        IsADirectory | NotADirectory | NotFound => {}
+        _ if path.is_dir() => {}
+        _ => unread(path, error),
+    })
+}
+
+pub(crate) fn parsed<T, E: std::fmt::Display>(
+    path: &Path,
+    text: &str,
+    value: Result<T, E>,
+) -> Option<T> {
+    value
+        .map_err(|error| {
+            if !text.trim().is_empty() {
+                unchecked(path, &format!("it does not parse: {error}"));
+            }
+        })
+        .ok()
+}
+
 pub(crate) fn any() -> bool {
     ANY.load(Ordering::Relaxed)
 }
@@ -23,6 +66,7 @@ static REPORTED: Ledger = Mutex::new(BTreeMap::new());
 static LEFT_OUT: Ledger = Mutex::new(BTreeMap::new());
 static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
+static UNCHECKED: Ledger = Mutex::new(BTreeMap::new());
 static UNSAVED: Ledger = Mutex::new(BTreeMap::new());
 static ASKED: Ledger = Mutex::new(BTreeMap::new());
 type Excluded = BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>;
@@ -67,7 +111,15 @@ pub(crate) const RUSTFMT_IGNORE: &str = "is listed under `ignore` in the rustfmt
 const RASPIGNORE: &str = "is listed in .raspignore";
 const RUFF_SETTINGS: &str = "is left out by the settings of ruff";
 
-const BY_DESIGN: [&str; 20] = [
+pub(crate) const IGNORED: &str = "is listed in an ignore file";
+pub(crate) const IGNORED_BY_SWIFT_FORMAT: &str = "is listed in .swift-format-ignore";
+pub(crate) const LEFT_OUT_BY_SWIFTLINT: &str = "left out by .swiftlint.yml";
+
+pub(crate) fn is_left_out_by_project(file: &Skipped) -> bool {
+    [RUSTFMT_IGNORE, IGNORED_BY_SWIFT_FORMAT].contains(&file.reason.as_str())
+}
+
+const BY_DESIGN: [&str; 23] = [
     "lock file",
     "minified",
     "generated",
@@ -88,6 +140,9 @@ const BY_DESIGN: [&str; 20] = [
     EXCLUDED_FILE,
     EXCLUDED_FOLDER,
     EXCLUDED_PYTHON,
+    IGNORED,
+    IGNORED_BY_SWIFT_FORMAT,
+    LEFT_OUT_BY_SWIFTLINT,
 ];
 
 impl Skipped {
@@ -176,7 +231,9 @@ pub(crate) fn asked(path: &Path, reason: &str) {
 pub(crate) fn start_afresh() {
     crate::left_out::start_afresh();
     RULES.lock().unwrap_or_else(PoisonError::into_inner).clear();
-    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNSAVED, &ASKED] {
+    for ledger in [
+        &REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNCHECKED, &UNSAVED, &ASKED,
+    ] {
         ledger
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -197,9 +254,9 @@ pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
     _ = enter(&UNSAVED, path, error);
 }
 
-pub(crate) type Noted = [Vec<(serde_json::Value, String)>; 4];
+pub(crate) type Noted = [Vec<(serde_json::Value, String)>; 5];
 
-const NOTED: [&Ledger; 4] = [&REPORTED, &LEFT_OUT, &UNREAD, &UNSAVED];
+const NOTED: [&Ledger; 5] = [&REPORTED, &LEFT_OUT, &UNREAD, &UNCHECKED, &UNSAVED];
 
 pub(crate) fn noted() -> Noted {
     NOTED.map(|ledger| {
@@ -236,12 +293,27 @@ pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
 }
 
 pub(crate) fn unread_so_far() -> Vec<String> {
-    UNREAD
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
+    let unread = entries(&UNREAD).into_iter();
+    let mut found: Vec<String> = unread
         .filter(|(path, _)| is_wanted(path))
-        .map(|(path, reason)| unread_message(path, reason))
+        .map(|(path, reason)| unread_message(&path, &reason))
+        .collect();
+    found.extend(unchecked_so_far());
+    found
+}
+
+pub(crate) fn all_unread() -> Vec<(PathBuf, String)> {
+    let mut found = entries(&UNREAD);
+    found.extend(entries(&UNCHECKED));
+    found.retain(|(path, _)| is_wanted(path));
+    found
+}
+
+fn unchecked_so_far() -> Vec<String> {
+    entries(&UNCHECKED)
+        .into_iter()
+        .filter(|(path, _)| is_wanted(path) && !is_in(&UNREAD, path))
+        .map(|(path, reason)| format!("cannot check {}: {reason}", shown(&path)))
         .collect()
 }
 
@@ -378,7 +450,7 @@ pub(crate) fn count(skipped: &[Skipped]) -> String {
 
 pub(crate) fn kind(reason: &str) -> &str {
     let reason = reason.strip_prefix("is ").unwrap_or(reason);
-    let end = [" (", "; ", " at line "]
+    let end = [" (", "; ", ": ", " at line "]
         .iter()
         .filter_map(|sign| reason.find(sign))
         .min();
@@ -415,19 +487,39 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
         .join(", ")
 }
 
-pub(crate) fn unread_files() -> usize {
-    UNREAD
+pub(crate) fn unread_files(root: &Path, besides: &[Skipped]) -> usize {
+    let besides: HashSet<&str> = besides.iter().map(|file| file.path.as_str()).collect();
+    let mut paths: Vec<PathBuf> = [&UNREAD, &UNCHECKED]
+        .into_iter()
+        .flat_map(entries)
+        .map(|(path, _)| path)
+        .filter(|path| path.is_file())
+        .filter(|path| !besides.contains(crate::engine::relative(root, path).as_str()))
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths.len()
+}
+
+fn is_in(ledger: &Ledger, path: &Path) -> bool {
+    ledger
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .keys()
-        .filter(|path| path.is_file())
-        .count()
+        .contains_key(path)
 }
 
 pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
+    let unchecked = unchecked_so_far();
     let unread = take_unread()
         .into_iter()
-        .map(|(path, reason)| (Problem::Unread, unread_message(&path, &reason)));
+        .map(|(path, reason)| unread_message(&path, &reason));
+    UNCHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    let unread = unread
+        .chain(unchecked)
+        .map(|message| (Problem::Unread, message));
     let unsaved = std::mem::take(&mut *UNSAVED.lock().unwrap_or_else(PoisonError::into_inner))
         .into_iter()
         .map(|(path, reason)| {
@@ -448,9 +540,13 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     rasp_crash::wait_if_stopped();
     if enter(&REPORTED, path, reason) && crate::crash::first_time("skipped", path) {
         let note = format!("skipped {}: {reason}", shown(path));
-        drop(writeln!(std::io::stderr().lock(), "warning: {note}"));
+        drop(writeln!(rasp_write::stderr().lock(), "warning: {note}"));
         crate::lsp::details::unchecked(note, true);
     }
+}
+
+pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
+    entry.map_err(|error| walk_error(&error)).ok()
 }
 
 pub(crate) fn walk_error(error: &ignore::Error) {
@@ -476,11 +572,16 @@ fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
     rasp_crash::wait_if_stopped();
     if enter(&WALK, path, reason) && crate::crash::first_time("not walked", path) {
         drop(writeln!(
-            std::io::stderr().lock(),
+            rasp_write::stderr().lock(),
             "warning: {}: {reason}",
             shown(path)
         ));
     }
+}
+
+pub(crate) fn was_removed(path: &Path, error: &std::io::Error) -> bool {
+    let missing = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    missing(error) && path.symlink_metadata().is_err_and(|error| missing(&error))
 }
 
 pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
@@ -555,6 +656,82 @@ mod tests {
         let paths = entries(&UNREAD).into_iter().map(|(path, _)| path);
         let found: Vec<PathBuf> = paths.filter(|path| path.starts_with("/noted")).collect();
         assert_eq!(found, [odd]);
+    }
+
+    fn is_reported(path: &Path) -> bool {
+        [&REPORTED, &UNREAD, &WALK]
+            .into_iter()
+            .any(|ledger| ledger.lock().unwrap().contains_key(path))
+    }
+
+    fn walk_that_removes_what_comes_next(dir: &Path, at_once: bool) -> Vec<ignore::Error> {
+        let folders = ["one", "two"].map(|name| dir.join(name));
+        for folder in &folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let errors = Mutex::new(Vec::new());
+        let visit = |entry: Result<ignore::DirEntry, ignore::Error>| match entry {
+            Err(error) => errors.lock().unwrap().push(error),
+            Ok(entry) if entry.depth() == 1 => folders
+                .iter()
+                .filter(|folder| *folder != entry.path())
+                .for_each(|folder| std::fs::remove_dir(folder).unwrap()),
+            Ok(_) => {}
+        };
+        let mut walk = ignore::WalkBuilder::new(dir);
+        _ = walk.threads(1).sort_by_file_name(Ord::cmp);
+        if at_once {
+            walk.build_parallel().run(|| {
+                Box::new(|entry| {
+                    visit(entry);
+                    ignore::WalkState::Continue
+                })
+            });
+        } else {
+            walk.build().for_each(visit);
+        }
+        errors.into_inner().unwrap()
+    }
+
+    #[test]
+    fn a_folder_removed_during_a_walk_is_passed_over() {
+        for at_once in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let errors = walk_that_removes_what_comes_next(dir.path(), at_once);
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            errors.iter().for_each(walk_error);
+            for folder in ["one", "two"] {
+                assert!(!is_reported(&dir.path().join(folder)), "{errors:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_still_there_was_not_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = std::io::ErrorKind::NotFound.into();
+        let refused = std::io::ErrorKind::PermissionDenied.into();
+        assert!(!was_removed(dir.path(), &missing));
+        assert!(!was_removed(&dir.path().join("gone"), &refused));
+        assert!(was_removed(&dir.path().join("gone"), &missing));
+    }
+
+    #[test]
+    fn reasons_that_differ_in_their_details_are_of_one_kind() {
+        for (reason, kind) in [
+            (
+                "could not be parsed as ansi SQL at line 3: set the dialect",
+                "could not be parsed as ansi SQL",
+            ),
+            (
+                "is not safe to format: formatting it would change what MDX reads",
+                "not safe to format",
+            ),
+            ("is over the limit (11 MiB)", "over the limit"),
+            ("contains a NUL byte", "contains a NUL byte"),
+        ] {
+            assert_eq!(super::kind(reason), kind);
+        }
     }
 
     #[test]

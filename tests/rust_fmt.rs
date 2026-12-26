@@ -937,4 +937,12 @@ fn a_rust_file_with_an_unusual_name_is_formatted() {
     assert_eq!(fmt(&root, &["--check"]).0, Some(1));
     assert_eq!(fmt(&root, &[]).0, Some(0));
     assert_eq!(read(&root, "table.min.rs"), "fn a() {}\n");
+    let mut child = command(&root, &["--check", "--stdin-filepath", "table.min.rs"], &[])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"// \xff\n").unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(2));
 }

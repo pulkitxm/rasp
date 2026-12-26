@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
@@ -170,16 +171,40 @@ static OBJECTIVE_C: LazyLock<Regex> = LazyLock::new(|| {
     compile(r"(?m)^[ \t]*(?:@(?:interface|protocol|class|import)\b|#[ \t]*import\b)")
 });
 
-static COMMENT: LazyLock<Regex> = LazyLock::new(|| compile(r"(?s)/\*.*?\*/|//[^\n]*"));
+static COMMENT_OR_STRING: LazyLock<Regex> =
+    LazyLock::new(|| compile(r#"(?s)"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|/\*.*?\*/|//[^\n]*"#));
 
 static CPP_ONLY: LazyLock<Regex> = LazyLock::new(|| {
     compile(
-        r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|#\s*include\s*<[a-z_]+>)|\bstd::"#,
+        r#"^\s*(?:namespace(?:\s+\w|\s*\{|\s*$)|template\s*<|class\s+\w|using\s+\w|(?:public|private|protected)\s*:|extern\s+"C"|virtual\s+[\w~]|explicit\s+\w)|\bstd::|\benum\s+(?:class|struct)\b"#,
     )
 });
 
+static CPP_LIBRARY: LazyLock<Regex> = LazyLock::new(|| compile(r"^include\s*<[a-z_]+>"));
+
+fn without_comments(text: &str) -> Cow<'_, str> {
+    COMMENT_OR_STRING.replace_all(text, |found: &regex::Captures<'_>| match &found[0] {
+        "\"C\"" => "\"C\"",
+        comment if comment.starts_with('/') => " ",
+        _ => "\"\"",
+    })
+}
+
+fn names_cpp(text: &str) -> bool {
+    text.contains("__cplusplus") || text.contains("c_plusplus")
+}
+
+pub(super) fn is_all_seen_by_c(header: &Path) -> bool {
+    twin(header) != Some(Twin::Cpp) && !names_cpp(&text_of(header))
+}
+
+fn text_of(header: &Path) -> String {
+    let bytes = std::fs::read(header).unwrap_or_default();
+    utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
 fn reads_as_cpp(text: &str) -> bool {
-    let code = COMMENT.replace_all(text, " ");
+    let code = without_comments(text.trim_start_matches('\u{feff}'));
     let mut conditions = Vec::new();
     for line in code.lines() {
         let directive = line
@@ -187,11 +212,23 @@ fn reads_as_cpp(text: &str) -> bool {
             .strip_prefix('#')
             .map_or("", str::trim_start);
         if directive.starts_with("if") {
-            conditions.push(directive.contains("__cplusplus"));
+            let is_about_cpp = names_cpp(directive);
+            conditions.push((is_about_cpp, is_about_cpp));
+        } else if directive.starts_with("el") {
+            if let Some((all, branch)) = conditions.last_mut() {
+                *branch = *all || names_cpp(directive);
+            }
         } else if directive.starts_with("endif") {
             _ = conditions.pop();
-        } else if !conditions.contains(&true) && CPP_ONLY.is_match(line) {
-            return true;
+        } else if !conditions.iter().any(|(_, branch)| *branch) {
+            let cpp_only = if line.trim_start().starts_with('#') {
+                CPP_LIBRARY.is_match(directive)
+            } else {
+                CPP_ONLY.is_match(line)
+            };
+            if cpp_only {
+                return true;
+            }
         }
     }
     false
@@ -222,8 +259,7 @@ pub(super) fn starts_as_cpp(header: &Path) -> bool {
     if header.extension().is_none_or(|ext| ext != "h") {
         return false;
     }
-    let bytes = std::fs::read(header).unwrap_or_default();
-    let text = utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+    let text = text_of(header);
     !OBJECTIVE_C.is_match(&text)
         && match twin(header) {
             Some(Twin::C) => false,
@@ -241,8 +277,7 @@ pub(super) fn other_languages(header: &Path) -> (&'static [&'static str], bool) 
     if header.extension().is_none_or(|ext| ext != "h") {
         return (&[], false);
     }
-    let bytes = std::fs::read(header).unwrap_or_default();
-    let text = utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+    let text = text_of(header);
     if OBJECTIVE_C.is_match(&text) {
         (&["objective-c-header", "objective-c++-header"], true)
     } else {
@@ -453,6 +488,8 @@ fn nearest<'a>(from: &Path, headers: &[&'a PathBuf]) -> Option<&'a PathBuf> {
     near.next().is_none().then_some(*header)
 }
 
+const NAMESAKES: usize = 64;
+
 type Read<'a> = (&'a PathBuf, BTreeSet<&'a PathBuf>, Vec<Include>);
 
 fn reached<'a>(read: &[Read<'a>], starts: impl Fn(&Path) -> bool) -> BTreeSet<&'a PathBuf> {
@@ -494,8 +531,7 @@ fn graph(root: &Path) -> Graph {
             let (Ok(bytes), Some(folder)) = (std::fs::read(source), source.parent()) else {
                 return (source, BTreeSet::new(), Vec::new());
             };
-            let text = utf16(&bytes)
-                .map_or_else(|| String::from_utf8_lossy(&bytes), std::borrow::Cow::Owned);
+            let text = utf16(&bytes).map_or_else(|| String::from_utf8_lossy(&bytes), Cow::Owned);
             let mut headers = BTreeSet::new();
             let mut includes = Vec::new();
             for caught in INCLUDE.captures_iter(&text) {
@@ -521,8 +557,13 @@ fn graph(root: &Path) -> Graph {
                     },
                     |here| vec![*here],
                 );
-                headers.extend(found.iter().copied());
-                let Some(header) = nearest(source, &found) else {
+                let nearest = nearest(source, &found);
+                if found.len() > NAMESAKES {
+                    headers.extend(nearest);
+                } else {
+                    headers.extend(found.iter().copied());
+                }
+                let Some(header) = nearest else {
                     continue;
                 };
                 let direct = here.is_some() && quoted.is_some();
@@ -578,4 +619,47 @@ fn graph(root: &Path) -> Graph {
         }
     }
     graph
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reads_as_cpp;
+
+    #[test]
+    fn headers_are_read_as_cpp_only_when_c_cannot_be() {
+        for text in [
+            "namespace demo {\n}\n",
+            "#include <vector>\nint size(void);\n",
+            "template <typename T> T twice(T v);\n",
+            "struct Point {\npublic:\n  int x;\n};\n",
+            "int size(const std::string &s);\n",
+            "\u{feff}namespace demo {}\n",
+            "#define ANY \"*/*\"\nnamespace demo {}\n",
+            "#define BEGIN_CLASS_MAP(x)\nnamespace demo {}\n",
+            "enum class Color { Red };\n",
+            "struct Size {\n  explicit Size(int width);\n};\n",
+            "#if defined(_MSC_VER)\nint a;\n#elif __cplusplus >= 201703L\n#include <string_view>\n#else\n#include <string>\n#endif\n",
+            "#ifdef IMPORT\n#define API\n#else\nextern \"C\" int start(int argc);\n#endif\n",
+            "struct Shape {\n  virtual ~Shape();\n};\n",
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n#ifdef __cplusplus\n}\n#endif\nnamespace demo {}\n",
+        ] {
+            assert!(reads_as_cpp(text), "{text}");
+        }
+        for text in [
+            "#include <stdint.h>\nint size(void);\n",
+            "static const char *const kind = \"std::string\";\n",
+            "\u{feff}#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#ifdef __cplusplus\nextern \"C\" {\n#endif\nint size(void);\n",
+            "#define ANY \"*/*\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* a */\nint size(void);\n",
+            "#if defined(c_plusplus) || defined(cplusplus)\nextern \"C\" {\n#endif\nint size(void);\n",
+            "struct opts {\n  int explicit;\n  int virtual;\n  int namespace;\n};\n",
+            "#error virtual memory is required\n#define nullptr ((void *)0)\nint size(void);\n",
+            "/*\nclass of service, see std::string\n*/\nint size(void);\n",
+            "#if defined(__cplusplus)\n#if __cplusplus > 201100L\nnamespace demo {\n#endif\n#endif\n",
+            "#ifndef A_H\n#if defined(_WIN32)\nint a;\n#elif defined(__cplusplus)\n#include <thread>\n#endif\n#endif\n",
+            "#if __STDC_VERSION__ >= 202311L\nconstexpr int one = 1;\nstatic int *const none = nullptr;\n#endif\n",
+        ] {
+            assert!(!reads_as_cpp(text), "{text}");
+        }
+    }
 }

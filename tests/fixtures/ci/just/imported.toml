@@ -1,0 +1,19 @@
+[tasks.ci-check]
+source = "justfile#check"
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "just check"
+
+[tasks.test]
+source = "justfile#test"
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "just test"
+
+[pipelines.ci]
+description = "What the hosted CI runs, on this machine"
+fail_fast = false
+tasks = ["ci-check", "test"]
+parallel = 1

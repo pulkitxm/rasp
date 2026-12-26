@@ -1,7 +1,9 @@
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -10,13 +12,20 @@ use serde::de::IgnoredAny;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
-use super::config::Step;
+use super::config::{Shell, Step};
 use super::graph::Node;
 use crate::canonical::Canonical;
+use crate::child::Session;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Problem, ToolFailure};
 use crate::lsp::details;
 use crate::skipped::Skipped;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Background {
+    Quiet,
+    StillRunning,
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct Finished {
@@ -28,18 +37,25 @@ pub(crate) struct Finished {
     pub(crate) waits: bool,
     pub(crate) skipped: bool,
     pub(crate) duration: Duration,
+    pub(crate) background: Background,
 }
+
+pub(crate) const RUNNING: &str = "RASP_RUNNING";
 
 #[derive(Debug)]
 pub(crate) struct Context<'a> {
     pub(crate) root: &'a Path,
-    pub(crate) affected: Option<&'a str>,
+    pub(crate) affected: Option<String>,
+    pub(crate) running: String,
+    pub(crate) is_strict: bool,
+    pub(crate) forget_git: bool,
 }
 
 #[derive(Debug)]
 struct Captured {
     code: Option<i32>,
     output: String,
+    is_still_open: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -56,21 +72,85 @@ impl Notes<'_> {
     }
 }
 
-fn capture(mut command: Command, notes: Notes<'_>) -> Result<Captured> {
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+const LEFT_BEHIND: Duration = Duration::from_secs(2);
+
+const QUIET: Duration = Duration::from_millis(500);
+
+fn drain(receiver: &mpsc::Receiver<Vec<u8>>, bytes: &mut Vec<u8>, quiet: Duration) -> bool {
+    let ended = Instant::now();
+    loop {
+        let left = LEFT_BEHIND.saturating_sub(ended.elapsed()).min(quiet);
+        match receiver.recv_timeout(left) {
+            Ok(part) if ended.elapsed() < LEFT_BEHIND => bytes.extend(part),
+            Ok(_) => return true,
+            Err(error) => return error == RecvTimeoutError::Timeout,
+        }
+    }
+}
+
+fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Result<Captured> {
+    let own = ends_what_it_started
+        .then(|| crate::child::in_own_session(&command))
+        .flatten();
+    let is_own = own.is_some() || ends_what_it_started && cfg!(windows);
+    let mut command = own.unwrap_or(command);
     let (mut reader, writer) = std::io::pipe().context("cannot create a pipe")?;
     _ = notes
         .tell(&mut command)
         .stdin(std::process::Stdio::null())
         .stdout(writer.try_clone()?)
         .stderr(writer);
-    let mut child = command.spawn().context("cannot start the task")?;
+    let mut child = Session::start(&mut command, is_own).context("cannot start the task")?;
     drop(command);
+    let (sender, receiver) = mpsc::channel::<Vec<u8>>();
+    drop(std::thread::spawn(move || {
+        let mut buffer = vec![0; 64 * 1024];
+        while let Ok(read @ 1..) = reader.read(&mut buffer) {
+            let part = buffer.get(..read).unwrap_or_default().to_vec();
+            if sender.send(part).is_err() {
+                break;
+            }
+        }
+    }));
     let mut bytes = Vec::new();
-    _ = reader.read_to_end(&mut bytes)?;
-    let status = child.wait()?;
+    let mut looked = Instant::now();
+    let status = loop {
+        match receiver.recv_timeout(LOOK_EVERY) {
+            Ok(part) => bytes.extend(part),
+            Err(RecvTimeoutError::Disconnected) => break child.wait()?,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if looked.elapsed() >= LOOK_EVERY {
+            looked = Instant::now();
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+        }
+    };
+    if ends_what_it_started {
+        _ = drain(&receiver, &mut bytes, QUIET);
+    }
+    let was_ended = child.end();
+    let is_still_open = drain(&receiver, &mut bytes, LEFT_BEHIND);
+    let mut output = String::from_utf8_lossy(&bytes).into_owned();
+    let said = if is_still_open {
+        "rasp: a process this task started in the background is still running\n"
+    } else if was_ended {
+        "rasp: stopped what this task left running in the background\n"
+    } else {
+        ""
+    };
+    if !said.is_empty() {
+        if !output.is_empty() && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        output.push_str(said);
+    }
     Ok(Captured {
         code: status.code(),
-        output: String::from_utf8_lossy(&bytes).into_owned(),
+        output,
+        is_still_open,
     })
 }
 
@@ -109,7 +189,19 @@ fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
         .current_dir(&node.dir)
         .env("RASP_TASK", &node.task)
         .env("RASP_TASK_ID", &node.id)
-        .env("RASP_ROOT", ctx.root);
+        .env("RASP_ROOT", ctx.root)
+        .env(RUNNING, &ctx.running);
+    if ctx.is_strict {
+        _ = command.env(crate::strict::VARIABLE, "1");
+    }
+    if ctx.forget_git {
+        for name in crate::hooks::git::LOCAL_VARIABLES {
+            _ = command.env_remove(name);
+        }
+        if let Some(index) = crate::hooks::git::temporary_index() {
+            _ = command.env("GIT_INDEX_FILE", index);
+        }
+    }
     if let Some(package) = &node.package {
         _ = command
             .env("RASP_PACKAGE", package)
@@ -132,6 +224,37 @@ fn rasp(node: &Node, ctx: &Context<'_>) -> Result<Command> {
     Ok(command)
 }
 
+fn shell(shell: Shell) -> Result<Command> {
+    let sh = crate::hooks::run::shell();
+    match shell {
+        Shell::Sh => {
+            let mut command = Command::new(sh);
+            _ = command.arg("-c");
+            Ok(command)
+        }
+        Shell::Bash => {
+            let beside = sh.with_file_name(if cfg!(windows) { "bash.exe" } else { "bash" });
+            let bash = if cfg!(windows) && beside.is_file() {
+                beside
+            } else {
+                PathBuf::from("bash")
+            };
+            let mut command = Command::new(bash);
+            _ = command.args(["--noprofile", "--norc", "-c"]);
+            Ok(command)
+        }
+        Shell::Pwsh => {
+            let program = ["pwsh", "powershell"]
+                .into_iter()
+                .find_map(crate::child::on_path)
+                .context("this task needs PowerShell; install pwsh or remove the task")?;
+            let mut command = Command::new(program);
+            _ = command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+            Ok(command)
+        }
+    }
+}
+
 pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let started = Instant::now();
     let waits_file = tempfile::NamedTempFile::new()?;
@@ -140,12 +263,16 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         waits: waits_file.path(),
         skipped: skipped_file.path(),
     };
+    let mut background = Background::Quiet;
     let step = match (&node.spec.run, node.spec.step) {
         (Some(script), _) => {
-            let mut command = Command::new(crate::hooks::run::shell());
-            _ = command.arg("-c").arg(script);
+            let mut command = shell(node.spec.shell.unwrap_or(Shell::Sh))?;
+            _ = command.arg(script);
             base_env(&mut command, node, ctx);
-            let captured = capture(command, notes)?;
+            let captured = capture(command, notes, node.spec.source.is_some())?;
+            if captured.is_still_open {
+                background = Background::StillRunning;
+            }
             StepResult::plain(captured.code, captured.output)
         }
         (None, Some(step)) => builtin(step, node, ctx, notes)?,
@@ -172,14 +299,14 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         waits,
         skipped,
         duration: started.elapsed(),
+        background,
     })
 }
 
-fn affected_arg(step: Step, node: &Node, ctx: &Context<'_>) -> Option<String> {
-    if node.package.is_some() || !step.honors_affected() {
-        return None;
-    }
-    ctx.affected.map(|base| format!("--affected={base}"))
+fn affected_arg(node: &Node, ctx: &Context<'_>) -> Option<String> {
+    node.follows_affected()
+        .then(|| ctx.affected.clone())
+        .flatten()
 }
 
 struct StepResult {
@@ -201,7 +328,7 @@ impl StepResult {
 }
 
 fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Result<StepResult> {
-    let affected = affected_arg(step, node, ctx);
+    let affected = affected_arg(node, ctx);
     match step {
         Step::Check | Step::Spell | Step::Env | Step::Schema => {
             let mut command = rasp(node, ctx)?;
@@ -237,7 +364,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
                 .args(["fmt", "--check"])
                 .args(affected.iter())
                 .args(&node.spec.args);
-            let captured = capture(command, notes)?;
+            let captured = capture(command, notes, false)?;
             let diagnostics = parse_fmt(&captured.output, ctx.root, &node.dir);
             Ok(StepResult {
                 diagnostics,
@@ -273,7 +400,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
             _ = command
                 .args(["audit", "web", "--format", "pretty"])
                 .args(&node.spec.args);
-            let captured = capture(command, notes)?;
+            let captured = capture(command, notes, false)?;
             Ok(StepResult::plain(captured.code, captured.output))
         }
         Step::Lint | Step::Loc => {
@@ -283,7 +410,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>, notes: Notes<'_>) -> Resu
                 _ = command.args(affected.iter());
             }
             _ = command.args(&node.spec.args);
-            let captured = capture(command, notes)?;
+            let captured = capture(command, notes, false)?;
             Ok(StepResult::plain(captured.code, captured.output))
         }
     }
@@ -325,7 +452,7 @@ fn quiet_stderr(stderr: &str) -> String {
 
 pub(crate) struct Rebase {
     root: PathBuf,
-    files: HashMap<PathBuf, PathBuf>,
+    files: HashMap<OsString, PathBuf>,
     canonical: Canonical,
 }
 
@@ -350,11 +477,16 @@ impl Rebase {
             files,
             canonical,
         } = self;
-        let resolved = files.entry(absolute).or_insert_with_key(|absolute| {
-            canonical
-                .entry(absolute)
-                .unwrap_or_else(|_| absolute.clone())
-        });
+        let resolved = files
+            .entry(absolute.into_os_string())
+            .or_insert_with_key(|absolute| {
+                canonical
+                    .entry(Path::new(absolute))
+                    .unwrap_or_else(|_| PathBuf::from(absolute))
+            });
+        if let Some(relative) = crate::engine::plain_below(root, resolved) {
+            return relative.replace('\\', "/");
+        }
         resolved.strip_prefix(root).map_or_else(
             |_| path.replace('\\', "/"),
             |relative| relative.to_string_lossy().replace('\\', "/"),

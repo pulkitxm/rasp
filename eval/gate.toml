@@ -540,3 +540,63 @@ class = "error exit"
 command = "fmt --check (after fmt)"
 issue = 806
 reason = "`fmt --check` exits with 2 for a file that it could not check, here views/index.html, which holds template code; 0.1.6 only warned"
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "exit 1"
+command = "fmt"
+issue = 964
+reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+issue = 964
+reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
+
+[[known]]
+repo = "justjavac/wechat-miniapp-radar"
+class = "non-idempotent"
+command = "fmt"
+issue = 964
+reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "exit 1"
+command = "fmt"
+issue = 964
+reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+issue = 964
+reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "non-idempotent"
+command = "fmt"
+issue = 964
+reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
+
+[[known]]
+repo = "ggreer/the_silver_searcher"
+class = "lost finding"
+command = "check"
+rule = "final-newline"
+count = 1
+issue = 964
+reason = "The finding is at the end of the last line with text now, because the blank line below it goes too"
+
+[[known]]
+repo = "grpc/grpc-proto"
+class = "lost finding"
+command = "lint"
+rule = "buf/COMPILE"
+count = 3
+issue = 951
+reason = "False errors of 0.1.6 about an import that Bazel adds. rasp names the file as one that waits for its build"

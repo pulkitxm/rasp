@@ -5,14 +5,15 @@ use std::sync::{PoisonError, RwLock};
 use anyhow::anyhow;
 use serde_json::{Value, json};
 
-use super::{audit, changed_files, check, commands, context};
+use super::{audit, changed_files, check, commands, context, local_ci};
 use crate::config;
 use crate::diagnostic::Severity;
 use crate::engine::{self, Request};
 use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
+use crate::write::Fix;
 
-pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. `spell`, `deadcode` and `audit` (Lighthouse on every page of a built site, with `audit_fix` to repair the source) are for when you need them, `explain` is for any rule id.";
+pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. Call `ci` before every commit, push and release; it runs the project's CI on this machine. `spell`, `deadcode` and `audit` (Lighthouse on every page of a built site, with `audit_fix` to repair the source) are for when you need them, `explain` is for any rule id.";
 pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get";
 
 const MOST_ITEMS: usize = 50;
@@ -111,9 +112,11 @@ fn every_tool() -> Vec<Value> {
     drop(
         listed.splice(
             1..1,
-            commands::tools()
-                .into_iter()
-                .chain([audit::tool(), audit::fix_tool()]),
+            commands::tools().into_iter().chain([
+                audit::tool(),
+                audit::fix_tool(),
+                local_ci::tool(),
+            ]),
         ),
     );
     listed
@@ -175,11 +178,12 @@ fn tools() -> Value {
                         }
                     },
                     "omitted": { "type": "integer", "description": "Files left out of `files`" },
-                    "failed": failed_schema("What could not be read; these files were not fixed"),
+                    "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files a fix may not touch, such as signed or generated files, with the reason" },
+                    "failed": failed_schema("What could not be read, written or fixed; these files were left as they were"),
                     "skipped": skipped_schema(),
                     "left_out": failed_schema(LEFT_OUT)
                 },
-                "required": ["dry_run", "files", "omitted", "failed", "skipped", "left_out"]
+                "required": ["dry_run", "files", "omitted", "left_alone", "failed", "skipped", "left_out"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -334,6 +338,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "deadcode" => commands::deadcode(&args, cancelled),
         "audit" => audit::audit(&args, cancelled),
         "audit_fix" => audit::fix(&args, cancelled),
+        "ci" => local_ci::run(&args, cancelled),
         "explain" => tool_explain(&args),
         "rules" => Ok(json!({ "rules": CATALOG.iter().map(rule_json).collect::<Vec<_>>() })),
         "context" => tool_context(),
@@ -342,7 +347,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "i18n_apply" => tool_i18n_apply(&args, cancelled),
         other => {
             return Err(format!(
-                "unknown tool `{other}`; available: check, lint, format, spell, deadcode, audit, audit_fix, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
+                "unknown tool `{other}`; available: check, lint, format, spell, deadcode, audit, audit_fix, ci, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
             ));
         }
     };
@@ -475,6 +480,8 @@ fn as_json(skipped: &[crate::skipped::Skipped]) -> Vec<Value> {
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let _checking = one_check();
+    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
     let (root, _) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
@@ -488,36 +495,59 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         rule_filter: Vec::new(),
     };
     let files = engine::select_planned(&request).map_err(|e| fail(&e))?;
-    let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    let mut updates = Vec::new();
     let mut changed = Vec::new();
+    let mut failed = Vec::new();
     let mut left = FIX_DIFF_BUDGET;
-    for (home, plan, path) in files {
+    for (home, plan, path) in &files {
         if cancelled.load(Ordering::Acquire) {
             return Err(ToolError(CANCELLED.to_owned()));
         }
-        let rel = engine::relative(&root, &path);
-        let Some((before, after)) = engine::preview_fix(&path, &home.rel(&path), &plan) else {
-            continue;
+        let rel = engine::relative(&root, path);
+        let (before, after) = match engine::preview_fix(path, (&rel, &home.rel(path)), plan) {
+            Ok(Some(fix)) => fix,
+            Ok(None) => continue,
+            Err(error) => {
+                failed.push(format!("{error:#}"));
+                continue;
+            }
         };
-        if !dry_run {
-            crate::write::update(&path, &before, &after)
-                .map_err(|e| ToolError(format!("cannot write {rel}: {e}")))?;
-        }
         let diff = similar::TextDiff::from_lines(&before, &after)
             .unified_diff()
             .header(&format!("a/{rel}"), &format!("b/{rel}"))
             .to_string();
         let diff = shorten(&diff, left);
         left = left.saturating_sub(diff.len());
-        changed.push(json!({ "path": rel, "diff": diff }));
+        changed.push((rel, diff));
+        updates.push(Fix::new(path, before, after));
     }
+    if !dry_run {
+        let checked = files
+            .iter()
+            .filter(|(home, _, path)| !engine::skip_by_name(&home.rel(path)))
+            .map(|(.., path)| path.as_path());
+        let written = engine::overwrite_all(updates, checked, crate::keep::Change::Content);
+        let mut saved = Vec::new();
+        for ((rel, diff), (_, written)) in changed.into_iter().zip(written) {
+            match written {
+                Ok(()) => saved.push((rel, diff)),
+                Err(error) => failed.push(format!("cannot write {rel}: {error}")),
+            }
+        }
+        changed = saved;
+    }
+    let changed = changed
+        .into_iter()
+        .map(|(rel, diff)| json!({ "path": rel, "diff": diff }))
+        .collect();
     let (changed, omitted) = limited(changed);
-    let failed = crate::skipped::unread_so_far();
+    failed.extend(crate::skipped::unread_so_far());
     let skipped = as_json(&crate::skipped::reported(&root));
     Ok(json!({
         "dry_run": dry_run,
         "files": changed,
         "omitted": omitted,
+        "left_alone": crate::keep::take_notes(),
         "failed": failed,
         "skipped": limited(skipped).0,
         "left_out": left_out(&root)
@@ -538,7 +568,7 @@ fn tool_explain(args: &Value) -> ToolResult {
     })
 }
 
-fn string_list(args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
+pub(super) fn string_list(args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(items)) => items
@@ -630,6 +660,7 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let dry_run = bool_arg(args, "dry_run")?;
     let _checking = one_check();
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
+    crate::keep::forget();
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
         untranslated: true,
@@ -882,7 +913,7 @@ mod tests {
     fn every_tool_has_schemas_and_annotations() {
         let value = reply(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
         let tools = value["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 14, "tool count");
+        assert_eq!(tools.len(), 15, "tool count");
         for tool in tools {
             assert!(tool["inputSchema"].is_object(), "{tool}");
             assert!(tool["outputSchema"].is_object(), "{tool}");

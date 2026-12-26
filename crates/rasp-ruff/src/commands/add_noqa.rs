@@ -6,6 +6,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use log::{debug, error};
 #[cfg(not(target_family = "wasm"))]
+use rasp_write::Fix;
 use rayon::prelude::*;
 
 use ruff_db::diagnostic::Diagnostic;
@@ -22,10 +23,13 @@ use ruff_python_ast::{PySourceType, SourceType};
 use ruff_python_codegen::Stylist;
 use ruff_python_index::Indexer;
 use ruff_text_size::{Ranged, TextRange, TextSize};
-use ruff_workspace::resolver::{ResolvedFile, RootProject, match_exclusion, project_files_in_path};
+use ruff_workspace::resolver::{ResolvedFile, RootProject};
 use ruff_workspace::script::{ScriptSettingsError, script};
 
 use crate::args::ConfigArguments;
+use crate::discover::project_files_in_path;
+use crate::linked::{Linked, Unwritten, is_excluded};
+use crate::undone::save;
 
 /// Add suppression directives to a collection of files.
 pub(crate) fn add_noqa(
@@ -69,7 +73,14 @@ pub(crate) fn add_noqa(
 
     let start = Instant::now();
     let failed = AtomicUsize::new(0);
-    let modifications: usize = paths
+    let fail = |path: &Path, error: &anyhow::Error| {
+        error!("Failed to add suppression to {}: {error}", path.display());
+        if !error.is::<std::io::Error>() {
+            failed.fetch_add(1, Ordering::Relaxed);
+        }
+    };
+    let linked = Linked::new();
+    let mut modifications: usize = paths
         .par_iter()
         .flatten()
         .map(|resolved_file| -> Result<usize> {
@@ -82,13 +93,7 @@ pub(crate) fn add_noqa(
                 .and_then(|package| *package);
             let project = resolver.resolve_with_path(path);
             let settings = &project.settings;
-            if (settings.file_resolver.force_exclude || !resolved_file.is_root())
-                && match_exclusion(
-                    resolved_file.path(),
-                    resolved_file.file_name(),
-                    &settings.linter.exclude,
-                )
-            {
+            if is_excluded(resolved_file, settings, &settings.linter.exclude) {
                 return Ok(0);
             }
             let _reading = rasp_crash::reading(crate::diagnostics::ENGINE, path);
@@ -99,6 +104,7 @@ pub(crate) fn add_noqa(
                     if !crate::undone::is_closed(path, &e) {
                         error!("Failed to extract source from {}: {e}", path.display());
                     }
+                    crate::diagnostics::note_unread(path, &e);
                     return Ok(0);
                 }
             };
@@ -118,6 +124,7 @@ pub(crate) fn add_noqa(
                 Some(script) => &script.settings(settings).linter,
                 None => &settings.linter,
             };
+            let unwritten = Unwritten::new();
             match add_suppressions_to_path(
                 path,
                 package,
@@ -126,18 +133,30 @@ pub(crate) fn add_noqa(
                 linter,
                 reason,
                 suppression_kind,
+                &unwritten,
             ) {
-                Ok(count) => Ok(count),
+                Ok(count) => Ok(linked.hold(unwritten, count).unwrap_or(0)),
                 Err(e) => {
-                    error!("Failed to add suppression to {}: {e}", path.display());
-                    if !e.is::<std::io::Error>() {
-                        failed.fetch_add(1, Ordering::Relaxed);
-                    }
+                    fail(path, &e);
+                    crate::diagnostics::note_unread(path, &e);
                     Ok(0)
                 }
             }
         })
         .sum::<Result<usize>>()?;
+    let checked = paths.iter().flatten().filter(|file| {
+        let settings = resolver.resolve(file.path());
+        !is_excluded(file, settings, &settings.linter.exclude)
+    });
+    for (fix, count, written) in linked.write(checked) {
+        match written {
+            Ok(()) => modifications += count,
+            Err(e) => {
+                crate::undone::unsaved(&fix.path, &e);
+                fail(&fix.path, &e.into());
+            }
+        }
+    }
 
     let duration = start.elapsed();
     debug!("Added suppressions to files in: {duration:?}");
@@ -157,6 +176,7 @@ fn add_suppressions_to_path(
     settings: &LinterSettings,
     reason: Option<&str>,
     suppression_kind: SuppressionKind,
+    unwritten: &Unwritten,
 ) -> Result<usize> {
     let target_version = settings.resolve_target_version(path);
     let parsed = parse_unchecked_source(source_kind, source_type, target_version.parser_version());
@@ -186,6 +206,10 @@ fn add_suppressions_to_path(
         target_version,
         &suppressions,
     );
+    if parsed.has_invalid_syntax() {
+        error!("Failed to parse {}", path.display());
+        crate::diagnostics::note_unread(path, &"it does not parse");
+    }
     let edits = generate_suppression_edits(
         path,
         &diagnostics,
@@ -233,7 +257,18 @@ fn add_suppressions_to_path(
     }
     output.push_str(&contents[TextRange::new(last_append, TextSize::of(contents))]);
 
-    crate::undone::save(path, contents, output, || {})?;
+    let attempt = rasp_write::Attempt {
+        path,
+        before: contents,
+        after: Some(&output),
+        change: rasp_write::Change::Content,
+        is_real: true,
+    };
+    if rasp_write::why_kept(&attempt).is_some() {
+        crate::diagnostics::mark_refused();
+        return Ok(0);
+    }
+    save(Fix::new(path, contents, output), unwritten)?;
     Ok(by_line.len())
 }
 

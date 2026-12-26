@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
+use super::shell_links::links_through;
 use super::shell_places::Places;
 
 pub(super) struct Script {
@@ -86,6 +87,8 @@ pub(super) struct Library {
 }
 
 type Costed = (usize, Vec<usize>);
+
+type Links<'a> = (&'a str, Option<BTreeSet<PathBuf>>);
 
 impl Library {
     pub(super) fn new(root: &Path, scripts: Vec<Script>) -> Self {
@@ -303,6 +306,17 @@ impl Library {
                 let from = inputs.iter().copied().find(is_it);
                 let from = self.closure(&sourced_by, from).into_iter().collect();
                 self.found_by(&from, paths)
+            })
+            .collect()
+    }
+
+    pub(super) fn links(&self, root: &Path) -> Vec<Links<'_>> {
+        let real_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let scripts = self.scripts.par_iter().zip(&self.search_folders);
+        scripts
+            .map(|(script, folders)| {
+                let links = links_through(root, &real_root, folders, &script.sourced);
+                (&*script.rel, links)
             })
             .collect()
     }
@@ -601,6 +615,7 @@ fn lone_dots(line: &str) -> impl Iterator<Item = usize> {
         let after = line.get(at + 1..).and_then(|text| text.chars().next());
         before.is_none_or(|c| c.is_whitespace() || ";&|(){`\"'\\!".contains(c))
             && after.is_none_or(|c| c.is_whitespace() || "\"'\\<>".contains(c))
+            && !takes_an_option(line.get(at + 1..).unwrap_or_default())
     })
 }
 
@@ -623,6 +638,12 @@ fn sources_a_file(line: &str) -> bool {
                         || word.contains('=') && !word.starts_with('-')
                 })
         })
+}
+
+fn takes_an_option(after: &str) -> bool {
+    let word = after.split_whitespace().next().unwrap_or_default();
+    word.strip_prefix('-')
+        .is_some_and(|name| name.len() > 1 && name.starts_with(|c: char| c.is_ascii_alphabetic()))
 }
 
 fn skip_expansion(rest: &str) -> &str {
@@ -732,6 +753,9 @@ mod tests {
             "if [ -f a ]; then . lib.sh; fi",
             "FAST=1 . lib.sh",
             "tar -c . && . lib.sh",
+            ". -- lib.sh",
+            ". -p lib lib.sh",
+            "find . -name a.sh; . lib.sh",
         ] {
             assert!(
                 Script::new(String::new(), line)

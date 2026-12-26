@@ -41,8 +41,9 @@ end
 RuboCop::ConfigLoader.singleton_class.prepend(ReadOnce)
 
 refused = Hash.new do |known, config|
-  RuboCop::ConfigLoader.configuration_from_file(config, check: true)
-  known[config] = nil
+  loaded = RuboCop::ConfigLoader.configuration_from_file(config, check: true)
+  missing = Partial.refusal(loaded) if defined?(Partial)
+  known[config] = missing && { 'config' => config, 'missing' => missing }
 rescue StandardError, SyntaxError, LoadError => e
   known[config] = { 'config' => config, 'reason' => e.message.gsub(/\e\[[\d;]*m/, '') }
 end
@@ -84,8 +85,8 @@ if seconds
   end
 end
 
-included = lambda do |name|
-  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new)
+included = lambda do |name, **options|
+  finder = RuboCop::TargetFinder.new(RuboCop::ConfigStore.new, **options)
   finder.find([name], :only_recognized_file_types).any?
 rescue StandardError, LoadError
   true
@@ -113,20 +114,26 @@ format = lambda do |path, text, folder, name|
   $stdin = StringIO.new(text.b)
   $stdout = $stderr
   source = File.open(printed, 'w')
+  NewerRuby.read_as = nil
   arguments = ['--fix-layout', '--force-exclusion', '--stderr', '--format=quiet', '--stdin', name]
   directory = File.absolute_path(File.dirname(path))
   refusal, status = Dir.chdir(folder) do
     RuboCop::PathUtil.reset_pwd if RuboCop::PathUtil.respond_to?(:reset_pwd)
     RuboCop::ConfigFinder.project_root = nil
-    broken = refused[RuboCop::ConfigLoader.configuration_file_for(directory)]
-    if broken
+    config = RuboCop::ConfigLoader.configuration_file_for(directory)
+    broken = refused[config]
+    if broken&.key?('reason')
       [broken, 2]
-    elsif included.call(name)
-      $stdout = source
-      [nil, RuboCop::CLI.new.run(arguments)]
-    else
+    elsif !included.call(name, force_exclusion: !broken.nil?)
       source.write(text)
       [nil, 0]
+    elsif broken
+      [broken, 2]
+    else
+      $stdout = source
+      status = RuboCop::CLI.new.run(arguments)
+      missing = Partial.refusal(nil) if defined?(Partial) && status <= 1
+      [missing && { 'config' => Partial.config_path || config, 'missing' => missing }, status]
     end
   end
   source.close

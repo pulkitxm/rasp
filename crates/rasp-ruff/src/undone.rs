@@ -2,8 +2,11 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use rasp_write::Fix;
 use ruff_linter::source_kind::SourceError;
 use ruff_notebook::NotebookError;
+
+use crate::linked::Unwritten;
 
 #[derive(Debug)]
 pub enum Undone {
@@ -42,16 +45,14 @@ pub(crate) fn is_closed(path: &Path, error: &SourceError) -> bool {
     closed
 }
 
-pub(crate) fn save(
-    path: &Path,
-    read: impl AsRef<[u8]>,
-    bytes: impl AsRef<[u8]>,
-    written: impl FnOnce(),
-) -> io::Result<()> {
-    rasp_write::update_and(path, read, bytes, written).inspect_err(|error| {
-        record(
-            path,
-            Undone::Write(io::Error::new(error.kind(), error.to_string())),
-        );
-    })
+pub(crate) fn unsaved(path: &Path, error: &io::Error) {
+    record(
+        path,
+        Undone::Write(io::Error::new(error.kind(), error.to_string())),
+    );
+}
+
+pub(crate) fn save(fix: Fix, unwritten: &Unwritten) -> io::Result<()> {
+    let path = fix.path.clone();
+    crate::linked::update(fix, unwritten).inspect_err(|error| unsaved(&path, error))
 }

@@ -6,10 +6,9 @@ use std::time::Instant;
 
 use anyhow::Result;
 use colored::Colorize;
+use itertools::Either::{Left, Right};
 use itertools::Itertools;
 use log::{error, warn};
-use rayon::iter::Either::{Left, Right};
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use ruff_db::diagnostic::{
     Annotation, Diagnostic, DiagnosticId, DisplayDiagnosticConfig, Severity, Span,
 };
@@ -18,7 +17,7 @@ use ruff_linter::settings::types::{OutputFormat, PreviewMode};
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
 use ruff_python_ast::script::ScriptTag;
-use ruff_python_parser::{ParseError, ParseOptions, parse};
+use ruff_python_parser::{ParseError, ParseErrorType, ParseOptions, parse};
 use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 use tracing::debug;
@@ -33,17 +32,23 @@ use ruff_linter::rules::flake8_quotes::settings::Quote;
 use ruff_linter::source_kind::{SourceError, SourceKind};
 use ruff_linter::{warn_user_once, warn_user_once_by_message};
 use ruff_python_ast::{PySourceType, SourceType};
-use ruff_python_formatter::{FormatModuleError, QuoteStyle, format_module_source, format_range};
+use ruff_python_formatter::{
+    FormatModuleError, QuoteStyle, format_module_ast, format_module_source, format_range,
+};
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
 use ruff_text_size::{TextLen, TextRange, TextSize};
-use ruff_workspace::resolver::{Project, ResolvedFile, Resolver, match_exclusion};
+use ruff_workspace::resolver::{Project, ResolvedFile};
 use ruff_workspace::script::{ScriptSettingsError, script};
 use ruff_workspace::{FormatterSettings, Settings};
 
 use crate::ExitStatus;
 use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
+use crate::diagnostics::source_at;
+use crate::discover::Resolver;
+use crate::linked::{Linked, Unwritten, is_excluded, update};
 use crate::session::{DepthLimit, Formatted};
+use crate::{spread, tokens};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
 pub(crate) enum FormatMode {
@@ -80,7 +85,9 @@ pub(crate) fn format(
     let mode = FormatMode::from_cli(cli);
 
     if paths.is_empty() {
-        warn_user_once!("No Python files found under the given path(s)");
+        if !crate::linked::is_rehearsing() {
+            warn_user_once!("No Python files found under the given path(s)");
+        }
         return Ok(Formatted::nothing());
     }
 
@@ -91,6 +98,7 @@ pub(crate) fn format(
         ));
     }
 
+    rasp_write::start_workers(None)?;
     warn_incompatible_formatter_settings(resolver.settings());
 
     // Discover the package root for each Python file.
@@ -118,62 +126,70 @@ pub(crate) fn format(
     };
 
     let start = Instant::now();
-    let (results, mut errors): (Vec<_>, Vec<_>) = paths
-        .par_iter()
-        .filter_map(|entry| {
-            match entry {
-                Ok(resolved_file) => {
-                    let path = resolved_file.path();
-                    let project = resolver.resolve_with_path(path);
-                    let settings = &project.settings;
+    let linked = Linked::new();
+    let mut formatted = spread::over_files(&paths, |entry| {
+        match entry {
+            Ok(resolved_file) => {
+                let path = resolved_file.path();
+                let project = resolver.resolve_with_path(path);
+                let settings = &project.settings;
 
-                    let source_type = settings.formatter.extension.get_source_type(path);
-                    if source_type.is_toml() {
-                        // Ignore TOML files.
-                        return None;
-                    }
-
-                    // Ignore files that are excluded from formatting
-                    if (settings.file_resolver.force_exclude || !resolved_file.is_root())
-                        && match_exclusion(
-                            path,
-                            resolved_file.file_name(),
-                            &settings.formatter.exclude,
-                        )
-                    {
-                        return None;
-                    }
-
-                    let package = path
-                        .parent()
-                        .and_then(|parent| package_roots.get(parent).copied())
-                        .flatten();
-                    let cache_root = package
-                        .map(PackageRoot::path)
-                        .unwrap_or_else(|| path.parent().unwrap_or(path));
-                    let cache = caches.get(cache_root);
-
-                    Some(
-                        format_or_leave_out(
-                            path,
-                            project,
-                            config_arguments,
-                            source_type,
-                            mode,
-                            cli.range,
-                            cache,
-                            limit,
-                        )
-                        .map(|result| FormatPathResult {
-                            path: resolved_file.path().to_path_buf(),
-                            result,
-                        }),
-                    )
+                let source_type = settings.formatter.extension.get_source_type(path);
+                if source_type.is_toml() {
+                    // Ignore TOML files.
+                    return None;
                 }
-                Err(err) => Some(Err(FormatCommandError::Ignore(err.clone()))),
+
+                // Ignore files that are excluded from formatting
+                if is_excluded(resolved_file, settings, &settings.formatter.exclude) {
+                    return None;
+                }
+
+                let package = path
+                    .parent()
+                    .and_then(|parent| package_roots.get(parent).copied())
+                    .flatten();
+                let cache_root = package
+                    .map(PackageRoot::path)
+                    .unwrap_or_else(|| path.parent().unwrap_or(path));
+                let cache = caches.get(cache_root);
+
+                let unwritten = Unwritten::new();
+                let formatted = format_or_leave_out(
+                    path,
+                    project,
+                    config_arguments,
+                    source_type,
+                    mode,
+                    cli.range,
+                    cache,
+                    &unwritten,
+                    limit,
+                )
+                .map(|result| FormatPathResult {
+                    path: resolved_file.path().to_path_buf(),
+                    result,
+                });
+                linked.hold(unwritten, formatted)
             }
-        })
-        .partition_map(|result| match result {
+            Err(err) => Some(Err(FormatCommandError::Ignore(err.clone()))),
+        }
+    });
+    let checked = paths.iter().flatten().filter(|file| {
+        let settings = resolver.resolve(file.path());
+        !settings
+            .formatter
+            .extension
+            .get_source_type(file.path())
+            .is_toml()
+            && !is_excluded(file, settings, &settings.formatter.exclude)
+    });
+    for (fix, outcome, written) in linked.write(checked) {
+        let failed = |error: io::Error| FormatCommandError::Write(Some(fix.path), error.into());
+        formatted.push(written.map_err(failed).and(outcome));
+    }
+    let (results, mut errors): (Vec<_>, Vec<_>) =
+        formatted.into_iter().partition_map(|result| match result {
             Ok(diagnostic) => Left(diagnostic),
             Err(err) => Right(err),
         });
@@ -191,6 +207,10 @@ pub(crate) fn format(
 
     // Store the caches.
     caches.persist();
+
+    if !errors.is_empty() {
+        crate::diagnostics::mark_unread();
+    }
 
     let too_deep = limit.take();
     let ignored = errors
@@ -262,6 +282,7 @@ fn format_or_leave_out(
     mode: FormatMode,
     range: Option<FormatRange>,
     cache: Option<&Cache>,
+    unwritten: &Unwritten,
     limit: &DepthLimit,
 ) -> Result<FormatResult, FormatCommandError> {
     let written = rasp_crash::kept(ENGINE, path).is_some();
@@ -283,6 +304,7 @@ fn format_or_leave_out(
             mode,
             range,
             cache,
+            unwritten,
             limit,
         )
     };
@@ -309,6 +331,7 @@ pub(crate) fn format_path(
     mode: FormatMode,
     range: Option<FormatRange>,
     cache: Option<&Cache>,
+    unwritten: &Unwritten,
     limit: &DepthLimit,
 ) -> Result<FormatResult, FormatCommandError> {
     let script_mode = ScriptCacheMode::new(project.settings.preview, source_type, overrides);
@@ -328,7 +351,7 @@ pub(crate) fn format_path(
 
     let notebook = crate::unchanged::notebook(path, source_type);
     // Extract the sources from the file.
-    let unformatted = match SourceKind::from_path(path, source_type) {
+    let unformatted = match source_at(path, source_type) {
         Ok(Some(source_kind)) => source_kind,
         // Non-Python Jupyter notebook.
         Ok(None) => return Ok(FormatResult::Skipped),
@@ -337,7 +360,11 @@ pub(crate) fn format_path(
         }
     };
 
-    if limit.refuses(path, unformatted.source_code()) {
+    if (range.is_some()
+        || unformatted.as_ipy_notebook().is_some()
+        || tokens::may_nest_deeply(unformatted.source_code()))
+        && limit.refuses(path, unformatted.source_code())
+    {
         return Ok(FormatResult::Skipped);
     }
 
@@ -367,7 +394,13 @@ pub(crate) fn format_path(
     let caching = caching.filter(|_| range.is_none());
 
     // Format the source.
-    let format_result = match format_source(&unformatted, Some(path), settings, range)? {
+    let format_result = match format_source(&unformatted, Some(path), settings, range, limit)? {
+        FormattedSource::TooDeep => return Ok(FormatResult::Skipped),
+        FormattedSource::Formatted(formatted)
+            if let Some(reason) = why_kept(path, &unformatted, &formatted) =>
+        {
+            FormatResult::Kept(reason)
+        }
         FormattedSource::Formatted(formatted) => match mode {
             FormatMode::Write => {
                 let mut text = Vec::new();
@@ -378,13 +411,16 @@ pub(crate) fn format_path(
                 if unformatted.as_ipy_notebook().is_some() {
                     text = crate::notebook::in_order(read, text);
                 }
-                rasp_write::update_and(path, read, &text, || {
-                    rasp_crash::keep(ENGINE, path, String::new());
-                })
-                .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err.into()))?;
+                let formatted_file = path.to_path_buf();
+                let fix = rasp_write::Fix::new(path, read, text.as_slice())
+                    .and_then(move || rasp_crash::keep(ENGINE, &formatted_file, String::new()));
+                update(fix, unwritten).map_err(|err| {
+                    FormatCommandError::Write(Some(path.to_path_buf()), err.into())
+                })?;
                 let reads_the_same = matches!(script_mode, ScriptCacheMode::MetadataDisabled)
                     || (script.is_none() && ScriptTag::parse(formatted.source_code()).is_none());
-                if let Some((cache, relative_path, _)) = caching.filter(|_| reads_the_same)
+                if let Some((cache, relative_path, _)) =
+                    caching.filter(|_| reads_the_same && unwritten.get().is_none())
                     && let Some(key) =
                         FileCacheKey::of_text(path, &text, script_mode, &project.settings, cache)
                 {
@@ -412,12 +448,27 @@ pub(crate) fn format_path(
     Ok(format_result)
 }
 
+pub(super) fn why_kept(
+    path: &Path,
+    unformatted: &SourceKind,
+    formatted: &SourceKind,
+) -> Option<&'static str> {
+    rasp_write::why_kept(&rasp_write::Attempt {
+        path,
+        before: unformatted.source_code(),
+        after: Some(formatted.source_code()),
+        change: rasp_write::Change::Layout,
+        is_real: true,
+    })
+}
+
 #[derive(Debug)]
 pub(crate) enum FormattedSource {
     /// The source was formatted, and the [`SourceKind`] contains the transformed source code.
     Formatted(SourceKind),
     /// The source was unchanged.
     Unchanged,
+    TooDeep,
 }
 
 impl From<FormattedSource> for FormatResult {
@@ -425,19 +476,25 @@ impl From<FormattedSource> for FormatResult {
         match value {
             FormattedSource::Formatted { .. } => FormatResult::Formatted,
             FormattedSource::Unchanged => FormatResult::Unchanged,
+            FormattedSource::TooDeep => FormatResult::Skipped,
         }
     }
 }
 
-fn broken_star(
+fn broken_layout(
     unformatted: &str,
     formatted: &str,
     source_type: PySourceType,
 ) -> Option<ParseError> {
-    if !unformatted.contains('*') {
-        return None;
-    }
     let ParseError { error, location } = parse(formatted, ParseOptions::from(source_type)).err()?;
+    if !matches!(error, ParseErrorType::InvalidStarredExpressionUsage) {
+        return Some(ParseError {
+            error: ParseErrorType::OtherError(format!(
+                "The formatted text would not parse, so the source stays as written: {error}"
+            )),
+            location: TextRange::default(),
+        });
+    }
     let before = formatted.get(..usize::from(location.start()))?;
     let start = unformatted
         .match_indices('*')
@@ -456,6 +513,7 @@ pub(crate) fn format_source(
     path: Option<&Path>,
     settings: &FormatterSettings,
     range: Option<FormatRange>,
+    limit: &DepthLimit,
 ) -> Result<FormattedSource, FormatCommandError> {
     match &source_kind {
         SourceKind::Python {
@@ -465,6 +523,9 @@ pub(crate) fn format_source(
             let py_source_type = source_kind.py_source_type();
             let options = settings.to_format_options(py_source_type, unformatted, path);
 
+            let refuses =
+                || path.is_some_and(|path| limit.refuses(path, source_kind.source_code()));
+            let mut may_break = true;
             let formatted = if let Some(range) = range {
                 let body = unformatted.strip_prefix('\u{feff}').unwrap_or(unformatted);
                 let mark = unformatted.len() - body.len();
@@ -481,9 +542,19 @@ pub(crate) fn format_source(
                     formatted
                 })
             } else {
-                // Using `Printed::into_code` requires adding `ruff_formatter` as a direct dependency, and I suspect that Rust can optimize the closure away regardless.
-                #[expect(clippy::redundant_closure_for_method_calls)]
-                format_module_source(unformatted, options).map(|formatted| formatted.into_code())
+                let parsed = parse(unformatted, ParseOptions::from(options.source_type()));
+                let shallow = parsed
+                    .as_ref()
+                    .is_ok_and(|parsed| tokens::is_shallow(parsed.tokens()));
+                if !shallow && refuses() {
+                    return Ok(FormattedSource::TooDeep);
+                }
+                parsed.map_err(FormatModuleError::from).and_then(|parsed| {
+                    may_break = tokens::may_break(unformatted, parsed.tokens());
+                    let trivia = parsed.tokens().into();
+                    let formatted = format_module_ast(&parsed, &trivia, unformatted, options)?;
+                    Ok(formatted.print()?.into_code())
+                })
             };
 
             let formatted = formatted.map_err(|err| {
@@ -496,7 +567,9 @@ pub(crate) fn format_source(
 
             if formatted.len() == unformatted.len() && formatted == *unformatted {
                 Ok(FormattedSource::Unchanged)
-            } else if let Some(err) = broken_star(unformatted, &formatted, py_source_type) {
+            } else if may_break
+                && let Some(err) = broken_layout(unformatted, &formatted, py_source_type)
+            {
                 Err(FormatCommandError::parse(err, path, source_kind))
             } else {
                 Ok(FormattedSource::Formatted(SourceKind::Python {
@@ -528,19 +601,23 @@ pub(crate) fn format_source(
                 let range = TextRange::new(*start, *end);
                 let unformatted = &notebook.source_code()[range];
 
+                // Offset the error by the start of the cell
+                let in_cell = |err: ParseError| {
+                    FormatCommandError::parse(
+                        ParseError {
+                            error: err.error,
+                            location: err.location.checked_add(*start).unwrap(),
+                        },
+                        path,
+                        source_kind,
+                    )
+                };
+
                 // Format the cell.
                 let formatted =
                     format_module_source(unformatted, options.clone()).map_err(|err| {
                         if let FormatModuleError::ParseError(err) = err {
-                            // Offset the error by the start of the cell
-                            FormatCommandError::parse(
-                                ParseError {
-                                    error: err.error,
-                                    location: err.location.checked_add(*start).unwrap(),
-                                },
-                                path,
-                                source_kind,
-                            )
+                            in_cell(err)
                         } else {
                             FormatCommandError::Format(path.map(Path::to_path_buf), err)
                         }
@@ -550,6 +627,9 @@ pub(crate) fn format_source(
                 let formatted = formatted.as_code();
                 if formatted.len() == unformatted.len() && formatted == unformatted {
                     continue;
+                }
+                if let Some(err) = broken_layout(unformatted, formatted, PySourceType::Ipynb) {
+                    return Err(in_cell(err));
                 }
 
                 // If this is the first newly-formatted cell, initialize the output.
@@ -625,6 +705,23 @@ pub(crate) enum FormatResult {
 
     /// Skipped formatting because its an unsupported file format
     Skipped,
+
+    /// The file needs to be formatted, but it is left alone for the given reason.
+    Kept(&'static str),
+}
+
+fn kept_diagnostic(path: &Path, reason: &str) -> Diagnostic {
+    let mut diagnostic = Diagnostic::new(
+        DiagnosticId::Unformatted,
+        Severity::Error,
+        format!("File would be reformatted ({reason})"),
+    );
+    let source_file = SourceFileBuilder::new(path.to_string_lossy(), "").finish();
+    let span = Span::from(source_file).with_range(TextRange::default());
+    let mut annotation = Annotation::primary(span);
+    annotation.hide_snippet(true);
+    diagnostic.annotate(annotation);
+    diagnostic
 }
 
 /// The coupling of a [`FormatResult`] with the path of the file that was analyzed.
@@ -652,6 +749,7 @@ impl<'a> FormatResults<'a> {
     fn any_formatted(&self) -> bool {
         self.results.iter().any(|result| match result.result {
             FormatResult::Formatted | FormatResult::Diff { .. } => true,
+            FormatResult::Kept(_) => !self.mode.is_write(),
             FormatResult::Unchanged | FormatResult::Skipped => false,
         })
     }
@@ -675,6 +773,17 @@ impl<'a> FormatResults<'a> {
             .sorted_unstable_by_key(|(path, _, _)| *path)
         {
             write!(f, "{}", unformatted.diff(formatted, Some(path)).unwrap())?;
+        }
+        for (path, reason) in self
+            .results
+            .iter()
+            .filter_map(|result| match &result.result {
+                FormatResult::Kept(reason) => Some((fs::relativize_path(&result.path), reason)),
+                _ => None,
+            })
+            .sorted_unstable()
+        {
+            writeln!(f, "needs formatting {path}  {reason}")?;
         }
 
         Ok(())
@@ -731,6 +840,8 @@ impl<'a> FormatResults<'a> {
                     changed += 1;
                 }
                 FormatResult::Unchanged => unchanged += 1,
+                FormatResult::Kept(_) if self.mode.is_write() => unchanged += 1,
+                FormatResult::Kept(_) => changed += 1,
                 FormatResult::Diff { .. } => {
                     changed += 1;
                 }
@@ -798,6 +909,9 @@ impl<'a> FormatResults<'a> {
         self.results.iter().filter_map(|result| {
             let (unformatted, formatted) = match &result.result {
                 FormatResult::Skipped | FormatResult::Unchanged => return None,
+                FormatResult::Kept(reason) => {
+                    return Some(kept_diagnostic(&result.path, reason));
+                }
                 FormatResult::Diff {
                     unformatted,
                     formatted,

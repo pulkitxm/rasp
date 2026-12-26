@@ -259,6 +259,12 @@ impl Script {
         made.max(set) > urls.len() || urls.iter().any(|url| !only_measures(url))
     }
 
+    pub(crate) fn counts(&self, tag: &str) -> bool {
+        self.known.recall(&format!("\0counts {tag}"), || {
+            super::counted::finds_by_place(&self.text, tag)
+        })
+    }
+
     pub(crate) fn selects(&self, attribute: &str) -> bool {
         static SELECTED: Shape = OnceLock::new();
         self.selected

@@ -132,7 +132,7 @@ impl Served {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let starting = super::STARTING.pass();
-        let mut tree = crate::tools::managed::spawn(command)?;
+        let mut tree = crate::tools::managed::spawn_now(command)?;
         drop(starting);
         let pipes = tree.take_stdin().zip(tree.take_stdout());
         let Some((requests, replies)) = pipes else {

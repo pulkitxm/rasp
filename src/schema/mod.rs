@@ -96,6 +96,12 @@ pub(crate) struct ValidateArgs {
     paths: Vec<PathBuf>,
     #[arg(
         long,
+        conflicts_with = "paths",
+        help = "Only validate files staged in git"
+    )]
+    staged: bool,
+    #[arg(
+        long,
         value_name = "SCHEMA",
         help = "Validate the files against this schema path or URL instead"
     )]
@@ -579,6 +585,22 @@ fn candidates(root: &Path, paths: &[PathBuf], include_unknown: &GlobSet) -> Vec<
     found
 }
 
+fn staged(root: &Path, cwd: &Path, include_unknown: &GlobSet) -> Result<Vec<PathBuf>> {
+    let mut files: Vec<PathBuf> = crate::selection::staged_files(&crate::hooks::toplevel(cwd)?)?
+        .into_iter()
+        .filter(|path| path.is_file())
+        .filter_map(|path| path.canonicalize().ok())
+        .filter(|path| path.starts_with(cwd))
+        .filter(|path| {
+            Syntax::of(path).is_some()
+                || include_unknown.is_match(crate::engine::relative(root, path))
+        })
+        .collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
 fn diagnostic(
     path: &str,
     line: usize,
@@ -672,7 +694,11 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         })
         .collect::<Result<Vec<_>>>()?;
     let explicit_files = !paths.is_empty();
-    let files = candidates(&root, &paths, &include_unknown);
+    let files = if args.staged {
+        staged(&root, &cwd, &include_unknown)?
+    } else {
+        candidates(&root, &paths, &include_unknown)
+    };
     let discover = config.discover.unwrap_or(true);
     let forced = args.schema.as_ref().map(|s| resolve_reference(s, &cwd));
     let schema_loader = Loader {

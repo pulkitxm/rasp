@@ -52,3 +52,16 @@ fn line_breaks_outside_of_a_block_are_fixed() {
         assert_eq!(check_fix(before).0, after);
     }
 }
+
+#[test]
+fn a_block_below_the_dash_of_its_item_keeps_its_spaces() {
+    for text in [
+        "- # note\n  |\n  text  \n  two\n",
+        "- - # note\n    |\n    text  \n    two\n",
+        "-  # note\n  >\n  text  \n  two\n",
+    ] {
+        let (after, out) = check_fix(text);
+        assert_eq!(after, text, "{out}");
+        assert!(out.contains("trailing-whitespace"), "{out}");
+    }
+}

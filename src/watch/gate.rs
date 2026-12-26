@@ -3,7 +3,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use super::depends;
 use super::tree::{self, Stamp};
 use super::writers;
 use crate::hooks::git;
@@ -139,12 +138,7 @@ impl Gate {
                 untouched.by_git.extend(by_git);
             }
         }
-        let in_place: BTreeSet<PathBuf> = now
-            .iter()
-            .filter(|file| depends::is_fixed_in_place(file))
-            .cloned()
-            .collect();
-        for file in &writers::not_done(&now) | &writers::being_written(&in_place) {
+        for file in writers::not_done(&now) {
             _ = now.remove(&file);
             _ = untouched.later.insert(file);
         }

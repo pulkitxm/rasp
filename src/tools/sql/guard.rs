@@ -271,13 +271,13 @@ pub(super) fn keeps_line_ends(
 
 fn reads_clearly(text: &str, syntax: Syntax) -> bool {
     Lexer::new(text, syntax).all(|token| {
-        let next = text
-            .get(token.start + token.text.len()..)
-            .and_then(|rest| rest.chars().next());
-        let glued = token.kind == Kind::Quoted
+        let rest = text.get(token.start + token.text.len()..);
+        let rest = rest.unwrap_or_default();
+        let is_glued = token.kind == Kind::Quoted
             && token.text.ends_with('\'')
-            && next.is_some_and(char::is_alphanumeric);
-        token.complete && !glued
+            && rest.starts_with(char::is_alphanumeric)
+            && !lexer::starts_with_a_word_behind_a_string(rest);
+        token.complete && !is_glued
     })
 }
 

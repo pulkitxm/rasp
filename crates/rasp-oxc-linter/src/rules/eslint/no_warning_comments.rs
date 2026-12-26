@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::OnceLock};
 
 use cow_utils::CowUtils;
 use lazy_regex::{Regex, regex};
@@ -57,7 +57,7 @@ struct NoWarningCommentsConfig {
     /// Compiled matchers built from the user-facing configuration.
     #[serde(skip)]
     #[schemars(skip)]
-    patterns: Vec<Regex>,
+    patterns: OnceLock<Vec<Regex>>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -146,8 +146,7 @@ impl Default for NoWarningCommentsConfig {
         let terms = vec!["todo".to_string(), "fixme".to_string(), "xxx".to_string()];
         let location = Location::Start;
         let decoration = FxHashSet::default();
-        let patterns = Self::build_patterns(&terms, &location, &decoration);
-        Self { terms, location, decoration, patterns }
+        Self { terms, location, decoration, patterns: OnceLock::new() }
     }
 }
 
@@ -158,7 +157,11 @@ impl NoWarningCommentsConfig {
                 *term = lowercase;
             }
         }
-        self.patterns = Self::build_patterns(&self.terms, &self.location, &self.decoration);
+    }
+
+    fn patterns(&self) -> &[Regex] {
+        self.patterns
+            .get_or_init(|| Self::build_patterns(&self.terms, &self.location, &self.decoration))
     }
 
     fn build_patterns(
@@ -202,7 +205,7 @@ impl NoWarningComments {
         self.0
             .terms
             .iter()
-            .zip(&self.0.patterns)
+            .zip(self.0.patterns())
             .find_map(|(term, pattern)| pattern.is_match(comment_text).then_some(term.as_str()))
     }
 }
