@@ -1,9 +1,9 @@
 use crate::ast::Node;
-use crate::cops::shared::local_names::can_reorder;
+use crate::cops::shared::local_names::can_swap_branches;
 use crate::source::Range;
 
 pub fn can_swap(node: Node<'_>, first: Range<'_>, second: Range<'_>) -> bool {
-    if !can_reorder(node, node.if_branch(), node.else_branch()) {
+    if !can_swap_branches(node) {
         return false;
     }
     if node.is_ternary() {

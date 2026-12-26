@@ -91,7 +91,7 @@ mod output;
 mod overwriting_setup;
 mod pending;
 mod pending_without_reason;
-mod place;
+pub(in crate::cops) mod place;
 mod predicate_matcher;
 mod receive_counts;
 mod receive_messages;

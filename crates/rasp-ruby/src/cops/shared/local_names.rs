@@ -55,8 +55,40 @@ pub fn calls_assigned_name(node: Node<'_>) -> bool {
     !names(node, is_name).is_disjoint(&assigned(node))
 }
 
-#[must_use]
-pub fn can_reorder(node: Node<'_>, first: Option<Node<'_>>, second: Option<Node<'_>>) -> bool {
+fn is_declared_first<'a>(branch: Node<'a>, name: &str) -> bool {
+    branch
+        .each_node()
+        .filter(|part| {
+            part.is_any(&[Kind::Lvar, Kind::Lvasgn, Kind::MatchVar]) && part.sym(0) == Some(name)
+        })
+        .min_by_key(|part| part.begin_pos())
+        .is_none_or(|part| {
+            part.is(Kind::Lvasgn)
+                && (part.same(branch)
+                    || part
+                        .ancestors()
+                        .take_while(|ancestor| !ancestor.same(branch))
+                        .chain([branch])
+                        .all(|ancestor| !ancestor.is_any_block()))
+        })
+}
+
+fn is_declared_in_condition(node: Node<'_>, name: &str) -> bool {
+    node.condition().is_some_and(|condition| {
+        let mut parts = condition.each_node();
+        parts.any(|part| {
+            part.is_any(&[Kind::Lvasgn, Kind::MatchVar])
+                && part.sym(0) == Some(name)
+                && is_visible(part, node, node)
+        })
+    })
+}
+
+fn keeps_names<'a>(
+    first: Option<Node<'a>>,
+    second: Option<Node<'a>>,
+    is_known: impl Fn(&str) -> bool,
+) -> bool {
     let Some((first, second)) = first.zip(second) else {
         return true;
     };
@@ -66,6 +98,18 @@ pub fn can_reorder(node: Node<'_>, first: Option<Node<'_>>, second: Option<Node<
     let reads_variable = !assigned_first.is_empty()
         && names(second, |part| part.is(Kind::Lvar))
             .intersection(&assigned_first)
-            .any(|name| !is_assigned_before(node, name));
+            .any(|name| !is_declared_first(second, name) && !is_known(name));
     !calls_variable && !reads_variable
+}
+
+#[must_use]
+pub fn can_reorder(node: Node<'_>, first: Option<Node<'_>>, second: Option<Node<'_>>) -> bool {
+    keeps_names(first, second, |name| is_assigned_before(node, name))
+}
+
+#[must_use]
+pub fn can_swap_branches(node: Node<'_>) -> bool {
+    keeps_names(node.if_branch(), node.else_branch(), |name| {
+        is_assigned_before(node, name) || is_declared_in_condition(node, name)
+    })
 }

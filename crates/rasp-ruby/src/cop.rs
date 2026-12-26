@@ -267,9 +267,12 @@ impl<'a> Cx<'a> {
         if !self.keeps_code() || self.is_in_comment(range) {
             return false;
         }
-        let edits = corrector.edits();
-        self.loses_comment(&edits)
-            || (self.def.department() != "Layout" && self.loses_heredoc(&edits))
+        self.loses_code(&corrector.edits())
+    }
+
+    fn loses_code(&self, edits: &[(usize, usize, String)]) -> bool {
+        self.loses_comment(edits)
+            || (self.def.department() != "Layout" && self.loses_heredoc(edits))
     }
 
     fn is_in_comment(&self, range: Range<'a>) -> bool {
@@ -320,6 +323,15 @@ impl<'a> Cx<'a> {
             }
             let heredocs = self.heredocs();
             let first = heredocs.partition_point(|heredoc| heredoc.terminator.end_pos() <= *begin);
+            let leaves_its_text = heredocs[first..].iter().any(|heredoc| {
+                *begin <= heredoc.opening.begin_pos()
+                    && heredoc.opening.end_pos() <= *end
+                    && !is_removed(heredoc.terminator)
+                    && !is_inserted("<<")
+            });
+            if leaves_its_text {
+                return true;
+            }
             heredocs[first..]
                 .iter()
                 .take_while(|heredoc| heredoc.terminator.begin_pos() < *end)
@@ -449,8 +461,11 @@ impl<'a> Cx<'a> {
         }
         let mut corrector = Corrector::new(self.file.src);
         fix(&mut corrector);
-        if corrector.error().is_some()
-            || (self.correcting && self.corrector.borrow_mut().merge(&corrector).is_err())
+        let is_whole = corrector.error().is_none();
+        if is_whole && self.keeps_code() && self.loses_code(&corrector.edits()) {
+            return;
+        }
+        if !is_whole || (self.correcting && self.corrector.borrow_mut().merge(&corrector).is_err())
         {
             self.abort();
         }

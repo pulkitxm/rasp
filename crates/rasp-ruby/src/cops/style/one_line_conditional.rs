@@ -2,7 +2,7 @@ use crate::ast::Child;
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::if_then_corrector::correct_to_if_then;
-use crate::cops::shared::local_names::can_reorder;
+use crate::cops::shared::local_names::can_swap_branches;
 use crate::cops::shared::open_end::has_open_end;
 use crate::kind::Kind;
 
@@ -100,7 +100,7 @@ impl<'a> Cop<'a> for OneLineConditional {
         };
         cx.add(node, message, |fix| {
             let is_swapped = !is_multiline && node.is_unless();
-            let changes_names = || !can_reorder(node, node.if_branch(), node.else_branch());
+            let changes_names = || !can_swap_branches(node);
             if cx.is_part_of_ignored_node(node)
                 || (cx.keeps_code() && is_swapped && changes_names())
             {

@@ -560,3 +560,75 @@ p <<~T
   a
     b
 T
+@@ Style/BisectedAttrAccessor
+class A
+  # The a.
+  attr_reader :a
+  attr_writer :a, :b
+
+  private
+
+  attr_reader :c; D = 1
+  attr_writer :c
+end
+==
+class A
+  # The a.
+  attr_accessor :a
+  attr_writer :b
+
+  private
+
+  attr_reader :c; D = 1
+  attr_writer :c
+end
+@@ Minitest/AssertOperator
+assert a != b
+==
+assert_operator a, :!=, b
+@@ Style/UnlessElse
+unless a
+  name = 1
+  b(name)
+else
+  name = 2
+  c(name)
+end
+==
+if a
+  name = 2
+  c(name)
+else
+  name = 1
+  b(name)
+end
+@@ Style/UnlessElse
+unless name = a[1]
+  name = b(1)
+  c(name)
+else
+  d(name)
+end
+==
+if name = a[1]
+  d(name)
+else
+  name = b(1)
+  c(name)
+end
+@@ Style/NegatedIfElseCondition
+if !a
+  name = 1
+  b(name)
+else
+  name = 2
+  c(name)
+end
+==
+if a
+  name = 2
+  c(name)
+else
+  name = 1
+  b(name)
+end

@@ -305,6 +305,7 @@ it follows the rest of the configuration, names what it did not follow, does not
 and exits 2, unless `allow_unfollowed_settings = true` under `[ruby]` in `rasp.toml` accepts that.
 
 - Cops of plugins such as rubocop-rails or standard-rails, except rubocop-minitest, rubocop-performance, rubocop-rake, rubocop-rspec, rubocop-shopify, rubocop-sorbet and standard-custom. The settings that these plugins change for RuboCop's own cops are followed.
+- `.rbi` files, also when `Include` names them. `rasp lint` does not read them, so `Sorbet/ForbidExtendTSigHelpersInShims`, `Sorbet/ForbidRBIOutsideOfAllowedPaths` and `Sorbet/SingleLineRbiClassModuleDefinitions` report nothing there.
 - A plugin with `enabled: false` in a `.standard.yml` is switched off, also standard-base, standard-custom and standard-performance, with which standard 1.57.0 stops with an error.
 - `fix`, `format` and `parallel` in a `.standard.yml`, which are options of the command `standardrb`.
 - The project index (`AllCops/UseProjectIndex`, off by default).

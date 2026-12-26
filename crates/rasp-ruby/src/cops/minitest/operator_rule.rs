@@ -10,6 +10,10 @@ pub(super) struct OperatorRule {
 }
 
 const MATCHES: &[&str] = &["=~", "!~"];
+fn has_a_better_form(node: Node<'_>, operator: &str, cx: &Cx<'_>) -> bool {
+    operator == "==" && node.is_method("assert") && cx.all.cop_enabled("Minitest/AssertEqual")
+}
+
 const SETS_LAST_MATCH: &[&str] = &["=~", "!~", "==="];
 
 impl OperatorRule {
@@ -34,7 +38,9 @@ impl OperatorRule {
                 && call.child_count() == 3
                 && is_movable(right, arguments.get(1).copied())
                 && arguments.len() <= 2
-                && !(cx.keeps_code() && SETS_LAST_MATCH.contains(&operator))
+                && !(cx.keeps_code()
+                    && (SETS_LAST_MATCH.contains(&operator)
+                        || has_a_better_form(node, operator, cx)))
                 && !(MATCHES.contains(&operator) && self.last_match.is_read_after(node, cx)),
         }
         .report(node, cx)

@@ -682,3 +682,65 @@ p(<<~T)
     
   \u{20 20} 
 T
+@@ Style/BisectedAttrAccessor
+class A
+  attr_reader :a; LIMIT = 5
+  attr_writer :a
+end
+@@ Style/BisectedAttrAccessor
+class A
+  attr_reader :a # the a
+  attr_writer :a
+end
+@@ Style/BisectedAttrAccessor
+class A
+  attr_reader :a, :b
+  attr_writer :a # why
+end
+@@ Style/BisectedAttrAccessor
+class A
+  sig { returns(Integer) }
+  attr_reader :a
+  sig { params(a: Integer).returns(Integer) }
+  attr_writer :a
+end
+@@ Style/BisectedAttrAccessor
+class A
+  attr_reader :a
+  sig(:final) { params(a: Integer).returns(Integer) }
+  attr_writer :a
+end
+@@ Style/BisectedAttrAccessor
+class A
+  #: Integer
+  attr_reader :a
+  attr_writer :a
+end
+@@ Minitest/AssertOperator
+assert a.b == c
+@@ RSpec/VariableDefinition
+describe 'x' do
+  let(<<~A) { 1 }
+    foo
+  A
+end
+@@ Style/UnlessElse
+unless a
+  name = 1
+else
+  b.each { name = 2 }
+  c(name)
+end
+@@ Style/UnlessElse
+unless a
+  name = 1
+else
+  c(name)
+  name = 2
+end
+@@ Style/UnlessElse
+unless a.each { name = 1 }
+  name = 1
+else
+  c(name)
+end
