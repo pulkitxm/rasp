@@ -89,7 +89,7 @@ fn check_fails_for_a_file_with_a_nul_byte() {
 #[test]
 fn check_fails_for_a_page_with_template_code() {
     check_fails_for(
-        &[("page.html", b"<p>a   b</p>\n<%= name %>\n")],
+        &[("page.html", b"<p>a   b</p>\n<%! name %>\n")],
         "page.html",
         "holds template code that a new layout could break",
     );
@@ -221,7 +221,7 @@ fn check_of_piped_text_fails_when_it_was_not_checked() {
         text.contains("parser, which rasp does not support"),
         "{text}"
     );
-    let (code, text) = piped(dir.path(), "view.htm", b"<p>a   b</p>\n<%= name %>\n");
+    let (code, text) = piped(dir.path(), "view.htm", b"<p>a   b</p>\n<%! name %>\n");
     assert_eq!(code, Some(2), "{text}");
     assert!(text.contains("holds template code"), "{text}");
     let (code, text) = piped(dir.path(), "fine.js", b"const b = 1;\n");
@@ -480,4 +480,22 @@ fn a_file_that_the_formatter_config_leaves_out_does_not_fail_the_check() {
         let (code, text) = piped(dir.path(), "src/a.js", latin);
         assert_eq!(code, Some(2), "{config}: {text}");
     }
+}
+
+#[test]
+fn a_check_that_could_not_read_a_file_tells_how_to_leave_it_out() {
+    let dir = project();
+    write(dir.path(), "latin.ts", b"const a = '\xe9';\n");
+    let advice = "to leave a file out, list it in `exclude` under [files] in rasp.toml";
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(2), "{text}");
+    assert_eq!(text.matches(advice).count(), 1, "{text}");
+    write(
+        dir.path(),
+        "rasp.toml",
+        b"[files]\nexclude = [\"latin.ts\"]\n",
+    );
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!text.contains(advice), "{text}");
 }

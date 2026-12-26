@@ -1,0 +1,641 @@
+[[known]]
+repo = "Droid-ify/client"
+class = "error exit"
+command = "fmt --check"
+reason = "app/src/androidTest/assets/fdroid_index_v1.json and 5 more: \"38 MiB is over the 10 MiB limit\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "Droid-ify/client"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "app/src/androidTest/assets/fdroid_index_v1.json and 5 more: \"38 MiB is over the 10 MiB limit\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "Fincept-Corporation/FinceptTerminal"
+class = "exit 1"
+command = "fmt"
+reason = "fincept-qt/tests/data/harness/acp/jsonrpc_session.expected.json and 3 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "Fincept-Corporation/FinceptTerminal"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "fincept-qt/tests/data/harness/acp/jsonrpc_session.expected.json and 3 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "Hacker0x01/hacker101"
+class = "error exit"
+command = "fmt --check"
+reason = "_layouts/page.html: the unquoted value in `<a href={{ link.url }}>` could change its meaning, so rasp leaves the page, as 0.1.6 did, and says \"holds template code that a new layout could break\""
+
+[[known]]
+repo = "Hacker0x01/hacker101"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "_layouts/page.html: the unquoted value in `<a href={{ link.url }}>` could change its meaning, so rasp leaves the page, as 0.1.6 did, and says \"holds template code that a new layout could break\""
+
+[[known]]
+repo = "HandsOnLLM/Hands-On-Large-Language-Models"
+class = "error exit"
+command = "fmt --check"
+reason = ".setup/conda/README.md and 20 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "HandsOnLLM/Hands-On-Large-Language-Models"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = ".setup/conda/README.md and 20 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "Mic92/sops-nix"
+class = "exit 1"
+command = "fmt"
+reason = "pkgs/sops-install-secrets/test-assets/secrets-native-ssh.yaml and 2 more files are encrypted, so rasp leaves them and says \"not changed, because they are encrypted\""
+
+[[known]]
+repo = "Mic92/sops-nix"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "pkgs/sops-install-secrets/test-assets/secrets-native-ssh.yaml and 2 more files are encrypted, so rasp leaves them and says \"not changed, because they are encrypted\""
+
+[[known]]
+repo = "Microsoft365DSC/Microsoft365DSC"
+class = "exit 1"
+command = "fmt"
+reason = "Tests/Unit/Microsoft365DSC/Fixtures/Markdown/Expected/New/Intune/IntuneDeviceConfigurationCustomPolicyWindows10-IntuneDeviceConfigurationCustomPolicyWindows10_1.md and 7 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "Microsoft365DSC/Microsoft365DSC"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "Tests/Unit/Microsoft365DSC/Fixtures/Markdown/Expected/New/Intune/IntuneDeviceConfigurationCustomPolicyWindows10-IntuneDeviceConfigurationCustomPolicyWindows10_1.md and 7 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "Mintplex-Labs/anything-llm"
+class = "exit 1"
+command = "fmt"
+reason = "server/prisma/migrations/20230921191814_init/migration.sql and 24 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "Mintplex-Labs/anything-llm"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "server/prisma/migrations/20230921191814_init/migration.sql and 24 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "PHPMailer/PHPMailer"
+class = "error exit"
+command = "fmt --check"
+reason = "examples/contents.html: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "PHPMailer/PHPMailer"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "examples/contents.html: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "QuantumNous/new-api"
+class = "exit 1"
+command = "fmt"
+reason = "relaykit/relayconvert/testdata/golden/request/openai_responses_to_claude.golden.json and 3 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "QuantumNous/new-api"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "relaykit/relayconvert/testdata/golden/request/openai_responses_to_claude.golden.json and 3 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "ReactiveX/RxJava"
+class = "error exit"
+command = "fmt --check"
+reason = ".github/ISSUE_TEMPLATE/config.yml: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "ReactiveX/RxJava"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = ".github/ISSUE_TEMPLATE/config.yml: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "error exit"
+command = "fmt --check"
+reason = "lsteamclient/steamworks_sdk_099u/isteamapps.h and 983 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "lsteamclient/steamworks_sdk_099u/isteamapps.h and 983 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "exit 1"
+command = "fmt"
+reason = "backend/migrations/001_init.sql and 243 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "Wei-Shaw/sub2api"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "backend/migrations/001_init.sql and 243 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "alacritty/alacritty"
+class = "error exit"
+command = "fmt --check"
+reason = "alacritty_terminal/tests/ref/history/grid.json and 1 more: \"20 MiB is over the 10 MiB limit\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "alacritty/alacritty"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "alacritty_terminal/tests/ref/history/grid.json and 1 more: \"20 MiB is over the 10 MiB limit\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "exit 1"
+command = "fmt"
+reason = "packages/data/core/migrations/20260522121617_common_dust/migration.sql and 10 more files are database migrations, which are compared by checksum; packages/ai/test/fixtures/recordings/alibaba-chat/qwen-3-8-flash-reads-image-bytes.json and 154 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "packages/data/core/migrations/20260522121617_common_dust/migration.sql and 10 more files are database migrations, which are compared by checksum; packages/ai/test/fixtures/recordings/alibaba-chat/qwen-3-8-flash-reads-image-bytes.json and 154 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "bcit-ci/CodeIgniter"
+class = "error exit"
+command = "fmt --check"
+reason = "tests/codeigniter/core/Utf8_test.php: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "bcit-ci/CodeIgniter"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "tests/codeigniter/core/Utf8_test.php: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "caddyserver/caddy"
+class = "error exit"
+command = "fmt --check"
+reason = "modules/caddyhttp/fileserver/browse.html: the double quotes inside `class='layout{{if eq $.Layout \"list\" \"\"}}current{{end}}'` do not fit into a formatted class, so rasp leaves the page, as 0.1.6 did, and says \"holds template code that a new layout could break\""
+
+[[known]]
+repo = "caddyserver/caddy"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "modules/caddyhttp/fileserver/browse.html: the double quotes inside `class='layout{{if eq $.Layout \"list\" \"\"}}current{{end}}'` do not fit into a formatted class, so rasp leaves the page, as 0.1.6 did, and says \"holds template code that a new layout could break\""
+
+[[known]]
+repo = "centrifugal/centrifugo"
+class = "exit 1"
+command = "fmt"
+reason = "internal/pgmapbroker/internal/sql/migrations/002.sql and 2 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "centrifugal/centrifugo"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "internal/pgmapbroker/internal/sql/migrations/002.sql and 2 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "exit 1"
+command = "fmt"
+reason = "prisma/migrations/20230312070424_init/migration.sql and 47 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "codicocodes/dotfyle"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "prisma/migrations/20230312070424_init/migration.sql and 47 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "drizzle-team/drizzle-orm"
+class = "exit 1"
+command = "fmt"
+reason = "drizzle-kit/tests/migrate/migrations/0000_little_blizzard.sql and 14 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "drizzle-team/drizzle-orm"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "drizzle-kit/tests/migrate/migrations/0000_little_blizzard.sql and 14 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "emilwallner/Screenshot-to-code"
+class = "error exit"
+command = "fmt --check"
+reason = "HTML/Resources_for_the_index_file/styles/layout.css: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "emilwallner/Screenshot-to-code"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "HTML/Resources_for_the_index_file/styles/layout.css: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "event-catalog/eventcatalog"
+class = "exit 1"
+command = "fmt"
+reason = "packages/core/eventcatalog/src/features/storage/sql/migrations/0001-studio-canvases.sql is a database migration, which is compared by its checksum, so rasp leaves it and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "event-catalog/eventcatalog"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "packages/core/eventcatalog/src/features/storage/sql/migrations/0001-studio-canvases.sql is a database migration, which is compared by its checksum, so rasp leaves it and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "firebase/flutterfire"
+class = "error exit"
+command = "fmt --check"
+reason = "packages/firebase_data_connect/firebase_data_connect/example/dataconnect/connector/movie_insert.gql: \"holds only comments\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "firebase/flutterfire"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "packages/firebase_data_connect/firebase_data_connect/example/dataconnect/connector/movie_insert.gql: \"holds only comments\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "gohugoio/hugo"
+class = "error exit"
+command = "fmt --check"
+reason = "hugolib/testdata/fakejson.json and 1 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "gohugoio/hugo"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "hugolib/testdata/fakejson.json and 1 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "guidance-ai/guidance"
+class = "error exit"
+command = "fmt --check"
+reason = "guidance/resources/graphpaper-inline.html: the bundled JavaScript in the page holds `<%` in an expression, so rasp leaves the page, as 0.1.6 did, and says \"holds template code that a new layout could break\""
+
+[[known]]
+repo = "guidance-ai/guidance"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "guidance/resources/graphpaper-inline.html: the bundled JavaScript in the page holds `<%` in an expression, so rasp leaves the page, as 0.1.6 did, and says \"holds template code that a new layout could break\""
+
+[[known]]
+repo = "hrshadhin/school-management-system"
+class = "error exit"
+command = "fmt --check"
+reason = "resources/assets/frontend/rs-plugin/css/closedhand.html and 1 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "hrshadhin/school-management-system"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "resources/assets/frontend/rs-plugin/css/closedhand.html and 1 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "huginn/huginn"
+class = "exit 1"
+command = "fmt"
+reason = "spec/cassettes/Agents_GoogleTranslationAgent/_receive/checks_if_it_can_handle_multiple_events.yml is recorded output that a test compares, so rasp leaves it and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "huiyadanli/RevokeMsgPatcher"
+class = "error exit"
+command = "fmt --check"
+reason = ".github/ISSUE_TEMPLATE/config.yml: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "huiyadanli/RevokeMsgPatcher"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = ".github/ISSUE_TEMPLATE/config.yml: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "iptv-org/iptv"
+class = "exit 1"
+command = "fmt"
+reason = "tests/__data__/expected/docs_update/CONTRIBUTING.md and one more file are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "iptv-org/iptv"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "tests/__data__/expected/docs_update/CONTRIBUTING.md and one more file are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "jordansissel/fpm"
+class = "error exit"
+command = "fmt --check"
+reason = "lib/fpm/package/cpan.rb: \"is written for Ruby 2.2, which is not the version RuboCop reads it as; set `TargetRubyVersion: 2.2` under AllCops in .rubocop.yml\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "jordansissel/fpm"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "lib/fpm/package/cpan.rb: \"is written for Ruby 2.2, which is not the version RuboCop reads it as; set `TargetRubyVersion: 2.2` under AllCops in .rubocop.yml\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "ktorio/ktor"
+class = "error exit"
+command = "fmt --check"
+reason = "ktor-client/ktor-client-tests/common/test/io/ktor/client/tests/plugins/SSESessionParserTest.kt: \"contains a NUL byte\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "ktorio/ktor"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "ktor-client/ktor-client-tests/common/test/io/ktor/client/tests/plugins/SSESessionParserTest.kt: \"contains a NUL byte\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "ktorio/ktor"
+class = "exit 1"
+command = "fmt"
+reason = "ktor-compiler-plugin/testData/openapi/CallHandlerFunctions.expected.json and 12 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "langchain-ai/langchain"
+class = "exit 1"
+command = "fmt"
+reason = "libs/partners/ollama/tests/integration_tests/chat_models/cassettes/test_chat_models_standard/TestChatOllama.test_stream_time.yaml is recorded output that a test compares, so rasp leaves it and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "langchain-ai/langchain"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "libs/partners/ollama/tests/integration_tests/chat_models/cassettes/test_chat_models_standard/TestChatOllama.test_stream_time.yaml is recorded output that a test compares, so rasp leaves it and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "lightdash/lightdash"
+class = "exit 1"
+command = "fmt"
+reason = "packages/backend/assets/learn/jaffle-dbt.json and 2 more files are listed in a checksum file, so rasp leaves them and says \"not changed, because they are listed in a checksum file\""
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "exit 1"
+command = "fmt"
+reason = "monitor/migrations/001_initial_schema.sql and 21 more files are database migrations, which are compared by checksum; crates/sbm_virt/tests/fixtures/libvirt/networks.expected.json is recorded output that a test compares, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "lollipopkit/ServerBox"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "monitor/migrations/001_initial_schema.sql and 21 more files are database migrations, which are compared by checksum; crates/sbm_virt/tests/fixtures/libvirt/networks.expected.json is recorded output that a test compares, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "lukevella/rallly"
+class = "exit 1"
+command = "fmt"
+reason = "packages/database/prisma/migrations/20220315143815_init/migration.sql and 132 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "lukevella/rallly"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "packages/database/prisma/migrations/20220315143815_init/migration.sql and 132 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "mame/quine-relay"
+class = "exit 1"
+command = "fmt"
+reason = "QR.rb is listed in a checksum file, so rasp leaves it and says \"not changed, because they are listed in a checksum file\""
+
+[[known]]
+repo = "mame/quine-relay"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "QR.rb is listed in a checksum file, so rasp leaves it and says \"not changed, because they are listed in a checksum file\""
+
+[[known]]
+repo = "mamoe/mirai"
+class = "error exit"
+command = "fmt --check"
+reason = "mirai-core/src/commonTest/kotlin/message/protocol/impl/FlashImageProtocolTest.kt: \"contains a NUL byte\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "mamoe/mirai"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "mirai-core/src/commonTest/kotlin/message/protocol/impl/FlashImageProtocolTest.kt: \"contains a NUL byte\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "mysticaltech/terraform-hcloud-kube-hetzner"
+class = "exit 1"
+command = "fmt"
+reason = "packer-template/scripts/install-packer-security-bundle.sh and 5 more files are listed in a checksum file, so rasp leaves them and says \"not changed, because they are listed in a checksum file\""
+
+[[known]]
+repo = "mysticaltech/terraform-hcloud-kube-hetzner"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "packer-template/scripts/install-packer-security-bundle.sh and 5 more files are listed in a checksum file, so rasp leaves them and says \"not changed, because they are listed in a checksum file\""
+
+[[known]]
+repo = "namidaco/namida"
+class = "exit 1"
+command = "fmt"
+reason = "test/fixtures/settings/android/expected/namida_settings.json and 3 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "namidaco/namida"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "test/fixtures/settings/android/expected/namida_settings.json and 3 more files are recorded output that a test compares, so rasp leaves them and says \"not changed, because they are recorded output\""
+
+[[known]]
+repo = "nestjs/nest"
+class = "exit 1"
+command = "fmt"
+reason = "sample/37-outbox/analytics-service/drizzle/0000_analytics.sql and 4 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "nestjs/nest"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "sample/37-outbox/analytics-service/drizzle/0000_analytics.sql and 4 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "numtide/system-manager"
+class = "exit 1"
+command = "fmt"
+reason = "testFlake/sops/secrets-for-users.yaml and 2 more files are encrypted, so rasp leaves them and says \"not changed, because they are encrypted\""
+
+[[known]]
+repo = "numtide/system-manager"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "testFlake/sops/secrets-for-users.yaml and 2 more files are encrypted, so rasp leaves them and says \"not changed, because they are encrypted\""
+
+[[known]]
+repo = "olahallengren/sql-server-maintenance-solution"
+class = "exit 1"
+command = "fmt"
+reason = "CommandExecute.sql and 4 more files are listed in a checksum file, so rasp leaves them and says \"not changed, because they are listed in a checksum file\""
+
+[[known]]
+repo = "pgmq/pgmq"
+class = "exit 1"
+command = "fmt"
+reason = "pgmq-rs/migrations/20230809222001_dev.sql is a database migration, which is compared by its checksum, so rasp leaves it and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "pi-hole/pi-hole"
+class = "exit 1"
+command = "fmt"
+reason = "advanced/Scripts/database_migration/gravity/10_to_11.sql and 18 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "pi-hole/pi-hole"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "advanced/Scripts/database_migration/gravity/10_to_11.sql and 18 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "pubkey/rxdb"
+class = "exit 1"
+command = "fmt"
+reason = "config/supabase/migrations/20240105170524_humans-db.sql and one more file are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "spark-jobserver/spark-jobserver"
+class = "exit 1"
+command = "fmt"
+reason = "job-server/src/main/resources/db/h2/migration/V1__init_tables.sql and 8 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "spark-jobserver/spark-jobserver"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "job-server/src/main/resources/db/h2/migration/V1__init_tables.sql and 8 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "storytold/artcraft"
+class = "exit 1"
+command = "fmt"
+reason = "_database/sql/artcraft_migrations/20250708000000_create_tasks_table.sql is a database migration, which is compared by its checksum, so rasp leaves it and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "storytold/artcraft"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "_database/sql/artcraft_migrations/20250708000000_create_tasks_table.sql is a database migration, which is compared by its checksum, so rasp leaves it and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "thedaviddias/Front-End-Checklist"
+class = "exit 1"
+command = "fmt"
+reason = "packages/auth/prisma/migrations/20260310000000_init/migration.sql and 8 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "thedaviddias/Front-End-Checklist"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "packages/auth/prisma/migrations/20260310000000_init/migration.sql and 8 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "trpc/trpc"
+class = "exit 1"
+command = "fmt"
+reason = "examples/next-prisma-starter/prisma/migrations/20211019164222_init/migration.sql and 7 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "trpc/trpc"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "examples/next-prisma-starter/prisma/migrations/20211019164222_init/migration.sql and 7 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "usebasejump/basejump"
+class = "exit 1"
+command = "fmt"
+reason = "supabase/migrations/20240414161707_basejump-setup.sql and 3 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "usebasejump/basejump"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "supabase/migrations/20240414161707_basejump-setup.sql and 3 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "usememos/memos"
+class = "error exit"
+command = "fmt --check"
+reason = "web/src/components/MemoEditor/view/useSearchMatchHighlight.ts: \"contains a NUL byte\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "usememos/memos"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "web/src/components/MemoEditor/view/useSearchMatchHighlight.ts: \"contains a NUL byte\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "usememos/memos"
+class = "exit 1"
+command = "fmt"
+reason = "store/migration/mysql/26.10/00__add_creator_indexes.sql and 8 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "vercel/turborepo"
+class = "exit 1"
+command = "fmt"
+reason = "lockfile-tests/fixtures/bun-v1-issue-12653/packages/database/prisma/migrations/00000000000000_init/migration.sql and one more file are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "vercel/turborepo"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "lockfile-tests/fixtures/bun-v1-issue-12653/packages/database/prisma/migrations/00000000000000_init/migration.sql and one more file are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "vllm-project/vllm"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "docs/assets/contributing/vllm_bench_serve_timeline.html: \"12 MiB is over the 10 MiB limit\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "exit 1"
+command = "fmt"
+reason = "backend/migrations/sql/20241026_115120_initial_state.sql and 34 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "vxcontrol/pentagi"
+class = "exit 1"
+command = "fmt --check (after fmt)"
+reason = "backend/migrations/sql/20241026_115120_initial_state.sql and 34 more files are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "wesm/pydata-book"
+class = "error exit"
+command = "fmt --check"
+reason = "datasets/usda_food/database.json: \"31 MiB is over the 10 MiB limit\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "wesm/pydata-book"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "datasets/usda_food/database.json: \"31 MiB is over the 10 MiB limit\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "xkcoding/spring-boot-demo"
+class = "exit 1"
+command = "fmt"
+reason = "demo-flyway/src/main/resources/db/migration/V1_0__INIT.sql and one more file are database migrations, which are compared by checksum, so rasp leaves them and says \"not changed, because they are database migrations, which are compared by checksum\""
+
+[[known]]
+repo = "zyronon/douyin"
+class = "error exit"
+command = "fmt --check"
+reason = "public/data/comments/video_id_6686589698707590411.md and 32 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"
+
+[[known]]
+repo = "zyronon/douyin"
+class = "error exit"
+command = "fmt --check (after fmt)"
+reason = "public/data/comments/video_id_6686589698707590411.md and 32 more: \"could not be read as UTF-8 text\"; 0.1.6 left the same and exited with 0 or 1"

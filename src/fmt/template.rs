@@ -5,6 +5,10 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title"];
+const VOID: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
+];
 const JSX_TYPES: &[&str] = &["babel", "jsx", "tsx", "typescript"];
 
 static FLUID: LazyLock<Option<Regex>> =
@@ -127,6 +131,45 @@ pub(super) fn format_html<E>(
     Ok(hidden.restore(&formatted))
 }
 
+pub(super) fn format_server_html<E>(
+    text: &str,
+    format: impl Fn(&str) -> Result<String, E>,
+) -> Option<String> {
+    if has_jvm_code(text) || !has_only_plain_server_tags(text) {
+        return None;
+    }
+    let hidden = Html::with_server_tags(text)?.hide()?;
+    if hidden.has_control_tags && !hidden.closes_every_element {
+        return None;
+    }
+    let formatted = format(&hidden.text).ok()?;
+    let formatted = hidden.restore(&formatted)?;
+    let outline = Html::with_server_tags(&formatted)?.hide()?.outline;
+    (outline == hidden.outline && expressions(text).eq(expressions(&formatted)))
+        .then_some(formatted)
+}
+
+fn has_only_plain_server_tags(text: &str) -> bool {
+    let is_code_line = |line: &str| line.starts_with('%') || line.starts_with("##");
+    if text.contains("</%") || text.lines().any(|line| is_code_line(line.trim_start())) {
+        return false;
+    }
+    let mut opened = text.split("<%");
+    _ = opened.next();
+    opened.all(|rest| {
+        let names_something = |first: char| first.is_ascii_alphabetic() || first == '!';
+        let tag = rest.split_once("%>").map(|(tag, _)| tag);
+        !rest.starts_with(names_something) && tag.is_some_and(|tag| !tag.contains(['\n', '\r']))
+    })
+}
+
+fn expressions(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices("${").map(|(at, _)| {
+        let rest = text.get(at..).unwrap_or_default();
+        rest.split_inclusive('}').next().unwrap_or_default()
+    })
+}
+
 fn is_fluid(name: &str, text: &str) -> bool {
     name.ends_with(".fluid.html") || FLUID.as_ref().is_some_and(|fluid| fluid.is_match(text))
 }
@@ -157,15 +200,17 @@ enum Braces {
     FluidInCode,
 }
 
-const CLOSINGS: [&str; 7] = ["%}", "#}", "}}}", "}}", "*/", "--}}", "--~}}"];
+const CLOSINGS: [&str; 8] = ["%}", "#}", "}}}", "}}", "*/", "--}}", "--~}}", "%>"];
 const DOUBLE: usize = 3;
 const BLOCK_COMMENT_END: usize = 4;
 const RAW_COMMENT_ENDS: [usize; 2] = [5, 6];
+const SERVER: usize = 7;
 
 #[derive(Debug, Default)]
 struct Tags {
     next: [Option<(usize, Option<usize>)>; CLOSINGS.len()],
     pairs: Option<HashMap<usize, usize>>,
+    in_server_page: bool,
 }
 
 impl Tags {
@@ -179,6 +224,8 @@ impl Tags {
             2
         } else if braces != Braces::None && rest.starts_with("{{") {
             3
+        } else if self.in_server_page && rest.starts_with("<%") {
+            SERVER
         } else if braces == Braces::Fluid
             || braces == Braces::FluidInCode
                 && FLUID_IN_CODE
@@ -277,6 +324,9 @@ struct Hidden<'a> {
     marks: Marks,
     text: String,
     tags: Vec<(&'a str, String)>,
+    outline: Vec<String>,
+    has_control_tags: bool,
+    closes_every_element: bool,
 }
 
 impl<'a> Hidden<'a> {
@@ -285,6 +335,9 @@ impl<'a> Hidden<'a> {
             marks,
             text: String::with_capacity(text.len()),
             tags: Vec::new(),
+            outline: Vec::new(),
+            has_control_tags: false,
+            closes_every_element: true,
         }
     }
 
@@ -340,6 +393,7 @@ struct Html<'a> {
     fluid: bool,
     tags: Tags,
     backslashes: usize,
+    open: Vec<String>,
 }
 
 impl<'a> Html<'a> {
@@ -356,7 +410,46 @@ impl<'a> Html<'a> {
             fluid,
             tags: Tags::default(),
             backslashes: 0,
+            open: Vec::new(),
         }
+    }
+
+    fn with_server_tags(source: &'a str) -> Option<Self> {
+        let mut html = Self::new(source, Marks::unused_in(source)?, is_fluid("", source));
+        html.tags.in_server_page = true;
+        Some(html)
+    }
+
+    fn note_server_tag(&mut self, range: Range<usize>) -> Option<()> {
+        let tag = self.source.get(range.clone())?;
+        let before = self.source.get(..range.start)?;
+        let after = self.source.get(range.end..)?;
+        let is_value = self.state == State::Comment && before.trim_end().ends_with('=');
+        if is_value || self.state == State::Raw && self.is_page_in_script() {
+            return None;
+        }
+        let is_control = !tag.starts_with("<%=");
+        self.hidden.has_control_tags |= is_control;
+        let edges = (
+            (is_control && self.state == State::Text).then(|| {
+                let is_blank = |next: char| next.is_whitespace();
+                (
+                    before.is_empty() || before.ends_with(is_blank),
+                    after.is_empty() || after.starts_with(is_blank),
+                )
+            }),
+            tag.starts_with("<%_").then(|| ends_a_line(before)),
+            tag.ends_with("_%>")
+                .then(|| line_break(after.trim_start_matches([' ', '\t'])).is_some()),
+            tag.ends_with("-%>").then(|| {
+                line_break(after).map(|rest| rest.starts_with(|next: char| next.is_whitespace()))
+            }),
+        );
+        self.hidden.outline.push(format!(
+            "{tag} {:?} {:?} {edges:?}",
+            self.state, self.script_quote
+        ));
+        Some(())
     }
 
     fn hide(mut self) -> Option<Hidden<'a>> {
@@ -389,6 +482,7 @@ impl<'a> Html<'a> {
                 self.hidden.push_tag(self.source.get(value)?, fill);
             }
         }
+        self.hidden.closes_every_element &= self.open.is_empty();
         Some(self.hidden)
     }
 
@@ -403,6 +497,9 @@ impl<'a> Html<'a> {
 
     fn tag(&mut self, range: Range<usize>) -> Option<()> {
         let tag = self.source.get(range.clone())?;
+        if self.tags.in_server_page {
+            self.note_server_tag(range.clone())?;
+        }
         let plain = self.hidden.marks.fill;
         let fill = match self.state {
             State::Unquoted | State::Attributes { value_next: true } => return None,
@@ -411,7 +508,7 @@ impl<'a> Html<'a> {
                     .source
                     .get(range.end..)?
                     .starts_with(|next: char| next.is_whitespace());
-                if tag.starts_with("{{") || !spaced {
+                if tag.starts_with("{{") || tag.starts_with("<%") || !spaced {
                     return None;
                 }
                 self.hidden.text.push(' ');
@@ -506,6 +603,19 @@ impl<'a> Html<'a> {
     fn leave_tag(&mut self, at: usize) -> State {
         self.opening.end = at;
         self.script_quote = None;
+        if self.tags.in_server_page {
+            let name = self.source.get(self.element.clone()).unwrap_or_default();
+            let name = name.strip_suffix('/').unwrap_or(name).to_ascii_lowercase();
+            if let Some(closed) = name.strip_prefix('/') {
+                let opened = self.open.pop();
+                self.hidden.closes_every_element &= opened.is_some_and(|opened| opened == closed);
+            } else if !VOID.contains(&name.as_str())
+                && !self.source.get(..at).unwrap_or_default().ends_with('/')
+            {
+                self.open.push(name.clone());
+            }
+            self.hidden.outline.push(name);
+        }
         self.raw_end = self.source.len();
         if RAW_TEXT.iter().any(|raw| self.name_is(&self.element, raw)) {
             let raw = self.source.get(at..).unwrap_or_default();
@@ -536,6 +646,11 @@ impl<'a> Html<'a> {
             .is_some_and(|closing| closing.eq_ignore_ascii_case(name))
     }
 
+    fn is_page_in_script(&self) -> bool {
+        let tag = self.source.get(self.opening.clone()).unwrap_or_default();
+        self.name_is(&self.element, "script") && tag.to_ascii_lowercase().contains("html")
+    }
+
     fn in_jsx(&self) -> bool {
         self.name_is(&self.element, "script")
             && self
@@ -543,6 +658,16 @@ impl<'a> Html<'a> {
                 .get(self.opening.clone())
                 .is_some_and(|tag| JSX_TYPES.iter().any(|kind| tag.contains(kind)))
     }
+}
+
+fn line_break(text: &str) -> Option<&str> {
+    text.strip_prefix("\r\n")
+        .or_else(|| text.strip_prefix('\n'))
+}
+
+fn ends_a_line(text: &str) -> bool {
+    let text = text.trim_end_matches([' ', '\t']);
+    text.is_empty() || text.ends_with('\n')
 }
 
 fn opens_tag(rest: &str) -> bool {
