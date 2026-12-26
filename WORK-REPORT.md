@@ -55,6 +55,28 @@ Three tests and one more from main failed on the unfinished merge of land-63 (dd
 - `a_spotless_step_of_a_parent_in_the_local_maven_repository_is_followed`: failed on the way, on its second run. It showed the fault of
   the vanished notes above.
 
+In this container, through the container and not through the code, repaired there:
+
+- `files_matches_fd_for_every_flag`: `fd` was not installed. Installed in the version of CI, 10.5.2, and the test passes.
+- `fmt_matches_gofmt_on_the_go_tree` and `fmt_matches_gofmt_simplify_on_the_go_tree`: the Go toolchain came without its folder `test`.
+  Added from the sources of 1.27.5, and both pass.
+- The first build of the tests was killed for want of memory; with three jobs it goes through.
+- The limit of 60 minutes for one run ended the first whole run after 7,735 of 9,860 tests, because CI shares them among three machines. The rest ran on
+  its own and passed.
+
+## What was tested
+
+- **The whole workspace** with the parity tools as in CI (`cargo nextest run --workspace --locked`, without the vendored oxc crates, as CI does): all
+  9,860 tests pass, in two runs, see above.
+- **Test names.** Nothing is missing from wip-land-63 (11,700 names), java-wide and kotlin-wide. Of main ca7944cbe 42 are missing, all
+  taken out by 769de22ea inside land-63: they tested how rasp starts the ktlint and google-java-format jars, which it no longer does.
+- **New and changed tests**, 34, and all of `tests/audit_pages.rs`, 68 together: 30 runs on idle and 30 on busy cores (a release build and three busy
+  loops beside them), no failure in any.
+- **As a user that is not root**, 30 test binaries that take a permission away, among them `honest_files` (26 passed), `refused_threads`, `daemon`,
+  `watch`, `unchecked_files`, `kotlin_files`, `java_closed_files`, `jvm_left_files`: all pass. Three tests need something that only root has in this
+  container and say so: one mounts a small disk, one starts lychee, which cannot read the certificates in root's home, one runs
+  the Cargo in root's home by its full path. They pass as root.
+
 ## Survey of public projects
 
 71 public projects with Java or Kotlin code, none of them named in either report, among them iceberg, caffeine, nacos, Sentinel, zuul,
@@ -62,7 +84,7 @@ eureka, calcite, jmeter, curator, shiro, hibernate-validator, oshi, zxing, Anten
 kotlinx-atomicfu, kotlinx-kover, tivi, haze, accompanist, sunflower, epoxy, leakcanary, okio, picasso, zipline, lottie-android.
 
 - **A second run.** `rasp check` and `rasp lint` changed no file. `rasp fmt` twice and `rasp lint --fix` twice: the second run
-  changed nothing in any project. In one project `lint --fix` changed a file after `fmt`: a tracked `node_modules/.../build.gradle.kts` in ort.
+  changed nothing in any project, also not after `rasp lint --fix` on the files as they were cloned, which touched no Java file. In one project `lint --fix` changed a file after `fmt`: a tracked `node_modules/.../build.gradle.kts` in ort.
   `fmt` leaves `node_modules` out, `lint` checks tracked Java, Kotlin and shell files there. That was so before this batch.
 - **Java, google-java-format 2.0.0**, 44,124 files, written by both. Every file that differs has a comment that the official tool moves
   again on its own second run, where rasp writes the settled text; or has a NUL byte (one file of commons-text); or lies in a folder that
@@ -74,6 +96,11 @@ kotlinx-atomicfu, kotlinx-kover, tivi, haze, accompanist, sunflower, epoxy, leak
   2.0.0 whatever version a build sets.
 - **Meaning, Java.** The syntax trees of the JDK's own parser, before and after `rasp fmt`, are equal for all 44,124 files, apart from
   needless semicolons and the order of imports and imports that nothing uses.
+- **Meaning, Kotlin.** Checked without ktlint: three libraries compiled with kotlinc 2.3.0 before and after `rasp fmt` with the default
+  style. konform (35 files): all 68 classes equal. The shark modules of leakcanary (64 files, 63 formatted): 183 classes, three differ by a `nop`
+  for the debugger. The generator of compose-destinations (72 files, 70 formatted): 132 classes, 129 equal; two take another jump or a local
+  in place of `dup` for the same result, and in one a string before `.trimMargin()` has its closing quotes on a line of their own, which
+  `trimMargin` drops. kotlin-result needs preview features of the compiler and was not compiled.
 - **Kotlin, ktlint 2.0.0**, 44 projects, 192,867 findings: none missing, none extra (tivi has 12 below `thirdparty`, which rasp leaves
   out by default). 130 files are formatted otherwise than ktlint does. For each of them the engine without the safety checks writes
   exactly the bytes of ktlint, so each one is a rule for safety that PARITY.md names: values of raw strings, `toString()`, comments.

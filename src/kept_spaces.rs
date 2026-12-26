@@ -11,6 +11,8 @@ use crate::lang::Lang;
 use crate::plain::{self, Plain};
 use crate::rules::FileCtx;
 
+type Script = (Arc<Lexed>, Vec<(usize, usize)>);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Place {
     Comment,
@@ -59,7 +61,7 @@ const fn is_strict(lang: Lang) -> bool {
 }
 
 #[cfg(feature = "js")]
-fn parsed(ctx: &FileCtx<'_>) -> Option<(Arc<Lexed>, Vec<(usize, usize)>)> {
+fn parsed(ctx: &FileCtx<'_>) -> Option<Script> {
     matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
         .then(|| crate::js_tokens::lex(ctx.text, ctx.path))
         .flatten()
@@ -67,7 +69,7 @@ fn parsed(ctx: &FileCtx<'_>) -> Option<(Arc<Lexed>, Vec<(usize, usize)>)> {
 }
 
 #[cfg(not(feature = "js"))]
-const fn parsed(_ctx: &FileCtx<'_>) -> Option<(Arc<Lexed>, Vec<(usize, usize)>)> {
+const fn parsed(_ctx: &FileCtx<'_>) -> Option<Script> {
     None
 }
 
@@ -85,13 +87,13 @@ fn reads_alike(text: &str, lexed: &Lexed) -> bool {
 }
 
 #[cfg(feature = "js")]
-fn script(ctx: &FileCtx<'_>) -> Option<(Arc<Lexed>, Vec<(usize, usize)>)> {
+fn script(ctx: &FileCtx<'_>) -> Option<Script> {
     if !matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
         || !reads_alike(ctx.text, ctx.lexed())
     {
         return parsed(ctx);
     }
-    let mut lexed = ctx.lexed().clone();
+    let mut lexed = Arc::clone(ctx.lexed());
     let is_trimmed = |comment: &Comment| comment.end - comment.start != comment.body.len();
     if lexed.comments.iter().any(is_trimmed) {
         for comment in &mut Arc::make_mut(&mut lexed).comments {
@@ -227,7 +229,8 @@ impl<'a> Places<'a> {
         } else {
             Place::Value
         };
-        let (mut lexed, markup_text) = parsed.unwrap_or_else(|| (ctx.lexed().clone(), Vec::new()));
+        let (mut lexed, markup_text) =
+            parsed.unwrap_or_else(|| (Arc::clone(ctx.lexed()), Vec::new()));
         if lang == Lang::Php {
             let page = page_around_php(text);
             let lexed = Arc::make_mut(&mut lexed);
