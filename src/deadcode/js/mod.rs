@@ -1124,7 +1124,10 @@ fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
 
 fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     let mut dirs: Vec<(String, PathBuf)> = vec![(".".to_owned(), root.to_path_buf())];
-    for manifest in config_matches(root, &workspace_patterns(root, config)) {
+    let patterns = workspace_patterns(root, config);
+    let is_shallow = patterns.iter().all(|pattern| !pattern.contains("**"));
+    let manifests = find_configs(root, &[&patterns], !is_shallow).pop();
+    for manifest in manifests.unwrap_or_default() {
         if let Some(dir) = manifest.parent()
             && dir != root
             && crate::skipped::text(&manifest).is_some_and(|text| {
@@ -1823,10 +1826,12 @@ fn script_configs(dir: &Path, manifest: &Json) -> Vec<(String, PathBuf)> {
 }
 
 fn config_matches(dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
-    find_configs(dir, &[patterns]).pop().unwrap_or_default()
+    find_configs(dir, &[patterns], true)
+        .pop()
+        .unwrap_or_default()
 }
 
-fn find_configs(dir: &Path, lists: &[&[String]]) -> Vec<Vec<PathBuf>> {
+fn find_configs(dir: &Path, lists: &[&[String]], obeys_ignores: bool) -> Vec<Vec<PathBuf>> {
     let mut out = vec![Vec::new(); lists.len()];
     let mut sets = Vec::new();
     let mut folders: Vec<(String, Option<usize>)> = Vec::new();
@@ -1877,6 +1882,9 @@ fn find_configs(dir: &Path, lists: &[&[String]]) -> Vec<Vec<PathBuf>> {
     };
     let walker = ignore::WalkBuilder::new(dir)
         .hidden(false)
+        .git_ignore(obeys_ignores)
+        .git_exclude(obeys_ignores)
+        .git_global(obeys_ignores)
         .filter_entry(enters)
         .build();
     for entry in walker.flatten() {
@@ -2815,7 +2823,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
         ws.plugins = plugins::enabled(&deps, &ws.scope.plugins, &ws.dir, root, ws.rel == ".");
         let lists: Vec<&[String]> = ws.plugins.iter().map(|p| p.config.as_slice()).collect();
-        let found = find_configs(&ws.dir, &lists);
+        let found = find_configs(&ws.dir, &lists, true);
         for (plugin, files) in ws.plugins.iter_mut().zip(found) {
             plugin.files = files;
             if matches!(plugin.name.as_str(), "vite" | "vitest") {

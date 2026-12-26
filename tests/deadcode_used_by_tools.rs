@@ -451,3 +451,26 @@ fn a_path_into_a_workspace_that_its_exports_do_not_name_uses_the_source() {
     ]);
     assert_eq!(found, ["files packages/b/tools/old.ts"]);
 }
+
+#[test]
+fn a_workspace_that_git_ignores_still_uses_its_packages() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"workspaces":["packages/a","made/*"],"devDependencies":{"rimraf":"6","idle":"1"}}"#,
+        ),
+        (".git/HEAD", "ref: refs/heads/main\n"),
+        (".gitignore", "made\n"),
+        (
+            "packages/a/package.json",
+            r#"{"name":"a","main":"index.js"}"#,
+        ),
+        ("packages/a/index.js", "console.log(1);\n"),
+        (
+            "made/b/package.json",
+            r#"{"name":"b","main":"index.js","scripts":{"build":"rimraf dist"}}"#,
+        ),
+        ("made/b/index.js", "console.log(1);\n"),
+    ]);
+    assert_eq!(found, ["devDependencies idle"]);
+}
