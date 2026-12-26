@@ -483,6 +483,7 @@ fn terminal_width() -> Option<usize> {
 }
 
 pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
+    rasp_write::has_space_to_work("rasp loc", 32)?;
     let mut out = std::io::BufWriter::new(std::io::stdout());
     if args.languages {
         print::languages_table(&mut out, terminal_width(), Style::stdout())?;
