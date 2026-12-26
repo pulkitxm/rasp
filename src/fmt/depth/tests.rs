@@ -103,6 +103,14 @@ fn one_level_per_construct_in_every_syntax() {
             format!("{} b{}\n", "*a ".repeat(n), " a*".repeat(n)),
             Syntax::Markdown,
         ),
+        (
+            format!("{}x{}\n", "![".repeat(n), "](a)".repeat(n)),
+            Syntax::Markdown,
+        ),
+        (
+            format!("{}x{}\n", "![\n".repeat(n), "\n][a]".repeat(n)),
+            Syntax::Mdx,
+        ),
     ];
     for (text, syntax) in cases {
         let found = nesting(&text, syntax);

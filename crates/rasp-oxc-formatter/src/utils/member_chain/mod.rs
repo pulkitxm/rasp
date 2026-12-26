@@ -46,7 +46,8 @@ impl<'a, 'b> MemberChain<'a, 'b> {
         chain_members.reverse();
 
         // as explained before, the first group is particular, so we calculate it
-        let remaining_members_start_index = get_split_index_of_head_and_tail_groups(&chain_members);
+        let remaining_members_start_index =
+            get_split_index_of_head_and_tail_groups(&chain_members, f);
 
         // `flattened_items` now contains only the nodes that should have a sequence of
         // `[ StaticMemberExpression -> AnyNode + CallExpression ]`
@@ -265,7 +266,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for MemberChain<'a, '_> {
 }
 
 /// Returns the index where the head group ends and the tail groups begin.
-fn get_split_index_of_head_and_tail_groups(members: &[ChainMember<'_, '_>]) -> usize {
+fn get_split_index_of_head_and_tail_groups(
+    members: &[ChainMember<'_, '_>],
+    f: &JsFormatter<'_, '_>,
+) -> usize {
     // This where we apply the first two points explained in the description of the main public function.
     // We want to keep iterating over the items until we have call expressions
     // - `something()()()()`
@@ -309,8 +313,29 @@ fn get_split_index_of_head_and_tail_groups(members: &[ChainMember<'_, '_>]) -> u
                 index - 1
             });
 
-        non_call_or_array_member_access_start + member_end
+        // A directive stays above the member it is for
+        let directive_end = rest[..member_end]
+            .iter()
+            .position(|member| has_directive_before_property(member, f.comments()))
+            .unwrap_or(member_end);
+
+        non_call_or_array_member_access_start + directive_end
     }
+}
+
+fn has_directive_before_property(member: &ChainMember<'_, '_>, comments: &Comments<'_>) -> bool {
+    member.as_non_computed_member().is_some_and(|(object, property_span, _)| {
+        // An object printed as written keeps the comments in its parentheses
+        let end = if comments.is_span_suppressed(object.span()) {
+            comments.end_including_source_parens(object.span().end, property_span.start)
+        } else {
+            object.span().end
+        };
+        comments
+            .comments_in_range(end, property_span.start)
+            .iter()
+            .any(|comment| comments.is_next_line_directive(comment))
+    })
 }
 
 /// computes groups coming after the first group
@@ -367,10 +392,13 @@ fn compute_remaining_groups<'a, 'b>(
             ChainMember::Node(_) => unreachable!("Remaining members never have a `Node` variant"),
         }
 
+        let is_before_directive =
+            members.peek().is_some_and(|next| has_directive_before_property(next, f.comments()));
+
         // Close the group immediately if the node had any trailing comments to
         // ensure those are printed in a trailing position for the token they
         // were originally commenting
-        if has_trailing_comment {
+        if has_trailing_comment || is_before_directive {
             groups_builder.close_group();
             has_seen_call_expression = false;
         }

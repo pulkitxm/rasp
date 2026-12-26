@@ -300,6 +300,10 @@ fn comments_inside_parentheses<'a>(
             let start = comments.first_unprinted_span().map_or(end, |next| end.min(next.start));
             comments.comments_before_character(start, b'[')
         }
+        AstNodes::TSOptionalType(_) => {
+            let start = comments.first_unprinted_span().map_or(end, |next| end.min(next.start));
+            comments.comments_before_character(start, b'?')
+        }
         _ => comments.comments_before(last_closing_paren(union, f)),
     };
     if inside.iter().any(|comment| comments.is_suppression_comment(comment)) {
@@ -485,7 +489,7 @@ fn comments_before_member_pipe_len(
         comments
             .iter()
             .rposition(|comment| goes_before_member_pipe(comment, f))
-            .map_or(outside_len, |index| outside_len.max(line_end_len(comments, index)))
+            .map_or(outside_len, |index| outside_len.max(line_end_len(comments, index, f)))
     } else {
         comments.len()
     };

@@ -67,3 +67,14 @@ fn a_comment_of_several_lines_behind_the_last_member_breaks_the_union() {
         "type T = (\n  | A\n  | B /* c\n d */\n)[];\n",
     );
 }
+
+#[test]
+fn a_comment_in_the_parentheses_of_a_later_member_stays_there() {
+    for source in [
+        "type T = Q |\n/* k */ (/* j */ B | C);\n",
+        "type T = Q | // k\n/* i */ (/* j */ B | C);\n",
+        "type T = [(A | B) /* c */ ?];\n",
+    ] {
+        assert_matches_prettier("input.ts", source);
+    }
+}

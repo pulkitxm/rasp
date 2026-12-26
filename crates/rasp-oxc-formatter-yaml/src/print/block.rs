@@ -41,7 +41,7 @@ pub fn write_moved_lines<'a>(raw: &'a str, column: Option<usize>, f: &mut YamlFo
         write!(f, text(raw));
         return;
     };
-    let column = if f.context().collection_depth().get() == 0 {
+    let column = if f.context().collection_depth().get() <= 1 {
         raw.split('\n').skip(1).filter_map(indent_of_a_marker).fold(column, usize::min)
     } else {
         column

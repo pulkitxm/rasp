@@ -1113,6 +1113,8 @@ pub(super) struct ValueContext<'a> {
     pub tail_bound: Option<u32>,
     /// Inside `url(...)`: colons stay tight (`url(fbglyph:cross-outline)`).
     pub in_url: bool,
+    /// Inside `#{...}`, which Sass calculates in a custom property too.
+    pub in_interpolation: bool,
     /// Inside function/include arguments
     /// (comment-slot rules differ, and the grid line-structure rule is top-level only, see `is_grid`).
     pub in_args: bool,
@@ -3259,7 +3261,12 @@ fn binary_gaps<'a>(
     let (before, after) = sass_operator_gaps(left, operator, right, source);
     let is_name_wildcard =
         source.text_for(&operator) == "*" && glued_before && is_wildcard(left, op.span.end, source);
-    (before && !is_name_wildcard, after)
+    let is_sign_in_text = ctx.is_custom_property()
+        && !ctx.in_interpolation
+        && matches!(source.text_for(&operator), "+" | "-")
+        && left.span().end != operator.start
+        && operator.end == right.span().start;
+    (before && !is_name_wildcard, after && !is_sign_in_text)
 }
 
 pub(super) fn sass_operator_gaps<'a>(
@@ -3923,6 +3930,7 @@ pub(super) fn write_sass_interpolated_ident<'a>(
                 // The comments inside the braces stay there (`#{/* c */ $x}`, `#{$x /* c */}`)
                 write!(f, "#{");
                 flush_value_comments(interpolation.expr.span().start, f);
+                let ctx = ValueContext { in_interpolation: true, ..ctx };
                 write_component_value(&interpolation.expr, ctx, f);
                 flush_trailing_value_comments(interpolation.span.end - 1, f);
                 write!(f, "}");

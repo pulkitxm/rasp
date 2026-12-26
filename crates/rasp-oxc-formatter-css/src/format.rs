@@ -1158,8 +1158,12 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Result<Vec<usize>, (u3
                     .iter()
                     .any(|opener| memmem::find(address, opener).is_some());
                 let is_plain = source[end - 1] == b')'
-                    && !address.iter().any(|byte| b"\"'(".contains(byte))
-                    && (opens_comment || !address.iter().any(u8::is_ascii_whitespace))
+                    && if less || scss {
+                        !address.iter().any(|byte| b"\"'(".contains(byte))
+                            && (opens_comment || !address.iter().any(u8::is_ascii_whitespace))
+                    } else {
+                        !address.starts_with(b"\"") && !address.starts_with(b"'")
+                    }
                     && !(less
                         && !in_value
                         && reads_address_as_call(&source[statement..at], has_call, has_address))

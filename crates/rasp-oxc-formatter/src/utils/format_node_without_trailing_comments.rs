@@ -39,6 +39,21 @@ where
     }
 }
 
+pub fn format_before_directive<'a>(
+    content: &impl Format<'a, JsFormatContext<'a>>,
+    end: u32,
+    next_start: u32,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let Some(directive) = f.comments().next_line_directive_before(end, next_start) else {
+        content.fmt(f);
+        return;
+    };
+    let previous_limit = f.context_mut().comments_mut().limit_comments_up_to(directive);
+    content.fmt(f);
+    f.context_mut().comments_mut().restore_view_limit(previous_limit);
+}
+
 pub fn is_suppressed_across_lines(start: u32, next_start: u32, f: &JsFormatter<'_, '_>) -> bool {
     let comments = f.comments().comments_in_range(start, next_start);
     if !comments.iter().any(Comment::is_multiline_block) {
@@ -95,7 +110,16 @@ impl<T> FormatBeforeSameLineToken<'_, T> {
         first.or(behind_token.first()).map(|comment| comment.span.start)
     }
 
+    pub fn directive_run_start(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
+        let run = f.comments().split_at_token_before(self.next_start).1;
+        let last = run.last()?;
+        (last.is_line() && f.comments().is_next_line_directive(last)).then(|| run[0].span.start)
+    }
+
     pub fn line_comment_run_start(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
+        if let Some(start) = self.directive_run_start(f) {
+            return Some(start);
+        }
         match f.comments().split_at_token_before(self.next_start).1 {
             // A lone line comment ends the line behind the type, unless a block of several lines follows it
             [init @ .., last]

@@ -61,6 +61,13 @@ fn gap_is_trivia_only(source: &str, from: u32, to: u32) -> bool {
     })
 }
 
+pub fn is_followed_by_comment(end: u32, f: &YamlFormatter<'_, '_>) -> bool {
+    f.context().comments().peek().is_some_and(|comment| {
+        let start = comment.span.start;
+        start < end || gap_is_trivia_only(&f.context().source_text(), end, start)
+    })
+}
+
 /// One line break, widened to a blank line when the source gap holds one.
 pub fn write_blank_preserving_break(
     prev_end: u32,
@@ -303,11 +310,9 @@ pub fn write_suppressed_node(
     let raw = f.context().source_text().text_for(&span);
     let column = own_line_column(&f.context().source_text(), span.start);
     if let Some(block) = last_block.filter(|block| block.content_start < block.span.end) {
-        let column = if f.context().collection_depth().get() == 0 {
-            column.map(|column| column.min((block.content_indent as usize).saturating_sub(1)))
-        } else {
-            column
-        };
+        let at_root = f.context().collection_depth().get() == 0;
+        let left_most = (block.content_indent as usize).saturating_sub(usize::from(at_root));
+        let column = column.map(|column| column.min(left_most));
         write_block_source(raw, column, block, f);
     } else {
         write_moved_lines(raw.trim_end_matches([' ', '\t', '\n']), column, f);

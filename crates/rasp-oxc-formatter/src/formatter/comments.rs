@@ -1042,6 +1042,29 @@ impl Comments<'_> {
         )
     }
 
+    pub fn is_next_line_directive(&self, comment: &Comment) -> bool {
+        let text = self.source_text.text_for(&comment.content_span());
+        let text = text.trim_start_matches(['/', '*']).trim_start();
+        [
+            "@ts-ignore",
+            "@ts-expect-error",
+            "eslint-disable-next-line",
+            "oxlint-disable-next-line",
+            "biome-ignore",
+            "deno-lint-ignore",
+        ]
+        .iter()
+        .filter_map(|directive| text.strip_prefix(directive))
+        .any(|rest| !rest.starts_with(|c: char| c == '-' || c.is_alphanumeric()))
+    }
+
+    pub fn next_line_directive_before(&self, start: u32, next_start: u32) -> Option<u32> {
+        self.comments_in_range(start, next_start)
+            .iter()
+            .find(|comment| comment.is_line() && self.is_next_line_directive(comment))
+            .map(|comment| comment.span.start)
+    }
+
     /// Checks if a comment is a type cast comment containing `@type` or `@satisfies`.
     pub fn is_type_cast_comment(&self, comment: &Comment) -> bool {
         self.reads_type_casts && self.has_type_cast_tag(comment)

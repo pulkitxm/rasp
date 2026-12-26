@@ -22,7 +22,8 @@ use crate::{
     },
     utils::{
         format_node_without_trailing_comments::{
-            FormatNodeWithoutTrailingComments, format_content_without_comments_after,
+            FormatNodeWithoutTrailingComments, format_before_directive,
+            format_content_without_comments_after,
         },
         member_chain::is_member_call_chain,
         object::{format_property_key, write_member_name},
@@ -172,6 +173,18 @@ fn format_left_trailing_comments(start: u32, f: &mut JsFormatter<'_, '_>) {
 
 /// The minimum number of overlapping characters between left and right hand side
 const MIN_OVERLAP_FOR_BREAK: u8 = 3;
+
+fn write_typed_key<'a>(
+    key: &AstNode<'_, 'a, PropertyKey<'a>>,
+    definite: bool,
+    annotation: Option<&TSTypeAnnotation<'a>>,
+    f: &mut JsFormatter<'_, 'a>,
+) {
+    let end = key.span().end;
+    let type_start = annotation.map_or(end, |annotation| annotation.span.start);
+    let key = format_with(|f| write_definite_key(key, definite, f));
+    format_before_directive(&key, end, type_start, f);
+}
 
 /// The key of a class property and its `!`, which no line break may precede:
 /// only comments that bring none stay in front of it.
@@ -341,7 +354,12 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 if property.readonly {
                     write!(f, ["readonly", space()]);
                 }
-                write_definite_key(&property.key(), property.definite, f);
+                write_typed_key(
+                    &property.key(),
+                    property.definite,
+                    property.type_annotation.as_deref(),
+                    f,
+                );
                 if property.optional {
                     write!(f, "?");
                 }
@@ -368,7 +386,12 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     write!(f, ["override", space()]);
                 }
                 write!(f, ["accessor", space()]);
-                write_definite_key(&property.key(), property.definite, f);
+                write_typed_key(
+                    &property.key(),
+                    property.definite,
+                    property.type_annotation.as_deref(),
+                    f,
+                );
                 write!(f, FormatTypeAnnotation(property.type_annotation()));
                 if property.value.is_some() {
                     format_left_trailing_comments(self.left_end(), f);

@@ -22,6 +22,7 @@ use crate::{
 use super::{
     ast::{Align, Kind, Node},
     chars::trim_end,
+    markers::holds_marker,
     path::Path,
     phrasing::{Phrasing, Piece, print_label, print_title, print_url},
     preprocess::{item_marker, slice},
@@ -168,9 +169,18 @@ pub fn write_root(root: &Node, f: &mut Fmt<'_, '_>) {
     }
 }
 
+fn holds_markers(source: &str, paragraph: &Node) -> bool {
+    slice(source, paragraph.position).is_ok_and(holds_marker)
+}
+
 fn phrasing(path: &Path<'_>, f: &Fmt<'_, '_>) -> Vec<Piece> {
+    let mut options = *f.options();
+    let keeps_lines = path.node.kind == Kind::Paragraph && holds_markers(source(f), path.node);
+    if keeps_lines {
+        options.prose_wrap = ProseWrap::Preserve;
+    }
     let mut phrasing =
-        Phrasing { source: source(f), options: *f.options(), pieces: Vec::new(), failure: None };
+        Phrasing { source: source(f), options, keeps_lines, pieces: Vec::new(), failure: None };
     phrasing.children(path);
     if let Some(reason) = phrasing.failure {
         f.context().fail(reason);

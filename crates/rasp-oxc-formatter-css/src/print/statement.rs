@@ -101,6 +101,47 @@ pub(super) fn end_after_comments(end: u32, source: SourceText<'_>) -> u32 {
     if rest.starts_with(';') { u32::try_from(at).unwrap_or(end) } else { end }
 }
 
+/// [`stmt_end`] for a statement printed as written: a `//` comment before its `;` stays inside it, too.
+/// Without that `;`, the comments behind the statement are not part of it.
+fn suppressed_end(stmt: &Statement<'_>, f: &CssFormatter<'_, '_>) -> u32 {
+    let end = stmt.span().end;
+    if has_block(stmt) {
+        return end_with_semicolon(end, f);
+    }
+    let source = f.context().source_text();
+    let is_blank = |from: u32, to: u32| source.slice_range(from, to).trim_ascii().is_empty();
+    let mut tail_end = end;
+    for comment in f.context().comments().iter_remaining().skip_while(|c| c.span.start < end) {
+        if !is_blank(tail_end, comment.span.start) {
+            break;
+        }
+        tail_end = comment.span.end;
+    }
+    let with_semicolon = end_with_semicolon(tail_end, f);
+    if with_semicolon > tail_end { with_semicolon } else { end }
+}
+
+/// Whether the statement ends with its block, so that a `;` behind it is an empty statement.
+fn has_block(stmt: &Statement<'_>) -> bool {
+    match stmt {
+        Statement::AtRule(at_rule) => at_rule.block.is_some(),
+        Statement::UnknownSassAtRule(at_rule) => at_rule.block.is_some(),
+        Statement::LessVariableDeclaration(declaration) => {
+            matches!(declaration.value, ComponentValue::LessDetachedRuleset(_))
+        }
+        Statement::Declaration(declaration) => {
+            matches!(declaration.value.last(), Some(ComponentValue::SassNestingDeclaration(_)))
+        }
+        Statement::KeyframeBlock(_)
+        | Statement::LessConditionalQualifiedRule(_)
+        | Statement::LessMixinDefinition(_)
+        | Statement::QualifiedRule(_)
+        | Statement::SassIfAtRule(_)
+        | Statement::UnknownQualifiedRule(_) => true,
+        _ => false,
+    }
+}
+
 fn is_else(statement: &Statement<'_>, source: SourceText<'_>) -> bool {
     matches!(statement, Statement::AtRule(at_rule) if source.text_for(&to_span(at_rule.name.span())) == "else")
 }
@@ -127,11 +168,11 @@ pub(super) fn write_statement_sequence_bounded<'a>(
     // Track that run so swallowed declarations keep a source-driven `;`.
     let mut swallowed = false;
     let mut follows_swallowed = false;
+    let mut prev_end = 0;
     for (i, stmt) in statements.iter().enumerate() {
         let start = stmt.span().start;
         let mut is_glued = false;
         if i > 0 {
-            let prev_end = stmt_end(&statements[i - 1], f);
             is_glued = prev_end == start;
             let joins_else =
                 is_else(stmt, source) && f.context().comments().iter_before(start).next().is_none();
@@ -172,14 +213,13 @@ pub(super) fn write_statement_sequence_bounded<'a>(
             let gap = classify_gap(source.bytes_range(last.span.end, start));
             write_statement_separator(gap, style_attribute, f);
         }
-        let end = stmt_end(stmt, f);
-        // `stmt_end` already consumes a trailing `;`,
+        let end = if is_suppressed { suppressed_end(stmt, f) } else { stmt_end(stmt, f) };
+        prev_end = end;
+        // `end` already consumes a trailing `;`,
         // so a source `;` is present exactly when it advanced past the raw statement span.
         let has_source_semicolon = end > stmt.span().end;
-        let mut verbatim_end = end;
         if is_suppressed {
-            verbatim_end = if has_source_semicolon { end } else { end_after_comments(end, source) };
-            write!(f, text(source.slice_range(start, verbatim_end)));
+            write!(f, text(source.slice_range(start, end)));
         } else if swallowed && let Statement::Declaration(decl) = stmt {
             // Inside a swallowed run: keep the source `;` instead of forcing one
             write_declaration(decl, f);
@@ -205,13 +245,13 @@ pub(super) fn write_statement_sequence_bounded<'a>(
         // A suppressed statement printed its comments verbatim; any other comment left here has a position
         // the statement printer does not claim (`&:extend(a) /* c */;`), so it trails the statement
         if is_suppressed {
-            f.context().comments().take_before(verbatim_end);
+            f.context().comments().take_before(end);
         } else {
             value::flush_trailing_value_comments(end, f);
         }
     }
-    if let Some(last) = statements.last() {
-        write_trailing_same_line_comments(stmt_end(last, f), upper, f);
+    if !statements.is_empty() {
+        write_trailing_same_line_comments(prev_end, upper, f);
     }
 }
 

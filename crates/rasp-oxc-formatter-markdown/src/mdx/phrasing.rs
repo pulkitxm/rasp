@@ -29,6 +29,7 @@ pub struct Phrasing<'s> {
     pub source: &'s str,
     pub options: MarkdownFormatOptions,
     pub pieces: Vec<Piece>,
+    pub keeps_lines: bool,
     pub failure: Option<&'static str>,
 }
 
@@ -103,7 +104,7 @@ fn never_wraps(path: &Path<'_>) -> bool {
 }
 
 fn opens_block(word: &str) -> bool {
-    if word.starts_with('>') || matches!(word, "*" | "+" | "-") {
+    if word.starts_with('>') || word.starts_with(":::") || matches!(word, "*" | "+" | "-") {
         return true;
     }
     let hashes = word.bytes().take_while(|b| *b == b'#').count();
@@ -387,7 +388,7 @@ impl Phrasing<'_> {
         }
         let Some(next) = path.next() else { return false };
         let word = word_value(Some(next));
-        if !opens_block(word) {
+        if !opens_block(word) || (self.keeps_lines && value == "\n") {
             return false;
         }
         let after = path.sibling(2).map(|node| &node.kind);

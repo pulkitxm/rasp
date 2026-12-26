@@ -477,18 +477,20 @@ pub fn outer_leading_comments_len(
     {
         outside_len =
             leading.iter().rposition(stays_outside).map_or(outside_len, |index| match hoist {
-                CommentHoist::OwnLine => outside_len.max(line_end_len(leading, index)),
+                CommentHoist::OwnLine => outside_len.max(line_end_len(leading, index, f)),
                 CommentHoist::Nothing | CommentHoist::LineEnding => outside_len.max(index + 1),
             });
     }
     outside_len
 }
 
-/// How many comments there are up to the end of the line that the comment at `index` stands on.
-pub fn line_end_len(comments: &[Comment], index: usize) -> usize {
-    let same_line =
-        comments.iter().skip(index).take_while(|comment| !comment.followed_by_newline());
-    comments.len().min(index + same_line.count() + 1)
+/// How many comments there are up to the end of the line that the comment at `index` stands on, or up to a `(` on it.
+pub fn line_end_len(comments: &[Comment], index: usize, f: &JsFormatter<'_, '_>) -> usize {
+    let same_line = comments[index..].windows(2).take_while(|pair| {
+        !pair[0].followed_by_newline()
+            && !f.source_text().bytes_contain(pair[0].span.end, pair[1].span.start, b'(')
+    });
+    index + same_line.count() + 1
 }
 
 fn follows_inline_comment(leading: &[Comment], f: &JsFormatter<'_, '_>) -> bool {

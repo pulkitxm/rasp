@@ -1,4 +1,4 @@
-use crate::yaml_parser::ast::{Content, FlowSequenceEntry, MappingItem, Node};
+use crate::yaml_parser::ast::{Chomping, Content, FlowSequenceEntry, MappingItem, Node};
 use oxc_formatter_core::{
     Format, GroupId, MemoizeFormat, best_fitting,
     builders::{
@@ -11,13 +11,14 @@ use oxc_formatter_core::{
 use crate::{
     comments::{
         FormatCommentBeforeContent, FormatLineCommentSuffix, Gap, classify_gap,
-        flush_leading_comments, has_container_end_comment, pending_same_line_comment,
+        flush_leading_comments, has_container_end_comment, is_followed_by_comment,
+        pending_same_line_comment,
         write_leading_comments, write_trailing_same_line_comment,
     },
     context::YamlFormatContext,
     options::ProseWrap,
     print::{
-        YamlFormatter, column_of, format_with, prints_as_written,
+        YamlFormatter, block::last_descendant_block_scalar, column_of, format_with, prints_as_written,
         source_starts_with_document_marker, to_span, write_node, write_node_or_suppressed,
     },
 };
@@ -125,6 +126,16 @@ pub fn write_mapping_item<'a>(
         }
         write!(f, "? ");
         write!(f, align(2, &format_with(|f| write_key(item, f))));
+        if let Some(value) = item.value.as_ref()
+            && let Some(block) = key_content.and_then(last_descendant_block_scalar)
+            && (block.chomping == Chomping::Keep || is_followed_by_comment(value.span.end, f))
+        {
+            write!(f, hard_line_break());
+            let comments = f.context().comments().take_before(value.span.start);
+            write_leading_comments(comments, value.span.start, f);
+            write!(f, ":");
+            return;
+        }
         f.context().open_key().set(in_flow == FlowParent::No);
         return;
     }
@@ -181,9 +192,10 @@ pub fn write_mapping_item<'a>(
         let item_column = column_of(&f.context().source_text(), item.span.start);
         // The `:` position: the value span starts at its indicator
         let colon = value.span.start;
+        let ends_in_block = last_descendant_block_scalar(key_node).is_some();
         let key_and_comments = format_with(move |f: &mut YamlFormatter<'_, 'a>| {
             write_key(item, f);
-            while let Some(comment) = f.context().comments().peek() {
+            while !ends_in_block && let Some(comment) = f.context().comments().peek() {
                 let span = comment.span;
                 if span.end > colon
                     || comment.own_line_column.is_none_or(|column| column <= item_column)
@@ -480,6 +492,26 @@ fn write_value<'a>(item: &'a MappingItem<'a>, f: &mut YamlFormatter<'_, 'a>) {
     if let Some(value) = item.value_content() {
         write_node(value, f);
     }
+}
+
+/// Whether the item can be printed as `? key`: written so, or with a key that can break.
+/// The indentation is not known here, so the width is the largest one the key can end at.
+pub fn may_print_explicit(item: &MappingItem<'_>, f: &YamlFormatter<'_, '_>) -> bool {
+    let Some(key) = item.key_content() else { return false };
+    if item.key.as_ref().is_some_and(|key| key.explicit) {
+        return true;
+    }
+    if is_absolutely_single_line(Some(key), f) {
+        return false;
+    }
+    let raw = f.context().source_text().text_for(&to_span(key.span));
+    // A flow collection gets a space beside each bracket and after each separator
+    let spaces = raw.matches(['{', '}', ',', ':']).count();
+    let indent = usize::from(f.options().indent_width.value()).max(2);
+    let depth = f.context().collection_depth().get() as usize;
+    raw.contains('\n')
+        || depth * indent + raw.len() + spaces + ": ".len()
+            >= usize::from(f.options().line_width.value())
 }
 
 /// Whether a plain key over several lines reads as something else in the explicit form:
