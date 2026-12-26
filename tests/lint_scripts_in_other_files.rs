@@ -548,4 +548,64 @@ mod starts {
         assert!(error.contains("shellcheck"), "{output:?}");
         assert_eq!(output.status.code(), Some(0), "{output:?}");
     }
+
+    #[test]
+    fn a_machine_without_a_network_gets_a_warning_and_no_failure() {
+        let dir = repo(&[
+            ("Makefile", "a:\n\tls $$x\n"),
+            ("package.json", "{\"scripts\": {\"a\": \"ls $x\"}}\n"),
+        ]);
+        let tools = tempfile::tempdir().unwrap();
+        for args in [&["lint"][..], &["lint", "Makefile"], &["lint", "--fix"]] {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(args)
+                .current_dir(dir.path())
+                .env("PATH", "")
+                .env("RASP_OFFLINE", "1")
+                .env("RASP_TOOLS_DIR", tools.path().join("tools"))
+                .env("RASP_CACHE_DIR", tools.path().join("cache"))
+                .env_remove("RASP_SHELLCHECK")
+                .env_remove("RASP_STRICT")
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap();
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(error.contains("shellcheck"), "{args:?} {output:?}");
+            assert_eq!(output.status.code(), Some(0), "{args:?} {output:?}");
+        }
+    }
+
+    #[test]
+    fn a_pipe_in_the_place_of_the_npm_settings_holds_nothing_up() {
+        let dir = repo(&[("package.json", "{\"scripts\": {\"a\": \"ls $x\"}}\n")]);
+        let made = Command::new("mkfifo")
+            .arg(dir.path().join(".npmrc"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let tools = tempfile::tempdir().unwrap();
+        fake(tools.path());
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "."])
+            .current_dir(dir.path())
+            .env("RASP_SHELLCHECK", tools.path().join("shellcheck"))
+            .env("RASP_CACHE_DIR", tools.path().join("cache"))
+            .env_remove("GITHUB_ACTIONS")
+            .spawn()
+            .unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() > end {
+                child.kill().unwrap();
+                _ = child.wait().unwrap();
+                panic!("rasp waits for the pipe");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert!(status.success());
+        assert_eq!(runs(tools.path()), 1);
+    }
 }

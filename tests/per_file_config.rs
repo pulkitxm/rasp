@@ -276,6 +276,21 @@ fn a_config_that_cannot_be_used_names_the_way_to_leave_its_folder_out() {
 }
 
 #[test]
+fn the_way_to_leave_a_folder_out_works_for_a_name_with_brackets() {
+    let repo = monorepo(&[("app/[slug]/rasp.toml", "autofx = true\n")]);
+    let run = repo.rasp("", &["spell"]);
+    assert_eq!(run.code, Some(2), "{}", run.both());
+    let advice = run.stderr.split("add `").nth(1).unwrap_or_default();
+    let glob = advice.split('`').next().unwrap_or_default();
+    let config = repo.root.join("rasp.toml");
+    let own = std::fs::read_to_string(&config).unwrap_or_default();
+    let exclude = format!("{own}\n[files]\nexclude = [\"{glob}\"]\n");
+    std::fs::write(config, exclude).unwrap();
+    let run = repo.rasp("", &["spell"]);
+    assert_eq!(run.code, Some(0), "{glob}: {}", run.both());
+}
+
+#[test]
 fn an_invalid_package_config_fails_a_root_run() {
     let repo = monorepo(&[("packages/web/rasp.toml", "[agents]\nautofx = true\n")]);
     let run = repo.rasp("", &["check"]);

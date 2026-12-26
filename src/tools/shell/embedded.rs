@@ -170,7 +170,11 @@ fn shell_of_packages(package: &Path) -> Option<Shell> {
     ];
     for folder in package.ancestors().skip(1) {
         for (name, key) in settings {
-            let text = std::fs::read_to_string(folder.join(name)).unwrap_or_default();
+            let settings = folder.join(name);
+            if !settings.is_file() {
+                continue;
+            }
+            let text = rasp_write::read_to_string(&settings).unwrap_or_default();
             let shell = text.lines().find_map(|line| {
                 let value = line.trim_start().strip_prefix(key)?.trim_start();
                 value.strip_prefix(['=', ':'])

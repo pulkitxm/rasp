@@ -752,8 +752,9 @@ impl Tree {
             return error;
         }
         let folder = crate::engine::relative(&self.root, dir);
+        let glob = globset::escape(&folder);
         error.context(format!(
-            "cannot check {folder}; to leave the folder out, add `{folder}/**` to `exclude` under [files] in the rasp.toml above it"
+            "cannot check {folder}; to leave the folder out, add `{glob}/**` to `exclude` under [files] in the rasp.toml above it"
         ))
     }
 
