@@ -15,6 +15,7 @@ const FEW_FILES: usize = 128;
 
 pub trait Listing: Debug + Send + Sync + RefUnwindSafe {
     fn top(&self) -> Option<&Path>;
+    fn top_at_any_age(&self) -> Option<&Path>;
     fn folders(&self) -> Vec<&Path>;
     fn paths(&self) -> Vec<&Path>;
     fn unentered(&self) -> Vec<&Path>;
