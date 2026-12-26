@@ -30,9 +30,11 @@ pub(crate) const SCHEMASTORE_CATALOG: &str = "https://www.schemastore.org/api/js
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Mapping {
-    #[serde(deserialize_with = "crate::config::one_or_many")]
+    #[serde(deserialize_with = "crate::config::one_or_more")]
     #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) files: Vec<String>,
+    #[serde(deserialize_with = "crate::config::filled")]
+    #[schemars(length(min = 1))]
     pub(crate) schema: String,
 }
 
@@ -41,7 +43,7 @@ pub(crate) struct Mapping {
 pub(crate) struct Rule {
     #[serde(default)]
     pub(crate) name: Option<String>,
-    #[serde(deserialize_with = "crate::config::one_or_many")]
+    #[serde(deserialize_with = "crate::config::one_or_more")]
     #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) files: Vec<String>,
     #[serde(default)]
@@ -621,32 +623,35 @@ fn diagnostic(
     }
 }
 
+fn shapes(config: &SchemaConfig) -> Result<Vec<Value>> {
+    let shape = |(index, rule): (usize, &Rule)| {
+        zod::object_schema(&rule.shape, rule.strict, false, None).with_context(|| {
+            let name = rule.name.clone();
+            format!(
+                "[[schema.rules]] {}",
+                name.unwrap_or_else(|| format!("#{}", index + 1))
+            )
+        })
+    };
+    config.rules.iter().enumerate().map(shape).collect()
+}
+
 pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let cwd = crate::canonical::working_folder()?;
     let (settings, root) = crate::config::schema_settings(&cwd, args.config.as_deref())?;
     let root = root.canonicalize().unwrap_or(root);
-    let config = &settings;
+    let (config, problem) = match settings {
+        Ok(settings) => (settings, None),
+        Err(error) => (SchemaConfig::default(), Some(error)),
+    };
+    let config = &config;
     let fetcher = Fetcher {
         cache: crate::pipeline::cache_dir(&root).join("schemas"),
-        offline: args.offline,
+        offline: args.offline || crate::variables::is_offline(),
         refresh: args.refresh,
     };
-    let rules = config
-        .rules
-        .iter()
-        .enumerate()
-        .map(|(index, rule)| {
-            zod::object_schema(&rule.shape, rule.strict, false, None).with_context(|| {
-                format!(
-                    "[[schema.rules]] {}",
-                    rule.name
-                        .clone()
-                        .unwrap_or_else(|| format!("#{}", index + 1))
-                )
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let rules = shapes(config)?;
     let catalog = config.catalog.as_ref();
     let catalog = match catalog.filter(|_| args.schema.is_none()) {
         None | Some(Catalog::Enabled(false)) => Vec::new(),
@@ -727,6 +732,14 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         .collect();
     let files_checked = results.iter().filter(|(checked, _)| *checked).count();
     let mut diagnostics: Vec<Diagnostic> = results.into_iter().flat_map(|(_, d)| d).collect();
+    let is_shown = |diagnostic: &Diagnostic| {
+        let names = &crate::config::FILE_NAMES;
+        diagnostic.severity == Severity::Error
+            && names.iter().any(|name| diagnostic.path.ends_with(name))
+    };
+    if let Some(problem) = problem.filter(|_| !diagnostics.iter().any(is_shown)) {
+        return Err(problem);
+    }
     diagnostics.sort();
     let outcome = Outcome {
         diagnostics,

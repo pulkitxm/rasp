@@ -219,7 +219,8 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "minItems": 1
         },
         "rules": {
           "type": "object",
@@ -240,10 +241,12 @@
           "type": "string"
         },
         "pattern": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "files": {
           "type": "array",
@@ -1026,7 +1029,8 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "minItems": 1
         },
         "exclude_files": {
           "type": "array",
@@ -2389,7 +2393,8 @@
           "$ref": "#/$defs/OneOrMany"
         },
         "schema": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
@@ -2815,7 +2820,7 @@
             "null"
           ],
           "format": "uint",
-          "minimum": 0
+          "minimum": 1
         },
         "agents": {
           "type": "object",
@@ -2940,7 +2945,7 @@
         "runs": {
           "type": "integer",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "default": 3
         },
         "form-factors": {

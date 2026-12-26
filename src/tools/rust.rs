@@ -34,8 +34,8 @@ pub(crate) fn is_rust(name: &str) -> bool {
 }
 
 fn program(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
+    if let Some(path) = crate::variables::path(env) {
+        return Some(path);
     }
     let name = if cfg!(windows) {
         format!("{name}.exe")

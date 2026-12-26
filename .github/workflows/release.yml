@@ -67,8 +67,13 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes \
-            || gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          sums="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'select(.isDraft | not) | any(.assets[]; .name == "SHA256SUMS")' || true)"
+          case "$sums" in
+            true) echo "$TAG is published with its archives, so they were left as they are" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            false) gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber ;;
+            *) gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes ;;
+          esac
 
   packages:
     name: Packages and manifests
@@ -119,8 +124,9 @@ jobs:
         run: |
           cd dist && sha256sum ./* | sed 's# \./# #' > "$RUNNER_TEMP/extra.sums"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir "$RUNNER_TEMP/old"
-          cat "$RUNNER_TEMP/old/SHA256SUMS" "$RUNNER_TEMP/extra.sums" | sort -u -k2,2 > SHA256SUMS
           gh release upload "$TAG" ./* --repo "$GITHUB_REPOSITORY" --clobber
+          cat "$RUNNER_TEMP/extra.sums" "$RUNNER_TEMP/old/SHA256SUMS" | sort -u -k2,2 > SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
           echo "Packages: deb, rpm, apk, pkg.tar.zst, Homebrew formula, Scoop manifest, WinGet and Chocolatey sources uploaded" >> "$GITHUB_STEP_SUMMARY"
 
   follow-up:
@@ -223,20 +229,11 @@ jobs:
           uvx --from twine twine check --strict dist/*.whl
           uvx --from "$(ls dist/*manylinux*x86_64*.whl)" rasp --version
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
-        id: publish
-        continue-on-error: true
         with:
           skip-existing: true
       - name: Summary
-        env:
-          OUTCOME: ${{ steps.publish.outcome }}
         run: |
-          if [ "$OUTCOME" = success ]; then
-            echo "PyPI: published rasp-cli" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::notice::PyPI skipped: add a trusted publisher for rasp-cli on pypi.org"
-            echo "PyPI: skipped, no trusted publisher for rasp-cli" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "PyPI: published rasp-cli" >> "$GITHUB_STEP_SUMMARY"
 
   image:
     name: Container image
@@ -279,10 +276,8 @@ jobs:
           if [ -n "$DOCKERHUB_TOKEN" ]; then
             printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username pulkitxm --password-stdin
             tags="$tags,docker.io/pulkitxm/rasp:$VERSION,docker.io/pulkitxm/rasp:latest"
-            echo "Docker: pushed to GHCR and Docker Hub" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::notice::Docker Hub skipped: DOCKERHUB_TOKEN is not set, pushing to GHCR only"
-            echo "Docker: GHCR only, DOCKERHUB_TOKEN is not set" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
       - name: Check the licenses in the image before it is published
@@ -312,6 +307,7 @@ jobs:
         run: |
           for image in ${TAGS//,/ }; do
             docker run --rm "$image" --version
+            echo "Docker: pushed $image" >> "$GITHUB_STEP_SUMMARY"
           done
 
   winget:

@@ -15,6 +15,11 @@ contents:
     dst: /usr/bin/rasp
     file_info:
       mode: 0755
+  - dst: /usr/share/licenses/rasp
+    type: dir
+    packager: rpm
+    file_info:
+      mode: 0755
   - src: ./LICENSE
     dst: /usr/share/licenses/rasp/LICENSE
     file_info:

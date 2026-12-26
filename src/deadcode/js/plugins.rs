@@ -127,6 +127,10 @@ pub(crate) fn count() -> usize {
     PLUGINS.len()
 }
 
+pub(crate) fn is_known(name: &str) -> bool {
+    PLUGINS.iter().any(|plugin| plugin.name == name)
+}
+
 fn enabled_by(enabler: &str, deps: &BTreeSet<String>) -> bool {
     if let Some(body) = enabler.strip_prefix('/').and_then(|e| e.strip_suffix('/')) {
         let Ok(regex) = regex::Regex::new(body) else {

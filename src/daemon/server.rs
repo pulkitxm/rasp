@@ -158,7 +158,10 @@ impl State {
 }
 
 fn idle() -> Duration {
-    super::setting("RASP_DAEMON_IDLE_SECS").map_or(IDLE, Duration::from_secs)
+    super::setting("RASP_DAEMON_IDLE_SECS")
+        .ok()
+        .flatten()
+        .map_or(IDLE, Duration::from_secs)
 }
 
 struct Burst {

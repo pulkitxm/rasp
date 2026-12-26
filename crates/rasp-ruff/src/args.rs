@@ -30,7 +30,7 @@ use ruff_options_metadata::{OptionEntry, OptionsMetadata};
 use ruff_python_ast as ast;
 use ruff_ranged_value::{ValueSource, ValueSourceGuard};
 use ruff_source_file::{LineIndex, OneIndexed, PositionEncoding};
-use ruff_text_size::TextRange;
+use ruff_text_size::{TextRange, TextSize};
 use ruff_workspace::configuration::{Configuration, RuleSelection};
 use ruff_workspace::options::{Options, PycodestyleOptions};
 use ruff_workspace::resolver::ConfigurationTransformer;
@@ -1216,11 +1216,14 @@ pub struct FormatArguments {
     pub exit_non_zero_on_format: bool,
 }
 
+pub const BYTES: &str = "bytes:";
+
 /// A text range specified by line and column numbers.
 #[derive(Copy, Clone, Debug)]
 pub struct FormatRange {
     start: LineColumn,
     end: LineColumn,
+    bytes: Option<(usize, usize)>,
 }
 
 impl FormatRange {
@@ -1228,6 +1231,13 @@ impl FormatRange {
     ///
     /// Returns an empty range if the start range is past the end of `source`.
     pub(super) fn to_text_range(self, source: &str, line_index: &LineIndex) -> TextRange {
+        if let Some((start, end)) = self.bytes {
+            let [start, end] = [start, end].map(|at| {
+                let before = source.get(..source.floor_char_boundary(at));
+                TextSize::of(before.unwrap_or(source))
+            });
+            return TextRange::new(start, end);
+        }
         let start_byte_offset =
             line_index.offset(self.start.into(), source, PositionEncoding::Utf32);
         let end_byte_offset = line_index.offset(self.end.into(), source, PositionEncoding::Utf32);
@@ -1240,6 +1250,18 @@ impl FromStr for FormatRange {
     type Err = FormatRangeParseError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if let Some((start, end)) = value
+            .strip_prefix(BYTES)
+            .and_then(|bytes| bytes.split_once('-'))
+            && let (Ok(start), Ok(end)) = (start.parse(), end.parse())
+            && start <= end
+        {
+            return Ok(FormatRange {
+                start: LineColumn::default(),
+                end: LineColumn::default(),
+                bytes: Some((start, end)),
+            });
+        }
         let (start, end) = value.split_once('-').unwrap_or((value, ""));
 
         let start = if start.is_empty() {
@@ -1261,7 +1283,11 @@ impl FromStr for FormatRange {
             return Err(FormatRangeParseError::StartGreaterThanEnd(start, end));
         }
 
-        Ok(FormatRange { start, end })
+        Ok(FormatRange {
+            start,
+            end,
+            bytes: None,
+        })
     }
 }
 

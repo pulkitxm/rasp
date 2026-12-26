@@ -279,7 +279,7 @@ fn latest(repo: &Repo, sha: &str, context: &str) -> Result<Option<Value>> {
 }
 
 pub(super) fn is_wanted(loaded: &Loaded, asked: bool) -> bool {
-    asked || loaded.config.ci.record && var("GITHUB_ACTIONS").is_none()
+    asked || loaded.config.ci.record && !crate::variables::is_on("GITHUB_ACTIONS")
 }
 
 pub(super) fn can_record(loaded: &Loaded, config: Option<&Path>) -> Result<bool> {

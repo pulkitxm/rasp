@@ -1,0 +1,660 @@
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use serde_json::Value;
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_CACHE_DIR", dir.join(".git/rasp-cache"))
+        .env("RASP_OFFLINE", "1")
+        .env("RASP_NO_DAEMON", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .stdin(Stdio::null());
+    command
+}
+
+fn rasp(dir: &Path, args: &[&str]) -> Output {
+    command(dir, args).output().unwrap()
+}
+
+fn write(dir: &Path, name: &str, content: &str) {
+    let path = dir.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for (name, content) in files {
+        write(dir.path(), name, content);
+    }
+    dir
+}
+
+fn refused(dir: &Path, args: &[&str], said: &str) {
+    let output = rasp(dir, args);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{args:?}: {shown}");
+    assert!(shown.contains(said), "{args:?}: {said}: {shown}");
+}
+
+fn reported(output: &Output) -> Vec<(String, u64, String)> {
+    let report: Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {}", text(output)));
+    let mut found: Vec<_> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| {
+            (
+                found["path"].as_str().unwrap().to_owned(),
+                found["line"].as_u64().unwrap(),
+                found["rule"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+const COMMENTS: [(&str, &str, &str); 24] = [
+    ("ts", "//", ""),
+    ("js", "/*", "*/"),
+    ("jsx", "{/*", "*/}"),
+    ("py", "#", ""),
+    ("rs", "//", ""),
+    ("go", "//", ""),
+    ("java", "/**", "*/"),
+    ("c", "/*", "*/"),
+    ("css", "/*", "*/"),
+    ("html", "<!--", "-->"),
+    ("vue", "<!--", "-->"),
+    ("svelte", "<!--", "-->"),
+    ("md", "<!--", "-->"),
+    ("sql", "--", ""),
+    ("lua", "--[[", "]]"),
+    ("rb", "#", ""),
+    ("php", "#", ""),
+    ("yml", "#", ""),
+    ("toml", "#", ""),
+    ("hs", "{-", "-}"),
+    ("ml", "(*", "*)"),
+    ("jinja", "{#", "#}"),
+    ("erb", "<%#", "%>"),
+    ("ps1", "<#", "#>"),
+];
+
+struct Dice(u64);
+
+impl Dice {
+    const fn roll(&mut self, sides: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((self.0 >> 33) % sides as u64) as usize
+    }
+
+    fn id(&mut self) -> String {
+        const LETTERS: [char; 21] = [
+            'a', 'b', 'c', 'X', 'Y', 'Z', '0', '1', '9', '_', '_', '_', '-', '.', '/', '@', ':',
+            '+', '\u{e9}', '\u{444}', '\u{4e2d}',
+        ];
+        let length = 1 + self.roll(8);
+        let rest: String = (0..length)
+            .map(|_| LETTERS[self.roll(LETTERS.len())])
+            .collect();
+        format!("k{rest}z")
+    }
+}
+
+#[test]
+fn an_ignore_comment_silences_what_it_names_and_nothing_else() {
+    let mut dice = Dice(7);
+    let mut ids: Vec<String> = (0..60).map(|_| dice.id()).collect();
+    ids.extend(["my_rule", "_a", "a_", "UPPER_CASE", "a.b", "a--b"].map(str::to_owned));
+    ids.sort();
+    ids.dedup();
+    let mut config =
+        String::from("[[custom]]\nid = \"always_on\"\npattern = \"MARK\"\nmessage = \"always\"\n");
+    for (index, id) in ids.iter().enumerate() {
+        write!(
+            config,
+            "\n[[custom]]\nid = \"{id}\"\npattern = \"MARK{index}\\\\b\"\nmessage = \"named\"\n"
+        )
+        .unwrap();
+    }
+    let dir = project(&[("rasp.toml", &config)]);
+    let mut expected = Vec::new();
+    for (extension, open, close) in COMMENTS {
+        let mut content = String::new();
+        let mut line = 0;
+        for (index, id) in ids.iter().enumerate() {
+            let shape = dice.roll(6);
+            let named = match shape {
+                0 => format!("rasp-ignore custom/{id}"),
+                1 => format!("rasp-ignore: custom/{id}"),
+                2 => format!("rasp-ignore max-lines, custom/{id}"),
+                3 => format!("rasp-ignore custom/{id} -- a reason"),
+                4 => format!("rasp-ignore custom/{id},max-lines"),
+                _ => format!("rasp-ignore-next-line custom/{id}"),
+            };
+            line += 1;
+            if shape == 5 {
+                write!(content, "{open} {named} {close}\nMARK{index}\n").unwrap();
+                line += 1;
+            } else {
+                writeln!(content, "MARK{index} {open} {named} {close}").unwrap();
+            }
+            expected.push((
+                format!("a.{extension}"),
+                line,
+                "custom/always_on".to_owned(),
+            ));
+            if !close.is_empty() {
+                line += 1;
+                writeln!(content, "MARK{index} {open} rasp-ignore custom/{id}{close}").unwrap();
+                expected.push((
+                    format!("a.{extension}"),
+                    line,
+                    "custom/always_on".to_owned(),
+                ));
+            }
+        }
+        line += 1;
+        writeln!(content, "MARK0 {open} rasp-ignore {close}").unwrap();
+        line += 1;
+        writeln!(content, "MARK0 {open} rasp-ignore custom/_nobody_ {close}").unwrap();
+        expected.push((
+            format!("a.{extension}"),
+            line,
+            "custom/always_on".to_owned(),
+        ));
+        expected.push((format!("a.{extension}"), line, format!("custom/{}", ids[0])));
+        write(dir.path(), &format!("a.{extension}"), &content);
+    }
+    expected.sort();
+    let output = rasp(dir.path(), &["check", "--format", "json"]);
+    let found: Vec<_> = reported(&output)
+        .into_iter()
+        .filter(|(path, _, rule)| path != "rasp.toml" && rule.starts_with("custom/"))
+        .collect();
+    let missing: Vec<_> = expected.iter().filter(|e| !found.contains(e)).collect();
+    let extra: Vec<_> = found.iter().filter(|f| !expected.contains(f)).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:?}, extra {extra:?}"
+    );
+}
+
+const CUSTOM: &str = "[[custom]]\nid = \"my_rule\"\npattern = \"foo\"\nmessage = \"no foo\"\n";
+
+#[test]
+fn check_takes_both_spellings_of_a_custom_rule_and_no_unknown_one() {
+    let dir = project(&[("rasp.toml", CUSTOM), ("a.txt", "foo  \n")]);
+    for spelling in ["my_rule", "custom/my_rule"] {
+        let output = rasp(
+            dir.path(),
+            &["check", "--rule", spelling, "--format", "json"],
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{spelling}: {}",
+            text(&output)
+        );
+        let custom = "custom/my_rule".to_owned();
+        assert!(
+            reported(&output)
+                .iter()
+                .any(|(path, _, rule)| path == "a.txt" && *rule == custom),
+            "{spelling}: {}",
+            text(&output)
+        );
+        assert!(
+            reported(&output).iter().all(|(_, _, rule)| *rule == custom),
+            "{spelling}"
+        );
+    }
+    for unknown in ["custom/nope", "nope", "custom/", "", "max-line"] {
+        let output = rasp(dir.path(), &["check", "--rule", unknown]);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{unknown}: {}",
+            text(&output)
+        );
+        assert!(
+            text(&output).contains(unknown),
+            "{unknown}: {}",
+            text(&output)
+        );
+    }
+}
+
+#[test]
+fn both_spellings_of_a_custom_rule_set_its_level() {
+    for spelling in ["my_rule", "custom/my_rule"] {
+        for place in [
+            "[rules]",
+            "[[overrides]]\nfiles = [\"*.txt\"]\n[overrides.rules]",
+        ] {
+            let config = format!("{CUSTOM}\n{place}\n\"{spelling}\" = \"off\"\n");
+            let dir = project(&[("rasp.toml", &config), ("a.txt", "foo\n")]);
+            let output = rasp(dir.path(), &["check", "a.txt"]);
+            assert_eq!(output.status.code(), Some(0), "{config}: {}", text(&output));
+        }
+    }
+}
+
+#[test]
+fn deadcode_refuses_names_it_does_not_know() {
+    let dir = project(&[
+        (
+            "package.json",
+            "{\"name\": \"a\", \"main\": \"a.js\", \"workspaces\": [\"p/*\"]}\n",
+        ),
+        ("a.js", "export const a = 1;\n"),
+        (
+            "p/one/package.json",
+            "{\"name\": \"one\", \"main\": \"i.js\"}\n",
+        ),
+        ("p/one/i.js", "console.log(1);\n"),
+        ("p/one/left.js", "console.log(2);\n"),
+        (
+            "p/two/package.json",
+            "{\"name\": \"two\", \"main\": \"i.js\"}\n",
+        ),
+        ("p/two/i.js", "console.log(1);\n"),
+        ("p/two/left.js", "console.log(2);\n"),
+    ]);
+    for option in ["--include", "--exclude", "--fix-type"] {
+        refused(dir.path(), &["deadcode", option, "bogus"], "bogus");
+    }
+    refused(dir.path(), &["deadcode", "-W", "nope"], "nope");
+    refused(dir.path(), &["deadcode", "--min-confidence", "101"], "101");
+    let one = rasp(dir.path(), &["deadcode", "-W", "one"]);
+    assert!(text(&one).contains("p/one/left.js"), "{}", text(&one));
+    assert!(!text(&one).contains("p/two/left.js"), "{}", text(&one));
+    let fix = ["deadcode", "-W", "one", "--fix", "--allow-remove-files"];
+    drop(rasp(dir.path(), &fix));
+    assert!(!dir.path().join("p/one/left.js").exists());
+    assert!(dir.path().join("p/two/left.js").exists());
+}
+
+#[test]
+fn a_byte_range_of_python_changes_only_its_statement() {
+    let source = "a  =  1\nb  =  2\nc  =  3\n";
+    let dir = project(&[("a.py", source), ("b.py", source), ("a.js", "a  =  1\n")]);
+    let range = ["fmt", "--range-start", "9", "--range-end", "12"];
+    let output = rasp(dir.path(), &[&range[..], &["a.py"]].concat());
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let now = std::fs::read_to_string(dir.path().join("a.py")).unwrap();
+    assert_eq!(now, "a  =  1\nb = 2\nc  =  3\n");
+    for files in [&["a.js", "b.py"][..], &["b.py", "a.py"], &["."], &[]] {
+        refused(dir.path(), &[&range[..], files].concat(), "one file");
+    }
+    refused(
+        dir.path(),
+        &["fmt", "--range", "2-2", "--check", "a.js", "b.py"],
+        "one file",
+    );
+    let left = std::fs::read_to_string(dir.path().join("b.py")).unwrap();
+    assert_eq!(left, source);
+}
+
+const PAGE: &str = "<!doctype html>\n<html lang=\"en\"><head><title>a</title><meta name=\"viewport\" content=\"width=device-width\"><meta name=\"description\" content=\"About a\"></head><body><h1>a</h1></body></html>\n";
+
+#[test]
+fn the_static_audit_refuses_what_it_cannot_do() {
+    let dir = project(&[("dist/index.html", PAGE), ("empty/a.txt", "a\n")]);
+    let audit = ["audit", "web", "dist", "--static-only"];
+    let fine = rasp(dir.path(), &audit);
+    assert_eq!(fine.status.code(), Some(0), "{}", text(&fine));
+    refused(
+        dir.path(),
+        &["audit", "web", "empty", "--static-only"],
+        "page",
+    );
+    for (more, said) in [
+        (&["--runs", "2"][..], "--runs"),
+        (&["--runs", "0"], "0"),
+        (&["--form-factor", "mobile"], "--form-factor"),
+        (&["--chrome", "system"], "--chrome"),
+        (&["--baseline", "a.json"], "--baseline"),
+        (&["--update-baseline"], "--update-baseline"),
+        (&["--page", "/nope/"], "/nope/"),
+    ] {
+        refused(dir.path(), &[&audit[..], more].concat(), said);
+    }
+    for (config, said) in [
+        ("[audit.web]\nruns = 0\n", "runs"),
+        ("[audit.web.static.rules]\nnope = \"error\"\n", "nope"),
+    ] {
+        write(dir.path(), "rasp.toml", config);
+        refused(dir.path(), &audit, said);
+    }
+}
+
+#[test]
+fn a_pack_rule_without_a_level_is_shown_as_the_error_it_is() {
+    let pack = r#"{"schemaVersion": 1, "minRasp": "0.1.0", "name": "me/house", "version": "1.0.0", "custom": [{"id": "me/no-foo", "pattern": "foo", "message": "no foo", "files": ["*.txt"]}]}"#;
+    let dir = project(&[
+        ("house.json", pack),
+        ("a.txt", "foo\n"),
+        ("rasp.toml", "[doctor]\npacks = [\"./house.json\"]\n"),
+    ]);
+    let shown = rasp(dir.path(), &["doctor", "packs", "show", "./house.json"]);
+    let row = text(&shown);
+    let row = row.lines().find(|line| line.contains("no-foo")).unwrap();
+    assert!(row.contains("error") && !row.contains("warn"), "{row}");
+    let is_found = || text(&rasp(dir.path(), &["doctor"])).contains("1 error");
+    assert!(is_found());
+    for spelling in ["me/no-foo", "custom/me/no-foo"] {
+        let off = format!(
+            "[doctor]\npacks = [\"./house.json\"]\n[doctor.rules]\n\"{spelling}\" = \"off\"\n"
+        );
+        write(dir.path(), "rasp.toml", &off);
+        assert!(!is_found(), "{spelling}");
+    }
+}
+
+#[test]
+fn the_doctor_refuses_rules_it_does_not_know() {
+    let dir = project(&[("a.js", "debugger;\n")]);
+    for unknown in [
+        "nope",
+        "ruff/ZZ999",
+        "eslint/no-such-rule",
+        "custom/nope",
+        "ruff/",
+    ] {
+        write(
+            dir.path(),
+            "rasp.toml",
+            &format!("[doctor.rules]\n\"{unknown}\" = \"off\"\n"),
+        );
+        refused(dir.path(), &["doctor"], unknown);
+    }
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[doctor.rules]\n\"eslint/no-debugger\" = \"off\"\n\"ruff/F401\" = \"off\"\nmax-lines = \"off\"\n",
+    );
+    let known = rasp(dir.path(), &["doctor"]);
+    assert_ne!(known.status.code(), Some(2), "{}", text(&known));
+}
+
+#[test]
+fn a_custom_rule_with_an_empty_list_of_files_checks_every_file() {
+    let dir = project(&[
+        ("a.ts", "const forbidden = 1;\n"),
+        ("b.py", "forbidden = 1\n"),
+    ]);
+    let rule = "[[custom]]\nid = \"x\"\npattern = \"forbidden\"\nmessage = \"no\"\n";
+    for files in ["", "files = []\n"] {
+        write(dir.path(), "rasp.toml", &format!("{rule}{files}"));
+        let output = rasp(dir.path(), &["check"]);
+        assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+        for file in ["a.ts", "b.py"] {
+            assert!(text(&output).contains(file), "{}", text(&output));
+        }
+    }
+}
+
+#[test]
+fn values_that_name_nothing_are_refused() {
+    let files: [(&str, &str); 5] = [
+        (".env", "A=1\n"),
+        ("locales/en.json", "{\"a\": \"Hello\"}\n"),
+        ("locales/de.json", "{\"a\": \"Hallo\"}\n"),
+        ("d.json", "{\"a\": 1}\n"),
+        ("a.ts", "export const a = 1;\n"),
+    ];
+    let dir = project(&files);
+    let custom = "[[custom]]\nid = \"x\"\n";
+    let rows: Vec<(String, &[&str], &str)> = vec![
+        ("root = \"zz\"\n".into(), &["check"], "root"),
+        (
+            format!("{custom}pattern = \"\"\nmessage = \"m\"\n"),
+            &["check"],
+            "custom.pattern",
+        ),
+        (
+            format!("{custom}pattern = \"a\"\nmessage = \"\"\n"),
+            &["check"],
+            "custom.message",
+        ),
+        (
+            format!("{custom}pattern = \"a\"\nmessage = \"m\"\nfiles = [\"\"]\n"),
+            &["check"],
+            "custom.files",
+        ),
+        (
+            "[[overrides]]\nfiles = []\n".into(),
+            &["check"],
+            "overrides.files",
+        ),
+        (
+            "[[overrides]]\nfiles = [\"\"]\n".into(),
+            &["check"],
+            "overrides.files",
+        ),
+        (
+            "[[fmt.overrides]]\nfiles = []\n".into(),
+            &["fmt", "--check"],
+            "fmt.overrides.files",
+        ),
+        ("[files]\nexclude = [\"\"]\n".into(), &["check"], "glob"),
+        (
+            "[[schema.mappings]]\nfiles = \"\"\nschema = \"s.json\"\n".into(),
+            &["schema", "validate"],
+            "mappings.files",
+        ),
+        (
+            "[schema]\nzz = 1\n".into(),
+            &["schema", "validate", "d.json"],
+            "zz",
+        ),
+        ("[env.vars.\"A B\"]\n".into(), &["env", "check"], "A B"),
+        (
+            "[env.vars.A]\nvalues = [\"1\"]\n".into(),
+            &["env", "check"],
+            "values",
+        ),
+        (
+            "[env.vars.A]\npattern = \"1\"\n".into(),
+            &["env", "check"],
+            "pattern",
+        ),
+        (
+            "[env.vars.A]\ntype = \"bool\"\nmin = 1\n".into(),
+            &["env", "check"],
+            "min",
+        ),
+        (
+            "[env.vars.A]\ntype = \"int\"\nmin = 3\nmax = 1\n".into(),
+            &["env", "check"],
+            "above max",
+        ),
+        (
+            "[env]\nexample = \"nope\"\n".into(),
+            &["env", "check"],
+            "nope",
+        ),
+        ("[i18n]\nsource = \"zz\"\n".into(), &["i18n", "check"], "zz"),
+        (
+            "[i18n]\nlocales = [\"zz\"]\n".into(),
+            &["i18n", "check"],
+            "zz",
+        ),
+        (
+            "[i18n]\nlocales = [\"de\", \"zz\"]\n".into(),
+            &["i18n", "translate", "--print-prompt"],
+            "zz",
+        ),
+        (
+            "[i18n]\npaths = [\"nope/{locale}.json\"]\n".into(),
+            &["i18n", "check"],
+            "nope",
+        ),
+        (
+            "[i18n]\nkey-separator = \"\"\n".into(),
+            &["i18n", "check"],
+            "key-separator",
+        ),
+        (
+            "[i18n.translate]\nbatch-size = 0\n".into(),
+            &["i18n", "check"],
+            "batch-size",
+        ),
+        (
+            "[i18n.translate.agents.me]\ncommand = []\n".into(),
+            &["i18n", "translate", "--list-agents"],
+            "me",
+        ),
+    ];
+    for (config, args, said) in rows {
+        write(dir.path(), "rasp.toml", &config);
+        let output = rasp(dir.path(), args);
+        let shown = text(&output);
+        assert_eq!(output.status.code(), Some(2), "{config}: {shown}");
+        assert!(shown.contains(said), "{config}: {shown}");
+    }
+}
+
+#[test]
+fn options_that_name_nothing_are_refused() {
+    let dir = project(&[
+        ("locales/en.json", "{\"a\": \"Hello\"}\n"),
+        ("locales/de.json", "{\"a\": \"Hallo\"}\n"),
+        ("a.js", "const a = 1;\n"),
+    ]);
+    for (args, said) in [
+        (&["loc", "--types", "Rust,zz"][..], "zz"),
+        (&["fmt", "--check", "--ignore-path", "zz"], "zz"),
+        (&["i18n", "translate", "--agent", "zz-agent"], "zz-agent"),
+        (&["i18n", "translate", "--key", "zz.*"], "zz.*"),
+        (&["i18n", "translate", "--apply", "zz.json"], "zz.json"),
+        (&["i18n", "translate", "--batch-size", "0"], "0"),
+        (&["i18n", "extract", "--function", ""], "function"),
+        (&["i18n", "extract", "--function", "a b"], "a b"),
+        (&["i18n", "split", "locales/en.json", "--depth", "0"], "0"),
+    ] {
+        refused(dir.path(), args, said);
+    }
+}
+
+#[test]
+fn an_env_list_that_matches_no_file_is_said() {
+    let dir = project(&[("rasp.toml", "[env]\nfiles = [\".env.prodction\"]\n")]);
+    let output = rasp(dir.path(), &["env", "check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(text(&output).contains("no file matches `files` in [env]: .env.prodction"));
+}
+
+fn colored(dir: &Path, name: &str, value: &str) -> bool {
+    let output = command(dir, &["check"])
+        .env_remove("NO_COLOR")
+        .env_remove("FORCE_COLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .env(name, value)
+        .output()
+        .unwrap();
+    text(&output).contains('\u{1b}')
+}
+
+const OFF: [&str; 7] = ["", "0", "false", "no", "off", "FALSE", " 0 "];
+
+#[test]
+fn a_switch_that_says_no_is_off() {
+    let dir = project(&[
+        ("rasp.toml", CUSTOM),
+        ("a.txt", "foo\n"),
+        ("s.json", "{\"$schema\": \"http://127.0.0.1:9/s.json\"}\n"),
+    ]);
+    for off in OFF {
+        assert!(
+            !colored(dir.path(), "FORCE_COLOR", off),
+            "FORCE_COLOR={off}"
+        );
+        assert!(
+            !colored(dir.path(), "CLICOLOR_FORCE", off),
+            "CLICOLOR_FORCE={off}"
+        );
+    }
+    assert!(colored(dir.path(), "FORCE_COLOR", "1"));
+    let fetched = |value: &str| {
+        let args = ["schema", "validate", "s.json"];
+        text(
+            &command(dir.path(), &args)
+                .env("RASP_OFFLINE", value)
+                .output()
+                .unwrap(),
+        )
+    };
+    for on in ["1", "true", "yes"] {
+        assert!(
+            fetched(on).contains("RASP_OFFLINE"),
+            "{on}: {}",
+            fetched(on)
+        );
+    }
+    for off in OFF {
+        assert!(
+            !fetched(off).contains("RASP_OFFLINE"),
+            "{off}: {}",
+            fetched(off)
+        );
+    }
+    let in_actions = |value: &str| {
+        let output = command(dir.path(), &["check"])
+            .env("GITHUB_ACTIONS", value)
+            .output();
+        text(&output.unwrap()).contains("::error")
+    };
+    assert!(in_actions("true"));
+    for off in OFF {
+        assert!(!in_actions(off), "GITHUB_ACTIONS={off}");
+    }
+}
+
+#[test]
+fn a_variable_that_names_no_program_is_said() {
+    let dir = project(&[("dist/index.html", PAGE)]);
+    let missing: PathBuf = dir.path().join("no-such-chrome");
+    let output = command(dir.path(), &["audit", "web", "dist", "--chrome", "system"])
+        .env("CHROME_PATH", &missing)
+        .env("RASP_LIGHTHOUSE", dir.path())
+        .output()
+        .unwrap();
+    assert_ne!(output.status.code(), Some(0), "{}", text(&output));
+    for name in [
+        "RASP_DAEMON_AFTER_MS",
+        "RASP_DAEMON_WAIT_MS",
+        "RASP_DAEMON_IDLE_SECS",
+    ] {
+        let output = command(dir.path(), &["check"])
+            .env_remove("RASP_NO_DAEMON")
+            .env(name, "soon")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{name}: {}", text(&output));
+        assert!(text(&output).contains(name), "{}", text(&output));
+    }
+}

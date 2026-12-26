@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use clap::{Args, ValueEnum};
 
 #[cfg(feature = "js")]
@@ -119,6 +119,7 @@ pub(crate) struct DeadcodeArgs {
         long,
         default_value_t = 0,
         value_name = "N",
+        value_parser = clap::value_parser!(u8).range(0..=100),
         help = "Python: minimum confidence (0-100) for reported code"
     )]
     min_confidence: u8,
@@ -317,12 +318,47 @@ fn analyze_python(
     python::analyze(&target.root, cwd, &options)
 }
 
+#[cfg(feature = "js")]
+fn check_names(args: &DeadcodeArgs) -> Result<()> {
+    let known = report::Kind::ALL.map(report::Kind::key);
+    let include = args.include.iter().map(|kind| ("--include", kind));
+    let exclude = args.exclude.iter().map(|kind| ("--exclude", kind));
+    for (option, kind) in include.chain(exclude) {
+        if known.contains(&kind.as_str()) {
+            continue;
+        }
+        if js::config::KNIP_ALONE.contains(&kind.as_str()) {
+            if option == "--exclude" {
+                continue;
+            }
+            bail!("rasp does not report the issue type `{kind}` of {option}");
+        }
+        bail!(
+            "unknown issue type `{kind}` in {option}; known types are {}",
+            known.join(", ")
+        );
+    }
+    if let Some(kind) = args
+        .fix_type
+        .iter()
+        .find(|kind| !js::fix::TYPES.contains(&kind.as_str()))
+    {
+        bail!(
+            "unknown issue type `{kind}` in --fix-type; rasp fixes {}",
+            js::fix::TYPES.join(", ")
+        );
+    }
+    Ok(())
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "dispatches every language and reporter"
 )]
 pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let started = Instant::now();
+    #[cfg(feature = "js")]
+    check_names(args)?;
     let cwd = dunce::canonicalize(std::env::current_dir()?)?;
     let paths: Vec<PathBuf> = args
         .paths
@@ -346,6 +382,8 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let mut removals: Option<js::fix::Plan> = None;
     #[cfg(feature = "js")]
     let mut unsure = Vec::new();
+    #[cfg(feature = "js")]
+    let mut has_workspace = args.workspace.is_none();
     let mut report = Report::default();
     let mut err = rasp_write::stderr();
     if targets.is_empty() {
@@ -388,6 +426,10 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 #[cfg(feature = "js")]
                 {
                     let (root, analysis) = analyze_js(args, &target)?;
+                    has_workspace |= analysis.has_workspace;
+                    for note in &analysis.notes {
+                        writeln!(err, "warning: {note}")?;
+                    }
                     let mut issues = analysis.issues;
                     for issue in &mut issues {
                         if let Ok(rel) = root.join(&issue.file).strip_prefix(&cwd) {
@@ -415,7 +457,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     report.js.get_or_insert_with(Vec::new).extend(issues);
                 }
                 #[cfg(not(feature = "js"))]
-                anyhow::bail!("this rasp build has no JS support");
+                bail!("this rasp build has no JS support");
             }
             Lang::Python => {
                 #[cfg(feature = "python")]
@@ -432,7 +474,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     report.findings.extend(findings);
                 }
                 #[cfg(not(feature = "python"))]
-                anyhow::bail!("this rasp build has no Python support");
+                bail!("this rasp build has no Python support");
             }
             Lang::Rust => {
                 let findings = rust::analyze(&target.root, &cwd)?;
@@ -454,6 +496,10 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 report.findings.extend(findings);
             }
         }
+    }
+    #[cfg(feature = "js")]
+    if let Some(name) = args.workspace.as_ref().filter(|_| !has_workspace) {
+        bail!("no workspace has the name or the folder `{name}`");
     }
     #[cfg(feature = "js")]
     if let Some(mut removals) = removals {
@@ -483,7 +529,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         unsaved.push(format!("cannot remove {}", left.join(", ")));
     }
     if !unsaved.is_empty() {
-        anyhow::bail!("{}", unsaved.join("\n"));
+        bail!("{}", unsaved.join("\n"));
     }
     let reporter = if args.make_whitelist {
         Reporter::Whitelist

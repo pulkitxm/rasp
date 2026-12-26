@@ -854,6 +854,65 @@ fn preview(message: &Message) -> String {
     }
 }
 
+fn named_locales(bundles: &[LoadedBundle]) -> BTreeSet<&str> {
+    let files = bundles.iter().flat_map(|bundle| &bundle.bundle.files);
+    bundles
+        .iter()
+        .flat_map(|bundle| bundle.locales.keys())
+        .chain(files.filter_map(|file| file.locale.as_ref()))
+        .map(String::as_str)
+        .collect()
+}
+
+pub(crate) fn refuse_unknown_locales(
+    root: &std::path::Path,
+    config: &crate::config::Config,
+    bundles: &[LoadedBundle],
+) -> Result<()> {
+    let i18n = &config.i18n;
+    let plain = |locale: &str| locale.replace('_', "-").to_ascii_lowercase();
+    let unknown = |found: &BTreeSet<&str>| -> Option<(&str, String)> {
+        let has_no_name = found.contains(SOURCE_MARKER) || found.contains(TEMPLATE_MARKER);
+        let source = i18n.source.as_ref().filter(|source| {
+            !has_no_name && !found.iter().any(|locale| plain(locale) == plain(source))
+        });
+        let mut locales = i18n.locales.iter();
+        locales
+            .find(|locale| !found.contains(locale.as_str()))
+            .map(|locale| ("locales", locale.clone()))
+            .or_else(|| source.map(|source| ("source", source.clone())))
+    };
+    let is_nowhere = bundles.is_empty() && !i18n.paths.is_empty();
+    if !is_nowhere && unknown(&named_locales(bundles)).is_none() {
+        return Ok(());
+    }
+    let mut every = config.clone();
+    every.i18n.locales.clear();
+    let project = discover::discover(root, &every)?;
+    let all = load(&project, &every.i18n, &mut Vec::new());
+    let found = named_locales(&all);
+    if found.is_empty() {
+        if !i18n.paths.is_empty() {
+            anyhow::bail!(
+                "no locale file matches `paths` in [i18n]: {}",
+                i18n.paths.join(", ")
+            );
+        }
+        return Ok(());
+    }
+    let Some((key, locale)) = unknown(&found) else {
+        return Ok(());
+    };
+    let known: Vec<&str> = found
+        .into_iter()
+        .filter(|locale| *locale != SOURCE_MARKER && *locale != TEMPLATE_MARKER)
+        .collect();
+    anyhow::bail!(
+        "`{key}` in [i18n] is {locale}, which no locale file has; found {}",
+        known.join(", ")
+    )
+}
+
 pub(crate) fn run(
     root: &std::path::Path,
     config: &crate::config::Config,
@@ -864,6 +923,7 @@ pub(crate) fn run(
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();
     let bundles = load(&project, i18n, &mut errors);
+    refuse_unknown_locales(root, config, &bundles)?;
     let level_map = levels(i18n)?;
     let texts: HashMap<String, String> = bundles
         .iter()

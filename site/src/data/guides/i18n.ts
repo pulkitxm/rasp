@@ -287,7 +287,7 @@ const guide: CommandGuide = {
             { flag: "--locale <LOCALE>", text: "Only these locales." },
             {
               flag: "--key <GLOB>",
-              text: "Only keys matching these globs, such as `login.*`.",
+              text: "Only keys matching these globs, such as `login.*`. A glob that matches no key is an error.",
             },
             {
               flag: "--include-untranslated",

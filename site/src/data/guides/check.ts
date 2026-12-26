@@ -119,7 +119,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--rule <ID>",
-              text: "Only run this rule. Repeat the flag for more rules: `--rule secrets --rule conflict-markers`. A custom rule is named by its bare `id`, without the `custom/` prefix. A rule the preset turns off runs at its `strict` level, and an id rasp does not know is an error that names the closest one.",
+              text: "Only run this rule. Repeat the flag for more rules: `--rule secrets --rule conflict-markers`. A custom rule is named by its `id`, with or without `custom/` before it. A rule the preset turns off runs at its `strict` level, and an id rasp does not know is an error that names the closest one.",
             },
           ],
         },
@@ -516,8 +516,8 @@ const guide: CommandGuide = {
               "Config is found per file, but a `rasp.toml` inside a directory that `files.exclude` of the config above it covers is never read, and `--config` uses the file you name for every file. Settings for the run itself, such as `[hooks]` and `[tasks]`, [come from the config nearest the directory you run rasp in](/docs/maintaining-config/#per-run).",
             ],
             [
-              "`--rule custom/my-rule` runs nothing",
-              "Name custom rules by their bare `id` in `--rule` and in `[[overrides]]`: `--rule my-rule`. Only the output adds the `custom/` prefix.",
+              "A `rasp-ignore my-rule` comment does not silence my custom rule",
+              "A comment needs the name in the output, with the prefix: `rasp-ignore custom/my-rule`. `--rule`, `[rules]` and `[[overrides]]` take both spellings.",
             ],
             [
               "`rasp: invalid config ... unknown field`",

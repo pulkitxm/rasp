@@ -1410,7 +1410,7 @@ fn replaced_tools(files: &[PathBuf]) -> impl Iterator<Item = String> {
     ]
     .into_iter()
     .filter(|(variable, replaced, _)| {
-        std::env::var_os(variable).is_some()
+        crate::variables::given(variable).is_some()
             && files.iter().any(|file| linter(file) == Some(*replaced))
     })
     .map(|(variable, replaced, what)| {

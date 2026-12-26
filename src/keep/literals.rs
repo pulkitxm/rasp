@@ -709,7 +709,8 @@ fn rule(lang: Lang, rel: &str, ext: &str, text: &str) -> Rule {
         || PLAIN.contains(&hidden)
         || PLAIN_NAMES.contains(&stem)
         || name == "cmakelists.txt"
-        || other(ext).is_some();
+        || other(ext).is_some()
+        || super::is_licence(rel, text);
     if known { Rule::Known } else { Rule::Never }
 }
 

@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
 use crate::diagnostic::Severity;
+use crate::rules::CUSTOM;
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
 
@@ -72,6 +73,8 @@ pub(crate) struct Files {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Override {
+    #[serde(deserialize_with = "patterns")]
+    #[schemars(length(min = 1))]
     pub(crate) files: Vec<String>,
     #[serde(default)]
     pub(crate) rules: BTreeMap<String, RuleSetting>,
@@ -81,9 +84,13 @@ pub(crate) struct Override {
 #[serde(deny_unknown_fields)]
 pub(crate) struct CustomRule {
     pub(crate) id: String,
+    #[serde(deserialize_with = "filled")]
+    #[schemars(length(min = 1))]
     pub(crate) pattern: String,
+    #[serde(deserialize_with = "filled")]
+    #[schemars(length(min = 1))]
     pub(crate) message: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "globs")]
     pub(crate) files: Vec<String>,
     #[serde(default = "default_error")]
     pub(crate) level: Severity,
@@ -127,6 +134,8 @@ use crate::fmt::FmtOptions;
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FmtOverride {
+    #[serde(deserialize_with = "patterns")]
+    #[schemars(length(min = 1))]
     pub(crate) files: Vec<String>,
     #[serde(default)]
     pub(crate) exclude_files: Vec<String>,
@@ -326,6 +335,8 @@ impl Config {
     }
 
     fn from_table(table: toml::Table, origin: &Path) -> Result<Self> {
+        refuse_lists(&table, &mut Vec::new())
+            .with_context(|| format!("invalid config {}", dunce::simplified(origin).display()))?;
         #[cfg(debug_assertions)]
         let checked = toml::Value::Table(table.clone());
         let mut config: Self = toml::Value::Table(table)
@@ -346,9 +357,12 @@ impl Config {
 
     fn check_names_and_limits(&self) -> Result<()> {
         let custom: Vec<&str> = self.custom.iter().map(|rule| rule.id.as_str()).collect();
-        crate::rules::check_ids(self.rules.keys(), " in [rules]", &custom)?;
+        if custom.contains(&"") {
+            bail!("the `id` of a [[custom]] rule may not be empty");
+        }
+        check_rules(&self.rules, " in [rules]", &custom)?;
         for item in &self.overrides {
-            crate::rules::check_ids(item.rules.keys(), " in [[overrides]] rules", &custom)?;
+            check_rules(&item.rules, " in [[overrides]] rules", &custom)?;
         }
         let hooks = crate::hooks::config::GIT_HOOKS;
         if let Some(name) = self
@@ -382,6 +396,28 @@ impl Config {
     pub(crate) fn setting(&self, rule: &str) -> Option<&RuleSetting> {
         self.rules.get(rule)
     }
+
+    pub(crate) fn custom_setting(&self, id: &str) -> Option<&RuleSetting> {
+        self.rules
+            .get(&format!("{CUSTOM}{id}"))
+            .or_else(|| self.rules.get(id))
+    }
+}
+
+fn check_rules(rules: &BTreeMap<String, RuleSetting>, place: &str, custom: &[&str]) -> Result<()> {
+    crate::rules::check_ids(rules.keys(), place, custom)?;
+    for (rule, setting) in rules {
+        if let Some(options) = setting.options() {
+            crate::rules::check_options(rule, options, place)?;
+        }
+        if let Some(id) = rule.strip_prefix(CUSTOM)
+            && !crate::rules::is_built_in(id)
+            && rules.contains_key(id)
+        {
+            bail!("`{rule}` and `{id}`{place} are the same rule; keep one of them");
+        }
+    }
+    Ok(())
 }
 
 impl RuleSetting {
@@ -455,9 +491,33 @@ fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
     })
 }
 
+fn forget_other_spellings(base: &mut toml::Table, layer: &toml::Table) {
+    let Some(known) = base.get_mut("rules").and_then(toml::Value::as_table_mut) else {
+        return;
+    };
+    for rule in layer
+        .get("rules")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(toml::Table::keys)
+    {
+        let id = rule.strip_prefix(CUSTOM).unwrap_or(rule);
+        if crate::rules::is_built_in(id) {
+            continue;
+        }
+        let other = if id == rule {
+            format!("{CUSTOM}{id}")
+        } else {
+            id.to_owned()
+        };
+        drop(known.remove(&other));
+    }
+}
+
 fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
     let mut merged = toml::Table::new();
     for layer in tables.rev() {
+        forget_other_spellings(&mut merged, &layer);
         merge(&mut merged, layer, "");
     }
     merged
@@ -950,19 +1010,167 @@ fn anchor_list(table: &mut toml::Table, key: &str, prefix: &str, place: fn(&str,
 pub(crate) fn schema_settings(
     start: &Path,
     explicit: Option<&Path>,
-) -> Result<(crate::schema::SchemaConfig, PathBuf)> {
+) -> Result<(Result<crate::schema::SchemaConfig>, PathBuf)> {
     let Layers { root, files } = layers(start, explicit)?;
-    Ok((section(files, "schema"), root))
+    Ok((
+        section(files, "schema").map(Option::unwrap_or_default),
+        root,
+    ))
 }
 
-fn section<T: Default + serde::de::DeserializeOwned>(
+const TABLES: &[&str] = &[
+    "agents",
+    "audit",
+    "audit.web",
+    "audit.web.budgets",
+    "audit.web.budgets.desktop",
+    "audit.web.budgets.desktop.resources.*",
+    "audit.web.budgets.mobile",
+    "audit.web.budgets.mobile.resources.*",
+    "audit.web.budgets.resources.*",
+    "audit.web.group-budgets.*",
+    "audit.web.group-budgets.*.desktop",
+    "audit.web.group-budgets.*.desktop.resources.*",
+    "audit.web.group-budgets.*.mobile",
+    "audit.web.group-budgets.*.mobile.resources.*",
+    "audit.web.group-budgets.*.resources.*",
+    "audit.web.page-budgets.*",
+    "audit.web.page-budgets.*.desktop",
+    "audit.web.page-budgets.*.desktop.resources.*",
+    "audit.web.page-budgets.*.mobile",
+    "audit.web.page-budgets.*.mobile.resources.*",
+    "audit.web.page-budgets.*.resources.*",
+    "audit.web.regression",
+    "audit.web.site-budgets",
+    "audit.web.site-budgets.desktop",
+    "audit.web.site-budgets.desktop.resources.*",
+    "audit.web.site-budgets.mobile",
+    "audit.web.site-budgets.mobile.resources.*",
+    "audit.web.site-budgets.resources.*",
+    "audit.web.static",
+    "audit.web.static.limits",
+    "check",
+    "ci",
+    "custom.[]",
+    "daemon",
+    "doctor",
+    "doctor.packs.[]",
+    "env",
+    "env.vars.*",
+    "files",
+    "fix",
+    "fmt",
+    "fmt.css",
+    "fmt.go",
+    "fmt.graphql",
+    "fmt.html",
+    "fmt.java",
+    "fmt.javascript",
+    "fmt.json",
+    "fmt.markdown",
+    "fmt.overrides.[]",
+    "fmt.overrides.[].options",
+    "fmt.python",
+    "fmt.shell",
+    "fmt.toml",
+    "fmt.yaml",
+    "hooks.*",
+    "hooks.*.commands.[]",
+    "hooks.*.conventional",
+    "i18n",
+    "i18n.extract",
+    "i18n.translate",
+    "i18n.translate.agents.*",
+    "i18n.usage",
+    "limits",
+    "lint",
+    "lint.cpp",
+    "lint.java",
+    "lint.links",
+    "lint.protobuf",
+    "lint.terraform",
+    "loc",
+    "overrides.[]",
+    "overrides.[].rules.*",
+    "pipelines.*",
+    "ruby",
+    "rules.*",
+    "schema",
+    "schema.mappings.[]",
+    "schema.rules.[]",
+    "schema.rules.[].shape.*",
+    "schema.rules.[].shape.*.items",
+    "schema.rules.[].shape.*.keys",
+    "schema.rules.[].shape.*.of.[]",
+    "schema.rules.[].shape.*.shape.*",
+    "spell",
+    "sql",
+    "tasks.*",
+];
+
+fn is_a_table(path: &[&str]) -> bool {
+    TABLES.iter().any(|known| {
+        let mut parts = known.split('.');
+        let mut path = path.iter();
+        path.by_ref().all(|key| {
+            let part = parts.next();
+            part == Some(key) || part == Some("*")
+        }) && parts.next().is_none()
+    })
+}
+
+fn refuse_lists<'t>(table: &'t toml::Table, path: &mut Vec<&'t str>) -> Result<()> {
+    for (key, value) in table {
+        path.push(key);
+        refuse_list(value, path)?;
+        _ = path.pop();
+    }
+    Ok(())
+}
+
+fn refuse_list<'t>(value: &'t toml::Value, path: &mut Vec<&'t str>) -> Result<()> {
+    match value {
+        toml::Value::Table(table) => refuse_lists(table, path),
+        toml::Value::Array(_) if is_a_table(path) => {
+            let place = path.join(".").replace(".[]", "");
+            bail!("invalid type: a list, expected a table in [{place}]")
+        }
+        toml::Value::Array(items) => {
+            path.push("[]");
+            for item in items {
+                refuse_list(item, path)?;
+            }
+            _ = path.pop();
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn section<T: serde::de::DeserializeOwned>(
     files: Vec<(PathBuf, Result<toml::Table>)>,
     name: &str,
-) -> T {
-    merged(files.into_iter().filter_map(|(_, table)| table.ok()))
-        .remove(name)
-        .and_then(|section| section.try_into().ok())
-        .unwrap_or_default()
+) -> Result<Option<T>> {
+    let origin = files.first().map(|(origin, _)| origin.clone());
+    let tables = files
+        .into_iter()
+        .map(|(_, table)| table)
+        .collect::<Result<Vec<_>>>()?;
+    let Some(section) = merged(tables.into_iter()).remove(name) else {
+        return Ok(None);
+    };
+    refuse_list(&section, &mut vec![name])?;
+    section
+        .try_into()
+        .map(Some)
+        .map_err(|error: toml::de::Error| {
+            let origin = origin.unwrap_or_default();
+            anyhow::anyhow!(
+                "invalid [{name}] in {}: {}",
+                dunce::simplified(&origin).display(),
+                one_line(&error)
+            )
+        })
 }
 
 fn one_line(error: &toml::de::Error) -> String {
@@ -998,7 +1206,7 @@ fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
         } else {
             format!("{prefix}.{key}")
         };
-        if key == "root" && prefix.is_empty() {
+        if key == "root" && prefix.is_empty() && value.is_bool() {
             continue;
         }
         match (base.get_mut(&key), value) {
@@ -1031,6 +1239,42 @@ pub(crate) fn one_or_many<'de, D: Deserializer<'de>>(
         OneOrMany::One(one) => vec![one],
         OneOrMany::Many(many) => many,
     })
+}
+
+fn patterns<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    named_files(Vec::deserialize(deserializer)?)
+}
+
+pub(crate) fn one_or_more<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    named_files(one_or_many(deserializer)?)
+}
+
+pub(crate) fn filled<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    if text.is_empty() {
+        return Err(serde::de::Error::custom("an empty text"));
+    }
+    Ok(text)
+}
+
+fn globs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    no_empty_glob(Vec::deserialize(deserializer)?)
+}
+
+fn named_files<E: serde::de::Error>(files: Vec<String>) -> Result<Vec<String>, E> {
+    if files.is_empty() {
+        return Err(E::custom("an empty list of files, which matches no file"));
+    }
+    no_empty_glob(files)
+}
+
+fn no_empty_glob<E: serde::de::Error>(files: Vec<String>) -> Result<Vec<String>, E> {
+    if files.iter().any(|file| file.trim().is_empty()) {
+        return Err(E::custom("an empty glob, which matches no file"));
+    }
+    Ok(files)
 }
 
 pub(crate) fn schema() -> serde_json::Value {
@@ -1093,6 +1337,9 @@ pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
 fn compile_globset(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for pattern in patterns {
+        if pattern.trim().is_empty() {
+            bail!("a glob may not be empty: it matches no file");
+        }
         let stays_in_folder = from_its_folder(pattern).is_some();
         for glob in exclude_globs(pattern) {
             let glob = GlobBuilder::new(&glob)
