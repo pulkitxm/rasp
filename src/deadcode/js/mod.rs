@@ -3961,3 +3961,32 @@ pub(crate) fn root_of(start: &Path) -> Result<PathBuf> {
 pub(crate) fn plugin_count() -> usize {
     plugins::count()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_belongs_to_the_deepest_workspace_above_it() {
+        let workspaces: Vec<Ws> = ["/r", "/r/packages/a", "/r/packages/a/b", "/r/packages/ab"]
+            .into_iter()
+            .map(|dir| Ws {
+                dir: PathBuf::from(dir),
+                ..Ws::default()
+            })
+            .collect();
+        let dirs = Dirs::of(&workspaces);
+        for (path, owner) in [
+            ("/r/x.ts", Some(0)),
+            ("/r/packages/x.ts", Some(0)),
+            ("/r/packages/a/x.ts", Some(1)),
+            ("/r/packages/a/b/c/x.ts", Some(2)),
+            ("/r/packages/ab/x.ts", Some(3)),
+            ("/other/x.ts", None),
+        ] {
+            assert_eq!(dirs.owner(Path::new(path)), owner, "{path}");
+        }
+        let above: Vec<usize> = dirs.above(Path::new("/r/packages/a/b")).collect();
+        assert_eq!(above, [2, 1, 0], "the nearest first");
+    }
+}

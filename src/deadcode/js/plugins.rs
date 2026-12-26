@@ -245,3 +245,24 @@ pub(crate) fn enabled(
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plugins_share_the_expressions_that_enable_them() {
+        let mut expressions = 0;
+        for plugin in PLUGINS.iter() {
+            let written = plugin
+                .enablers
+                .iter()
+                .filter(|name| name.starts_with('/') && name.ends_with('/'))
+                .count();
+            assert_eq!(plugin.enabling.len(), written, "{}", plugin.name);
+            assert!(Arc::ptr_eq(&plugin.enabling, &plugin.clone().enabling));
+            expressions += written;
+        }
+        assert!(expressions > 0, "some plugins are enabled by an expression");
+    }
+}
