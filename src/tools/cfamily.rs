@@ -559,8 +559,11 @@ fn stamp(path: &Path) -> Option<u128> {
 fn folder_stamp(path: &Path) -> Option<u128> {
     let mut states = vec![format!("{:?}", stamp(path)?)];
     let mut names = 0_u128;
-    let links = rasp_write::list(path)
-        .ok()?
+    let entries = match rasp_write::list(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotADirectory => return None,
+        entries => entries.unwrap_or_default(),
+    };
+    let links = entries
         .into_iter()
         .inspect(|entry| {
             let name = entry.file_name();

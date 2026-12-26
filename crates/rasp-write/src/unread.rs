@@ -27,7 +27,7 @@ pub fn is_absent(error: &io::Error) -> bool {
     )
 }
 
-fn is_closed(folder: &Path) -> bool {
+pub fn is_closed(folder: &Path) -> bool {
     let inside = std::fs::symlink_metadata(folder.join("."));
     inside.is_err_and(|error| error.kind() == ErrorKind::PermissionDenied)
 }

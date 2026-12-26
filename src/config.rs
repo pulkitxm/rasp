@@ -26,10 +26,12 @@ pub(crate) fn names_a_file(name: &OsStr) -> bool {
             .is_some_and(|name| is_config_name(name, cfg!(any(target_os = "macos", windows))))
 }
 
+fn is_there(file: &Path) -> bool {
+    rasp_write::is_there(file) && !file.parent().is_some_and(rasp_write::is_closed)
+}
+
 pub(crate) fn has_file(dir: &Path) -> bool {
-    FILE_NAMES
-        .iter()
-        .any(|name| rasp_write::is_there(&dir.join(name)))
+    FILE_NAMES.iter().any(|name| is_there(&dir.join(name)))
 }
 
 pub(crate) fn is_config_name(name: &str, case_insensitive: bool) -> bool {
@@ -429,7 +431,7 @@ fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
         if let Some(candidate) = FILE_NAMES
             .iter()
             .map(|name| current.join(name))
-            .find(|candidate| rasp_write::is_there(candidate))
+            .find(|candidate| is_there(candidate))
         {
             let text = crate::engine::read_text(&candidate)
                 .with_context(|| format!("cannot read {}", candidate.display()))?;
@@ -670,7 +672,7 @@ impl Tree {
         let own = FILE_NAMES
             .iter()
             .map(|name| dir.join(name))
-            .find(|candidate| rasp_write::is_there(candidate));
+            .find(|candidate| is_there(candidate));
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, above.as_deref()) => {
                 Arc::new(Self::layered(dir, file, above.as_deref())?)
