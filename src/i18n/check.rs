@@ -452,6 +452,21 @@ pub(crate) fn load(
             doc_source.as_deref(),
             &counts,
         );
+        if bundle.kind == Kind::Po {
+            for namespace in locales
+                .get_mut(&source)
+                .iter_mut()
+                .flat_map(|n| n.values_mut())
+            {
+                for located in namespace.entries.values_mut() {
+                    if let Some(reference) = &located.entry.reference
+                        && located.entry.message.is_empty()
+                    {
+                        located.entry.message = reference.clone();
+                    }
+                }
+            }
+        }
         loaded.push(LoadedBundle {
             bundle: bundle.clone(),
             source,
@@ -753,21 +768,25 @@ fn without_count(names: &mut Vec<String>) {
 pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>) -> Vec<Finding> {
     let locale = reading.locale;
     let mut out = Vec::new();
-    if target.is_empty() {
+    if target.is_empty() && !source.is_empty() {
         out.push(Finding {
             rule: "empty-value",
             message: "translation is empty".to_owned(),
         });
+    }
+    if target.is_empty() || source.is_empty() {
         return out;
     }
     match (source, target) {
         (Message::Plural(src), Message::Plural(tgt)) => {
             let numeric = tgt.keys().all(|k| k.chars().all(|c| c.is_ascii_digit()));
             if numeric {
-                let expected = reading
-                    .nplurals
-                    .unwrap_or_else(|| plural::categories(locale).len());
-                if tgt.len() != expected {
+                let categories = plural::categories(locale);
+                let expected = reading.nplurals.unwrap_or(categories.len());
+                let is_gettext_count = reading.nplurals.is_none()
+                    && categories.contains(&"many")
+                    && tgt.len() + 1 == expected;
+                if tgt.len() != expected && !is_gettext_count {
                     out.push(Finding {
                         rule: "plural-forms",
                         message: format!(

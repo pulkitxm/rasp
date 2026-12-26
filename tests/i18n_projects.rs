@@ -258,6 +258,29 @@ fn a_regional_overlay_is_not_the_source() {
 }
 
 #[test]
+fn a_lingui_catalog_reads_its_msgid_as_the_source() {
+    let folder = project(&[
+        (
+            "package.json",
+            "{\"dependencies\": {\"@lingui/core\": \"5.0.0\"}}",
+        ),
+        (
+            "src/locales/en/messages.po",
+            "msgid \"\"\nmsgstr \"\"\n\nmsgid \"Hello {name}\"\nmsgstr \"\"\n",
+        ),
+        (
+            "src/locales/fr/messages.po",
+            "msgid \"\"\nmsgstr \"\"\n\nmsgid \"Hello {name}\"\nmsgstr \"Bonjour {nom}\"\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(of(&found, "empty-value"), Vec::<String>::new(), "{found:?}");
+    let mismatches = of(&found, "placeholder-mismatch");
+    assert_eq!(mismatches.len(), 1, "{found:?}");
+    assert!(mismatches[0].contains("`{name}`"), "{found:?}");
+}
+
+#[test]
 fn a_vue_message_with_several_forms_is_compared_by_form() {
     let folder = project(&[
         ("package.json", VUE),
@@ -301,6 +324,28 @@ fn a_rails_file_belongs_to_the_locale_it_names() {
     assert_eq!(missing.len(), 2, "{found:?}");
     assert!(missing[0].contains("sk is missing `hello`"), "{found:?}");
     assert!(missing[1].contains("tl is missing `hello`"), "{found:?}");
+}
+
+#[test]
+fn a_value_that_the_source_leaves_empty_may_be_empty() {
+    let en = "en:\n  date:\n    order:\n    - ~\n    - Day\n  number:\n    delimiter: \"\"\n  title: Title\n";
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        ("config/locales/en.yml", en),
+        (
+            "config/locales/de.yml",
+            "de:\n  date:\n    order:\n    - ~\n    - Tag\n  number:\n    delimiter: \"\"\n  title: \"\"\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(
+        of(&found, "empty-value"),
+        [
+            "config/locales/de.yml:8 `title`: translation is empty",
+            "config/locales/en.yml:7 `number.delimiter` has an empty source message"
+        ],
+        "{found:?}"
+    );
 }
 
 #[test]
