@@ -585,3 +585,26 @@ fn a_generated_file_fails_only_for_a_correction_that_the_built_in_cops_would_mak
         assert_eq!(left, source);
     }
 }
+
+#[test]
+fn a_blank_file_loses_its_spare_lines() {
+    for (before, after) in [("\n\n", "\n"), ("  \n\n\n", "\n"), ("\n", "\n")] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::write(dir.path().join("a.rb"), before).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "a.rb"])
+            .current_dir(dir.path())
+            .env_remove("RASP_RUBOCOP")
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let said =
+            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{said}");
+        assert!(!said.contains("would empty it"), "{said}");
+        let left = std::fs::read_to_string(dir.path().join("a.rb")).unwrap();
+        assert_eq!(left, after, "{before:?}: {said}");
+    }
+}

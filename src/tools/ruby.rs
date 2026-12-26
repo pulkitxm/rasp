@@ -1126,7 +1126,7 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Correcte
     let Some(output) = &outcome.output else {
         return Ok(None);
     };
-    if output.trim().is_empty() {
+    if output.trim().is_empty() && !text.trim().is_empty() {
         bail!("left unchanged, because the corrections would empty it");
     }
     if encoding::changes(&text, output) {
