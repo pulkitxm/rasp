@@ -107,3 +107,25 @@ fn a_finding_names_the_line_of_its_own_list_item() {
         "{found:?}"
     );
 }
+
+#[test]
+fn only_the_schema_key_at_the_top_names_the_schema() {
+    let strict = r#"{"properties": {"$schema": {}, "a": {"type": "integer"}}, "additionalProperties": false}"#;
+    let found = validate(
+        &[
+            ("s.json", strict),
+            ("one.json", "{\"a\": \"x\", \"$schema\": \"./s.json\"}\n"),
+            (
+                "nested.json",
+                "{\n  \"config\": {\n    \"$schema\": \"./s.json\",\n    \"b\": 1\n  }\n}\n",
+            ),
+            (
+                "nested.toml",
+                "name = \"x\"\n[config]\n\"$schema\" = \"./s.json\"\n",
+            ),
+        ],
+        &[],
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("one.json:1 /a:"), "{found:?}");
+}

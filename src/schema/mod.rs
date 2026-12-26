@@ -254,7 +254,7 @@ fn catalog_entries(value: &Value) -> Vec<(Vec<GlobMatcher>, Vec<GlobMatcher>, St
 }
 
 static JSON: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(?m)^\s*\{?\s*["']?\$schema["']?\s*:\s*["']([^"']+)["']"#).ok());
+    LazyLock::new(|| Regex::new(r#"["'{,\s]\$schema["']?\s*:\s*["']([^"']+)["']"#).ok());
 static YAML: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(?m)^["']?\$schema["']?\s*:\s*["']?([^"'\s#]+)"#).ok());
 static TOML: LazyLock<Option<Regex>> =
@@ -288,7 +288,14 @@ fn discover_reference(text: &str, syntax: Syntax) -> Option<String> {
         Syntax::Toml => &TOML,
     };
     let found = regex.as_ref()?.captures(text)?.get(1)?.as_str().trim();
-    (!found.is_empty()).then(|| found.to_owned())
+    let named = match parse_documents(text, syntax) {
+        Ok(documents) => {
+            let first = documents.first().and_then(|first| first.get("$schema"));
+            first.and_then(Value::as_str)?.trim().to_owned()
+        }
+        Err(_) => found.to_owned(),
+    };
+    (!named.is_empty()).then_some(named)
 }
 
 fn resolve_reference(reference: &str, base_dir: &Path) -> String {
