@@ -2662,7 +2662,7 @@ fn starts_a_reason(word: &str) -> bool {
         .is_some_and(|rest| !rest.starts_with(belongs_to_a_name))
 }
 
-fn separates(c: char) -> bool {
+const fn separates(c: char) -> bool {
     c.is_whitespace() || c == ','
 }
 
@@ -2752,10 +2752,10 @@ fn line_suppressions<'a>(
             words.clear();
             added = [0; 2];
         }
-        let names = named.words.iter().filter(|(_, word)| is_rule_name(word));
+        let of_rules = named.words.iter().filter(|(_, word)| is_rule_name(word));
         found
             .names
-            .extend(names.map(|(start, word)| *start..start + word.len()));
+            .extend(of_rules.map(|(start, word)| *start..start + word.len()));
         words.extend(named.words);
         let suppressed = found.lines.entry(line + usize::from(next)).or_default();
         suppressed.every_rule |= named.is_everything && !is_cut;
