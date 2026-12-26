@@ -308,8 +308,10 @@ pub(crate) fn worker_threads() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
+    let threads = worker_threads();
+    rasp_write::has_space_for(threads, STACK_SIZE).map_err(|error| error.to_string())?;
     rayon::ThreadPoolBuilder::new()
-        .num_threads(worker_threads())
+        .num_threads(threads)
         .stack_size(STACK_SIZE)
         .build()
         .map_err(|error| error.to_string())

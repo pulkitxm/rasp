@@ -81,7 +81,9 @@ fn family_of(system: &mut System, first: Pid) -> Family {
             .filter(|(_, process)| {
                 process
                     .parent()
-                    .is_some_and(|pid| family.contains_key(&pid))
+                    .filter(|pid| family.contains_key(pid))
+                    .and_then(|pid| system.process(pid))
+                    .is_some_and(|parent| parent.start_time() <= process.start_time())
             })
             .map(|(pid, process)| (*pid, process.accumulated_cpu_time()))
             .collect();

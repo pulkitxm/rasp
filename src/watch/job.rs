@@ -23,6 +23,7 @@ const MOST_RESTARTS: usize = 3;
 pub(super) struct Job {
     pub(super) whole: Option<Whole>,
     pub(super) restarts: usize,
+    pub(super) is_awaited: bool,
     delta: Delta,
     foreign: BTreeSet<PathBuf>,
     late: BTreeSet<PathBuf>,
@@ -131,6 +132,7 @@ impl Job {
 
     pub(super) fn follow(&mut self, later: Self) {
         self.whole = self.whole.or(later.whole);
+        self.is_awaited |= later.is_awaited;
         self.add(later.delta, later.foreign, later.late);
     }
 }

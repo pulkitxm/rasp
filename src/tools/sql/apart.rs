@@ -286,6 +286,7 @@ fn answer_all() -> Result<(), Error> {
     let waiting = Arc::new(Mutex::new(waiting));
     let start_a_worker = || {
         let waiting = Arc::clone(&waiting);
+        rasp_write::has_space_for(1, crate::fmt::STACK_SIZE)?;
         let worker = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
         worker.spawn(move || answer_each(&waiting)).map(drop)
     };

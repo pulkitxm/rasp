@@ -587,6 +587,29 @@ fn files_are_checked_and_not_written_while_git_works() {
 }
 
 #[test]
+fn a_rust_file_that_is_saved_while_git_works_is_fixed_afterwards() {
+    let source = |body: &str| format!("pub fn one() -> i32 {{\n    {body}\n}}\n");
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", &source("return 1;")),
+    ]);
+    std::fs::remove_dir_all(project.path(".git")).unwrap();
+    project.git(&["init", "-q"]);
+    let mut watch = project.watch(&["--fix", "--only", "lint"]);
+    drop(watch.whole_project());
+    let lock = project.path(".git/index.lock");
+    std::fs::write(&lock, "").unwrap();
+    project.write("src/lib.rs", &source("return 2;"));
+    drop(watch.until(|summary| summary.has("depend on it")));
+    assert_eq!(project.read("src/lib.rs"), source("return 2;"));
+    std::fs::remove_file(lock).unwrap();
+    until_it_reads(&project, &mut watch, "src/lib.rs", &source("2"));
+}
+
+#[test]
 fn a_file_that_holds_its_own_output_is_not_watched() {
     let project = Project::new(&[("a.js", "debugger;\n")]);
     let mut watch = ready(&project, CHECK);

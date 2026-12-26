@@ -130,6 +130,7 @@ impl Own {
                 _ = self.written.insert(path.clone(), last.content);
                 _ = self.unsettled.given_up.insert(path);
             } else {
+                _ = self.written.remove(&path);
                 _ = self.unsettled.later.insert(path);
             }
         }
