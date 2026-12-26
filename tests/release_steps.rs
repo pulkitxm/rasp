@@ -221,6 +221,26 @@ fn checksums_name_no_package_that_was_not_uploaded() {
     release.sums_are_right();
 }
 
+#[test]
+fn signed_packages_that_were_attached_in_part_are_attached_again() {
+    let release = Release::new();
+    let attach = step(
+        "site.yml",
+        "repositories",
+        "Attach the signed packages to the release",
+    );
+    write(&release.path("packages/rasp_9.9.9-1_amd64.deb"), "one");
+    write(&release.path("packages/rasp_9.9.9-1_arm64.deb"), "one");
+    write(&release.path("broken"), "rasp_9.9.9-1_arm64.deb");
+    assert!(!release.run(&attach).status.success());
+    std::fs::remove_file(release.path("broken")).unwrap();
+    write(&release.path("packages/rasp_9.9.9-1_amd64.deb"), "two");
+    let output = release.run(&attach);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(read(&release.path("assets/rasp_9.9.9-1_amd64.deb")), "two");
+    assert_eq!(read(&release.path("assets/rasp_9.9.9-1_arm64.deb")), "one");
+}
+
 const PUKBOT: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 command="$1 $2"
