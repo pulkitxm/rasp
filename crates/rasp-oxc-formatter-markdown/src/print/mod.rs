@@ -24,6 +24,8 @@ pub use pairing::Mark;
 mod parts;
 pub mod python_block;
 mod table;
+mod tag_data;
+pub use tag_data::liquid_ends;
 mod text;
 
 pub type MarkdownFormatter<'buf, 'a> = Formatter<'buf, 'a, MarkdownFormatContext<'a>>;

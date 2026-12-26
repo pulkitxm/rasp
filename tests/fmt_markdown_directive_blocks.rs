@@ -149,3 +149,40 @@ fn many_directives_left_open_are_formatted_and_too_deep_ones_refused() {
     let kept = std::fs::read_to_string(dir.path().join("a.md")).unwrap();
     assert_eq!(kept, source);
 }
+
+#[test]
+fn an_indented_directive_line_does_not_move_the_lines_below_it() {
+    for (source, expected) in [
+        (
+            " :::code a=\"b\":::\n\n```text\n    c\n```\n\n- d\n  - e\n",
+            ":::code a=\"b\":::\n\n```text\n    c\n```\n\n- d\n  - e\n",
+        ),
+        (
+            "- a\n\n   :::image b:::\n\n  ```text\n      c\n  ```\n",
+            "- a\n\n  :::image b:::\n\n  ```text\n      c\n  ```\n",
+        ),
+        (
+            ":::row:::\n   :::column a:::\n      b\n   :::column-end:::\n:::row-end:::\n\n- c\n  - d\n",
+            ":::row:::\n:::column a:::\nb\n:::column-end:::\n:::row-end:::\n\n- c\n  - d\n",
+        ),
+        (
+            "  :::note\n\n  * a\n    :::\n\n* b\n  * c\n",
+            ":::note\n\n- a\n  :::\n\n- b\n  - c\n",
+        ),
+        (
+            "  :::note\n* a\n    :::\n\n* b\n  * c\n",
+            ":::note\n\n- a\n  :::\n\n- b\n  - c\n",
+        ),
+        (
+            "::::{a}\n1. b\n    ::::{c}\n    d\n    ::::\n\n   e\n::::\n",
+            "::::{a}\n1. b\n    ::::{c}\n    d\n    ::::\n\n   e\n::::\n",
+        ),
+        ("*\n  ::: tip\n  a\n  :::\n", "- ::: tip\n  a\n  :::\n"),
+        (
+            " ::: tip\n\n * a\n\n ```text\n   b\n ```\n\n :::\n",
+            "::: tip\n\n- a\n\n```text\n  b\n```\n\n:::\n",
+        ),
+    ] {
+        assert_formats("{}", source, expected);
+    }
+}

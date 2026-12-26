@@ -55,3 +55,11 @@ fn code_blocks_with_other_names_stay() {
         assert_eq!(formatted(&text), text);
     }
 }
+
+#[test]
+fn code_blocks_whose_name_belongs_to_another_language_stay_as_written() {
+    for name in ["syntax", "Syntax", "inc", "scd", "yy", "ice"] {
+        let text = format!("```{name}\nGet-Item\n    [-Path <string>]\n    [-Force]\n```\n");
+        assert_eq!(formatted(&text), text);
+    }
+}

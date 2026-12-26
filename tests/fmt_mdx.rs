@@ -221,10 +221,7 @@ fn a_comment_over_several_lines_is_kept() {
 #[test]
 fn a_file_that_would_read_differently_is_left_alone() {
     let reason = "formatting it would change what MDX reads";
-    assert_kept(
-        "#   Title\n\n<Note>\n  ```js\n  a\n\n  b\n  ```\n</Note>\n",
-        reason,
-    );
+    assert_kept("#   Title\n\n*Astro**\n", reason);
 }
 
 #[test]
@@ -441,6 +438,81 @@ fn a_loose_list_with_a_tag_stays_loose() {
     ] {
         assert_eq!(formatted(text), text, "{text:?}");
     }
+}
+
+#[test]
+fn a_line_that_holds_only_a_tag_ends_the_list_above_it() {
+    for (source, expected) in [
+        (
+            "<Steps>\n\n1. a\n\n2. b\n</Steps>\n",
+            "<Steps>\n\n1. a\n\n2. b\n\n</Steps>\n",
+        ),
+        (
+            "- a\n\n- b\n<Tab\n  name=\"x\"\n/>\n\ntext\n",
+            "- a\n\n- b\n\n<Tab name=\"x\" />\n\ntext\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn code_and_lists_directly_below_a_tag_stay_whole() {
+    for (source, expected) in [
+        (
+            "<Tab>\n  <Item>\n  ```sh\n  a\n\n  # b\n  c\n  ```\n  </Item>\n</Tab>\n",
+            "<Tab>\n  <Item>\n\n```sh\na\n\n# b\nc\n```\n\n  </Item>\n</Tab>\n",
+        ),
+        (
+            "#   Title\n\n<Note>\n  ```js\n  a\n\n  b\n  ```\n</Note>\n",
+            "# Title\n\n<Note>\n\n```js\na;\n\nb;\n```\n\n</Note>\n",
+        ),
+        (
+            "<Steps>\n1. a\n\n   - b\n\n2. c\n\n</Steps>\n",
+            "<Steps>\n\n1. a\n\n   - b\n\n2. c\n\n</Steps>\n",
+        ),
+        (
+            "<Tree>\n- a\n  - b\n</Tree>\n",
+            "<Tree>\n- a\n  - b\n</Tree>\n",
+        ),
+        (
+            "<Tab>\n```sh\na\n```\n</Tab>\n",
+            "<Tab>\n```sh\na\n```\n</Tab>\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn the_opening_line_of_code_is_kept_as_written() {
+    for line in [
+        "```txt /f\\(.*\\)/ {1}",
+        "```txt title=\"a &amp; b\"",
+        "```txt title=\"a\" ",
+    ] {
+        let text = format!("{line}\nx\n```\n");
+        assert_eq!(
+            formatted(&format!("*  a\n\n{text}")),
+            format!("- a\n\n{text}"),
+            "{line:?}"
+        );
+    }
+    assert_eq!(formatted("```txt \nx\n```\n"), "```txt\nx\n```\n");
+}
+
+#[test]
+fn a_tag_directly_below_a_nested_list_stays_on_its_line() {
+    let tag = format!("<B src=\"{}\" alt=\"c\" width=\"d\" />", "a".repeat(80));
+    let text = format!("- a\n  1. b\n     c\n  {tag}\n");
+    assert_eq!(formatted(&text), text);
+}
+
+#[test]
+fn a_numbered_list_behind_tabs_below_a_tag_stays_a_list() {
+    let line = "word ".repeat(12);
+    let text = format!("<A>\n\t1. {line}b\n\t2. {line}c\n</A>\n");
+    assert_eq!(formatted(&text), text);
 }
 
 #[test]
