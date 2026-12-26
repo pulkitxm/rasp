@@ -798,6 +798,14 @@ impl Run {
             .filter(|_| self.partial || self.failure.is_none())
     }
 
+    fn doubt(&self) -> Option<String> {
+        self.found
+            .iter()
+            .filter(|_| self.failure.is_none())
+            .find(|item| item.severity == Severity::Error && is_doubtful(&item.rule))
+            .map(|item| format!("{}:{}: {}", item.path, item.line, item.message))
+    }
+
     fn reads(&self) -> Result<(), &str> {
         let failed = self.failure.as_deref().filter(|_| !self.partial);
         failed.or(self.error.as_deref()).map_or(Ok(()), Err)
@@ -1017,7 +1025,7 @@ impl Tidy<'_> {
                 }
                 own = run.after(own.consulted());
                 own.cpp = cpp;
-                return self.read_in_a_source(own, rel, flags).map(Run::or_first);
+                return self.read_with_its_error(own, rel, flags);
             }
         }
         let includers = (first_as_cpp && own.errors_only_in_cpp() > 0)
@@ -1030,7 +1038,11 @@ impl Tidy<'_> {
         let may_be_c = includers.as_ref().is_some_and(is_free_of_cpp) && is_all_seen_by_c(&path);
         own.includers = own.includers.or_else(|| includers.clone());
         if own.compile_error().is_none() && !may_be_c || own.refusal.is_some() {
-            return Ok(own.or_first());
+            return match own.doubt().filter(|_| is_header(rel)) {
+                Some(error) => self.read_in_a_source(own, rel, flags, &error),
+                None => Ok(own),
+            }
+            .map(Run::or_first);
         }
         let mut stopped = None;
         if first_as_cpp {
@@ -1093,7 +1105,7 @@ impl Tidy<'_> {
             }
         }
         let own = own.left_open(stopped.as_deref());
-        self.read_in_a_source(own, rel, flags).map(Run::or_first)
+        self.read_with_its_error(own, rel, flags)
     }
 
     fn objective(&self, request: Request<'_>) -> Option<&'static str> {
@@ -1172,11 +1184,16 @@ impl Tidy<'_> {
         Ok(run)
     }
 
-    fn read_in_a_source(&self, mut own: Run, rel: &str, flags: Flags) -> Result<Run> {
+    fn read_with_its_error(&self, own: Run, rel: &str, flags: Flags) -> Result<Run> {
+        match own.compile_error().map(str::to_owned) {
+            Some(error) => self.read_in_a_source(own, rel, flags, &error),
+            None => Ok(own),
+        }
+        .map(Run::or_first)
+    }
+
+    fn read_in_a_source(&self, mut own: Run, rel: &str, flags: Flags, error: &str) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
-        let Some(error) = own.compile_error().map(str::to_owned) else {
-            return Ok(own);
-        };
         let missing = flags == Flags::Alone && error.contains("file not found");
         let sources = if missing {
             Vec::new()
