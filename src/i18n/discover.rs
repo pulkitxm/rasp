@@ -6,7 +6,7 @@ use regex::Regex;
 
 use super::config::I18nConfig;
 use super::formats::Kind;
-use super::plural::is_locale;
+use super::plural::{is_locale, language};
 
 pub(crate) const LOCALE_TOKEN: &str = "{locale}";
 pub(crate) const NAMESPACE_TOKEN: &str = "{namespace}";
@@ -551,7 +551,7 @@ fn source_hint(root: &Path, files: &[(PathBuf, String)]) -> Option<String> {
         r#"defaultLocale['"]?\s*[:=]\s*['"]([A-Za-z_-]+)['"]"#,
         r#"fallbackLng['"]?\s*[:=]\s*\[?\s*['"]([A-Za-z_-]+)['"]"#,
         r#"fallbackLocale['"]?\s*[:=]\s*['"]([A-Za-z_-]+)['"]"#,
-        r"default_locale\s*=\s*:([A-Za-z_]+)",
+        r#"(?m)^[^#\n]*default_locale\s*=\s*:?['"]?([A-Za-z_-]+)"#,
     ];
     let regexes: Vec<Regex> = patterns.iter().filter_map(|p| Regex::new(p).ok()).collect();
     let names = [
@@ -637,7 +637,9 @@ pub(crate) fn resolve_source(
         return source;
     }
     if let Some(source) = hint.and_then(present) {
-        return source;
+        let size = |code: &String| counts.get(code).copied().unwrap_or_default();
+        let base = present(&language(&source)).filter(|base| size(base) > size(&source));
+        return base.unwrap_or(source);
     }
     for code in ["en", "en-US", "en_US", "en-GB", "en_GB"] {
         if let Some(found) = present(code) {

@@ -126,6 +126,32 @@ fn a_locale_without_messages_has_no_key_with_its_name() {
 }
 
 #[test]
+fn a_regional_overlay_is_not_the_source() {
+    let folder = project(&[
+        ("package.json", VUE),
+        (
+            "nuxt.config.ts",
+            "export default { defaultLocale: 'en-US' }\n",
+        ),
+        (
+            "locales/en.json",
+            "{\"color\": \"Colour\", \"home\": \"Home page\"}",
+        ),
+        ("locales/en-US.json", "{\"color\": \"Color\"}"),
+        ("locales/fr.json", "{\"color\": \"Couleur\"}"),
+    ]);
+    let found = check(folder.path());
+    let missing = of(&found, "missing-key");
+    assert!(
+        missing
+            .iter()
+            .any(|line| line.contains("fr is missing `home`")),
+        "{found:?}"
+    );
+    assert_eq!(of(&found, "extra-key"), Vec::<String>::new(), "{found:?}");
+}
+
+#[test]
 fn a_rails_file_belongs_to_the_locale_it_names() {
     let folder = project(&[
         ("Gemfile", RAILS),
