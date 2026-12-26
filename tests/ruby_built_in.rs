@@ -460,6 +460,24 @@ fn a_config_that_rubocop_refuses_is_reported_once_with_exit_code_2() {
 }
 
 #[test]
+fn an_old_setting_is_reported_with_the_file_that_holds_it() {
+    let project = Project::new(&[
+        (".rubocop.yml", "inherit_from: old.yml\n"),
+        (
+            "old.yml",
+            "Lint/EndAlignment:\n  Enabled: false\nMetrics/LineLength:\n  Max: 90\n",
+        ),
+        ("a.rb", UGLY),
+    ]);
+    let told = "The `Lint/EndAlignment` cop has been moved to `Layout/EndAlignment`. (obsolete configuration found in old.yml, please update it)";
+    for args in [["lint", "."], ["fmt", "."]] {
+        let output = project.rasp(&args);
+        assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
+        assert!(shown(&output).contains(told), "{}", shown(&output));
+    }
+}
+
+#[test]
 fn a_refused_nested_config_stops_only_its_own_files() {
     let project = Project::new(&[
         ("Gemfile", ""),
