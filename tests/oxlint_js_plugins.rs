@@ -131,3 +131,21 @@ fn the_name_of_a_rule_reaches_the_terminal_as_text() {
     assert!(!text.contains('\u{1b}'), "{text}");
     assert_eq!(code, Some(0), "{text}");
 }
+
+#[test]
+fn the_place_of_a_project_does_not_decide_what_a_plugin_of_a_parent_does() {
+    let parent = r#"{ "jsPlugins": ["../plug.js"], "rules": { "plug/no-foo": "error" } }"#;
+    let child = r#"{ "rules": { "plug/no-bar": "error" } }"#;
+    for _ in 0..12 {
+        let dir = project("{}", "export const a = 1;\n");
+        for (name, config) in [("b", parent), ("b/c", child)] {
+            let folder = dir.path().join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(".oxlintrc.json"), config).unwrap();
+            std::fs::write(folder.join("a.js"), "export const a = 1;\n").unwrap();
+        }
+        let (code, text) = lint(dir.path(), &["."]);
+        assert!(text.contains("left out 2 rules"), "{text}");
+        assert_eq!(code, Some(0), "{text}");
+    }
+}
