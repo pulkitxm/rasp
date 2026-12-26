@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 
 use crate::until_it_reads;
-use crate::watching::Project;
+use crate::watching::{Project, Watch};
 
 const WRITES: &[&str] = &["--fix", "--fmt", "--only", "check"];
 
@@ -51,6 +51,26 @@ fn a_folder_that_takes_the_place_of_another_brings_its_own_config() {
     std::fs::rename(project.path("gen"), project.outside().join("old")).unwrap();
     std::fs::rename(new, project.path("gen")).unwrap();
     drop(watch.until(|summary| summary.names("gen/b.js:1:1")));
+}
+
+#[test]
+fn a_file_that_waits_is_fixed_after_the_project_root_moved() {
+    let project = Project::new(&[("sub/a.js", "let a;\n"), ("sub/b.js", "let b;\n")]);
+    std::fs::remove_dir_all(project.path(".git")).unwrap();
+    project.git(&["init", "-q"]);
+    let mut command = project.rasp(&["watch"]);
+    _ = command.args(WRITES).current_dir(project.path("sub"));
+    let mut watch = Watch::start(command);
+    drop(watch.next());
+    let lock = lock(&project);
+    project.write("sub/a.js", "debugger;\nlet  a;\n");
+    drop(watch.until(|summary| summary.names("a.js:1:1")));
+    project.write("sub/rasp.toml", "root = true\n");
+    watch.until_said("the project root is now");
+    drop(watch.until(|summary| summary.names("left a.js:1:1") || summary.names("a.js:1:1")));
+    std::fs::remove_file(lock).unwrap();
+    until_it_reads(&project, &mut watch, "sub/a.js", "debugger;\nlet a;\n");
+    assert_eq!(project.read("sub/b.js"), "let b;\n");
 }
 
 #[test]

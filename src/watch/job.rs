@@ -130,6 +130,10 @@ impl Job {
         self.late.extend(late);
     }
 
+    pub(super) fn fixed_later(&self) -> BTreeSet<PathBuf> {
+        depends::fixed_later(&self.foreign)
+    }
+
     pub(super) fn follow(&mut self, later: Self) {
         self.whole = self.whole.or(later.whole);
         self.is_awaited |= later.is_awaited;

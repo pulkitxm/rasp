@@ -194,8 +194,13 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
     stop::on_request(move || drop(stop.send(Message::Stop)))?;
     let cwd = std::env::current_dir()?.canonicalize()?;
     let _scratch = scratch::open()?;
+    let mut owed = BTreeSet::new();
     loop {
         let mut session = Session::open(args, cwd.clone(), send.clone())?;
+        session.unwritten = owed;
+        session
+            .unwritten
+            .retain(|path| session.tree.is_watched(path));
         let end = session.follow(&receive);
         let finished = session.is_finished();
         session.end_job(&receive);
@@ -203,7 +208,7 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
             session.screen.say(&failure.message)?;
         }
         match end? {
-            End::Moved => {}
+            End::Moved => owed = session.owed(),
             End::Stopped => return Ok(session.exit_code(finished)),
         }
     }
@@ -451,7 +456,11 @@ impl<'a> Session<'a> {
         if batch.is_empty() {
             return Ok(false);
         }
-        if self.is_another_folder()? || self.has_moved(&batch)? {
+        if self.is_another_folder()? {
+            return Ok(true);
+        }
+        if self.has_moved(&batch)? {
+            self.held.add(batch);
             return Ok(true);
         }
         if self.is_an_echo(&batch) {
@@ -658,12 +667,7 @@ impl<'a> Session<'a> {
 
     fn changed(&mut self, batch: &Batch) -> Result<()> {
         let started = Instant::now();
-        let arrived: BTreeSet<&Path> = batch
-            .paths
-            .iter()
-            .map(PathBuf::as_path)
-            .filter(|path| !self.tree.knows_folder(path))
-            .collect();
+        let arrived = self.arrived(batch);
         let mut delta = self.tree.update(&batch.paths, batch.lost)?;
         for path in self.tree.just_left_out() {
             self.screen.say(&format!(
@@ -781,6 +785,35 @@ impl<'a> Session<'a> {
         }
         lint.finish();
         Ok(())
+    }
+
+    fn arrived<'b>(&self, batch: &'b Batch) -> BTreeSet<&'b Path> {
+        batch
+            .paths
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|path| !self.tree.knows_folder(path))
+            .collect()
+    }
+
+    fn owed(&mut self) -> BTreeSet<PathBuf> {
+        if !self.args.writes() || identity(&self.tree.root) != self.identity {
+            return BTreeSet::new();
+        }
+        let unsettled = self.own().take_unsettled();
+        let mut owed = std::mem::take(&mut self.unwritten);
+        owed.extend(unsettled.later);
+        owed.extend(unsettled.again);
+        if self.args.fix && self.args.runs(Engine::Lint) {
+            owed.extend(self.pending.fixed_later());
+        }
+        let mut batch = std::mem::take(&mut self.held);
+        batch.add(std::mem::take(&mut self.again));
+        let arrived = self.arrived(&batch);
+        if let Ok(delta) = self.tree.update(&batch.paths, batch.lost) {
+            owed.extend(self.foreign(&delta.present(), &delta, &arrived));
+        }
+        owed
     }
 
     fn is_worth_a_summary(&self, difference: &Difference, is_awaited: bool) -> bool {
@@ -942,18 +975,19 @@ impl<'a> Session<'a> {
     }
 
     fn end_job(&mut self, receive: &Receiver<Message>) {
-        let Some(running) = self.running.take() else {
-            return;
-        };
-        running.cancel();
-        drop(running.join());
-
+        if let Some(running) = self.running.take() {
+            running.cancel();
+            let later = std::mem::take(&mut self.pending);
+            self.pending = running.join();
+            self.pending.follow(later);
+        }
         let mut stops = false;
         for message in self.waiting.drain(..).chain(receive.try_iter()) {
             match message {
                 Message::Stop => stops = true,
                 Message::Fixed(failed) => self.untold.extend(failed),
-                Message::Disk(_) | Message::Done(_) => {}
+                Message::Disk(event) => self.held.take(event),
+                Message::Done(_) => {}
             }
         }
         if stops {
