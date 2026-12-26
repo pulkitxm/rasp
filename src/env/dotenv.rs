@@ -159,11 +159,12 @@ pub(crate) fn parse(text: &str) -> (Vec<Entry>, Vec<ParseError>) {
                 (value, index)
             }
             Quoted::No => {
-                let cut = rest
-                    .find(" #")
-                    .or_else(|| rest.find("\t#"))
-                    .or_else(|| rest.find('#').filter(|at| *at == 0 && is_spaced))
-                    .unwrap_or(rest.len());
+                let is_comment = |at: &usize| {
+                    let before = rest.get(..*at).unwrap_or_default();
+                    before.ends_with([' ', '\t']) || *at == 0 && is_spaced
+                };
+                let cut = rest.match_indices('#').map(|(at, _)| at).find(is_comment);
+                let cut = cut.unwrap_or(rest.len());
                 (rest.get(..cut).unwrap_or(rest).trim().to_owned(), index)
             }
         };
