@@ -1,5 +1,7 @@
 use std::ops::Range;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use rustfix::Suggestion;
 
 use crate::lang::Lang;
@@ -94,11 +96,79 @@ fn is_a_module_elsewhere(item: &str) -> bool {
             .is_some_and(|item| names(item, "mod"))
 }
 
-fn imported(message: &str) -> impl Iterator<Item = &str> {
-    message.split('`').skip(1).step_by(2).filter_map(|path| {
-        let mut parts = path.rsplit([':', ' ']).filter(|part| !part.is_empty());
-        parts.find(|part| *part != "self")
-    })
+const TYPES_OF_STD: [&str; 34] = [
+    "Arc",
+    "AtomicBool",
+    "AtomicUsize",
+    "BTreeMap",
+    "BTreeSet",
+    "BinaryHeap",
+    "Cell",
+    "Command",
+    "Cow",
+    "Duration",
+    "File",
+    "Formatter",
+    "HashMap",
+    "HashSet",
+    "Instant",
+    "IpAddr",
+    "LazyLock",
+    "Mutex",
+    "NonNull",
+    "OnceLock",
+    "Ordering",
+    "OsStr",
+    "OsString",
+    "Path",
+    "PathBuf",
+    "PhantomData",
+    "Pin",
+    "Rc",
+    "RefCell",
+    "RwLock",
+    "Stdio",
+    "SystemTime",
+    "VecDeque",
+    "Weak",
+];
+
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
+static MEMBER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:\.|::)\s*[a-z_]\w*\s*(?:\(|::\s*<)|\bwrite(?:ln)?!").expect("valid pattern")
+});
+
+#[derive(Debug, PartialEq, Eq)]
+struct Import {
+    name: String,
+    is_a_trait: bool,
+}
+
+impl Import {
+    fn of(path: &str) -> Option<Self> {
+        let (item, alias) = path
+            .split_once(" as ")
+            .map_or((path, None), |(item, alias)| (item, Some(alias.trim())));
+        let mut parts = item.rsplit("::").map(str::trim);
+        let last = parts.find(|part| !part.is_empty() && *part != "self")?;
+        let is_a_trait = last.starts_with(char::is_uppercase) && !TYPES_OF_STD.contains(&last);
+        Some(Self {
+            name: alias.unwrap_or(last).to_owned(),
+            is_a_trait,
+        })
+    }
+
+    fn may_serve(&self, code: &str) -> bool {
+        self.name != "_" && names(code, &self.name) || self.is_a_trait && MEMBER.is_match(code)
+    }
+}
+
+fn imported(message: &str) -> impl Iterator<Item = Import> {
+    let quoted = message.split('`').skip(1).step_by(2);
+    quoted.filter_map(Import::of)
 }
 
 pub(super) fn may_need(text: &str, code: &str, message: &str, fix: &Suggestion) -> bool {
@@ -115,11 +185,14 @@ pub(super) fn may_need(text: &str, code: &str, message: &str, fix: &Suggestion) 
     match code {
         "unused_imports" => {
             conditional(plain).any(|item| plain.get(item).is_none_or(is_a_module_elsewhere))
-                || imported(message).any(|name| {
-                    if name == "*" {
+                || imported(message).any(|import| {
+                    if import.name == "*" {
                         conditional(plain).next().is_some()
                     } else {
-                        is_named(0..text.len(), name)
+                        is_named(0..text.len(), &import.name)
+                            || conditional(plain)
+                                .filter_map(|item| plain.get(item))
+                                .any(|item| import.may_serve(item))
                     }
                 })
         }
@@ -202,10 +275,43 @@ mod tests {
 
     #[test]
     fn the_names_of_imports_are_read_from_the_message() {
-        let found: Vec<&str> = imported(
-            "unused imports: `HashMap`, `a::B as C`, `std::fmt::self`, `crate::x::*` and `d`",
+        let found: Vec<(String, bool)> = imported(
+            "unused imports: `HashMap`, `a::B as C`, `std::fmt::self`, `crate::x::*`, `std::io::Read as _` and `d`",
         )
+        .map(|import| (import.name, import.is_a_trait))
         .collect();
-        assert_eq!(found, ["HashMap", "C", "fmt", "*", "d"]);
+        let expected = [
+            ("HashMap", false),
+            ("C", true),
+            ("fmt", false),
+            ("*", false),
+            ("_", true),
+            ("d", false),
+        ];
+        assert_eq!(found, expected.map(|(name, is)| (name.to_owned(), is)));
+    }
+
+    #[test]
+    fn a_trait_serves_code_that_calls_a_method_and_never_names_it() {
+        let serves = |path: &str, code: &str| {
+            let message = format!("unused import: `{path}`");
+            imported(&message).any(|import| import.may_serve(code))
+        };
+        for code in [
+            "a.b()",
+            "a\n    . b (1)",
+            "u8::from_str(a)",
+            "a.sum::<u8>()",
+        ] {
+            assert!(serves("c::D", code), "{code}");
+            assert!(serves("c::D as _", code), "{code}");
+            assert!(!serves("std::collections::HashMap", code), "{code}");
+            assert!(!serves("c::d", code), "{code}");
+        }
+        assert!(serves("std::fmt::Write", "write!(a, )"));
+        for code in ["b(1)", "a.b", "0..1", "A::B", "_"] {
+            assert!(!serves("c::D", code), "{code}");
+            assert!(!serves("c::D as _", code), "{code}");
+        }
     }
 }
