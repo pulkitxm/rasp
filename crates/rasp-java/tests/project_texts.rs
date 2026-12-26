@@ -49,3 +49,16 @@ fn a_message_on_a_whole_category_of_pmd_says_nothing() {
     let rule = texts("category/java/codestyle.xml/UnnecessaryImport");
     assert_eq!(rule, ["hello"]);
 }
+
+#[test]
+fn the_first_of_two_values_of_a_pmd_property_counts() {
+    let rules = ruleset(
+        "<rule ref=\"category/java/errorprone.xml/AvoidDuplicateLiterals\"><properties><property name=\"maxDuplicateLiterals\" value=\"2\"/><property name=\"maxDuplicateLiterals\" value=\"9\"/></properties></rule>",
+    );
+    let config = pmd::project::Config::new(&rules.expect("the rules")).expect("its rules");
+    let found = config.check(
+        "A.java",
+        "class A {\n  String[] a = {\"some\", \"some\", \"some\"};\n}\n",
+    );
+    assert_eq!(found.expect("Java").len(), 1);
+}
