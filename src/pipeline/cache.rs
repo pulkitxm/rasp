@@ -44,6 +44,25 @@ pub(crate) struct Record {
     pub(crate) folder: Option<String>,
 }
 
+fn plain(pattern: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for (at, part) in pattern.split('/').enumerate() {
+        match part {
+            "" if at == 0 && pattern.len() > 1 => parts.push(part),
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| !matches!(*last, "" | "..")) => {
+                _ = parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+    if parts.is_empty() {
+        "**".to_owned()
+    } else {
+        parts.join("/")
+    }
+}
+
 #[derive(Debug)]
 struct Patterns {
     include: GlobSet,
@@ -60,12 +79,12 @@ impl Patterns {
                 .map_or((&mut include, pattern.as_str()), |rest| {
                     (&mut exclude, rest)
                 });
-            let raw = raw.trim_start_matches("./");
+            let raw = plain(raw);
             _ = target.add(
-                Glob::new(raw)
+                Glob::new(&raw)
                     .with_context(|| format!("bad glob `{pattern}` in task inputs or outputs"))?,
             );
-            if !raw.contains('*') && !raw.ends_with('/') {
+            if !raw.ends_with("**") {
                 _ = target.add(Glob::new(&format!("{raw}/**"))?);
             }
         }
