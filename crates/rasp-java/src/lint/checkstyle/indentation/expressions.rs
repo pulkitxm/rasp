@@ -240,23 +240,27 @@ impl Checker<'_, '_> {
             _ => None,
         };
         let (second, rooted) = receiver.map_or((None, None), |id| self.chain(select, id));
-        let direct = rooted.is_some() && rooted == receiver;
         let base = self.line_column(start);
-        let limit = match receiver.map(|id| self.file.data(id)) {
+        let step = match rooted.map(|id| self.file.data(id)) {
+            None => 0,
             Some(Data::NewClass { .. } | Data::NewArray { .. }) => self.by.wrap,
-            _ => self.by.basic,
-        } + levels.min();
+            Some(_) => self.by.basic,
+        };
         let open = self
             .file
             .next(self.end(select))
             .map_or(close, |token| token.start);
         let is_constructor = self.is_constructor_call(select);
         let is_split = self.is_first(open);
-        let moves = rooted.is_some() || is_constructor && !is_split || !self.is_first(start);
+        let is_rooted = rooted.is_some_and(|root| {
+            let after = self.next_token(self.end(root));
+            self.column(after) != base
+        });
+        let moves = is_rooted || is_constructor && !is_split || !self.is_first(start);
         let levels = &if moves {
             Levels::one(base)
         } else {
-            levels.clone()
+            levels.plus(step)
         };
         let dot = self.call_dot(select);
         let moved = second.is_some_and(|select| {
@@ -273,8 +277,7 @@ impl Checker<'_, '_> {
         } else {
             levels.clone()
         };
-        let shift = i32::from(direct && base < limit);
-        self.at_least(dot, own.min() + shift);
+        self.at_least(dot, own.min());
         self.at_least(name, own.min());
         if let Some(receiver) = receiver.filter(|_| second.is_none() && rooted.is_none()) {
             for token in self.first_tokens(self.after_paren(receiver), self.end(receiver)) {
