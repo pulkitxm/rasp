@@ -24,6 +24,7 @@ const OLDEST_NODE: &[(&str, u32)] = &[
     ("unicorn/no-array-reverse", 20),
     ("unicorn/no-array-sort", 20),
 ];
+const UNUSED_NOQA: &str = "RUF100";
 const EXPECT_RULE: &str = "vitest/expect-expect";
 const EXPECT_RUNNERS: &[&str] = &["vitest", "jest", "@jest/globals", "bun-types", "@types/bun"];
 
@@ -538,6 +539,15 @@ fn ruff_config(effective: &Effective, target: Option<&str>) -> Result<String> {
     Ok(toml::to_string(&table)?)
 }
 
+fn unused_for_everyone(message: &str) -> Option<String> {
+    let (start, codes) = message.split_once('(')?;
+    let unused = codes
+        .trim_end_matches(')')
+        .split("; ")
+        .find(|part| part.starts_with("unused: "))?;
+    Some(format!("{start}({unused})"))
+}
+
 fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Diagnostic>> {
     let dir = tempfile::tempdir()?;
     let mut runs = Vec::new();
@@ -571,11 +581,14 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
         }
         let (diagnostics, _) = crate::pipeline::parse_lint(&text, root, root)
             .context("ruff printed output rasp cannot read")?;
-        found.extend(diagnostics.into_iter().map(|mut diagnostic| {
+        found.extend(diagnostics.into_iter().filter_map(|mut diagnostic| {
             let code = diagnostic.rule.trim_start_matches("ruff/");
+            if code == UNUSED_NOQA {
+                diagnostic.message = unused_for_everyone(&diagnostic.message)?;
+            }
             diagnostic.severity = effective.ruff_level(code);
             diagnostic.source = Some("ruff".to_owned());
-            diagnostic
+            Some(diagnostic)
         }));
     }
     Ok(found)
@@ -682,6 +695,25 @@ mod tests {
             ("* || >=20", None),
         ] {
             assert_eq!(oldest_node(range), major, "{range}");
+        }
+    }
+
+    #[test]
+    fn a_noqa_counts_as_unused_only_for_rules_that_ran() {
+        for (message, kept) in [
+            (
+                "Unused `noqa` directive (unused: `E402`)",
+                Some("Unused `noqa` directive (unused: `E402`)"),
+            ),
+            (
+                "Unused `noqa` directive (unused: `F401`; non-enabled: `D205`)",
+                Some("Unused `noqa` directive (unused: `F401`)"),
+            ),
+            ("Unused `noqa` directive (non-enabled: `D205`)", None),
+            ("Unused `noqa` directive (unknown: `WPS110`)", None),
+            ("Unused blanket `noqa` directive", None),
+        ] {
+            assert_eq!(unused_for_everyone(message).as_deref(), kept, "{message}");
         }
     }
 

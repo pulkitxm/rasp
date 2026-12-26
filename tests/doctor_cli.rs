@@ -733,3 +733,20 @@ fn a_test_without_expect_is_a_finding_only_where_the_runner_has_expect() {
         "{rules:?}"
     );
 }
+
+#[test]
+fn a_noqa_for_a_rule_that_only_the_project_checks_is_not_called_unused() {
+    let (_dir, root) = project(&[(
+        "shop.py",
+        "def total(value: int) -> int:\n    \"\"\"add\"\"\"  # noqa: D400\n    return value + 1  # noqa: F401\n",
+    )]);
+    let report = report(&root, &[]);
+    let lines: Vec<_> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|found| found["rule"] == "ruff/RUF100")
+        .map(|found| found["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(lines, [3], "{report}");
+}
