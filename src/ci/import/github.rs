@@ -883,6 +883,9 @@ impl Reader<'_> {
         }
         if is_checkout
             && let Some(commit) =
+            built
+                .lost
+                .checkout(label, &with("path").unwrap_or_default(), self.root);
                 actions::with(step, "ref").filter(|commit| !commit.contains("${{"))
         {
             self.found.note(format!(

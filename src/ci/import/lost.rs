@@ -159,6 +159,30 @@ struct Script {
 pub(super) struct Lost {
     scripts: Vec<Script>,
 }
+    folders: Vec<(String, String)>,
+}
+
+fn uses_folder(step: &Step, folder: &str) -> bool {
+    const ROOTS: &[&str] = &[
+        "./",
+        "$RASP_ROOT/",
+        "${RASP_ROOT}/",
+        "$GITHUB_WORKSPACE/",
+        "${GITHUB_WORKSPACE}/",
+    ];
+    let is_inside = |path: &str| {
+        let path = ROOTS
+            .iter()
+            .find_map(|root| path.strip_prefix(root))
+            .unwrap_or(path);
+        path.strip_prefix(folder)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    step.dir.as_deref().is_some_and(is_inside)
+        || commands(&step.run)
+            .iter()
+            .flat_map(|command| &command.words)
+            .any(|word| is_inside(word.split_once('=').map_or(word, |(_, value)| value)))
 
 fn is_work(why: &str) -> bool {
     !is_an_install(why) && !why.contains("needs the secret")
@@ -334,6 +358,13 @@ impl Lost {
 
     pub(super) fn ran(&mut self, run: &str) {
         if only_prepares(run) {
+    pub(super) fn checkout(&mut self, label: &str, path: &str, root: &Path) {
+        let folder = path.trim().trim_start_matches("./").trim_matches('/');
+        if !folder.is_empty() && folder != "." && !root.join(folder).exists() {
+            self.folders.push((label.to_owned(), folder.to_owned()));
+        }
+    }
+
             return;
         }
         let builds = |command: &Command| {
@@ -384,6 +415,12 @@ mod tests {
             "make",
             "make CC=clang -j4",
             "make valgrind",
+        let mut folders = self.folders.iter();
+        if let Some((label, folder)) = folders.find(|(_, folder)| uses_folder(step, folder)) {
+            return Some(format!(
+                "`{label}` is left out, and a later step uses its folder {folder}"
+            ));
+        }
             "$BUILD_CMD build --locked",
             "frob build",
             "npm run build:css",

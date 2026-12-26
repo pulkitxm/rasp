@@ -3002,3 +3002,30 @@ fn what_tox_nox_rake_and_cargo_start_is_read() {
     ];
     takes_over(&files, &fine, &refused);
 }
+
+#[test]
+fn a_job_that_works_in_a_folder_of_another_checkout_is_not_in_the_pipeline() {
+    let dir = project(".");
+    let root = dir.path();
+    let before = "      - uses: actions/checkout@v4\n        with:\n          path: before\n";
+    let job = |name: &str, step: &str| {
+        format!("  {name}:\n    runs-on: ubuntu-latest\n    steps:\n{before}      - {step}\n")
+    };
+    let file = format!(
+        "on: push\njobs:\n{}{}{}",
+        job("in-it", "run: |\n          cd before\n          cargo test"),
+        job("beside", "run: cargo test"),
+        job(
+            "there",
+            "run: cargo check\n        working-directory: ./before"
+        ),
+    );
+    write(root, CI, &file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("a later step uses its folder before"),
+        "{said}"
+    );
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("tasks = [\"beside\"]"), "{config}\n{said}");
+}
