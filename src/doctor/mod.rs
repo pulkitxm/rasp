@@ -415,7 +415,7 @@ fn evaluate(
     excluded: &Excluded<'_>,
 ) -> Result<Evaluated> {
     rasp_write::has_space_to_work("rasp doctor", 32)?;
-    rasp_write::expect(rasp_write::Work::Lint);
+    rasp_write::expect(rasp_write::Work::Score);
     rasp_write::start_workers(None)?;
     let project = excluded.tree.home(excluded.root)?;
     let ignored = engines::ignored(effective, &project.config);

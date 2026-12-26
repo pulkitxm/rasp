@@ -11,7 +11,7 @@ const FOR_THE_WORK_OF_A_THREAD: u64 = 8 << 20;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const LEAST_STACK: u64 = 12 << 20;
 const LEAST_TO_START: u64 = if cfg!(debug_assertions) { 24 } else { 12 } << 20;
-const LEAST_TO_READ: u64 = 4 << 20;
+const LEFT_FOR_EACH_BYTE_OF_A_FILE: u64 = 256 << 10;
 const SMALL_FILE: u64 = 128 << 10;
 const MORE_THAN_RESERVED: u64 = 16 << 30;
 const BESIDE_THE_POOL: usize = 2;
@@ -31,6 +31,7 @@ thread_local! {
 pub enum Work {
     Read = 16,
     Lint = 64,
+    Score = 96,
     Format = 128,
 }
 
@@ -134,11 +135,12 @@ pub fn has_space_for_a_file(len: u64) -> io::Result<()> {
     let Some(left) = left() else {
         return Ok(());
     };
-    let needed = len.saturating_mul(FOR_EACH_BYTE.load(Ordering::Relaxed));
+    let for_each_byte = FOR_EACH_BYTE.load(Ordering::Relaxed);
+    let needed = len.saturating_mul(for_each_byte);
     let is_small = len < SMALL_FILE;
     let others = claim_memory(if is_small { 0 } else { needed });
     let needed = if is_small { needed } else { needed + others };
-    if needed.saturating_add(LEAST_TO_READ) <= left {
+    if needed.saturating_add(for_each_byte * LEFT_FOR_EACH_BYTE_OF_A_FILE) <= left {
         return Ok(());
     }
     _ = claim_memory(0);
