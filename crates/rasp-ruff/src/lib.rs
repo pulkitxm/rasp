@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 
 use anyhow::Result;
@@ -24,7 +25,7 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
-pub use crate::findings::{Finding, Position};
+pub use crate::findings::{Finding, Position, Repair, Replacement};
 pub use crate::logging::repeatable_warnings;
 use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;
@@ -45,8 +46,9 @@ mod session;
 mod stdin;
 mod unchanged;
 pub mod undone;
-mod unsaved;
 mod version;
+
+pub use commands::check::{folders_read, linted_files, named_read};
 
 #[derive(Copy, Clone, Debug)]
 pub enum ExitStatus {
@@ -152,6 +154,7 @@ pub struct Hooks<'a> {
 }
 
 pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
+    set_up(&args)?;
     match args.command {
         Command::Check(command) => check_with(command, args.global_options, hooks),
         command => run_command(Args { command, ..args }),
@@ -159,9 +162,13 @@ pub fn run_with(args: Args, hooks: Hooks<'_>) -> Result<ExitStatus> {
 }
 
 pub fn set_up(args: &Args) -> Result<()> {
+    static DONE: AtomicBool = AtomicBool::new(false);
     // Set color before so all outputs are properly colored
     let color = TerminalColor::resolve(args.global_options.color);
     colored::control::set_override(color.should_colorize(&io::stdout()));
+    if DONE.swap(true, Ordering::Relaxed) {
+        return Ok(());
+    }
 
     {
         ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
@@ -502,9 +509,7 @@ fn check_with(
     }
     let clean = diagnostics.inner.is_empty() && diagnostics.recalled.is_empty();
     if let Some(findings) = hooks.findings {
-        if config_arguments.log_level > LogLevel::Silent
-            && printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS)
-        {
+        if printer_flags.intersects(PrinterFlags::SHOW_VIOLATIONS) {
             let mut found = findings::collect(&diagnostics, preview);
             found.append(&mut diagnostics.recalled);
             *findings = Some(found);
@@ -520,11 +525,7 @@ fn check_with(
         )?;
     }
 
-    let unsaved = fix_only && unsaved::name(&diagnostics);
     if !cli.exit_zero {
-        if unsaved {
-            return Ok(ExitStatus::Failure);
-        }
         let max_severity = diagnostics
             .inner
             .iter()

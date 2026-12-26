@@ -390,7 +390,7 @@ fn proto_files_of_a_maven_or_gradle_module_match_buf_lint_in_their_source_folder
 }
 
 #[test]
-fn a_proto_import_that_only_the_build_provides_leaves_the_file_unchecked() {
+fn a_proto_import_that_only_the_build_provides_is_waited_for() {
     let broken = "syntax = \"proto3\";\n\npackage demo;\n\nimport \"validate/validate.proto\";\n\nmessage Person {\n  validate.Rules rules = 1;\n}\n";
     let (_dir, root) = project(&[
         ("pom.xml", "<project></project>\n"),
@@ -406,6 +406,14 @@ fn a_proto_import_that_only_the_build_provides_leaves_the_file_unchecked() {
         ),
         "{stderr}"
     );
+    std::fs::write(
+        root.join("src/main/proto/demo/person.proto"),
+        format!("{broken}message Open {{\n  string s = 1;\n"),
+    )
+    .unwrap();
+    let found = proto_findings(&root);
+    assert!(found.len() == 1 && found[0].3 == "buf/COMPILE", "{found:?}");
+    std::fs::write(root.join("src/main/proto/demo/person.proto"), broken).unwrap();
     std::fs::write(
         root.join("buf.yaml"),
         "version: v2\nmodules:\n  - path: src/main/proto\n",

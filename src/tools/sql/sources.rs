@@ -125,11 +125,13 @@ fn is_known(context: &RuleContext<'_>, result: &LintResult, anchor: &ErasedSegme
 }
 
 fn follows_only(context: &RuleContext<'_>, _: &LintResult, alias: &ErasedSegment) -> bool {
+    let is = |segment: &ErasedSegment, name: &str| segment.raw().eq_ignore_ascii_case(name);
+    let has_as = |alias: &ErasedSegment| alias.segments().iter().any(|word| is(word, "AS"));
     parts_around(context, alias).iter().any(|part| {
         part.is_type(SyntaxKind::FromExpressionElement)
-            && child(part, SyntaxKind::TableExpression)
-                .is_some_and(|table| table.raw().eq_ignore_ascii_case("ONLY"))
-    })
+            && child(part, SyntaxKind::TableExpression).is_some_and(|table| is(table, "ONLY"))
+            && !child(part, SyntaxKind::AliasExpression).is_some_and(has_as)
+    }) && context.dialect.name() == DialectKind::Ansi
 }
 
 pub(super) fn keep_true(code: &str, results: &mut Vec<LintResult>, context: &RuleContext<'_>) {

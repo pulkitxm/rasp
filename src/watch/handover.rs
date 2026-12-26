@@ -19,7 +19,7 @@ pub(super) fn argument(list: &Path) -> OsString {
 fn respect_writers(list: PathBuf) {
     if LIST.set(list).is_ok() {
         rasp_write::ask_before_each_replacement(|at, target| {
-            if !super::writers::is_being_written(at, target) {
+            if !super::writers::is_being_written(at) {
                 return Ok(());
             }
             if let Some(list) = LIST.get() {

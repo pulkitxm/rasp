@@ -631,12 +631,42 @@ fn templates_fail_and_newer_ruby_is_left_alone() {
         );
     }
     let alone = project.rasp(&["fmt", "--check", "lib/newer.rb"]);
-    assert_eq!(alone.status.code(), Some(0), "{}", shown(&alone));
+    assert_eq!(alone.status.code(), Some(2), "{}", shown(&alone));
+    let written = project.rasp(&["fmt", "lib/newer.rb"]);
+    assert_eq!(written.status.code(), Some(0), "{}", shown(&written));
     let strict = project.rasp(&["fmt", "--check", "--strict", "lib/newer.rb"]);
     assert_eq!(strict.status.code(), Some(2), "{}", shown(&strict));
     assert_eq!(project.read("lib/templates/model.rb"), template);
     assert_eq!(project.read("lib/newer.rb"), newer);
     assert_eq!(project.rasp(&["fmt", "."]).status.code(), Some(2));
+}
+
+#[test]
+fn check_names_an_unreadable_file_only_when_the_config_covers_it() {
+    let project = Project::new(&[
+        (".rubocop.yml", "AllCops:\n  Exclude:\n    - old/**/*\n"),
+        ("old/.keep", ""),
+        ("lib/.keep", ""),
+        ("bin/.keep", ""),
+    ]);
+    let named = ["lib/a.rb", "bin/task"];
+    for name in ["old/a.rb", "old/task"].iter().chain(&named) {
+        std::fs::write(
+            project.root.join(name),
+            b"#!/usr/bin/env ruby\nx = '\xe9'\n",
+        )
+        .unwrap();
+    }
+    let output = project.rasp(&["fmt", "--check", "."]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    for name in named {
+        assert!(
+            text.contains(&format!("{name} could not be read as UTF-8 text")),
+            "{text}"
+        );
+    }
+    assert!(!text.contains("old/"), "{text}");
 }
 
 #[test]

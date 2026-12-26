@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -419,6 +420,27 @@ fn the_second_holder_waits_for_the_first() {
         let later = hold(&path, &part, "tool", LONG).unwrap();
         assert!(later.is_alone(), "an old failure does not stop a new run");
     }
+}
+
+#[test]
+fn a_wait_does_not_bring_back_an_old_failure() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join(".tool.lock");
+    let part = folder.path().join(".tool.part");
+    let first = hold(&path, &part, "tool", LONG).unwrap();
+    first.fail("the server is down");
+    drop(first);
+    let busy = File::open(&path).unwrap();
+    busy.lock().unwrap();
+    let waiting = std::thread::spawn(move || {
+        hold(&path, &part, "tool", LONG)
+            .map(|held| held.is_alone())
+            .map_err(|error| error.to_string())
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!waiting.is_finished());
+    drop(busy);
+    assert_eq!(waiting.join().unwrap(), Ok(true));
 }
 
 #[test]

@@ -15,6 +15,7 @@ use super::graph::Node;
 use crate::canonical::Canonical;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Problem, ToolFailure};
+use crate::lsp::details;
 use crate::skipped::Skipped;
 
 #[derive(Debug, Clone)]
@@ -493,6 +494,7 @@ struct Label {
 
 #[derive(Deserialize)]
 struct Span {
+    offset: Option<u64>,
     line: Option<u64>,
     column: Option<u64>,
     length: Option<u64>,
@@ -586,6 +588,9 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         .and_then(|s| s.length)
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or(0);
+    let offset = span
+        .and_then(|s| s.offset)
+        .and_then(|n| usize::try_from(n).ok());
     let severity = match item.severity.as_deref() {
         Some("error") => Severity::Error,
         _ => Severity::Warn,
@@ -599,7 +604,7 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         message.push_str(": ");
         message.push_str(help);
     }
-    Diagnostic {
+    let diagnostic = Diagnostic {
         rule: format!(
             "oxlint/{}",
             oxlint_rule(item.code.as_deref().unwrap_or("oxlint"))
@@ -613,7 +618,11 @@ fn oxlint(item: OxlintItem, rebase: &mut Rebase, dir: &Path) -> Diagnostic {
         message,
         source: None,
         fixable: false,
-    }
+    };
+    details::record(&diagnostic, || {
+        details::script(offset, length, &diagnostic.message)
+    });
+    diagnostic
 }
 
 fn unopened(message: &str) -> Option<String> {

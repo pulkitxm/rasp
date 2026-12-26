@@ -1,3 +1,4 @@
+mod held;
 mod leftover;
 mod pause;
 mod room;
@@ -24,16 +25,21 @@ use std::time::Duration;
 
 use tempfile::{NamedTempFile, TempPath};
 
+pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::leftover::left_texts;
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
-pub use crate::writers::{Unsaved, Writers};
+pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 
 pub const HELD: &str = "another program is still writing it, so it was left alone";
 pub const KEPT: &str = "a text that rasp took out is in";
+
+pub type Guard = fn(at: &Path, target: &Path) -> io::Result<()>;
+
+static GUARD: OnceLock<Guard> = OnceLock::new();
 
 const PREFIX: &str = ".rasp-";
 const SUFFIX: &str = ".tmp";
@@ -46,16 +52,13 @@ const CREATED: &str =
 const DELETED: &str = "the file was deleted while rasp was running";
 
 static WRITING: RwLock<()> = RwLock::new(());
-static GUARD: OnceLock<Guard> = OnceLock::new();
-
-pub type Guard = fn(at: &Path, target: &Path) -> io::Result<()>;
-
-pub fn ask_before_each_replacement(guard: Guard) {
-    _ = GUARD.set(guard);
-}
 
 fn writing() -> RwLockReadGuard<'static, ()> {
     WRITING.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn ask_before_each_replacement(guard: Guard) {
+    _ = GUARD.set(guard);
 }
 
 pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
@@ -92,10 +95,24 @@ fn look(target: &Path, is_fix: bool) -> io::Result<Found> {
 }
 
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    put(&Rooms::default(), path, None, contents.as_ref(), true)
+    let _writing = writing();
+    replace_now(path, contents.as_ref())
+}
+
+pub fn replace_while_blocked(
+    _blocked: &RwLockWriteGuard<'static, ()>,
+    path: &Path,
+    contents: impl AsRef<[u8]>,
+) -> io::Result<()> {
+    replace_now(path, contents.as_ref())
+}
+
+fn replace_now(path: &Path, contents: &[u8]) -> io::Result<()> {
+    put(&Rooms::default(), path, None, contents, true)
 }
 
 pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    held::leave_disk()?;
     let _writing = writing();
     let created = if resolve(path)?.is_some() {
         Err(ErrorKind::AlreadyExists.into())
@@ -112,6 +129,7 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    let _writing = writing();
     let read = Some(read.as_ref());
     put(&Rooms::default(), path, read, contents.as_ref(), true).inspect_err(|_| note_unsaved(path))
 }
@@ -128,6 +146,7 @@ pub fn unsaved() -> BTreeSet<PathBuf> {
 }
 
 pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
+    held::leave_disk()?;
     let _writing = writing();
     let turn = Turn::take(whole(path));
     let is_read =
@@ -136,6 +155,7 @@ pub fn remove(path: &Path, read: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn remove_link(path: &Path, target: &Path) -> io::Result<()> {
+    held::leave_disk()?;
     let _writing = writing();
     let turn = Turn::take(whole(path));
     let is_read = |path: &Path| std::fs::read_link(path).map(|now| now == target);
@@ -143,6 +163,7 @@ pub fn remove_link(path: &Path, target: &Path) -> io::Result<()> {
 }
 
 pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    held::leave_disk()?;
     let _writing = writing();
     let (from, to) = (whole(from), whole(to));
     match platform::move_new(&from, &to) {
@@ -204,7 +225,9 @@ fn put(
     contents: &[u8],
     merges: bool,
 ) -> io::Result<()> {
-    let _writing = writing();
+    if is_holding() {
+        return held::put(path, read, contents, merges);
+    }
     for tries in 1..=TRIES {
         let Some(target) = resolve(path)? else {
             return match read {
@@ -272,6 +295,16 @@ fn join<'a>(
         Err(error) if error.kind() == ErrorKind::NotFound => return Err(deleted()),
         now => now?,
     };
+    onto(turn, now, read, contents, merges)
+}
+
+fn onto<'a>(
+    turn: &Turn,
+    now: Vec<u8>,
+    read: &[u8],
+    contents: &'a [u8],
+    merges: bool,
+) -> io::Result<Option<Joined<'a>>> {
     if now == read {
         return Ok(Some((now, Cow::Borrowed(contents))));
     }

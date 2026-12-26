@@ -15,6 +15,7 @@ use crate::{Guard, beside, clear, deleted, leftover, parent, platform, settle};
 const KEPT: usize = 99;
 const TRADES: usize = 16;
 const PART: usize = 64 * 1024;
+const KNOWS_WHO_WRITES: bool = cfg!(any(target_os = "linux", target_os = "android"));
 
 pub(crate) const CHANGED: &str =
     "the file changed while rasp was running, so it was left alone; run rasp again";
@@ -114,10 +115,10 @@ impl Swap<'_> {
         for file in self.held.into_iter().chain(new.as_ref()) {
             platform::lock(file);
         }
+        self.ask(self.target)?;
         if let Some(swapped) = self.look_again()? {
             return Ok(Moved::Ended(swapped));
         }
-        self.ask(self.target)?;
         (self.pause)(Point::Checked);
         let old = leftover::name(&staged, self.read, self.contents);
         match (self.exchange)(&mut staged, self.target, &old) {
@@ -133,13 +134,17 @@ impl Swap<'_> {
         }
         staged.disable_cleanup(true);
         (self.pause)(Point::Swapped);
-        let mut allowed = Ok(());
-        let mut is_free = self.read.is_none() || self.is_untouched(&staged);
-        if is_free && self.guard.is_some() {
-            allowed = self.ask(&staged);
-            is_free = allowed.is_ok() && self.is_untouched(&staged);
+        if self.read.is_none() {
+            throw_away(&staged);
+            return Ok(Moved::Ended(Swapped::Done));
         }
-        if is_free {
+        let mut allowed = Ok(());
+        let mut is_untouched = self.is_untouched(&staged);
+        if is_untouched && self.guard.is_some() {
+            allowed = self.ask(&staged);
+            is_untouched = allowed.is_ok() && self.is_untouched(&staged);
+        }
+        if is_untouched {
             throw_away(&staged);
             return Ok(Moved::Ended(Swapped::Done));
         }
@@ -151,7 +156,17 @@ impl Swap<'_> {
     }
 
     fn ask(&self, at: &Path) -> io::Result<()> {
-        self.guard.map_or(Ok(()), |guard| guard(at, self.target))
+        let Some(guard) = self.guard else {
+            return Ok(());
+        };
+        guard(
+            &std::fs::canonicalize(at).unwrap_or_else(|_| at.to_path_buf()),
+            self.target,
+        )
+    }
+
+    fn is_free(&self, new: &Path) -> bool {
+        !KNOWS_WHO_WRITES || self.ask(new).is_ok()
     }
 
     fn look_again(&self) -> io::Result<Option<Swapped>> {
@@ -235,9 +250,12 @@ impl Swap<'_> {
                 }
             }
             (self.pause)(Point::Returned);
-            let is_ours = || platform::open_alone(&edit).is_ok_and(|file| holds(&file, &inside));
-            if is_ours() {
-                if round > 0 || self.ask(&edit).is_err() || !is_ours() {
+            let holds_the_same =
+                || platform::open_alone(&edit).is_ok_and(|file| holds(&file, &inside));
+            if holds_the_same() {
+                let is_ours = round == 0
+                    && (self.guard.is_none() || (self.is_free(&edit) && holds_the_same()));
+                if !is_ours {
                     break;
                 }
                 throw_away(&edit);

@@ -15,9 +15,10 @@ use oxc_diagnostics::{
     DiagnosticSender, DiagnosticService, GraphicalReportHandler, GraphicalTheme, OxcDiagnostic,
 };
 use oxc_linter::{
-    AllowWarnDeny, ConfigBuilderError, ConfigStore, ExternalLinter, ExternalPluginStore,
+    AllowWarnDeny, ConfigBuilderError, ConfigStore, ExternalLinter, ExternalPluginStore, FixKind,
     InvalidFilterKind, LintFilter, LintOptions, LintRunner, LintServiceOptions, Linter,
-    OxlintSuppressionFileAction, RuleTimingStore, SuppressionManager, try_find_tsgolint_executable,
+    OxlintSuppressionFileAction, RuleTimingStore, SuppressionManager, messages_are_seen,
+    try_find_tsgolint_executable,
 };
 
 use crate::js_config::JsConfigLoaderCb;
@@ -479,7 +480,7 @@ impl CliRunner {
         }
 
         let linter = Linter::new(LintOptions::default(), config_store, external_linter)
-            .with_fix(fix_options.fix_kind())
+            .with_fix(if messages_are_seen() { FixKind::All } else { fix_options.fix_kind() })
             .with_report_unused_directives(report_unused_directives);
 
         let number_of_files = files_to_lint.len();

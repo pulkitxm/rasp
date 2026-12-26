@@ -854,7 +854,7 @@ fn lint_says_when_a_file_it_was_not_given_stops_the_crate() {
     let (code, stdout, stderr) = linted(&root, &["src/a.rs"]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
-        stderr.contains("clippy could not lint Cargo.toml: src/b.rs:2: mismatched types"),
+        stderr.contains("clippy could not lint Cargo.toml: src/b.rs:2:5 has an error that stops it: mismatched types"),
         "{stdout}{stderr}"
     );
     let (code, stdout, stderr) = linted(&root, &["."]);
@@ -903,7 +903,7 @@ fn lint_tells_the_targets_of_a_package_apart() {
     let (code, stdout, stderr) = linted(&root, &["tool/main.rs"]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");
     assert!(
-        stderr.contains("clippy could not lint Cargo.toml: tool/mistyped.rs:2: mismatched types"),
+        stderr.contains("clippy could not lint Cargo.toml: tool/mistyped.rs:2:5 has an error that stops it: mismatched types"),
         "{stdout}{stderr}"
     );
     std::fs::write(
@@ -919,7 +919,7 @@ fn lint_tells_the_targets_of_a_package_apart() {
     let (code, stdout, stderr) = linted(&root, &["tool/main.rs"]);
     assert!(
         code == Some(2)
-            && stderr.contains("clippy could not lint Cargo.toml: shared.rs:3: unneeded `return`"),
+            && stderr.contains("clippy could not lint Cargo.toml: shared.rs:3:5 has an error that stops it: unneeded `return`"),
         "cargo never started this one: {stdout}{stderr}"
     );
     let (code, stdout, stderr) = linted(&root, &["unused/main.rs"]);
@@ -987,7 +987,7 @@ fn lint_says_what_a_finding_that_is_turned_off_kept_from_being_checked() {
     let (code, stdout, stderr) = linted(&root, &["src/lib.rs", "tests/a.rs"]);
     assert!(
         code == Some(2)
-            && stderr.contains("clippy could not lint Cargo.toml: src/lib.rs:2: unneeded `return`"),
+            && stderr.contains("clippy could not lint Cargo.toml: src/lib.rs:2:5 has an error that stops it: unneeded `return`"),
         "{stdout}{stderr}"
     );
 }
@@ -1063,19 +1063,112 @@ fn lint_names_every_crate_that_another_crate_kept_from_being_checked() {
     let (_, stdout, stderr) = linted(&root, &["."]);
     assert!(stdout.contains("clippy/needless_return"), "{stdout}");
     assert!(stdout.contains("\"complete\": false"), "{stdout}");
-    for expected in [
-        "clippy could not lint alpha/Cargo.toml: could not compile `beta`",
-        "clippy could not lint gamma/Cargo.toml: failed to run custom build command for `gamma",
-    ] {
-        assert!(stderr.contains(expected), "{expected}: {stderr}");
-    }
+    assert!(
+        stderr.contains(
+            "clippy could not lint gamma/Cargo.toml: failed to run custom build command for `gamma"
+        ),
+        "{stderr}"
+    );
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert!(
+        report["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|skipped| skipped["path"] == "alpha/src/lib.rs"),
+        "{stdout}"
+    );
     assert!(!stderr.contains("lint beta/Cargo.toml"), "{stderr}");
     let (code, _, stderr) = linted(&root, &["alpha/src/lib.rs"]);
     assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains(
+            "clippy could not lint alpha/Cargo.toml: beta/src/lib.rs:3:5 has an error that stops it"
+        ),
+        "{stderr}"
+    );
     assert_eq!(stderr.lines().count(), 1, "only the reason: {stderr}");
     let (code, stdout, stderr) = linted(&root, &["beta/src/lib.rs"]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(!stderr.contains("could not lint"), "{stderr}");
+}
+
+#[test]
+fn lint_names_a_build_script_beside_an_error_outside_the_workspace() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let package = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let user = package("user") + "\n[dependencies]\nouter = { path = \"../../outer\" }\n";
+    let (_dir, root) = project_with(
+        "outer",
+        &[
+            ("outer/Cargo.toml", &package("outer")),
+            ("outer/src/lib.rs", MISTYPED),
+            (
+                "ws/Cargo.toml",
+                "[workspace]\nmembers = [\"script\", \"user\"]\nresolver = \"3\"\n",
+            ),
+            ("ws/script/Cargo.toml", &package("script")),
+            ("ws/script/build.rs", "fn main() { panic!(\"no\") }\n"),
+            ("ws/script/src/lib.rs", "pub fn one() {}\n"),
+            ("ws/user/Cargo.toml", &user),
+            ("ws/user/src/lib.rs", "pub fn one() {}\n"),
+        ],
+    );
+    let (code, stdout, stderr) = linted(&root.join("ws"), &["."]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    for expected in [
+        "script/Cargo.toml: failed to run custom build command for `script",
+        "outer/src/lib.rs:2:5 has an error that stops it: mismatched types",
+    ] {
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_knows_a_member_whose_folder_cargo_spells_in_another_way() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(cargo) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("spelled", DEPENDENT_FILES);
+    let other = tempfile::tempdir().unwrap();
+    let link = other.path().canonicalize().unwrap().join("link");
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+    let wrapper = other.path().join("cargo");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = clippy ] || exec '{cargo}' \"$@\"\nout=$('{cargo}' \"$@\")\ncode=$?\nprintf '%s\\n' \"$out\" | sed 's#\"manifest_path\":\"{}/#\"manifest_path\":\"{}/#'\nexit $code\n",
+            root.display(),
+            link.display(),
+            cargo = cargo.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .current_dir(&root)
+        .env("RASP_CARGO", &wrapper)
+        .env("CARGO_BUILD_JOBS", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains(
+            "clippy could not lint gamma/Cargo.toml: failed to run custom build command for `gamma"
+        ),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -1429,7 +1522,7 @@ fn lint_names_a_file_that_a_file_it_was_not_given_stopped() {
     assert!(
         code == Some(2)
             && stdout.contains("\"complete\": false")
-            && stderr.contains("could not lint Cargo.toml: src/part/mod.rs:2: mismatched types"),
+            && stderr.contains("could not lint Cargo.toml: src/part/mod.rs:2:5 has an error that stops it: mismatched types"),
         "{stdout}{stderr}"
     );
 }
@@ -1502,7 +1595,9 @@ fn lint_fix_takes_back_a_fix_whose_test_build_never_ran() {
     assert_eq!(read("shared.rs"), shared, "{output:?}");
     let (_, _, stderr) = linted(&root, &["app/src/lib.rs"]);
     assert!(
-        stderr.contains("could not compile `helper`") && !stderr.contains("Checking "),
+        stderr.contains(
+            "clippy could not lint app/Cargo.toml: helper/src/lib.rs:2:5 has an error that stops it: mismatched types"
+        ) && !stderr.contains("Checking "),
         "{stderr}"
     );
 }
@@ -1534,7 +1629,7 @@ fn lint_knows_which_target_holds_a_module() {
     );
     let (code, stdout, stderr) = linted(&root, &["src/util.rs"]);
     assert!(
-        code == Some(0) && stdout.contains("needless_return") && stderr.is_empty(),
+        code == Some(0) && stdout.contains("needless_return") && !stderr.contains("could not lint"),
         "the library holds this one: {stdout}{stderr}"
     );
     let (code, stdout, stderr) = linted(&root, &["src/cli.rs"]);
@@ -1673,7 +1768,10 @@ fn lint_names_a_file_that_only_looks_held_by_a_checked_crate() {
         );
     }
     let (code, stdout, stderr) = linted(&root, &["src/held.rs"]);
-    assert!(code == Some(0) && stderr.is_empty(), "{stdout}{stderr}");
+    assert!(
+        code == Some(0) && !stderr.contains("could not lint"),
+        "{stdout}{stderr}"
+    );
 }
 
 #[test]

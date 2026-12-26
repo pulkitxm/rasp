@@ -2,6 +2,9 @@
 
 use std::process::Command;
 
+#[path = "support/work.rs"]
+mod work;
+
 const NOTE: &str = "holds template code that a new layout could break";
 
 fn fmt(name: &str, text: &str) -> String {
@@ -12,12 +15,13 @@ fn fmt_with_notes(name: &str, text: &str) -> (String, String) {
     let project = tempfile::tempdir().unwrap();
     let path = project.path().join(name);
     std::fs::write(&path, text).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "--no-cache", name])
-        .current_dir(project.path())
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap();
+    let output = work::output(
+        20,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--no-cache", name])
+            .current_dir(project.path())
+            .env_remove("GITHUB_ACTIONS"),
+    );
     assert!(
         output.status.success(),
         "{}",
@@ -146,13 +150,7 @@ fn a_page_with_server_code_is_named() {
 fn a_large_page_with_open_ends_formats_in_time() {
     let line = "{{ <pre>a</pre> <textarea <script <!- \n";
     let page = format!("<p>#if ($a)</p>\n{}", line.repeat(20_000));
-    let start = std::time::Instant::now();
     let (kept, notes) = fmt_with_notes("page.html", &page);
     assert_eq!(kept, page);
     assert!(notes.contains(NOTE), "{notes}");
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(20),
-        "{:?}",
-        start.elapsed()
-    );
 }

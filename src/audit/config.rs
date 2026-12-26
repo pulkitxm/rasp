@@ -394,6 +394,8 @@ pub(crate) struct WebConfig {
     pub(crate) chrome: ChromeSource,
     pub(crate) baseline: Option<String>,
     pub(crate) output: Option<String>,
+    pub(crate) build: Option<String>,
+    pub(crate) built: Option<bool>,
     #[serde(default)]
     pub(crate) budgets: Budgets,
     #[serde(default)]
@@ -427,6 +429,8 @@ impl Default for WebConfig {
             chrome: ChromeSource::Auto,
             baseline: None,
             output: None,
+            build: None,
+            built: None,
             budgets: Budgets::default(),
             page_budgets: BTreeMap::new(),
             group_budgets: BTreeMap::new(),

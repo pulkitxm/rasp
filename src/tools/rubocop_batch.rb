@@ -52,7 +52,12 @@ printed = File.join(__dir__, 'printed')
 seconds = request['seconds']
 turn = Mutex.new
 started = nil
-now = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+progress = nil
+Moment = Struct.new(:wall, :busy)
+now = lambda do
+  used = Process.times
+  Moment.new(Process.clock_gettime(Process::CLOCK_MONOTONIC), used.utime + used.stime)
+end
 answers = File.open(File.join(__dir__, 'answers'), 'w')
 answer = lambda do |result|
   answers.puts(JSON.generate(result))
@@ -64,10 +69,16 @@ if seconds
     loop do
       sleep(0.05)
       turn.synchronize do
-        if started && now.call - started > seconds
-          answer.call('timed_out' => true)
-          exit!(0)
-        end
+        next unless started
+
+        moment = now.call
+        overspent = moment.busy - started.busy > seconds
+        progress = moment if moment.busy - progress.busy >= seconds / 100.0
+        stuck = moment.wall - progress.wall > seconds || moment.wall - started.wall > seconds * 30
+        next unless overspent || stuck
+
+        answer.call(overspent ? { 'overspent' => true } : { 'timed_out' => true })
+        exit!(0)
       end
     end
   end
@@ -80,8 +91,24 @@ rescue StandardError, LoadError
   true
 end
 
+left_out = lambda do |folder, name|
+  Dir.chdir(folder) do
+    options = { force_exclusion: true }
+    RuboCop::TargetFinder.new(RuboCop::ConfigStore.new, options).find([name], :all_file_types).empty?
+  end
+end
+
+if request['asks']
+  request['files'].each do |_, _, folder, name|
+    turn.synchronize { progress = started = now.call }
+    out = left_out.call(folder, name)
+    turn.synchronize { answer.call('left_out' => out) }
+  end
+  exit!(0)
+end
+
 format = lambda do |path, text, folder, name|
-  turn.synchronize { started = now.call }
+  turn.synchronize { progress = started = now.call }
   SyntaxErrors.first = nil
   $stdin = StringIO.new(text.b)
   $stdout = $stderr

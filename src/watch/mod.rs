@@ -2,7 +2,6 @@ mod depends;
 mod findings;
 mod gate;
 mod handover;
-mod homes;
 mod job;
 mod open_files;
 mod own;
@@ -48,6 +47,7 @@ const FIRST_LOOK_AT_THE_GATE: Duration = Duration::from_millis(30);
 const LAST_LOOK_AT_THE_GATE: Duration = Duration::from_secs(1);
 const MOST_ECHOES: usize = 20;
 const LONGEST_ECHO: Duration = Duration::from_secs(1);
+const FORGOTTEN_EACH_SECOND: usize = 2;
 const A_FEW: usize = 3;
 
 #[derive(Debug, Args)]
@@ -133,6 +133,29 @@ struct Echo {
     waited: bool,
 }
 
+impl Echo {
+    fn holds_back(&mut self, path: Option<&PathBuf>, idle: Duration) -> bool {
+        let Some(path) = path else {
+            return false;
+        };
+        if self.path.as_ref() != Some(path) {
+            *self = Self {
+                path: Some(path.clone()),
+                ..Self::default()
+            };
+            return false;
+        }
+        if !self.waited {
+            let seconds = usize::try_from(idle.as_secs()).unwrap_or(usize::MAX);
+            let forgotten = seconds.saturating_mul(FORGOTTEN_EACH_SECOND);
+            self.times = self.times.saturating_sub(forgotten);
+        }
+        self.times = MOST_ECHOES.min(self.times + 1);
+        self.waited = !self.waited && self.times == MOST_ECHOES;
+        self.waited
+    }
+}
+
 struct Session<'a> {
     args: &'a WatchArgs,
     cwd: PathBuf,
@@ -212,7 +235,8 @@ impl<'a> Session<'a> {
         };
         let identity = identity(&root);
         let events = send.clone();
-        let tree = Tree::open(root, starts, loaded.config, move |event| {
+        let configs = Arc::new(config::Tree::new(&root, None)?);
+        let tree = Tree::open(root, starts, configs, move |event| {
             drop(events.send(Message::Disk(event)));
         })?;
         Ok(Self {
@@ -416,27 +440,17 @@ impl<'a> Session<'a> {
     }
 
     fn is_an_echo(&mut self, batch: &Batch) -> bool {
-        let mut paths = batch.paths.iter();
-        let only = paths
-            .next()
-            .filter(|_| paths.next().is_none() && !batch.lost);
-        let is_soon = self.echo.waited
-            || self
-                .last_run
-                .is_some_and(|last| last.elapsed() < LONGEST_ECHO);
-        if !is_soon || only.is_none() || only != self.echo.path.as_ref() {
-            self.echo = Echo {
-                path: only.cloned(),
-                ..Echo::default()
-            };
+        let mut paths = batch.paths.iter().filter(|path| !path.is_dir());
+        let first = paths.next();
+        if first.is_none() && !batch.lost && self.echo.waited && !self.again.is_empty() {
+            self.again.paths.extend(batch.paths.iter().cloned());
+            return true;
+        }
+        let only = first.filter(|_| paths.next().is_none() && !batch.lost);
+        let idle = self.last_run.map(|last| last.elapsed());
+        if !self.echo.holds_back(only, idle.unwrap_or_default()) {
             return false;
         }
-        self.echo.times += 1;
-        if self.echo.waited || self.echo.times < MOST_ECHOES {
-            self.echo.waited = false;
-            return false;
-        }
-        self.echo.waited = true;
         self.again.add(Batch {
             lost: false,
             paths: batch.paths.clone(),
@@ -510,8 +524,9 @@ impl<'a> Session<'a> {
             ))?;
             return Ok(true);
         }
-        if config::globset(&loaded.config.files.exclude).is_ok() {
-            self.tree.config = loaded.config;
+        let configs = config::Tree::new(&root, None)?;
+        if configs.home(&root).is_ok() {
+            self.tree.configs = Arc::new(configs);
         }
         Ok(false)
     }
@@ -849,7 +864,13 @@ impl<'a> Session<'a> {
             self.findings.keep_units(units, &mut difference);
         }
         let first = job.whole == Some(Whole::First);
-        if nothing && !first && difference.is_empty() {
+        let is_awaited = self.args.runs(Engine::Lint) || self.args.runs(Engine::Deadcode);
+        let says_nothing = if is_awaited {
+            nothing && difference.is_empty()
+        } else {
+            difference.changes_nothing()
+        };
+        if says_nothing && !first {
             return Ok(());
         }
         if first {
@@ -943,4 +964,55 @@ fn is_inside(starts: &[PathBuf], root: &Path, name: &str) -> bool {
         || starts
             .iter()
             .any(|start| root.join(name).starts_with(start))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runs(idle: &[u64], changes: usize) -> usize {
+        let (mut echo, path) = (Echo::default(), PathBuf::from("a"));
+        let idle = idle.iter().copied().cycle().take(changes);
+        idle.map(Duration::from_millis)
+            .filter(|idle| !echo.holds_back(Some(&path), *idle))
+            .count()
+    }
+
+    #[test]
+    fn a_pause_does_not_give_an_echo_all_of_its_runs_again() {
+        assert_eq!(runs(&[100], 20), 20);
+        assert_eq!(runs(&[100], 60), 40);
+        let mut one_pause = [100; 60];
+        one_pause[15] = 1100;
+        assert_eq!(runs(&one_pause, 60), 41);
+    }
+
+    #[test]
+    fn saves_with_a_pause_between_them_are_never_held_back() {
+        assert_eq!(runs(&[1000], 500), 500);
+        assert_eq!(runs(&[300, 300, 300, 2000], 500), 500);
+    }
+
+    #[test]
+    fn an_echo_that_ended_is_forgotten() {
+        let (mut echo, path) = (Echo::default(), PathBuf::from("a"));
+        for _ in 0..1000 {
+            _ = echo.holds_back(Some(&path), Duration::ZERO);
+        }
+        echo.waited = false;
+        assert!(!echo.holds_back(Some(&path), Duration::from_secs(10)));
+        assert_eq!(echo.times, 1);
+    }
+
+    #[test]
+    fn another_change_does_not_give_an_echo_all_of_its_runs_again() {
+        let (mut echo, path) = (Echo::default(), PathBuf::from("a"));
+        let runs = (0..60)
+            .filter(|round| {
+                assert!(round % 7 != 0 || !echo.holds_back(None, Duration::ZERO));
+                !echo.holds_back(Some(&path), Duration::ZERO)
+            })
+            .count();
+        assert_eq!(runs, 40);
+    }
 }

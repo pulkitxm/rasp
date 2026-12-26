@@ -1,0 +1,60 @@
+ArgumentError invalidValue message name stackTrace
+AssertionError message stackTrace
+BigInt % & * + - / < << <= > >= >> ^ abs bitLength compareTo gcd isEven isNegative isOdd isValidInt modInverse modPow pow remainder sign toDouble toInt toRadixString toSigned toUnsigned unary- | ~ ~/
+Comparable compareTo
+ConcurrentModificationError modifiedObject stackTrace
+DateTime add compareTo day difference hour isAfter isAtSameMomentAs isBefore isUtc microsecond microsecondsSinceEpoch millisecond millisecondsSinceEpoch minute month second subtract timeZoneName timeZoneOffset toIso8601String toLocal toUtc weekday year
+Deprecated message
+Duration * + - < <= > >= abs compareTo inDays inHours inMicroseconds inMilliseconds inMinutes inSeconds isNegative unary- ~/
+Enum index
+Error stackTrace
+Exception
+Expando [] []=:void name
+Finalizer attach:void detach:void
+FormatException message offset source
+Function
+Future asStream catchError then timeout whenComplete
+FutureOr
+IndexError end indexable invalidValue length message name stackTrace start
+IntegerDivisionByZeroException message stackTrace
+Invocation isAccessor isGetter isMethod isSetter memberName namedArguments positionalArguments typeArguments
+Iterable any cast contains elementAt every expand first firstWhere fold followedBy forEach:void isEmpty isNotEmpty iterator join last lastWhere length map reduce single singleWhere skip skipWhile take takeWhile toList toSet where whereType
+Iterator current moveNext
+List + [] []=:void add:void addAll:void any asMap cast clear:void contains elementAt every expand fillRange:void first first= firstWhere fold followedBy forEach:void getRange indexOf indexWhere insert:void insertAll:void isEmpty isNotEmpty iterator join last last= lastIndexOf lastIndexWhere lastWhere length length= map reduce remove removeAt removeLast removeRange:void removeWhere:void replaceRange:void retainWhere:void reversed setAll:void setRange:void shuffle:void single singleWhere skip skipWhile sort:void sublist take takeWhile toList toSet where whereType
+Map [] []=:void addAll:void addEntries:void cast clear:void containsKey containsValue entries forEach:void isEmpty isNotEmpty keys length map putIfAbsent remove removeWhere:void update updateAll:void values
+MapEntry key value
+Match [] end group groupCount groups input pattern start
+NoSuchMethodError stackTrace
+Null
+Object
+OutOfMemoryError stackTrace
+Pattern allMatches matchAsPrefix
+RangeError end invalidValue message name stackTrace start
+Record
+RegExp allMatches firstMatch hasMatch isCaseSensitive isDotAll isMultiLine isUnicode matchAsPrefix pattern stringMatch
+RegExpMatch [] end group groupCount groupNames groups input namedGroup pattern start
+RuneIterator current currentAsString currentSize moveNext movePrevious rawIndex rawIndex= reset:void string
+Runes any cast contains elementAt every expand first firstWhere fold followedBy forEach:void isEmpty isNotEmpty iterator join last lastWhere length map reduce single singleWhere skip skipWhile string take takeWhile toList toSet where whereType
+Set add addAll:void any cast clear:void contains containsAll difference elementAt every expand first firstWhere fold followedBy forEach:void intersection isEmpty isNotEmpty iterator join last lastWhere length lookup map reduce remove removeAll:void removeWhere:void retainAll:void retainWhere:void single singleWhere skip skipWhile take takeWhile toList toSet union where whereType
+Sink add:void close:void
+StackOverflowError stackTrace
+StackTrace
+StateError message stackTrace
+Stopwatch elapsed elapsedMicroseconds elapsedMilliseconds elapsedTicks frequency isRunning reset:void start:void stop:void
+Stream any asBroadcastStream asyncExpand asyncMap cast contains distinct drain elementAt every expand first firstWhere fold forEach handleError isBroadcast isEmpty join last lastWhere length listen map pipe reduce single singleWhere skip skipWhile take takeWhile timeout toList toSet transform where
+String * + [] allMatches codeUnitAt codeUnits compareTo contains endsWith indexOf isEmpty isNotEmpty lastIndexOf length matchAsPrefix padLeft padRight replaceAll replaceAllMapped replaceFirst replaceFirstMapped replaceRange runes split splitMapJoin startsWith substring toLowerCase toUpperCase trim trimLeft trimRight
+StringBuffer clear:void isEmpty isNotEmpty length write:void writeAll:void writeCharCode:void writeln:void
+StringSink write:void writeAll:void writeCharCode:void writeln:void
+Symbol
+Type
+TypeError stackTrace
+UnimplementedError message stackTrace
+UnsupportedError message stackTrace
+Uri authority data fragment hasAbsolutePath hasAuthority hasEmptyPath hasFragment hasPort hasQuery hasScheme host isAbsolute isScheme normalizePath origin path pathSegments port query queryParameters queryParametersAll removeFragment replace resolve resolveUri scheme toFilePath userInfo
+UriData charset contentAsBytes contentAsString contentText isBase64 isCharset isEncoding isMimeType mimeType parameters uri
+WeakReference target
+bool & ^ |
+double % * + - / < <= > >= abs ceil ceilToDouble clamp compareTo floor floorToDouble isFinite isInfinite isNaN isNegative remainder round roundToDouble sign toDouble toInt toStringAsExponential toStringAsFixed toStringAsPrecision truncate truncateToDouble unary- ~/
+int % & * + - / < << <= > >= >> >>> ^ abs bitLength ceil ceilToDouble clamp compareTo floor floorToDouble gcd isEven isFinite isInfinite isNaN isNegative isOdd modInverse modPow oneBitCount remainder round roundToDouble sign toDouble toInt toRadixString toSigned toStringAsExponential toStringAsFixed toStringAsPrecision toUnsigned trailingZeroBitCount truncate truncateToDouble unary- | ~ ~/
+num % * + - / < <= > >= abs ceil ceilToDouble clamp compareTo floor floorToDouble isFinite isInfinite isNaN isNegative remainder round roundToDouble sign toDouble toInt toStringAsExponential toStringAsFixed toStringAsPrecision truncate truncateToDouble unary- ~/
+pragma name options

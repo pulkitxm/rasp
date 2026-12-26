@@ -1,0 +1,81 @@
+[[repo]]
+name = "facebook/zstd"
+language = "C"
+url = "https://github.com/facebook/zstd"
+tag = "v1.5.6"
+
+[[repo]]
+name = "lua/lua"
+language = "C"
+url = "https://github.com/lua/lua"
+tag = "v5.4.7"
+
+[[repo]]
+name = "madler/zlib"
+language = "C"
+url = "https://github.com/madler/zlib"
+tag = "v1.3.1"
+
+[[repo]]
+name = "DaveGamble/cJSON"
+language = "C"
+url = "https://github.com/DaveGamble/cJSON"
+tag = "v1.7.18"
+
+[[repo]]
+name = "sqlite/sqlite"
+language = "C"
+url = "https://github.com/sqlite/sqlite"
+tag = "version-3.46.1"
+
+[[repo]]
+name = "simd-everywhere/simde"
+language = "C"
+url = "https://github.com/simd-everywhere/simde"
+tag = "v0.8.2"
+
+[[repo]]
+name = "llvm/llvm-project"
+language = "C++"
+url = "https://github.com/llvm/llvm-project"
+tag = "llvmorg-18.1.8"
+sparse = [
+  "clang/lib/Format",
+  "llvm/include/llvm/ADT",
+  "llvm/lib/Support",
+  "libc/src/string",
+  "compiler-rt/lib/builtins",
+]
+
+[[repo]]
+name = "chromium/chromium"
+language = "C++"
+url = "https://github.com/chromium/chromium"
+tag = "130.0.6723.58"
+sparse = [
+  "base/strings",
+  "url",
+  "third_party/zlib",
+  "third_party/sqlite",
+  "third_party/xxhash",
+  "third_party/brotli",
+]
+
+[[repo]]
+name = "hashicorp/terraform"
+language = "Terraform"
+url = "https://github.com/hashicorp/terraform"
+tag = "v1.9.8"
+sparse = ["testdata", "internal/command/testdata"]
+
+[[repo]]
+name = "bufbuild/buf"
+language = "Protobuf"
+url = "https://github.com/bufbuild/buf"
+tag = "v1.47.2"
+
+[[repo]]
+name = "AFNetworking/AFNetworking"
+language = "Objective-C"
+url = "https://github.com/AFNetworking/AFNetworking"
+tag = "4.0.1"

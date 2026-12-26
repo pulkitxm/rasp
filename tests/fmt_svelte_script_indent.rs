@@ -1,9 +1,9 @@
 #![cfg(all(feature = "markup", feature = "js"))]
 
 use std::io::Write as _;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
-fn rasp(text: &str) -> String {
+fn run(text: &str) -> Output {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -21,7 +21,11 @@ fn rasp(text: &str) -> String {
         .unwrap()
         .write_all(text.as_bytes())
         .unwrap();
-    let output = child.wait_with_output().unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn rasp(text: &str) -> String {
+    let output = run(text);
     assert!(
         output.status.success(),
         "{}",

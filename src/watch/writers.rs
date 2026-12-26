@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use notify_debouncer_mini::notify::event::{AccessKind, AccessMode, EventKind, ModifyKind};
-use notify_debouncer_mini::notify::{
+use notify::event::{AccessKind, AccessMode, EventKind, ModifyKind};
+use notify::{
     self, Config, Event, EventHandler, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher,
 };
 
@@ -97,12 +97,11 @@ pub(super) fn being_written(files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
     open
 }
 
-pub(super) fn is_being_written(at: &Path, target: &Path) -> bool {
+pub(super) fn is_being_written(file: &Path) -> bool {
     if TELLS_THE_END {
-        let whole = at.canonicalize();
-        OpenFiles::from_now_on().can_be_written(whole.as_deref().unwrap_or(at))
+        OpenFiles::from_now_on().can_be_written(file)
     } else {
-        at == target && changed_within(at, QUIET)
+        changed_within(file, QUIET)
     }
 }
 
@@ -174,10 +173,10 @@ mod tests {
         std::fs::remove_file(&moved).unwrap();
         assert!(is_open(&link));
         std::fs::hard_link(&link, &moved).unwrap();
-        assert!(is_being_written(&link, &link));
+        assert!(is_being_written(&link));
         drop(writer.stdin.take());
         assert!(writer.wait().unwrap().success());
-        assert!(!is_being_written(&link, &link));
+        assert!(!is_being_written(&link));
         assert!(!is_open(&moved) && !is_open(&link));
     }
 }

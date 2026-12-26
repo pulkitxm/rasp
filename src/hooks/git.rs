@@ -189,6 +189,7 @@ pub(crate) fn text(dir: &Path, args: &[&str]) -> Result<String> {
 
 pub(crate) fn succeeds(dir: &Path, args: &[&str]) -> bool {
     git(dir)
+        .arg("--literal-pathspecs")
         .args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -210,6 +211,34 @@ pub(crate) fn name(bytes: &[u8]) -> PathBuf {
 pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
     Ok(output(dir, args)?
         .split(|b| *b == 0)
+        .filter(|item| !item.is_empty())
+        .map(|item| String::from_utf8_lossy(item).into_owned())
+        .collect())
+}
+
+pub(crate) fn ignored(dir: &Path, files: &[&str]) -> Result<Vec<String>> {
+    let mut asked = git(dir)
+        .args(["check-ignore", "--stdin", "-z"])
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .context("cannot run git")?;
+    if let Some(mut stdin) = asked.stdin.take() {
+        let mut all = files.join("\0");
+        all.push('\0');
+        drop(std::thread::spawn(move || {
+            drop(std::io::Write::write_all(&mut stdin, all.as_bytes()));
+        }));
+    }
+    let out = asked.wait_with_output().context("cannot run git")?;
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(out
+        .stdout
+        .split(|byte| *byte == 0)
         .filter(|item| !item.is_empty())
         .map(|item| String::from_utf8_lossy(item).into_owned())
         .collect())

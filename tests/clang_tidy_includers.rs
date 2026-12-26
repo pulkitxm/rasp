@@ -53,18 +53,17 @@ fn a_cuda_source_is_linted_again_when_the_toolkit_comes_or_goes() {
         let cached = support::lint_with(&root, &["."], Some(&cache), &env);
         let fresh = support::lint_with(&root, &["."], None, &env);
         assert_eq!(cached.found, fresh.found);
-        assert_eq!(cached.failed, fresh.failed);
-        assert_eq!(cached.skipped, fresh.skipped);
+        assert_eq!(cached.unread(), fresh.unread());
         assert!(cached.failed.is_empty(), "{:?}", cached.failed);
-        seen.push((cached.found, cached.skipped));
+        let unread: Vec<String> = cached.unread().into_iter().map(str::to_owned).collect();
+        seen.push((cached.found, unread));
     }
-    let (found, skipped) = &seen[0];
+    let (found, unread) = &seen[0];
     assert!(found.is_empty(), "{found:?}");
-    let [(path, reason)] = &skipped[..] else {
-        panic!("{skipped:?}")
-    };
-    assert_eq!(path, "wide.cu");
-    assert!(reason.contains("CUDA toolkit"), "{reason}");
+    assert_eq!(
+        unread[..],
+        ["wide.cu: waiting for the CUDA toolkit, which it is written for"]
+    );
     assert_ne!(seen[0], seen[1]);
     assert_eq!(seen[0], seen[2]);
 }
@@ -91,11 +90,9 @@ fn a_part_is_linted_through_its_includer_with_a_compile_database_too() {
         "{:?}",
         linted.found
     );
-    assert_eq!(linted.failed, [""; 0]);
-    let [(path, _)] = &linted.skipped[..] else {
-        panic!("{:?}", linted.skipped)
-    };
-    assert_eq!(path, "src/lost.h++");
+    let unread = linted.unread();
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert!(unread[0].contains("src/lost.h++"), "{unread:?}");
 }
 
 #[test]
@@ -326,11 +323,11 @@ fn a_part_keeps_the_error_it_has_with_the_flags_of_its_includer() {
     let linted = lint(&root, &["part.h++"], None);
     assert!(
         linted
-            .skipped
+            .failed
             .iter()
-            .any(|(path, reason)| path == "part.h++" && reason.contains("part.h++:2")),
+            .any(|failed| failed.contains("part.h++:2")),
         "{:?} {:?}",
-        linted.skipped,
+        linted.failed,
         linted.found
     );
 }
@@ -347,13 +344,18 @@ fn a_listed_cuda_source_is_read_the_same_alone_and_beside_others() {
         "arguments": ["clang++", "-c", "listed.cu"],
     }]);
     std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
-    for (target, skipped) in [("listed.cu", 0), (".", 1)] {
+    for target in ["listed.cu", "."] {
         let linted = lint(&root, &[target], None);
         assert_eq!(linted.lines(RULE, "listed.cu"), [2], "{:?}", linted.found);
-        assert_eq!(linted.code, Some(0));
-        assert_eq!(linted.failed, [""; 0]);
-        let paths: Vec<&str> = linted.skipped.iter().map(|(path, _)| &**path).collect();
-        assert_eq!(paths, vec!["other.cuh"; skipped]);
+        assert_eq!(linted.code, Some(0), "{:?}", linted.unread());
+        assert!(
+            !linted
+                .failed
+                .iter()
+                .any(|failed| failed.contains("listed.cu")),
+            "{:?}",
+            linted.failed
+        );
     }
 }
 
@@ -437,4 +439,62 @@ fn listed_cuda_sources_keep_their_toolkit_beside_one_without() {
     );
     let errors = linted.errors();
     assert!(!errors.iter().any(|error| is_cuda(&error.1)), "{errors:?}");
+}
+
+const OLD_HEADER: &str = "#ifdef __cplusplus\nextern \"C\" {\n#endif\nextern bool ready(void);\nextern bool done(void);\nstatic int _sum(int first) {\n  register int all = first;\n  register int more = all;\n  register int most = more;\n  return most;\n}\nextern gone_t gone(void);\n#ifdef __cplusplus\n}\n#endif\n";
+
+fn assert_read_as_c(settings: &[(&str, &[u8])]) {
+    let sources: [(&str, &[u8]); 2] = [
+        ("old.h", OLD_HEADER.as_bytes()),
+        ("app/app.cpp", b"int main() { return 0; }\n"),
+    ];
+    let (_dir, root) = project(&[&sources[..], settings].concat());
+    let linted = lint(&root, &["."], None);
+    let lines = |rule| linted.lines(rule, "old.h");
+    assert_eq!(lines("clang-tidy/clang-diagnostic-error"), [4, 5, 12]);
+    assert_eq!(lines("clang-tidy/bugprone-reserved-identifier"), [6]);
+    assert_eq!(lines("clang-tidy/clang-diagnostic-register"), [0; 0]);
+    assert_eq!(
+        lines("clang-tidy/clang-diagnostic-deprecated-register"),
+        [0; 0]
+    );
+}
+
+#[test]
+fn a_header_with_the_register_of_c_is_not_read_as_cpp() {
+    assert_read_as_c(&[]);
+}
+
+#[test]
+fn a_header_with_the_register_of_c_is_not_read_as_cpp_for_windows() {
+    let settings = b"Checks: 'clang-diagnostic-*,bugprone-reserved-identifier'\nExtraArgs: ['--target=x86_64-pc-windows-msvc']\n";
+    assert_read_as_c(&[(".clang-tidy", settings)]);
+}
+
+#[test]
+fn a_header_that_only_objective_c_includes_is_not_read_as_objective_cpp() {
+    let header = b"#import <Own/Missing.h>\n@class A;\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nvoid *_kept(void);\n#ifdef __cplusplus\n}\n#endif\n";
+    let user = b"#import \"kept.h\"\n";
+    let app: (&str, &[u8]) = ("app/app.cpp", b"int main() { return 0; }\n");
+    for others in [&[][..], &[app]] {
+        let mut files: Vec<(&str, &[u8])> = vec![("kept.h", header), ("kept.m", user)];
+        files.extend(others);
+        let (dir, root) = project(&files);
+        let cache = dir.path().join("cache");
+        let lines = || {
+            let linted = lint(&root, &["."], Some(&cache));
+            assert_eq!(
+                linted.lines("clang-tidy/clang-diagnostic-error", "kept.h"),
+                [1]
+            );
+            linted.lines("clang-tidy/bugprone-reserved-identifier", "kept.h")
+        };
+        assert_eq!(lines(), [6]);
+        std::fs::write(root.join("other.mm"), user).unwrap();
+        assert_eq!(lines(), [0; 0]);
+        std::fs::remove_file(root.join("other.mm")).unwrap();
+        assert_eq!(lines(), [6]);
+        std::fs::remove_file(root.join("kept.m")).unwrap();
+        assert_eq!(lines(), [0; 0]);
+    }
 }

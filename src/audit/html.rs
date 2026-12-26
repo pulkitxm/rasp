@@ -268,6 +268,13 @@ pub(crate) fn html(report: &Report) -> String {
     if let Some(origin) = origin_line(report) {
         _ = write!(body, "<p class=\"meta\">{}</p>", escaped(&origin));
     }
+    if let Some(treatment) = &report.fixes {
+        let shown: Vec<(&str, String)> = super::fix::show::lines(treatment)
+            .into_iter()
+            .map(|(word, line)| ("note", format!("<b>{word}</b> {}", escaped(&line))))
+            .collect();
+        lines(&mut body, "Fixes", &shown);
+    }
     scores(&mut body, report);
     problems(&mut body, report);
     findings(&mut body, report);

@@ -74,7 +74,7 @@ fn skipped(root: &Path) -> Vec<(String, String)> {
     let output = command(root, &["--check", "--output-format", "json"])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
     let whole: Value = serde_json::from_slice(&output.stdout).unwrap();
     whole["skipped"]
         .as_array()
@@ -142,12 +142,12 @@ fn a_svelte_file_with_code_that_stays_as_written_is_formatted_and_counted() {
     let note = format!("warning: Page.svelte {UNPARSED}, so that code stays as written");
     let check = command(root, &["--check"]).output().unwrap();
     let said = text(&check);
-    assert_eq!(check.status.code(), Some(1), "{said}");
+    assert_eq!(check.status.code(), Some(2), "{said}");
     assert!(said.contains(&note), "{said}");
     for (args, code) in [
         (&["--strict"][..], 2),
         (&[], 0),
-        (&["--check"], 0),
+        (&["--check"], 2),
         (&["--check", "--strict"], 2),
     ] {
         let output = command(root, args).output().unwrap();

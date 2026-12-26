@@ -45,8 +45,10 @@ pub(super) fn format_svelte(
             text,
             &svelte,
             &|code, text| {
+                let is_data = matches!(code, rasp_svelte_fmt::Code::Json)
+                    && (text.trim().is_empty() || super::block::is_expression(text));
                 let formatted = embedder.format(code, text);
-                if formatted.is_none() {
+                if formatted.is_none() && !is_data {
                     keeps_code();
                 }
                 formatted

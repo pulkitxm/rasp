@@ -99,7 +99,7 @@ pub(crate) fn hash_inputs(
     dir: &Path,
     inputs: &[String],
     outputs: &[String],
-) -> Result<(String, usize)> {
+) -> Result<(String, Vec<String>)> {
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
     let files: Vec<(String, PathBuf)> = walk(dir, true)
@@ -126,7 +126,6 @@ pub(crate) fn hash_inputs(
         })
         .collect();
     let mut hasher = Sha256::new();
-    let count = digests.len();
     for digest in digests {
         let (relative, content) = digest?;
         hasher.update(relative.as_bytes());
@@ -134,7 +133,8 @@ pub(crate) fn hash_inputs(
         hasher.update(content.as_bytes());
         hasher.update([0]);
     }
-    Ok((hex(&hasher.finalize()), count))
+    let names = files.into_iter().map(|(relative, _)| relative).collect();
+    Ok((hex(&hasher.finalize()), names))
 }
 
 #[derive(Debug)]
@@ -348,33 +348,13 @@ impl Cache {
     }
 
     pub(crate) fn clean(&self) -> Result<bool> {
-        let Ok(entries) = std::fs::read_dir(&self.dir) else {
-            return Ok(false);
-        };
-        let paths = entries
-            .map(|entry| Ok(entry?.path()))
-            .collect::<Result<Vec<_>>>()?;
         let kept = [
             crate::cache::RESULTS,
             crate::cache::CARGO_TARGET,
             crate::cache::RUFF_CACHE,
         ];
-        let mut removed = false;
-        for path in paths {
-            if (removal::is_aside(&path) && path.is_dir())
-                || kept.iter().any(|kept| path.ends_with(kept))
-            {
-                continue;
-            }
-            if path.is_dir() {
-                removal::folder(&path, removal::PATIENTLY)
-            } else {
-                removal::file(&path)
-            }
-            .with_context(|| format!("cannot remove {}", path.display()))?;
-            removed = true;
-        }
-        drop(std::fs::remove_dir(&self.dir));
-        Ok(removed)
+        removal::contents(&self.dir, |path| {
+            kept.iter().any(|kept| path.ends_with(kept))
+        })
     }
 }

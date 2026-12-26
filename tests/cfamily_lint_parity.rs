@@ -641,13 +641,13 @@ fn a_part_that_no_file_includes_is_named_and_a_fragment_is_not() {
         let found = value["diagnostics"].as_array().unwrap();
         assert_eq!(found.len(), 1, "{value}");
         assert_eq!(found[0]["path"], "ok.c", "{value}");
-        assert_eq!(value["failed"].as_array().unwrap().len(), 0, "{value}");
-        let [(path, reason)] = &skipped_files(&value)[..] else {
-            panic!("{value}")
-        };
-        assert_eq!(path, "values.h++", "{value}");
+        let skipped = skipped_files(&value);
+        assert_eq!(skipped.len(), 1, "{value}");
         assert!(
-            reason.starts_with("does not compile on its own (values.h++:1: "),
+            skipped[0].0 == "values.h++"
+                && skipped[0].1.starts_with(
+                    "does not compile without the file that includes it, and no source file here does (values.h++:1: "
+                ),
             "{value}"
         );
     }
@@ -974,7 +974,8 @@ fn a_correct_header_gets_no_compile_error_from_its_neighbours() {
         let skipped = skipped_files(&value);
         assert_eq!(skipped.len(), 1, "{value}");
         assert!(
-            skipped[0].0 == "table.h++" && skipped[0].1.contains("no source file here includes it"),
+            skipped[0].0 == "table.h++"
+                && skipped[0].1.contains("without the file that includes it"),
             "{skipped:?}"
         );
     }

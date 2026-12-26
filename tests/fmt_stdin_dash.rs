@@ -444,6 +444,8 @@ fn a_named_stream_is_still_linted_and_formatted() {
                 .output()
                 .unwrap();
             assert_ne!(out.status.code(), Some(0), "{args:?}: {out:?}");
+            let noise = String::from_utf8_lossy(&out.stderr);
+            assert!(!noise.contains("no linter"), "{args:?}: {out:?}");
         }
     }
 }

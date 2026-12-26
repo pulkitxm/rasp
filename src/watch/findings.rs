@@ -68,7 +68,7 @@ pub(super) struct Failure {
 impl Failure {
     pub(super) fn must_be_told(&self) -> bool {
         let says = |text: &str| self.message.contains(text);
-        says(rasp_write::KEPT) || says(crate::tools::NOT_TAKEN_OUT)
+        says(rasp_write::KEPT) || says(crate::write::NOT_TAKEN_BACK)
     }
 }
 
@@ -78,7 +78,7 @@ pub(super) struct Findings {
     failures: BTreeMap<Source, Vec<Failure>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Difference {
     before: Vec<Diagnostic>,
     after: Vec<Diagnostic>,
@@ -89,6 +89,10 @@ pub(super) struct Difference {
 impl Difference {
     pub(super) const fn is_empty(&self) -> bool {
         self.before.is_empty() && self.after.is_empty() && self.failures.is_empty()
+    }
+
+    pub(super) fn changes_nothing(&self) -> bool {
+        self.failures.is_empty() && self.clone().changes() == Changes::default()
     }
 }
 

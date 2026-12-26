@@ -8,7 +8,7 @@ The release checklist, in the order it is done. `X.Y.Z` is the new version; ever
 scripts/bump-version.sh X.Y.Z
 ```
 
-This sets the version in `Cargo.toml` (`[package]` and `[workspace.package]`, which every crate under `crates/` inherits, plus the `=X.Y.Z` pin on every dependency between them), the entries for `rasp-cli` and those crates in `Cargo.lock`, `npm/rasp/package.json` (the package and its five `@pulkitxm/rasp-*` platform packages) and `plugin/.claude-plugin/plugin.json`, then runs `scripts/check-version.sh X.Y.Z`. CI runs the same check on every pull request ("Versions match"), and the Release workflow refuses a tag that does not match all of these files. Every crate is published with the release's version, so crates.io never holds an older build of a crate under the version a new `rasp-cli` asks for. While the version in `Cargo.toml` is not on crates.io yet, CI also runs `cargo package --workspace` ("Crates package for crates.io"), which builds each crate from its packaged sources against crates.io plus the crates packaged with it, the way `cargo publish` verifies them.
+This sets the version in `Cargo.toml` (`[package]` and `[workspace.package]`, which every crate under `crates/` inherits, plus the `=X.Y.Z` pin on every dependency between them), the entries for `rasp-cli` and those crates in `Cargo.lock`, `npm/rasp/package.json` (the package and its five `@pulkitxm/rasp-*` platform packages), `plugin/.claude-plugin/plugin.json` and the VS Code extension in `editors/vscode`, then runs `scripts/check-version.sh X.Y.Z`. CI runs the same check on every pull request ("Versions match"), and the Release workflow refuses a tag that does not match all of these files. Every crate is published with the release's version, so crates.io never holds an older build of a crate under the version a new `rasp-cli` asks for. While the version in `Cargo.toml` is not on crates.io yet, CI also runs `cargo package --workspace` ("Crates package for crates.io"), which builds each crate from its packaged sources against crates.io plus the crates packaged with it, the way `cargo publish` verifies them.
 
 ## 2. Open and merge the release PR
 
@@ -48,7 +48,7 @@ The tag starts the Release workflow (`.github/workflows/release.yml`).
 | AUR                                      | Pushes `rasp-bin`                                                                                                                                                                                                       |
 | Launchpad PPA                            | Uploads signed source packages to `ppa:pulkitxm/rasp`                                                                                                                                                                   |
 
-The gate runs every read-only command and `rasp fmt` twice on about 40 small public repositories, then compares the findings of `rasp check`, `rasp lint` and `rasp spell` with the last release. A panic, timeout, leftover process, tool failure, output that changes between runs, file that a second `rasp fmt` changes or finding the last release had fails it. If the change is intended or already has an issue, add a `[[known]]` entry with the issue or pull request number to `eval/gate.toml` on `main` (without `repo` it covers every repo, and with `count` it covers a lost finding only up to that many), then move the tag to that commit: nothing is published before the gate passes. The Stability gate workflow (`.github/workflows/gate.yml`) runs the same check on `main` every week and can be started by hand, so run it before tagging:
+The gate runs every read-only command and `rasp fmt` twice on about 40 small public repositories, then compares the findings of `rasp check`, `rasp lint` and `rasp spell` with the last release. A panic, timeout, leftover process, tool failure, output that changes between runs, file that a second `rasp fmt` changes or finding the last release had fails it. If the change is intended or already has an issue, add a `[[known]]` entry with the issue or pull request number to `eval/gate.toml` on `main` (without `repo` it covers every repo, with `count` it covers a lost finding only up to that many, and with `folders` every finding lost in folders of these names), then move the tag to that commit: nothing is published before the gate passes. The Stability gate workflow (`.github/workflows/gate.yml`) runs the same check on `main` every week and can be started by hand, so run it before tagging:
 
 ```sh
 gh workflow run gate.yml -R pulkitxm/rasp
@@ -112,3 +112,23 @@ The Published installs workflow (`published.yml`) checks the remaining routes da
 | Launchpad PPA | `LAUNCHPAD_SIGNING_KEY` is empty. Set it to the armored private key registered on Launchpad, then run `gh workflow run ppa.yml -R pulkitxm/rasp -f tag=vX.Y.Z`              |
 | Chocolatey    | A version waits for human moderation, and a newer push is refused while an older one is still in moderation. Once it is approved, re-run the release's Chocolatey job       |
 | WinGet        | Every version waits for review by the winget-pkgs maintainers on the open PR                                                                                                |
+
+## The rasp-cli GitHub App
+
+The workflows write to GitHub as `rasp-cli[bot]`. CI and the GitHub identity workflow use `.github/actions/app-token`, which also says why the app cannot be used; the Release, Release follow-up and Site workflows use `actions/create-github-app-token`. Each job mints a token for only the repositories and permissions it needs, from the `RASP_APP_CLIENT_ID` variable and the `RASP_APP_PRIVATE_KEY` secret.
+
+In the app's own settings give it these repository permissions: actions, checks, contents, issues, pull requests and workflows, all read and write. Then [install rasp-cli](https://github.com/apps/rasp-cli/installations/new) on pulkitxm/rasp, pulkitxm/homebrew-tap and pulkitxm/scoop-bucket. A permission added later also has to be accepted on the installation.
+
+When the app is missing, suspended or lacks a permission, a job does not fail: it writes with its `GITHUB_TOKEN` as `github-actions[bot]`, or leaves out what that token cannot do, and a warning annotation and the job summary say why. To see which identity writes right now, run the GitHub identity workflow, which posts a comment on a test issue, reads back its author and deletes it, then runs the action and reads back who created its check run. It asks only for checks and issues write on this repository, so it does not show whether the tap, the bucket or the other permissions are in place:
+
+```sh
+gh workflow run identity.yml -R pulkitxm/rasp
+```
+
+These are not written by the app:
+
+| Write                                            | Token          | Why                                            |
+| ------------------------------------------------ | -------------- | ---------------------------------------------- |
+| The WinGet pull request on microsoft/winget-pkgs | `WINGET_TOKEN` | The app cannot be installed on that repository |
+| The images on GHCR                               | `GITHUB_TOKEN` | GHCR accepts no app installation token         |
+| Build provenance and the GitHub Pages deployment | `GITHUB_TOKEN` | Both are bound to the run's own identity       |

@@ -1,7 +1,9 @@
 use ruff_db::diagnostic::{Diagnostic, FileResolver};
+use ruff_diagnostics::Applicability;
 use ruff_linter::message::RenderContext;
 use ruff_linter::settings::types::PreviewMode;
 use ruff_source_file::LineColumn;
+use ruff_text_size::Ranged as _;
 
 use crate::diagnostics::Diagnostics;
 
@@ -21,6 +23,20 @@ impl From<LineColumn> for Position {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
+pub struct Replacement {
+    pub start: Position,
+    pub end: Position,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
+pub struct Repair {
+    pub title: Option<String>,
+    pub safe: bool,
+    pub edits: Vec<Replacement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
 pub struct Finding {
     pub code: Option<String>,
     pub path: Option<String>,
@@ -28,6 +44,7 @@ pub struct Finding {
     pub end: Option<Position>,
     pub message: String,
     pub fixable: bool,
+    pub repair: Option<Repair>,
 }
 
 pub(crate) fn collect(diagnostics: &Diagnostics, preview: PreviewMode) -> Vec<Finding> {
@@ -37,6 +54,30 @@ pub(crate) fn collect(diagnostics: &Diagnostics, preview: PreviewMode) -> Vec<Fi
         .iter()
         .map(|diagnostic| finding(diagnostic, &context, preview))
         .collect()
+}
+
+fn repair(diagnostic: &Diagnostic, context: &RenderContext<'_>) -> Option<Repair> {
+    let fix = diagnostic.fix()?;
+    let safe = match fix.applicability() {
+        Applicability::Safe => true,
+        Applicability::Unsafe => false,
+        Applicability::DisplayOnly => return None,
+    };
+    let span = diagnostic.primary_span()?;
+    if context.notebook_index(span.file()).is_some() {
+        return None;
+    }
+    let source = span.as_ruff_file()?.to_source_code();
+    let edits = fix.edits().iter().map(|edit| Replacement {
+        start: source.line_column(edit.start()).into(),
+        end: source.line_column(edit.end()).into(),
+        text: edit.content().unwrap_or_default().to_owned(),
+    });
+    Some(Repair {
+        title: diagnostic.first_help_text().map(str::to_owned),
+        safe,
+        edits: edits.collect(),
+    })
 }
 
 fn finding(diagnostic: &Diagnostic, context: &RenderContext<'_>, preview: PreviewMode) -> Finding {
@@ -69,5 +110,6 @@ fn finding(diagnostic: &Diagnostic, context: &RenderContext<'_>, preview: Previe
         end: place.map(|(_, end)| end),
         message: diagnostic.concise_message().to_string(),
         fixable: diagnostic.fix().is_some(),
+        repair: repair(diagnostic, context),
     }
 }

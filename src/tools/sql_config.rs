@@ -1,10 +1,11 @@
 #[cfg(feature = "sql")]
 use std::io::Write as _;
+use std::path::Path;
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SqlConfig {
     #[serde(default, deserialize_with = "sql_dialect")]
@@ -65,12 +66,12 @@ fn sql_dialect<'de, D: serde::Deserializer<'de>>(
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn configure_sql(root: &std::path::Path, only: Option<&SqlConfig>) {
+pub(crate) fn configure_sql(root: &Path, only: Option<&SqlConfig>) {
     super::sql::configure(root, only);
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn configure_sql(_: &std::path::Path, _: Option<&SqlConfig>) {}
+pub(crate) const fn configure_sql(_: &Path, _: Option<&SqlConfig>) {}
 
 #[cfg(feature = "sql")]
 pub(crate) fn say_sql_dialects() {
@@ -83,11 +84,28 @@ pub(crate) fn say_sql_dialects() {
 pub(crate) const fn say_sql_dialects() {}
 
 #[cfg(feature = "sql")]
-pub(crate) fn may_choose_sql_dialect(path: &std::path::Path) -> bool {
-    super::sql::may_choose(path)
+pub(crate) fn forget_sql_folders() {
+    super::sql::forget_all();
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) const fn may_choose_sql_dialect(_: &std::path::Path) -> bool {
-    false
+pub(crate) const fn forget_sql_folders() {}
+
+#[cfg(feature = "sql")]
+pub(crate) fn signs_of_sql_dialects(folder: &Path, files: &[String]) -> Option<String> {
+    if !files.iter().any(|file| super::sql::is_sql(file)) {
+        return None;
+    }
+    super::sql::configure_below(&crate::config::root_of(folder));
+    super::sql::signs_of(folder, files)
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn signs_of_sql_dialects(_: &Path, _: &[String]) -> Option<String> {
+    None
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn may_choose_sql_dialect(path: &Path) -> bool {
+    super::sql::may_choose(path)
 }
