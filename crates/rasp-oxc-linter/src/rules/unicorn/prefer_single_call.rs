@@ -224,8 +224,6 @@ impl Rule for PreferSingleCall {
     }
 }
 
-/// Whether the last token before the closing `)` of `call` is a `,`, skipping comments,
-/// e.g. `push(a, /* b */)`.
 fn takes_many_values<'a>(call: &CallExpression<'a>, ctx: &LintContext<'a>) -> bool {
     if !matches!(call.callee_name(), Some("push" | "unshift")) {
         return true;
@@ -247,6 +245,8 @@ fn takes_many_values<'a>(call: &CallExpression<'a>, ctx: &LintContext<'a>) -> bo
     )
 }
 
+/// Whether the last token before the closing `)` of `call` is a `,`, skipping comments,
+/// e.g. `push(a, /* b */)`.
 fn has_trailing_comma(call: &CallExpression, ctx: &LintContext) -> bool {
     let start = call.span.start;
     let mut end = call.span.end - 1;
