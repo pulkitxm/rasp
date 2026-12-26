@@ -137,6 +137,79 @@ fn a_file_that_only_settings_and_prose_name_is_removed() {
 }
 
 #[test]
+fn a_glob_that_only_covers_or_checks_code_keeps_nothing() {
+    for (name, text) in [
+        (
+            "vite.config.ts",
+            "export default { test: { coverage: { include: [\"src/**/*.js\"] } } };\n",
+        ),
+        (
+            "lint-staged.config.js",
+            "export default { \"src/**/*.{js,ts}\": \"x\" };\n",
+        ),
+        ("sonar-project.properties", "sonar.exclusions=src/**/*.js\n"),
+    ] {
+        let project = Project::new(&[
+            PLAIN,
+            ("src/a.js", "\n"),
+            ("src/dead.js", "\n"),
+            (name, text),
+        ]);
+        let (_, said) = project.deadcode(FIX);
+        assert!(!project.has("src/dead.js"), "{name}: {said}");
+    }
+}
+
+#[test]
+fn a_config_that_only_names_the_folder_of_code_keeps_nothing() {
+    for (name, text) in [
+        (
+            ".github/dependabot.yml",
+            "updates:\n  - directory: \"/src\"\n",
+        ),
+        (
+            ".github/workflows/a.yml",
+            "on: push\njobs:\n  a:\n    working-directory: src\n",
+        ),
+        (
+            "tsconfig.json",
+            "{ \"compilerOptions\": { \"rootDir\": \"src\" } }\n",
+        ),
+        ("vercel.json", "{ \"outputDirectory\": \"src\" }\n"),
+        (
+            ".github/workflows/b.yml",
+            "on:\n  push:\n    paths: ['src/**/*.js']\n",
+        ),
+        (
+            "codegen.ts",
+            "export default { documents: [\"src/**/*.js\"] };\n",
+        ),
+        ("Makefile", "x:\n\tnodemon --watch 'src/**/*.js' lib/b.js\n"),
+        (
+            ".github/workflows/c.yml",
+            "on:\n  push:\n    paths: ['src/**', 'package.json']\n",
+        ),
+        (
+            ".github/workflows/d.yml",
+            "key: v1-${{ hashFiles('src/**/*.js') }}\n",
+        ),
+        (
+            "codecov.yml",
+            "# run on src/** changes\nignore: ['src/**/*.js', test]\n",
+        ),
+    ] {
+        let project = Project::new(&[
+            PLAIN,
+            ("src/a.js", "\n"),
+            ("src/dead.js", "\n"),
+            (name, text),
+        ]);
+        let (_, said) = project.deadcode(FIX);
+        assert!(!project.has("src/dead.js"), "{name}: {said}");
+    }
+}
+
+#[test]
 fn the_whole_repository_is_searched_for_names() {
     let project = Project::new(&[
         (".git/HEAD", "ref: refs/heads/main\n"),
