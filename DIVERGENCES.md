@@ -765,6 +765,8 @@ rasp leaves the comma out when the project's PHP version is older than 8.4.
 
 mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanceof $c` becomes `$a instanceof ($b instanceof $c)`, which PHP refuses at run time, and `(1.5)->a()` or `(eval($code))->a()` loses the parentheses that PHP needs. rasp reports such a file as failed and does not change it.
 
+It also reads the variable in `"Zeile $Ωl"` as text, because the name starts with a letter that is not ASCII, and writes `'Zeile $Ωl'`, which prints another text. rasp reports such a file as failed too. `"Zeile {$Ωl}"` is formatted.
+
 ## PHP: only the formatter's part of a mago config is checked
 
 mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.
@@ -1442,7 +1444,7 @@ result.should
   - `Performance/ReverseEach` where the result of `each` is used, for example as the last line of a method, or where the list has another name that can change it. `reverse.each` after a call such as `map` or `keys` is corrected.
   - `flatten!` of `Performance/FlatMap` and `gsub!` of `Performance/Squeeze` where the result is used, and `map` with `break` in its block.
   - `Performance/DoubleStartEndWith` for a receiver that is a call, such as `io.gets`, and `Performance/RedundantMatch` for `value.match(/a/)`, which raises an error without a value, and for a pattern with named groups, which would assign local variables.
-- A correction of a plugin cop that would delete a comment is left out as well.
+- A correction of a Layout cop or a plugin cop that would delete a comment is left out as well, in `rasp fmt` too. `Layout/MultilineBlockLayout` does that with a comment between `do` and the parameters of the block.
 - `Standard/BlockSingleLineBraces` writes a block with `do` and `end` on one line with braces. A block with its own `rescue` or `ensure` cannot have braces, so the result of standard-custom 1.0.2 does not parse. rasp reports such a block and leaves it.
 - RuboCop reads some heredocs in another way than Ruby does. For a target below Ruby 3.3 it ends `<<A` at an indented `A`, and it takes the marker `' B'` for `B`. `fmt` and `lint --fix` read a heredoc like Ruby, and keep the text of one that two versions of Ruby read differently, such as a `<<~` with white space in an empty line that is wider than the rest. An installed RuboCop leaves alone a file with a heredoc that it misreads. `rasp lint` still reports what RuboCop reports.
 - A comment such as `# encoding: iso-8859-1` that becomes active because an empty line above it would go away leaves the file as it is. The line ends after `__END__` stay as they are, since the program can read them.
@@ -1509,6 +1511,34 @@ rasp prints what the plugin prints with `astroCompressHTML: "html"`:
   ><b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)
 </p>
 ```
+
+## Astro: an exported statement stays in one piece before Astro 7
+
+The compiler of Astro 2 to 6 ends an `export` in the front matter at a line break outside of brackets, and behind a closing `}` or `]` of several lines. prettier-plugin-astro 1.1.2 wraps such a statement when it is too long. The page then no longer builds. When Astro 7 is not in use, rasp leaves a statement as written that the compiler reads to its end, but would cut after the change. "Astro: the project decides which line breaks are spaces" says how rasp finds that out.
+
+With `"astro": "^5.0.0"` and the source:
+
+```text
+---
+export type Size = "small" | "medium" | "large" | "extra-large" | "extra-extra-large" | "extra-huge";
+---
+```
+
+prettier-plugin-astro prints:
+
+```astro
+---
+export type Size =
+  | "small"
+  | "medium"
+  | "large"
+  | "extra-large"
+  | "extra-extra-large"
+  | "extra-huge";
+---
+```
+
+`astro build` then stops with `Unexpected "|"`. rasp keeps the line.
 
 ## HTML: Django and Jinja tags stay as written
 
@@ -2477,6 +2507,10 @@ restart() if (  # after a change
     changed
 ) else wait()
 ```
+
+## Python: code in a docstring with tabs settles in one run
+
+With `docstring-code-format`, ruff 0.17.7 measures the code in a docstring that is indented with tabs before it turns the tabs into spaces. A line that is then too long is only wrapped by the next `ruff format`. rasp repeats the run for such a file and writes the text that further runs of ruff do not change.
 
 ## Python: no dependency findings when the dependencies are dynamic
 
