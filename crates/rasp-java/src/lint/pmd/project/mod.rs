@@ -150,6 +150,10 @@ impl Config {
             })
         };
         if let Some(entries) = all.filter(|entries| !entries.is_empty()) {
+            let reference = &Reference {
+                message: None,
+                ..reference.clone()
+            };
             for entry in entries {
                 let is_excluded = reference.excludes.iter().any(|name| name == entry.name);
                 let is_wanted = !entry.is_deprecated || reference.is_direct && !is_renamed(entry);
