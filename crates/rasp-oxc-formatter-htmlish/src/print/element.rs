@@ -36,7 +36,8 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
     // one that does not format (`embeddedLanguageFormatting: off`, a syntax error) prints its lines dedented, as Prettier does
     let body = item.only_child().filter(|&child| item.script_like && t.is_text(child));
     let body_content = body.and_then(|child| embedded_content(t, id, t.text(child), f));
-    if should_preserve_content(t, id) {
+    if should_preserve_content(t, id) || (body.is_some() && keeps_indented_sass(t, id, f.options()))
+    {
         let content = node_content(t, id);
         // A Vue block that is no markup (`<i18n lang="json">`): its content formatted in its language,
         // on lines of its own and not indented, as Prettier does
@@ -295,6 +296,13 @@ fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {
                 || t.holds_markdown(id)
         }
     }
+}
+
+fn keeps_indented_sass(t: &Tree<'_>, id: NodeId, options: &HtmlishFormatOptions) -> bool {
+    t.tag(id) == "style"
+        && t.lang(id) == Some("sass")
+        && (t.rules().template_expressions == TemplateExpressions::Astro
+            || (t.is_sfc_block(id) && options.vue_indent_script_and_style))
 }
 
 /// The source between the tags, adjusted for markers the edges borrow.

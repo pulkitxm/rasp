@@ -1574,6 +1574,14 @@ Whether white space in a page can be seen depends on the styles of an element. P
 
 In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line` or `break-spaces`. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
 
+## HTML: the edges of an inline element with a `<textarea>` keep their spaces
+
+```html
+<p><b>Text<textarea></textarea> </b><i>more</i></p>
+```
+
+A `<textarea>` stands in the line like a word. Prettier 3.10.3 treats it as a block when it is the first or the last child of an inline element. It drops the space before `</b>` here, and it puts a line break, which the browser shows as a space, between `<b>` and a `<textarea>` with several lines. rasp keeps the space where there is one and adds none.
+
 ## HTML: Markdown inside an element stays as written
 
 Python-Markdown (`md_in_html`), kramdown and PHP Markdown Extra read the content of an element with the attribute `markdown` as Markdown. Prettier 3.10.3 formats that content as HTML text and joins its lines, also in the HTML code blocks of a Markdown page, so an example of a list no longer holds a list.
@@ -1868,6 +1876,8 @@ a {
 ```
 
 rasp keeps the source as it is.
+
+The same goes for a selector. When a line break ends the escape in `.\61` and a space follows before `b`, Prettier prints `.\61 b`, which is one class name. rasp prints two spaces.
 
 ## SCSS: an operation in parentheses is no list
 
@@ -3225,6 +3235,10 @@ Prettier prints:
 
 and Vue 3.5 no longer calls `send`. rasp leaves the handler as it is. A function in parentheses is formatted and keeps them.
 
+## Vue: a `<select>` stays on the line of its neighbor
+
+Vue drops the white space between two elements when it holds a line break, and shows it otherwise. For `<label>Size</label> <select></select>` Prettier 3.10.3 puts the `<select>` on a line of its own, and the space on the page is gone. rasp keeps both on one line, and keeps a line break where the source has one.
+
 ## Vue: a cast in an event handler has parentheses
 
 Where Vue caches the handlers of a page, it turns `@click="save"` into `(...args) => (save && save(...args))`, and it copies the text of the handler to both places. Prettier 3.10.3 removes the parentheses of `(save as any)`, so the page becomes `save as any(...args)` and no longer compiles. rasp prints the parentheses around a name or a property with `as` or `satisfies`, also when the source has none.
@@ -3250,6 +3264,17 @@ Sass 2 rejects `$a +#{$b}`, because it could be a sum or a list of two values. P
 ## SCSS: the parentheses after a negated `@supports` condition stay together
 
 Sass accepts no line break between the two closing parentheses of `(not (...))`. Prettier 3.10.3 breaks a long condition there, and the file no longer compiles. rasp breaks only inside the inner parentheses.
+
+## Astro and Vue: a style block in indented Sass is not moved
+
+```astro
+<style lang="sass">
+.card
+  color: red
+</style>
+```
+
+Sass rejects the indented syntax when its first line is indented. prettier-plugin-astro 1.1.2 indents this block by one step, and Prettier 3.10.3 does the same in a Vue file with `vueIndentScriptAndStyle`, so the page no longer builds. rasp leaves the block as it was written in these two cases.
 
 ## Rust: files that rustfmt would damage are left alone
 

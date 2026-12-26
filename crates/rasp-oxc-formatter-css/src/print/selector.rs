@@ -394,7 +394,10 @@ pub(super) fn write_interpolable_ident<'a>(
     let raw = source.text_for(&span);
     // Multi-line interpolations collapse to single spaces
     if raw.contains('\n') || raw.contains('\r') {
-        let joined = normalize_whitespace(raw);
+        let mut joined = normalize_whitespace(raw);
+        if raw.ends_with(|c: char| c.is_ascii_whitespace()) {
+            joined.push(' ');
+        }
         write!(f, text(f.allocator().alloc_str(&joined)));
     } else {
         write!(f, text(raw));

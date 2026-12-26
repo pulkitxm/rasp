@@ -120,6 +120,16 @@ fn between(t: &Tree<'_>, prev: NodeId, next: NodeId) -> Between {
         return if n.has_leading_spaces { Between::Line } else { Between::Soft };
     }
 
+    if t.rules().keeps_element_gap_kind
+        && n.leading_sensitive
+        && n.has_leading_spaces
+        && ((t.tag(prev) == "select" && t.element(next).is_some())
+            || (t.tag(next) == "select" && t.element(prev).is_some() && t.tag(prev) != "br"))
+        && !has_trailing_line_break(t, prev)
+    {
+        return Between::Space;
+    }
+
     if !n.leading_sensitive
         || prefer_hard_line_as_leading(t, next)
         // Want to write us a letter? Use our<a
