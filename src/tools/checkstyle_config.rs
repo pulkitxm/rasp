@@ -524,10 +524,9 @@ fn of_the_modules(root: &Path) -> Option<Declared> {
     if !has(&["settings.gradle", "settings.gradle.kts"]) || has(&["checkstyle.xml", USUAL]) {
         return None;
     }
-    let mut modules: Vec<PathBuf> = std::fs::read_dir(root)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
+    let mut modules: Vec<PathBuf> = rasp_write::own_folder(root)
+        .iter()
+        .map(std::fs::DirEntry::path)
         .filter(|dir| dir.is_dir())
         .collect();
     modules.sort_unstable();
