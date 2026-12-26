@@ -28,7 +28,7 @@ Found with `strace` on a project that holds 60 programs named like tools (in the
 | `mcp` fmt, `watch` fmt | as `fmt` | none (they start `rasp fmt`) | |
 | `run`, `ci`, `hooks run` | on purpose: the commands of `rasp.toml`; a `fmt` step evaluates configs | the same | yes, that is what they are for |
 | `config migrate` | on purpose: `npx @oxlint/migrate` evaluates `eslint.config.*`; computed Prettier config | the same | ESLint yes, Prettier no |
-| `audit web --fix` with `build` | on purpose: the build command | the same | yes |
+| `audit web --fix --build "..."` | on purpose: the command that the user gives | the same | yes |
 | `i18n translate` | on purpose: the agent command of `rasp.toml` | the same | yes |
 | `hooks install` | runs nothing itself, writes to `core.hooksPath` and says so | the same | the output says it |
 | `deadcode`, `licenses`, `tasks`, `rules`, `workspaces`, `env check`, `schema validate`, `i18n check`, `i18n extract`, `doctor` | none | none | not needed |
@@ -48,7 +48,7 @@ Rasp never started a program out of the project folder in place of a tool, not i
 | terminal control characters in names and texts | sent to the terminal: window title, cleared screen, hidden lines | shown as `\x1b` | `names_and_texts_of_a_project_send_nothing_to_the_terminal` |
 | `::error::` and similar in a name or text, inside GitHub Actions | the runner obeyed it | shown as text | `a_name_gives_no_command_to_a_workflow` |
 | `.oxfmtrc.json`, `.prettierrc.json5`, `biome.json` or Markdown quotes nested 60,000 deep | the whole run died with a stack overflow | "nested more than 1000 levels deep" for that file | `a_file_of_endless_nesting_ends_no_run` |
-| JavaScript nested 60,000 deep in `rasp lint` | the whole run died with a stack overflow | the same message for that file, the rest is linted | the same test |
+| JavaScript nested deep in `rasp lint`: 1,000 functions were enough, 4,300 brackets | the whole run died with a stack overflow | the threads of lint get the 64 MiB stack that `fmt` has, and a file nested more than 20,000 deep is left out with a message, the rest is linted | the same test, `a_long_chain_of_a_generated_script_is_linted` |
 | aliases in `.rubocop.yml` that grow without end | out of memory in `fmt` and `lint` | an error that names the line | `aliases_that_grow_without_end_are_an_error` in `crates/rasp-ruby` |
 | computed Prettier config | `rasp init --agents` ran it | not run | `init_runs_no_script_that_computes_the_options_of_prettier` |
 
@@ -56,7 +56,19 @@ The JSON5 limit also covers the readers of `schema validate`, `deadcode` and `co
 
 `tests/rust_fmt.rs`: the target of the link in `a_changed_config_behind_a_link...` now lies in the project, because a link that leads outside is no longer followed for a write. Its assertions are the same. The tests of `rasp fmt` with a RuboCop setup that needs code run as inside a task (`RASP_RUNNING`).
 
-PROJECTS: to come
+## Public projects, before and after
+
+Compared with `fmt --check`, `check`, `spell`, `files`, `grep function`, `loc` and `lint`: the program of the base commit against the new one, the output without its times. The old program had the build of the base commit, the new one was a debug build of this branch.
+
+| Project | Commit | Result |
+|---|---|---|
+| expressjs/express | `43fca52d28a422c8be48fd489cbd4f2d6152bab6` | all seven the same |
+| sindresorhus/got | `4167819633e1f340d1279e35a9996676dcbbc35f` | all seven the same |
+| prettier/prettier-vscode | `b3d5ea136fadf5a4cac835df074dc12fcb398b0c` | all seven the same |
+| rubocop/rubocop-rails | `8ceca48b54c69d5fb1505e69f065aa22b3a3069b` | all seven the same, RuboCop still starts, as its plugins are gems |
+| jekyll/jekyll | `97c3bdc822df9d5bea4c269b29a28de5a5e29d70` | six the same; `fmt --check` leaves 144 Ruby files, because `.rubocop.yml` requires `./rubocop/jekyll` (see above) |
+
+The clones are deleted.
 
 ## Tried and found in order
 
@@ -67,7 +79,7 @@ PROJECTS: to come
 
 ## Known differences and limits
 
-- `rasp fmt` with `.gitignore` as a link to `/dev/zero` still runs out of memory: that file is read by the walker of ruff (crate `ignore`), as in ruff itself. `files`, `grep` and `loc` still read a `.fdignore` or `.rgignore` that is a device only where fd and rg do.
+- `rasp fmt` with `.gitignore` as a link to `/dev/zero` still runs out of memory: that file is read by the walker of ruff (crate `ignore`), as in ruff itself. `files`, `grep` and `loc` now leave such a file out, also `.fdignore` and `.rgignore`; fd and rg do not.
 - Still slow, not a crash: ShellCheck on 200,000 nested `$(`, clang-format's port on 200,000 nested `(` (more than 100 s in a debug build), sqruff on deep SQL (14 s). The run ends when the user stops it.
 - `fmt --diff` prints names and lines raw, because a patch must be exact. `files` and `grep` print raw bytes when they do not write to a terminal, like fd and rg.
 - With filters switched off, git may list an LFS file as changed when only its time changed.
