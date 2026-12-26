@@ -21,7 +21,7 @@ pub fn take_fixed() -> Tally {
     let fixed = std::mem::take(&mut *FIXED.lock().unwrap_or_else(PoisonError::into_inner));
     let files: BTreeSet<_> = fixed
         .keys()
-        .map(|path| Seen::behind(path).map_or_else(|_| Err(path), |seen| Ok(seen.identity())))
+        .map(|path| Seen::behind(path).map_or(Err(path), |seen| Ok(seen.identity())))
         .collect();
     Tally {
         files: files.len(),

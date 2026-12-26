@@ -51,6 +51,13 @@ impl Style {
     pub(crate) fn dim(self, text: &str) -> String {
         self.paint("2", text)
     }
+    pub(crate) fn dimmed(self, text: Cow<'_, str>) -> Cow<'_, str> {
+        if self.color {
+            Cow::Owned(self.dim(&text))
+        } else {
+            text
+        }
+    }
     pub(crate) fn bold(self, text: &str) -> String {
         self.paint("1", text)
     }

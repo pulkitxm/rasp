@@ -23,11 +23,45 @@ pub(crate) fn is_too_deep(text: &str, syntax: Syntax) -> bool {
 
 #[cfg(feature = "js")]
 pub(crate) fn is_script_deeper_than(most: usize, text: &str, jsx: bool) -> bool {
-    let script = Script {
+    let script = || Script {
         most,
         ..Script::new(text.as_bytes(), 0, jsx)
     };
-    text.len() > most && script.run(Stop::End).0 > most
+    text.len() > most && most_levels(text.as_bytes()) > most && script().run(Stop::End).0 > most
+}
+
+#[cfg(feature = "js")]
+fn most_levels(bytes: &[u8]) -> usize {
+    const TWO_LEVELS: [u8; 2] = *b"([";
+    const ONE_LEVEL: [u8; 11] = *b"{`?=.<+-!~:";
+    const STARTS_OF_KEYWORDS: [[u8; 2]; 7] =
+        [*b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do"];
+    let of_byte = |byte: u8| {
+        let two = TWO_LEVELS.map(|one| u8::from(byte == one) * 2);
+        let one = ONE_LEVEL.map(|one| u8::from(byte == one));
+        two.iter().chain(&one).sum::<u8>()
+    };
+    let of_pair = |before: u8, byte: u8| {
+        let starts = STARTS_OF_KEYWORDS.map(|[a, b]| u8::from(before == a) & u8::from(byte == b));
+        starts.iter().fold(of_byte(byte), |all, one| all + one)
+    };
+    let Some((first, after)) = bytes.split_first() else {
+        return 0;
+    };
+    let (before, _) = bytes.split_at(after.len());
+    let (chunks, rest) = after.as_chunks::<64>();
+    let (chunks_before, rest_before) = before.as_chunks::<64>();
+    let whole: usize = chunks_before
+        .iter()
+        .zip(chunks)
+        .map(|(before, chunk)| {
+            let pairs = before.iter().zip(chunk);
+            usize::from(pairs.fold(0_u8, |all, (a, b)| all + of_pair(*a, *b)))
+        })
+        .sum();
+    let left = rest_before.iter().zip(rest);
+    let left: usize = left.map(|(a, b)| usize::from(of_pair(*a, *b))).sum();
+    usize::from(of_byte(*first)) + whole + left
 }
 
 pub(crate) fn json5<T: serde::de::DeserializeOwned>(text: &str) -> anyhow::Result<T> {
