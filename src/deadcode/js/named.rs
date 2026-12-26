@@ -417,7 +417,7 @@ pub(crate) fn hold(plan: &mut Plan, cwd: &Path) -> Result<Vec<PathBuf>> {
     let tree = crate::config::Tree::new(cwd, None)?;
     let excluded = |path: &Path| -> Result<bool> {
         let home = tree.home(path.parent().unwrap_or(cwd))?;
-        let ignored = |walk: &mut ignore::WalkBuilder| {
+        let ignored = |walk: &mut rasp_grep::ignore::WalkBuilder| {
             _ = walk.add_custom_ignore_filename(".raspignore");
         };
         Ok(path.starts_with(cwd)
