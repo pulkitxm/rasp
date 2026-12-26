@@ -93,7 +93,10 @@ impl<'p, 'a> Checker<'p, 'a> {
             let Some(Target::Unit(imported_at)) = target else {
                 continue;
             };
-            if self.on("IMPORT_USED") && !used {
+            if self.on("IMPORT_USED")
+                && !used
+                && !(file.linked.has_unknown_name && self.program.has_unknown_public(imported_at))
+            {
                 let text = format!("Import {name} is unused.");
                 self.add(file, "IMPORT_USED", Some(&route), text);
             }

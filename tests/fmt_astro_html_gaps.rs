@@ -100,3 +100,27 @@ fn html_output_keeps_the_side_of_a_tag_its_content_touches() {
         assert_eq!(rasp(mode, EXPECTED), EXPECTED, "second run, {mode}");
     }
 }
+
+#[test]
+fn a_comment_that_ends_a_line_keeps_the_space_in_front_of_it() {
+    let comment = format!("<!-- {} -->", "a long comment ".repeat(5).trim_end());
+    let source = format!("<p>The first words, {comment} and the last words.</p>\n");
+    let expected = format!(
+        "<p>\n  The first words,{{\" \"}}\n  {comment}{{\" \"}}\n  and the last words.\n</p>\n"
+    );
+    assert_eq!(rasp("jsx", &source), expected);
+    assert_eq!(rasp("jsx", &expected), expected);
+}
+
+#[test]
+fn a_line_break_beside_a_comment_adds_no_space() {
+    for source in [
+        "<p>end<!-- c -->\n. More</p>\n",
+        "<p>end\n<!-- c -->. More</p>\n",
+    ] {
+        let printed = rasp("jsx", source);
+        let words = printed.replace("<!-- c -->", "");
+        assert!(!words.contains("end ."), "{printed}");
+        assert!(!words.contains("{\" \"}"), "{printed}");
+    }
+}
