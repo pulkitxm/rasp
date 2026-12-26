@@ -605,7 +605,7 @@ impl<'a> Tokenizer<'a> {
                     }
                     // `@-`, `@-1`, `@{-}`: a less.js name needs nothing behind the hyphen
                     _ if less_name => {}
-                    Some(..) => unreachable!(),
+                    Some((i, _)) => return Err(unknown_token(i)),
                     None => return Err(self.build_eof_error()),
                 }
             }
@@ -614,7 +614,8 @@ impl<'a> Tokenizer<'a> {
                 start = i;
                 self.scan_escape(/* backslash_consumed */ false)?;
             }
-            _ => unreachable!(),
+            Some((i, _)) => return Err(unknown_token(i)),
+            None => return Err(self.build_eof_error()),
         }
 
         loop {
@@ -1748,6 +1749,10 @@ impl<'a> Tokenizer<'a> {
         self.skip_ws();
         matches!(self.state.chars.peek(), Some((_, b'"' | b'\'')))
     }
+}
+
+fn unknown_token(at: u32) -> Error {
+    Error { kind: ErrorKind::UnknownToken, span: Span { start: at, end: at + 1 } }
 }
 
 /// The first byte of a less.js `[\w-]+` name: an ident start (`-` included) or a digit.

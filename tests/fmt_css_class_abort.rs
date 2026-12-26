@@ -194,3 +194,34 @@ fn hyphens_that_are_no_class_name_are_formatted() {
         );
     }
 }
+
+#[test]
+fn a_class_name_behind_a_url_that_cannot_be_read_is_an_error_and_no_crash() {
+    for (name, source) in [
+        ("a.css", "a{@m url(;.-1\\;b:c}"),
+        ("a.css", "a{@m url({ab.-,)--x;b:c}"),
+        ("a.less", "a{.url(.-1)}"),
+        ("a.less", "#url(.-)"),
+        ("a.less", "a{b:$url(.-1)}"),
+        ("a.less", "a{url(.-1))}"),
+        ("a.less", "a\\{url(.-)"),
+        ("a.less", "a{b:\\26 url(.-)}"),
+        ("a.less", "@media url(.-1){}"),
+        ("a.less", "a{b:c(`\"`.-1);d:\"e\"}"),
+    ] {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let file = dir.path().join(name);
+        std::fs::write(&file, source).unwrap_or_else(|error| panic!("{error}"));
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", name])
+            .current_dir(dir.path())
+            .output()
+            .unwrap_or_else(|error| panic!("{error}"));
+        let said = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+        assert_eq!(output.status.code(), Some(2), "{source}: {said}");
+        assert!(said.contains("Syntax error"), "{source}: {said}");
+        assert!(!said.contains("crashed"), "{source}: {said}");
+        let text = std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(text, source, "{said}");
+    }
+}
