@@ -353,3 +353,28 @@ fn a_config_behind_a_broken_link_is_named() {
         assert!(said.contains(&named), "{said}");
     }
 }
+
+#[test]
+fn a_script_that_brings_lefthook_back_is_told() {
+    let package = "{ \"scripts\": { \"prepare\": \"lefthook install\" } }\n";
+    let hooks = "pre-commit:\n  commands:\n    t:\n      run: npm test\n";
+    let files = [("lefthook.yml", hooks), ("package.json", package)];
+    let (_project, said) = migrated(&files, &["--remove-sources"]);
+    let wanted = "the `prepare` script in package.json still runs lefthook";
+    assert!(said.contains(wanted), "{said}");
+}
+
+#[test]
+fn a_lefthook_config_with_only_comments_stops_no_other_import() {
+    let files = [
+        ("lefthook.yml", "# pre-commit:\n#   parallel: true\n"),
+        (".husky/pre-commit", "npm test\n"),
+    ];
+    let (project, said) = migrated(&files, &[]);
+    assert!(
+        said.contains("lefthook.yml was not imported; it sets nothing"),
+        "{said}"
+    );
+    let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+    assert!(config.contains("npm test"), "{config}");
+}

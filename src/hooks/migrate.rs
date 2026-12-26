@@ -679,26 +679,26 @@ fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
         {
             migration.sources.push(Source::PrepareScript);
         }
-        note_installers(top, migration)?;
+        note_installers(top, migration, "husky")?;
     }
     Ok(())
 }
 
-fn note_installers(top: &Path, migration: &mut Migration) -> Result<()> {
+fn note_installers(top: &Path, migration: &mut Migration, tool: &str) -> Result<()> {
     let package = package_json(top)?;
     let scripts = package
         .as_ref()
         .and_then(|package| package.get("scripts")?.as_object());
     for (name, script) in scripts.into_iter().flatten() {
         let script = script.as_str().unwrap_or_default();
-        let left = if name == "prepare" {
+        let left = if name == "prepare" && tool == "husky" {
             without_husky(script)
         } else {
             script.to_owned()
         };
-        if left.contains("husky") {
+        if left.contains(tool) {
             migration.note(format!(
-                "the `{name}` script in package.json still runs husky, which takes the hooks away from rasp; remove husky from it"
+                "the `{name}` script in package.json still runs {tool}, which takes the hooks away from rasp; remove {tool} from it"
             ));
         }
     }
@@ -1155,6 +1155,14 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
     };
     let doc: Yaml =
         serde_yaml_ng::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
+    if doc.is_null() {
+        migration.notes.push(format!(
+            "{} was not imported; it sets nothing",
+            shown(top, &path)
+        ));
+        return Ok(());
+    }
+    note_installers(top, migration, "lefthook")?;
     let script_dir = yaml_str(&doc, "source_dir")
         .unwrap_or_else(|| ".lefthook".to_owned())
         .trim_end_matches('/')
