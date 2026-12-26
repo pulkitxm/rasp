@@ -721,3 +721,24 @@ fn a_config_that_sorts_attributes_may_sort_those_of_constants() {
     let written = read(dir.path(), "a.php");
     assert!(written.find("#[A]") < written.find("#[Cc]"), "{written}");
 }
+
+#[test]
+fn a_constant_named_self_keeps_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "index.php",
+        "<?php\ndefine('SELF', basename(__FILE__));\ndefine('PARENT', 'up');\necho 'Correct this file: '.SELF.PARENT;\n$name=[SELF=>PARENT];\nclass A extends B{function c(){return SELF::d().PARENT::e.SELF::$f;}}\n",
+    );
+    let output = rasp(root, &["fmt", "--no-cache", "."]);
+    assert!(output.status.success(), "{}", text(&output));
+    let written = read(root, "index.php");
+    for kept in [
+        "'Correct this file: ' . SELF . PARENT;",
+        "[SELF => PARENT];",
+        "return self::d() . parent::e . self::$f;",
+    ] {
+        assert!(written.contains(kept), "{kept}\n{written}");
+    }
+}

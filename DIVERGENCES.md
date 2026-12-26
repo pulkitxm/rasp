@@ -2450,6 +2450,10 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
+## PHP: a constant named `SELF` keeps its name
+
+Every CodeIgniter 3 project has `define('SELF', ...)` in its `index.php`. mago 1.66.3 takes the constant for the keyword and writes `echo SELF;` as `echo self;`, and PHP then stops with "Undefined constant". rasp keeps the name, and that of a constant named `PARENT`. In `SELF::create()`, `new SELF` and `$a instanceof SELF` the word means the class, and rasp prints it in lower case like mago.
+
 ## Python: a file that ruff could not read again stays as written
 
 Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file as it is and names the star. A code block in Markdown still gets the layout of ruff.
