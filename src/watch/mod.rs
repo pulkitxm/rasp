@@ -25,7 +25,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Args;
-use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
+use notify_debouncer_mini::{
+    DebounceEventResult, DebouncedEvent, DebouncedEventBatch, DebouncedEventKind,
+};
 
 pub(crate) use self::handover::{expand, read};
 #[cfg(unix)]
@@ -643,19 +645,10 @@ impl<'a> Session<'a> {
             .filter(|path| !self.tree.knows_folder(path))
             .collect();
         let mut delta = self.tree.update(&batch.paths, batch.lost)?;
-        for path in self.tree.just_left_out() {
-            self.screen.say(&format!(
-                "{} holds what rasp watch prints, so it is not watched",
-                self.tree.relative(&path)
-            ))?;
-        }
-        let gone: Vec<String> = batch
-            .paths
-            .iter()
-            .filter(|path| !self.tree.is_watched(path) && !path.exists())
-            .map(|path| self.tree.relative(path))
-            .filter(|name| self.findings.has_any_in(name))
-            .collect();
+        let old_names = self.tree.old_names();
+        self.tell_of(old_names);
+        self.name_left_out()?;
+        let gone = self.gone_with_findings(&batch.paths);
         if self.args.runs(Engine::Lint)
             && arrived
                 .iter()
@@ -765,6 +758,25 @@ impl<'a> Session<'a> {
         }
     }
 
+    fn gone_with_findings(&self, paths: &BTreeSet<PathBuf>) -> Vec<String> {
+        paths
+            .iter()
+            .filter(|path| !self.tree.is_watched(path) && !path.exists())
+            .map(|path| self.tree.relative(path))
+            .filter(|name| self.findings.has_any_in(name))
+            .collect()
+    }
+
+    fn name_left_out(&mut self) -> Result<()> {
+        for path in self.tree.just_left_out() {
+            self.screen.say(&format!(
+                "{} holds what rasp watch prints, so it is not watched",
+                self.tree.relative(&path)
+            ))?;
+        }
+        Ok(())
+    }
+
     fn look_again_at(&mut self, something_changed: bool) -> BTreeSet<PathBuf> {
         if something_changed {
             self.looks_again.clear();
@@ -776,6 +788,15 @@ impl<'a> Session<'a> {
             *looks <= MOST_LOOKS_AGAIN
         });
         again
+    }
+
+    fn tell_of(&mut self, gone: impl IntoIterator<Item = PathBuf>) {
+        let event = |path| DebouncedEvent::new(path, DebouncedEventKind::Any);
+        let events: Vec<DebouncedEvent> = gone.into_iter().map(event).collect();
+        if !events.is_empty() {
+            self.waiting
+                .push_front(Message::Disk(Ok(DebouncedEventBatch::Events(events))));
+        }
     }
 
     fn foreign(
@@ -812,13 +833,7 @@ impl<'a> Session<'a> {
         let settled = until_settled(
             self,
             files,
-            |session, files| {
-                session.tree.reread(files);
-                files
-                    .iter()
-                    .filter_map(|path| Some((path.clone(), session.tree.text(path)?)))
-                    .collect()
-            },
+            |session, files| session.tree.reread(files),
             |session, files| {
                 let mut writer = Writer::new(session.runner(), &session.gate);
                 if args.fix && args.runs(Engine::Check) {

@@ -1131,6 +1131,27 @@ fn an_old_file_from_an_ignored_folder_that_replaces_another_is_not_rewritten() {
 }
 
 #[test]
+fn a_moved_file_leaves_its_old_name_when_only_the_new_one_is_told() {
+    let files = [("a.js", "fixme1"), ("sub/b.js", "one"), ("c.js", "two")];
+    let to_ignored = [
+        ("a.js", "one"),
+        ("sub/c.js", "two"),
+        (".gitignore", "sub/\n"),
+    ];
+    Script::new(Engine::Check, &files)
+        .fixing()
+        .then(vec![rename("a.js", "z.js"), tell(&["z.js"])]);
+    Script::new(Engine::Check, &files).then(vec![rename("sub", "other"), tell(&["other"])]);
+    Script::new(Engine::Check, &to_ignored)
+        .then(vec![rename("a.js", "sub/a.js"), tell(&["sub/a.js"])]);
+    Script::new(Engine::Check, &files)
+        .fixing()
+        .at("after check", vec![])
+        .at("after check", vec![rename("a.js", "z.js"), tell(&["z.js"])])
+        .then(vec![save("a.js", "three"), tell(&["a.js"])]);
+}
+
+#[test]
 fn a_tool_that_writes_what_was_there_does_not_run_forever() {
     let mut script = Script::new(Engine::Check, &[("a.js", "one")]);
     let most = 1 + super::MOST_LOOKS_AGAIN;
