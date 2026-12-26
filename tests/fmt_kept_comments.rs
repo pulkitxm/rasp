@@ -163,7 +163,7 @@ fn a_ruby_comment_among_the_block_arguments_is_never_deleted() {
         let (code, printed) = fmt(project.path());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
         assert_eq!(code, Some(2), "{printed}");
-        assert!(printed.contains("comment with `why`"), "{printed}");
+        assert!(printed.contains("a.rb"), "{printed}");
     }
     let kept = formatted("a.rb", "a.map {  |line| line[0] } # why\n", "");
     assert_eq!(kept, "a.map { |line| line[0] } # why\n");

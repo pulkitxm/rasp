@@ -606,6 +606,19 @@ fn comment_bodies(lang: Lang, text: &str) -> Vec<String> {
     bodies.map(str::to_owned).collect()
 }
 
+fn repeated_comment(lang: Lang, before: &str, after: &str) -> Option<String> {
+    let (written, left) = (comment_bodies(lang, before), comment_bodies(lang, after));
+    let count = |bodies: &[String], body: &String| bodies.iter().filter(|b| *b == body).count();
+    if left.len() <= written.len() {
+        return None;
+    }
+    let body = left
+        .iter()
+        .find(|body| body.contains('\n') && count(&left, body) > count(&written, body))?;
+    let line = body.lines().next().unwrap_or_default();
+    Some(line.chars().take(40).collect())
+}
+
 fn crossed_word(before: &str, after: &str, written: &[String], left: &[String]) -> Option<String> {
     let (written, left) = (written.join("\n"), left.join("\n"));
     let crossed = |from: &str, to: &str, file: &str, other: &str| {
@@ -801,6 +814,13 @@ fn complete(
         && text != output
     {
         keeps_comments(lang, text, &output)?;
+        if formatter == Formatter::SwiftFormat
+            && let Some(word) = repeated_comment(lang, text, &output)
+        {
+            bail!(
+                "swift-format would print the comment with `{word}` twice, so the file was left as it was"
+            );
+        }
     }
     if let Some(lang) = language_with_line_comments(formatter, config)
         && text != output

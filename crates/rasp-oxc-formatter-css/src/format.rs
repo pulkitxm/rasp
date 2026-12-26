@@ -1190,7 +1190,9 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Result<Vec<usize>, (u3
             }
             b'.' if slashes(at) => return Err(offsets((at, at + 3))),
             b'.' if !scss && lone_hyphen(at + 1) => {
-                if !(in_value || less && has_call) || (reads_as_selector && arguments == 0) {
+                if !(in_value || less && has_call)
+                    || (less && reads_as_selector && arguments == 0)
+                {
                     return Err(offsets((at, at + 2)));
                 }
                 if less {
@@ -1258,18 +1260,6 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Result<Vec<usize>, (u3
             b'(' => {
                 has_call = true;
                 let name = name_before(&source[..at]);
-                let start = after_blanks(source, at + 1, variant);
-                if source.get(start) == Some(&b'+')
-                    && lone_hyphen(start + 1)
-                    && !ends_with_nth_name(&source[..at])
-                {
-                    let written =
-                        source[statement..at].rsplit(|byte| b":/ \t\n".contains(byte)).next();
-                    let name = without_escapes(written.unwrap_or_default());
-                    if name.get(..4).is_some_and(|start| start.eq_ignore_ascii_case(b"nth-")) {
-                        return Err(offsets((start, start + 2)));
-                    }
-                }
                 if arguments > 0 || !takes_selectors(name) {
                     arguments += 1;
                 }

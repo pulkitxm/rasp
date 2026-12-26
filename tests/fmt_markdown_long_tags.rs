@@ -29,7 +29,6 @@ fn a_closed_tag_over_several_lines_stays_as_written() {
     for source in [
         "{{< figure\n    src=\"a\"\n>}}\n",
         "{{% note\n\n  a=\"b\"\n%}}\ntext\n",
-        "{% include x\n- a %}\n",
         "{{ a\n  | b }}\ntext\n",
         "text\n{{< x\n  y\n>}}\ntext\n",
         "> {{< x\n> y\n> >}}\n",

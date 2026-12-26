@@ -56,7 +56,7 @@ fn differs(gofmt: &OsString, texts: &[&str]) -> Vec<(usize, String)> {
         .zip(official(gofmt, texts))
         .enumerate()
         .filter_map(|(at, pair)| {
-            let why = match pair {
+            let why = match (pair.0.map(|ours| ours.text), pair.1) {
                 (Ok(ours), Some(theirs)) if ours == theirs => return None,
                 (Err(_), None) => return None,
                 (Ok(ours), Some(theirs)) => match settled(gofmt, theirs) {

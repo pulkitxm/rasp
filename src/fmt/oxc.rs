@@ -418,6 +418,7 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
             Ok(page)
         }),
     };
+    settings.refuse_lost_sign(text)?;
     refused.into_result(text)?;
     let formatted = result.map_err(|error| anyhow!(describe(&error, text)))?;
     if matches!(

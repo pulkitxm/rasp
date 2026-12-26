@@ -1628,16 +1628,6 @@ y{" "}z
 
 Astro 7 keeps the line break before the last text at the top level of a page. prettier-plugin-astro 1.1.2 prints `<b>x</b>y z`, which joins the two words. rasp keeps the line break and the `{" "}`.
 
-## Astro: markup in the front matter leaves it as written
-
-```text
----
-const note = <p   >hi</p>;
----
-```
-
-prettier-plugin-astro 1.1.2 formats this front matter as JSX. In Astro it is TypeScript, where `<p>` before a value is a type, and Astro 7 reports an error. rasp leaves the front matter as it is and formats the page below it.
-
 ## Astro: front matter that does not end is refused
 
 ```text
@@ -3878,17 +3868,6 @@ page = (
   </p>
 );
 ```
-## TypeScript: a class member with `const` and an optional rest parameter are refused
-
-```text
-class A {
-  static const limit = 1;
-}
-function join(...parts?: string[]) {}
-```
-
-Prettier 3.10.3 drops the word `const` and the `?`, so a part of the file is gone. TypeScript accepts neither of the two (TS1248 and TS1047), so no working file holds them. rasp names the file and leaves it as it is.
-
 ## JSX: a comment at the end of a nested closing tag stays in the tag
 
 ```jsx
@@ -4118,23 +4097,11 @@ PHP reads `<?php` only when a space or a line break follows, so it sends `<?php/
 
 ## Terraform: a comment before a label is never dropped
 
-terraform 1.17.3 formats `resource /* why */ "a" "b" {}` as `resource "a" "b" {}`. rasp leaves the file as it is and reports the word it would lose.
+terraform 1.17.3 formats `resource /* why */ "a" "b" {}` as `resource "a" "b" {}`. rasp keeps the comment.
 
-## Rust: a file with a string rustfmt would change stays as written
+## Shell, Swift, Dart, Rust, PHP and Ruby: a file that would lose a comment stays as written
 
-rustfmt 1.11.0 moves the lines of a string inside a macro call with braces, such as `html! { <p>"one` with the string going on in the next line, and so changes its text. rasp compares every string that has a line break and leaves the file as it is, with a message.
-
-## Swift: comments between imports stay
-
-swift-format 6.4.4 sorts imports, and it drops the comments between them when nothing follows the last import. rasp then formats the file without sorting its imports. swift-format also puts a comment on the wrong line when a file has Windows line endings, so rasp gives it the file with `\n`. A formatted Swift file has `\n` line endings; a file that needs no other change keeps its own.
-
-## Protocol Buffers: a formatted file has one kind of line ending
-
-buf 1.76.0 keeps `\r\n` inside comments and writes `\n` everywhere else. rasp writes `\n` everywhere, and a file that needs no other change keeps its own line endings.
-
-## Shell, Swift, Dart, Rust and PHP: a file that would lose a comment stays as written
-
-rasp compares the comments before and after the official formatter. When every word of a comment is gone, from the comments and from the whole file, rasp leaves the file as it is and names the comment. A comment that loses only some of its words is not noticed. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.
+rasp compares the comments before and after formatting. When every word of a comment is gone, from the comments and from the whole file, rasp leaves the file as it is and names the comment. A comment that loses only some of its words is not noticed. `minify = true` in `[fmt.shell]` removes comments on purpose, so nothing is compared there.
 
 ## Ruby: a file that would lose a comment stays as written
 
@@ -4147,6 +4114,7 @@ rustfmt drops `<>` from the arguments of a macro, so `m!(F<>)` becomes `m!(F)` a
 ## Swift: a file whose comment would be printed twice stays as written
 
 swift-format 6.4.4 prints a comment of several lines between a name and its arguments, `e /* a` and `b */ ()`, two times. rasp reports the file and leaves it as it is.
+
 
 ## Shell: a here-document whose end mark starts with a hyphen stays as written
 
@@ -4174,9 +4142,9 @@ package p
 
 Go ignores a build constraint below the package clause, and a `// +build` line without an empty line below it. `gofmt` moves both to the top of the file, where they take effect, so the file is no longer part of the build on other systems. rasp reports such a file and leaves it as it is.
 
-## Python: eight inputs are refused because Ruff would break them
+## Python: six inputs are refused because Ruff would break them
 
-Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, which joins two statements into one. It also drops the brackets in `for (  # comment` when the loop target is a tuple in brackets of its own, and the result is not Python any more. A comment between the star and the name of a type parameter (`def f[*  # comment`) disappears, and so does a comment behind `{x=!r`, also when another one stands in front of the `!`. Ruff's own checks fail on a comment beside a conversion that has a format, `{x!r  # comment` and `:>3}` below it. A comment between `await` and a value in brackets loses the outer brackets, and the result is not Python. The same happens behind `yield`: `x = (yield  # comment` with `(a, b))` below becomes two statements. `with ((a, b)): pass` enters one tuple, and Ruff prints `with (a, b):`, which enters `a` and `b`. `with ((a := b),): pass` enters `b`, and Ruff prints `with (a := b,):`, which enters a tuple. A long value that starts with a star and is no tuple, `b = *a * 1 …`, gets brackets that Python does not allow there. rasp reports these files and leaves them as they are.
+Ruff 0.17.7 removes the empty line below a backslash in a `# fmt: off` block, which joins two statements into one. A comment between the star and the name of a type parameter (`def f[*  # comment`) disappears, and so does a comment behind `{x=!r`, also when another one stands in front of the `!`. Ruff's own checks fail on a comment beside a conversion that has a format, `{x!r  # comment` and `:>3}` below it. A comment between `await` and a value in brackets loses the outer brackets, and the result is not Python. The same happens behind `yield`: `x = (yield  # comment` with `(a, b))` below becomes two statements. `with ((a, b)): pass` enters one tuple, and Ruff prints `with (a, b):`, which enters `a` and `b`. `with ((a := b),): pass` enters `b`, and Ruff prints `with (a := b,):`, which enters a tuple. rasp reports these files and leaves them as they are.
 
 ## Markdown: three empty lists in each other do not become a rule
 

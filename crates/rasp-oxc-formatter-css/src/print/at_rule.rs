@@ -141,6 +141,9 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         let in_address = |comment: &comments::CssComment| {
             let before = source.slice_range(start, comment.span.start.max(start));
             start = comment.span.end;
+            if source.slice_range(start, region_end).trim_ascii_start().starts_with(')') {
+                return false;
+            }
             let last = before.rsplit(')').next().unwrap_or(before);
             let last = last.cow_to_ascii_lowercase();
             last.split_once("url(")

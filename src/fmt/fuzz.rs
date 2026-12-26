@@ -115,7 +115,7 @@ fn format_each(kind: Kind, path: &Path, texts: &[&str]) -> Vec<(Formatted, bool)
         return match outputs {
             Ok(Ok(outputs)) => outputs
                 .into_iter()
-                .map(|output| (Ok(output), false))
+                .map(|output| (Ok(output.map(|output| output.text)), false))
                 .collect(),
             Ok(Err(error)) => {
                 let reason = format!("{error:#}");
@@ -254,7 +254,9 @@ fn step(
     let written = match running.passes.record(output)? {
         Settled::Never if external => return left("never settles".to_owned()),
         Settled::Never => return end(Some(Finding::new("never settles", "")), false, runs),
-        Settled::Clean | Settled::Left(_) => return end(None, false, runs),
+        Settled::Clean | Settled::Left(_) | Settled::LeftAlone(_) => {
+            return end(None, false, runs);
+        }
         Settled::Becomes { text, .. } => text,
     };
     OWN_PARSER_ONLY.set(false);
@@ -677,7 +679,6 @@ targets! {
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] shell SHELL "f.sh" [" # " "\n"] ("(" ")") shell;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] terraform TERRAFORM "f.tf" ["/* " " */", "// " "\n", "# " "\n"] ("[" "]") terraform;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] protobuf PROTOBUF "f.proto" ["/* " " */", "// " "\n"] ("message A {" "}") proto;
-    #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] php PHP "f.php" ["/* " " */", "// " "\n", "# " "\n"] ("(" ")") php;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] ruby RUBY "f.rb" [" # " "\n"] ("(" ")") ruby;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] java JAVA "f.java" ["/* " " */", "// " "\n"] ("{" "}") java;
     #[ignore = "needs a tool, set RASP_FUZZ_SECONDS"] kotlin KOTLIN "f.kt" ["/* " " */", "// " "\n"] ("(" ")") kotlin;

@@ -33,5 +33,11 @@ pub(super) fn format(path: &Path, text: &str, options: &Options) -> Result<Strin
         .with_line_ending(line_ending);
     ruff::kept::accepted(text).map_err(|reason| anyhow!(reason))?;
     let printed = format_module_source(text, py).map_err(|e| anyhow!("{e}"))?;
-    ruff::kept::checked(text, printed.into_code()).map_err(|reason| anyhow!(reason))
+    let code = ruff::kept::checked(text, printed.into_code()).map_err(|reason| anyhow!(reason))?;
+    if code != text && !ruff::kept::parses(&code) {
+        return Err(anyhow!(
+            "The formatted text would not parse, so the source stays as written"
+        ));
+    }
+    Ok(code)
 }

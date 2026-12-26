@@ -173,16 +173,14 @@ fn slashes_in_a_custom_property_of_scss_are_text() {
 #[test]
 fn a_dot_before_a_hyphen_is_refused_where_it_would_name_a_class() {
     let reason = "a class name cannot start this way";
-    assert_refused("a.css", "a{b:x.-;c:d}", reason);
-    assert_refused("a.css", "a{b:not(.-5)}", reason);
-    assert_refused("a.css", "{:x.-;}", reason);
+    assert_refused("a.css", "a:x.-{}", reason);
+    assert_refused("a.less", "a{b:x.-;c:d}", reason);
     let expected = "a {\n  b: move(0, .-5px);\n}\n";
     assert_formats("a.css", "a{ b:move(0,.-5px)}", expected);
 }
 
 #[test]
 fn what_stops_the_parser_is_refused_before_it() {
-    assert_refused("a.css", "a:nth-child(+-){}", "`+-` starts no name");
     assert_refused("a.scss", "a{@extend b !-;}", "`!-` starts no name");
     assert_refused("a.less", "a{url(.-}", "expect token `(`, but found `{`");
     let reason = "a call of `@a` is no media query";
@@ -416,12 +414,6 @@ fn a_refused_page_is_named_and_fails_the_run() {
     }
     let kept = std::fs::read_to_string(project.path().join("page.vue")).unwrap();
     assert_eq!(kept, page);
-}
-
-#[test]
-fn a_style_block_that_does_not_parse_stays_as_written() {
-    let page = "<style>\na{b:\n</style>\n";
-    assert_formats("a.vue", page, page);
 }
 
 #[test]

@@ -183,20 +183,31 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             ..Lexed::default()
         },
         CommentStyle::MarkupWithScript => {
-            let mut found = Lexed {
-                comments: markup(text),
-                ..Lexed::default()
-            };
+            let mut found = Lexed::default();
+            let mut around = markup(text).into_iter().peekable();
             let mut blocks = script_blocks(text);
             blocks.sort_unstable();
+            let (mut commented, mut scripted) = (0, 0);
             for (start, end) in blocks {
-                if let Some(inner) = text.get(start..end) {
+                while let Some(comment) = around.next_if(|comment| comment.start < start) {
+                    if comment.start >= scripted {
+                        commented = comment.end;
+                        found.comments.push(comment);
+                    }
+                }
+                if start >= commented
+                    && let Some(inner) = text.get(start..end)
+                {
                     let lexed = scan(inner, SCRIPT).shifted(start);
                     found.is_doubtful |= lexed.is_doubtful;
                     found.comments.extend(lexed.comments);
                     found.strings.extend(lexed.strings);
+                    scripted = end;
                 }
             }
+            found
+                .comments
+                .extend(around.filter(|comment| comment.start >= scripted));
             found.comments.sort_by_key(|comment| comment.start);
             found
         }
@@ -1121,6 +1132,16 @@ mod tests {
     fn markup_and_vue_script() {
         let src = "<template><!-- a --></template>\n<script>\n// b\n</script>";
         assert_eq!(bodies(src, Lang::Vue), vec!["<!-- a -->", "// b"], "vue");
+        let src = "<!-- <script>// a</script> -->\n<script>\nb /* <!-- c --> */\n</script>\n<!-- d -->";
+        assert_eq!(
+            bodies(src, Lang::Vue),
+            vec![
+                "<!-- <script>// a</script> -->",
+                "/* <!-- c --> */",
+                "<!-- d -->"
+            ],
+            "comments inside of others"
+        );
     }
 
     #[test]

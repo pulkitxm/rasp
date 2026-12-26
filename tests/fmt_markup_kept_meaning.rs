@@ -488,11 +488,11 @@ fn a_comment_in_a_svelte_tag_that_starts_with_a_slash_is_one_comment() {
 }
 
 #[test]
-fn front_matter_with_markup_stays_as_written_in_astro() {
+fn front_matter_with_markup_is_formatted_in_astro() {
     assert_formats(
         "a.astro",
         "---\nconst   a = <p   >hi</p>;\n---\n\n<div  >{a}</div>\n",
-        "---\nconst   a = <p   >hi</p>;\n---\n\n<div>{a}</div>\n",
+        "---\nconst a = <p>hi</p>;\n---\n\n<div>{a}</div>\n",
     );
 }
 

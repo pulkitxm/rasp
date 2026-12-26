@@ -167,7 +167,6 @@ fn settings(_: &Path, text: &str) {
 fn modules(path: &Path, text: &str) {
     use crate::deadcode::js::{html, parse};
     for name in [path, Path::new("a.mdx"), Path::new("a.tsx")] {
-        drop(parse::script_source(name, text));
         drop(parse::parse(name, text, true));
         _ = parse::is_module(name, text);
         drop(parse::config_aliases(name, text));

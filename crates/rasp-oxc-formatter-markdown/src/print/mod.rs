@@ -108,7 +108,12 @@ pub fn write_indented_lines<'a>(value: &'a str, f: &mut MarkdownFormatter<'_, 'a
 }
 
 pub fn write_code_lines<'a>(value: &'a str, f: &mut MarkdownFormatter<'_, 'a>) {
-    write_lines(value.split('\n'), exact_line_breaks(1), f);
+    let in_footnote = f.context().in_footnote();
+    let lines = value.split('\n').map(|line| {
+        let is_blank = in_footnote && line.trim_matches([' ', '\t']).is_empty();
+        if is_blank { "" } else { line }
+    });
+    write_lines(lines, exact_line_breaks(1), f);
 }
 
 pub fn ends_in_closing_hashes(content: &str) -> bool {

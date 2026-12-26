@@ -8,6 +8,10 @@ use ruff_text_size::Ranged;
 const JOINED: &str =
     "a backslash above an empty line would join two statements, remove the backslash";
 
+pub fn parses(code: &str) -> bool {
+    ruff_python_parser::parse_module(code).is_ok()
+}
+
 pub fn accepted(source: &str) -> Result<(), &'static str> {
     accepts(source, &Commented::find(source))
 }
@@ -47,7 +51,6 @@ fn continues_code_into_a_blank_line(source: &str) -> bool {
 struct Commented {
     star: bool,
     conversion: bool,
-    loop_target: bool,
     waits: bool,
     switched: bool,
 }
@@ -72,7 +75,6 @@ impl Commented {
                     found.star |= follows_an_opener(before) || starts_a_line(before);
                 }
                 [.., b'!', b'r' | b's' | b'a'] => found.conversion = true,
-                [before @ .., b'f', b'o', b'r'] => found.loop_target |= starts_a_loop(before),
                 [.., b'a', b'w', b'a', b'i', b't'] | [.., b'y', b'i', b'e', b'l', b'd'] => {
                     found.waits = true;
                 }
@@ -102,11 +104,6 @@ fn starts_a_line(before: &[u8]) -> bool {
         .rev()
         .find(|byte| !matches!(byte, b' ' | b'\t'));
     matches!(blanks, Some(b'\n' | b'\r'))
-}
-
-fn starts_a_loop(before: &[u8]) -> bool {
-    let line = memchr::memrchr(b'\n', before).and_then(|start| before.get(start..));
-    matches!(line.unwrap_or(before).trim_ascii(), b"" | b"async")
 }
 
 fn switches_off(code: &str) -> bool {
@@ -183,20 +180,12 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     if continues_into_a_blank_line(source) && statements(source) != statements(&output) {
         return Err(JOINED);
     }
-    if starts_a_value_with_a_star(source) && statements(&output).is_none() {
-        return Err("a value starts with a star outside of a tuple, add a comma behind it");
-    }
     if opens_a_with_twice(source) && statements(source) != statements(&output) {
         return Err(
             "the brackets behind `with` would switch between one tuple and several context managers, remove the outer ones or name the tuple above",
         );
     }
     let commented = Commented::find(&output);
-    if commented.loop_target && statements(&output).is_none() {
-        return Err(
-            "a comment behind the opening bracket of a loop target, move it above the loop",
-        );
-    }
     if commented.waits && statements(source) != statements(&output) {
         return Err("a comment between await or yield and its value, move it above the statement");
     }
@@ -207,16 +196,6 @@ pub fn checked(source: &str, output: String) -> Result<String, &'static str> {
     };
     accepts(&output, &commented)?;
     Ok(output)
-}
-
-fn starts_a_value_with_a_star(source: &str) -> bool {
-    let code = source.as_bytes();
-    memchr::memchr_iter(b'*', code).any(|star| {
-        let before = without_line_ends(code.get(..star).unwrap_or_default());
-        [b"=".as_slice(), b"return", b"yield", b" in"]
-            .iter()
-            .any(|opener| before.ends_with(opener))
-    })
 }
 
 fn opens_a_with_twice(source: &str) -> bool {

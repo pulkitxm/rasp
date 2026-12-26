@@ -250,7 +250,10 @@ pub(super) fn sql(before: &str, after: &str) -> Result<bool, String> {
 fn without_comments(text: &str, lang: crate::lang::Lang) -> (String, String) {
     let mut code = text.to_owned();
     let mut comments = String::new();
-    for comment in crate::comments::find(text, lang).iter().rev() {
+    let lexed = crate::comments::lex(text, lang);
+    let mut found: Vec<_> = lexed.every_comment().collect();
+    found.sort_by_key(|comment| comment.start);
+    for comment in found.into_iter().rev() {
         code.replace_range(comment.start..comment.end, " ");
         comments.insert_str(0, &format!("{}\n", comment.body));
     }
@@ -1281,10 +1284,10 @@ pub(super) fn shell(before: &str, after: &str) -> Result<bool, String> {
 pub(super) fn java(before: &str, after: &str) -> Result<bool, String> {
     let read = |text: &str| {
         let mut text = text.to_owned();
-        for comment in crate::comments::find(&text, crate::lang::Lang::Java)
-            .iter()
-            .rev()
-        {
+        let lexed = crate::comments::lex(&text, crate::lang::Lang::Java);
+        let mut found: Vec<_> = lexed.every_comment().collect();
+        found.sort_by_key(|comment| comment.start);
+        for comment in found.into_iter().rev() {
             let mut body = comment.body.clone();
             for (at, _) in comment.body.match_indices('<').rev() {
                 let tag = comment.body[at + 1..].trim_start_matches('/');

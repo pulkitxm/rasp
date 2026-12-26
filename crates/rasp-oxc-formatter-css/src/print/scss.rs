@@ -111,10 +111,11 @@ pub(super) fn repeats_comma(value: &ComponentValue<'_>) -> bool {
         ComponentValue::LessList(list) => (list.elements, list.comma_spans),
         _ => return false,
     };
-    commas.is_some_and(|commas| {
-        commas.len() > elements.len()
-            || elements.iter().zip(commas).any(|(el, comma)| comma.start < el.span().start)
-    })
+    commas.is_some_and(|commas| commas.len() > elements.len() || skips_an_element(elements, commas))
+}
+
+fn skips_an_element(elements: &[ComponentValue<'_>], commas: &[oxc_css_parser::Span]) -> bool {
+    elements.iter().zip(commas).any(|(el, comma)| comma.start < el.span().start)
 }
 
 type CommaGroup<'b, 'a> = (&'b [ComponentValue<'a>], Option<u32>);
@@ -698,7 +699,7 @@ pub(super) fn write_sass_each<'a>(each: &SassEach<'a>, f: &mut CssFormatter<'_, 
     // the rest are separate fill entries (mirrors postcss's flat comma groups).
     let (expr_elements, expr_comma_spans): (&[ComponentValue<'a>], _) = match &each.expr {
         ComponentValue::SassList(list)
-            if list.comma_spans.is_some() && !repeats_comma(&each.expr) =>
+            if list.comma_spans.is_some_and(|commas| !skips_an_element(list.elements, commas)) =>
         {
             (list.elements, list.comma_spans)
         }
