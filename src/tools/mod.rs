@@ -1444,23 +1444,25 @@ where
     let workers = jobs.clamp(1, items.len().max(1));
     let queue = Mutex::new(items.into_iter().enumerate());
     let done = Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            drop(scope.spawn(|| {
-                loop {
-                    let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
-                    let Some((index, item)) = next else {
-                        break;
-                    };
-                    let result =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(item)));
-                    done.lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push((index, result));
-                }
-            }));
+    let run = || {
+        loop {
+            let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
+            let Some((index, item)) = next else {
+                break;
+            };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(item)));
+            done.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((index, result));
         }
+    };
+    let has_threads = std::thread::scope(|scope| {
+        let start = |_| std::thread::Builder::new().spawn_scoped(scope, run).ok();
+        (0..workers).map_while(start).count() > 0
     });
+    if !has_threads {
+        run();
+    }
     let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
     done.sort_unstable_by_key(|(index, _)| *index);
     done.into_iter().map(|(_, result)| result).collect()
@@ -1967,6 +1969,7 @@ pub(crate) fn lint(
     options: LintOptions,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let (fix, started) = (options.fix, Instant::now());
+    rasp_write::start_workers(None)?;
     let plans = Plans::new(root, tree);
     #[cfg(feature = "sql")]
     let (off, files) = sql::turned_off(&plans, files)?;

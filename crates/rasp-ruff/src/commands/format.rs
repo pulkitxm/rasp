@@ -97,6 +97,7 @@ pub(crate) fn format(
         ));
     }
 
+    rasp_write::start_workers(None)?;
     warn_incompatible_formatter_settings(resolver.settings());
 
     // Discover the package root for each Python file.

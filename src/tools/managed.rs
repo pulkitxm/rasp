@@ -216,7 +216,7 @@ pub(crate) fn prefetch(tools: impl IntoIterator<Item = &'static Tool>) {
     }
     for tool in tools {
         if tool.native() && !tool.is_installed() {
-            drop(std::thread::spawn(|| drop(tool.binary())));
+            drop(std::thread::Builder::new().spawn(|| drop(tool.binary())));
         }
     }
 }

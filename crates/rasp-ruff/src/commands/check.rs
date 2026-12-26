@@ -102,6 +102,7 @@ pub(crate) fn check(
         }
         return Ok(Diagnostics::default());
     }
+    rasp_write::start_workers(None)?;
 
     // Discover the package root for each Python file.
     let package_roots = resolver.package_roots(

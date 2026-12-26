@@ -5,8 +5,10 @@ mod names;
 mod output;
 mod pause;
 mod room;
+mod spare;
 mod swap;
 mod turns;
+mod workers;
 mod writers;
 
 #[cfg(unix)]
@@ -39,8 +41,10 @@ pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;
+pub use crate::spare::can_start;
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
+pub use crate::workers::start_workers;
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 
 pub const HELD: &str = "another program is still writing it, so it was left alone";

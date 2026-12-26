@@ -170,6 +170,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
+    start_workers(&command)?;
     command.handle_threads();
     let mut stdout = BufWriter::new(rasp_write::stdout());
     let mut stderr = BufWriter::new(rasp_write::stderr());
@@ -226,6 +227,7 @@ const fn could_not_run(result: &CliRunResult) -> bool {
             | CliRunResult::ConfigFileInitFailed
             | CliRunResult::TsGoLintError
             | CliRunResult::SuppressionsNotSaved
+            | CliRunResult::ThreadNotStarted
     )
 }
 
@@ -246,6 +248,7 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     let command = invocation.command;
     init_tracing();
     crate::child::watch_signals();
+    start_workers(&command)?;
     command.handle_threads();
     let mut stdout = Vec::new();
     let mut stderr = BufWriter::new(rasp_write::stderr());
@@ -260,6 +263,12 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
         code: u8::from(result.report() != ExitCode::SUCCESS),
         incomplete: left_out.get().map(incomplete),
     })
+}
+
+fn start_workers(command: &LintCommand) -> std::io::Result<()> {
+    let cores = || std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let asked = command.misc_options.threads.filter(|threads| *threads > 0);
+    rasp_write::start_workers(Some(asked.unwrap_or_else(cores)))
 }
 
 fn runner(command: LintCommand) -> CliRunner {

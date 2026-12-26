@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{self, AtomicUsize};
 use std::sync::{Mutex, PoisonError, RwLock};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context as _, Result, anyhow};
 use globset::{Candidate, GlobSet};
 use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState};
 use itertools::Itertools;
@@ -434,6 +434,7 @@ fn files_below<'a>(
         .standard_filters(rules.respect_gitignore)
         .hidden(false)
         .threads(threads);
+    rasp_write::can_start(threads).context("cannot start the threads that look for files")?;
     builder.build_parallel().visit(&mut &walk);
     let (files, error) = unpoisoned(walk.found.into_inner());
     error?;
