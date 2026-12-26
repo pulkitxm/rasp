@@ -147,11 +147,21 @@ pub(crate) fn missing_headers(
     if files.is_empty() {
         return None;
     }
-    let files = crate::style::plural(files.len(), "file");
-    let linted = linted
+    let settings = |path: &str| Some(format!("{:?}", home(path)?.config.lint.cpp));
+    let mut together: BTreeMap<String, usize> = files
         .iter()
-        .filter(|file| is_c_family(&file.to_string_lossy()))
-        .count();
+        .filter_map(|path| Some((settings(path)?, 0)))
+        .collect();
+    for file in linted {
+        let file = crate::engine::relative(root, file);
+        if is_c_family(&file)
+            && let Some(count) = settings(&file).and_then(|all| together.get_mut(&all))
+        {
+            *count += 1;
+        }
+    }
+    let files = crate::style::plural(files.len(), "file");
+    let linted = together.into_values().max().unwrap_or_default();
     let search = if linted > SEARCHED {
         format!(
             "; rasp searches the project for them only when it lints at most {SEARCHED} C and C++ files, and this run has {}",
