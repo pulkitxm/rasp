@@ -5,11 +5,16 @@ repo="pulkitxm/rasp"
 default_dir="$HOME/.rasp/bin"
 dir="${RASP_INSTALL_DIR:-$default_dir}"
 
+refused=""
+if curl --retry-connrefused --version >/dev/null 2>&1; then
+  refused="--retry-connrefused"
+fi
+
 fetch() {
   tries=3
   while :; do
     code=0
-    curl -fsSL --connect-timeout 20 --retry 3 --retry-connrefused --retry-max-time 60 "$@" || code=$?
+    curl -fsSL --connect-timeout 20 --retry 3 ${refused:+"$refused"} --retry-max-time 60 "$@" || code=$?
     tries=$((tries - 1))
     case "$code:$tries" in
       18:[1-9] | 35:[1-9] | 52:[1-9] | 56:[1-9] | 92:[1-9]) sleep 1 ;;
