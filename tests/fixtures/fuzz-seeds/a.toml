@@ -1,0 +1,17 @@
+# head
+title="a"
+date=1979-05-27T07:32:00Z
+nums=[1,0x1F,1_000,
+  3.10, # last
+]
+inline={a=1,b.c="d"}
+'quoted key'='lit\n'
+multi="""
+one \
+   two"""
+[table . sub]
+a.b=true
+[[array]]
+x=inf
+[[array]]
+x=-0.0

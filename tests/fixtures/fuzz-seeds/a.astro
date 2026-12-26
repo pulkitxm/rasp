@@ -1,0 +1,10 @@
+---
+import A from './A.astro'
+const {a=1}=Astro.props
+---
+<A {a} b={`x${a}`} client:load><p set:html={a}>Text {a} and <b>more</b></p>
+{xs.map(x=><li class:list={["a",{b:x}]}>{x}</li>)}
+{a?<p>1</p>:<><i>2</i> <b>3</b></>}<!-- one -->
+<slot name="s"/></A>
+<style define:vars={{a}}>p{color:var(--a)}</style>
+<script>let a={b:1}</script>

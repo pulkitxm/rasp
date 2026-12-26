@@ -1,0 +1,12 @@
+query Find($id: ID!, $n: Int = 5 @x, $f: Filter = {a: 1, b: [1, 2]}) @cached(ttl: 60) {
+  user: node(id: $id, text: "a \"b\" \u00e9", long: """
+    block
+      text
+  """) { ...Fields @include(if: $yes) ... on User { name, email } ... @skip(if: false) { id } }
+  # last
+}
+fragment Fields on User @x { id
+  friends(first: -1, order: ASC) { edges { node { id } } } }
+subscription { changed }
+{ short }
+mutation M { a(b: null) b: c }
