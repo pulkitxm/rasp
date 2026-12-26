@@ -135,6 +135,7 @@ pub(super) fn run(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let jobs = string_list(args, "jobs")?;
     let failed = |error: std::io::Error| ToolError(format!("cannot start rasp: {error}"));
     let dir = tempfile::tempdir().map_err(failed)?;
+    let _leftover = child::Leftover::of_a_child(dir.path());
     let file = dir.path().join("report.json");
     let mut command = child::rasp().map_err(failed)?;
     _ = command

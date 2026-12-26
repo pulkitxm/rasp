@@ -1023,7 +1023,7 @@ impl Drop for Leftover {
     fn drop(&mut self) {
         let mut leftovers = leftovers();
         if leftovers.remove(&self.0) {
-            drop(std::fs::remove_file(&self.0));
+            remove(&self.0);
         }
     }
 }
@@ -1034,8 +1034,14 @@ fn leftovers() -> MutexGuard<'static, BTreeSet<PathBuf>> {
 
 fn remove_leftovers() {
     let left = std::mem::take(&mut *leftovers());
-    for path in left {
-        drop(std::fs::remove_file(path));
+    for path in &left {
+        remove(path);
+    }
+}
+
+fn remove(path: &Path) {
+    if std::fs::remove_file(path).is_err() && path.is_dir() {
+        drop(std::fs::remove_dir_all(path));
     }
 }
 

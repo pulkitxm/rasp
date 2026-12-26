@@ -318,7 +318,7 @@ impl Outcome {
             .len()
     }
 
-    pub(crate) fn add_fixed(&mut self, files: usize, told: rasp_write::Tally) {
+    pub(crate) const fn add_fixed(&mut self, files: usize, told: rasp_write::Tally) {
         let is_counted = told.files >= files && (self.fixes_applied > 0 || self.files_fixed == 0);
         self.files_fixed += files;
         self.fixes_applied = if is_counted {

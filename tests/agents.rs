@@ -2114,7 +2114,7 @@ fn leaves_no_task_running(
     leave: impl FnOnce(&mut std::process::Child),
 ) {
     use std::time::{Duration, Instant};
-    let dir = git_repo();
+    let (dir, temporary) = (git_repo(), tempfile::tempdir().unwrap());
     write_files(
         dir.path(),
         &[(
@@ -2127,6 +2127,7 @@ fn leaves_no_task_running(
     let mut server = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("mcp")
         .current_dir(dir.path())
+        .env("TMPDIR", temporary.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -2154,6 +2155,8 @@ fn leaves_no_task_running(
         }
     }
     assert!(!dir.path().join("finished").exists(), "the task went on");
+    let left: Vec<_> = std::fs::read_dir(temporary.path()).unwrap().collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 #[cfg(unix)]
