@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use rasp_dart::config::{ConfigCache, Exclusion, Note, Settings};
 use rasp_dart::lint::Libraries;
-use rasp_dart::{Error, Options};
+use rasp_dart::{Error, Options, Version};
 use regex::Regex;
 
 use super::dart_runs::{self, Target};
@@ -16,7 +16,8 @@ use super::{Corrected, Fixed, Found};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| rasp_dart::is_dart_extension(ext))
 }
 
 pub(crate) fn is_dart_config(name: &str) -> bool {
@@ -121,6 +122,7 @@ pub(crate) fn take_notes() -> Vec<String> {
     let mut damaged = Vec::new();
     let mut projects = Vec::new();
     let mut uncertain = Vec::new();
+    let mut newer = None;
     for note in notes {
         match note {
             Note::MissingInclude {
@@ -134,6 +136,7 @@ pub(crate) fn take_notes() -> Vec<String> {
             Note::DamagedPackages { file } => damaged.push(file),
             Note::DamagedProject { file } => projects.push(file),
             Note::UncertainStyle { file } => uncertain.push(file),
+            Note::NewerLanguage { version } => newer = newer.max(Some(version)),
         }
     }
     let all = |files: &[PathBuf]| match files {
@@ -171,6 +174,13 @@ pub(crate) fn take_notes() -> Vec<String> {
         notes.push(format!(
             "rasp formats Dart files the way the newest version of a lint package asks for, and its other versions ask for another style (included by {}); run `dart pub get` to use the right one",
             all(&uncertain)
+        ));
+    }
+    if let Some(Version { major, minor }) = newer {
+        let latest = Version::LATEST;
+        notes.push(format!(
+            "some Dart files ask for language version {major}.{minor}, and rasp read them with the rules of {}.{}, the newest it knows",
+            latest.major, latest.minor
         ));
     }
     let unchecked = std::mem::take(&mut *UNCHECKED.lock().unwrap_or_else(PoisonError::into_inner));

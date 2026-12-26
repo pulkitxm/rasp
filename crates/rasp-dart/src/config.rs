@@ -51,12 +51,14 @@ struct Packages {
 
 impl Packages {
     fn has_root(&self, directory: &Path) -> bool {
-        Url::from_directory_path(directory)
-            .is_ok_and(|directory| self.all.iter().any(|package| package.root == directory))
+        Url::from_directory_path(directory).is_ok_and(|directory| {
+            let directory = with_upper_drive(directory);
+            self.all.iter().any(|package| package.root == directory)
+        })
     }
 
     fn containing(&self, directory: &Path) -> Option<&Package> {
-        let file = Url::from_directory_path(directory).ok()?;
+        let file = with_upper_drive(Url::from_directory_path(directory).ok()?);
         self.all
             .iter()
             .filter(|package| file.as_str().starts_with(package.root.as_str()))
@@ -89,6 +91,9 @@ pub enum Note {
     },
     UncertainStyle {
         file: PathBuf,
+    },
+    NewerLanguage {
+        version: Version,
     },
 }
 
@@ -421,6 +426,11 @@ impl ConfigCache {
             merged_sets: HashMap::new(),
         };
         let language_version = language_version.unwrap_or(Version::LATEST);
+        if language_version > Version::LATEST {
+            _ = search.notes.insert(Note::NewerLanguage {
+                version: language_version,
+            });
+        }
         let mut settings = search.all_settings(language_version)?;
         settings.packages = Arc::clone(&resolved);
         let is_of_rules = |note: &&Note| !matches!(note, Note::UncertainStyle { .. });
@@ -552,10 +562,23 @@ fn read_packages(file: &Path, content: &[u8]) -> Option<Packages> {
 
 fn directory_url(url: &Url) -> Option<Url> {
     if url.path().ends_with('/') {
-        Some(url.clone())
+        Some(with_upper_drive(url.clone()))
     } else {
-        Url::parse(&format!("{url}/")).ok()
+        Url::parse(&format!("{url}/")).ok().map(with_upper_drive)
     }
+}
+
+fn with_upper_drive(mut url: Url) -> Url {
+    if let [b'/', b'a'..=b'z', b':', ..] = url.path().as_bytes()
+        && url.scheme() == "file"
+    {
+        let mut path = url.path().to_owned();
+        if let Some(letter) = path.get_mut(1..2) {
+            letter.make_ascii_uppercase();
+        }
+        url.set_path(&path);
+    }
+    url
 }
 
 fn parse_version(text: &str) -> Option<Version> {
@@ -1294,6 +1317,45 @@ mod tests {
             let settings = settings_within(60, dir.path()).unwrap();
             assert_eq!(settings.lint_notes.len(), includes.len());
         }
+    }
+
+    #[test]
+    fn a_language_version_above_the_newest_is_noted() {
+        for (version, noted) in [("3.14", false), ("3.15", true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = format!(
+                r#"{{"configVersion":2,"packages":[
+                    {{"name":"app","rootUri":"../","packageUri":"lib/","languageVersion":"{version}"}}]}}"#
+            );
+            write(dir.path(), &[(".dart_tool/package_config.json", &config)]);
+            let settings = ConfigCache::default()
+                .settings(&dir.path().join("lib/a.dart"))
+                .unwrap();
+            let note = Note::NewerLanguage {
+                version: Version::new(3, 15),
+            };
+            assert_eq!(settings.notes.contains(&note), noted, "{version}");
+            assert_eq!(settings.lint_notes.contains(&note), noted, "{version}");
+        }
+    }
+
+    #[test]
+    fn package_roots_match_whatever_the_case_of_the_drive_letter() {
+        let file = std::env::temp_dir().join("package_config.json");
+        let found = read_packages(
+            &file,
+            br#"{"configVersion":2,"packages":[
+                {"name":"app","rootUri":"file:///c:/work/app","packageUri":"lib/"}]}"#,
+        )
+        .unwrap();
+        let inside = if cfg!(windows) {
+            r"C:\work\app\lib"
+        } else {
+            "/C:/work/app/lib"
+        };
+        let package = found.containing(Path::new(inside)).unwrap();
+        assert_eq!(package.name, "app");
+        assert!(found.has_root(Path::new(inside).parent().unwrap()));
     }
 
     #[test]
