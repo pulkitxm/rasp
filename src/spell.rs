@@ -138,26 +138,22 @@ mod checker {
         }
     }
 
-    struct Speller<'s> {
-        engine: typos_cli::policy::ConfigEngine<'s>,
+    #[derive(Default)]
+    struct Starts {
         locales: HashMap<PathBuf, Locales>,
-        starts: Vec<Start>,
+        list: Vec<Start>,
     }
 
-    impl<'s> Speller<'s> {
-        fn new(
-            storage: &'s typos_cli::policy::ConfigStorage,
-            root: &Path,
-            paths: &[PathBuf],
-        ) -> Result<Self> {
-            let mut engine = typos_cli::policy::ConfigEngine::new(storage);
+    impl Starts {
+        fn new(root: &Path, paths: &[PathBuf]) -> Result<Self> {
+            let storage = typos_cli::policy::ConfigStorage::new();
+            let engine = typos_cli::policy::ConfigEngine::new(&storage);
             let explicit = if paths.is_empty() {
                 vec![root.to_path_buf()]
             } else {
                 paths.to_vec()
             };
-            let mut locales = HashMap::new();
-            let mut starts = Vec::with_capacity(explicit.len());
+            let mut starts = Self::default();
             for path in explicit {
                 let (dir, file) = if path.is_file() {
                     let dir = path
@@ -167,15 +163,17 @@ mod checker {
                 } else {
                     (path, None)
                 };
-                engine.init_dir(&dir)?;
-                locales.extend([(dir.clone(), Locales::new(&engine.load_config(&dir)?))]);
-                let walk = engine.walk(&dir);
+                let config = engine.load_config(&dir)?;
+                starts
+                    .locales
+                    .extend([(dir.clone(), Locales::new(&config))]);
+                let walk = &config.files;
                 let anchor = if dir.starts_with(root) { root } else { &dir };
                 let mut excludes = ignore::gitignore::GitignoreBuilder::new(anchor);
                 for pattern in &walk.extend_exclude {
                     _ = excludes.add_line(None, pattern)?;
                 }
-                starts.push(Start {
+                starts.list.push(Start {
                     excludes: excludes.build()?,
                     ignores: IgnoreRules {
                         hidden: walk.ignore_hidden(),
@@ -188,20 +186,7 @@ mod checker {
                     file,
                 });
             }
-            Ok(Self {
-                engine,
-                locales,
-                starts,
-            })
-        }
-
-        fn configured(&self, path: &Path) -> (Policy<'_>, Locale) {
-            let policy = self.engine.policy(path);
-            let locale = path
-                .ancestors()
-                .find_map(|dir| self.locales.get(dir))
-                .map_or_default(|locales| locales.of(policy.file_type));
-            (policy, locale)
+            Ok(starts)
         }
 
         fn groups(&self, request: &Request<'_>) -> Result<Vec<Group>> {
@@ -211,7 +196,7 @@ mod checker {
             let vendored = request.tree.home(request.root)?.config.files.vendored;
             let layout = engine::Layout::of(request.root);
             let entries = self
-                .starts
+                .list
                 .iter()
                 .flat_map(|start| {
                     let from = start.file.as_ref().unwrap_or(&start.dir);
@@ -227,6 +212,30 @@ mod checker {
                 .collect();
             engine::grouped(request, entries, &layout)
         }
+    }
+
+    struct Speller<'s> {
+        engine: typos_cli::policy::ConfigEngine<'s>,
+        starts: &'s Starts,
+    }
+
+    impl<'s> Speller<'s> {
+        fn new(storage: &'s typos_cli::policy::ConfigStorage, starts: &'s Starts) -> Result<Self> {
+            let mut engine = typos_cli::policy::ConfigEngine::new(storage);
+            for start in &starts.list {
+                engine.init_dir(&start.dir)?;
+            }
+            Ok(Self { engine, starts })
+        }
+
+        fn configured(&self, path: &Path) -> (Policy<'_>, Locale) {
+            let policy = self.engine.policy(path);
+            let locale = path
+                .ancestors()
+                .find_map(|dir| self.starts.locales.get(dir))
+                .map_or_default(|locales| locales.of(policy.file_type));
+            (policy, locale)
+        }
 
         fn policy(&self, path: &Path) -> Option<Resolved<'_>> {
             let name = path.file_name()?;
@@ -238,6 +247,7 @@ mod checker {
             }
             if let Some(start) = self
                 .starts
+                .list
                 .iter()
                 .find(|start| start.file.as_deref() == Some(path))
             {
@@ -251,6 +261,7 @@ mod checker {
             }
             let Some(start) = self
                 .starts
+                .list
                 .iter()
                 .filter(|start| start.file.is_none() && path.starts_with(&start.dir))
                 .max_by_key(|start| start.dir.components().count())
@@ -434,8 +445,12 @@ mod checker {
         let started = Instant::now();
         rasp_write::start_workers(None)?;
         let storage = typos_cli::policy::ConfigStorage::new();
-        let speller = Speller::new(&storage, request.root, &request.paths)?;
-        let groups = speller.groups(request)?;
+        let starts = Starts::new(request.root, &request.paths)?;
+        let (speller, groups) = rayon::join(
+            || Speller::new(&storage, &starts),
+            || starts.groups(request),
+        );
+        let (speller, groups) = (speller?, groups?);
         let shared = crate::cache::ResultCache::open(request.root, "spell", 0);
         let scopes = engine::scopes(request, &groups, "spell", &shared)?;
         let files = engine::scoped_files(&scopes);
@@ -750,7 +765,22 @@ mod checker {
 
     #[cfg(test)]
     mod tests {
-        use super::{Locale, Policy, Resolved, find};
+        use super::{Locale, Policy, Resolved, Speller, Starts, find};
+
+        #[test]
+        fn files_are_looked_for_while_the_types_are_read() {
+            let dir = tempfile::tempdir().unwrap();
+            let config = "[files]\nignore-hidden = false\nextend-exclude = [\"b\"]\n\n[type.none]\ncheck-file = false\n";
+            std::fs::write(dir.path().join("typos.toml"), config).unwrap();
+            let starts = Starts::new(dir.path(), &[]).unwrap();
+            let [start] = starts.list.as_slice() else {
+                panic!("one start");
+            };
+            assert!(!start.ignores.hidden && start.ignores.git);
+            assert!(start.skips(&dir.path().join("b")) && !start.skips(&dir.path().join("a")));
+            let storage = typos_cli::policy::ConfigStorage::new();
+            assert!(Speller::new(&storage, &starts).is_err());
+        }
 
         #[test]
         fn finds_and_fixes_typos() {
