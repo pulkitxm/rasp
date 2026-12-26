@@ -347,6 +347,10 @@ fn new_rights_or_a_new_time_are_not_a_save() {
     touched.set_modified(later).unwrap();
     drop(touched);
     assert_eq!(watch.quiet(Duration::from_millis(700)).len(), 0);
+    project.write("c.js", "debugger;\n");
+    let next = watch.next();
+    assert!(next.names("c.js:1:1"), "{next:?}");
+    assert!(next.has("1 new, 0 fixed, 1 remaining"), "{next:?}");
     assert_eq!(project.read("a.js"), UNTIDY);
     assert_eq!(project.read("b.js"), UNTIDY);
 }
@@ -362,7 +366,6 @@ fn a_file_that_is_no_longer_ignored_is_checked_and_not_rewritten() {
     drop(watch.next());
     project.write("sub/.gitignore", "c.js\n");
     project.write("sub/c.js", UNTIDY);
-    drop(watch.quiet(Duration::from_millis(300)));
     project.write("a.js", "debugger;\n");
     drop(watch.until(|summary| summary.names("a.js:1:1")));
     project.write("a.js", "export const a = 2;\n");
@@ -376,7 +379,9 @@ fn a_file_that_is_no_longer_ignored_is_checked_and_not_rewritten() {
     assert_eq!(project.read("gen/b.js"), "debugger;\nlet  b;\n");
     project.write("gen/b.js", "let  b;\n");
     drop(watch.until(|summary| summary.has(" 0 remaining")));
+    crate::until_it_reads(&project, &mut watch, "gen/b.js", "let b;\n");
     drop(watch.quiet(Duration::from_secs(1)));
+    assert_eq!(project.read("sub/c.js"), UNTIDY);
     assert_eq!(project.read("gen/b.js"), "let b;\n");
 }
 
@@ -526,6 +531,8 @@ fn a_config_that_is_a_link_follows_its_target() {
     std::fs::create_dir_all(project.path("sub")).unwrap();
     symlink("../now/ruff.toml", project.path("sub/ruff.toml")).unwrap();
     project.write("sub/c.py", "import os\n");
+    project.write("z.py", "import os\n");
+    drop(watch.until(|summary| summary.names("z.py:1:8")));
     drop(watch.quiet(Duration::from_secs(2)));
     assert!(!watch.seen.concat().contains("sub/c.py"));
     project.remove("now");
