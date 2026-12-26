@@ -6,7 +6,7 @@ use serde_json::{Map, Value as Json};
 
 use super::{Files, Removal, Source};
 
-const TARGET: &str = ".oxlintrc.json";
+pub(super) const TARGET: &str = ".oxlintrc.json";
 const DEFAULT_PLUGINS: &[&str] = &["typescript", "unicorn", "oxc"];
 const FLAT: &[&str] = &[
     "eslint.config.js",

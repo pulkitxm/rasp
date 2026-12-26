@@ -325,3 +325,16 @@ fn a_repo_without_old_configs_has_nothing_to_migrate() {
     );
     assert_eq!(out.lines().count(), 1, "{out}");
 }
+
+#[test]
+fn package_json_keeps_its_layout_and_its_numbers() {
+    let repo = Repo::new(&[(
+        "package.json",
+        "{\n\t\"name\": \"shop\",\n\t\"eslintConfig\": { \"rules\": { \"no-debugger\": \"error\" } },\n\t\"build\": 12345678901234567890123,\n\t\"files\": [\"a\", \"b\"]\n}\n",
+    )]);
+    drop(repo.rasp(&["config", "migrate", "--remove-sources"]));
+    assert_eq!(
+        repo.read("package.json"),
+        "{\n\t\"name\": \"shop\",\n\t\"build\": 12345678901234567890123,\n\t\"files\": [\"a\", \"b\"]\n}\n"
+    );
+}

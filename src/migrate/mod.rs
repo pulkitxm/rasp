@@ -11,6 +11,8 @@ use std::process::ExitCode;
 
 use anyhow::{Context as _, Result};
 use clap::Subcommand;
+use jsonc_parser::ParseOptions;
+use jsonc_parser::cst::CstRootNode;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
@@ -186,7 +188,7 @@ impl Files {
             let Some(text) = text else {
                 continue;
             };
-            if path.extension().is_none_or(|ext| ext != "json") {
+            if path.file_name().is_none_or(|name| name != eslint::TARGET) {
                 continue;
             }
             let rel = path
@@ -229,18 +231,13 @@ fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>>
             let Some(text) = files.read(&path)? else {
                 return Ok(None);
             };
-            let mut package: serde_json::Value =
-                serde_json::from_str(&text).context("invalid package.json")?;
-            let removed = package
-                .as_object_mut()
-                .and_then(|map| map.shift_remove(*key))
-                .is_some();
-            if !removed {
+            let package = CstRootNode::parse(&text, &ParseOptions::default())
+                .context("invalid package.json")?;
+            let Some(property) = package.object_value().and_then(|map| map.get(key)) else {
                 return Ok(None);
-            }
-            let mut text = serde_json::to_string_pretty(&package)?;
-            text.push('\n');
-            files.write(path, text);
+            };
+            property.remove();
+            files.write(path, package.to_string());
             Ok(Some(format!("removed `{key}` from package.json")))
         }
         Removal::Table(path, keys) => {
