@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read as _;
@@ -487,10 +488,11 @@ impl Rebase {
         if let Some(relative) = crate::engine::plain_below(root, resolved) {
             return relative.replace('\\', "/");
         }
-        resolved.strip_prefix(root).map_or_else(
-            |_| path.replace('\\', "/"),
-            |relative| relative.to_string_lossy().replace('\\', "/"),
-        )
+        let relative = resolved.strip_prefix(&root).ok().map(Path::to_string_lossy);
+        relative
+            .or_else(|| crate::engine::below_shown(root, resolved))
+            .unwrap_or(Cow::Borrowed(path))
+            .replace('\\', "/")
     }
 }
 

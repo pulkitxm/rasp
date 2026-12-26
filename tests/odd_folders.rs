@@ -21,6 +21,12 @@ fn project(folder: &Path, name: &str, text: &str) {
     std::fs::write(folder.join(name), text).unwrap();
 }
 
+#[cfg(target_os = "linux")]
+fn unreadable_folder(root: &Path) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt as _;
+    root.join(std::ffi::OsStr::from_bytes(b"folder\xe9 \xff"))
+}
+
 #[test]
 fn python_is_linted_and_formatted_below_a_folder_with_a_dollar_sign() {
     let dir = tempfile::tempdir().unwrap();
@@ -40,4 +46,16 @@ fn python_is_linted_and_formatted_below_a_folder_with_a_dollar_sign() {
         "{:?}",
         std::fs::read_dir(folder.join("cache"))
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn findings_below_a_folder_that_is_not_text_keep_their_short_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = unreadable_folder(dir.path());
+    project(&folder, "a.py", "import os\n");
+    let (code, said) = rasp(&folder, &["lint"], &[]);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("ruff/F401"), "{said}");
+    assert!(said.lines().any(|line| line == "a.py"), "{said}");
 }
