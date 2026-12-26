@@ -145,9 +145,8 @@ pub(crate) fn escape_of(literal: &str, byte: u8) -> Option<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
     use super::string_value;
+    use crate::growth;
 
     #[test]
     fn reads_the_value_of_every_kind_of_string() {
@@ -165,11 +164,11 @@ mod tests {
 
     #[test]
     fn a_long_string_with_many_escapes_is_quick() {
-        let start = Instant::now();
         for part in ["a\\n", "a\"", "é'"] {
-            let text = part.repeat(300_000);
-            assert_ne!(string_value(&format!("\"\"\"{text}\"\"\"")).len(), 0);
+            let text = |count| format!("\"\"\"{}\"\"\"", part.repeat(count));
+            growth::in_a_straight_line(part, 300_000, text, |text| {
+                assert_ne!(string_value(text).len(), 0);
+            });
         }
-        assert!(start.elapsed() < Duration::from_secs(60));
     }
 }

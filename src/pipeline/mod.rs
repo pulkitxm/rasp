@@ -1244,7 +1244,7 @@ impl Scheduler<'_> {
         } else {
             None
         };
-        let doubt = self.doubt(message.index, node, &finished.passing);
+        let doubt = self.doubt(message.index, &finished.passing);
         let after = after.filter(|_| doubt.is_none());
         if finished.success && after != before {
             self.remember(message.index, None);
