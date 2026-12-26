@@ -612,6 +612,7 @@ fn names_say_what_a_file_is() {
             Keep::Migration,
         ),
         ("migrations/0001_init.up.sql", Keep::Migration),
+        ("conf/evolutions/default/1.sql", Keep::Migration),
         ("pkg/testdata/a.json", Keep::TestData),
         ("pkg/testdata/golden/a.go", Keep::TestData),
         ("src/__snapshots__/a.html", Keep::Recorded),
