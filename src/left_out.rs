@@ -3,6 +3,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::canonical::Canonical;
 use crate::style::plural;
 
 const SHOWN: usize = 3;
@@ -60,6 +61,8 @@ pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
         .iter()
         .filter_map(|arg| Path::new(arg).file_name())
         .collect();
+    let mut known = Canonical::default();
+    let mut canonical = |path: &Path| canonical_by(&mut known, path);
     let named: HashSet<PathBuf> = named.iter().map(|arg| canonical(&cwd.join(arg))).collect();
     let mut own = Vec::new();
     let mut folders = Vec::new();
@@ -88,6 +91,10 @@ pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
 
 fn canonical(path: &Path) -> PathBuf {
     plain(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
+}
+
+fn canonical_by(known: &mut Canonical, path: &Path) -> PathBuf {
+    plain(&known.path(path).unwrap_or_else(|_| path.to_path_buf()))
 }
 
 fn plain(path: &Path) -> PathBuf {
@@ -127,7 +134,8 @@ pub(crate) fn holds_read(folder: &Path) -> bool {
 pub(crate) fn linted_by_ruff() {
     let [folders, files] = crate::python::places_read();
     read().unresolved.extend(folders);
-    insert_named(files.iter().map(|file| canonical(file)));
+    let mut known = Canonical::default();
+    insert_named(files.iter().map(|file| canonical_by(&mut known, file)));
 }
 
 const fn is_left_out_name(name: &[u8]) -> bool {
