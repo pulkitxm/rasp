@@ -1102,6 +1102,30 @@ fn a_folder_that_go_refuses_is_not_taken_for_another_of_that_name() {
 }
 
 #[test]
+fn a_finding_in_a_folder_that_rasp_leaves_out_is_told_only_when_asked_for() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let source = format!("package dep\n\n{PRINTF}");
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a/a.go", &source),
+        ("third_party/dep/dep.go", &source),
+        (
+            "third_party/bad/bad.go",
+            "package bad\n\nvar B int = \"\"\n",
+        ),
+    ]);
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let bad = "third_party/bad/bad.go:3 govet/compile";
+    let report = project.lint(&env);
+    assert_eq!(report.rules, ["a/a.go:6 govet/printf", bad]);
+    let report = project.lint_paths(&["third_party/dep"], &env);
+    let dep = "third_party/dep/dep.go:6 govet/printf";
+    assert_eq!(report.rules, ["a/a.go:6 govet/printf", bad, dep]);
+}
+
+#[test]
 fn a_module_without_packages_is_still_checked_for_tidiness() {
     let Some(go) = official("RASP_PARITY_GO", "go") else {
         return;

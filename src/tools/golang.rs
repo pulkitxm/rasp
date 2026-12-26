@@ -287,6 +287,16 @@ fn place(item: &Found) -> (String, usize, usize) {
     (item.path.clone(), item.line, item.column)
 }
 
+fn is_left_out(root: &Path, item: &Found) -> bool {
+    let path = Path::new(&item.path);
+    let is_inside = path
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    item.rule != COMPILE
+        && is_inside
+        && crate::engine::is_in_pruned_dir(root, &root.join(path), false)
+}
+
 const OUTSIDE: &str = "outside a Go module, so checked without types";
 const TEMPLATE: &str = "in the template of a module";
 
@@ -365,6 +375,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         .collect();
     let mut seen = HashSet::new();
     linted.found.retain(|item| {
+        let is_asked_for = root
+            .join(&item.path)
+            .parent()
+            .is_some_and(|folder| known.contains_key(folder));
+        if !is_asked_for && is_left_out(root, item) {
+            return false;
+        }
         let place = place(item);
         let is_said_already =
             item.rule == COMPILE && item.message.starts_with(SYNTAX) && explained.contains(&place);
