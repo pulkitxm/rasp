@@ -183,3 +183,19 @@ export const c = { 'Content-Type': 'utf-8' };
         "fs.readFileSync(file, 'utf8');\n"
     );
 }
+
+#[test]
+fn an_id_that_is_no_selector_is_not_put_in_one() {
+    let rule = "unicorn/prefer-query-selector";
+    let source = "document.getElementById('a.b');
+document.getElementById('1a');
+document.getElementById('');
+document.getElementById(id);
+document.getElementsByClassName('w-1/2');
+";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+    assert_eq!(
+        fixed_by(rule, "a.js", "document.getElementsByClassName('a b');\n"),
+        "document.querySelectorAll('.a.b');\n"
+    );
+}
