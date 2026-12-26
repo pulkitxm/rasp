@@ -671,7 +671,8 @@ impl Tree {
             .find(|candidate| candidate.is_file());
         let home = match (own, above) {
             (Some(file), above) if !self.skips(dir, above.as_deref()) => {
-                Arc::new(Self::layered(dir, file, above.as_deref())?)
+                let home = Self::layered(dir, file, above.as_deref());
+                Arc::new(home.map_err(|error| self.name_the_way_out(dir, error))?)
             }
             (_, Some(above)) => above,
             (_, None) => Arc::clone(&self.fallback),
@@ -682,6 +683,16 @@ impl Tree {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .entry(dir.as_os_str().to_owned())
                 .or_insert(home),
+        ))
+    }
+
+    fn name_the_way_out(&self, dir: &Path, error: anyhow::Error) -> anyhow::Error {
+        if !self.inside(dir) {
+            return error;
+        }
+        let folder = crate::engine::relative(&self.root, dir);
+        error.context(format!(
+            "cannot check {folder}; to leave the folder out, add `{folder}/**` to `exclude` under [files] in the rasp.toml above it"
         ))
     }
 
