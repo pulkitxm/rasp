@@ -229,20 +229,11 @@ jobs:
           uvx --from twine twine check --strict dist/*.whl
           uvx --from "$(ls dist/*manylinux*x86_64*.whl)" rasp --version
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
-        id: publish
-        continue-on-error: true
         with:
           skip-existing: true
       - name: Summary
-        env:
-          OUTCOME: ${{ steps.publish.outcome }}
         run: |
-          if [ "$OUTCOME" = success ]; then
-            echo "PyPI: published rasp-cli" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::notice::PyPI skipped: add a trusted publisher for rasp-cli on pypi.org"
-            echo "PyPI: skipped, no trusted publisher for rasp-cli" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "PyPI: published rasp-cli" >> "$GITHUB_STEP_SUMMARY"
 
   image:
     name: Container image

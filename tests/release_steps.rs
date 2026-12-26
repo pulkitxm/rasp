@@ -241,6 +241,22 @@ fn signed_packages_that_were_attached_in_part_are_attached_again() {
     assert_eq!(read(&release.path("assets/rasp_9.9.9-1_arm64.deb")), "one");
 }
 
+#[test]
+fn a_refused_upload_to_pypi_fails_its_job() {
+    let workflow = workflow("release.yml");
+    let upload = workflow["jobs"]["pypi"]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|step| {
+            step["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.starts_with("pypa/gh-action-pypi-publish@"))
+        })
+        .unwrap();
+    assert!(upload.get("continue-on-error").is_none(), "{upload:?}");
+}
+
 const PUKBOT: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 command="$1 $2"
