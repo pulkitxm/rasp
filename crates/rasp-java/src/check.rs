@@ -12,12 +12,19 @@ enum Item<'s> {
     Text(Cow<'s, str>),
 }
 
+#[derive(Debug)]
+struct Comment {
+    place: usize,
+    text: String,
+    start: u32,
+}
+
 #[derive(Debug, Default)]
 struct Outline<'s> {
     header: String,
     imports: Vec<String>,
     items: Vec<Item<'s>>,
-    comments: Vec<(usize, String)>,
+    comments: Vec<Comment>,
 }
 
 struct Reader<'s, 'l> {
@@ -74,10 +81,11 @@ impl<'s, 'l> Reader<'s, 'l> {
             }
             let place = self.outline.items.len();
             match self.outline.comments.last_mut() {
-                Some((known, all)) if *known == place => all.extend(text.split(' ')),
+                Some(known) if known.place == place => known.text.extend(text.split(' ')),
                 _ => {
                     let text: String = text.split(' ').collect();
-                    self.outline.comments.push((place, text));
+                    let start = comment.start;
+                    self.outline.comments.push(Comment { place, text, start });
                 }
             }
         }
@@ -89,7 +97,9 @@ impl<'s, 'l> Reader<'s, 'l> {
             self.item();
         }
         self.take_comments(u32::MAX);
-        self.outline.comments.retain(|(_, text)| !text.is_empty());
+        self.outline
+            .comments
+            .retain(|comment| !comment.text.is_empty());
         self.outline
     }
 
@@ -289,11 +299,16 @@ fn words(comment: &str) -> String {
     out
 }
 
-fn same_comments(old: &[(usize, String)], new: &[(usize, String)]) -> bool {
-    old.len() == new.len()
-        && old.iter().zip(new).all(|((old_place, old), (place, new))| {
-            old_place == place && (old == new || closes_a_fence(old, new))
-        })
+fn changed_comment(old: &[Comment], new: &[Comment]) -> Option<u32> {
+    let is_same = |(old, new): &(&Comment, &Comment)| {
+        old.place == new.place && (old.text == new.text || closes_a_fence(&old.text, &new.text))
+    };
+    let same = old.iter().zip(new).take_while(is_same).count();
+    if same == old.len() && same == new.len() {
+        return None;
+    }
+    let first = old.get(same).or(old.last());
+    Some(first.map_or(0, |comment| comment.start))
 }
 
 fn closes_a_fence(old: &str, new: &str) -> bool {
@@ -325,16 +340,19 @@ pub fn same_meaning(before: &str, after: &str) -> Result<(), SyntaxError> {
     let (old, new) = (lex(before)?, lex(after)?);
     let (old, new) = (outline(before, &old), outline(after, &new));
     let is_known = |name: &String| old.imports.contains(name);
-    let problem = if old.items != new.items || !new.imports.iter().all(is_known) {
-        "formatting would change the code, so the file is left as it is"
-    } else if !same_comments(&old.comments, &new.comments) || !same_header(&old.header, &new.header)
-    {
-        "formatting would change a comment, so the file is left as it is"
+    const COMMENT: &str = "formatting would change a comment, so the file is left as it is";
+    let (offset, problem) = if old.items != new.items || !new.imports.iter().all(is_known) {
+        let problem = "formatting would change the code, so the file is left as it is";
+        (0, problem)
+    } else if let Some(start) = changed_comment(&old.comments, &new.comments) {
+        (start, COMMENT)
+    } else if !same_header(&old.header, &new.header) {
+        (0, COMMENT)
     } else {
         return Ok(());
     };
     Err(SyntaxError {
-        offset: 0,
+        offset,
         message: problem.to_owned(),
     })
 }
@@ -345,6 +363,15 @@ mod tests {
 
     fn body(code: &str) -> String {
         format!("class A {{\n  void f() {{\n    {code}\n  }}\n}}\n")
+    }
+
+    #[test]
+    fn a_changed_comment_is_named_by_its_place() {
+        let before = "class C {}\n// a\nclass D {}\n// b\nclass E {}\n";
+        let error = same_meaning(before, &before.replace("// b", "// c")).unwrap_err();
+        assert_eq!(error.offset as usize, before.find("// b").unwrap());
+        let error = same_meaning(before, &before.replace("// b\n", "")).unwrap_err();
+        assert_eq!(error.offset as usize, before.find("// b").unwrap());
     }
 
     #[test]
