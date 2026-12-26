@@ -974,7 +974,10 @@ fn migrates_husky_with_lint_staged_and_commitlint() {
         .collect();
     assert_eq!(push, ["npm test", "cargo test"], "split chain");
     let merge = hooks["post-merge"]["commands"][0]["run"].as_str().unwrap();
-    assert!(merge.starts_with("if [ -f package.json ]"), "{merge}");
+    assert!(
+        merge.starts_with("set -e\nif [ -f package.json ]"),
+        "{merge}"
+    );
     assert!(!dir.path().join(".husky").exists(), "husky removed");
     let package: serde_json::Value =
         serde_json::from_str(&read(dir.path(), "package.json")).unwrap();
@@ -1287,7 +1290,7 @@ fn migrates_simple_git_hooks_and_standalone_lint_staged() {
 fn migrate_names_a_found_source_that_has_nothing_to_import() {
     let dir = tempfile::tempdir().unwrap();
     init(dir.path());
-    write(dir.path(), ".husky/pre-commit", "npx lint-staged\n");
+    write(dir.path(), ".husky/pre-commit", "# nothing yet\n");
     let (out, err) = migrate(dir.path(), &[]);
     let (said, took) = out.split_once('\n').unwrap();
     assert_eq!(
@@ -1295,10 +1298,7 @@ fn migrate_names_a_found_source_that_has_nothing_to_import() {
         "nothing to migrate: .husky has no command rasp can import"
     );
     assert!(took.starts_with("Found nothing to migrate in "), "{out}");
-    assert!(
-        err.contains("note: lint-staged is called but no lint-staged config was found"),
-        "{err}"
-    );
+    assert!(!err.contains("note:"), "{err}");
     assert!(!dir.path().join("rasp.toml").exists(), "nothing written");
 }
 
@@ -1538,4 +1538,17 @@ fn a_shebang_filter_passes_over_a_file_whose_folder_is_gone() {
     assert!(out.status.success(), "{said}");
     assert!(said.contains("no matching files"), "{said}");
     assert_eq!(read(dir.path(), "notes"), "precious\n");
+}
+
+#[test]
+fn lint_staged_without_a_config_keeps_running() {
+    let dir = tempfile::tempdir().unwrap();
+    init(dir.path());
+    write(dir.path(), ".husky/pre-commit", "npx lint-staged\n");
+    let (out, err) = migrate(dir.path(), &["--dry-run"]);
+    assert!(out.contains("run = \"npx lint-staged\""), "{out}{err}");
+    assert!(
+        err.contains("lint-staged has no config in the top folder"),
+        "{out}{err}"
+    );
 }
