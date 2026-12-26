@@ -3255,12 +3255,13 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 } else {
                     (Kind::Exports, used.namespaces.iter().next().cloned())
                 };
-                if let Some(range) = export.fix {
+                if !export.fix.is_empty() {
                     plan.exports.push(fix::Removal {
                         path: node.path.clone(),
                         digest: node.module.digest,
                         kind,
-                        range,
+                        ranges: export.fix.clone(),
+                        list: export.list,
                     });
                 }
                 issues.push(Issue {

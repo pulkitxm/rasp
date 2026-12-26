@@ -1,0 +1,107 @@
+#![cfg(feature = "js")]
+
+use std::path::Path;
+use std::process::Command;
+
+const APP: &str = "{\"name\":\"app\",\"type\":\"module\",\"main\":\"index.ts\"}";
+
+fn write(root: &Path, files: &[(&str, &str)]) {
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn fix(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), &[("package.json", APP)]);
+    write(dir.path(), files);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["deadcode", "--lang", "js", "--fix"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    dir
+}
+
+fn read(dir: &tempfile::TempDir, name: &str) -> String {
+    std::fs::read_to_string(dir.path().join(name)).unwrap()
+}
+
+fn fixed(index: &str, lib: &str) -> String {
+    read(&fix(&[("index.ts", index), ("lib.ts", lib)]), "lib.ts")
+}
+
+#[test]
+fn a_statement_with_a_used_name_stays_exported() {
+    let index = "import { a, c } from './lib';\nconsole.log(a, c);\n";
+    let lib = "export const a = 1, b = 2;\nexport const { c, d } = { c: 1, d: 2 };\n";
+    assert_eq!(fixed(index, lib), lib);
+}
+
+#[test]
+fn every_declaration_of_a_name_loses_its_export() {
+    let index = "import { used } from './lib';\nconsole.log(used);\n";
+    let lib = "export const used = 1;\nexport function over(x: string): void;\nexport function over(x: number): void;\nexport function over(x: unknown) { console.log(x); }\nexport interface Two { a: 1 }\nexport interface Two { b: 1 }\nexport const Pair = 1;\nexport type Pair = 1;\n";
+    let kept = lib.replacen("export", "keep", 1).replace("export ", "");
+    assert_eq!(fixed(index, lib), kept.replacen("keep", "export", 1));
+}
+
+#[test]
+fn a_decorator_and_a_comment_stay() {
+    let index = "import { dec } from './lib';\nconsole.log(dec);\n";
+    let lib = "export const dec = (x: any, _: any) => x;\n@dec\nexport class A {}\nexport @dec class B {}\nexport /* why */ const c = 1;\n";
+    let kept = "export const dec = (x: any, _: any) => x;\n@dec\nclass A {}\n@dec class B {}\n/* why */ const c = 1;\n";
+    assert_eq!(fixed(index, lib), kept);
+}
+
+#[test]
+fn a_list_of_names_still_parses() {
+    let index = "import { z } from './lib';\nconsole.log(z);\n";
+    let names = "const exportA = 1, z = 2, y = 3;\n";
+    for (list, kept) in [
+        ("export { exportA, z, y };\n", "export { z };\n"),
+        (
+            "export {\n  exportA\n, z\n, y\n};\n",
+            "export {\n  \n z\n\n};\n",
+        ),
+        (
+            "export { exportA // one\n, z };\n",
+            "export {  // one\n z };\n",
+        ),
+        ("export { z, y /* two */ };\n", "export { z, /* two */ };\n"),
+        ("export { z };\nexport { exportA, y };\n", "export { z };\n"),
+    ] {
+        let after = fixed(index, &format!("{names}{list}"));
+        assert_eq!(after, format!("{names}{kept}"), "{list}");
+    }
+}
+
+#[test]
+fn an_empty_export_of_the_project_stays() {
+    let index = "import { text } from './lib';\nconsole.log(text);\n";
+    let lib = "export {};\nexport const text = `\nexport { }\nexport { x, }\n`;\nexport const idle = 1;\n";
+    assert_eq!(
+        fixed(index, lib),
+        lib.replace("export const idle", "const idle")
+    );
+}
+
+#[test]
+fn a_module_without_exports_stays_a_module() {
+    let dir = fix(&[
+        ("index.ts", "import { x } from './all';\nconsole.log(x);\n"),
+        (
+            "all.ts",
+            "export * from './idle';\nexport * from './list';\nexport const x = 1;\n",
+        ),
+        ("idle.ts", "export type A = 1;\nexport const b = 1;\n"),
+        ("list.ts", "const c = 1;\nexport { c };\n"),
+    ]);
+    let idle = "type A = 1;\nconst b = 1;\n\nexport {};\n";
+    assert_eq!(read(&dir, "idle.ts"), idle);
+    assert_eq!(read(&dir, "list.ts"), "const c = 1;\n\nexport {};\n");
+}

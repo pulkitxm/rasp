@@ -68,7 +68,8 @@ pub(crate) struct Export {
     pub(crate) pos: u32,
     pub(crate) members: Vec<Member>,
     pub(crate) public: bool,
-    pub(crate) fix: Option<(u32, u32)>,
+    pub(crate) fix: Vec<(u32, u32)>,
+    pub(crate) list: Option<(u32, u32)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -566,6 +567,16 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
         Statement::ExpressionStatement(statement) => starts_at_module_scope(&statement.expression),
         statement => statement.is_module_declaration(),
     })
+}
+
+pub(crate) fn has_module_syntax(path: &Path, source: &str) -> bool {
+    if blocks::code(path, source).is_some() {
+        return true;
+    }
+    let allocator = Allocator::default();
+    let ret = Parser::new(&allocator, source, source_type(path)).parse();
+    let mut statements = ret.program.body.iter();
+    statements.any(Statement::is_module_declaration)
 }
 
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
@@ -1140,6 +1151,12 @@ fn binding_for(local: &str, imported: String, uses: &HashMap<&str, Usage>) -> Bi
     }
 }
 
+fn keyword_range(source: &str, start: u32) -> Option<(u32, u32)> {
+    let rest = source.get(start as usize..)?.strip_prefix("export")?;
+    let end = source.len() - rest.trim_ascii_start().len();
+    Some((start, u32::try_from(end).ok()?))
+}
+
 #[expect(clippy::too_many_lines, reason = "one pass over the module items")]
 fn declarations(
     program: &Program<'_>,
@@ -1153,6 +1170,12 @@ fn declarations(
     let mut push = |module: &mut Module, export: Export| {
         if seen.insert(export.name.clone()) {
             module.exports.push(export);
+        } else if let Some(known) = module
+            .exports
+            .iter_mut()
+            .find(|e| e.name == export.name && e.list.is_none() && export.list.is_none())
+        {
+            known.fix.extend(export.fix);
         }
     };
     for statement in &program.body {
@@ -1199,8 +1222,10 @@ fn declarations(
             }
             Statement::ExportDeclaration(export) => {
                 let public = has_public_tag(program, source, export.span.start);
-                let fix = Some((export.span.start, export.declaration.span().start));
-                for (name, pos, kind, members) in declaration_exports(&export.declaration) {
+                let names = declaration_exports(&export.declaration);
+                let keyword = keyword_range(source, export.span.start);
+                let fix: Vec<_> = keyword.filter(|_| names.len() == 1).into_iter().collect();
+                for (name, pos, kind, members) in names {
                     push(
                         module,
                         Export {
@@ -1210,7 +1235,8 @@ fn declarations(
                             pos,
                             members,
                             public,
-                            fix,
+                            fix: fix.clone(),
+                            list: None,
                         },
                     );
                 }
@@ -1259,7 +1285,8 @@ fn declarations(
                             pos: specifier.exported.span().start,
                             members,
                             public,
-                            fix: Some((specifier.span.start, specifier.span.end)),
+                            fix: vec![(specifier.span.start, specifier.span.end)],
+                            list: Some((export.span.start, export.span.end)),
                         },
                     );
                 }
@@ -1359,7 +1386,8 @@ fn declarations(
                         pos,
                         members,
                         public,
-                        fix: None,
+                        fix: Vec::new(),
+                        list: None,
                     },
                 );
             }
@@ -1379,7 +1407,8 @@ fn declarations(
                             pos: id.span.start,
                             members,
                             public: true,
-                            fix: None,
+                            fix: Vec::new(),
+                            list: None,
                         },
                     );
                 }
@@ -1408,7 +1437,8 @@ fn declarations(
                             pos,
                             members: Vec::new(),
                             public: false,
-                            fix: None,
+                            fix: Vec::new(),
+                            list: None,
                         },
                     );
                 }
