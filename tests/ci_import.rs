@@ -2675,3 +2675,58 @@ fn a_command_inside_a_variable_or_a_program_text_is_read() {
         ],
     );
 }
+
+#[test]
+fn an_install_whose_scripts_publish_is_left_out() {
+    let cases = [
+        (r#"{"scripts": {"postinstall": "npm publish"}}"#, false),
+        (r#"{"scripts": {"prepare": "node ship.js"}}"#, false),
+        (
+            r#"{"scripts": {"preinstall": "npm run a", "a": "git push"}}"#,
+            false,
+        ),
+        (
+            r#"{"scripts": {"prepare": "husky && patch-package"}}"#,
+            true,
+        ),
+        (r#"{"scripts": {"ship": "npm publish"}}"#, true),
+    ];
+    let installs = ["npm ci", "pnpm install", "yarn", "npm install"];
+    for (package, is_fine) in cases {
+        let files = [
+            ("package.json", package),
+            ("ship.js", "require('child_process').execSync('git push')\n"),
+            ("web/package.json", package),
+            ("web/ship.js", "require('child_process').execSync('git push')\n"),
+        ];
+        let runs: Vec<String> = installs
+            .iter()
+            .map(|install| format!("{install}\nls"))
+            .chain(["npm --prefix web ci\nls".to_owned()])
+            .collect();
+        let runs: Vec<&str> = runs.iter().map(String::as_str).collect();
+        let none = Vec::new();
+        let (fine, refused) = if is_fine {
+            (&runs, &none)
+        } else {
+            (&none, &runs)
+        };
+        takes_over(&files, fine, refused);
+        takes_over(&files, &["npm ci --ignore-scripts\nls"], &[]);
+    }
+    let composer = r#"{"scripts": {"post-install-cmd": ["git push"]}}"#;
+    takes_over(
+        &[("composer.json", composer)],
+        &["composer install --no-scripts\nls"],
+        &["composer install\nls"],
+    );
+
+    let dir = project(".");
+    let root = dir.path();
+    let package = r#"{"scripts": {"test": "eslint .", "postinstall": "npm publish"}, "dependencies": {"a": "1"}}"#;
+    write(root, "package.json", package);
+    write(root, "package-lock.json", "{}");
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("package.json / npm ci: "), "{said}");
+    assert!(!read(root, "rasp.toml").contains("npm ci"));
+}

@@ -1051,6 +1051,14 @@ impl Project {
         (updates && takes_snapshots).then(|| TRACKED.to_owned())
     }
 
+    fn risk_of_hook(&self, name: &str) -> Option<String> {
+        let scripts = self.npm_scripts();
+        [format!("pre{name}"), name.to_owned(), format!("post{name}")]
+            .iter()
+            .filter_map(|name| scripts.get(name)?.as_str())
+            .find_map(|text| risk_in(text, &self.deeper()))
+    }
+
     fn risk_of_npm_script(&self, name: &str) -> Option<String> {
         let scripts = self.npm_scripts();
         if name.contains('$') || name.starts_with('/') {
@@ -1971,6 +1979,9 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
     if places.iter().any(|place| place.is_elsewhere) && !scripts.is_empty() {
         return Some(NOT_FOLLOWED.to_owned());
     }
+    if let Some(why) = risk_of_install_scripts(name, words.first().copied(), rest, &places) {
+        return Some(why);
+    }
     let is_script = |script: &str| {
         places
             .iter()
@@ -2003,6 +2014,46 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
                 .or_else(|| place.risk_of_more(script, rest))
         })?;
     Some(format!("runs {why}"))
+}
+
+const COMPOSER_HOOKS: &[&str] = &[
+    "pre-install-cmd",
+    "post-install-cmd",
+    "pre-autoload-dump",
+    "post-autoload-dump",
+];
+
+fn sends_away(why: &str) -> bool {
+    [PUBLISHES, "`git push"]
+        .iter()
+        .any(|part| why.contains(part))
+}
+
+fn risk_of_install_scripts(
+    name: &str,
+    verb: Option<&str>,
+    rest: &[String],
+    places: &[Project],
+) -> Option<String> {
+    let is_manager = matches!(name, "npm" | "pnpm" | "yarn" | "bun");
+    let hooks: &[&str] = match verb {
+        _ if !is_manager || rest.iter().any(|word| word == "--ignore-scripts") => &[],
+        None if name != "yarn" => &[],
+        None | Some("ci" | "i" | "install") => &["install", "prepublish", "prepare"],
+        Some("pack") => &["prepack", "prepare", "postpack"],
+        _ => &[],
+    };
+    places
+        .iter()
+        .flat_map(|place| hooks.iter().map(move |hook| (place, hook)))
+        .find_map(|(place, hook)| {
+            let project = Project {
+                seen: Rc::default(),
+                ..place.clone()
+            };
+            let why = project.risk_of_hook(hook)?;
+            sends_away(&why).then(|| format!("runs the scripts of package.json, where {why}"))
+        })
 }
 
 const CARGO_BUILDS: &[&str] = &[
@@ -2071,11 +2122,6 @@ fn risk_in_a_container(name: &str, rest: &[String]) -> Option<&'static str> {
     ) && rest
         .iter()
         .any(|word| matches!(word.as_str(), "exec" | "run"));
-    let sends = |why: &str| {
-        [PUBLISHES, "`git push"]
-            .iter()
-            .any(|part| why.contains(part))
-    };
     let inside = |start: usize| {
         let (first, after) = rest.get(start..)?.split_first()?;
         let name = program(first);
@@ -2085,7 +2131,7 @@ fn risk_in_a_container(name: &str, rest: &[String]) -> Option<&'static str> {
                 return None;
             };
             let why = risk_in(script, &Project::default())?;
-            return sends(&why)
+            return sends_away(&why)
                 .then_some(PUBLISHES)
                 .or_else(|| why.contains(DATABASE).then_some(DATABASE));
         }
@@ -2296,7 +2342,14 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             if let Some(judged) = project.composer_script(script) {
                 return judged.err();
             }
-            None
+            let runs_hooks = script == "install" && !rest.iter().any(|word| word == "--no-scripts");
+            COMPOSER_HOOKS
+                .iter()
+                .filter(|_| runs_hooks)
+                .find_map(|hook| {
+                    let why = project.composer_script(hook)?.err()?;
+                    sends_away(&why).then(|| format!("runs `{hook}` of composer.json, where {why}"))
+                })
         }
         _ => {
             if let Some(judged) = risk_of_script(words, project) {

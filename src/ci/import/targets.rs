@@ -1119,7 +1119,9 @@ pub(super) fn npm(root: &Root) -> Result<Found> {
         } else {
             &format!("{manager} install --frozen-lockfile")
         };
-        if let Some(install) = commands::install(install) {
+        if let Some(why) = risk::risk_in(install, &Project::at(root, None)) {
+            found.leave_out("package.json", install, why);
+        } else if let Some(install) = commands::install(install) {
             for job in &mut found.jobs {
                 job.installs.push(install.clone());
             }
