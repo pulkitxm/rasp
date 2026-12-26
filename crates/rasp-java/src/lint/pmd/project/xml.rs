@@ -136,7 +136,10 @@ impl Ruleset {
             ["ruleset", "rule", "properties", "property"] => {
                 if let Some((name, value)) = property.take() {
                     let properties = &mut self.references.last_mut()?.properties;
-                    properties.push((name, value?));
+                    let value = value?;
+                    if properties.iter().all(|(known, _)| *known != name) {
+                        properties.push((name, value));
+                    }
                 }
             }
             _ => {}
