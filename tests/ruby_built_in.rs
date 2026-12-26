@@ -1034,6 +1034,51 @@ fn the_root_config_decides_which_files_are_left_out() {
 }
 
 #[test]
+fn the_paths_of_a_cop_count_from_the_folder_of_a_project_below() {
+    let naming = "Naming/AccessorMethodName";
+    let source = "def get_a\n  1\nend\n";
+    let config = format!(
+        "{PLAIN}  DisabledByDefault: true\n{naming}:\n  Exclude:\n    - lib/left_out.rb\nStyle/IfUnlessModifier:\n  Include:\n    - lib/only.rb\n"
+    );
+    let long = "if a\n  b\nend\n";
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        ("part/.rubocop.yml", &config),
+        ("part/Gemfile", "source 'https://rubygems.org'\n"),
+        ("part/lib/left_out.rb", source),
+        ("part/lib/checked.rb", source),
+        ("part/lib/only.rb", long),
+        ("part/lib/other.rb", long),
+    ]);
+    for folder in ["", "part", "part/lib"] {
+        let mut command = project.command(&JSON);
+        let output = command.current_dir(project.root.join(folder));
+        let output = output.output().unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found = value["diagnostics"].as_array().unwrap().iter();
+        let found = found.map(|found| {
+            let part = |name: &str| found[name].as_str().unwrap().to_owned();
+            (part("path"), part("rule"))
+        });
+        let mut found: Vec<_> = found.collect();
+        found.sort();
+        let expected = [
+            ("part/lib/checked.rb", "rubocop/Naming/AccessorMethodName"),
+            ("part/lib/only.rb", "rubocop/Style/IfUnlessModifier"),
+        ];
+        assert_eq!(
+            found,
+            expected.map(|(path, rule)| (path.to_owned(), rule.to_owned())),
+            "{folder} {}",
+            shown(&output)
+        );
+    }
+    drop(project.rasp(&["lint", "--fix", "."]));
+    assert_eq!(project.read("part/lib/only.rb"), "b if a\n");
+    assert_eq!(project.read("part/lib/other.rb"), long);
+}
+
+#[test]
 fn only_the_cops_of_the_style_guide_run_when_the_config_asks_for_them() {
     let project = Project::new(&[
         (".rubocop.yml", "AllCops:\n  StyleGuideCopsOnly: true\n"),

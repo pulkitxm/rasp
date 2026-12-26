@@ -326,6 +326,7 @@ impl Configs {
                     let options = ConfigOptions {
                         beside_files: base.beside_files,
                         ignore_parent_exclusion: base.ignores_parents,
+                        files_from: Some(absolute(&self.root)),
                         ..ConfigOptions::default()
                     };
                     let environment = Environment::from_process();
