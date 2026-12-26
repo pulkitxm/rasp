@@ -2488,7 +2488,7 @@ const ENDING_SIGNALS: [i32; 4] = [
 static HEEDED: OnceLock<Vec<i32>> = OnceLock::new();
 
 #[cfg(unix)]
-fn ending() -> &'static [i32] {
+pub(crate) fn ending() -> &'static [i32] {
     HEEDED.get_or_init(heeded)
 }
 

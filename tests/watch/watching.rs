@@ -242,6 +242,14 @@ impl Watch {
         summaries
     }
 
+    pub(crate) fn pass_over_what_came(&mut self) {
+        self.seen.extend(self.lines.try_iter());
+    }
+
+    pub(crate) fn is_quiet_after(&mut self, most_runs: usize, quiet: Duration) -> bool {
+        (0..=most_runs).any(|_| self.within(quiet).is_none())
+    }
+
     pub(crate) fn next_and_quiet(&mut self, quiet: Duration) -> Vec<Summary> {
         let mut summaries = vec![self.next()];
         summaries.extend(self.quiet(quiet));
