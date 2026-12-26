@@ -198,14 +198,14 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
         discovered,
         python_paths: None,
     };
-    if !at_base.is_empty() {
+    let names_python = explicit_python && requested.contains(&Lang::Python);
+    if !at_base.is_empty() || names_python {
+        let named = (names_python && !at_base.contains(&Lang::Python)).then_some(Lang::Python);
         return at_base
             .into_iter()
+            .chain(named)
             .map(|lang| at(lang, base.to_path_buf(), false))
             .collect();
-    }
-    if explicit_python && requested.contains(&Lang::Python) {
-        return vec![at(Lang::Python, base.to_path_buf(), false)];
     }
     let nested = discover::nested(base, &requested);
     let mut found = Vec::new();

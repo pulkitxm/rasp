@@ -119,6 +119,19 @@ fn installed_packages_are_not_part_of_a_project() {
 }
 
 #[test]
+fn a_named_python_file_is_analyzed_beside_a_package_json() {
+    let files = [
+        ("package.json", "{\"name\":\"web\"}\n"),
+        ("a.py", "import os\n"),
+    ];
+    assert_eq!(findings(&files, &["a.py"]), ["a.py:1 unused import 'os'"]);
+    assert_eq!(
+        findings(&files, &["--lang", "js,python", "a.py"]),
+        ["a.py:1 unused import 'os'"]
+    );
+}
+
+#[test]
 fn a_notebook_with_magics_keeps_its_imports() {
     let cell = |source: &str| serde_json::json!({ "cell_type": "code", "metadata": {}, "outputs": [], "execution_count": null, "source": source });
     let notebook = serde_json::json!({
