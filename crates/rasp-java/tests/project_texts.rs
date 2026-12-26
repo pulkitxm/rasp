@@ -62,3 +62,14 @@ fn the_first_of_two_values_of_a_pmd_property_counts() {
     );
     assert_eq!(found.expect("Java").len(), 1);
 }
+
+#[test]
+fn a_priority_of_pmd_with_blanks_is_refused() {
+    let rule = |priority: &str| {
+        ruleset(&format!(
+            "<rule ref=\"category/java/errorprone.xml/EmptyCatchBlock\"><priority>{priority}</priority></rule>"
+        ))
+    };
+    assert!(rule("2").is_some());
+    assert!(rule(" 2 ").is_none());
+}
