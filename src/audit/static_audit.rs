@@ -182,7 +182,7 @@ impl Emitter<'_> {
 }
 
 fn tag_lines(source: &str, tag: &str) -> Vec<usize> {
-    markup::tags(source, &|name| name == tag)
+    markup::parsed_tags(source, &|name| name == tag)
         .into_iter()
         .map(|tag| tag.line)
         .collect()
@@ -598,6 +598,16 @@ mod tests {
         let found = audit_html("p.html", "<img src=a.png>", &config, &|_| None);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].severity, Severity::Error, "override");
+    }
+
+    #[test]
+    fn a_tag_that_the_page_does_not_show_moves_no_line() {
+        for kept in ["noscript", "textarea", "iframe", "xmp"] {
+            let html = format!(
+                "<p>x\n<{kept}><img src=\"ghost.png\"></{kept}>\n<img src=\"one.png\" width=\"1\" height=\"1\">\n"
+            );
+            assert_eq!(rules(&html), [("image-alt".to_owned(), 3)], "{kept}");
+        }
     }
 
     #[test]
