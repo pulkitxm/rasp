@@ -2714,7 +2714,18 @@ rm -f $files
 rm -f "$files"
 ```
 
-`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#` and no `case` and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
+`lint --fix` applies two fixes, and only where they keep the meaning:
+
+- `` `date` `` becomes `$(date)` (SC2006). A shell reads the text in `$(...)` together with the script, and the text between backticks when the line runs, so some commands stay as they are: one with a backslash, a `#`, a parenthesis other than in `$(`, `|&`, `<<`, `! !`, a file name of digits before another redirection, or the words `case`, `esac`, `select`, `function`, `coproc` and `time`. Outside of bash the same is true for `[[`, a lone `{` and braces or brackets that do not match, which ksh refuses. A script stays as it is when an alias can come in: one that names `alias`, one for ksh or mksh, and one for another shell than bash that reads a file with `.` or `source`.
+- `$name` becomes `${name}` (SC2250) when the project turns that rule on. bash reads `$x{a,b}` as `$xa $xb` and `{$a,$b}c` as `$ac $bc`, so a variable in or before such a list keeps its form. The same is true before a letter outside ASCII, before a continued line and before more text inside of `${1:-...}`.
+
+Neither is applied in these places:
+
+- right after a dollar sign: in `"$` + a continued line + `` `date`" `` the result would start with `$$`, the process number
+- in a script with a translated string such as `$"Starting $name"`, because its text is the key of the translation
+- in a script that reads its own file, because it can keep a text or an archive there: `$0` or `$BASH_SOURCE` is the whole value of a variable, the file of a `<`, or an argument of a program other than a shell and commands such as `echo`, `dirname` and `test`
+
+A script that prints its own source in another way, for example with `declare -f`, or that opens its file by its plain name, sees the new text.
 
 ## Markdown: the label of a link stays as written
 

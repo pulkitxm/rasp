@@ -1,3 +1,4 @@
+mod fixes;
 mod shader;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -430,13 +431,18 @@ struct Replacement {
 struct Indexed {
     text: String,
     index: LineIndex,
+    script: OnceLock<fixes::Script>,
 }
 
 impl Indexed {
     fn read(path: &Path) -> Self {
         let text = std::fs::read_to_string(path).unwrap_or_default();
         let index = LineIndex::new(&text);
-        Self { text, index }
+        Self {
+            text,
+            index,
+            script: OnceLock::new(),
+        }
     }
 
     fn offset(&self, line: usize, column: usize) -> usize {
@@ -447,14 +453,6 @@ impl Indexed {
                 .char_indices()
                 .nth(column.saturating_sub(1))
                 .map_or(rest.len(), |(at, _)| at)
-    }
-}
-
-fn keeps_meaning(code: u32, text: &str) -> bool {
-    match code {
-        2250 => true,
-        2006 => !text.starts_with("`(") && !text.contains(['\\', '#']) && !text.contains("case"),
-        _ => false,
     }
 }
 
@@ -1020,11 +1018,13 @@ fn found(source: &Indexed, comment: Comment) -> Found {
     };
     let start = source.offset(comment.line, comment.column);
     let end = source.offset(comment.end_line, comment.end_column);
-    let safe = source
-        .text
-        .get(start..end)
-        .is_some_and(|text| keeps_meaning(comment.code, text));
-    let fixes = comment.fix.filter(|_| safe).map_or_else(Vec::new, |fix| {
+    let safe = |_: &_| {
+        let script = source
+            .script
+            .get_or_init(|| fixes::Script::new(&source.text));
+        script.keeps_meaning(comment.code, &source.text, start, end)
+    };
+    let fixes = comment.fix.filter(safe).map_or_else(Vec::new, |fix| {
         fix.replacements
             .into_iter()
             .map(|r| Fix {

@@ -467,6 +467,166 @@ echo five
     assert_eq!(run(&fixed), run(script), "{fixed}");
 }
 
+fn lint_fix_all(scripts: &[String]) -> Option<Vec<String>> {
+    drop(official("RASP_PARITY_SHELLCHECK", "shellcheck")?);
+    let dir = project();
+    let path = |at: usize| dir.path().join(format!("a {at}.sh"));
+    for (at, script) in scripts.iter().enumerate() {
+        std::fs::write(path(at), script).unwrap();
+    }
+    drop(rasp(dir.path(), &["lint", "--fix", "."]));
+    let read = |at| std::fs::read_to_string(path(at)).unwrap();
+    Some((0..scripts.len()).map(read).collect())
+}
+
+#[test]
+fn lint_fix_leaves_backquotes_that_another_place_reads_differently() {
+    let scripts = [
+        "#!/bin/bash\nf() {\n\tshopt -s extglob\n\techo \"`echo !(*.txt)`\"\n}\nf\n",
+        "#!/bin/sh\nif [ -n \"$BASH\" ]; then\n\techo \"`function f { echo f; }; f`\"\nfi\n",
+        "#!/bin/bash\nx=`coproc cat`\necho \"$x\"\n",
+        "#!/bin/bash\nif [ -n \"$N\" ]; then\n\tx=`echo b; time`\n\techo \"$x\"\nfi\n",
+        "#!/bin/sh\necho \"a$\\\n`echo b`\"\n",
+        "#!/bin/sh\nmain() {\n\t. ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
+        "#!/bin/sh\nmain() {\n\ttrue;. ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
+        "#!/bin/sh\nmain() {\n\tX=1 . ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
+        "#!/bin/sh\nmain() {\n\teval '.' ./lib.sh\n\techo \"`hi`\"\n}\nmain\n",
+        "#!/bin/sh\n.</dev/null ./rc; x=`foo`; echo \"$x\"\n",
+        "#!/bin/bash\nBASH_ALIASES[a]=b; x=`a`\necho \"$x\"\n",
+        "#!/bin/mksh\nf() { echo \"`hi`\"; }\nalias hi='echo hello'\nf\n",
+        "#!/bin/sh\nif [ -n \"$N\" ]; then\n\tx=`[[ a =~ b ]] || echo n`\n\techo \"$x\"\nfi\n",
+        "#!/bin/sh\nx=`echo }{`\necho \"$x\"\n",
+        "#!/bin/ksh\nx=`echo }`\necho \"$x\"\n",
+        "#!/bin/sh\nx=`echo a[b | cut -d\"[\" -f1`\necho \"$x\"\n",
+        "#!/bin/sh\nx=`echo a | xargs -I { } echo c`\necho \"$x\"\n",
+        "#!/bin/ksh\nx=`echo a | xargs -I {\t} echo c`\necho \"$x\"\n",
+        "#!/bin/sh\nx=`echo a <2>&1`\necho \"$x\"\n",
+    ]
+    .map(str::to_owned);
+    let Some(fixed) = lint_fix_all(&scripts) else {
+        return;
+    };
+    assert_eq!(fixed, scripts);
+}
+
+#[test]
+fn lint_fix_leaves_the_key_of_a_translation() {
+    let scripts = [
+        "prog=a\necho $\"Start `date` $prog: \"\n",
+        "echo 5\\\" x$\"Hello `date`\"\n",
+        "echo '\"\\\"'x$\"Hello `date`\"\n",
+        "echo '\"'x$\"Hello `date`\"\n",
+        "echo \"a\nb\"x$\"Hello `date`\"\n",
+        "echo $\\\n\"Hello `date`\"\n",
+        "echo \"$(echo $\"Hello `date`\")\"\n",
+    ]
+    .map(|script| format!("#!/bin/bash\n# shellcheck enable=require-variable-braces\n{script}"));
+    let Some(fixed) = lint_fix_all(&scripts) else {
+        return;
+    };
+    assert_eq!(fixed, scripts);
+}
+
+#[test]
+fn lint_fix_leaves_a_script_that_reads_its_own_file() {
+    let scripts = [
+        "tail -n 2 \"$0\"\nexit 0",
+        "exec cat<\"$0\"",
+        "sed '1,2d' \"$0\"; exit 0",
+        "main() {\n\ttail -n 2 \"$0\"\n\texit 0\n}\nmain \"$@\"",
+        "main() {\n\texec tail -n 2 \"$0\"\n}\nmain; echo no",
+        "{\n\ttail -n 2 \"$0\"\n\texit 0\n}",
+        "true; exec tail -n 2 \"$0\"",
+        "tail -n 2 \"$0\" && exit 0 || exit 1",
+        "if [ \"$1\" ]; then\n\texec cat \"$0\"\nelse\n\texit 2\nfi",
+        "case $1 in\na) exec cat \"$0\" ;;\n*) exit 1 ;;\nesac",
+        "for f in \"$0\"; do\n\ttail -n 2 \"$f\"\n\texit\ndone",
+        "set -e\ntail -n 3 <\"$0\"\nfalse",
+        "me=$0\ntail -n 2 \"$me\" && exit",
+        "text=\"$(sed 1,5d $0)\"\necho \"$text\"\nexit",
+        "text=\"`sed 1,5d $0`\"\necho \"$text\"\nexit",
+        "if true; then\n\tcommand sed 1,4d \"${BASH_SOURCE[0]}\"\n\texit\nfi",
+        "cat <<END\ndon't\nEND\ntail -n 2 \"$0\"\nexit",
+    ]
+    .map(|script| format!("#!/bin/bash\n{script}\nuse `make install` to\ninstall\n"));
+    let Some(fixed) = lint_fix_all(&scripts) else {
+        return;
+    };
+    assert_eq!(fixed, scripts);
+}
+
+#[test]
+fn lint_fix_goes_on_in_scripts_with_common_commands() {
+    let scripts = [
+        "exec > log 2>&1",
+        "exit=1",
+        "echo b \"a$\" b",
+        "ps | grep `awk 'NR == 1 { print $1 }' f`",
+        "echo `echo \"${HOME}\" | cut -d, -f1`",
+        "[ \"$1\" ] || exit 1",
+        "if [ \"$1\" ]; then\nexit 1\nfi",
+        "usage() {\nexit 1\n}\n[ \"$1\" ] || usage",
+        "case $1 in\na) exit 1 ;;\nesac",
+        "(exit 1)",
+        "grep 'a$' \"$1\" | grep \"b$\"",
+        "awk '{ print $1 }' \"$1\"",
+        "awk '{ print $0 }' \"$1\"",
+        "awk '\n{ print $0 }\n' \"$1\"",
+        "echo \"usage: $0\" \"$(basename \"$0\")\"",
+        "echo \"usage: `basename $0` file\"",
+        "me=\"${0##*/}\"",
+        "cd \"$(dirname \"$0\")\" || exit",
+        "[ \"$1\" ] || exec sh \"$0\" again",
+        "[ \"$1\" ] || sudo \"$0\" again",
+        "case $0 in */*) ;; esac",
+        "# see . and source\nfind . -name x\ncd .",
+        "x=`\ndate\n`",
+        "x=`if true; then echo a; fi`",
+    ]
+    .map(|before| format!("#!/bin/sh\n{before}\nx=`date`\necho \"$x\"\n"));
+    let Some(fixed) = lint_fix_all(&scripts) else {
+        return;
+    };
+    for (fixed, script) in fixed.iter().zip(&scripts) {
+        assert!(fixed.contains("x=$(date)"), "{script}");
+        assert!(!fixed.contains('`'), "{fixed}");
+    }
+}
+
+#[test]
+fn lint_fix_in_bash_takes_no_account_of_aliases_from_other_files() {
+    let script = "#!/bin/bash\n. ./lib.sh\nx=`date`\necho \"$x\"\n";
+    let Some(fixed) = lint_fix(script) else {
+        return;
+    };
+    assert_eq!(fixed, script.replace("`date`", "$(date)"));
+}
+
+#[test]
+fn lint_fix_puts_braces_only_around_the_same_variable() {
+    let head = "#!/bin/bash\n# shellcheck enable=require-variable-braces\nx=a\nn=a\n";
+    let kept = [
+        "echo $x{a,b} $x{1..3} {$x,$n}c $x\\\n{a,b}\n",
+        "echo \"$\\\n$x\"\n",
+        "echo \"${1:-$x\"_b\"}\"\n",
+        "echo \"${1:-\"$n\\nBye\"}\"\n",
+        "echo \"${1:-$n\"\"x}\"\n",
+        "echo \"${1:-$n$'x'}\"\n",
+        "echo \"${1:-$n\"\\b\"}\"\n",
+        "echo \"$xé\"\n",
+    ]
+    .map(|line| format!("{head}{line}"));
+    let changed = "echo \"$x,$n\" \"$x:b\" \"$x\\n\" \"$x\"\"b\" \"${1:-$x}\" {a,b}$x\n";
+    let mut scripts = kept.to_vec();
+    scripts.push(format!("{head}{changed}"));
+    let Some(fixed) = lint_fix_all(&scripts) else {
+        return;
+    };
+    assert_eq!(fixed[..kept.len()], kept);
+    let braced = changed.replace("$x", "${x}").replace("$n", "${n}");
+    assert_eq!(fixed[kept.len()], format!("{head}{braced}"));
+}
+
 #[test]
 fn a_script_named_like_a_flag_is_linted_with_the_rest() {
     if official("RASP_PARITY_SHELLCHECK", "shellcheck").is_none() {
