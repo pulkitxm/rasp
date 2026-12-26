@@ -520,14 +520,11 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     }
     #[cfg(feature = "js")]
     if let Some(name) = args.workspace.as_ref().filter(|_| !has_workspace) {
-        let known = match names.len() {
-            0 => "none found".to_owned(),
-            1..=NAMES_SHOWN => format!("found {}", names.join(", ")),
-            more => format!(
-                "found {} and {} more",
-                names[..NAMES_SHOWN].join(", "),
-                more - NAMES_SHOWN
-            ),
+        let more = names.split_off(names.len().min(NAMES_SHOWN)).len();
+        let known = match (names.join(", "), more) {
+            (shown, _) if shown.is_empty() => "none found".to_owned(),
+            (shown, 0) => format!("found {shown}"),
+            (shown, more) => format!("found {shown} and {more} more"),
         };
         bail!("no workspace has the name or the folder `{name}`; {known}");
     }
