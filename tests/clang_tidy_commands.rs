@@ -3,7 +3,7 @@ mod support;
 
 use std::path::Path;
 
-use support::{Linted, lint, lint_with, project};
+use support::{Linted, lint, project};
 
 const RULE: &str = "clang-tidy/bugprone-assignment-in-if-condition";
 
@@ -271,7 +271,7 @@ echo "$PWD/src/user.c:2:9: warning: an assignment [bugprone-assignment-in-if-con
 "#;
     std::fs::write(&tidy, script).unwrap();
     std::fs::set_permissions(&tidy, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let linted = lint_with(
+    let linted = support::lint_with(
         &root,
         &["."],
         None,
