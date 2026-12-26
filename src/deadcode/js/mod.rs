@@ -18,6 +18,7 @@ mod tsconfig;
 
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -426,7 +427,7 @@ struct Graph<'r> {
     mappings: Vec<alias::Mapping>,
     nodes: Vec<Node>,
     index: HashMap<PathBuf, usize>,
-    workspace_dirs: HashMap<PathBuf, usize>,
+    folders: Folders,
     workspace_names: HashMap<String, usize>,
     workspace_paths: Vec<PathBuf>,
     fronts: Vec<OnceLock<Option<PathBuf>>>,
@@ -536,8 +537,26 @@ fn sanitize(specifier: &str) -> &str {
         .unwrap_or(specifier)
 }
 
-fn holder(dirs: &HashMap<PathBuf, usize>, path: &Path) -> Option<usize> {
-    path.ancestors().find_map(|dir| dirs.get(dir)).copied()
+#[derive(Default)]
+struct Folders {
+    workspaces: HashMap<PathBuf, usize>,
+    known: Mutex<HashMap<OsString, Option<usize>>>,
+}
+
+impl Folders {
+    fn owner(&self, file: &Path) -> Option<usize> {
+        let folder = file.parent()?;
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(ws) = known.get(folder.as_os_str()) {
+            return *ws;
+        }
+        let ws = folder
+            .ancestors()
+            .find_map(|dir| self.workspaces.get(dir))
+            .copied();
+        _ = known.insert(folder.as_os_str().to_owned(), ws);
+        ws
+    }
 }
 
 impl Graph<'_> {
@@ -596,7 +615,7 @@ impl Graph<'_> {
     }
 
     fn owner(&self, path: &Path) -> Option<usize> {
-        holder(&self.workspace_dirs, path)
+        self.folders.owner(path)
     }
 
     fn resolve(&self, from: &Path, specifier: &str) -> Result<PathBuf, bool> {
@@ -2992,12 +3011,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     } else {
         Patterns::new(&config.root.ignore)
     };
-    let workspace_dirs: HashMap<PathBuf, usize> = workspaces
-        .iter()
-        .enumerate()
-        .rev()
-        .map(|(i, w)| (w.dir.clone(), i))
-        .collect();
+    let folders = Folders {
+        workspaces: workspaces
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, w)| (w.dir.clone(), i))
+            .collect(),
+        ..Folders::default()
+    };
     let owned_dirs: HashSet<PathBuf> = workspaces.iter().map(|w| w.dir.clone()).collect();
     let Files {
         own: all_files,
@@ -3007,7 +3029,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     } = project_files(root, &owned_dirs);
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
     for file in all_files {
-        if let Some(ws) = holder(&workspace_dirs, &file)
+        if let Some(ws) = folders.owner(&file)
             && let (Some(ws), Some(list)) = (workspaces.get(ws), owned.get_mut(ws))
         {
             let rel = rel_path(&ws.dir, &file);
@@ -3017,8 +3039,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
 
     let mut tsconfigs: Vec<Vec<PathBuf>> = vec![Vec::new(); workspaces.len()];
     for path in all_tsconfigs {
-        let holder = holder(&workspace_dirs, &path);
-        if let Some(list) = holder.and_then(|ws| tsconfigs.get_mut(ws)) {
+        if let Some(list) = folders.owner(&path).and_then(|ws| tsconfigs.get_mut(ws)) {
             list.push(path);
         }
     }
@@ -3471,7 +3492,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         mappings,
         nodes: Vec::new(),
         index: HashMap::new(),
-        workspace_dirs,
+        folders,
         workspace_names,
         workspace_paths: workspaces.iter().map(|w| w.dir.clone()).collect(),
         fronts: workspaces.iter().map(|_| OnceLock::new()).collect(),
@@ -4426,4 +4447,58 @@ pub(crate) fn root_of(start: &Path) -> Result<PathBuf> {
 
 pub(crate) fn plugin_count() -> usize {
     plugins::count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_belongs_to_the_deepest_package_around_it() {
+        let folders = Folders {
+            workspaces: ["/p", "/p/a", "/p/a/b", "/p/ab"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, dir)| (PathBuf::from(dir), index))
+                .collect(),
+            ..Folders::default()
+        };
+        for (file, owner) in [
+            ("/p/x.ts", Some(0)),
+            ("/p/a/x.ts", Some(1)),
+            ("/p/a/src/lib/x.ts", Some(1)),
+            ("/p/a/src/lib/y.ts", Some(1)),
+            ("/p/a/b/x.ts", Some(2)),
+            ("/p/a/bc/x.ts", Some(1)),
+            ("/p/ab/x.ts", Some(3)),
+            ("/q/x.ts", None),
+        ] {
+            assert_eq!(folders.owner(Path::new(file)), owner, "{file}");
+        }
+        let known = folders.known.into_inner().unwrap_or_default();
+        assert_eq!(known.len(), 7, "one look for each folder: {known:?}");
+    }
+
+    #[test]
+    fn a_file_is_found_under_each_of_its_endings() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        std::fs::create_dir_all(dir.join("lib/deep")).unwrap();
+        for name in ["one.mts", "lib/two.jsx", "lib/deep/index.js"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        for (entry, file) in [
+            ("./one", "one.mts"),
+            ("./dist/../one.js", "one.mts"),
+            ("lib/two.js", "lib/two.jsx"),
+            ("./lib/deep", "lib/deep/index.js"),
+            ("lib/deep/index.js", "lib/deep/index.js"),
+        ] {
+            let found = source_candidates(dir, entry);
+            assert_eq!(found, [dir.join(file)], "{entry}");
+        }
+        for entry in ["three", "lib", ".", "", "one/"] {
+            assert!(source_candidates(dir, entry).is_empty(), "{entry}");
+        }
+    }
 }
