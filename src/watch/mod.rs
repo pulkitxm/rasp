@@ -201,7 +201,10 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
         }
         match end? {
             End::Moved => {}
-            End::Stopped => return Ok(session.exit_code(finished)),
+            End::Stopped => {
+                crate::skipped::start_afresh();
+                return Ok(session.exit_code(finished));
+            }
         }
     }
 }
