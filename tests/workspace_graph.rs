@@ -1,0 +1,119 @@
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::Value;
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn run(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_DAEMON", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .env_remove("RASP_CACHE_DIR")
+        .output()
+        .unwrap();
+    text(&out.stdout) + &text(&out.stderr)
+}
+
+fn write(dir: &Path, path: &str, content: &str) {
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(["-c", "user.email=dev@example.com", "-c", "user.name=Dev"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", text(&out.stderr));
+}
+
+fn repo(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "-q", "-b", "main"]);
+    for (path, content) in files {
+        write(dir.path(), path, content);
+    }
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-qm", "all"]);
+    dir
+}
+
+fn graph(dir: &Path, args: &[&str]) -> Value {
+    let args = [&["workspaces", "--json"], args].concat();
+    serde_json::from_str(&run(dir, &args)).unwrap()
+}
+
+fn strings(value: &Value) -> Vec<&str> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item.as_str().unwrap())
+        .collect()
+}
+
+fn paths(graph: &Value) -> Vec<&str> {
+    let packages = graph["packages"].as_array().unwrap();
+    packages
+        .iter()
+        .map(|package| package["path"].as_str().unwrap())
+        .collect()
+}
+
+fn dependencies<'a>(graph: &'a Value, path: &str) -> Vec<&'a str> {
+    let packages = graph["packages"].as_array().unwrap();
+    let package = packages.iter().find(|package| package["path"] == path);
+    strings(&package.unwrap()["dependencies"])
+}
+
+fn crate_at(name: &str, rest: &str) -> String {
+    format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n{rest}")
+}
+
+#[test]
+fn a_crate_at_the_root_is_affected_like_any_other() {
+    let dir = repo(&[
+        (
+            "Cargo.toml",
+            &crate_at(
+                "shop",
+                "\n[workspace]\nmembers = [\"crates/*\"]\n\n[dependencies]\nbase = { path = \"crates/base\" }\n",
+            ),
+        ),
+        ("src/lib.rs", ""),
+        ("notes.py", "import os\n"),
+        ("crates/base/Cargo.toml", &crate_at("base", "")),
+        ("crates/base/src/lib.rs", ""),
+        (
+            "crates/tool/Cargo.toml",
+            &crate_at("tool", "\n[dependencies]\nshop = { path = \"../..\" }\n"),
+        ),
+        ("crates/tool/src/lib.rs", ""),
+        (
+            "rasp.toml",
+            "[tasks.test]\nrun = \"echo tested\"\nworkspaces = [\"*\"]\n",
+        ),
+    ]);
+    let root = dir.path();
+    write(root, "src/lib.rs", "pub fn new() {}\n");
+    let found = graph(root, &["--affected"]);
+    assert_eq!(strings(&found["affected"]["changed"]), ["shop"]);
+    assert_eq!(strings(&found["affected"]["packages"]), ["shop", "tool"]);
+    let tested = run(root, &["run", "test", "--affected"]);
+    assert!(tested.contains("2 passed"), "{tested}");
+    write(root, "src/lib.rs", "");
+    write(root, "crates/base/src/lib.rs", "pub fn new() {}\n");
+    let linted = run(root, &["lint", "--affected"]);
+    assert!(linted.contains("notes.py"), "{linted}");
+}

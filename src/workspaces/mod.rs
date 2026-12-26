@@ -245,9 +245,7 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
         if GLOBAL_FILES.contains(&relative.as_str()) {
             all = true;
         }
-        if let Some(index) = workspace.owner_of(&relative)
-            && workspace.packages.get(index).is_some_and(|p| p.path != ".")
-        {
+        if let Some(index) = workspace.owner_of(&relative) {
             _ = direct.insert(index);
         }
         files.push(file.clone());
@@ -279,13 +277,18 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
         let Some(package) = workspace.packages.get(*index) else {
             continue;
         };
-        if package.path == "." {
-            continue;
-        }
+        let others: BTreeSet<PathBuf> = workspace
+            .packages
+            .iter()
+            .filter(|other| package.path == "." && other.path != ".")
+            .map(|other| workspace.abs(other))
+            .collect();
         let walk = ignore::WalkBuilder::new(workspace.abs(package))
             .hidden(false)
             .git_global(false)
-            .filter_entry(|entry| entry.file_name() != ".git")
+            .filter_entry(move |entry| {
+                entry.file_name() != ".git" && !others.contains(entry.path())
+            })
             .build();
         for entry in walk {
             match entry {
