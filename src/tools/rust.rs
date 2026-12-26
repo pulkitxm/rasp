@@ -20,12 +20,14 @@ use compiled::{
 };
 use harness::Lacking;
 use trouble::Trouble;
+use unconfirmed::Journal;
 
 mod as_text;
 mod compiled;
 mod harness;
 mod settings;
 mod trouble;
+mod unconfirmed;
 
 pub(crate) fn is_rust(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "rs")
@@ -1453,6 +1455,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             .filter_map(|manifest| by_manifest.remove(&canonical(&manifest)))
             .flatten()
             .collect();
+        if !own.is_empty() {
+            take_out_unconfirmed(root, &workspace, &mut result);
+        }
         let offered = (!own.is_empty())
             .then(|| check(&cargo, root, &workspace, &own, online))
             .transpose()
@@ -1492,6 +1497,30 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
         result.fail(Unsaved::new(&root.join(path), error));
     }
     result
+}
+
+fn take_out_unconfirmed(root: &Path, workspace: &Workspace, result: &mut Fixed) {
+    let restored = unconfirmed::restore(root, workspace);
+    let shown = |path: &Path| crate::engine::relative(root, path);
+    for path in &restored.files {
+        result.note(format!(
+            "rasp took its fix out of {}, because an earlier run was stopped before clippy confirmed it",
+            shown(path)
+        ));
+    }
+    for path in &restored.changed {
+        result.note(format!(
+            "{} changed after a run of rasp was stopped while clippy checked a fix in it, so it was left alone; check that it still compiles",
+            shown(path)
+        ));
+    }
+    for (path, error) in restored.failed {
+        let error = std::io::Error::new(
+            error.kind(),
+            format!("clippy did not confirm its fix, and it could not be taken out: {error}"),
+        );
+        result.fail(Unsaved::new(&path, error));
+    }
 }
 
 fn linked_to_several(
@@ -1611,8 +1640,10 @@ fn fix_workspace(
 ) -> Result<()> {
     let mut known = (offered.broken.clone(), offered.unchecked(workspace));
     let twins = twins(root, before.keys());
+    let mut journal = Journal::of(root, workspace);
     for _ in 0..FIX_PASSES {
-        let applied = apply(root, (workspace, &twins), &wanted, &before, &offered);
+        let sources = (workspace, &twins);
+        let applied = apply(root, sources, &wanted, (&before, &offered), &mut journal);
         left.extend(applied.left);
         wanted.retain(|path| !left.contains_key(path));
         let mut edits = applied.done;
@@ -1657,6 +1688,7 @@ fn fix_workspace(
             undo(root, taken_back.into_keys(), left);
         };
         known = (offered.broken.clone(), offered.unchecked(workspace));
+        journal.close();
         for path in edits.keys() {
             crate::write::keep(&root.join(path));
         }
@@ -1726,8 +1758,8 @@ fn apply(
     root: &Path,
     (workspace, twins): (&Workspace, &Twins),
     wanted: &BTreeSet<String>,
-    read: &Digests,
-    fixes: &Run,
+    (read, fixes): (&Digests, &Run),
+    journal: &mut Journal,
 ) -> Applied {
     let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
     let holders = (!fixes.broken.is_empty()).then(|| Holders::of(workspace, fixes));
@@ -1796,6 +1828,7 @@ fn apply(
                     return Ok(false);
                 }
             }
+            journal.note(&file, &before, &after)?;
             crate::write::try_out(&file, &before, &after)?;
             Ok(true)
         });
@@ -1870,6 +1903,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
             .flatten()
             .collect();
         if !sources.is_empty() {
+            let left = unconfirmed::left(root, &workspace).into_iter();
+            linted.failed.extend(left.map(|path| {
+                let path = crate::engine::relative(root, &path);
+                clippy_failure(path, unconfirmed::LEFT.to_owned())
+            }));
             lint_workspace(
                 &cargo,
                 root,

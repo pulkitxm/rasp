@@ -1061,6 +1061,17 @@ pub(super) fn tells(lint_failure: &str, fix_failure: &anyhow::Error) -> bool {
     lint_failure.contains(reason) || crashed
 }
 
+fn endless(stderr: &str) -> Vec<(&str, String)> {
+    let told = stderr.lines().filter_map(|line| {
+        let (_, told) = line.split_once("Infinite loop detected in ")?;
+        let (path, cops) = told.rsplit_once(" and caused by ")?;
+        let cops = cops.split('\u{1b}').next()?.split(" -> ");
+        let cops: BTreeSet<&str> = cops.flat_map(|cops| cops.split(", ")).collect();
+        Some((path, cops.into_iter().collect::<Vec<_>>().join(" and ")))
+    });
+    told.collect()
+}
+
 const CORRECTIONS: &str = include_str!("rubocop_corrections.rb");
 
 pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(String, String)>> {
@@ -1136,6 +1147,20 @@ fn autocorrect(
     let output = run_correction(&args, None, folder, partial, limits, dir.path())?;
     let failed = output.status.code().is_none_or(|code| code > 1);
     let lacks_a_gem = failed && partial.is_none() && wants_a_gem(&output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let endless: BTreeMap<PathBuf, String> = endless(&stderr)
+        .into_iter()
+        .filter_map(|(path, cops)| Some((std::fs::canonicalize(folder.join(path)).ok()?, cops)))
+        .collect();
+    for (path, cops) in endless.iter().filter(|_| !lacks_a_gem) {
+        let path = texts.get(path).map_or(path, |(path, _)| path);
+        fixed.note(format!(
+            "{}: left unchanged, because the corrections of {cops} undo each other",
+            crate::engine::relative(root, path)
+        ));
+    }
+    let is_endless =
+        |path: &Path| std::fs::canonicalize(path).is_ok_and(|path| endless.contains_key(&path));
     let mut corrections = Vec::new();
     let reports = std::fs::read_dir(&reports)?;
     for report in reports.filter(|_| !lacks_a_gem) {
@@ -1147,6 +1172,7 @@ fn autocorrect(
                         "{} was not fixed, because it is written in {encoding} and RuboCop would save it as UTF-8",
                         crate::engine::relative(root, &correction.path)
                     )),
+                    None if is_endless(&correction.path) => {}
                     None => corrections.push(correction),
                 },
                 Err(error) => fixed.fail(error),

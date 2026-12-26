@@ -573,6 +573,8 @@ fn loose_go_files_that_a_constraint_or_a_folder_hides_are_checked() {
     let project = Project::new(&[
         ("gen/a.go", &ignored),
         ("gen/b.go", "//go:build ignore\n\npackage main\n\nfunc {\n"),
+        ("gen/_c.go", assign),
+        ("gen/.d.go", assign),
         (".ci/a.go", assign),
         ("_t/a.go", assign),
     ]);
@@ -584,6 +586,8 @@ fn loose_go_files_that_a_constraint_or_a_folder_hides_are_checked() {
         [
             ".ci/a.go: in a folder that go vet leaves out",
             "_t/a.go: in a folder that go vet leaves out",
+            "gen/.d.go: outside a Go module, so checked without types",
+            "gen/_c.go: outside a Go module, so checked without types",
             "gen/a.go: outside a Go module, so checked without types",
             "gen/b.go: outside a Go module, so checked without types",
         ]
