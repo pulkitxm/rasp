@@ -251,20 +251,24 @@ struct Hashed {
 }
 
 fn configs_of_a_step(root: &Path, dir: &Path, below: bool) -> Vec<String> {
-    let repository = dir.ancestors().position(|at| at.join(".git").exists());
-    let above = dir
+    let repository = dir
         .ancestors()
-        .take(repository.map_or(0, |at| at + 1))
-        .map(Path::to_path_buf);
+        .position(|at| at.join(".git").exists())
+        .unwrap_or(usize::MAX);
     let below = if below {
         cache::folders(dir)
     } else {
         Vec::new()
     };
+    let above = dir.ancestors().map(Path::to_path_buf).enumerate();
     above
-        .chain(below)
-        .filter(|folder| folder != root)
-        .flat_map(|folder| crate::config::FILE_NAMES.map(|name| folder.join(name)))
+        .chain(below.into_iter().map(|folder| (0, folder)))
+        .flat_map(|(up, folder)| {
+            let has_config = up <= repository && folder != root;
+            let configs = crate::config::FILE_NAMES.iter().filter(move |_| has_config);
+            let names = configs.copied().chain([crate::engine::RASPIGNORE]);
+            names.map(|name| folder.join(name)).collect::<Vec<_>>()
+        })
         .filter_map(|file| {
             let bytes = std::fs::read(&file).ok()?;
             let text = String::from_utf8_lossy(&bytes);

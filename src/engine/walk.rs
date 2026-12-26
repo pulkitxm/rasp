@@ -36,7 +36,7 @@ fn holds_site_packages(lib: &Path) -> bool {
             .any(|entry| entry.path().join("site-packages").is_dir())
     })
 }
-const RASPIGNORE: &str = ".raspignore";
+pub(crate) const RASPIGNORE: &str = ".raspignore";
 const DOT_IGNORE: &str = ".ignore";
 const GITIGNORE: &str = ".gitignore";
 const GIT: &str = ".git";
