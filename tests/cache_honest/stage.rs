@@ -55,6 +55,17 @@ impl Stage {
         self
     }
 
+    #[cfg(feature = "js")]
+    pub(crate) fn on_path(mut self, name: &str) -> Self {
+        let bin = self.outside("bin");
+        fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(&self.tool, bin.join(name)).unwrap();
+        let path = std::env::var_os("PATH").unwrap();
+        let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&path)));
+        self.env.push(("PATH", path.unwrap().into()));
+        self
+    }
+
     pub(crate) fn outside(&self, name: &str) -> PathBuf {
         self.outside.join(name)
     }

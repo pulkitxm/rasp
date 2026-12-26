@@ -14,9 +14,10 @@ use super::markup::{self, Kind};
 use super::pages::{
     Choice, LeftOut, ListedPage, Page, Reason, choose, display_path, key, read_list,
 };
-use super::serve::{below, resolve};
+use super::serve::{below, places, resolve};
 use super::sitemap::{self, Crawl, Files, LIMITS, LONGEST_ADDRESS, Watch};
 use super::static_audit::excludes;
+use crate::cache::Later;
 
 pub(crate) const MISSING: &str = "sitemap-missing-page";
 pub(crate) const UNLISTED: &str = "sitemap-unlisted-page";
@@ -61,6 +62,15 @@ fn kind_of(file: &Path, shown: &str) -> Kind {
 impl Folder {
     pub(crate) fn file(&self, address: &str) -> Option<PathBuf> {
         below(&self.mount, address).and_then(|path| resolve(&self.dir, path))
+    }
+
+    pub(crate) fn held(&self, address: &str, later: &mut Later) -> bool {
+        let places = below(&self.mount, address).and_then(|path| places(&self.dir, path));
+        places
+            .into_iter()
+            .flatten()
+            .filter(|place| place.starts_with(&self.dir))
+            .all(|place| later.held(&place))
     }
 }
 
