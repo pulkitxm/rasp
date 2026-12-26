@@ -669,7 +669,7 @@ pub(super) fn falls_through(
                 None if checks_last => (first_label(file, cases, index), node.end - 1),
                 None => continue,
             };
-            if !leaves(file, *last, (true, true), &mut HashSet::new())
+            if !leaves(file, *last, (true, true), &mut Known::default())
                 && !is_relieved(file, next, relieves)
             {
                 let message =
@@ -705,19 +705,25 @@ fn has_label<'s>(label: Option<&'s str>, labels: &HashSet<&'s str>) -> bool {
     label.is_some_and(|label| !labels.contains(label))
 }
 
+#[derive(Default)]
+struct Known<'s> {
+    labels: HashSet<&'s str>,
+    loops: HashMap<(Id, usize), bool>,
+}
+
 fn leaves<'s>(
     file: &File<'s>,
     id: Id,
     (by_break, by_continue): (bool, bool),
-    labels: &mut HashSet<&'s str>,
+    known: &mut Known<'s>,
 ) -> bool {
     let by = (by_break, by_continue);
     let mut id = id;
     loop {
         let (body, endless) = match file.data(id) {
             Data::Return { .. } | Data::Throw { .. } | Data::Yield { .. } => return true,
-            Data::Break { label } => return by_break || has_label(*label, labels),
-            Data::Continue { label } => return by_continue || has_label(*label, labels),
+            Data::Break { label } => return by_break || has_label(*label, &known.labels),
+            Data::Continue { label } => return by_continue || has_label(*label, &known.labels),
             Data::Block { statements, .. } => match statements.last() {
                 Some(last) => {
                     id = *last;
@@ -729,7 +735,7 @@ fn leaves<'s>(
                 then, otherwise, ..
             } => {
                 let is_enough = is_in_an_endless_loop(file, id);
-                let is_left = leaves(file, *then, by, labels);
+                let is_left = leaves(file, *then, by, known);
                 if is_left && is_enough {
                     return true;
                 }
@@ -744,7 +750,7 @@ fn leaves<'s>(
                 continue;
             }
             Data::Labeled { label, body } => {
-                _ = labels.insert(*label);
+                _ = known.labels.insert(*label);
                 id = *body;
                 continue;
             }
@@ -754,7 +760,7 @@ fn leaves<'s>(
                 finally,
                 ..
             } => {
-                let mut leaves = |id: Id| leaves(file, id, by, labels);
+                let mut leaves = |id: Id| leaves(file, id, by, known);
                 return finally.is_some_and(&mut leaves)
                     || (leaves(*block)
                         && catches.iter().all(|catch| match file.data(*catch) {
@@ -772,7 +778,7 @@ fn leaves<'s>(
                     } => {
                         is_open = statements.is_empty();
                         let last = statements.last();
-                        last.is_none_or(|last| leaves(file, *last, (false, by_continue), labels))
+                        last.is_none_or(|last| leaves(file, *last, (false, by_continue), known))
                     }
                     _ => false,
                 }) && !is_open;
@@ -786,8 +792,14 @@ fn leaves<'s>(
             Data::ForEach { body, .. } => (*body, false),
             _ => return false,
         };
-        return endless && !leaves(file, body, (true, false), labels)
-            || leaves(file, body, (false, false), labels);
+        let key = (id, known.labels.len());
+        if let Some(answer) = known.loops.get(&key) {
+            return *answer;
+        }
+        let answer = endless && !leaves(file, body, (true, false), known)
+            || leaves(file, body, (false, false), known);
+        _ = known.loops.insert(key, answer);
+        return answer;
     }
 }
 
