@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
-use ruff_cache::{CacheKey, CacheKeyHasher};
 use ruff_db::diagnostic::Severity;
 use ruff_linter::package::PackageRoot;
 use ruff_linter::settings::types::PreviewMode;
@@ -59,15 +58,14 @@ fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl Fn
 impl Surroundings {
     pub(crate) fn new(
         settings: &Settings,
+        key: u64,
         preview: PreviewMode,
         directory: Option<&PathBuf>,
     ) -> Self {
-        let mut hasher = CacheKeyHasher::new();
-        settings.cache_key(&mut hasher);
         let mut run = FxHasher::default();
         (preview.is_enabled(), directory).hash(&mut run);
         Self {
-            settings: hasher.finish(),
+            settings: key,
             preview,
             run: run.finish(),
             src: settings.linter.src.clone(),

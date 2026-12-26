@@ -23,6 +23,7 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
+pub use crate::diagnostics::refuse_sources_with;
 pub use crate::discover::{Listing, expect_files, once_a_file_is_free, walkers};
 pub use crate::findings::{Finding, Position, Repair, Replacement};
 pub use crate::linked::rehearse;
@@ -48,6 +49,7 @@ mod printer;
 mod reach;
 mod recall;
 pub mod removed;
+mod render;
 pub mod resolve;
 mod session;
 mod spread;

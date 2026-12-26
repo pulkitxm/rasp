@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::ops::{Add, AddAssign};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use anyhow::{Context, Result};
 use colored::Colorize;
@@ -197,6 +197,24 @@ impl AddAssign for FixMap {
     }
 }
 
+pub type RefuseSource = fn(&str) -> Option<String>;
+
+static REFUSE_SOURCE: OnceLock<RefuseSource> = OnceLock::new();
+
+pub fn refuse_sources_with(refuse: RefuseSource) {
+    _ = REFUSE_SOURCE.set(refuse);
+}
+
+pub(crate) fn refused(path: Option<&Path>, source: &SourceKind) -> Option<(String, Diagnostics)> {
+    let reason = REFUSE_SOURCE.get()?(source.source_code())?;
+    let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
+    note_unparsed(&name);
+    let file = SourceFileBuilder::new(name, "").finish();
+    let diagnostic = Diagnostic::invalid_syntax(file, reason.as_str(), TextRange::default());
+    let diagnostics = Diagnostics::new(vec![diagnostic], FxHashMap::default());
+    Some((reason, diagnostics))
+}
+
 pub(crate) fn source_at(
     path: &Path,
     source_type: SourceType,
@@ -358,6 +376,9 @@ pub(crate) fn lint_path(
             return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
         }
     };
+    if let Some((_, refused)) = refused(Some(path), &source_kind) {
+        return Ok(refused);
+    }
 
     let script = match script(
         project,
@@ -717,6 +738,12 @@ pub(crate) fn lint_stdin(
             return Ok(Diagnostics::from_source_error(&err, path, settings));
         }
     };
+    if let Some((_, refused)) = refused(path, &source_kind) {
+        if fix_mode.is_apply() {
+            rasp_write::stdout().lock().write_all(original.as_bytes())?;
+        }
+        return Ok(refused);
+    }
 
     // Lint the inputs.
     let package = path.and_then(Path::parent).and_then(|parent| {

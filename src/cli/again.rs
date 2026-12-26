@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::ops::ControlFlow;
@@ -48,6 +49,11 @@ fn memory_of(opened: &Opened, command: memory::Command, args: &[OsString]) -> Op
 pub(super) fn lint(raw: &[OsString], whole: bool) -> Result<ControlFlow<ExitCode, Setup>> {
     let opened = open(raw.to_vec())?;
     let memory = memory_of(&opened, memory::Command::Lint, raw).filter(|_| whole);
+    if memory.is_some()
+        && let Ok(script) = oxlint::parse(&script_args(&opened.extras.rest))
+    {
+        script.start_threads()?;
+    }
     if let Some(answer) = memory.as_ref().and_then(Memory::recall) {
         return repeat_lint(&opened.known(), answer).map(ControlFlow::Break);
     }
@@ -98,12 +104,15 @@ pub(super) fn say(said: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn script_args(rest: &[OsString]) -> Vec<OsString> {
+    json_for(&engine_args(rest).1, "--format")
+}
+
 fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
     let started = Instant::now();
     oxlint::leave_out(setup.home.config.files.vendored);
     let script = if answer.scripts {
-        let args = json_for(&engine_args(&setup.extras.rest).1, "--format");
-        match oxlint::parse(&args) {
+        match oxlint::parse(&script_args(&setup.extras.rest)) {
             Ok(script) => Some(script),
             Err(rejected) => return Ok(rejected.report()),
         }
@@ -195,6 +204,7 @@ fn repeat_format(
             files: answer.selected,
             passed_by: answer.passed_by,
         }),
+        taken: HashSet::new(),
         begun: None,
         blocks: python::Blocks::known(answer.blocks, &ruff_args, &answer.overrides),
     };

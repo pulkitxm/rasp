@@ -136,6 +136,20 @@ fn an_unsaved_buffer_is_what_gets_checked() {
 }
 
 #[test]
+fn a_deeply_nested_script_is_checked_on_large_stacks() {
+    let dir = project(&[("deep.js", "")]);
+    let mut client = Client::start(dir.path(), &modern());
+    let path = dir.path().join("deep.js");
+    let deep = format!("{}{}", "[".repeat(6_000), "]".repeat(6_000));
+    client.open(&path, &format!("export const deep = {deep};\ndebugger;\n"));
+    let found = client.published(&path, 1);
+    assert_eq!(
+        rules(&found),
+        ["debug-leftovers", "oxlint/eslint/no-debugger"]
+    );
+}
+
+#[test]
 fn typing_quickly_publishes_the_last_version() {
     let dir = project(&[("a.py", "x = 1\n")]);
     let mut client = Client::start(dir.path(), &json!({}));

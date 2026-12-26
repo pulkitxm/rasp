@@ -61,7 +61,7 @@ fn lint_names_the_threads_it_could_not_start() {
         let text = printed(&output);
         assert_eq!(output.status.code(), Some(2), "{text}");
         assert!(
-            text.contains("cannot start the threads that check files"),
+            text.contains("cannot start the threads that look for files"),
             "{text}"
         );
         assert_files(&root, &[]);

@@ -605,6 +605,10 @@ const guide: CommandGuide = {
         {
           defs: [
             [
+              "The run stops because a file is too deep to analyze",
+              "A script nested more than 20,000 levels deep, or a Python file nested more than 10,000 levels deep, stops the run with exit code `2`, because the uses inside it are unknown and a report without them could be wrong. `--fix` removes nothing in its project, though projects before it may already be done. Split the file: ignoring it does not help when another file imports it.",
+            ],
+            [
               "A binary in a script is reported as unlisted, though its package is listed",
               "rasp reads the binaries of a package from `node_modules` or the lockfile. Without them it goes by a built-in list and the name of the package. Install dependencies, or commit a lockfile. The `yarn.lock` of Yarn 1 names no binaries.",
             ],

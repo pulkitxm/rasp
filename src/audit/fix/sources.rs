@@ -680,7 +680,13 @@ impl Unread {
             Some("it is larger than 1 MB")
         } else if generated(&text) {
             Some("it says that it is generated")
-        } else if script && is_too_deep(&text, Syntax::Script { jsx: true }) {
+        } else if script
+            && is_too_deep(
+                &text,
+                Syntax::Script { jsx: true },
+                crate::nesting::fmt_levels(),
+            )
+        {
             Some("it is nested too deeply")
         } else if script && text.contains("</") {
             does_not_parse(&display, &text)

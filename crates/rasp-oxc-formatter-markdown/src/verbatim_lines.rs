@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use oxc_markdown_parser::{Span, ast::Block};
+use crate::parser::{Span, ast::Block};
 
 use crate::{format::ParsedMarkdown, snippets::has_snippet_line};
 

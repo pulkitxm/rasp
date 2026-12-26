@@ -1316,6 +1316,29 @@ mod tests {
     }
 
     #[test]
+    fn an_em_dash_is_fixed_between_words_of_its_own_line_or_comment() {
+        for (text, want) in [
+            ("a \u{2014} b", [true].as_slice()),
+            ("a \u{2014}\nb", &[false]),
+            ("a | \u{2014} b", &[false]),
+            ("a (\u{2014}) b", &[false]),
+            ("a \u{2014} \u{2014} b \u{2014}", &[true, true, false]),
+            ("x <!-- \u{2014} --> \u{2014} y", &[false, true]),
+            (
+                "<!-- a \u{2014} b --> \u{2014} | <!-- \u{2014} c -->",
+                &[true, false, false],
+            ),
+            ("<!-- a \u{2014} b --><!-- \u{2014} c -->", &[true, false]),
+        ] {
+            let fixed: Vec<bool> = run("a.md", text, no_em_dash)
+                .iter()
+                .map(|finding| finding.fix.is_some())
+                .collect();
+            assert_eq!(fixed, want, "{text}");
+        }
+    }
+
+    #[test]
     fn comments_respect_directives() {
         let options = Options::from_config(&Config::default());
         let src =

@@ -68,6 +68,7 @@ static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
 static UNCHECKED: Ledger = Mutex::new(BTreeMap::new());
 static UNSAVED: Ledger = Mutex::new(BTreeMap::new());
+static WARNED: Ledger = Mutex::new(BTreeMap::new());
 static ASKED: Ledger = Mutex::new(BTreeMap::new());
 type Excluded = BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>;
 
@@ -232,7 +233,7 @@ pub(crate) fn start_afresh() {
     crate::left_out::start_afresh();
     RULES.lock().unwrap_or_else(PoisonError::into_inner).clear();
     for ledger in [
-        &REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNCHECKED, &UNSAVED, &ASKED,
+        &REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNCHECKED, &UNSAVED, &WARNED, &ASKED,
     ] {
         ledger
             .lock()
@@ -518,6 +519,12 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
         let note = format!("skipped {}: {reason}", shown(path));
         drop(writeln!(rasp_write::stderr().lock(), "warning: {note}"));
         crate::lsp::details::unchecked(note, true);
+    }
+}
+
+pub(crate) fn warn(path: &Path, text: &str) {
+    if enter(&WARNED, path, &text) {
+        drop(writeln!(rasp_write::stderr().lock(), "warning: {text}"));
     }
 }
 

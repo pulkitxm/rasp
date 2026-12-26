@@ -7,6 +7,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
+use super::SettingsKeys;
 use super::managed::Tool;
 use super::tool_key::{Key, contents};
 use super::{Found, Linter, docker, java_inputs, kotlin, links, shell, shell_links};
@@ -73,6 +74,15 @@ fn policy(linter: Linter) -> Option<Policy> {
             configs: &["lychee.toml", ".lycheeignore"],
             home_configs: &[],
             env_prefixes: &["LYCHEE_"],
+            whole_run: false,
+        }),
+        #[cfg(feature = "sql")]
+        Linter::Sqruff => Some(Policy {
+            tools: Vec::new(),
+            java: false,
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &[],
             whole_run: false,
         }),
         _ => None,
@@ -203,6 +213,7 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
+    pub(crate) settings: BTreeMap<String, u128>,
     pub(crate) skipped: Vec<crate::skipped::Skipped>,
     pub(crate) unlinted: Vec<String>,
     pub(crate) absent: Vec<super::missing::Absent>,
@@ -246,6 +257,7 @@ pub(crate) struct Prepared {
     pending: Vec<(String, PathBuf, Pending)>,
     known: BTreeSet<String>,
     results: Option<ResultCache>,
+    settings: SettingsKeys,
     inputs: Option<Inputs>,
 }
 
@@ -279,7 +291,7 @@ impl Inputs {
 }
 
 impl Prepared {
-    pub(crate) const fn uncached(files: Vec<PathBuf>) -> Self {
+    pub(crate) fn uncached(files: Vec<PathBuf>) -> Self {
         Self {
             hits: Vec::new(),
             failed: Vec::new(),
@@ -287,6 +299,7 @@ impl Prepared {
             pending: Vec::new(),
             known: BTreeSet::new(),
             results: None,
+            settings: SettingsKeys::default(),
             inputs: None,
         }
     }
@@ -296,10 +309,10 @@ impl Prepared {
     }
 
     pub(crate) fn finish(self, fresh: &Linted) {
-        let (Some(results), Some(inputs)) = (self.results, self.inputs) else {
+        let Some(results) = self.results else {
             return;
         };
-        if !inputs.unchanged() {
+        if self.inputs.is_some_and(|inputs| !inputs.unchanged()) {
             return;
         }
         let mut by_path: BTreeMap<String, Vec<&Found>> = self
@@ -331,6 +344,10 @@ impl Prepared {
             if deps.iter().any(|target| target.state == State::Unsure) {
                 continue;
             }
+            let used = fresh.settings.get(&rel).copied().unwrap_or(0);
+            if self.settings.of(&path) != Some(used) {
+                continue;
+            }
             results.store(
                 pending,
                 &CachedRef {
@@ -357,12 +374,33 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key:
     if !results.enabled() {
         return Prepared::uncached(files);
     }
+    let mut prepared = look_up(root, linter, files, results, key.is_whole_run());
+    if !prepared.pending.is_empty() {
+        prepared.inputs = Some(Inputs::of(key, linter, namespace, &prepared.misses));
+    }
+    prepared
+}
+
+fn look_up(
+    root: &Path,
+    linter: Linter,
+    files: Vec<PathBuf>,
+    results: ResultCache,
+    whole_run: bool,
+) -> Prepared {
+    let keys = SettingsKeys::default();
     let observed = Observed::default();
     let looked: Vec<(String, Lookup<Cached>)> = files
         .par_iter()
         .map(|file| {
             let rel = crate::engine::relative(root, file);
-            let mut found = results.lookup(file, &rel, |cached: &Cached| {
+            let settings = keys
+                .of(file)
+                .filter(|_| !rel.contains(char::REPLACEMENT_CHARACTER));
+            let Some(settings) = settings else {
+                return (rel, Lookup::Miss(None));
+            };
+            let mut found = results.lookup(file, (&rel, settings), |cached: &Cached| {
                 cached
                     .deps
                     .iter()
@@ -397,19 +435,20 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key:
             Lookup::Miss(None) => misses.push(file.clone()),
         }
     }
-    if key.is_whole_run() && !misses.is_empty() {
+    if whole_run && !misses.is_empty() {
         hits.clear();
         failed.clear();
         misses = files;
     }
     Prepared {
-        inputs: (!pending.is_empty()).then(|| Inputs::of(key, linter, namespace, &misses)),
         hits,
         failed,
         misses,
         pending,
         known,
         results: Some(results),
+        settings: keys,
+        inputs: None,
     }
 }
 
@@ -474,4 +513,41 @@ fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
         && String::from_utf8_lossy(bytes)
             .to_lowercase()
             .contains("external-sources")
+}
+
+#[cfg(all(test, feature = "sql"))]
+mod tests {
+    use super::{Linter, Prepared, ResultCache, look_up};
+    use std::path::Path;
+
+    fn prepared(root: &Path) -> Prepared {
+        let results = ResultCache::at(root.join("cache"), 1);
+        look_up(
+            root,
+            Linter::Sqruff,
+            vec![root.join("a.sql")],
+            results,
+            false,
+        )
+    }
+
+    #[test]
+    fn findings_under_settings_that_were_there_for_a_moment_are_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let settings = root.join(".sqruff");
+        let own = "[sqruff]\nmax_line_length = 80\n";
+        let other = "[sqruff]\nmax_line_length = 90\n";
+        std::fs::write(root.join("a.sql"), "SELECT a FROM b;\n").unwrap();
+        for (used, unknown) in [(other, 1), (own, 0)] {
+            std::fs::write(&settings, own).unwrap();
+            let run = prepared(root);
+            assert_eq!(run.misses.len(), 1);
+            std::fs::write(&settings, used).unwrap();
+            let fresh = crate::tools::sql::lint(root, &run.misses);
+            std::fs::write(&settings, own).unwrap();
+            run.finish(&fresh);
+            assert_eq!(prepared(root).misses.len(), unknown);
+        }
+    }
 }

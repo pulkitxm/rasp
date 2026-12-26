@@ -417,10 +417,10 @@ mod checker {
         if !resolved.policy.check_filenames {
             return Vec::new();
         }
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        let Some(name) = path.file_name() else {
             return Vec::new();
         };
-        find(&Scope::default(), "", name, resolved)
+        find(&Scope::default(), "", &name.to_string_lossy(), resolved)
             .into_iter()
             .map(|finding| format!("file name {}", finding.message))
             .collect()

@@ -82,7 +82,7 @@ pub(crate) struct Trailer {
 }
 
 pub(super) fn run(kind: Kind) -> Result<ExitCode> {
-    rayon::join(|| (), crate::cli::warm);
+    crate::fmt::on_large_stacks(crate::cli::warm)?;
     let mut input = Vec::new();
     _ = std::io::stdin().lock().read_to_end(&mut input)?;
     if input.is_empty() {

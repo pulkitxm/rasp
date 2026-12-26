@@ -1,4 +1,4 @@
-use std::{path::PathBuf, str::FromStr, sync::OnceLock};
+use std::{path::PathBuf, str::FromStr};
 
 use bpaf::{Bpaf, doc::Style};
 use oxc_linter::{AllowWarnDeny, FixKind, LintPlugins, OxlintOptions};
@@ -103,56 +103,19 @@ impl LintCommand {
         options
     }
 
-    pub fn handle_threads(&self) {
-        Self::init_rayon_thread_pool(self.misc_options.threads);
+    #[must_use]
+    pub fn asked_threads(&self) -> Option<usize> {
+        self.misc_options.threads.filter(|&threads| threads > 0)
     }
 
-    /// Initialize Rayon global thread pool with specified number of threads.
+    /// Start the threads of the process that check files, once, with the count from `--threads`,
+    /// else `RAYON_NUM_THREADS`, else one for each core.
     ///
-    /// If `--threads` option is not used, or `--threads 0` is given,
-    /// default to the number of available CPU cores.
+    /// # Errors
     ///
-    /// Idempotent: rayon's global pool can only be initialized once per
-    /// process. The `OnceLock` guarantees we only call `build_global` once,
-    /// so the napi `lint()` entry point can be invoked more than once in
-    /// the same Node process. The thread count from the first call wins;
-    /// subsequent calls keep that pool.
-    #[expect(clippy::print_stderr)]
-    fn init_rayon_thread_pool(threads: Option<usize>) {
-        static RAYON_INIT: OnceLock<()> = OnceLock::new();
-
-        // Always initialize thread pool, even if using default thread count,
-        // to ensure thread pool's thread count is locked after this point.
-        // `rayon::current_num_threads()` will always return the same number after this point.
-        //
-        // If you don't initialize the global thread pool explicitly, or don't specify `num_threads`,
-        // Rayon will initialize the thread pool when it's first used, with a thread count of
-        // `std::thread::available_parallelism()`, and that thread count won't change thereafter.
-        // So we don't *need* to initialize the thread pool here if we just want the default thread count.
-        //
-        // However, Rayon's docs state that:
-        // > In the future, the default behavior may change to dynamically add or remove threads as needed.
-        // https://docs.rs/rayon/1.11.0/rayon/struct.ThreadPoolBuilder.html#method.num_threads
-        //
-        // To ensure we continue to have a "locked" thread count, even after future Rayon upgrades,
-        // we always initialize the thread pool and explicitly specify thread count here.
-
-        let thread_count = if let Some(thread_count) = threads
-            && thread_count > 0
-        {
-            thread_count
-        } else if let Ok(thread_count) = std::thread::available_parallelism() {
-            thread_count.get()
-        } else {
-            eprintln!(
-                "Unable to determine available thread count. Defaulting to 1.\nConsider specifying the number of threads explicitly with `--threads` option."
-            );
-            1
-        };
-
-        RAYON_INIT.get_or_init(|| {
-            let _ = rayon::ThreadPoolBuilder::new().num_threads(thread_count).build_global();
-        });
+    /// Returns why the system did not start the threads.
+    pub fn handle_threads(&self) -> std::io::Result<()> {
+        rasp_write::start_workers(self.asked_threads())
     }
 }
 

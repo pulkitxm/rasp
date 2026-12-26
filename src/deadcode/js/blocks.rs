@@ -491,15 +491,21 @@ fn nests_too_deep(bytes: &[u8], skips: bool) -> bool {
     false
 }
 
+fn is_refused(text: &str) -> bool {
+    let is_too_deep = |jsx| crate::nesting::script_too_deep(text.as_bytes(), jsx).is_some();
+    is_too_deep(true) || is_too_deep(false)
+}
+
 fn parses(text: &str) -> bool {
     !is_too_deep(text)
-        && [SourceType::tsx(), SourceType::ts()]
-            .into_iter()
-            .any(|kind| {
-                let allocator = Allocator::default();
-                let ret = Parser::new(&allocator, text, kind).parse();
-                !stops_early(&ret, text)
-            })
+        && (is_refused(text)
+            || [SourceType::tsx(), SourceType::ts()]
+                .into_iter()
+                .any(|kind| {
+                    let allocator = Allocator::default();
+                    let ret = Parser::new(&allocator, text, kind).parse();
+                    !stops_early(&ret, text)
+                }))
 }
 
 fn component(source: &str, start: usize, syntax: Syntax) -> Vec<Script> {

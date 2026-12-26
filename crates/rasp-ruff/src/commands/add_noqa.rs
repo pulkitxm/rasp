@@ -26,6 +26,7 @@ use ruff_workspace::resolver::{ResolvedFile, RootProject};
 use ruff_workspace::script::{ScriptSettingsError, script};
 
 use crate::args::ConfigArguments;
+use crate::diagnostics::{note_unread, refused};
 use crate::discover::project_files_in_path;
 use crate::linked::{Linked, Unwritten, is_excluded};
 use crate::undone::save;
@@ -106,6 +107,11 @@ pub(crate) fn add_noqa(
                     return Ok(0);
                 }
             };
+            if let Some((reason, _)) = refused(Some(path), &source_kind) {
+                error!("Failed to add suppression to {}: {reason}", path.display());
+                note_unread(path, &reason);
+                return Ok(0);
+            }
             let script = script(
                 project,
                 config_arguments,

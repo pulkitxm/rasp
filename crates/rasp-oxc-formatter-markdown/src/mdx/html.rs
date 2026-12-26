@@ -1,5 +1,5 @@
+use crate::parser::unicode::is_whitespace;
 use cow_utils::CowUtils;
-use oxc_markdown_parser::unicode::is_whitespace;
 
 use super::chars::{at, line_end, skip_whitespace, whitespace_len};
 

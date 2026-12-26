@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
@@ -153,6 +154,24 @@ pub(crate) struct DeadcodeArgs {
     stats: bool,
 }
 
+static TOO_DEEP: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn too_deep(path: &Path, reason: &str) {
+    let file = crate::skipped::shown(path);
+    _ = TOO_DEEP
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(format!("{file} is {reason}"));
+}
+
+fn refuse_too_deep() -> Result<()> {
+    let files = std::mem::take(&mut *TOO_DEEP.lock().unwrap_or_else(PoisonError::into_inner));
+    if let Some(file) = files.first() {
+        anyhow::bail!("{file}, too deep to analyze");
+    }
+    Ok(())
+}
+
 struct Target {
     lang: Lang,
     root: PathBuf,
@@ -259,7 +278,7 @@ fn read_all(args: &DeadcodeArgs, target: &Target, paths: &[PathBuf], cwd: &Path)
         #[cfg(feature = "js")]
         Lang::Js => drop(analyze_js(args, target)?),
         #[cfg(feature = "python")]
-        Lang::Python => drop(analyze_python(args, target, paths, cwd)),
+        Lang::Python => drop(analyze_python(args, target, paths, cwd)?),
         Lang::Rust => {}
         #[cfg(not(all(feature = "js", feature = "python")))]
         _ => _ = (args, paths, cwd),
@@ -288,6 +307,7 @@ fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Anal
         remove_files: args.fix && args.allow_remove_files,
     };
     let analysis = js::analyze(&root, &options)?;
+    refuse_too_deep()?;
     Ok((root, analysis))
 }
 
@@ -297,7 +317,7 @@ fn analyze_python(
     target: &Target,
     paths: &[PathBuf],
     cwd: &Path,
-) -> Vec<report::Finding> {
+) -> Result<Vec<report::Finding>> {
     let python_paths = target.python_paths.clone().unwrap_or_else(|| {
         if target.discovered || paths.is_empty() {
             vec![target.root.clone()]
@@ -313,7 +333,9 @@ fn analyze_python(
         exclude: args.exclude_paths.clone(),
         deps: !args.no_deps && !args.make_whitelist,
     };
-    python::analyze(&target.root, cwd, &options)
+    let findings = python::analyze(&target.root, cwd, &options);
+    refuse_too_deep()?;
+    Ok(findings)
 }
 
 #[expect(
@@ -419,7 +441,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             Lang::Python => {
                 #[cfg(feature = "python")]
                 {
-                    let findings = analyze_python(args, &target, &paths, &cwd);
+                    let findings = analyze_python(args, &target, &paths, &cwd)?;
                     if args.stats {
                         writeln!(
                             err,

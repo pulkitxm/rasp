@@ -10,7 +10,7 @@ pub(crate) use self::apart::{HELPER, serve};
 use self::config::{Settings, settings};
 use self::dialect::Named;
 pub(crate) use self::dialect::{
-    configure, configure_below, forget_all, may_choose, signs_of, take_note,
+    asked_the_project, configure, configure_below, forget_all, may_choose, signs_of, take_note,
 };
 use self::fixed::{Checked, Rewritten, Setup, UNCLEAR_HASH, UNPARSABLE, Unparsed, Use, mixes};
 pub(crate) use self::helper::end_helpers;
@@ -54,6 +54,14 @@ mod trail;
 mod withheld;
 
 const SQRUFF: &str = "sqruff";
+
+pub(crate) fn settings_hash(path: &Path) -> Result<u128> {
+    match apart::run(Work::Settings, path, "") {
+        Reply::Settings(hash) => Ok(hash),
+        Reply::Failed(reason) | Reply::Crashed(reason) => bail!("{reason}"),
+        _ => bail!(NO_ANSWER),
+    }
+}
 
 pub(crate) fn is_sql(name: &str) -> bool {
     name.rsplit_once('.')
@@ -101,6 +109,9 @@ fn answer(request: &Request) -> Reply {
     let Request { work, text, .. } = request;
     let reply = match work {
         Work::Warm => format_file(path, "SELECT 1;\n").map(|_| Reply::Warm),
+        Work::Settings => {
+            settings(path).map(|settings| Reply::Settings(config::hash_of(&settings)))
+        }
         Work::Settle => settle_file(path, text).map(Reply::Settled),
         Work::Fix => fix_file(path, text).map(|(fixed, later)| match fixed {
             Rewritten::Text(text) => Reply::Fixed {
@@ -527,8 +538,14 @@ fn lint_files(replies: Vec<(String, Reply)>) -> Linted {
     let mut linted = Linted::default();
     for (path, reply) in replies {
         let reason = match reply {
-            Reply::Linted { found, unparsed } => {
+            Reply::Linted {
+                found,
+                unparsed,
+                settings,
+            } => {
                 linted.found.extend(found);
+                let settings = settings.map(|settings| (path.clone(), settings));
+                linted.settings.extend(settings);
                 unparsed
             }
             Reply::Failed(reason) | Reply::Crashed(reason) => Some(reason),
@@ -558,11 +575,13 @@ fn lint_file(file: &Path, rel: &str, text: &str) -> Result<Reply> {
         has_fix: false,
         fixes: Vec::new(),
     };
+    let used = config::hash_of(&settings);
     if let Err(error) = Limits::new(&settings, Use::Lint)?.require(text) {
         let rule = LARGE_FILE.to_owned();
         return Ok(Reply::Linted {
             found: vec![found(rule, Severity::Error, (1, 1), error.to_string())],
             unparsed: None,
+            settings: Some(used),
         });
     }
     let reader = Reader {
@@ -587,6 +606,7 @@ fn lint_file(file: &Path, rel: &str, text: &str) -> Result<Reply> {
     });
     Ok(Reply::Linted {
         unparsed: failed.map(|reason| format!("it {reason}")),
+        settings: (!asked_the_project(file)).then_some(used),
         found: unread
             .chain(
                 result

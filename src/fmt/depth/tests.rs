@@ -276,9 +276,59 @@ fn inputs_from_the_review_stay_shallow() {
 }
 
 #[test]
+fn generics_and_comments_in_tsx_stay_shallow() {
+    for line in [
+        "const a = <T,>(b: T) => b;",
+        "const a = <T, U>(b: T, c: U) => b;",
+        "const a = <T extends B>(b: T) => b;",
+        "const a = <T extends keyof B<C>, U = D>(b: T) => b;",
+        "const a = <const T,>(b: T) => b;",
+        "type A = <T>(b: T) => T;",
+        "type A = { b: <T>(c: Array<T>) => B<T>; c: Map<D, Array<B>> };",
+        "let a: <T>(b: (c: T) => B<T>, d: A<T>) => void = b;",
+        "x = <A<B> c={1} />;",
+        "x = <A<B, C<D, () => E>> c=\"d\">e</A>;",
+        "x = <A /* > */ b />;",
+        "x = <A // >\n  b />;",
+        "x = <A b=<c /> />;",
+        "x = <A extends /><const /></A>;",
+        "x = <A extends=\"b\">c</A>;",
+        "x = {} / 1;",
+        "x = a.map((b) => ({})) / 2;",
+        "x = 1<<y; z <<= x<<y;",
+        "x = of<A>(b);",
+        "for (const x of <a />) as<B>(c);",
+        "x = <a b=\"c\n  (((\" />;",
+        "x = <a b=\"\\\" c='((('>d</a>;",
+        "() => {\n  // Read a.ts.\n  return /[(]/.test(b);\n};",
+        "x = 'a\\\r\n(((';",
+    ] {
+        let found = nesting(&lines(2000, line), JS);
+        assert!(found < 10, "{line} found {found} levels");
+    }
+}
+
+#[test]
+fn generics_after_a_generic_signature_in_tsx_stay_shallow() {
+    for signature in [
+        "type A = <T>(b: T) => T;",
+        "interface A { <T>(b: T): Array<T>; new <T>(b: T): A }",
+        "x = <A>(b)</A>;",
+        "x = { <A>(b)</A> };",
+    ] {
+        let text = format!("{signature}\n{}", lines(2000, "let b: Array<C>;"));
+        assert!(nesting(&text, JS) < 10, "{signature}");
+    }
+}
+
+#[test]
 fn hidden_depth_is_still_counted() {
     let n = MAX_NESTING + 1;
+    let deep = "[".repeat(n) + "1" + &"]".repeat(n);
     let cases = [
+        (format!("x = {{}}/1 + {deep};\n"), JS),
+        (format!("const a = <T,>(b: T) => b;\nx = {deep};\n"), JS),
+        (format!("const a = <A<B, C>>b</A>;\nx = {deep};\n"), JS),
         (
             format!("{}x{}", "<div><br/>".repeat(n), "</div>".repeat(n)),
             HTML,

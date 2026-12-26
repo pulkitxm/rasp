@@ -47,6 +47,7 @@ pub(crate) mod rust;
 mod rust_modules;
 mod rust_scope;
 pub(crate) mod rustfmt;
+mod settings_keys;
 pub(crate) mod shell;
 mod shell_links;
 mod shell_places;
@@ -102,6 +103,7 @@ use crate::engine::{self, Outcome, Plan, ToolFailure};
 use crate::fmt::stable::Settled;
 use crate::lsp::details::Detail;
 use crate::skipped::Skipped;
+pub(crate) use settings_keys::SettingsKeys;
 
 pub(crate) fn stops_the_build(rule: &str) -> bool {
     rule == golang::COMPILE || rust::stops_the_build(rule)
@@ -139,6 +141,12 @@ pub(crate) enum Formatter {
     Rubocop,
     #[cfg(feature = "sql")]
     Sqruff,
+}
+
+impl Formatter {
+    pub(crate) const fn is_built_in(self) -> bool {
+        matches!(self, Self::Gofmt | Self::Terraform | Self::Buf)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -542,6 +550,36 @@ fn not_emptied(text: &str, formatted: String) -> Result<String> {
 }
 
 #[cfg(feature = "sql")]
+pub(crate) fn has_settings_in_key(path: &Path) -> bool {
+    sql::is_sql(&path.to_string_lossy())
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn has_settings_in_key(_: &Path) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn settings_in_key(path: &Path) -> Option<u128> {
+    sql::settings_hash(path).ok()
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn settings_in_key(_: &Path) -> Option<u128> {
+    None
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn asked_the_project(path: &Path) -> bool {
+    sql::asked_the_project(path)
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn asked_the_project(_: &Path) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
 pub(crate) fn is_refused_fix(error: &anyhow::Error) -> bool {
     error.is::<sql::RefusedFix>()
 }
@@ -739,19 +777,11 @@ pub(crate) fn is_built_in(path: &Path) -> bool {
     linter(path).is_some_and(Linter::is_built_in)
 }
 
-pub(crate) fn has_unusable_name(path: &Path) -> bool {
-    path.file_name().is_some_and(|name| {
-        name.to_str().is_none()
-            && linter(Path::new(name.to_string_lossy().as_ref()))
-                .is_some_and(|linter| linter != Linter::Lychee)
-    })
-}
-
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
     }
-    let name = path.file_name()?.to_str()?;
+    let name = &*path.file_name()?.to_string_lossy();
     if docker::may_be_image(name) && docker::holds_image(path) {
         return Some(Linter::Hadolint);
     }
@@ -1870,6 +1900,35 @@ fn run_fixers(
     (fixed, notes)
 }
 
+fn with_readable_names(root: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
+    files.retain(|file| {
+        file.to_str().is_some()
+            || match linter(file) {
+                None
+                | Some(
+                    Linter::Java
+                    | Linter::Tflint
+                    | Linter::Buf
+                    | Linter::Swiftlint
+                    | Linter::Rubocop,
+                ) => true,
+                #[cfg(feature = "sql")]
+                Some(Linter::Sqruff) => true,
+                Some(linter) => linter.is_built_in() || readable(root, file, linter.tool()),
+            }
+    });
+    files
+}
+
+pub(crate) fn readable(root: &Path, file: &Path, tool: impl std::fmt::Display) -> bool {
+    let readable = file.strip_prefix(root).unwrap_or(file).to_str().is_some();
+    if !readable {
+        let reason = format!("{tool} cannot be given a path that is not valid UTF-8");
+        crate::skipped::unchecked(file, &reason);
+    }
+    readable
+}
+
 fn add_unfixed(unfixed: Vec<EngineFailure>, failures: &mut Vec<EngineFailure>) {
     let broken: Vec<(Linter, String)> = failures
         .iter()
@@ -1977,7 +2036,7 @@ pub(crate) fn lint(
     let (off, files) = sql::turned_off(&plans, files)?;
     #[cfg(not(feature = "sql"))]
     let (off, files) = (Vec::new(), files.to_vec());
-    let mut files = in_scope(root, files, false, None)?;
+    let mut files = with_readable_names(root, in_scope(root, files, false, None)?);
     files.extend(off);
     let files = &files;
     let lintable = Lintable::new(&plans, files)?;

@@ -86,7 +86,11 @@ pub(crate) fn with_program<T: Send>(
     source: &str,
     read: impl FnOnce(&Program<'_>) -> T + Send,
 ) -> Option<T> {
-    if is_too_deep(source, Syntax::Script { jsx: true }) {
+    if is_too_deep(
+        source,
+        Syntax::Script { jsx: true },
+        crate::nesting::fmt_levels(),
+    ) {
         return None;
     }
     crate::fmt::on_large_stack(|| {

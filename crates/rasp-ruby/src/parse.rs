@@ -53,6 +53,7 @@ struct Convert<'s> {
     inherited_then: Option<Span>,
     error: Option<SyntaxError>,
     nesting: usize,
+    max_nesting: usize,
     is_too_deep: bool,
     is_binary: bool,
 }
@@ -295,6 +296,7 @@ impl<'s> Convert<'s> {
             inherited_then: None,
             error: None,
             nesting: 0,
+            max_nesting: max_nesting(),
             is_too_deep: false,
             is_binary: encoding::is_binary(src.raw.as_bytes()),
         }
@@ -544,7 +546,7 @@ impl<'s> Convert<'s> {
     }
 
     fn convert(&mut self, ast: &Ast) -> Slot {
-        if self.nesting == max_nesting() {
+        if self.nesting == self.max_nesting {
             self.is_too_deep = true;
             self.error.get_or_insert_with(too_deep);
             return self.push(K::Nil, None, &[], Vec::new());

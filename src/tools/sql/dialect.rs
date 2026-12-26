@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr as _;
@@ -175,6 +175,8 @@ pub(super) struct Told {
 pub(super) struct Learned {
     chosen: Option<Choice>,
     tried: Option<Choice>,
+    #[serde(default)]
+    asked: bool,
 }
 
 #[derive(Default)]
@@ -186,6 +188,7 @@ struct Run {
     folders: HashMap<PathBuf, Arc<Folder>>,
     chosen: BTreeMap<PathBuf, Choice>,
     tried: BTreeMap<PathBuf, Choice>,
+    asked: HashSet<PathBuf>,
 }
 
 static RUN: LazyLock<Mutex<Run>> = LazyLock::new(Mutex::default);
@@ -266,6 +269,7 @@ pub(super) fn learned(file: &Path) -> Learned {
     Learned {
         chosen: run.chosen.get(file).cloned(),
         tried: run.tried.get(file).cloned(),
+        asked: run.asked.contains(file),
     }
 }
 
@@ -277,6 +281,9 @@ pub(super) fn learn(file: &Path, learned: Learned) {
     }
     if let Some(choice) = learned.tried {
         drop(run.tried.insert(file.to_path_buf(), choice));
+    }
+    if learned.asked {
+        _ = run.asked.insert(file.to_path_buf());
     }
 }
 
@@ -340,6 +347,14 @@ pub(super) fn of_sqlfluff(file: &Path) -> Result<Option<Written>> {
     }
     drop(run);
     found.map_err(|problem| anyhow!(problem))
+}
+
+fn ask_the_project(file: &Path) {
+    _ = run().asked.insert(file.to_path_buf());
+}
+
+pub(crate) fn asked_the_project(file: &Path) -> bool {
+    run().asked.contains(file)
 }
 
 pub(super) fn remember(file: &Path, choice: Choice) {
@@ -629,6 +644,7 @@ fn are_kin(one: DialectKind, other: DialectKind) -> bool {
 }
 
 pub(super) fn is_postgres_of_sqlc(file: &Path) -> bool {
+    ask_the_project(file);
     let (file, project) = place(file);
     is_postgres_of_sqlc_in(&project, &file)
 }
@@ -704,7 +720,7 @@ pub(crate) fn signs_of(given: &Path, files: &[String]) -> Option<String> {
     let evidence = format!("{evidence:?}").replace(&top, "");
     let settings: Vec<_> = parents
         .values()
-        .map(|(settings, _)| settings.as_ref().map(config::sorted))
+        .map(|(settings, _)| settings.as_ref().map(config::hash_of))
         .collect();
     Some(format!("{ignored:?}\n{settings:?}\n{evidence}\n{signs}"))
 }
@@ -777,6 +793,7 @@ fn has_slash_comments(text: &str) -> bool {
 }
 
 pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
+    ask_the_project(file);
     near_in(&place(file).1, text, signs)
 }
 
@@ -804,6 +821,7 @@ fn near_in(project: &Project, text: &str, signs: &Signs) -> Vec<Choice> {
 }
 
 pub(super) fn choices(file: &Path, text: &str) -> Signs {
+    ask_the_project(file);
     let (file, project) = place(file);
     choices_in(&project, &file, text)
 }

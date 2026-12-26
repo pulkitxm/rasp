@@ -267,6 +267,7 @@ impl Memory {
     ) -> Option<Record> {
         let watched = self.watched.get()?.as_ref()?;
         if crate::skipped::any()
+            || rasp_write::stack::smallest_in_use() < rasp_write::stack::SMALLEST
             || crate::keep::has_left()
             || !cache::keeps_folder_times(&self.root)
             || !on_one_device(&trail)

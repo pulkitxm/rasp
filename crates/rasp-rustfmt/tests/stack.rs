@@ -86,7 +86,7 @@ fn deep_modules_are_read_with_the_same_stack() {
                 open.repeat(depth),
                 close.repeat(depth)
             );
-            let modules = declared_modules(&text);
+            let modules = declared_modules(&text).unwrap();
             assert_eq!(modules.formatted.len(), 2, "{open} {depth}");
         }
     }

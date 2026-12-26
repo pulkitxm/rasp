@@ -38,6 +38,8 @@ mod first_look;
 mod fmt;
 mod fmt_output;
 mod footer;
+#[cfg(test)]
+mod generate;
 mod github;
 mod glance;
 mod grammars;
@@ -55,6 +57,7 @@ mod lsp;
 mod markup;
 mod memory;
 mod migrate;
+mod nesting;
 mod output;
 #[cfg(feature = "js")]
 mod oxlint;
@@ -107,6 +110,7 @@ fn main() -> ExitCode {
     if let Some(code) = child::enter_own_session() {
         return code;
     }
+    rasp_write::stack::prepare_for_a_memory_limit();
     child::end_with_parent();
     if std::process::id() == 1 {
         child::watch_signals();
@@ -148,7 +152,19 @@ fn main() -> ExitCode {
     match ran {
         Ok(finished) => {
             footer::finish();
-            with_unread(finished.code, finished.gate)
+            let refused = nesting::refused_under_a_memory_limit();
+            if refused {
+                drop(writeln!(
+                    rasp_write::stderr().lock(),
+                    "rasp: not every file could be checked under this memory limit"
+                ));
+            }
+            let code = if refused {
+                ExitCode::from(2)
+            } else {
+                finished.code
+            };
+            with_unread(code, finished.gate)
         }
         Err(error) if closed_stdout(&error) => {
             let code = write::name_unsaved();

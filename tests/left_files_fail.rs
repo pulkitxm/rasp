@@ -1014,7 +1014,7 @@ fn a_name_that_starts_with_a_dash_does_not_fix_other_files() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_name_that_is_not_utf8_is_counted_and_fixes_no_other_file() {
+fn a_name_that_is_not_utf8_is_linted_and_fixes_no_other_file() {
     use std::os::unix::ffi::OsStrExt as _;
 
     let text = "let a = 1  \n";
@@ -1041,16 +1041,21 @@ fn a_name_that_is_not_utf8_is_counted_and_fixes_no_other_file() {
             _ = command.env("GITHUB_ACTIONS", value);
         }
         let output = command.output().unwrap();
-        assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+        assert_eq!(output.status.code(), Some(1), "{}", said(&output));
         assert!(
-            said(&output).contains("its name is not UTF-8"),
+            said(&output).contains("identifier_name"),
             "{}",
             said(&output)
         );
-        for name in ["a.swift".as_ref(), name] {
+        let is_fixed = arguments.contains(&"--fix");
+        for (name, now) in [
+            ("a.swift".as_ref(), text),
+            (name, if is_fixed { "let a = 1\n" } else { text }),
+        ] {
             let left = std::fs::read_to_string(dir.path().join(name)).unwrap();
-            assert_eq!(left, text, "{}", said(&output));
+            assert_eq!(left, now, "{}", said(&output));
         }
+        std::fs::write(dir.path().join(name), text).unwrap();
     }
 }
 

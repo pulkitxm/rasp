@@ -56,6 +56,7 @@ mod native {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Work {
     Warm,
+    Settings,
     Settle,
     Fix,
     Lint {
@@ -144,6 +145,7 @@ impl Request {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Reply {
     Warm,
+    Settings(u128),
     Text(String),
     Fixed {
         text: String,
@@ -155,6 +157,7 @@ pub(super) enum Reply {
     Linted {
         found: Vec<Found>,
         unparsed: Option<String>,
+        settings: Option<u128>,
     },
     Keeps(bool),
     Scoped(Vec<Verdict>),
@@ -233,7 +236,8 @@ fn answer_apart(request: &Request, limits: Limits) -> Result<Reply, String> {
     loop {
         let shared = helper::shared()?;
         let outcome = shared.ask(request, limits);
-        if let Outcome::Answered(reply, learned) = outcome {
+        if let Outcome::Answered(answer) = outcome {
+            let (reply, learned) = *answer;
             return Ok(take(request, reply, learned));
         }
         helper::replace(&shared);
@@ -247,7 +251,10 @@ fn answer_apart(request: &Request, limits: Limits) -> Result<Reply, String> {
     }
     let (outcome, ended) = helper::ask_alone(request, limits)?;
     let reason = match outcome {
-        Outcome::Answered(reply, learned) => return Ok(take(request, reply, learned)),
+        Outcome::Answered(answer) => {
+            let (reply, learned) = *answer;
+            return Ok(take(request, reply, learned));
+        }
         Outcome::Stopped(stopped) => return Ok(Reply::Stopped(stopped)),
         Outcome::Panicked(panic) => panic,
         Outcome::Ended | Outcome::NeverStarted => match ended {
@@ -304,7 +311,8 @@ fn answer_all() -> Result<(), Error> {
     for line in std::io::stdin().lock().lines() {
         let asked = serde_json::from_str(&line?)?;
         if workers < most && asked_before >= workers {
-            if start_a_worker().is_ok() {
+            let fits = rasp_write::stack::fits_another(workers, crate::fmt::STACK_SIZE);
+            if fits && start_a_worker().is_ok() {
                 workers += 1;
             } else {
                 most = workers;

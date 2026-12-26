@@ -1,6 +1,17 @@
 use std::ops::Range;
 
-use oxc_markdown_parser::ast::{Block, ListItem, Root};
+use oxc_allocator::Allocator;
+
+use crate::{
+    format::{parse_lines, parse_with_attributes},
+    parser::{
+        ParserReturn, Span,
+        ast::{Block, Root},
+    },
+};
+
+#[cfg(test)]
+pub mod before;
 
 #[derive(Clone, Copy)]
 pub enum Container {
@@ -9,68 +20,130 @@ pub enum Container {
     Other,
 }
 
-#[derive(Clone)]
-pub struct MovedTag {
-    pub at: usize,
-    pub before: String,
-    depth: Option<usize>,
+#[derive(Clone, Copy, Debug)]
+pub struct TagLine {
+    pub start: usize,
+    pub tag: usize,
+    pub text: usize,
+    pub depth: Option<usize>,
 }
 
-pub fn join_tag_lines(
-    root: &Root<'_>,
-    source: &str,
-    outside: &[MovedTag],
-) -> Option<(String, Vec<MovedTag>)> {
-    let mut tags = Vec::new();
-    visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
-        if let Block::HtmlBlock(html) = block
-            && html.kind == 7
-        {
-            let start = html.span.start as usize;
-            let text = source[start..].trim_start_matches([' ', '\t']);
-            tags.push(source.len() - text.len());
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MovedTag<'a> {
+    pub at: usize,
+    pub before: &'a str,
+    pub depth: Option<usize>,
+}
+
+const FOLDS: usize = 16;
+
+struct Joined<'a> {
+    text: String,
+    outside: Vec<MovedTag<'a>>,
+    lines: Vec<(usize, usize)>,
+}
+
+type Settled<'a> = (&'a str, Vec<MovedTag<'a>>, ParserReturn<'a>);
+
+pub fn settle_tag_lines<'a>(
+    allocator: &'a Allocator,
+    mut source: &'a str,
+    mut ret: ParserReturn<'a>,
+    exact_bytes: usize,
+) -> Settled<'a> {
+    let mut outside = Vec::new();
+    let mut read = 0;
+    let mut folds = FOLDS;
+    while let Some(joined) = join_tag_lines(&ret.tag_lines, source, &outside) {
+        if read >= exact_bytes && folds > 0 {
+            if let Some(folded) = fold_tag_lines(allocator, source, &outside) {
+                (source, outside, ret) = folded;
+                folds -= 1;
+                continue;
+            }
+            folds = 0;
         }
-    });
-    if tags.is_empty() {
-        return None;
+        source = allocator.alloc_str(&joined.text);
+        outside = joined.outside;
+        read += source.len();
+        ret = parse_with_attributes(allocator, source);
     }
-    let mut lines = Vec::new();
-    visit(&root.children, source, &mut Vec::new(), &mut |block, containers| {
-        let Block::Paragraph(paragraph) = block else { return };
-        let Some(line_end) = source[paragraph.span.end as usize..].find('\n') else { return };
-        let next = paragraph.span.end as usize + line_end + 1;
-        let next_end = source[next..].find('\n').map_or(source.len(), |at| next + at);
-        if let Some(&tag) = tags.iter().find(|&&tag| (next..next_end).contains(&tag)) {
-            let start = paragraph.span.start as usize;
-            let line_start = source[..start].rfind('\n').map_or(0, |at| at + 1);
-            let before_text = &source[line_start..start];
-            let before_tag = &source[next..tag];
-            let opens_nothing = before_tag.chars().all(|c| matches!(c, ' ' | '\t' | '>'))
-                && before_tag.matches('>').count() <= before_text.matches('>').count();
-            if opens_nothing {
-                let depth = containers_reached(before_tag, containers);
-                lines.push((next, tag, before_text, depth));
+    (source, outside, ret)
+}
+
+fn fold_tag_lines<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    outside: &[MovedTag<'a>],
+) -> Option<Settled<'a>> {
+    let folding = Allocator::default();
+    let found = parse_lines(&folding, source, true).tag_lines;
+    let joined = join_tag_lines(&found, source, outside)?;
+    let source = allocator.alloc_str(&joined.text);
+    let ret = parse_with_attributes(allocator, source);
+    continue_their_blocks(&ret.root, source, &joined.lines).then_some((source, joined.outside, ret))
+}
+
+fn continue_their_blocks(root: &Root<'_>, source: &str, lines: &[(usize, usize)]) -> bool {
+    let mut blocks = Vec::new();
+    visit(&root.children, source, &mut Vec::new(), &mut |block, _| {
+        let span = match block {
+            Block::Paragraph(paragraph) => paragraph.span,
+            Block::Definition(definition) => definition.span,
+            _ => return,
+        };
+        blocks.push((span.start as usize, span.end as usize));
+    });
+    lines.iter().all(|(text, tag)| {
+        blocks.binary_search_by_key(text, |block| block.0).is_ok_and(|at| *tag < blocks[at].1)
+    })
+}
+
+fn join_tag_lines<'a>(
+    lines: &[TagLine],
+    source: &'a str,
+    outside: &[MovedTag<'a>],
+) -> Option<Joined<'a>> {
+    let mut joined = String::with_capacity(source.len());
+    let mut moved = Vec::with_capacity(outside.len() + lines.len());
+    let mut outside = outside.iter().peekable();
+    let mut copy = |joined: &mut String, moved: &mut Vec<_>, part: Range<usize>| {
+        while let Some(tag) = outside.next_if(|tag| tag.at < part.end) {
+            if tag.at >= part.start {
+                moved.push(MovedTag { at: joined.len() + tag.at - part.start, ..*tag });
             }
         }
-    });
-    let mut joined = String::with_capacity(source.len());
-    let mut moved = Vec::new();
-    let copy = |joined: &mut String, moved: &mut Vec<_>, part: Range<usize>| {
-        let known = outside.iter().filter(|tag| part.contains(&tag.at));
-        moved.extend(
-            known.map(|tag| MovedTag { at: joined.len() + tag.at - part.start, ..tag.clone() }),
-        );
         joined.push_str(&source[part]);
     };
     let mut copied = 0;
-    for (next, tag, before_text, depth) in lines {
-        copy(&mut joined, &mut moved, copied..next);
-        joined.extend(before_text.chars().map(|c| if matches!(c, '>' | '\t') { c } else { ' ' }));
-        moved.push(MovedTag { at: joined.len(), before: source[next..tag].to_owned(), depth });
-        copied = tag;
+    let mut prefix = 0..0;
+    let mut text = 0;
+    let mut placed = Vec::with_capacity(lines.len());
+    for line in lines {
+        if prefix.end != line.text {
+            prefix = line_start(source, line.text)..line.text;
+            text = (joined.len() + line.text).saturating_sub(copied);
+        }
+        copy(&mut joined, &mut moved, copied..line.start);
+        joined.extend(source[prefix.clone()].chars().map(blanked));
+        let before = &source[line.start..line.tag];
+        moved.push(MovedTag { at: joined.len(), before, depth: line.depth });
+        if !joined.ends_with(&source[line.start..line.tag]) || line.tag - line.start != prefix.len()
+        {
+            placed.push((text, joined.len()));
+        }
+        copied = line.tag;
     }
     copy(&mut joined, &mut moved, copied..source.len());
-    (joined != source).then_some((joined, moved))
+    (joined != source).then_some(Joined { text: joined, outside: moved, lines: placed })
+}
+
+fn blanked(c: char) -> char {
+    if matches!(c, '>' | '\t') { c } else { ' ' }
+}
+
+pub fn line_start(source: &str, at: usize) -> usize {
+    memchr::memrchr(b'\n', &source.as_bytes()[..at]).map_or(0, |end| end + 1)
 }
 
 pub fn outside_lines(root: &Root<'_>, source: &str, tags: &[MovedTag]) -> Vec<(usize, usize)> {
@@ -89,7 +162,7 @@ pub fn outside_lines(root: &Root<'_>, source: &str, tags: &[MovedTag]) -> Vec<(u
             start += line.len();
             let tag =
                 tags.binary_search_by_key(&at, |tag| tag.at).ok().and_then(|tag| tags[tag].depth);
-            let reached = tag.or_else(|| containers_reached(before, containers));
+            let reached = tag.or_else(|| containers_reached(before, containers.iter().copied()));
             outside = match (outside, tag) {
                 (None, None) => continue,
                 (None, Some(depth)) => Some(depth),
@@ -101,9 +174,12 @@ pub fn outside_lines(root: &Root<'_>, source: &str, tags: &[MovedTag]) -> Vec<(u
     lines
 }
 
-fn containers_reached(before: &str, containers: &[Container]) -> Option<usize> {
+pub fn containers_reached(
+    before: &str,
+    containers: impl Iterator<Item = Container>,
+) -> Option<usize> {
     let mut column = 0;
-    for (depth, container) in containers.iter().enumerate() {
+    for (depth, container) in containers.enumerate() {
         let rest = &before[column..];
         let spaces = rest.len() - rest.trim_start_matches(' ').len();
         match container {
@@ -111,7 +187,7 @@ fn containers_reached(before: &str, containers: &[Container]) -> Option<usize> {
                 column += spaces + 1;
                 column += usize::from(before[column..].starts_with(' '));
             }
-            Container::Item(content) if column + spaces >= *content => column = *content,
+            Container::Item(content) if column + spaces >= content => column = content,
             Container::Other => return None,
             _ => return (spaces < 4 && spaces == rest.len()).then_some(depth),
         }
@@ -119,10 +195,9 @@ fn containers_reached(before: &str, containers: &[Container]) -> Option<usize> {
     None
 }
 
-fn content_column(item: &ListItem<'_>, source: &str) -> usize {
-    let marker = item.marker.start as usize;
-    let line = source[..marker].rfind('\n').map_or(0, |at| at + 1);
-    item.marker.end as usize - line + usize::from(item.padding)
+pub fn content_column(marker: Span, padding: u8, source: &str) -> usize {
+    let line = line_start(source, marker.start as usize);
+    marker.end as usize - line + usize::from(padding)
 }
 
 pub fn visit<'b, 'a>(
@@ -140,7 +215,11 @@ pub fn visit<'b, 'a>(
             }
             Block::List(list) => {
                 for item in &list.children {
-                    containers.push(Container::Item(content_column(item, source)));
+                    containers.push(Container::Item(content_column(
+                        item.marker,
+                        item.padding,
+                        source,
+                    )));
                     visit(&item.children, source, containers, on_block);
                     containers.pop();
                 }

@@ -45,16 +45,22 @@ pub(super) struct Choice<'a> {
     paths: &'a [PathBuf],
     only: Option<&'a HashSet<PathBuf>>,
     flags: &'a WebFlags,
+    taken: &'a HashSet<PathBuf>,
 }
 
 impl<'a> Choice<'a> {
-    pub(super) fn of(prepared: &'a Prepared, flags: &'a WebFlags) -> Self {
+    pub(super) fn of(
+        prepared: &'a Prepared,
+        flags: &'a WebFlags,
+        taken: &'a HashSet<PathBuf>,
+    ) -> Self {
         Self {
             root: &prepared.root,
             tree: &prepared.tree,
             paths: &prepared.paths,
             only: prepared.only.as_ref(),
             flags,
+            taken,
         }
     }
 
@@ -93,7 +99,7 @@ impl<'a> Choice<'a> {
 
     pub(super) fn select(&self, resolver: &fmt::Resolver) -> Result<(Vec<Group>, Vec<PathBuf>)> {
         let passed_by = Mutex::new(Vec::new());
-        let selected = engine::select_groups_past(&self.request(), &|folder| {
+        let mut selected = engine::select_groups_past(&self.request(), &|folder| {
             let passes = resolver.is_listed(folder, true);
             if passes {
                 let mut passed_by = passed_by.lock().unwrap_or_else(PoisonError::into_inner);
@@ -101,6 +107,14 @@ impl<'a> Choice<'a> {
             }
             passes
         })?;
+        if !self.taken.is_empty() {
+            for group in &mut selected {
+                group.files.retain(|path| {
+                    let real = path.canonicalize();
+                    !real.is_ok_and(|real| self.taken.contains(&real))
+                });
+            }
+        }
         let passed_by = passed_by
             .into_inner()
             .unwrap_or_else(PoisonError::into_inner);

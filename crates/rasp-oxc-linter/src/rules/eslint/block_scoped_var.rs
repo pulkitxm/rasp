@@ -207,7 +207,7 @@ fn redeclaration_has_write(
         AstKind::VariableDeclarator(decl) => {
             // An initializer in another catch writes to its catch parameter,
             // even though the declaration also contributes to this hoisted var.
-            return declarator_initializes(decl, symbol_id)
+            return declarator_initializes(decl, symbol_id, span)
                 && (decl.init.is_some()
                     || matches!(
                         ctx.nodes().parent_kind(ctx.nodes().parent_id(node.id())),

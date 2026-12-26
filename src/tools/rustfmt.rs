@@ -391,7 +391,7 @@ impl Project {
         })
     }
 
-    fn scope(&self, files: &[&PathBuf]) -> Scope {
+    fn scope(&self, files: &[&PathBuf]) -> Result<Scope> {
         let folders: BTreeSet<&Path> = files.iter().filter_map(|file| file.parent()).collect();
         let packages: BTreeMap<PathBuf, Rc<toml::Table>> = folders
             .into_iter()
@@ -479,24 +479,27 @@ pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
     })
 }
 
-pub(crate) fn leaves_out(path: &Path) -> bool {
-    std::path::absolute(path).is_ok_and(|path| Project::default().scope(&[&path]).leaves_out(&path))
+pub(crate) fn leaves_out(path: &Path) -> Result<bool> {
+    let Ok(path) = std::path::absolute(path) else {
+        return Ok(false);
+    };
+    Ok(Project::default().scope(&[&path])?.leaves_out(&path))
 }
 
-pub(crate) fn is_left_out(path: &Path) -> bool {
-    is_rust(&path.to_string_lossy()) && (leaves_out(path) || is_opted_out(path))
+pub(crate) fn is_left_out(path: &Path) -> Result<bool> {
+    Ok(is_rust(&path.to_string_lossy()) && (leaves_out(path)? || is_opted_out(path)))
 }
 
-pub(crate) fn in_scope(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+pub(crate) fn in_scope(files: Vec<PathBuf>) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
     let rust: BTreeMap<PathBuf, PathBuf> = files
         .iter()
         .filter(|file| is_rust(&file.to_string_lossy()))
         .filter_map(|file| Some((file.clone(), std::path::absolute(file).ok()?)))
         .collect();
-    let scope = Project::default().scope(&rust.values().collect::<Vec<_>>());
-    files
+    let scope = Project::default().scope(&rust.values().collect::<Vec<_>>())?;
+    Ok(files
         .into_iter()
-        .partition(|file| !rust.get(file).is_some_and(|file| scope.leaves_out(file)))
+        .partition(|file| !rust.get(file).is_some_and(|file| scope.leaves_out(file))))
 }
 
 fn ignored(config: &Config, source: &Path, path: &Path) -> Result<bool> {

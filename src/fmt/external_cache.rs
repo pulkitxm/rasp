@@ -6,12 +6,14 @@ use std::sync::Arc;
 use super::stable::Settled;
 use crate::cache::{Lookup, Pending, ResultCache};
 use crate::config::{FmtConfig, Home};
+use crate::engine::read_bytes;
 use crate::tools::tool_key::Key;
 use crate::tools::{self, Formatter, project_formatter};
 
 pub(super) struct Caches {
     open: Vec<ResultCache>,
     files: HashMap<(Formatter, PathBuf), usize>,
+    settings: tools::SettingsKeys,
 }
 
 pub(super) enum Cached {
@@ -19,11 +21,18 @@ pub(super) enum Cached {
     Miss(Option<Pending>),
 }
 
+pub(super) enum Found {
+    Clean,
+    Known(Settled, Vec<u8>),
+    New(Option<Pending>, Option<Vec<u8>>),
+}
+
 impl Caches {
     pub(super) fn none() -> Self {
         Self {
             open: Vec::new(),
             files: HashMap::new(),
+            settings: tools::SettingsKeys::default(),
         }
     }
 
@@ -72,11 +81,26 @@ impl Caches {
             .and_then(|index| self.open.get(*index))
     }
 
-    pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Cached {
-        let Some((results, key)) = self.get(tool, path).zip(entry(tool, path, rel)) else {
-            return Cached::Miss(None);
-        };
-        cached(results.lookup_covering(path, &key, &Settled::covers))
+    pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Found {
+        let found = self
+            .get(tool, path)
+            .and_then(|results| {
+                let settings = self.settings.of(path)?;
+                let key = entry(tool, path, rel)?;
+                Some(results.lookup_covering(path, (&key, settings), &Settled::covers))
+            })
+            .unwrap_or(Lookup::Miss(None));
+        match found {
+            Lookup::Hit((settled, content)) => match settled.known_for(content) {
+                Settled::Clean => Found::Clean,
+                settled => known(settled, content, read_bytes(path)),
+            },
+            Lookup::Miss(Some(mut pending)) => {
+                let bytes = pending.take_bytes();
+                Found::New(Some(pending), Some(bytes))
+            }
+            Lookup::Miss(None) => Found::New(None, read_bytes(path)),
+        }
     }
 
     pub(super) fn lookup_text(
@@ -89,7 +113,10 @@ impl Caches {
         let Some((results, key)) = self.get(tool, path).zip(entry(tool, path, rel)) else {
             return Cached::Miss(None);
         };
-        cached(results.lookup_text(&key, text, &Settled::covers))
+        match results.lookup_text(&key, text, &Settled::covers) {
+            Lookup::Hit((settled, content)) => Cached::Known(settled.known_for(content)),
+            Lookup::Miss(pending) => Cached::Miss(pending),
+        }
     }
 
     pub(super) fn store(
@@ -102,7 +129,12 @@ impl Caches {
         if tool == Formatter::Rubocop && !tools::ruby::is_from_rubocop(path) {
             return;
         }
-        if let (Some(results), Some(pending)) = (self.get(tool, path), pending) {
+        if let (Some(results), Some(pending)) = (self.get(tool, path), pending)
+            && !tools::asked_the_project(path)
+            && self
+                .settings
+                .still_hold(&tools::SettingsKeys::default(), path)
+        {
             results.store(pending, settled);
         }
     }
@@ -116,13 +148,10 @@ fn entry<'a>(tool: Formatter, path: &Path, rel: &'a str) -> Option<Cow<'a, str>>
     Some(Cow::Owned(format!("{rel}\n{settings:032x}")))
 }
 
-fn cached(found: Lookup<(Settled, u128)>) -> Cached {
-    match found {
-        Lookup::Hit((settled, content)) => Cached::Known(settled.known_for(content)),
-        Lookup::Miss(pending) => Cached::Miss(pending.map(|mut pending| {
-            pending.release_bytes();
-            pending
-        })),
+fn known(settled: Settled, content: u128, bytes: Option<Vec<u8>>) -> Found {
+    match bytes {
+        Some(bytes) if crate::cache::content(&bytes) == content => Found::Known(settled, bytes),
+        bytes => Found::New(None, bytes),
     }
 }
 
@@ -159,7 +188,10 @@ fn namespace(
             key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
         }
-        Formatter::Gofmt | Formatter::Terraform | Formatter::Buf => return None,
+        Formatter::Gofmt => {}
+        #[cfg(feature = "sql")]
+        Formatter::Sqruff => {}
+        Formatter::Terraform | Formatter::Buf => return None,
         Formatter::ClangFormat => {
             const CONFIGS: [&str; 2] = [".clang-format", "_clang-format"];
             key.ancestors(files, &CONFIGS)?;
@@ -213,8 +245,25 @@ fn namespace(
             return key.finish(&name(formatter), tools::rubocop::options_load_more);
         }
         Formatter::Dart => return Some(crate::cache::namespace(&name(formatter), &[])),
-        #[cfg(feature = "sql")]
-        Formatter::Sqruff => return None,
     }
     key.finish(&name(formatter), |_, _| false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Found, Settled, known};
+
+    #[test]
+    fn a_file_saved_after_its_lookup_is_formatted_as_it_is_now() {
+        let settled = |seen: &[u8]| {
+            let becomes = Settled::Becomes {
+                text: "new".to_owned(),
+                seen: vec![crate::cache::content(seen)],
+            };
+            let bytes = Some(b"old".to_vec());
+            known(becomes, crate::cache::content(seen), bytes)
+        };
+        assert!(matches!(settled(b"old"), Found::Known(_, bytes) if bytes == b"old"));
+        assert!(matches!(settled(b"other"), Found::New(None, Some(bytes)) if bytes == b"old"));
+    }
 }

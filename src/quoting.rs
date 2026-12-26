@@ -415,6 +415,7 @@ struct Scanner<'a> {
     depth: usize,
     last: Option<usize>,
     has_no_more_slashes: bool,
+    name: (usize, usize),
 }
 
 struct Tag<'a> {
@@ -468,6 +469,7 @@ impl<'a> Scanner<'a> {
             depth: 0,
             last: None,
             has_no_more_slashes: false,
+            name: (0, 0),
         }
     }
 
@@ -758,17 +760,19 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    fn is_inside_a_name(&self, at: usize) -> bool {
-        self.bytes
-            .get(..at)
-            .unwrap_or_default()
+    fn is_inside_a_name(&mut self, at: usize) -> bool {
+        let (known, read) = self.name;
+        let (known, read) = if read <= at { (known, read) } else { (0, 0) };
+        let new = self.bytes.get(read..at).unwrap_or_default();
+        let ends =
+            |byte: &u8| !(byte.is_ascii_alphanumeric() || b"_$".contains(byte) || !byte.is_ascii());
+        let start = new
             .iter()
-            .rev()
-            .take_while(|byte| {
-                byte.is_ascii_alphanumeric() || b"_$".contains(byte) || !byte.is_ascii()
-            })
-            .last()
-            .is_some_and(|first| !first.is_ascii_digit() && *first != b'$')
+            .rposition(ends)
+            .map_or(known, |end| read + end + 1);
+        self.name = (start, at);
+        let first = self.bytes.get(start..at).and_then(<[u8]>::first);
+        first.is_some_and(|first| !first.is_ascii_digit() && *first != b'$')
     }
 
     fn dollar_string(&mut self, at: usize) -> Option<usize> {

@@ -162,6 +162,10 @@ impl PythonFiles<'_> {
         Vec::new()
     }
 
+    pub(crate) fn markdown_named_as_python(&self) -> std::collections::HashSet<PathBuf> {
+        std::collections::HashSet::new()
+    }
+
     pub(crate) fn format(self, _: &mut (dyn std::io::Write + Send)) -> Result<Formatted> {
         Ok(Formatted::default())
     }

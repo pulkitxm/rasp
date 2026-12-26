@@ -16,7 +16,9 @@ impl Seat {
     fn take_free() -> Option<Self> {
         let taken = TAKEN.fetch_add(1, Ordering::Relaxed);
         let seat = Self;
-        (taken < crate::fmt::worker_threads()).then_some(seat)
+        let is_free = taken < crate::fmt::worker_threads()
+            && rasp_write::stack::fits_another(taken, crate::fmt::STACK_SIZE);
+        is_free.then_some(seat)
     }
 
     fn is_needed() -> bool {

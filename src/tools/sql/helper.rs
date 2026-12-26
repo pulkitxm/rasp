@@ -19,7 +19,7 @@ pub(super) struct Helper {
 }
 
 enum Told {
-    Reply(Reply, Learned),
+    Reply(Box<(Reply, Learned)>),
     Panicked(String),
     Ended,
 }
@@ -57,7 +57,7 @@ impl Open {
 }
 
 pub(super) enum Outcome {
-    Answered(Reply, Learned),
+    Answered(Box<(Reply, Learned)>),
     Panicked(String),
     Stopped(Stopped),
     Ended,
@@ -159,7 +159,8 @@ impl Helper {
     }
 
     pub(super) fn ask(&self, request: &Request, limits: Limits) -> Outcome {
-        let warms = limits.is_short() && !matches!(request.work, Work::Scope { .. });
+        let warms =
+            limits.is_short() && !matches!(request.work, Work::Scope { .. } | Work::Settings);
         let folder = request.path().parent().map(PathBuf::from);
         let folder = folder.filter(|folder| warms && !lock(&self.warm).contains(folder));
         if let Some(folder) = folder {
@@ -183,7 +184,7 @@ impl Helper {
             return Outcome::Ended;
         }
         match (answer.recv(), question.finish()) {
-            (Ok(Told::Reply(reply, learned)), _) => Outcome::Answered(reply, learned),
+            (Ok(Told::Reply(answer)), _) => Outcome::Answered(answer),
             (_, Err(stopped)) => Outcome::Stopped(stopped),
             (Ok(Told::Panicked(reason)), _) => Outcome::Panicked(reason),
             (Ok(Told::Ended), _) => Outcome::Ended,
@@ -244,7 +245,7 @@ fn tell_answers(replies: &mut BufReader<impl Read>, open: &Mutex<Open>) -> Optio
                 let asker = open.running.remove(&id)?;
                 open.start_the_next();
                 drop(open);
-                drop(asker.tell.send(Told::Reply(reply, learned)));
+                drop(asker.tell.send(Told::Reply(Box::new((reply, learned)))));
             }
         }
     }
@@ -417,8 +418,10 @@ mod tests {
         answers
             .iter()
             .map(|answer| match answer.recv() {
-                Ok(Told::Reply(Reply::Text(text), _)) => text,
-                Ok(Told::Reply(other, _)) => panic!("{other:?}"),
+                Ok(Told::Reply(answer)) => match answer.0 {
+                    Reply::Text(text) => text,
+                    other => panic!("{other:?}"),
+                },
                 Ok(Told::Panicked(reason)) => format!("panicked: {reason}"),
                 Ok(Told::Ended) => "ended".to_owned(),
                 Err(_) => "never started".to_owned(),

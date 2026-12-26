@@ -475,7 +475,7 @@ fn lint_cached(
         } else {
             format!("{rel}:unsearched")
         };
-        match results.lookup(file, &name, |cached: &Cached| {
+        match results.lookup(file, (&name, 0), |cached: &Cached| {
             stamps.digest(&cached.watched) == cached.digest
                 && twin(file) == cached.twin
                 && tidy.has_the_same_includes(&rel, cached)
@@ -524,7 +524,9 @@ fn lint_cached(
                     twin: twin(&root.join(&rel)),
                     incomplete: run.failure,
                 };
-                results.store(pending, &cached);
+                if pending.still_holds(&root.join(&rel)) {
+                    results.store(pending, &cached);
+                }
                 cached.found
             }
             _ => run.found,

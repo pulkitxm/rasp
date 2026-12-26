@@ -24,7 +24,7 @@ use ruff_text_size::TextRange;
 use ruff_workspace::resolver::{Project, ResolvedFile, RootProject};
 
 use crate::args::ConfigArguments;
-use crate::cache::{Cache, PackageCacheMap, PackageCaches};
+use crate::cache::{self, Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
 use crate::discover::project_files_in_path;
 use crate::linked::{Linked, Unwritten, is_excluded};
@@ -119,6 +119,7 @@ pub(crate) fn check(
             &package_roots,
             &resolver,
             root_project.project.settings.linter.preview,
+            cache::lint_settings,
         ))
     } else {
         None

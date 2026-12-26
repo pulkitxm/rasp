@@ -175,7 +175,7 @@ fn source_type(path: &Path) -> SourceType {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext {
         "gjs" | "gts" => SourceType::ts(),
-        _ => SourceType::from_path(path).map_or_else(
+        _ => oxc_linter::loader::source_type(path).map_or_else(
             |_| SourceType::tsx(),
             |st| {
                 if st.is_javascript() {
@@ -295,6 +295,7 @@ fn code_of(path: &Path, source: &str) -> Code {
 
 pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)> {
     let allocator = Allocator::default();
+    let source = shallow(path, source, &[source_type(path)]);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut finder = AliasFinder::default();
     finder.visit_program(&ret.program);
@@ -548,6 +549,16 @@ fn starts_at_module_scope(expression: &Expression<'_>) -> bool {
     }
 }
 
+fn shallow<'s>(path: &Path, source: &'s str, kinds: &[SourceType]) -> &'s str {
+    let too_deep =
+        |kind: &SourceType| crate::nesting::script_too_deep(source.as_bytes(), kind.is_jsx());
+    let Some(reason) = kinds.iter().find_map(too_deep) else {
+        return source;
+    };
+    crate::deadcode::too_deep(path, &reason);
+    ""
+}
+
 pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
     if path
         .extension()
@@ -556,6 +567,7 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
         return true;
     }
     let allocator = Allocator::default();
+    let raw = shallow(path, raw, &[source_type(path)]);
     let ret = Parser::new(&allocator, raw, source_type(path)).parse();
     ret.program.body.iter().any(|statement| match statement {
         Statement::VariableDeclaration(declaration) => declaration
@@ -583,18 +595,19 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
             ..Module::default()
         };
     }
+    let source = shallow(path, &source, &[kind, other]);
     let (allocator, spare) = (Allocator::default(), Allocator::default());
-    let mut ret = Parser::new(&allocator, &source, kind).parse();
-    let mut is_broken = blocks::stops_early(&ret, &source);
+    let mut ret = Parser::new(&allocator, source, kind).parse();
+    let mut is_broken = blocks::stops_early(&ret, source);
     if is_broken && kind != other {
-        let again = Parser::new(&spare, &source, other).parse();
-        if !blocks::stops_early(&again, &source) {
+        let again = Parser::new(&spare, source, other).parse();
+        if !blocks::stops_early(&again, source) {
             (ret, is_broken) = (again, false);
         }
     }
     let mut module = Module {
         digest: crate::cache::content(raw.as_bytes()),
-        lines: line_starts(&source),
+        lines: line_starts(source),
         named,
         broken: is_broken
             .then(|| ret.diagnostics.last().map(ToString::to_string))
@@ -620,10 +633,10 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     };
     collector.visit_program(program);
     if !is_script {
-        outside_scripts(program, raw, &source, &mut collector.uses);
+        outside_scripts(program, raw, source, &mut collector.uses);
     }
-    references(program, &source, &mut module);
-    declarations(program, &source, &mut module, &collector.uses);
+    references(program, source, &mut module);
+    declarations(program, source, &mut module, &collector.uses);
     module.imports.extend(collector.imports);
     module.globs = collector.globs;
     for import in module.imports.extract_if(.., |i| {
@@ -2171,6 +2184,7 @@ fn named_value<'e, 'a>(
 
 pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
     let allocator = Allocator::default();
+    let source = shallow(path, source, &[source_type(path)]);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let program = &ret.program;
     let mut constants: HashMap<&str, &Expression<'_>> = HashMap::new();

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::Path;
 use std::str::FromStr as _;
 
@@ -70,15 +70,35 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
     Ok(settings)
 }
 
-pub(super) fn sorted(settings: &Settings) -> BTreeMap<&str, String> {
-    let written = |value: &Value| match value {
-        Value::Map(section) => format!("{:?}", sorted(section)),
-        value => format!("{value:?}"),
-    };
-    let settings = settings.iter();
-    settings
-        .map(|(key, value)| (key.as_str(), written(value)))
-        .collect()
+pub(crate) fn hash_of(settings: &Settings) -> u128 {
+    let mut text = String::new();
+    describe_map(settings, &mut text);
+    twox_hash::XxHash3_128::oneshot(text.as_bytes())
+}
+
+fn describe_map(map: &Settings, text: &mut String) {
+    let mut entries: Vec<_> = map.iter().collect();
+    entries.sort_unstable_by_key(|(name, _)| *name);
+    text.push('{');
+    for (name, value) in entries {
+        _ = write!(text, "{name:?}:");
+        describe(value, text);
+    }
+    text.push('}');
+}
+
+fn describe(value: &Value, text: &mut String) {
+    match value {
+        Value::Map(map) => describe_map(map, text),
+        Value::Array(values) => {
+            text.push('[');
+            for value in values {
+                describe(value, text);
+            }
+            text.push(']');
+        }
+        value => _ = write!(text, "{value:?},"),
+    }
 }
 
 pub(super) fn sets_dialect(settings: &Settings) -> bool {
@@ -662,6 +682,23 @@ pub(super) fn check(settings: &Settings) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use sqruff_lib::core::config::FluffConfig;
+
+    use super::{Settings, Value, describe};
+
+    fn described(names: impl Iterator<Item = i32>) -> String {
+        let nested: Settings = names
+            .map(|name| (name.to_string(), Value::Int(name)))
+            .collect();
+        let mut text = String::new();
+        describe(&Value::Array(vec![Value::Map(nested)]), &mut text);
+        text
+    }
+
+    #[test]
+    fn settings_are_described_in_one_order() {
+        assert_eq!(described(0..50), described((0..50).rev()));
+        assert_ne!(described(0..50), described(0..49));
+    }
 
     #[test]
     fn the_defaults_of_sqruff_are_accepted() {

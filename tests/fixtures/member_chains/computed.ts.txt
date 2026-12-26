@@ -1,0 +1,6 @@
+value =
+  object[0]!.property0[1]!.property1[2]!.property2[3]!.property3[4]!
+    .property4[5]!.property5[6]!.property6[7]!.property7[8]!.property8[9]!
+    .property9[10]!.property10[11]!.property11[12]!.property12[13]!
+    .property13[14]!.property14[15]!.property15[16]!.property16[17]!
+    .property17[18]!.property18[19]!.property19;

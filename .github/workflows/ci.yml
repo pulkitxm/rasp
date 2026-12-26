@@ -89,6 +89,9 @@ jobs:
         if: matrix.part == 1
         timeout-minutes: 10
         run: cargo test --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --doc --no-fail-fast
+      - name: Test the vendored Markdown parser
+        if: matrix.part == 1
+        run: cargo test --locked -p rasp-oxc-formatter-markdown --lib
       - name: Test the GitHub App token step
         if: matrix.part == 1
         shell: bash
@@ -451,6 +454,10 @@ jobs:
           cat "$RUNNER_TEMP/speed.txt"
           sed 's/^/    /' "$RUNNER_TEMP/speed.txt" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
+      - name: Hard inputs take instructions in proportion to their size
+        env:
+          RASP_LINEAR_TIME: ${{ github.workspace }}/target/release/rasp
+        run: cargo test --locked --test hard_inputs -- --ignored --skip every_case
 
   versions:
     name: Versions match

@@ -9,10 +9,11 @@ use oxc_diagnostics::DiagnosticSender;
 use crate::{DirectivesStore, Linter, RuleTimingStore, suppression::DiffManager};
 
 mod runtime;
+mod switches;
 use runtime::Runtime;
 pub use runtime::{
     OsFileSystem, RuntimeFileSystem, SeeMessages, may_fix, messages_are_seen, not_written,
-    on_unread_file, see_messages, see_messages_with, tell_of_unread_file,
+    on_unread_file, refuse_scripts_with, see_messages, see_messages_with, tell_of_unread_file,
 };
 #[derive(Clone)]
 pub struct LintServiceOptions {

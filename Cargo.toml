@@ -18,6 +18,7 @@ members = [
   "crates/rasp-cfamily",
   "crates/rasp-dart",
   "crates/rasp-ci",
+  "crates/rasp-diff",
   "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-infra",
@@ -73,6 +74,7 @@ rasp-cfamily = { version = "=0.1.6", path = "crates/rasp-cfamily" }
 rasp-dart = { version = "=0.1.6", path = "crates/rasp-dart" }
 rasp-ci = { version = "=0.1.6", path = "crates/rasp-ci" }
 rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
+rasp-diff = { version = "=0.1.6", path = "crates/rasp-diff" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
 rasp-infra = { version = "=0.1.6", path = "crates/rasp-infra" }
 rasp-ruby = { version = "=0.1.6", path = "crates/rasp-ruby" }

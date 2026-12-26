@@ -620,6 +620,16 @@ fn i18n_project(args: &Value) -> Result<(PathBuf, config::Config), ToolError> {
     Ok((root, config))
 }
 
+fn checked(
+    root: &Path,
+    config: &config::Config,
+    usage: bool,
+) -> Result<i18n::check::Report, ToolError> {
+    crate::fmt::on_large_stacks(|| i18n::check::run(root, config, usage))
+        .flatten()
+        .map_err(|error| fail(&error))
+}
+
 fn tool_i18n_check(args: &Value) -> ToolResult {
     let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
@@ -628,7 +638,7 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
         None | Some(Value::Null) => true,
         Some(_) => bool_arg(args, "usage")?,
     };
-    let report = i18n::check::run(&root, &config, usage).map_err(|e| fail(&e))?;
+    let report = checked(&root, &config, usage)?;
     Ok(json!({
         "diagnostics": report.outcome.diagnostics,
         "errors": report.outcome.count(Severity::Error),
@@ -642,7 +652,7 @@ fn tool_i18n_missing(args: &Value) -> ToolResult {
     let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
     let (root, config) = i18n_project(args)?;
-    let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
+    let report = checked(&root, &config, false)?;
     let scope = i18n::translate::Scope {
         untranslated: bool_arg(args, "include_untranslated")?,
         fuzzy: true,
@@ -687,7 +697,7 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let _checking = one_check();
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     crate::keep::forget();
-    let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
+    let report = checked(&root, &config, false)?;
     let scope = i18n::translate::Scope {
         untranslated: true,
         fuzzy: true,

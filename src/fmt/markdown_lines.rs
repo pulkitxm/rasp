@@ -55,14 +55,24 @@ pub(super) fn item_column(line: &str) -> Option<usize> {
 }
 
 pub(super) fn code_spans(line: &str) -> Vec<Range<usize>> {
-    let run = |from: usize| {
-        let start = from + line.get(from..)?.find('`')?;
+    code_spans_before(line, line.len())
+}
+
+pub(super) fn in_code_span(line: &str, at: usize) -> bool {
+    code_spans_before(line, at)
+        .last()
+        .is_some_and(|span| span.contains(&at))
+}
+
+fn code_spans_before(line: &str, most: usize) -> Vec<Range<usize>> {
+    let run = |from: usize, to: usize| {
+        let start = from + line.get(from..to)?.find('`')?;
         let ticks = line.get(start..)?;
         Some(start..start + ticks.len() - ticks.trim_start_matches('`').len())
     };
     let mut spans = Vec::new();
     let mut at = 0;
-    while let Some(mut open) = run(at) {
+    while let Some(mut open) = run(at, most) {
         let before = line.get(..open.start).unwrap_or_default();
         let slashes = before.len() - before.trim_end_matches('\\').len();
         open.start += slashes % 2;
@@ -70,7 +80,7 @@ pub(super) fn code_spans(line: &str) -> Vec<Range<usize>> {
         if open.is_empty() {
             continue;
         }
-        let close = std::iter::successors(run(at), |close| run(close.end))
+        let close = std::iter::successors(run(at, line.len()), |close| run(close.end, line.len()))
             .find(|close| close.len() == open.len());
         at = close.map_or(line.len(), |close| close.end);
         spans.push(open.start..at);

@@ -1,4 +1,4 @@
-use oxc_markdown_parser::unicode::is_whitespace;
+use crate::parser::unicode::is_whitespace;
 
 use super::{
     ast::{Kind, NO_OFFSET, Node, Position},

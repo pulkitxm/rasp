@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{Read as _, Write};
 use std::ops::Range;
@@ -585,6 +585,9 @@ fn is_fragment(code: &str) -> bool {
         return false;
     }
     let code = &*ruff_python_trivia::textwrap::dedent(code);
+    if depth::is_too_deep(code, depth::Syntax::Python, crate::nesting::fmt_levels()) {
+        return false;
+    }
     ruff_python_parser::parse_module(code).is_ok_and(|parsed| {
         parsed.syntax().body.iter().any(|statement| {
             let value = match statement {
@@ -1011,17 +1014,12 @@ pub(crate) struct Formatted {
     pub(crate) repeatable: bool,
 }
 
-fn is_script(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext == "py" || ext == "pyi")
-}
-
 fn named_markdown(name: Option<&OsStr>) -> bool {
     name.is_some_and(|name| name.as_encoded_bytes().ends_with(b".md"))
 }
 
-fn exceeds_depth(path: &Path, text: &str) -> bool {
-    is_script(path) && depth::is_too_deep(text, depth::Syntax::Python)
+fn exceeds_depth(source: &str) -> bool {
+    depth::is_too_deep(source, depth::Syntax::Python, crate::nesting::fmt_levels())
 }
 
 impl Session {
@@ -1049,21 +1047,34 @@ impl PythonFiles<'_> {
         self.files.reach()
     }
 
+    pub(crate) fn markdown_named_as_python(&self) -> HashSet<PathBuf> {
+        let named = self.files.markdown_named_as_python();
+        named
+            .iter()
+            .filter_map(|path| path.canonicalize().ok())
+            .collect()
+    }
+
+    fn is_ruffs(&self) -> impl Fn(&Path) -> bool + use<> {
+        let named = self.files.markdown_named_as_python();
+        move |path| !named_markdown(path.file_name()) || named.contains(path)
+    }
+
     pub(crate) fn sources(&self) -> Vec<PathBuf> {
+        let is_ruffs = self.is_ruffs();
         self.files
             .formattable()
             .map(|(path, _)| path)
-            .filter(|path| {
-                !named_markdown(path.file_name())
-                    && path.extension().is_none_or(|ext| ext != "toml")
-            })
+            .filter(|path| is_ruffs(path))
+            .filter(|path| path.extension().is_none_or(|ext| ext != "toml"))
             .map(Path::to_path_buf)
             .collect()
     }
 
     pub(crate) fn format(self, out: &mut (dyn Write + Send)) -> Result<Formatted> {
+        let is_ruffs = self.is_ruffs();
         let mut files = self.files;
-        files.retain(|path| !named_markdown(path.file_name()));
+        files.retain(is_ruffs);
         format_found(files, out)
     }
 }
@@ -1338,6 +1349,9 @@ fn check(
     reach: Option<&mut Option<Reach>>,
 ) -> Result<ExitStatus> {
     crate::child::watch_signals();
+    ruff::refuse_sources_with(|source| {
+        crate::nesting::python_too_deep(source).map(|reason| format!("{reason}, too deep to lint"))
+    });
     let hooks = ruff::Hooks { findings, reach };
     let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();

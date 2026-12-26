@@ -457,8 +457,8 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Ci(Later(args))) => crate::ci::run(args),
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
-        Some(Command::Deadcode(args)) => crate::deadcode::run(&args),
-        Some(Command::Doctor(args)) => crate::doctor::run(&args),
+        Some(Command::Deadcode(args)) => fmt::on_large_stacks(|| crate::deadcode::run(&args))?,
+        Some(Command::Doctor(args)) => fmt::on_large_stacks(|| crate::doctor::run(&args))?,
         Some(Command::Watch(args)) => crate::watch::run(&args),
         Some(Command::Cache {
             command: CacheCommand::Clean { all },
@@ -467,7 +467,7 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
             command: CacheCommand::Stats { all, json },
         }) => cache_stats(all, json),
         Some(Command::Daemon { command }) => daemon::command(&command),
-        Some(Command::I18n { command }) => i18n::command(command),
+        Some(Command::I18n { command }) => fmt::on_large_stacks(|| i18n::command(command))?,
         Some(Command::Audit { command }) => crate::audit::command(command),
     }
 }
@@ -1388,6 +1388,13 @@ fn combine(codes: &[u8]) -> ExitCode {
 
 const DENY_WARNINGS: &str = "--deny-warnings";
 
+fn started<E>(script: Result<oxlint::Invocation, E>) -> Result<Result<oxlint::Invocation, E>> {
+    if let Ok(script) = &script {
+        script.start_threads()?;
+    }
+    Ok(script)
+}
+
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let raw = fmt_output::apart(raw, fmt_output::LINT_LETTERS);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
@@ -1424,14 +1431,13 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
-    let ruff = python::parse(python::Mode::Check, &ruff_rest, &setup.overrides);
-    let ruff = match ruff {
+    let ruff = match python::parse(python::Mode::Check, &ruff_rest, &setup.overrides) {
         Ok(python) if python.stdin => return lint_input(setup, python, to_file),
         Err(error) if names_input(&setup.extras.rest) => error.exit(),
         parsed => parsed,
     };
     oxlint::leave_out(setup.home.config.files.vendored);
-    let script = oxlint::parse(&script_rest);
+    let script = started(oxlint::parse(&script_rest))?;
     let (ruff, script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let found = setup.languages(std::slice::from_ref(&setup.cwd));
@@ -1558,7 +1564,6 @@ fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<Path
 }
 
 const NAMED_AT_ONCE: usize = 3;
-const UNUSABLE_NAME: &str = "its name is not UTF-8";
 
 fn tell_unlintable(setup: &Setup) -> Result<()> {
     let unlintable: BTreeSet<PathBuf> = named(&setup.extras.rest, &setup.cwd)
@@ -1571,15 +1576,6 @@ fn tell_unlintable(setup: &Setup) -> Result<()> {
                 && matches!(python_script(path), Ok(false))
         })
         .collect();
-    let (unlintable, unreadable): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) =
-        unlintable.into_iter().partition(|path| {
-            path.to_str().is_some()
-                || tools::linter(Path::new(path.to_string_lossy().as_ref())).is_none()
-        });
-    for path in &unreadable {
-        let error = std::io::Error::other(UNUSABLE_NAME);
-        crate::skipped::unread(path, &error);
-    }
     for path in &unlintable {
         crate::skipped::asked(path, crate::skipped::NO_LINTER);
     }
@@ -1849,8 +1845,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
         {
             crate::left_out::python_file(&starts, &path);
         }
-        let has_unusable_name = !lintable && tools::has_unusable_name(&path);
-        if !(lintable || has_unusable_name)
+        if !lintable
             || !(regular || path.is_file())
             || tools::is_left_out(&starts, &path)
             || (is_link && tools::ruby::excludes_link(&setup.root, &path))
@@ -1866,12 +1861,6 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             .as_ref()
             .is_some_and(|selected| !selected.contains(&real))
         {
-            continue;
-        }
-        if has_unusable_name {
-            if !starts.contains(path.as_path()) {
-                crate::skipped::report(&path, &UNUSABLE_NAME);
-            }
             continue;
         }
         let renamed =
@@ -3279,9 +3268,9 @@ fn say_too_deep(paths: &[PathBuf], level: LogLevel) -> Result<()> {
     for path in paths {
         writeln!(
             err,
-            "error: Failed to format {}: nested more than {} levels deep, too deep to format",
+            "error: Failed to format {}: {}, too deep to format",
             path.strip_prefix(&cwd).unwrap_or(path).display(),
-            fmt::depth::MAX_NESTING
+            crate::nesting::fmt_reason()
         )?;
     }
     Ok(())
@@ -3473,9 +3462,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         Ok(run) => run.find().map(|found| (run, found)),
         Err(error) => Err(anyhow::anyhow!("{error:#}")),
     });
-    if let Some(Ok((_, found))) = &found {
-        crate::left_out::read_by_ruff(&found.sources(), &prepared.ruff_args);
-    }
+    let taken = left_to_ruff(found.as_ref(), &prepared);
     let mut blocks = if stdin || only_plain_files {
         python::Blocks::default()
     } else {
@@ -3509,7 +3496,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
                 )
             })
         };
-        let choice = Choice::of(&prepared, &flags);
+        let choice = Choice::of(&prepared, &flags, &taken);
         let early = native && flags.dry() && prepared.memory.is_some();
         let (formatted, chosen) = beside(early.then_some(|| choice.make()), format);
         begun = chosen;
@@ -3522,6 +3509,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             selected: None,
             begun,
             blocks,
+            taken,
         };
         let known = known.zip(ruff.as_ref());
         let remember = again::remember_format(&mut prepared, &codes, files.chosen(), known);
@@ -3529,6 +3517,17 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         codes.push(remembering(remember, format, again::with_left_out)?);
     }
     Ok(combine(&codes))
+}
+
+fn left_to_ruff(
+    found: Option<&Result<(&ruff_capture::Run, python::PythonFiles<'_>)>>,
+    prepared: &Prepared,
+) -> HashSet<PathBuf> {
+    let Some(Ok((_, found))) = found else {
+        return HashSet::new();
+    };
+    crate::left_out::read_by_ruff(&found.sources(), &prepared.ruff_args);
+    found.markdown_named_as_python()
 }
 
 fn ruff_report(
@@ -3572,6 +3571,7 @@ struct Picked {
 struct Files {
     selected: Option<Picked>,
     begun: Option<Chosen>,
+    taken: HashSet<PathBuf>,
     blocks: python::Blocks,
 }
 
@@ -3780,7 +3780,7 @@ fn native_report(
     files: Files,
 ) -> Result<Native> {
     let level = flags.level();
-    let choice = Choice::of(prepared, flags);
+    let choice = Choice::of(prepared, flags, &files.taken);
     let (resolver, selected) = match files.begun {
         Some(chosen) => {
             let (resolver, selected, _) = chosen?;
@@ -3902,7 +3902,7 @@ fn format_stdin(
         if !flags.dry() {
             rasp_write::stdout().lock().write_all(&bytes)?;
         }
-        if ignored || fmt::skips_the_name(&rel) || fmt::left_out(root, &rel, resolver) {
+        if ignored || fmt::skips_the_name(&rel) || fmt::left_out(root, &rel, resolver)? {
             return Ok(0);
         }
         if flags.dry() {
