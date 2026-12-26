@@ -238,8 +238,8 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    let read = Some(read.as_ref());
-    put(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)
+    let (read, contents) = (Some(read.as_ref()), contents.as_ref());
+    once_a_file_is_free(|| put(&Rooms::default(), path, read, contents, EVERY_NAME))
         .map(drop)
         .inspect_err(|_| note_unsaved(path))
 }

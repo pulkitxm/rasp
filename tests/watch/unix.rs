@@ -205,6 +205,36 @@ fn a_file_that_a_run_saw_in_between_two_equal_saves_is_checked_again() {
     assert!(is_clean(&watch.seen), "{:#?}", watch.seen);
 }
 
+const IN_BETWEEN: &str = r#"{"comments":[{"file":"a.sh","line":1,"endLine":1,"column":1,"endColumn":2,"level":"warning","code":2034,"message":"in between","fix":null}]}"#;
+
+#[test]
+fn a_file_saved_again_with_the_same_text_during_a_run_is_checked_again() {
+    let project = Project::new(&[("a.sh", "echo 1\n")]);
+    let tool = fake(
+        &project,
+        "shellcheck",
+        &format!(
+            "if grep -q 2 a.sh && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\nsleep 5\necho '{IN_BETWEEN}'\nexit 1\nfi\necho '{{\"comments\":[]}}'"
+        ),
+    );
+    let ran = project.outside().join("shellcheck.ran");
+    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
+    drop(watch.whole_project());
+    project.write("a.sh", "echo 2\n");
+    let end = Instant::now() + Duration::from_secs(30);
+    while !ran.exists() {
+        assert!(Instant::now() < end, "the linter never ran");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let copy = project.outside().join("copy.sh");
+    std::fs::write(&copy, "echo 2\n").unwrap();
+    std::fs::rename(&copy, project.path("a.sh")).unwrap();
+    let after = watch.until(|summary| !summary.has("still linting"));
+    assert!(after.has(" 0 remaining"), "{after:?}");
+    let nothing = watch.quiet(Duration::from_secs(1));
+    assert!(nothing.is_empty(), "{nothing:?}");
+}
+
 #[test]
 fn a_change_during_a_run_is_not_missed() {
     let project = Project::new(&[("a.sh", "echo 1\n"), ("b.js", "let b;\n")]);

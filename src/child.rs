@@ -619,6 +619,10 @@ fn read(mut child: ProcessTree, cancelled: &AtomicBool) -> std::io::Result<Optio
     }))
 }
 
+#[cfg_attr(
+    not(unix),
+    expect(clippy::unnecessary_wraps, reason = "it can fail on Unix")
+)]
 pub(crate) fn end(child: &mut ProcessTree) -> std::io::Result<()> {
     #[cfg(unix)]
     if let Ok(pid) = i32::try_from(child.id()).map(nix::unistd::Pid::from_raw) {
@@ -966,15 +970,17 @@ pub(crate) fn clean_up_after_ctrl_c() {
 
 pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     watch_signals();
-    let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut child = crate::tools::managed::spawn(
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-    )?;
-    _ = running.insert(child.id());
-    drop(running);
+    let command = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = rasp_write::once_a_program_can_start(|| {
+        let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
+        let child = crate::tools::managed::spawn_now(command)?;
+        _ = running.insert(child.id());
+        drop(running);
+        Ok(child)
+    })?;
     let output = drain_both(&mut child).and_then(|(stdout, stderr)| {
         let status = child.wait();
         let stdout = stdout.join().unwrap_or_default();
@@ -1080,20 +1086,28 @@ fn start(
     confined: Option<&Confined>,
     slot: u64,
 ) -> std::io::Result<ProcessTree> {
+    rasp_write::once_a_program_can_start(|| {
+        start_now(command, confined, slot).inspect_err(|_| {
+            #[cfg(unix)]
+            if ENDING.load(Ordering::Acquire) {
+                release(slot);
+            }
+        })
+    })
+    .inspect_err(|_| release(slot))
+}
+
+fn start_now(
+    command: &mut Command,
+    confined: Option<&Confined>,
+    slot: u64,
+) -> std::io::Result<ProcessTree> {
     let starting = STARTING.read().unwrap_or_else(PoisonError::into_inner);
-    let mut spawn = || crate::tools::managed::spawn(command);
+    let mut spawn = || crate::tools::managed::spawn_now(command);
     let child = match confined {
         Some(confined) => confined.run(spawn),
         None => spawn(),
-    };
-    let child = match child {
-        Ok(child) => child,
-        Err(error) => {
-            drop(starting);
-            release(slot);
-            return Err(error);
-        }
-    };
+    }?;
     if let Some(running) = RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -1837,13 +1851,17 @@ pub(crate) struct Companion {
 
 impl Companion {
     pub(crate) fn start(
-        command: impl FnOnce(&Path) -> std::io::Result<Command>,
+        command: impl Fn(&Path) -> std::io::Result<Command>,
     ) -> std::io::Result<Self> {
         watch_signals();
+        rasp_write::once_a_program_can_start(|| Self::start_now(&command))
+    }
+
+    fn start_now(command: impl Fn(&Path) -> std::io::Result<Command>) -> std::io::Result<Self> {
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
         let scratch = unused_folder();
         let mut command = command(&scratch)?;
-        let tree = crate::tools::managed::spawn(
+        let tree = crate::tools::managed::spawn_now(
             command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())

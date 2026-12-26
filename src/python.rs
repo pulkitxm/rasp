@@ -707,7 +707,7 @@ impl Blocks {
         &self,
         path: &Path,
         text: &str,
-        verbatim_lines: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
+        verbatim_lines: impl FnOnce(&str, &dyn Fn(&str) -> bool) -> Vec<Range<usize>>,
     ) -> Result<Option<String>> {
         Ok(self
             .settings(path)?
@@ -750,14 +750,14 @@ fn formatted_blocks(
     path: &Path,
     text: &str,
     settings: &FormatterSettings,
-    verbatim_lines: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
+    verbatim_lines: impl FnOnce(&str, &dyn Fn(&str) -> bool) -> Vec<Range<usize>>,
 ) -> Option<String> {
     let format = |text: &str| match format_code_blocks(text, Some(path), settings) {
         MarkdownResult::Formatted(formatted) => Some(formatted),
         MarkdownResult::Unchanged => None,
     };
     let formatted = format(text)?;
-    let verbatim = verbatim_lines(text, is_fragment);
+    let verbatim = verbatim_lines(text, &|code| is_fragment(code) || breaks(code, format));
     if verbatim.is_empty() {
         return Some(formatted);
     }
@@ -776,6 +776,52 @@ pub(crate) fn blocks(user_args: &[OsString], overrides: &[String]) -> Result<Blo
 
 fn blocks_of(found: &ruff::Found<'_>) -> Blocks {
     Blocks(BlocksFrom::Ruff(block_settings(found)))
+}
+
+fn breaks(code: &str, format: impl Fn(&str) -> Option<String>) -> bool {
+    let is_session = code.trim_start().starts_with(PROMPT);
+    let language = if is_session { "pycon" } else { "python" };
+    let fence = "~".repeat(code.matches('~').count() + 3);
+    let opening = format!("{fence}{language}\n");
+    let Some(formatted) = format(&format!("{opening}{code}{fence}\n")) else {
+        return false;
+    };
+    let block = formatted.strip_prefix(&opening);
+    let Some(block) = block.and_then(|block| block.strip_suffix(&format!("{fence}\n"))) else {
+        return true;
+    };
+    let parts = |code: &str| {
+        if is_session {
+            statements(code)
+        } else {
+            vec![code.to_owned()]
+        }
+    };
+    let parses = |code: &String| ruff_python_parser::parse_module(code).is_ok();
+    let before = parts(&ruff_python_trivia::textwrap::dedent(code));
+    let mut parts = before.iter().zip(parts(block));
+    parts.any(|(before, after)| parses(before) && !parses(&after))
+}
+
+const PROMPT: &str = ">>> ";
+
+fn statements(session: &str) -> Vec<String> {
+    let mut statements: Vec<String> = Vec::new();
+    let mut is_open = false;
+    for line in session.lines() {
+        if let Some(first) = line.strip_prefix(PROMPT) {
+            statements.push(format!("{first}\n"));
+            is_open = true;
+        } else if let Some(next) = line.strip_prefix("...").filter(|_| is_open) {
+            if let Some(statement) = statements.last_mut() {
+                statement.push_str(next.strip_prefix(' ').unwrap_or(next));
+                statement.push('\n');
+            }
+        } else {
+            is_open = false;
+        }
+    }
+    statements
 }
 
 fn is_python_info(info: &str) -> bool {
