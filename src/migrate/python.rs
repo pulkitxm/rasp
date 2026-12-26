@@ -609,26 +609,35 @@ fn codes(source: &mut Source, key: &str, value: &Raw, ignoring: bool) -> Vec<Str
     kept
 }
 
+fn is_code(token: &str) -> bool {
+    let digits = token.trim_start_matches(|c: char| c.is_ascii_uppercase());
+    digits.len() < token.len() && digits.chars().all(|c| c.is_ascii_digit())
+}
+
 fn per_file_ignores(text: &str) -> IndexMap<String, Vec<String>> {
     let mut map: IndexMap<String, Vec<String>> = IndexMap::new();
-    let mut current: Option<String> = None;
+    let mut files: Vec<String> = Vec::new();
+    let mut has_colon = false;
     for token in text
-        .split(|c: char| c == ',' || c.is_whitespace())
+        .split_inclusive(|c: char| matches!(c, ',' | ':') || c.is_whitespace())
+        .flat_map(|part| {
+            let name = part.trim_end_matches(|c: char| matches!(c, ',' | ':') || c.is_whitespace());
+            [name, if part.ends_with(':') { ":" } else { "" }]
+        })
         .filter(|token| !token.is_empty())
     {
-        let code = match token.rsplit_once(':') {
-            Some((pattern, code)) => {
-                current = Some(pattern.to_owned());
-                code
+        if token == ":" {
+            has_colon = true;
+        } else if has_colon && is_code(token) {
+            for file in &files {
+                map.entry(file.clone()).or_default().push(token.to_owned());
             }
-            None => token,
-        };
-        if let Some(pattern) = &current
-            && !code.is_empty()
-        {
-            map.entry(pattern.clone())
-                .or_default()
-                .push(code.to_owned());
+        } else {
+            if has_colon {
+                files.clear();
+                has_colon = false;
+            }
+            files.push(token.to_owned());
         }
     }
     map
@@ -641,6 +650,30 @@ fn quote(value: &str) -> Option<&'static str> {
         "'" | "single" => Some("single"),
         "\"" | "double" => Some("double"),
         _ => None,
+    }
+}
+
+fn file_ignores(writer: &mut Writer, source: &mut Source, raw: &Raw, shown: String) {
+    let text = raw
+        .text()
+        .or_else(|| raw.list().map(|entries| entries.join("\n")));
+    let Some(text) = text else {
+        source.lost(shown, "not a list of file:codes");
+        return;
+    };
+    for (pattern, list) in per_file_ignores(&text) {
+        let kept = codes(
+            source,
+            &format!("per-file-ignores {pattern}"),
+            &Raw::Ini(list.join(",")),
+            true,
+        );
+        writer.set(
+            source,
+            &["lint", "per-file-ignores"],
+            &pattern,
+            toml_doc::strings(kept),
+        );
     }
 }
 
@@ -699,22 +732,7 @@ fn flake8_setting(
             }
         }
         "ignore" | "extend-ignore" => ignored.extend(codes(source, key, raw, true)),
-        "per-file-ignores" => {
-            for (pattern, list) in per_file_ignores(&raw.text().unwrap_or_default()) {
-                let kept = codes(
-                    source,
-                    &format!("per-file-ignores {pattern}"),
-                    &Raw::Ini(list.join(",")),
-                    true,
-                );
-                writer.set(
-                    source,
-                    &["lint", "per-file-ignores"],
-                    &pattern,
-                    toml_doc::strings(kept),
-                );
-            }
-        }
+        "per-file-ignores" => file_ignores(writer, source, raw, shown),
         "exclude" | "extend-exclude" => {
             let globs = raw.list().unwrap_or_default();
             writer.extend(source, &[], "extend-exclude", &globs);

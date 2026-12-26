@@ -419,6 +419,30 @@ fn a_flake8_config_without_a_width_keeps_the_default_width_of_flake8() {
 }
 
 #[test]
+fn per_file_ignores_reach_every_file_that_they_name() {
+    let unused = "import os\n";
+    let repo = Repo::new(&[
+        (
+            ".flake8",
+            "[flake8]\nmax-line-length = 88\nper-file-ignores =\n    a.py,b.py: F401\n    c.py : F401\n",
+        ),
+        ("a.py", unused),
+        ("b.py", unused),
+        ("c.py", unused),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written = repo.read("ruff.toml");
+    for line in [
+        "\"a.py\" = [\"F401\"]",
+        "\"b.py\" = [\"F401\"]",
+        "\"c.py\" = [\"F401\"]",
+    ] {
+        assert!(written.contains(line), "{line} is missing:\n{written}");
+    }
+    drop(repo.rasp(&["lint", "a.py", "b.py", "c.py"]));
+}
+
+#[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[
         (".flake8", "[flake8]\nmax-line-length = 88\n"),
