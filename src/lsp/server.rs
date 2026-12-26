@@ -138,6 +138,7 @@ pub(super) fn serve() -> Result<ExitCode> {
                 &params,
                 "/capabilities/workspace/workspaceEdit/documentChanges",
             ),
+            adds_last_line: client == Some("Neovim"),
         },
         resolves: says(&params, "/capabilities/textDocument/codeAction/dataSupport")
             && names(
@@ -1051,6 +1052,7 @@ impl Server {
         match ask.asked {
             Asked::Format | Asked::FormatRange => {
                 let reply = reply?;
+                let edits = self.shape.ended(document, reply.edits);
                 let name = document.path.file_name().unwrap_or_default();
                 let name = name.to_string_lossy();
                 let (own, others): (Vec<String>, Vec<String>) = reply
@@ -1063,7 +1065,7 @@ impl Server {
                 self.say("window/showMessage", MessageType::WARNING, own);
                 self.say("window/logMessage", MessageType::WARNING, others);
                 self.say("window/logMessage", MessageType::INFO, reply.asides);
-                answer(reply.edits)
+                answer(edits)
             }
             Asked::Resolve(mut action) => {
                 action.edit = Some(self.shape.change(document, reply?.edits));

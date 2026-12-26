@@ -2622,3 +2622,48 @@ fn an_editor_that_miscounts_line_endings_sends_the_whole_text() {
         assert_eq!(sync["change"], change, "{name}: {sync}");
     }
 }
+
+#[test]
+fn an_edit_at_the_end_of_a_file_without_a_final_newline_adds_no_empty_line_in_neovim() {
+    let files = [
+        ("a.py", "x = {  'a':1 }", [0, 14], [1, 0]),
+        ("b.json", "{\"a\":1}", [0, 7], [1, 0]),
+        ("c.py", "x = {  'a':1 }\n", [1, 0], [1, 0]),
+    ];
+    let dir = project(&files.map(|(name, text, ..)| (name, text)));
+    for is_neovim in [true, false] {
+        let name = if is_neovim { "Neovim" } else { "Emacs" };
+        let mut client = Client::start_as(dir.path(), &json!({}), name);
+        for (file, text, end, past) in files {
+            let path = dir.path().join(file);
+            client.open(&path, text);
+            let edits = client.format(&path).unwrap();
+            let [line, character] = if is_neovim { past } else { end };
+            let last = edits.as_array().unwrap().last().unwrap();
+            assert_eq!(
+                last["range"]["end"],
+                json!({ "line": line, "character": character }),
+                "{name} {file}: {edits}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_fix_at_the_end_of_a_file_without_a_final_newline_adds_no_empty_line_in_neovim() {
+    let text = "x = 1";
+    let dir = project(&[("a.py", text)]);
+    let path = dir.path().join("a.py");
+    for (name, [line, character]) in [("Neovim", [1, 0]), ("Emacs", [0, 5])] {
+        let mut client = Client::start_as(dir.path(), &json!({}), name);
+        client.open(&path, text);
+        assert_eq!(rules(&client.published(&path, 1)), ["final-newline"]);
+        let actions = client.actions(&path, &everywhere(), &["quickfix"]);
+        let edit = &actions[0]["edit"]["changes"][uri(&path)][0];
+        assert_eq!(
+            edit["range"]["end"],
+            json!({ "line": line, "character": character }),
+            "{name}: {actions:?}"
+        );
+    }
+}
