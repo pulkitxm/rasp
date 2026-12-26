@@ -137,3 +137,17 @@ fn an_archive_that_tar_cannot_read_is_explained() {
     assert!(text.contains("install xz"), "{text}");
     assert!(!dir.path().join("home").exists());
 }
+
+#[test]
+fn a_release_that_does_not_run_replaces_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    release(dir.path(), "#!/bin/sh\nexit 1\n");
+    let old = dir.path().join("home/.rasp/bin/rasp");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    program(&old, WORKS);
+    let (output, text) = install(dir.path(), &path_with(dir.path(), "curl", CURL));
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("does not run"), "{text}");
+    assert_eq!(std::fs::read_to_string(&old).unwrap(), WORKS);
+    assert_eq!(installed(dir.path()), ["rasp"]);
+}

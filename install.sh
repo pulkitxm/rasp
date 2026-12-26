@@ -73,7 +73,8 @@ esac
 base="https://github.com/$repo/releases/download/$tag"
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+new=""
+trap 'rm -rf "$tmp" ${new:+"$new"}' EXIT
 
 say "Downloading rasp ${tag#v} for $target"
 fetch "$base/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "could not download $base/SHA256SUMS"
@@ -93,8 +94,10 @@ tar -xJf "$tmp/$asset" -C "$tmp" rasp ||
   fail "could not unpack $asset; if tar found no xz above, install xz (xz-utils on Debian and Ubuntu) and try again"
 mkdir -p "$dir"
 dir="$(cd "$dir" && pwd)"
-install -m 755 "$tmp/rasp" "$dir/rasp"
-version="$("$dir/rasp" --version 2>/dev/null)" || fail "installed $dir/rasp but it does not run"
+new="$dir/.rasp.$$"
+install -m 755 "$tmp/rasp" "$new"
+version="$("$new" --version 2>/dev/null)" || fail "the downloaded rasp does not run in $dir, so nothing was installed"
+mv -f "$new" "$dir/rasp"
 say "Installed ${version} to $(tilde "$dir")/rasp"
 
 case ":$PATH:" in
