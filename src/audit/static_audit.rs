@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use scraper::{ElementRef, Html};
 
 use super::config::{Bytes, StaticConfig};
-use super::fix::page::{in_svg, runs_as_script};
+use super::fix::page::{in_svg, is_always_on, runs_as_script};
 use super::markup;
 use super::serve::below;
 use crate::diagnostic::{Diagnostic, Severity};
@@ -398,7 +398,7 @@ fn blocking_rules(
             let media = media.trim().to_ascii_lowercase();
             !(media.is_empty() || media == "all" || media == "screen")
         });
-        if !is_sheet || non_matching_media || attr(&link, "disabled").is_some() || !in_head(&link) {
+        if !is_sheet || non_matching_media || !is_always_on(&link) || !in_head(&link) {
             continue;
         }
         let Some(href) = attr(&link, "href") else {
@@ -703,6 +703,25 @@ mod tests {
                 [("render-blocking-script".to_owned(), 1)],
                 "{kind}"
             );
+        }
+    }
+
+    #[test]
+    fn a_stylesheet_that_waits_to_be_chosen_blocks_nothing() {
+        let page = |link: &str| {
+            let mut found = rules(&format!("<head><link {link} href=\"/a.css\"></head>"));
+            found.retain(|(rule, _)| rule == "render-blocking-css");
+            found
+        };
+        assert_eq!(
+            page("rel=\"stylesheet\""),
+            [("render-blocking-css".to_owned(), 1)]
+        );
+        for link in [
+            "rel=\"alternate stylesheet\" title=\"Dark\"",
+            "rel=\"stylesheet\" disabled",
+        ] {
+            assert!(page(link).is_empty(), "{link}");
         }
     }
 
