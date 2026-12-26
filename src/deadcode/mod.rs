@@ -269,6 +269,22 @@ fn read_all(args: &DeadcodeArgs, target: &Target, paths: &[PathBuf], cwd: &Path)
 }
 
 #[cfg(feature = "js")]
+fn inside(workspace: &str, target: &Target) -> String {
+    let below = || {
+        let folder = Path::new(workspace).canonicalize().ok()?;
+        let root = target.root.canonicalize().ok()?;
+        let below = folder.strip_prefix(root).ok()?;
+        (target.discovered && folder.join("package.json").is_file())
+            .then(|| below.to_string_lossy().replace('\\', "/"))
+    };
+    match below() {
+        Some(below) if below.is_empty() => ".".to_owned(),
+        Some(below) => below,
+        None => workspace.to_owned(),
+    }
+}
+
+#[cfg(feature = "js")]
 fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Analysis)> {
     let root = if target.discovered {
         target.root.clone()
@@ -280,7 +296,7 @@ fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Anal
         production: args.production,
         strict: args.strict,
         include_entry_exports: args.include_entry_exports,
-        workspace: args.workspace.clone(),
+        workspace: args.workspace.as_ref().map(|name| inside(name, target)),
         include: args.include.clone(),
         exclude: args.exclude.clone(),
         only_dependencies: args.dependencies,

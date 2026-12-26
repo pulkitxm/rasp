@@ -385,6 +385,21 @@ pub(crate) struct Resolver {
     pub(crate) blocks: crate::python::Blocks,
 }
 
+pub(crate) fn ignore_files(root: &Path, given: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let find = |path: &PathBuf| {
+        let from_here = crate::canonical::named(path)?;
+        let from_root = root.join(path);
+        if from_here.exists() {
+            Ok(from_here)
+        } else if from_root.exists() {
+            Ok(from_root)
+        } else {
+            bail!("--ignore-path {} does not exist", from_here.display())
+        }
+    };
+    given.iter().map(find).collect()
+}
+
 impl Resolver {
     pub(crate) fn with_blocks(self, blocks: crate::python::Blocks) -> Self {
         Self { blocks, ..self }
@@ -397,21 +412,12 @@ impl Resolver {
         ignore_paths: &[PathBuf],
     ) -> Result<Self> {
         let mut ignores = Vec::new();
-        let defaults = [root.join(".prettierignore")];
         let paths = if ignore_paths.is_empty() {
-            &defaults[..]
+            vec![root.join(".prettierignore")]
         } else {
-            ignore_paths
+            ignore_files(root, ignore_paths)?
         };
         for path in paths {
-            let path = if path.is_absolute() {
-                crate::canonical::named(path)?
-            } else {
-                root.join(path)
-            };
-            if !ignore_paths.is_empty() && !path.exists() {
-                bail!("--ignore-path {} does not exist", path.display());
-            }
             if path.is_file() {
                 let dir = path.parent().unwrap_or(root);
                 let mut builder = GitignoreBuilder::new(dir);

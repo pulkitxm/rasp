@@ -64,7 +64,7 @@ pub(crate) struct RuleTable {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Files {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "globs")]
     pub(crate) exclude: Vec<String>,
     #[serde(default)]
     pub(crate) vendored: bool,
@@ -1175,7 +1175,12 @@ fn section<T: serde::de::DeserializeOwned>(
 }
 
 fn one_line(error: &toml::de::Error) -> String {
-    let text = error.to_string();
+    let text = error
+        .to_string()
+        .replace("a nonzero usize", "a whole number of 1 or more")
+        .replace("a nonzero u64", "a whole number of 1 or more")
+        .replace("expected usize", "expected a whole number of 0 or more")
+        .replace("expected u64", "expected a whole number of 0 or more");
     let text = text.trim_end();
     match text.rsplit_once("\nin `") {
         Some((message, keys)) if !message.contains('\n') => {
@@ -1255,7 +1260,9 @@ pub(crate) fn one_or_more<'de, D: Deserializer<'de>>(
 pub(crate) fn filled<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let text = String::deserialize(deserializer)?;
     if text.is_empty() {
-        return Err(serde::de::Error::custom("an empty text"));
+        return Err(serde::de::Error::custom(
+            "an empty text (it needs at least one character)",
+        ));
     }
     Ok(text)
 }
@@ -1263,15 +1270,23 @@ pub(crate) fn filled<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Strin
 fn named_files<E: serde::de::Error>(files: Vec<String>) -> Result<Vec<String>, E> {
     if files.is_empty() {
         return Err(E::custom(
-            "an empty list of files; name at least one glob, such as `src/**`",
+            "an empty list of files (name at least one glob, such as `src/**`)",
         ));
     }
-    if files.iter().any(|file| file.trim().is_empty()) {
+    filled_globs(files)
+}
+
+fn filled_globs<E: serde::de::Error>(globs: Vec<String>) -> Result<Vec<String>, E> {
+    if globs.iter().any(|glob| glob.trim().is_empty()) {
         return Err(E::custom(
-            "an empty glob, which matches no file; `**` matches every file",
+            "an empty glob, which matches no file (`**` matches every file)",
         ));
     }
-    Ok(files)
+    Ok(globs)
+}
+
+pub(crate) fn globs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    filled_globs(Vec::deserialize(deserializer)?)
 }
 
 pub(crate) fn schema() -> serde_json::Value {

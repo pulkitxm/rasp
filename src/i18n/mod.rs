@@ -811,7 +811,7 @@ fn agent_named(name: &str, found: &[translate::Agent]) -> Result<translate::Agen
         return Ok(agent.clone());
     }
     let program = translate::find_on_path(name)
-        .ok_or_else(|| anyhow::anyhow!("agent `{name}` is not installed or configured"))?;
+        .ok_or_else(|| anyhow::anyhow!("agent `{name}` is not installed or configured; `rasp i18n translate --list-agents` shows those that are"))?;
     Ok(translate::Agent {
         name: name.to_owned(),
         program,

@@ -805,6 +805,22 @@ fn a_workspace_may_be_named_by_its_folder_in_any_form() {
 }
 
 #[test]
+fn a_project_of_a_repository_without_a_manifest_may_be_named_by_its_folder() {
+    let dir = project(&[
+        ("web/package.json", "{\"name\": \"shop\"}\n"),
+        ("web/left.js", "console.log(2);\n"),
+        ("api/package.json", "{\"name\": \"server\"}\n"),
+        ("api/left.js", "console.log(2);\n"),
+    ]);
+    for name in ["shop", "web", "web/", "./web"] {
+        let shown = text(&rasp(dir.path(), &["deadcode", "-W", name]));
+        assert!(shown.contains("web/left.js"), "{name}: {shown}");
+        assert!(!shown.contains("api/left.js"), "{name}: {shown}");
+    }
+    refused(dir.path(), &["deadcode", "-W", "nope"], "nope");
+}
+
+#[test]
 fn a_list_of_languages_may_end_with_a_comma() {
     let dir = project(&[("a.py", "x = 1\n"), ("a.js", "x = 1;\n")]);
     for types in ["Python,", "Python, ", ",Python"] {
@@ -826,5 +842,86 @@ fn an_unknown_language_is_named_and_left_out_as_in_tokei() {
         let shown: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(shown["Total"]["code"], counted, "{types}: {shown}");
         assert!(shown["JavaScript"].is_null(), "{types}: {shown}");
+    }
+}
+
+#[test]
+fn an_ignore_file_is_looked_up_from_the_folder_you_are_in() {
+    let dir = project(&[
+        (".fmtignore", "sub/left/\n"),
+        ("sub/.fmtignore-here", "left/\n"),
+        ("sub/left/a.js", "const a   = 1\n"),
+        ("sub/b.js", "const b   = 1\n"),
+    ]);
+    let sub = dir.path().join("sub");
+    for file in [
+        ".fmtignore-here",
+        "./.fmtignore-here",
+        "../.fmtignore",
+        ".fmtignore",
+    ] {
+        let output = command(dir.path(), &["fmt", "--check", "--ignore-path", file])
+            .current_dir(&sub)
+            .output()
+            .unwrap();
+        let shown = text(&output);
+        assert_eq!(output.status.code(), Some(1), "{file}: {shown}");
+        assert!(shown.contains("sub/b.js"), "{file}: {shown}");
+        assert!(!shown.contains("a.js"), "{file}: {shown}");
+    }
+}
+
+#[test]
+fn a_refused_format_run_writes_nothing() {
+    let untidy = "x   =  1\n";
+    let dir = project(&[("a.py", untidy), ("b.py", untidy)]);
+    for args in [
+        &["fmt", "--ignore-path", "zz"][..],
+        &["fmt", "--range", "1-1"],
+        &["fmt", "--range", "1-1", "a.py", "b.py"],
+    ] {
+        let output = rasp(dir.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {}", text(&output));
+        for file in ["a.py", "b.py"] {
+            let left = std::fs::read_to_string(dir.path().join(file)).unwrap();
+            assert_eq!(left, untidy, "{args:?}: {file}");
+        }
+    }
+}
+
+#[test]
+fn a_refused_value_is_named_with_its_key_and_what_is_allowed() {
+    for (config, said) in [
+        (
+            "[files]\nexclude = [\"\"]\n",
+            "matches every file) in [files.exclude]",
+        ),
+        (
+            "[i18n]\nexclude = [\"\"]\n",
+            "matches every file) in [i18n.exclude]",
+        ),
+        (
+            "[[overrides]]\nfiles = []\n",
+            "at least one glob, such as `src/**`) in [overrides.files]",
+        ),
+        (
+            "[[custom]]\nid = \"a\"\npattern = \"\"\nmessage = \"m\"\n",
+            "at least one character) in [custom.pattern]",
+        ),
+        (
+            "[audit.web]\nruns = 0\n",
+            "expected a whole number of 1 or more in [audit.web.runs]",
+        ),
+        (
+            "[audit.web]\nruns = \"three\"\n",
+            "expected a whole number of 1 or more in [audit.web.runs]",
+        ),
+        (
+            "[i18n.translate]\nbatch-size = 0\n",
+            "expected a whole number of 1 or more in [i18n.translate.batch-size]",
+        ),
+    ] {
+        let dir = project(&[("rasp.toml", config), ("a.txt", "a\n")]);
+        refused(dir.path(), &["check"], said);
     }
 }

@@ -3506,6 +3506,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if range.is_some() && !stdin && !single_file {
         bail!("a range needs exactly one file or --stdin-filepath");
     }
+    drop(fmt::ignore_files(&prepared.root, &flags.ignore_path)?);
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
     if !stdin && !prepared.unreadable.is_empty() {
