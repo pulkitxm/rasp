@@ -474,3 +474,32 @@ fn a_workspace_that_git_ignores_still_uses_its_packages() {
     ]);
     assert_eq!(found, ["devDependencies idle"]);
 }
+
+#[test]
+fn a_separate_project_and_a_linked_folder_use_what_they_import() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","devDependencies":{"rules":"link:./tools/rules.js"}}"#,
+        ),
+        (
+            "index.js",
+            "import { a } from './lib/a.js';\nconsole.log(a);\nimport 'rules';\n",
+        ),
+        (
+            "lib/a.js",
+            "export const a = 1;\nexport const b = 2;\nexport const c = 3;\n",
+        ),
+        ("lib/shown.js", "export const shown = 1;\n"),
+        ("tools/rules.js", "console.log(1);\n"),
+        (
+            "examples/one/package.json",
+            r#"{"private":true,"scripts":{"start":"vite"},"dependencies":{"vite":"7"}}"#,
+        ),
+        (
+            "examples/one/main.js",
+            "import { b } from '../../lib/a.js';\nimport { shown } from '../../lib/shown.js';\nconsole.log(b, shown);\n",
+        ),
+    ]);
+    assert_eq!(found, ["exports c"]);
+}

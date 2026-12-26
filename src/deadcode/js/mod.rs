@@ -1289,6 +1289,7 @@ fn is_own_project(manifest: &Path) -> bool {
 
 struct Files {
     own: Vec<PathBuf>,
+    apart: BTreeSet<PathBuf>,
     separate: HashSet<PathBuf>,
     tsconfigs: Vec<PathBuf>,
 }
@@ -1341,11 +1342,15 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> Files {
         .map(Path::to_path_buf)
         .collect();
     for list in [&mut files, &mut tsconfigs] {
-        list.retain(|file| !is_separate(file, &separate, owned));
         list.sort();
     }
+    let (apart, files): (Vec<PathBuf>, Vec<PathBuf>) = files
+        .into_iter()
+        .partition(|file| is_separate(file, &separate, owned));
+    tsconfigs.retain(|file| !is_separate(file, &separate, owned));
     Files {
         own: files,
+        apart: apart.into_iter().collect(),
         separate,
         tsconfigs,
     }
@@ -1356,6 +1361,25 @@ fn is_separate(file: &Path, separate: &HashSet<PathBuf>, owned: &HashSet<PathBuf
         .skip(1)
         .take_while(|dir| !owned.contains(*dir))
         .any(|dir| separate.contains(dir))
+}
+
+fn reaching_out(
+    files: BTreeSet<PathBuf>,
+    separate: &HashSet<PathBuf>,
+    names: &[String],
+) -> BTreeSet<PathBuf> {
+    let files: Vec<PathBuf> = files.into_iter().collect();
+    files
+        .into_par_iter()
+        .filter(|file| {
+            let dirs = file.ancestors().skip(1);
+            let depth = dirs.take_while(|dir| !separate.contains(*dir)).count();
+            let above = "../".repeat(depth + 1);
+            crate::skipped::text(file).is_some_and(|text| {
+                text.contains(&above) || names.iter().any(|name| text.contains(name))
+            })
+        })
+        .collect()
 }
 
 const RESOLVER_WORDS: usize = 40;
@@ -2940,6 +2964,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let owned_dirs: HashSet<PathBuf> = workspaces.iter().map(|w| w.dir.clone()).collect();
     let Files {
         own: all_files,
+        apart,
         separate,
         tsconfigs: all_tsconfigs,
     } = project_files(root, &owned_dirs);
@@ -3179,6 +3204,23 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         if ws.all.contains("prisma") {
             config_texts.push((index, "@prisma/client".to_owned()));
         }
+        for key in ["dependencies", "devDependencies", "optionalDependencies"] {
+            let named = ws.manifest.get(key).and_then(Json::as_object);
+            for target in named
+                .into_iter()
+                .flat_map(|named| named.values())
+                .filter_map(|target| {
+                    let target = target.as_str()?;
+                    target
+                        .strip_prefix("link:")
+                        .or_else(|| target.strip_prefix("file:"))
+                })
+            {
+                let found = source_candidates(&ws.dir, target);
+                let found = found.into_iter().filter(|path| path.starts_with(root));
+                entries.extend(found.filter(|path| is_script(path)));
+            }
+        }
         for key in ["gitHooks", "lint-staged", "nano-staged", "simple-git-hooks"] {
             if let Some(value) = ws.manifest.get(key) {
                 let mut strings = Vec::new();
@@ -3410,6 +3452,12 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         .collect();
     graph.tells = false;
     graph.build(&ambient);
+    entries.extend(ambient.iter().cloned());
+    let names = workspaces.iter().filter(|ws| !ws.name.is_empty());
+    let names: Vec<String> = names
+        .flat_map(|ws| [format!("'{}/", ws.name), format!("\"{}/", ws.name)])
+        .collect();
+    graph.build(&reaching_out(apart, &separate, &names));
 
     let entry_index: HashSet<usize> = entries
         .iter()
@@ -3778,6 +3826,14 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             let Some(ws) = node.ws else {
                 continue;
             };
+            if is_separate(&node.path, &separate, &owned_dirs) {
+                for target in node.import_targets.iter().chain(&node.reexport_targets) {
+                    if let Target::External { package, .. } = target {
+                        deputy.soft(ws, package);
+                    }
+                }
+                continue;
+            }
             let declares = is_declaration(&node.path);
             let externals = node
                 .module
@@ -3796,7 +3852,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 let type_only = type_only || declares;
                 let internal = match target {
                     Target::External { .. } => None,
-                    _ => package_name(specifier).filter(|name| deputy.names.contains(name)),
+                    _ => package_name(specifier)
+                        .filter(|name| deputy.names.contains(name) || deputy.listed(ws, name)),
                 };
                 let missing = match (target, &internal) {
                     (Target::External { package, resolved }, _) => (!deputy
