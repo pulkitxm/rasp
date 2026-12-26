@@ -1344,16 +1344,18 @@ const TEXT_ONLY: &[Linter] = &[
 
 fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let reports_bytes = linter == Linter::Dart && dart::available();
-    let is_text = if TEXT_ONLY.contains(&linter) && !reports_bytes {
-        rasp_write::read(file).map(|bytes| engine::decode(bytes).is_some())
+    let why = if TEXT_ONLY.contains(&linter) && !reports_bytes {
+        rasp_write::read(file).map(|bytes| engine::why_no_text(&bytes))
     } else if linter == Linter::Mago {
-        rasp_write::read(file).map(|bytes| php::is_wide(&bytes) || !engine::is_binary(&bytes))
+        rasp_write::read(file).map(|bytes| {
+            (engine::is_binary(&bytes) && !php::is_wide(&bytes)).then_some(engine::HAS_A_NUL)
+        })
     } else {
-        rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).map(|_| true)
+        rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).map(|_| None)
     };
-    let reason = match is_text {
-        Ok(true) => return None,
-        Ok(false) => "not UTF-8 text",
+    let reason = match why {
+        Ok(None) => return None,
+        Ok(Some(why)) => why,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             "removed while rasp was running"
         }

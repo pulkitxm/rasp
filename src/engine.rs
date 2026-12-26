@@ -1631,6 +1631,15 @@ pub(crate) fn is_binary(bytes: &[u8]) -> bool {
     memchr::memchr(0, probe).is_some()
 }
 
+pub(crate) const HAS_A_NUL: &str = "contains a NUL byte";
+
+pub(crate) fn why_no_text(bytes: &[u8]) -> Option<&'static str> {
+    if std::str::from_utf8(bytes).is_err() {
+        return Some("not UTF-8 text");
+    }
+    is_binary(bytes).then_some(HAS_A_NUL)
+}
+
 pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
     if is_binary(&bytes) {
         return None;
