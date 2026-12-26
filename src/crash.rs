@@ -44,6 +44,8 @@ static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
     if started_again() {
+        #[cfg(unix)]
+        crate::process_tree::forget_the_ended();
         match std::env::var_os(STATE).and_then(|path| earlier(Path::new(&path))) {
             Some(earlier) => rasp_crash::recall(earlier),
             None => STUCK.store(true, Ordering::Release),
@@ -151,6 +153,10 @@ fn temporary() -> Vec<PathBuf> {
     noted.concat()
 }
 
+pub(crate) fn remove_temporary() {
+    remove_all(&temporary());
+}
+
 fn remove_all(paths: &[PathBuf]) {
     for path in paths {
         if path.is_dir() {
@@ -207,7 +213,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
     let written = rasp_write::block_within(LONGEST_WRITE);
     crate::progress::stop();
     crate::child::end_all(idle.is_some(), written.as_ref());
-    remove_all(&temporary());
+    remove_temporary();
     if std::io::stderr().is_terminal() {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }
@@ -241,9 +247,8 @@ fn crashed(info: &PanicHookInfo<'_>) {
         holder.thread().unpark();
         drop(holder.join());
     }
-    remove_all(&temporary());
-    drop(idle);
-    end(2);
+    remove_temporary();
+    end(2, idle);
 }
 
 fn stop_printing() -> Option<JoinHandle<()>> {
@@ -280,7 +285,7 @@ pub(crate) fn stay_here() -> ! {
     clippy::exit,
     reason = "a crashed thread cannot return, and its locks may block every other way out"
 )]
-fn end(code: i32) -> ! {
+fn end(code: i32, _blocked: impl Sized) -> ! {
     std::process::exit(code)
 }
 
@@ -300,6 +305,7 @@ fn reason(info: &PanicHookInfo<'_>) -> String {
 }
 
 fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
+    let written = std::mem::ManuallyDrop::new(written);
     let mut crashes = rasp_crash::crashes().to_vec();
     for crash in CRASHED
         .lock()
@@ -335,7 +341,7 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
     crate::child::hold_signals();
     if crate::child::interrupted() {
         drop(folder);
-        drop(written);
+        drop(std::mem::ManuallyDrop::into_inner(written));
         stay_here();
     }
     let error = replace_with(&mut command, folder.path());
@@ -428,8 +434,8 @@ fn replace_with(command: &mut Command, state: &Path) -> std::io::Error {
     match ended {
         Ok(status) => {
             remove_state(state);
-            remove_all(&temporary());
-            end(status.code().unwrap_or(2))
+            remove_temporary();
+            end(status.code().unwrap_or(2), ())
         }
         Err(error) => error,
     }

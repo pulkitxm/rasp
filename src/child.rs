@@ -1105,6 +1105,7 @@ pub(crate) fn clean_up_after_ctrl_c() {
         drop(ctrlc::set_handler(|| {
             ENDING.store(true, Ordering::SeqCst);
             crate::write::end_trials(remove_leftovers, None);
+            crate::crash::remove_temporary();
             std::process::exit(STATUS_CONTROL_C_EXIT.cast_signed());
         }));
     });
@@ -1121,6 +1122,9 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
         let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
         let child = crate::tools::managed::spawn_now(command)?;
         _ = running.insert(child.id());
+        if rasp_ends() {
+            stop_whole_projects(&BTreeSet::from([child.id()]));
+        }
         drop((running, starting));
         Ok(child)
     })?;
@@ -1356,12 +1360,12 @@ fn attempt(
     if !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
-    release(slot);
     if let Some(writer) = writer {
         drop(writer.join());
     }
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
+    release(slot);
     Ok(Attempted {
         ended: waited?,
         busy,
@@ -2540,6 +2544,7 @@ pub(crate) fn watch_signals() {
                     let written = rasp_write::wait_and_block();
                     let undone = undo_before_the_stop(&written);
                     end_the_rest();
+                    crate::crash::remove_temporary();
                     end_by(signal);
                     drop((undone, written, idle));
                 }
