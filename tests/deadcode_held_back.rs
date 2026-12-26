@@ -111,6 +111,68 @@ fn an_unused_file_that_another_file_names_is_kept_and_told() {
 }
 
 #[test]
+fn a_script_in_an_old_encoding_and_a_long_one_count_too() {
+    let start = b"node src/worker.js\n";
+    let latin = [b"# \xe9\n", start.as_slice()].concat();
+    let long = [vec![b'#'; 1_200_000], b"\n".to_vec(), start.to_vec()].concat();
+    let wide: Vec<u8> = std::iter::once(0xfeff)
+        .chain(start.iter().map(|&byte| u16::from(byte)))
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for script in [latin, long, wide] {
+        let project = Project::new(&[
+            PLAIN,
+            ("src/a.js", "export {};\n"),
+            ("src/worker.js", "export {};\n"),
+            ("src/dead.js", "export {};\n"),
+        ]);
+        std::fs::write(project.0.path().join("run.sh"), script).unwrap();
+        let (code, said) = project.deadcode(FIX);
+        assert_eq!(code, Some(0), "{said}");
+        assert!(project.has("src/worker.js"), "{said}");
+        assert!(!project.has("src/dead.js"), "{said}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_removed_while_a_script_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (rules, folder) in [
+        ("\n", false),
+        ("\n", true),
+        ("[files]\nexclude = [\"bin/run.sh\"]\n", false),
+    ] {
+        let project = Project::new(&[
+            PLAIN,
+            ("rasp.toml", rules),
+            ("src/a.js", "export {};\n"),
+            ("src/dead.js", "export {};\n"),
+            ("bin/run.sh", "node src/dead.js\n"),
+        ]);
+        let script = project.0.path().join("bin/run.sh");
+        let locked = if folder {
+            script.parent().unwrap()
+        } else {
+            &script
+        };
+        let mode = |mode| std::fs::set_permissions(locked, std::fs::Permissions::from_mode(mode));
+        mode(0o000).unwrap();
+        let is_open = std::fs::read(&script).is_ok();
+        let (code, said) = project.deadcode(FIX);
+        mode(0o755).unwrap();
+        if is_open {
+            return;
+        }
+        let is_excluded = rules != "\n";
+        assert_eq!(code, Some(if is_excluded { 0 } else { 2 }), "{said}");
+        assert_eq!(project.has("src/dead.js"), !is_excluded, "{said}");
+        assert_eq!(said.contains("cannot read bin"), !is_excluded, "{said}");
+    }
+}
+
+#[test]
 fn a_file_that_only_settings_and_prose_name_is_removed() {
     let project = Project::new(&[
         (
