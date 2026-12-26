@@ -65,7 +65,7 @@ pub(crate) fn add(top: &Path, index: Option<&Path>, files: &[PathBuf]) -> Result
     let add = |options: &[&str]| {
         let mut command = git(top);
         _ = command
-            .args(["--literal-pathspecs", "add"])
+            .args(["--literal-pathspecs", "add", "--update"])
             .args(options)
             .arg("--")
             .args(files);
