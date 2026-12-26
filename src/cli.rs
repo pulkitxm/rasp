@@ -3808,10 +3808,8 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         .as_ref()
         .is_none_or(|python| !python.stdin && python.range.is_none());
     let summarized = native && !flags.diff;
-    let whole = python
-        .as_ref()
-        .is_some_and(|python| python.user_args == prepared.ruff_args);
     let python_args = python.as_ref().map(|python| python.user_args.clone());
+    let whole = python_args.as_ref() == Some(&prepared.ruff_args);
     if !stdin && !only_plain_files {
         fmt::on_large_stacks(|| ())?;
     }
