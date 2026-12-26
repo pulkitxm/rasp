@@ -25,6 +25,8 @@ pub(super) fn why_silent(ended: ExitStatus) -> &'static str {
 
 pub(super) const READY: &str = concat!("rasp ", env!("CARGO_PKG_VERSION"), " reads SQL\n");
 const ROOM_TO_WORK: usize = 64 << 20;
+const OF_THE_NEXT: u64 = 128;
+const OF_A_WORKER: u64 = 40;
 
 #[cfg(unix)]
 mod native {
@@ -302,13 +304,17 @@ fn find_room_to_work() -> Result<(), Error> {
 fn answer_all() -> Result<(), Error> {
     let (requests, waiting) = mpsc::channel();
     let waiting = Arc::new(Mutex::new(waiting));
-    let start_a_worker = || {
+    let start_a_worker = |others: usize| {
         let waiting = Arc::clone(&waiting);
         rasp_write::has_space_for(1, crate::fmt::STACK_SIZE)?;
+        if others > 0 {
+            let of_all = u64::try_from(others).map_or(u64::MAX, |others| others * OF_A_WORKER);
+            rasp_write::has_space_to_work("another thread that reads SQL", OF_THE_NEXT + of_all)?;
+        }
         let worker = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
         worker.spawn(move || answer_each(&waiting)).map(drop)
     };
-    start_a_worker()?;
+    start_a_worker(0)?;
     find_room_to_work()?;
     let mut out = std::io::stdout();
     out.write_all(READY.as_bytes())?;
@@ -318,7 +324,7 @@ fn answer_all() -> Result<(), Error> {
     for line in std::io::stdin().lock().lines() {
         let asked = serde_json::from_str(&line?)?;
         if workers < most && asked_before >= workers {
-            if start_a_worker().is_ok() {
+            if start_a_worker(workers).is_ok() {
                 workers += 1;
             } else {
                 most = workers;

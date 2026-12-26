@@ -296,11 +296,13 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
 pub(crate) const STACK_SIZE: usize = 64 << 20;
 const MAX_THREADS: usize = 64;
 
+fn threads_asked_for() -> Option<usize> {
+    let asked = std::env::var("RAYON_NUM_THREADS").ok()?;
+    asked.parse().ok().filter(|&threads| threads > 0)
+}
+
 pub(crate) fn worker_threads() -> usize {
-    std::env::var("RAYON_NUM_THREADS")
-        .ok()
-        .and_then(|threads| threads.parse::<usize>().ok())
-        .filter(|&threads| threads > 0)
+    threads_asked_for()
         .unwrap_or_else(|| {
             std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
         })
@@ -313,8 +315,11 @@ static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
         own: STACK_SIZE,
         beside: STACK_SIZE,
     };
-    let threads = rasp_write::threads_that_fit(worker_threads(), stacks)
-        .map_err(|error| error.to_string())?;
+    let that_fit = match threads_asked_for() {
+        Some(_) => rasp_write::all_threads_fit,
+        None => rasp_write::threads_that_fit,
+    };
+    let threads = that_fit(worker_threads(), stacks).map_err(|error| error.to_string())?;
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .stack_size(STACK_SIZE)

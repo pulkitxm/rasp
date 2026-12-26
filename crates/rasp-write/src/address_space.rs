@@ -91,6 +91,20 @@ pub fn threads_that_fit(most: usize, stacks: Stacks) -> io::Result<usize> {
     })
 }
 
+pub fn all_threads_fit(threads: usize, stacks: Stacks) -> io::Result<usize> {
+    let Some(left) = left() else {
+        return Ok(threads);
+    };
+    let fit = fitting(left, threads, stacks).filter(|fit| *fit == threads);
+    fit.ok_or_else(|| {
+        let stack = (stacks.own + stacks.beside) >> 20;
+        too_little(
+            &format!("{threads} threads with {stack} MiB of stack"),
+            left,
+        )
+    })
+}
+
 fn fitting(left: u64, most: usize, stacks: Stacks) -> Option<usize> {
     let beside = if stacks.beside == 0 {
         0
