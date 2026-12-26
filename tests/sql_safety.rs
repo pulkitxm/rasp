@@ -198,7 +198,12 @@ fn a_file_that_cannot_be_parsed_is_named() {
     assert_eq!(read(dir.path(), "broken.sql"), broken);
     assert_eq!(read(dir.path(), "good.sql"), "SELECT a FROM t;\n");
     let output = rasp(dir.path(), &["lint", "--fix", "."]);
-    assert!(stderr(&output).contains("skipped broken.sql: it could not be parsed as ansi SQL"));
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(stderr(&output).contains("broken.sql: it could not be parsed as ansi SQL"));
+    assert!(
+        !shown(&output).to_lowercase().contains("skipped"),
+        "{output:?}"
+    );
     let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", "x.sql"], broken);
     assert_eq!(String::from_utf8_lossy(&output.stdout), broken);
     assert!(stderr(&output).contains("x.sql could not be parsed"));

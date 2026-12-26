@@ -20,7 +20,7 @@ use tempfile::NamedTempFile;
 use ruff_cache::{CacheKey, CacheKeyHasher};
 use ruff_linter::package::PackageRoot;
 use ruff_linter::settings::types::PreviewMode;
-use ruff_linter::warn_user;
+use ruff_linter::{warn_user, warn_user_once};
 use ruff_macros::CacheKey;
 use ruff_python_ast::SourceType;
 use ruff_workspace::Settings;
@@ -32,7 +32,7 @@ use twox_hash::XxHash3_64;
 use crate::args::ConfigArguments;
 use crate::recall::{Recalled, Surroundings};
 
-const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"), "-2");
+const OWN_CACHE: &str = concat!("rasp-", env!("CARGO_PKG_VERSION"), "-3");
 
 /// [`Path`] that is relative to the package root in [`PackageCache`].
 pub(crate) type RelativePath = Path;
@@ -105,6 +105,17 @@ fn is_settled(modified: SystemTime, changed: i64) -> bool {
 }
 
 impl FileCacheKey {
+    pub(crate) fn of_text(
+        path: &Path,
+        text: &[u8],
+        script_mode: ScriptCacheMode,
+        settings: &Settings,
+        cache: &Cache,
+    ) -> Option<FileCacheKey> {
+        let key = Self::from_path(path, script_mode, settings, cache).ok()?;
+        (std::fs::read(path).ok()? == text).then_some(key)
+    }
+
     pub(crate) fn from_path(
         path: &Path,
         script_mode: ScriptCacheMode,
@@ -299,8 +310,11 @@ impl Cache {
         // Write the cache to a temporary file first and then rename it for an "atomic" write.
         // Protects against data loss if the process is killed during the write and races between different ruff
         // processes, resulting in a corrupted cache file. https://github.com/astral-sh/ruff/issues/8147#issuecomment-1943345964
-        let mut temp_file = tempfile_in(self.path.parent().expect("Write path must have a parent"))
-            .context("Failed to create temporary file")?;
+        let folder = self.path.parent().expect("Write path must have a parent");
+        let mut temp_file = match tempfile_in(folder) {
+            Err(err) if was_cleaned(&err, folder) => return Ok(()),
+            created => created.context("Failed to create temporary file")?,
+        };
 
         // Serialize to in-memory buffer because hyperfine benchmark showed that it's faster than
         // using a `BufWriter` and our cache files are small enough that streaming isn't necessary.
@@ -312,6 +326,9 @@ impl Cache {
             .context("Failed to write serialized cache to temporary file.")?;
 
         if let Err(err) = temp_file.persist(&self.path) {
+            if was_cleaned(&err.error, folder) {
+                return Ok(());
+            }
             // On Windows, writing to the cache file can fail if the file is still open (e.g., if
             // the user is running Ruff from multiple processes over the same directory).
             if cfg!(windows) && err.error.kind() == io::ErrorKind::PermissionDenied {
@@ -458,6 +475,18 @@ impl Cache {
     }
 }
 
+const INIT_RETRIES: usize = 9;
+
+fn was_cleaned(err: &io::Error, folder: &Path) -> bool {
+    match err.kind() {
+        io::ErrorKind::NotFound => true,
+        io::ErrorKind::PermissionDenied => {
+            fs::symlink_metadata(folder).is_err_and(|err| err.kind() == io::ErrorKind::NotFound)
+        }
+        _ => false,
+    }
+}
+
 /// Return a [`NamedTempFile`] in the specified directory.
 ///
 /// Sets the permissions of the temporary file to `0o666`, to match the non-temporary file
@@ -561,7 +590,7 @@ fn init(path: &Path) -> Result<()> {
 pub(crate) trait PackageCaches {
     fn get(&self, package_root: &Path) -> Option<&Cache>;
 
-    fn persist(self) -> Result<()>;
+    fn persist(self);
 }
 
 impl<T> PackageCaches for Option<T>
@@ -575,10 +604,9 @@ where
         }
     }
 
-    fn persist(self) -> Result<()> {
-        match self {
-            None => Ok(()),
-            Some(caches) => caches.persist(),
+    fn persist(self) {
+        if let Some(caches) = self {
+            caches.persist();
         }
     }
 }
@@ -609,7 +637,18 @@ impl<'a> PackageCacheMap<'a> {
         preview: PreviewMode,
     ) -> Self {
         fn init_cache(path: &Path) {
-            if let Err(e) = init(path) {
+            let mut outcome = init(path);
+            for _ in 0..INIT_RETRIES {
+                let cleaned = outcome.as_ref().is_err_and(|err| {
+                    err.downcast_ref::<io::Error>()
+                        .is_some_and(|err| was_cleaned(err, path))
+                });
+                if !cleaned {
+                    break;
+                }
+                outcome = init(path);
+            }
+            if let Err(e) = outcome {
                 error!("Failed to initialize cache at {}: {e:?}", path.display());
             }
         }
@@ -664,10 +703,12 @@ impl PackageCaches for PackageCacheMap<'_> {
         cache
     }
 
-    fn persist(self) -> Result<()> {
-        self.caches
-            .into_par_iter()
-            .try_for_each(|(_, cache)| cache.persist())
+    fn persist(self) {
+        self.caches.into_par_iter().for_each(|(_, cache)| {
+            if let Err(err) = cache.persist() {
+                warn_user_once!("Failed to write the cache: {err:#}");
+            }
+        });
     }
 }
 
@@ -694,5 +735,32 @@ impl ChangeData {
                 data.formatted = known;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod keys {
+    use std::sync::Arc;
+
+    use ruff_workspace::Settings;
+
+    use super::{Cache, FileCacheKey, ScriptCacheMode, Surroundings, address};
+
+    #[test]
+    fn a_file_that_holds_another_text_by_now_has_no_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.py");
+        std::fs::write(&path, "x = 1\n").unwrap();
+        let settings = Settings::default();
+        let surroundings = Surroundings::new(&settings, settings.linter.preview, None);
+        let cache = Cache::empty(
+            folder.path().join("cache"),
+            folder.path().to_path_buf(),
+            Arc::new([(address(&settings), surroundings)].into_iter().collect()),
+        );
+        let mode = ScriptCacheMode::MetadataDisabled;
+        let key = |text: &[u8]| FileCacheKey::of_text(&path, text, mode, &settings, &cache);
+        assert!(key(b"x = 1\n").is_some());
+        assert!(key(b"x = 2\n").is_none());
     }
 }

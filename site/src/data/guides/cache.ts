@@ -75,11 +75,11 @@ const guide: CommandGuide = {
     {
       title: "rasp cache stats",
       blocks: [
-        "Prints the result cache directory for the current project, then the number of files and bytes cached per tool, and a total. This is a small project after one `rasp check`, `rasp spell` and `rasp fmt --check`, with one file still unformatted:",
+        "Prints the result cache directory for the current project, then the number of files and bytes cached per tool, and a total. A Dart file counts once for each page width, language version and other setting it was formatted with. This is a small project after one `rasp check`, `rasp spell` and `rasp fmt --check`, with one file still unformatted:",
         {
           code: cacheStats,
         },
-        "The `fmt` line counts files that a formatter built into rasp found already formatted, so it is lower here. Files an external formatter handles, such as shfmt, and Rust files get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
+        "The `fmt` line counts files that a formatter built into rasp found already formatted, so it is lower here. Files an external formatter handles, such as shfmt, and Rust files get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. Dart files are stored the same way under `fmt-dart`, with the options that `analysis_options.yaml`, the package configuration and `pubspec.yaml` give each file as part of the key. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
         {
           code: cacheStale,
         },

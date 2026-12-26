@@ -156,7 +156,9 @@ python3 eval/run.py report --results local/repos --local swr.md`;
     GitHub-hosted runner in <a href={run.url}>run {run.id}</a> on {run.date}.
     Every number on this page comes from that run's data. See{" "}
     <a href="#method">how it is measured</a>. <a href="/research/">Research</a>{" "}
-    puts them next to real CI jobs and the fixes testing led to.
+    puts them next to real CI jobs and the fixes testing led to, and the{" "}
+    <a href="/benchmarks/wide/">wide benchmark</a> times every command, language
+    and scope.
   </p>
 
   <section aria-labelledby="claims">
@@ -263,7 +265,7 @@ python3 eval/run.py report --results local/repos --local swr.md`;
               />
               {rows(row).map((point) => (
                 <circle
-                  class={point.speedup >= 1 ? "faster" : "slower"}
+                  class={point.speedup >= 1 ? undefined : "slower"}
                   cx={`${point.x}%`}
                   cy={point.y}
                   r="4"

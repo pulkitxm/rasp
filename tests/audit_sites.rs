@@ -1381,7 +1381,24 @@ fn a_page_that_a_script_leaves_late_does_not_pass_with_the_result_of_the_next_on
         ],
     );
     assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
-    assert_eq!(report["failed"].as_array().unwrap().len(), 6, "{report}");
+    let failed: Vec<&str> = report["failed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| page["target"].as_str().unwrap())
+        .collect();
+    for left_before_the_end in ["/a/", "/d/", "/f/"] {
+        assert!(failed.contains(&left_before_the_end), "{report}");
+    }
+    let measured = report["results"].as_array().unwrap();
+    assert_eq!(failed.len() + measured.len(), 6, "{report}");
+    for page in measured {
+        let mut problems = page["problems"].as_array().unwrap().iter();
+        assert!(
+            problems.any(|problem| problem["audit"] == "image-alt"),
+            "only the pages that are left hold an image: {report}"
+        );
+    }
 }
 
 #[test]

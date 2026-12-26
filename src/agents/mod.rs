@@ -16,7 +16,7 @@ use anyhow::Result;
 
 use crate::cli::real_toplevel;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::{self, Outcome, Request};
+use crate::engine::{Outcome, Request};
 use crate::selection;
 
 pub(crate) const REPORT_BUDGET: usize = 2000;
@@ -41,7 +41,7 @@ pub(crate) fn check(
         fix,
         rule_filter: Vec::new(),
     };
-    engine::run(&request, &|_| {})
+    crate::daemon::check(&request, &|_| {})
 }
 
 pub(crate) fn unchecked(outcome: &Outcome) -> Vec<String> {

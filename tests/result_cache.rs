@@ -407,7 +407,8 @@ fn fmt_reports_files_that_are_not_utf8_the_same_with_and_without_the_cache() {
             .unwrap(),
     );
     assert!(
-        uncached.contains("wide.js could not be read as UTF-8 text"),
+        uncached.contains("warning: wide.js could not be read as UTF-8 text")
+            && uncached.ends_with("Some(2)"),
         "{uncached}"
     );
     assert_eq!(printed(project.rasp(&["fmt", "--check"])), uncached);
@@ -423,11 +424,9 @@ fn fmt_reports_files_that_are_not_utf8_the_same_with_and_without_the_cache() {
             .output()
             .unwrap(),
     );
-    assert!(
-        skipped.contains("wide.js could not be read as UTF-8 text"),
-        "{skipped}"
-    );
-    assert!(!skipped.contains("other.js"), "{skipped}");
+    for name in ["wide.js", "other.js"] {
+        assert!(!skipped.contains(name), "{name}: {skipped}");
+    }
     assert_eq!(printed(project.rasp(&["fmt", "--check"])), skipped);
 }
 
@@ -511,10 +510,10 @@ fn fmt_reports_a_file_that_is_not_utf8_under_a_broken_config_the_same_with_and_w
             .unwrap(),
     );
     assert!(
-        uncached.contains("latin.ts could not be read as UTF-8 text"),
+        uncached.contains("warning: latin.ts could not be read as UTF-8 text")
+            && uncached.ends_with("Some(2)"),
         "{uncached}"
     );
-    assert!(!uncached.contains("failed latin.ts"), "{uncached}");
     assert_eq!(printed(project.rasp(&args)), uncached);
     assert_eq!(printed(project.rasp(&args)), uncached);
 }

@@ -349,45 +349,42 @@ fn starts_for(tool: &Tool, broken: &str, source: &str) -> usize {
 fn many_files_share_the_runs_of_a_formatter() {
     let shell = starts_for(&SHFMT, "foo( }\n", "if  a\nthen echo a\nfi\n");
     assert!(shell <= 60, "shfmt was started {shell} times");
-    let php = starts_for(&MAGO, "<?php function ( {{{", "<?php\necho   1;\n");
-    assert!(php <= 3, "mago was started {php} times");
 }
 
 #[test]
 fn a_file_that_ends_its_formatter_costs_only_itself() {
-    for (tool, source) in [(&SHFMT, "echo   a\n"), (&MAGO, "<?php\necho   1;\n")] {
-        let Some(program) = official(tool) else {
-            return;
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("starts");
-        let script = wrapper(
-            dir.path(),
-            &format!(
-                "echo start >> '{}'\ncase \"$*\" in *deadly*) kill -9 $$ ;; esac\nexec '{}' \"$@\"",
-                log.display(),
-                program.display()
-            ),
-        );
-        let root = dir.path().join("project");
-        std::fs::create_dir_all(root.join(".git")).unwrap();
-        for n in 0..200 {
-            write(&root, &format!("{n}.{}", tool.ending), source);
-        }
-        write(&root, &format!("deadly.{}", tool.ending), source);
-        let output = rasp(&root, tool, &script, dir.path());
-        let text = shown(&output);
-        assert_eq!(output.status.code(), Some(2), "{text}");
-        assert_eq!(failures(&text).len(), 1, "{text}");
-        assert!(text.contains("killed by signal 9"), "{text}");
-        assert_eq!(read(&root, &format!("deadly.{}", tool.ending)), source);
-        for n in 0..200 {
-            let name = format!("{n}.{}", tool.ending);
-            assert_ne!(read(&root, &name), source, "{name}");
-        }
-        let starts = starts(&log);
-        assert!(starts <= 80, "started {starts} times");
+    let (tool, source) = (&SHFMT, "echo   a\n");
+    let Some(program) = official(tool) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("starts");
+    let script = wrapper(
+        dir.path(),
+        &format!(
+            "echo start >> '{}'\ncase \"$*\" in *deadly*) kill -9 $$ ;; esac\nexec '{}' \"$@\"",
+            log.display(),
+            program.display()
+        ),
+    );
+    let root = dir.path().join("project");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    for n in 0..200 {
+        write(&root, &format!("{n}.{}", tool.ending), source);
     }
+    write(&root, &format!("deadly.{}", tool.ending), source);
+    let output = rasp(&root, tool, &script, dir.path());
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_eq!(failures(&text).len(), 1, "{text}");
+    assert!(text.contains("killed by signal 9"), "{text}");
+    assert_eq!(read(&root, &format!("deadly.{}", tool.ending)), source);
+    for n in 0..200 {
+        let name = format!("{n}.{}", tool.ending);
+        assert_ne!(read(&root, &name), source, "{name}");
+    }
+    let starts = starts(&log);
+    assert!(starts <= 80, "started {starts} times");
 }
 
 #[test]
@@ -396,7 +393,6 @@ fn a_php_config_that_cannot_be_read_fails_once() {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
-    let (script, log) = counted(dir.path(), &program);
     let root = dir.path().join("project");
     std::fs::create_dir_all(root.join(".git")).unwrap();
     write(&root, "bad/mago.toml", "[formatter]\nno-such-key = 1\n");
@@ -404,7 +400,7 @@ fn a_php_config_that_cannot_be_read_fails_once() {
         write(&root, &format!("bad/{n}.php"), "<?php\necho   1;\n");
         write(&root, &format!("good/{n}.php"), "<?php\necho   1;\n");
     }
-    let output = rasp(&root, &MAGO, &script, dir.path());
+    let output = rasp(&root, &MAGO, &program, dir.path());
     let text = shown(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     let failed = failures(&text);
@@ -413,6 +409,4 @@ fn a_php_config_that_cannot_be_read_fails_once() {
     assert!(failed[0].contains("no-such-key"), "{text}");
     assert_eq!(read(&root, "bad/7.php"), "<?php\necho   1;\n");
     assert_eq!(read(&root, "good/7.php"), "<?php\n\necho 1;\n");
-    let starts = starts(&log);
-    assert!(starts <= 4, "mago was started {starts} times");
 }

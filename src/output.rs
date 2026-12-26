@@ -32,16 +32,25 @@ pub(crate) fn render(
     root: &str,
 ) -> Result<()> {
     match format {
-        Format::Pretty => pretty(out, outcome, Style::stdout()),
-        Format::Compact => compact(out, outcome),
+        Format::Pretty => pretty(out, outcome, root, Style::stdout()),
+        Format::Compact => {
+            compact(out, outcome)?;
+            tell_left_out(root)
+        }
         Format::Json => json_report(out, outcome, root),
-        Format::Sarif => sarif(out, outcome),
+        Format::Sarif => sarif(out, outcome, left_out_properties(Path::new(root))),
         Format::Github => {
             github(out, outcome, root)?;
-            pretty(out, outcome, Style { color: false })
+            pretty(out, outcome, root, Style { color: false })
         }
-        Format::Junit => junit(out, outcome),
-        Format::Gitlab => gitlab(out, outcome),
+        Format::Junit => {
+            junit(out, outcome)?;
+            tell_left_out(root)
+        }
+        Format::Gitlab => {
+            gitlab(out, outcome)?;
+            tell_left_out(root)
+        }
     }
 }
 
@@ -71,9 +80,14 @@ fn severity_word(style: Style, severity: Severity) -> String {
     }
 }
 
-pub(crate) fn pretty(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
+pub(crate) fn pretty(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    root: &str,
+    style: Style,
+) -> Result<()> {
     findings(out, outcome, style)?;
-    summary(out, outcome, style)
+    summary(out, outcome, root, style)
 }
 
 pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
@@ -129,8 +143,14 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
     Ok(())
 }
 
-pub(crate) fn summary(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
+pub(crate) fn summary(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    root: &str,
+    style: Style,
+) -> Result<()> {
     counts(out, outcome, style)?;
+    skipped(out, outcome, root, style)?;
     writeln!(
         out,
         "{}",
@@ -140,16 +160,28 @@ pub(crate) fn summary(out: &mut dyn Write, outcome: &Outcome, style: Style) -> R
             outcome.duration
         )
     )?;
-    skipped(out, outcome, style)
+    Ok(())
 }
 
-pub(crate) fn skipped(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
+pub(crate) fn skipped(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    root: &str,
+    style: Style,
+) -> Result<()> {
     if !outcome.skipped.is_empty() {
         writeln!(
             out,
             "{}",
             style.dim(&crate::skipped::line(&outcome.skipped))
         )?;
+    }
+    left_out(out, root, style)
+}
+
+pub(crate) fn left_out(out: &mut dyn Write, root: &str, style: Style) -> Result<()> {
+    if let Some(line) = crate::left_out::line(Path::new(root)) {
+        writeln!(out, "{}", style.dim(&line))?;
     }
     Ok(())
 }
@@ -169,11 +201,15 @@ pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Re
     }
     if errors + warnings == 0 {
         if outcome.failed.is_empty() {
-            let mark = style.passed(!outcome.skipped.is_empty());
-            let verdict = if outcome.skipped.is_empty() {
-                format!("{mark} no problems")
-            } else if outcome.files_checked == 0 {
+            let mark = if outcome.files_checked == 0 && outcome.skipped.is_empty() {
+                style.yellow("!")
+            } else {
+                style.passed(!outcome.skipped.is_empty())
+            };
+            let verdict = if outcome.files_checked == 0 {
                 format!("{mark} no file was checked")
+            } else if outcome.skipped.is_empty() {
+                format!("{mark} no problems")
             } else {
                 format!(
                     "{mark} no problems, {} skipped",
@@ -234,7 +270,7 @@ fn compact(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         _ = write!(
             line,
             ", {} skipped ({})",
-            plural(outcome.skipped.len(), "file"),
+            crate::skipped::count(&outcome.skipped),
             crate::skipped::by_reason(&outcome.skipped)
         );
     }
@@ -259,10 +295,14 @@ struct JsonReport<'a> {
     summary: serde_json::Value,
     failed: &'a [ToolFailure],
     skipped: &'a [Skipped],
+    left_out: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    partly_left_out: Vec<crate::left_out::Partly>,
     diagnostics: &'a [Diagnostic],
 }
 
 fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()> {
+    let (left_out, partly_left_out) = crate::left_out::wholly_and_partly(Path::new(root));
     let report = JsonReport {
         version: env!("CARGO_PKG_VERSION"),
         root: crate::slash::path(Path::new(root)),
@@ -277,6 +317,8 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
         }),
         failed: &outcome.failed,
         skipped: &outcome.skipped,
+        left_out,
+        partly_left_out,
         diagnostics: &outcome.diagnostics,
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;
@@ -320,7 +362,23 @@ fn sarif_rule(id: &str) -> serde_json::Value {
     }
 }
 
-fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
+fn left_out_properties(root: &Path) -> Option<serde_json::Value> {
+    let mut properties = serde_json::Map::new();
+    let (left_out, partly) = crate::left_out::wholly_and_partly(root);
+    if !left_out.is_empty() {
+        drop(properties.insert("leftOut".to_owned(), json!(left_out)));
+    }
+    if !partly.is_empty() {
+        drop(properties.insert("partlyLeftOut".to_owned(), json!(partly)));
+    }
+    (!properties.is_empty()).then(|| json!(properties))
+}
+
+fn sarif(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    properties: Option<serde_json::Value>,
+) -> Result<()> {
     let mut rule_ids: Vec<&str> = outcome
         .diagnostics
         .iter()
@@ -329,27 +387,12 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
     rule_ids.sort_unstable();
     rule_ids.dedup();
     let rules_json: Vec<_> = rule_ids.iter().map(|id| sarif_rule(id)).collect();
-    let results: Vec<_> = outcome
-        .diagnostics
-        .iter()
-        .map(|d| {
-            json!({
-                "ruleId": d.rule,
-                "level": if d.severity == Severity::Error { "error" } else { "warning" },
-                "message": { "text": d.message },
-                "locations": [{ "physicalLocation": {
-                    "artifactLocation": { "uri": uri(&d.path) },
-                    "region": { "startLine": d.line, "startColumn": d.column, "endLine": d.end_line, "endColumn": d.end_column.max(d.column + usize::from(d.end_line == d.line && d.end_column <= d.column)) }
-                }}]
-            })
-        })
-        .collect();
-    let value = json!({
-        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-        "version": "2.1.0",
-        "runs": [{
-            "tool": { "driver": { "name": "rasp", "version": env!("CARGO_PKG_VERSION"), "informationUri": "https://rasp.pulkit.page", "rules": rules_json } },
-            "invocations": [{
+    let report = Sarif {
+        schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [SarifRun {
+            tool: json!({ "driver": { "name": "rasp", "version": env!("CARGO_PKG_VERSION"), "informationUri": "https://rasp.pulkit.page", "rules": rules_json } }),
+            invocations: json!([{
                 "executionSuccessful": outcome.failed.is_empty(),
                 "toolExecutionNotifications": outcome.failed.iter().map(|failure| json!({
                     "level": "error",
@@ -362,13 +405,54 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
                         "artifactLocation": { "uri": uri(&file.path) },
                     }}],
                 }))).collect::<Vec<_>>(),
-            }],
-            "results": results
-        }]
-    });
-    serde_json::to_writer_pretty(&mut *out, &value)?;
+            }]),
+            results: Each(&outcome.diagnostics, sarif_result),
+            properties,
+        }],
+    };
+    serde_json::to_writer_pretty(&mut *out, &report)?;
     writeln!(out)?;
     Ok(())
+}
+
+struct Each<'a, T>(&'a [T], fn(&T) -> serde_json::Value);
+
+impl<T> Serialize for Each<'_, T> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(self.1))
+    }
+}
+
+#[derive(Serialize)]
+struct Sarif<'a> {
+    #[serde(rename = "$schema")]
+    schema: &'a str,
+    version: &'a str,
+    runs: [SarifRun<'a>; 1],
+}
+
+#[derive(Serialize)]
+struct SarifRun<'a> {
+    tool: serde_json::Value,
+    invocations: serde_json::Value,
+    results: Each<'a, Diagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    properties: Option<serde_json::Value>,
+}
+
+fn sarif_result(d: &Diagnostic) -> serde_json::Value {
+    json!({
+        "ruleId": d.rule,
+        "level": if d.severity == Severity::Error { "error" } else { "warning" },
+        "message": { "text": d.message },
+        "locations": [{ "physicalLocation": {
+            "artifactLocation": { "uri": uri(&d.path) },
+            "region": { "startLine": d.line, "startColumn": d.column, "endLine": d.end_line, "endColumn": d.end_column.max(d.column + usize::from(d.end_line == d.line && d.end_column <= d.column)) }
+        }}]
+    })
 }
 
 fn escape_data(text: &str) -> String {
@@ -585,7 +669,7 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
             writeln!(
                 out,
                 r#"      <failure message="{}" type="rasp">{}</failure>"#,
-                xml_escape(&format!("{} in {path}", plural(errors, "error"))),
+                format_args!("{} in {path}", plural(errors, "error")),
                 xml_escape(&body.join("\n"))
             )?;
         } else {
@@ -626,45 +710,72 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     text
 }
 
+fn gitlab_item(d: &Diagnostic) -> serde_json::Value {
+    json!({
+        "description": format!("{}: {}", d.rule, d.message),
+        "check_name": d.rule,
+        "fingerprint": fingerprint(d),
+        "severity": if d.severity == Severity::Error { "major" } else { "minor" },
+        "location": {
+            "path": d.path,
+            "lines": { "begin": d.line, "end": d.end_line.max(d.line) },
+        },
+    })
+}
+
+fn gitlab_failure(failure: &ToolFailure) -> serde_json::Value {
+    let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut hasher, failure.tool.as_bytes());
+    sha2::Digest::update(&mut hasher, [0]);
+    sha2::Digest::update(&mut hasher, failure.message.as_bytes());
+    json!({
+        "description": failure.message,
+        "check_name": format!("{} incomplete", failure.tool),
+        "fingerprint": hex(&sha2::Digest::finalize(hasher)),
+        "severity": "blocker",
+        "location": { "path": ".", "lines": { "begin": 1 } },
+    })
+}
+
 pub(crate) fn gitlab_value(diagnostics: &[Diagnostic]) -> serde_json::Value {
-    serde_json::Value::Array(
-        diagnostics
-            .iter()
-            .map(|d| {
-                json!({
-                    "description": format!("{}: {}", d.rule, d.message),
-                    "check_name": d.rule,
-                    "fingerprint": fingerprint(d),
-                    "severity": if d.severity == Severity::Error { "major" } else { "minor" },
-                    "location": {
-                        "path": d.path,
-                        "lines": { "begin": d.line, "end": d.end_line.max(d.line) },
-                    },
-                })
-            })
-            .collect(),
+    serde_json::Value::Array(diagnostics.iter().map(gitlab_item).collect())
+}
+
+struct Gitlab<'a>(&'a Outcome);
+
+impl Serialize for Gitlab<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        let found = self.0.diagnostics.iter().map(gitlab_item);
+        serializer.collect_seq(found.chain(self.0.failed.iter().map(gitlab_failure)))
+    }
+}
+
+pub(crate) fn tell_left_out(root: &str) -> Result<()> {
+    if let Some(line) = crate::left_out::line(Path::new(root)) {
+        writeln!(std::io::stderr().lock(), "{line}")?;
+    }
+    Ok(())
+}
+
+pub(crate) fn tell_skipped(skipped: &[Skipped]) -> std::io::Result<()> {
+    if skipped.is_empty() {
+        return Ok(());
+    }
+    writeln!(
+        std::io::stderr().lock(),
+        "{}",
+        crate::skipped::line(skipped)
     )
 }
 
 fn gitlab(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
-    let mut found = gitlab_value(&outcome.diagnostics);
-    if let serde_json::Value::Array(found) = &mut found {
-        found.extend(outcome.failed.iter().map(|failure| {
-            let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
-            sha2::Digest::update(&mut hasher, failure.tool.as_bytes());
-            sha2::Digest::update(&mut hasher, [0]);
-            sha2::Digest::update(&mut hasher, failure.message.as_bytes());
-            json!({
-                "description": failure.message,
-                "check_name": format!("{} incomplete", failure.tool),
-                "fingerprint": hex(&sha2::Digest::finalize(hasher)),
-                "severity": "blocker",
-                "location": { "path": ".", "lines": { "begin": 1 } },
-            })
-        }));
-    }
-    serde_json::to_writer_pretty(&mut *out, &found)?;
+    serde_json::to_writer_pretty(&mut *out, &Gitlab(outcome))?;
     writeln!(out)?;
+    out.flush()?;
+    tell_skipped(&outcome.skipped)?;
     Ok(())
 }
 
@@ -678,7 +789,7 @@ pub(crate) fn sarif_value(
         failed,
         ..Outcome::default()
     };
-    if sarif(&mut buffer, &outcome).is_err() {
+    if sarif(&mut buffer, &outcome, None).is_err() {
         return serde_json::Value::Null;
     }
     serde_json::from_slice(&buffer).unwrap_or(serde_json::Value::Null)
@@ -695,6 +806,7 @@ pub(crate) struct Others {
 pub(crate) fn fmt_report(
     out: &mut dyn Write,
     report: &crate::fmt::Report,
+    root: &str,
     others: Others,
     check: bool,
     style: Style,
@@ -743,9 +855,10 @@ pub(crate) fn fmt_report(
         _ = write!(line, "{before}{missing}");
     }
     if !report.skipped.is_empty() {
-        _ = write!(line, ", {} skipped", plural(report.skipped.len(), "file"));
+        _ = write!(line, ", {} skipped", crate::skipped::count(&report.skipped));
     }
     writeln!(out, "{line}")?;
+    left_out(out, root, style)?;
     writeln!(
         out,
         "{} {}",

@@ -526,6 +526,31 @@ fn a_save_that_writes_checks_the_cap_at_most_once_an_hour() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_cache_by_content_does_not_trust_the_times() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "abc").unwrap();
+    let mut calls = 0;
+    let cache = ResultCache::at(dir.path().join("store"), 1);
+    drop(compute(&cache, &file, &mut calls));
+    std::fs::write(&file, "xyz").unwrap();
+    std::thread::sleep(Duration::from_millis(2100));
+    let silent = super::FileState::of(&file, &std::fs::metadata(&file).unwrap()).stamp;
+    assert!(silent.known());
+    for shard in &cache.shared.fresh {
+        if let Some(entry) = shard.lock().unwrap().get_mut("a.txt") {
+            entry.stamp = silent;
+        }
+    }
+    let by_times = compute(&cache, &file, &mut calls);
+    assert_eq!(by_times.as_deref(), Some("ABC"), "the times are the same");
+    let by_content = compute(&cache.by_content(), &file, &mut calls);
+    assert_eq!(by_content.as_deref(), Some("XYZ"));
+    assert_eq!(calls, 2);
+}
+
 #[test]
 fn forks_share_shards_and_the_last_one_saves_every_namespace() {
     let dir = tempfile::tempdir().unwrap();

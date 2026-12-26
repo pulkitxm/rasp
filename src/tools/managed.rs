@@ -937,7 +937,8 @@ mod tests {
         );
         let mut writer = Some(writer);
         let mut attempts = 0;
-        let mut child = retry(Duration::ZERO, ErrorKind::ExecutableFileBusy, || {
+        let first_wait = Duration::from_millis(10);
+        let mut child = retry(first_wait, ErrorKind::ExecutableFileBusy, || {
             attempts += 1;
             if attempts == 3 {
                 drop(writer.take());

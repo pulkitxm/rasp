@@ -5,7 +5,7 @@ use ruff_python_ast::{PySourceType, SourceType};
 
 pub(crate) fn notebook(path: &Path, source_type: SourceType) -> Option<Vec<u8>> {
     matches!(source_type, SourceType::Python(PySourceType::Ipynb))
-        .then(|| std::fs::read(path).ok())
+        .then(|| rasp_write::read(path).ok())
         .flatten()
 }
 

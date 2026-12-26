@@ -621,6 +621,15 @@ pub(crate) fn excludes_link(root: &Path, link: &Path) -> bool {
     is_ruby_file && Configs::new(root, false, RubySettings::default()).excludes(link)
 }
 
+pub(crate) fn leaves_out(path: &Path) -> bool {
+    let path = absolute(path);
+    let configs = Configs::new(Path::new("."), true, RubySettings::default());
+    match configs.choose(&path) {
+        Ok(Engine::Installed(_)) => rubocop::leaves_out(&path),
+        _ => configs.leaves_out(&path),
+    }
+}
+
 pub(crate) fn has_result_options(files: &[PathBuf]) -> bool {
     let configs = Configs::new(Path::new("."), true, RubySettings::default());
     files

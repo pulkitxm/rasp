@@ -3,6 +3,7 @@
         feature = "python",
         feature = "js",
         feature = "markup",
+        feature = "php",
         feature = "spell",
         feature = "sql"
     )),
@@ -25,6 +26,7 @@ mod config;
 mod confined;
 #[cfg(windows)]
 mod cradle;
+mod daemon;
 mod deadcode;
 mod diagnostic;
 mod doctor;
@@ -33,13 +35,16 @@ mod env;
 mod files;
 mod first_look;
 mod fmt;
+mod fmt_output;
 mod footer;
 mod github;
 mod hooks;
 mod i18n;
 mod jvm_package;
 mod lang;
+mod left_out;
 mod loc;
+mod lsp;
 mod memory;
 mod migrate;
 mod output;
@@ -71,6 +76,7 @@ mod style;
 mod survey;
 mod timings;
 mod tools;
+mod watch;
 mod workspaces;
 mod write;
 
@@ -92,13 +98,33 @@ fn main() -> ExitCode {
     }
     footer::start();
     let mut args = std::env::args_os();
-    if args.nth(1).is_some_and(|command| command == "grep") {
+    let command = args.nth(1);
+    if command.as_ref().is_some_and(|command| command == "grep") {
         return cli::grep(args.collect());
+    }
+    #[cfg(feature = "php")]
+    if command
+        .as_ref()
+        .is_some_and(|command| command == tools::php_format::CHILD)
+    {
+        return match tools::php_format::serve() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));
+                ExitCode::from(2)
+            }
+        };
+    }
+    #[cfg(feature = "sql")]
+    if command.is_some_and(|command| command == tools::SQL_HELPER) {
+        return tools::serve_sql();
     }
     if cfg!(windows) {
         enter_real_folder();
     }
     let ran = cli::run();
+    #[cfg(feature = "sql")]
+    tools::end_sql_helpers();
     write::name_left_texts();
     match ran {
         Ok(finished) => {
