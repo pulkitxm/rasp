@@ -50,6 +50,8 @@ fn one_level_per_construct_in_every_syntax() {
         (format!("{} x\n", ">".repeat(n)), Syntax::Markdown),
         (format!("{} x\n", "> ".repeat(n)), Syntax::Markdown),
         (format!("{}x\n", "- ".repeat(n)), Syntax::Markdown),
+        (format!("{}\n", "> ".repeat(n)), Syntax::Markdown),
+        (format!("{}\n", "- ".repeat(n)), Syntax::Markdown),
         (format!("{}x\n", "- ".repeat(n)), Syntax::Yaml),
         (yaml, Syntax::Yaml),
         (wide_yaml, Syntax::Yaml),

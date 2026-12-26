@@ -337,3 +337,15 @@ p(<<~T)
     
   \u{20 20} 
 T
+@@ Layout/MultilineBlockLayout
+a do # note
+  |b|
+  c(b)
+end
+@@ Layout/MultilineBlockLayout
+a { # note
+  |b| c(b)
+}
+@@ Layout/SpaceAfterNot
+x = ! # note
+  a

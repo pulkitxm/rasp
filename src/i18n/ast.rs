@@ -742,6 +742,25 @@ pub(crate) fn scan_blocks(
     functions: &HashSet<String>,
     segments: Option<&HashSet<String>>,
 ) -> Option<Vec<Usage>> {
+    if blocks
+        .iter()
+        .any(|block| crate::deadcode::is_too_deep(block.source))
+    {
+        return None;
+    }
+    crate::deadcode::with_room(text, || {
+        usages(rel, text, blocks, separator, functions, segments)
+    })
+}
+
+fn usages(
+    rel: &str,
+    text: &str,
+    blocks: &[Block<'_>],
+    separator: &str,
+    functions: &HashSet<String>,
+    segments: Option<&HashSet<String>>,
+) -> Option<Vec<Usage>> {
     let index = LineIndex::new(text);
     let mut found = Vec::new();
     for block in blocks {

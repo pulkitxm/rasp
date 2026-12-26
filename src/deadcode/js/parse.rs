@@ -294,6 +294,13 @@ fn code_of(path: &Path, source: &str) -> Code {
 }
 
 pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)> {
+    if blocks::is_too_deep(source) {
+        return Vec::new();
+    }
+    blocks::with_room(source, || aliases(path, source))
+}
+
+fn aliases(path: &Path, source: &str) -> Vec<(String, String)> {
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut finder = AliasFinder::default();
@@ -555,6 +562,13 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
     {
         return true;
     }
+    if blocks::is_too_deep(raw) {
+        return false;
+    }
+    blocks::with_room(raw, || holds_module_code(path, raw))
+}
+
+fn holds_module_code(path: &Path, raw: &str) -> bool {
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, raw, source_type(path)).parse();
     ret.program.body.iter().any(|statement| match statement {
@@ -569,13 +583,17 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 }
 
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
+    blocks::with_room(raw, || module_of(path, raw, strings))
+}
+
+fn module_of(path: &Path, raw: &str, strings: bool) -> Module {
     let Code {
         text: source,
         kinds: [kind, other],
         named,
     } = code_of(path, raw);
     let is_script = source == raw;
-    if !is_script && blocks::is_too_deep(&source) {
+    if blocks::is_too_deep(&source) {
         return Module {
             digest: crate::cache::content(raw.as_bytes()),
             broken: Some("it is nested too deeply".to_owned()),
@@ -2170,6 +2188,13 @@ fn named_value<'e, 'a>(
 }
 
 pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
+    if blocks::is_too_deep(source) {
+        return None;
+    }
+    blocks::with_room(source, || exported_object(path, source))
+}
+
+fn exported_object(path: &Path, source: &str) -> Option<Json> {
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let program = &ret.program;

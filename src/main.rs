@@ -29,6 +29,7 @@ mod confined;
 mod cradle;
 mod daemon;
 mod deadcode;
+mod deep_json;
 mod diagnostic;
 mod doctor;
 mod engine;

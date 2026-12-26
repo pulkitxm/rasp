@@ -1020,7 +1020,9 @@ fn read_value(path: &Path) -> Result<Value> {
         "json" if !name.starts_with(".oxfmtrc") => {
             serde_json::from_str(&text).map_err(anyhow::Error::from)
         }
-        "json" | "json5" | "jsonc" => super::depth::json5(&text),
+        "json" | "json5" | "jsonc" => {
+            crate::deep_json::from_str(&text).map_err(anyhow::Error::from)
+        }
         "yaml" | "yml" => serde_yaml_ng::from_str(&text).map_err(anyhow::Error::from),
         "toml" => toml::from_str(&text).map_err(anyhow::Error::from),
         _ => serde_json::from_str(&text)
@@ -1304,7 +1306,7 @@ fn read_biome(path: &Path, seen: &mut Vec<PathBuf>) -> Result<Value> {
     let text = crate::engine::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
     let mut value: Value =
-        super::depth::json5(&text).with_context(|| format!("invalid {}", path.display()))?;
+        crate::deep_json::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
     let dir = path.parent().unwrap_or(path);
     let mut merged = Value::Object(Map::new());
     for parent in strings(value.get("extends")) {
