@@ -43,6 +43,7 @@ fn a_template_tag_that_is_a_script_statement_stays_on_its_line() {
             "{{ data | json }};\n(function () {a()})()\n",
             "{{ data | json }};\n(function () {\n  a();\n})();\n",
         ),
+        ("{{ 'a' }} ;\nb()\n", "{{ 'a' }};\nb();\n"),
         ("{{ 'a;b' }}\n", "{{ 'a;b' }}\n"),
         ("{{ a(); }}\n", "{\n  {\n    a();\n  }\n}\n"),
         ("{{ a }} // b\n", "{{ a }} // b\n"),

@@ -12,7 +12,7 @@ use crate::{
     },
     utils::{
         jsx::{
-            JsxChild, JsxRawSpace, JsxSpace, JsxWhitespace, is_meaningful_jsx_text,
+            DropsSpaces, JsxChild, JsxRawSpace, JsxSpace, JsxWhitespace, is_meaningful_jsx_text,
             is_whitespace_jsx_expression, is_whitespace_sensitive_element, jsx_split_children,
         },
         suppressed::FormatSuppressedNode,
@@ -26,6 +26,9 @@ use crate::print::{host_markup, host_raw_text};
 #[derive(Debug, Clone, Default)]
 pub struct FormatJsxChildList {
     layout: JsxChildListLayout,
+    /// A space between two children prints as one, in no `{" "}` with a line break after it:
+    /// the host's markup in its code (`{a && <b /> <i />}`), where it reads no container after an element.
+    plain_spaces: bool,
 }
 
 fn is_self_closing(child: &JsxChild) -> bool {
@@ -43,7 +46,17 @@ fn text_precedes_self_closing_element<'c, 'a: 'b, 'b: 'c>(
     }
 }
 
+/// A comment of the host beside a word: a line break between them can show as a space.
+fn is_host_comment(child: &JSXChild<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    matches!(child, JSXChild::Element(element) if host_markup::is_comment(element, f))
+}
+
 impl FormatJsxChildList {
+    pub fn with_plain_spaces(mut self, plain_spaces: bool) -> Self {
+        self.plain_spaces = plain_spaces;
+        self
+    }
+
     pub fn with_options(mut self, options: JsxChildListLayout) -> Self {
         self.layout = options;
         self
@@ -74,7 +87,12 @@ impl FormatJsxChildList {
         let parent = children.parent();
         let markdown = f.context().markup_in_markdown()
             && matches!(parent, AstNodes::JSXElement(element) if host_markup::is_children(element, f));
-        let mut children = jsx_split_children(children, f.context().comments());
+        let drops_spaces = match parent {
+            AstNodes::JSXElement(element) => host_raw_text::drops_spaces(element, f),
+            AstNodes::JSXFragment(_) => host_raw_text::drops_spaces_beside_comments(f),
+            _ => DropsSpaces::Never,
+        };
+        let mut children = jsx_split_children(children, drops_spaces, f.context().comments());
         let has_words = children.iter().any(|child| matches!(child, JsxChild::Word(_)));
 
         // Trim trailing new lines
@@ -82,6 +100,9 @@ impl FormatJsxChildList {
             children.pop();
         }
         force_multiline |= host_raw_text::trim_edges(parent, &mut children, f);
+        force_multiline |= children
+            .iter()
+            .any(|child| matches!(child, JsxChild::Word(word) if word.keeps_line_break(f)));
 
         if children.len() == 1 {
             return FormatChildrenResult::SingleChild(FormatSingleChild {
@@ -90,6 +111,7 @@ impl FormatJsxChildList {
             });
         }
 
+        let keeps_line_breaks = whitespace_sensitive || f.context().markup_children().is_some();
         let mut flat = FlatBuilder::new(force_multiline);
         let mut multiline = MultilineBuilder::new(multiline_layout);
 
@@ -104,6 +126,9 @@ impl FormatJsxChildList {
 
         while let Some(child) = children_iter.next() {
             let mut child_breaks = false;
+            if matches!(child, JsxChild::Word(_) | JsxChild::Whitespace(_)) {
+                is_next_child_suppressed = false;
+            }
 
             match &child {
                 // A single word: Both `a` and `b` are a word in `a b` because they're separated by JSX Whitespace.
@@ -115,7 +140,9 @@ impl FormatJsxChildList {
                         }
 
                         // Last word before an element without any whitespace in between
-                        Some(JsxChild::NonText(_)) if whitespace_sensitive => {
+                        Some(JsxChild::NonText(next_child))
+                            if whitespace_sensitive || is_host_comment(next_child, f) =>
+                        {
                             Some(ChildSeparator::Glued)
                         }
                         Some(JsxChild::NonText(next_child)) => Some(ChildSeparator::EndOfText {
@@ -125,11 +152,14 @@ impl FormatJsxChildList {
                             ) || word.is_single_character(),
                         }),
 
-                        Some(JsxChild::Newline | JsxChild::Whitespace(_) | JsxChild::EmptyLine) => {
-                            None
-                        }
-
-                        None => None,
+                        Some(
+                            JsxChild::Newline
+                            | JsxChild::Whitespace(_)
+                            | JsxChild::DroppedWhitespace
+                            | JsxChild::WhitespaceExpression
+                            | JsxChild::EmptyLine,
+                        )
+                        | None => None,
                     };
 
                     child_breaks = separator.is_some_and(ChildSeparator::will_break);
@@ -168,8 +198,25 @@ impl FormatJsxChildList {
                         }
                     }
                 }
-                JsxChild::Whitespace(_) => {
-                    flat.write(&JsxSpace, f);
+                JsxChild::DroppedWhitespace => {
+                    flat.write(&space(), f);
+                    if last.is_some() && children_iter.peek().is_some() {
+                        multiline.write_separator(&soft_line_break_or_space(), f);
+                    }
+                }
+
+                JsxChild::Whitespace(_) if self.plain_spaces => {
+                    flat.write(&space(), f);
+                    multiline.write_separator(&space(), f);
+                }
+
+                JsxChild::Whitespace(_) | JsxChild::WhitespaceExpression => {
+                    let prints_expression = matches!(child, JsxChild::WhitespaceExpression);
+                    if prints_expression {
+                        flat.write(&JsxRawSpace, f);
+                    } else {
+                        flat.write(&JsxSpace, f);
+                    }
 
                     // `<div>aaa </div>` or `<div> </div>`
                     let is_trailing_or_only_whitespace = children_iter.peek().is_none();
@@ -188,6 +235,8 @@ impl FormatJsxChildList {
                     // ```
                     else if last.is_none() {
                         multiline.write_with_separator(&JsxRawSpace, &hard_line_break(), f);
+                    } else if prints_expression {
+                        multiline.write_separator(&format_args!(JsxRawSpace, soft_line_break()), f);
                     } else {
                         multiline.write_separator(&JsxSpace, f);
                     }
@@ -195,7 +244,7 @@ impl FormatJsxChildList {
 
                 // A new line between some JSX text and an element
                 JsxChild::Newline => {
-                    let is_soft_break = !whitespace_sensitive && {
+                    let is_soft_break = !keeps_line_breaks && {
                         // Prettier's single-character heuristic: a single character
                         // adjacent to a JSX element uses a soft break.
                         //
@@ -268,9 +317,12 @@ impl FormatJsxChildList {
 
                 // Any child that isn't text
                 JsxChild::NonText(non_text) => {
-                    let mut is_non_text_node_next = false;
                     let separator = match children_iter.peek() {
-                        Some(JsxChild::Word(_)) if whitespace_sensitive => {
+                        Some(JsxChild::Word(word))
+                            if whitespace_sensitive
+                                || word.is_glued(f)
+                                || is_host_comment(non_text, f) =>
+                        {
                             Some(ChildSeparator::Glued)
                         }
                         Some(JsxChild::Word(word)) => {
@@ -290,20 +342,27 @@ impl FormatJsxChildList {
 
                         // Add a hard line break if what comes after the element is not a text or is all whitespace
                         Some(JsxChild::NonText(_)) => {
-                            is_non_text_node_next = true;
                             Some(ChildSeparator::EndOfText { is_soft_line_break: false })
                         }
 
-                        Some(JsxChild::Newline | JsxChild::Whitespace(_) | JsxChild::EmptyLine) => {
-                            None
-                        }
+                        Some(
+                            JsxChild::Newline
+                            | JsxChild::Whitespace(_)
+                            | JsxChild::DroppedWhitespace
+                            | JsxChild::WhitespaceExpression
+                            | JsxChild::EmptyLine,
+                        )
                         // Don't insert trailing line breaks
-                        None => None,
+                        | None => None,
                     };
 
                     child_breaks = separator.is_some_and(ChildSeparator::will_break);
 
-                    let child_should_be_suppressed = is_next_child_suppressed;
+                    let child_should_be_suppressed = is_next_child_suppressed
+                        && matches!(
+                            non_text.as_ref(),
+                            JSXChild::Element(_) | JSXChild::Fragment(_)
+                        );
                     let format_child = format_with(|f| {
                         if child_should_be_suppressed {
                             FormatSuppressedNode(non_text.span()).fmt(f);
@@ -327,12 +386,10 @@ impl FormatJsxChildList {
                     //   </div>
                     // ```
                     //
-                    is_next_child_suppressed = child_breaks
-                        && is_non_text_node_next
-                        && matches!(non_text.as_ref(), JSXChild::ExpressionContainer(element) if
-                            matches!(&element.expression, JSXExpression::EmptyExpression(_) if
-                            f.context().comments().is_suppressed(element.span.end)
-                        ));
+                    is_next_child_suppressed = matches!(non_text.as_ref(), JSXChild::ExpressionContainer(element) if
+                        matches!(&element.expression, JSXExpression::EmptyExpression(_) if
+                        f.context().comments().is_suppressed(element.span.end)
+                    ));
 
                     if force_multiline {
                         if let Some(format_separator) = separator {
@@ -803,7 +860,8 @@ impl<'a> FormatSingleChild<'a, '_> {
             }
             JsxChild::Whitespace(_) => JsxSpace.fmt(f),
             JsxChild::NonText(non_text) => non_text.fmt(f),
-            JsxChild::Newline | JsxChild::EmptyLine => {}
+            JsxChild::WhitespaceExpression => JsxRawSpace.fmt(f),
+            JsxChild::Newline | JsxChild::EmptyLine | JsxChild::DroppedWhitespace => {}
         }
     }
 }
@@ -820,6 +878,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSingleChild<'a, '_> {
             JsxChild::NonText(non_text) => {
                 non_text.fmt(f);
             }
+            JsxChild::WhitespaceExpression => {
+                JsxRawSpace.fmt(f);
+            }
+            JsxChild::DroppedWhitespace => {}
             JsxChild::Newline | JsxChild::EmptyLine => {
                 unreachable!(
                     "`Newline` or `EmptyLine` should have been trimmed for single child formatting"

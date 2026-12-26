@@ -157,7 +157,7 @@ fn a_suppressed_union_of_one_member_keeps_the_parentheses_it_needs() {
     assert_formats(&[
         (
             "type A = (\n  // prettier-ignore\n  | keyof C)[];\n",
-            "type A = // prettier-ignore\n  (| keyof C)[];\n",
+            "type A =\n  // prettier-ignore\n  (keyof C)[];\n",
         ),
         (
             "type A = (\n  /* prettier-ignore */\n  & readonly   C[])['a'];\n",
@@ -165,7 +165,7 @@ fn a_suppressed_union_of_one_member_keeps_the_parentheses_it_needs() {
         ),
         (
             "type A = keyof (\n// prettier-ignore\n| Y);\n",
-            "type A = keyof // prettier-ignore\n(| Y);\n",
+            "type A = keyof // prettier-ignore\nY;\n",
         ),
     ]);
 }
@@ -207,15 +207,15 @@ fn every_comment_around_an_ignored_member_prints_once() {
     assert_formats(&[
         (
             "type A = // a\n| ( /* prettier-ignore */\nB  |  C ) /* c */ ;\n",
-            "type A =\n  // a\n  /* prettier-ignore */\n  B  |  C /* c */;\n",
+            "type A =\n  // a\n  /* prettier-ignore */\n  B | C /* c */;\n",
         ),
         (
             "type A = ( | // prettier-ignore\n( B  |  C ) /* c */\n) [ ] ;\n",
-            "type A = // prettier-ignore\n  (B  |  C) /* c */[];\n",
+            "type A =\n  // prettier-ignore\n  (B  |  C) /* c */[];\n",
         ),
         (
             "type A = // prettier-ignore\n| ( B  |  C /* b */ ) /* c */ ;\n",
-            "type A = // prettier-ignore\n  | ( B  |  C /* b */ ) /* c */;\n",
+            "type A =\n  // prettier-ignore\n  B | C /* b */ /* c */;\n",
         ),
     ]);
 }

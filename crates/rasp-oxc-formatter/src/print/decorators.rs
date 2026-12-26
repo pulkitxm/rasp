@@ -95,6 +95,29 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, Decorator<'a>> {
     }
 }
 
+impl<'a> AstNode<'_, 'a, Decorator<'a>> {
+    /// Whether an ignore comment in front of what is decorated trails the decorator:
+    /// all but one on the line of the name of a class member.
+    pub fn is_ignored(&self, f: &JsFormatter<'_, 'a>) -> bool {
+        let comments = f.comments();
+        if !comments.has_suppressions() {
+            return false;
+        }
+        let end = comments.start_of_code_behind(self.span.end);
+        let is_name_of_member = match self.parent() {
+            AstNodes::PropertyDefinition(property) => property.key.span().start == end,
+            AstNodes::AccessorProperty(property) => property.key.span().start == end,
+            AstNodes::MethodDefinition(method) => method.key.span().start == end,
+            _ => false,
+        };
+        f.source_text().as_bytes().get(end as usize) != Some(&b'@')
+            && comments.all_comments_in_range(self.span.end, end).any(|comment| {
+                comments.is_suppression_comment(comment)
+                    && (!is_name_of_member || comment.preceded_by_newline())
+            })
+    }
+}
+
 /// Check if decorators should expand (have newlines between them)
 #[inline]
 fn should_expand_decorators<'a>(

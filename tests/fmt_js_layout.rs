@@ -571,7 +571,7 @@ fn comments_beside_the_brackets_of_an_array_type_match_prettier() {
             ),
             (
                 "type A = (B // b\n | C /* prettier-ignore */)[];\n",
-                "type A = (\n  | B // b\n  | C\n) /* prettier-ignore */[];\n",
+                "type A = (B // b\n | C) /* prettier-ignore */[];\n",
             ),
             (
                 "type A = (keyof B\n/* c */\n)[ // d\n/*\n*/\n];\n",
@@ -579,7 +579,7 @@ fn comments_beside_the_brackets_of_an_array_type_match_prettier() {
             ),
             (
                 "type A = (B | C /*\n*/)[\"d\"];\n",
-                "type A = (\n  | B\n  | C /*\n   */\n)[\"d\"];\n",
+                "type A = (\n  B | C /*\n   */\n)[\"d\"];\n",
             ),
         ],
     );
@@ -592,7 +592,7 @@ fn an_ignored_expression_keeps_its_parentheses() {
         &[
             (
                 "x = (a  ,  b // prettier-ignore\n) ? c : d;\n",
-                "x = (a  ,  b // prettier-ignore\n)\n  ? c\n  : d;\n",
+                "x = (a  ,  b) // prettier-ignore\n  ? c\n  : d;\n",
             ),
             (
                 "(() =>   {} // prettier-ignore\n)();\n",
@@ -600,7 +600,7 @@ fn an_ignored_expression_keeps_its_parentheses() {
             ),
             (
                 "if (q   , r // prettier-ignore\n) c  ;\n",
-                "if (\n  (q   , r // prettier-ignore\n  )\n)\n  c;\n",
+                "if (\n  (q   , r) // prettier-ignore\n)\n  c;\n",
             ),
             (
                 "try {a  ()} catch (e // prettier-ignore\n) {b  ()}\n",
@@ -617,23 +617,23 @@ fn an_ignored_new_without_arguments_does_not_take_the_ones_behind_it() {
         &[
             (
                 "(new   A // prettier-ignore\n)(1  );\n",
-                "(new   A // prettier-ignore\n)(1);\n",
+                "(new   A) // prettier-ignore\n(1);\n",
             ),
             (
                 "(new   A // prettier-ignore\n)?.();\n",
-                "(new   A // prettier-ignore\n)?.();\n",
+                "(new   A) // prettier-ignore\n?.();\n",
             ),
             (
                 "new (new   A // prettier-ignore\n)(1  );\n",
-                "new (new   A // prettier-ignore\n)(1);\n",
+                "new (new   A) // prettier-ignore\n(1);\n",
             ),
             (
                 "(new   A // prettier-ignore\n).b  ;\n",
-                "(new   A // prettier-ignore\n).b;\n",
+                "(new   A) // prettier-ignore\n.b;\n",
             ),
         ],
     );
-    assert_keeps("a.ts", &["(new   A<(a) => b> // prettier-ignore\n)(1);\n"]);
+    assert_keeps("a.ts", &["(new   A<(a) => b>) // prettier-ignore\n(1);\n"]);
 }
 
 #[test]
@@ -736,5 +736,27 @@ fn an_ignore_comment_before_the_brackets_of_a_type_keeps_its_node() {
             "type A = (keyof   B /*\n */ // prettier-ignore\n)[];\n",
             "type A = (B  |   C /*\n */ // prettier-ignore\n)[];\n",
         ],
+    );
+}
+
+#[test]
+fn a_type_cast_stays_a_type_cast_behind_another_comment() {
+    assert_formats(
+        "a.js",
+        &[(
+            "x = /*\n *//** @type {T}\n */ (a).b;\n",
+            "x =\n  /*\n   *//** @type {T}\n   */ (a).b;\n",
+        )],
+    );
+}
+
+#[test]
+fn a_comment_above_the_parentheses_of_new_stays_there() {
+    assert_formats(
+        "a.js",
+        &[(
+            "x = new A\n/* q */\n();\n",
+            "x =\n  new A\n  /* q */\n  ();\n",
+        )],
     );
 }

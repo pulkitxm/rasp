@@ -17,7 +17,7 @@ use super::super::parameters::{ParameterLayout, ParameterList};
 pub(super) fn write_function_params<'a>(
     params: &AstNode<'_, 'a, FormalParameters<'a>>,
     parens_when_many: bool,
-    ends_in_line_comment: bool,
+    needs_own_lines: bool,
     f: &mut JsFormatter<'_, 'a>,
 ) {
     let with_parens = parens_when_many && (1 < params.items.len() || params.rest.is_some());
@@ -39,7 +39,7 @@ pub(super) fn write_function_params<'a>(
             write!(f, list);
         }
     });
-    if ends_in_line_comment {
+    if needs_own_lines {
         write!(f, soft_block_indent(&params));
     } else {
         write!(f, group(&params));

@@ -14,6 +14,7 @@ use crate::{
 ///
 /// A hole's `,` is content (it keeps the hole count), so comments around it stay on their source side:
 /// the hole prints its leading comments, its `,`, then its same-line trailing comments.
+/// Around the holes in front of the first element they lead that element.
 /// Comments after the last entry print before the `]` ([`write_unclaimed_comments`]), or lead the rest element.
 pub fn write_array_node<'b, 'a, T>(
     array_span: Span,
@@ -36,12 +37,15 @@ pub fn write_array_node<'b, 'a, T>(
     let mut join = f.join_nodes_with_soft_line().array_elements();
     let mut array_iter = array.into_iter().peekable();
 
+    let mut has_element = false;
     while let Some(element) = array_iter.next() {
         // A hole's span is its `,`
         let span = element.span();
         let next_start = array_iter.peek().map(|next| next.span().start);
 
-        if is_elision(&element) {
+        if is_elision(&element) && !has_element {
+            join.hole(&",");
+        } else if is_elision(&element) {
             join.hole(&format_once(|f| {
                 write_unclaimed_comments(span.start, f);
                 write!(f, ",");
@@ -51,6 +55,7 @@ pub fn write_array_node<'b, 'a, T>(
                 }
             }));
         } else {
+            has_element = true;
             let is_last = next_start.is_none() && !has_rest;
             join.entry(
                 span,

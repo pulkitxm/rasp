@@ -4,10 +4,10 @@
 #![expect(clippy::match_same_arms)]
 use oxc_ast::ast::*;
 use oxc_formatter_core::Format;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
-    ast_nodes::AstNode,
+    ast_nodes::{AstNode, AstNodes},
     formatter::{
         JsFormatContext, JsFormatter, JsFormatterExt as _,
         trivia::{format_leading_comments, format_trailing_comments},
@@ -16,10 +16,13 @@ use crate::{
         NeedsParentheses, suppressed_expression_needs_parentheses,
         suppressed_intersection_needs_parentheses, suppressed_union_needs_parentheses,
     },
-    print::{FormatWrite, semicolon::write_suppressed_statement},
+    print::{FormatWrite, comment_trails_last_member, semicolon::write_suppressed_statement},
     utils::{
         called_function::write_called_function,
-        suppressed::{FormatSuppressedNode, write_suppressed_expression},
+        suppressed::{
+            FormatSuppressedNode, is_arrow_ignored_in_head, is_ignore_comment_of_last_operand,
+            write_suppressed_expression,
+        },
         typecast::{
             TypeCast, classify_type_cast, format_leading_comments_and_open_paren,
             format_outer_leading_comments_and_open_paren, format_type_cast_comment_node,
@@ -1965,7 +1968,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, AssignmentExpressio
             }
             return;
         }
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = f.comments().is_span_suppressed(self.span())
+            && !is_ignore_comment_of_last_operand(self.span(), self.parent(), f);
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
@@ -2336,7 +2340,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, SequenceExpression<
             }
             return;
         }
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = f.comments().is_span_suppressed(self.span())
+            && !is_ignore_comment_of_last_operand(self.span(), self.parent(), f);
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
@@ -2487,6 +2492,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ChainExpression<'a>
             return;
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
+        if is_suppressed && self.needs_parentheses(f) && f.context().source_type().is_typescript() {
+            "(".fmt(f);
+            write_suppressed_expression(self.span(), false, f);
+            self.format_trailing_comments(f);
+            ")".fmt(f);
+            return;
+        }
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
@@ -2500,6 +2512,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ChainExpression<'a>
             return;
         }
         let needs_parentheses = self.needs_parentheses(f);
+        if needs_parentheses && f.context().source_type().is_typescript() {
+            // Prettier attaches comments to the expression in it, so they stay in the parentheses
+            "(".fmt(f);
+            self.format_leading_comments(f);
+            self.write(f);
+            self.format_trailing_comments(f);
+            ")".fmt(f);
+            return;
+        }
         format_leading_comments_and_open_paren(
             self.span(),
             self.leading_comments_start(),
@@ -2602,9 +2623,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Statement<'a>> {
     #[inline]
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         if write_suppressed_statement(self, f) {
+            let span = self.inner.span();
+            // Its own comments behind the terminator have printed: `a; /* b */⏎// c⏎}`
+            let end = f.comments().end_of_printed_comments_behind(span.end);
             format_trailing_comments(
                 self.parent.span(),
-                self.inner.span(),
+                Span::new(span.start, end),
                 self.following_span_start,
             )
             .fmt(f);
@@ -3405,14 +3429,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, CatchClause<'a>> {
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, CatchParameter<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
-        if is_suppressed {
-            format_leading_comments(self.span()).fmt(f);
-            FormatSuppressedNode(self.span()).fmt(f);
-            self.format_trailing_comments(f);
-        } else {
-            self.write(f);
-        }
+        self.write(f);
     }
 }
 
@@ -3670,14 +3687,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Function<'a>> {
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, FormalParameters<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
-        if is_suppressed {
-            format_leading_comments(self.span()).fmt(f);
-            FormatSuppressedNode(self.span()).fmt(f);
-            self.format_trailing_comments(f);
-        } else {
-            self.write(f);
-        }
+        self.write(f);
     }
 }
 
@@ -3727,7 +3737,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, FormalParameterRest
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, FunctionBody<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        // A line comment in front of it goes into it, behind an arrow only from the line of a parameter
+        let is_suppressed = f.comments().is_span_suppressed(self.span())
+            && !f.comments().comments_before(self.span().start).iter().any(|comment| {
+                comment.is_line()
+                    && !matches!(self.parent(), AstNodes::ArrowFunctionExpression(arrow)
+                        if comment.preceded_by_newline() || arrow.params.items.is_empty() && arrow.params.rest.is_none())
+            });
         if is_suppressed {
             format_leading_comments(self.span()).fmt(f);
             FormatSuppressedNode(self.span()).fmt(f);
@@ -3766,15 +3782,18 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionBody<'
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionExpression<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        if write_called_function(self, f) {
+        let is_head_suppressed = is_arrow_ignored_in_head(self, f);
+        if !is_head_suppressed && write_called_function(self, f) {
             return;
         }
-        if f.comments().is_quiet(
-            self.span(),
-            || self.parent.span(),
-            self.following_span_start,
-            true,
-        ) {
+        if !is_head_suppressed
+            && f.comments().is_quiet(
+                self.span(),
+                || self.parent.span(),
+                self.following_span_start,
+                true,
+            )
+        {
             debug_assert!(
                 matches!(classify_type_cast(self.span(), f), TypeCast::None),
                 "a quiet node is in a type cast"
@@ -3789,7 +3808,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionExpres
             }
             return;
         }
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = is_head_suppressed || f.comments().is_span_suppressed(self.span());
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
@@ -3941,7 +3960,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ClassHeritage<'a>> 
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ClassBody<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        // The comments that are left go into the body
+        let is_suppressed = f.comments().has_suppression_comment_behind(self.span());
         if is_suppressed {
             format_leading_comments(self.span()).fmt(f);
             FormatSuppressedNode(self.span()).fmt(f);
@@ -4300,10 +4320,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ImportSpecifier<'a>
             self.write(f);
             return;
         }
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = f.comments().is_span_suppressed(self.span())
+            || self
+                .comments_behind_last(f)
+                .iter()
+                .any(|comment| f.comments().is_suppression_comment(comment));
         self.format_leading_comments(f);
         if is_suppressed {
             FormatSuppressedNode(self.span()).fmt(f);
+            self.write_comments_behind_last(f);
         } else {
             self.write(f);
         }
@@ -4495,10 +4520,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ExportSpecifier<'a>
             self.write(f);
             return;
         }
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = f.comments().is_span_suppressed(self.span())
+            || self
+                .comments_behind_last(f)
+                .iter()
+                .any(|comment| f.comments().is_suppression_comment(comment));
         self.format_leading_comments(f);
         if is_suppressed {
             FormatSuppressedNode(self.span()).fmt(f);
+            self.write_comments_behind_last(f);
         } else {
             self.write(f);
         }
@@ -4929,6 +4959,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, RegExpLiteral<'a>> 
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, JSXElement<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        if !matches!(self.parent(), AstNodes::JSXElement(_) | AstNodes::JSXFragment(_))
+            && f.comments().is_span_suppressed(self.span())
+        {
+            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            self.format_trailing_comments(f);
+            return;
+        }
         if format_type_cast_comment_node(self, false, f) {
             return;
         }
@@ -4989,6 +5026,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, JSXClosingElement<'
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, JSXFragment<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        if !matches!(self.parent(), AstNodes::JSXElement(_) | AstNodes::JSXFragment(_))
+            && f.comments().is_span_suppressed(self.span())
+        {
+            write_suppressed_expression(self.span(), self.needs_parentheses(f), f);
+            self.format_trailing_comments(f);
+            return;
+        }
         if format_type_cast_comment_node(self, false, f) {
             return;
         }
@@ -6080,7 +6124,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSConditionalType<'
 
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, TSUnionType<'a>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = f.comments().is_union_suppressed(self.span())
+            && !comment_trails_last_member(self, f)
+            || matches!(self.parent(), AstNodes::TSConditionalType(_))
+                && f.comments().is_suppressed(self.span().start);
         if is_suppressed {
             write_suppressed_expression(
                 self.span(),
@@ -7942,7 +7989,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Decorator<'a>> {
             self.write(f);
             return;
         }
-        let is_suppressed = f.comments().is_span_suppressed(self.span());
+        let is_suppressed = f.comments().is_span_suppressed(self.span()) || self.is_ignored(f);
         self.format_leading_comments(f);
         if is_suppressed {
             FormatSuppressedNode(self.span()).fmt(f);

@@ -15,12 +15,10 @@ f(class // c
   // a
   a = 1;
 }
-abstract class B</* b */ T extends D = E> {}
+abstract class B/* b */ <T extends D = E> {}
 f(
-  class<
-    // c
-    T,
-  > {},
+  class// c
+  <T> {},
 );
 ";
     let rasp = std::path::Path::new(env!("CARGO_BIN_EXE_rasp"));

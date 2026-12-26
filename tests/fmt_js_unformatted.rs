@@ -620,9 +620,8 @@ fn a_comment_of_several_lines_does_not_end_a_type() {
 
 #[test]
 fn a_comment_in_a_suppressed_type_cast_prints_once() {
-    assert_formats_to(
+    assert_matches_prettier(
         "suppressed.js",
-        "a = /** @type {B} */ (// prettier-ignore\nc   = d // é\n);\n",
         "a = /** @type {B} */ (// prettier-ignore\nc   = d // é\n);\n",
     );
 }
@@ -883,18 +882,12 @@ fn a_new_without_parentheses_keeps_the_casts_behind_it() {
 
 #[test]
 fn a_comment_of_several_lines_stays_inside_double_parentheses() {
-    for (text, expected) in [
-        (
-            "type A = ((B | C) /* é\n f */)[];\n",
-            "type A = (\n  | B\n  | C /* é\n f */\n)[];\n",
-        ),
-        (
-            "type A = ((B | C) /* é\n f */)[\"k\"];\n",
-            "type A = (\n  | B\n  | C /* é\n f */\n)[\"k\"];\n",
-        ),
-    ] {
-        assert_formats_to("a.ts", text, expected);
-    }
+    assert_formats_to(
+        "a.ts",
+        "type A = ((B | C) /* é\n f */)[];\n",
+        "type A = (\n  | B\n  | C /* é\n f */\n)[];\n",
+    );
+    assert_matches_prettier("a.ts", "type A = ((B | C) /* é\n f */)[\"k\"];\n");
 }
 
 #[test]
@@ -902,7 +895,7 @@ fn an_argument_list_behind_a_computed_member_keeps_its_comment_in_front() {
     for (text, expected) in [
         (
             "a[0] /** @type {é} */(a && b || c);\n",
-            "a[0] /** @type {é} */(((a && b) || c));\n",
+            "a[0] /** @type {é} */((a && b) || c);\n",
         ),
         (
             "foo?./** @type {T} */(b);\n",
@@ -910,7 +903,7 @@ fn an_argument_list_behind_a_computed_member_keeps_its_comment_in_front() {
         ),
         (
             "import /** @type {T} */(a && b || c);\n",
-            "import /** @type {T} */(((a && b) || c));\n",
+            "import /** @type {T} */((a && b) || c);\n",
         ),
     ] {
         assert_formats_to("a.js", text, expected);

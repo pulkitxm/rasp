@@ -10,25 +10,37 @@ use crate::{
         JsFormatter,
         prelude::*,
         separated::FormatSeparatedIter,
-        trivia::{FormatLeadingComments, FormatTrailingComments},
+        trivia::{
+            DanglingIndentMode, FormatDanglingComments, FormatLeadingComments,
+            FormatTrailingComments,
+        },
     },
     print::{
+        function::function_content_end,
+        host_exports,
         import_declaration::{
-            comments_stay_inside_specifier, format_source_with_clause_and_semicolon,
-            write_comments_leading_specifier,
+            format_source_with_clause_and_semicolon, write_comments_leading_specifier,
+            write_specifiers,
         },
         semicolon::{
             FormatContentWithSemicolon, OptionalSemicolon,
             semicolon_terminated_expression_content_end,
         },
     },
-    utils::decorators_before_export_start,
+    utils::{
+        decorators_before_export_start,
+        format_node_without_trailing_comments::format_content_without_comments_after,
+    },
     write,
 };
 
 use super::FormatWrite;
 
 pub fn export_default_needs_wrapping_parens(expression: &Expression<'_>) -> bool {
+    // It has parentheses of its own
+    if matches!(expression, Expression::SequenceExpression(_)) {
+        return false;
+    }
     let mut current = expression;
     let mut depth = 0;
     let mut parent_is_postfix = false;
@@ -161,35 +173,26 @@ fn format_export_specifiers_block<'a>(
 ) {
     let needs_space = f.options().bracket_spacing.value();
     if specifiers.is_empty() {
-        let comments = f.context().comments().comments_before_character(span.start, b'{');
-        let has_line_comment = comments.iter().any(Comment::is_line);
-        // Block comment example:
-        // Input:  `export /* comment */ {}`
-        // Output: `export /* comment */ {}`
-        //
-        // Line comment example:
-        // Input:  `export // comment
-        //         {}`
-        // Output: `export // comment
-        //          {}`
-        if !comments.is_empty() {
-            write!(
-                f,
-                [
-                    FormatTrailingComments::Comments(comments),
-                    has_line_comment.then_some(soft_line_break()),
-                    " "
-                ]
-            );
+        // `export { /* c */ };` -> `export /* c */ {};`, and with a source they lead that
+        if source_start.is_none() {
+            let comments = f.context().comments().comments_before_character(span.start, b'}');
+            if !comments.is_empty() {
+                write!(
+                    f,
+                    [
+                        FormatDanglingComments::Comments {
+                            comments,
+                            indent: DanglingIndentMode::None
+                        },
+                        comments.iter().any(Comment::is_line).then_some(hard_line_break()),
+                        " "
+                    ]
+                );
+            }
         }
-        write!(f, [export_kind, "{", format_dangling_comments(span).with_block_indent()]);
+        write!(f, [export_kind, "{"]);
     } else if specifiers.len() == 1
-        && comments_stay_inside_specifier(span.start, specifiers.as_ref()[0].span, f)
-        && source_start.is_none_or(|source_start| {
-            f.comments()
-                .comments_behind_last_specifier(specifiers.as_ref()[0].span.end, source_start)
-                .is_empty()
-        })
+        && f.comments().keeps_single_specifier_on_line(span.start, specifiers[0].span, source_start)
     {
         let space = maybe_space(needs_space).memoized();
         write!(f, [export_kind, "{", space, specifiers.first(), space]);
@@ -205,27 +208,44 @@ fn format_export_specifiers_block<'a>(
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportDefaultDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let declaration = self.declaration();
-        format_export_keyword_with_class_decorators(
-            self.span,
-            "export default",
-            &declaration.as_kind(),
-            f,
-        );
-
-        if let Some(expression) = declaration.as_ref().as_expression()
-            && export_default_needs_wrapping_parens(expression)
-        {
-            write!(f, ["(", declaration, ")", OptionalSemicolon]);
-        } else if declaration.is_expression() {
-            let content_end = semicolon_terminated_expression_content_end(
+        let write_keyword = |f: &mut JsFormatter<'_, 'a>| {
+            format_export_keyword_with_class_decorators(
+                self.span,
+                "export default",
+                &declaration.as_kind(),
                 f,
-                declaration.as_ref().to_expression(),
-                declaration.span().end,
-                self.span.end,
-                false,
             );
-            write!(f, FormatContentWithSemicolon::new(&declaration, content_end, self.span.end));
+        };
+        if let Some(expression) = declaration.as_ref().as_expression() {
+            let write_expression = |f: &mut JsFormatter<'_, 'a>| {
+                write_keyword(f);
+                if export_default_needs_wrapping_parens(expression) {
+                    write!(f, ["(", declaration, ")", OptionalSemicolon]);
+                    return;
+                }
+                let content_end = semicolon_terminated_expression_content_end(
+                    f,
+                    expression,
+                    declaration.span().end,
+                    self.span.end,
+                    false,
+                );
+                write!(
+                    f,
+                    FormatContentWithSemicolon::new(&declaration, content_end, self.span.end)
+                );
+            };
+            host_exports::write(self.span, self.parent(), write_expression, f);
+        } else if let ExportDefaultDeclarationKind::FunctionDeclaration(function) =
+            &self.declaration
+            && let Some(end) = function_content_end(function, f)
+            && !f.comments().is_suppressed(function.span.start)
+            && !f.comments().has_trailing_suppression_comment(end)
+        {
+            write_keyword(f);
+            format_content_without_comments_after(&declaration, end, f);
         } else {
+            write_keyword(f);
             write!(f, declaration);
         }
 
@@ -254,11 +274,41 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportAllDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        let declaration = self.declaration();
-        format_export_keyword_with_class_decorators(self.span, "export", &declaration.as_kind(), f);
-        write!(f, declaration);
-        // No semicolon here: the declaration prints its own,
-        // together with its trailing comments
+        let write_declaration = |f: &mut JsFormatter<'_, 'a>| {
+            let declaration = self.declaration();
+            format_export_keyword_with_class_decorators(
+                self.span,
+                "export",
+                &declaration.as_kind(),
+                f,
+            );
+            // `export declare function f(): a /* c */;`: the comment goes behind the semicolon
+            let end = match &self.declaration {
+                Declaration::FunctionDeclaration(function) => function_content_end(function, f),
+                Declaration::TSImportEqualsDeclaration(import) => {
+                    Some(import.module_reference.span().end)
+                }
+                _ => None,
+            };
+            // No semicolon here: the declaration prints its own,
+            // together with its trailing comments
+            match end {
+                Some(end)
+                    if !f.comments().is_suppressed(self.declaration.span().start)
+                        && !f.comments().has_trailing_suppression_comment(end) =>
+                {
+                    format_content_without_comments_after(&declaration, end, f);
+                }
+                _ => write!(f, declaration),
+            }
+        };
+        // The compiler that cuts an export has no place for its decorators
+        if matches!(&self.declaration, Declaration::ClassDeclaration(class) if !class.decorators.is_empty())
+        {
+            write_declaration(f);
+        } else {
+            host_exports::write(self.span, self.parent(), write_declaration, f);
+        }
         self.format_trailing_comments(f);
     }
 }
@@ -275,23 +325,26 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportNamedDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportFromDeclaration<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        self.format_leading_comments(f);
-        write!(f, ["export", space()]);
-        format_export_specifiers_block(
-            self.span,
-            self.export_kind(),
-            &self.specifiers(),
-            Some(self.source.span.start),
-            f,
-        );
+        let write_from = |f: &mut JsFormatter<'_, 'a>| {
+            self.format_leading_comments(f);
+            write!(f, ["export", space()]);
+            format_export_specifiers_block(
+                self.span,
+                self.export_kind(),
+                &self.specifiers(),
+                Some(self.source.span.start),
+                f,
+            );
 
-        format_source_with_clause_and_semicolon(
-            &format_args!(space(), "from", space()),
-            &self.source(),
-            self.with_clause(),
-            self.span.end,
-            f,
-        );
+            format_source_with_clause_and_semicolon(
+                &format_args!(space(), "from", space()),
+                &self.source(),
+                self.with_clause(),
+                self.span.end,
+                f,
+            );
+        };
+        host_exports::write(self.span, self.parent(), write_from, f);
         self.format_trailing_comments(f);
     }
 }
@@ -299,28 +352,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportFromDeclaration<'a>> {
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, ExportSpecifier<'a>>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let trailing_separator = FormatTrailingCommas::ES5.trailing_separator(f.options());
-        f.join_with(soft_line_break_or_space()).entries(
-            FormatSeparatedIter::new(self.iter(), ",")
-                .with_trailing_separator(trailing_separator)
-                .enumerate()
-                .map(|(index, specifier)| {
-                    format_with(move |f| {
-                        // Should add empty line before the specifier if there are comments on their own line before it.
-                        let specifier_span = specifier.span();
-                        if index > 0
-                            && f.comments()
-                                .comments_before_iter(specifier_span.start)
-                                .next()
-                                .is_some_and(Comment::followed_by_newline)
-                            && f.lines_before(specifier_span) > 1
-                        {
-                            write!(f, [empty_line()]);
-                        }
-
-                        write!(f, specifier);
-                    })
-                }),
-        );
+        let specifiers =
+            FormatSeparatedIter::new(self.iter(), ",").with_trailing_separator(trailing_separator);
+        write_specifiers(specifiers, f);
     }
 }
 
@@ -333,14 +367,24 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExportSpecifier<'a>> {
         } else {
             write!(f, [self.local(), space(), "as", space(), self.exported()]);
         }
+        self.write_comments_behind_last(f);
+    }
+}
+
+impl<'a> AstNode<'_, 'a, ExportSpecifier<'a>> {
+    pub fn write_comments_behind_last(&self, f: &mut JsFormatter<'_, 'a>) {
+        let comments = self.comments_behind_last(f);
+        write!(f, FormatTrailingComments::Comments(comments));
+    }
+
+    pub fn comments_behind_last(&self, f: &JsFormatter<'_, 'a>) -> &'a [Comment] {
         if let AstNodes::ExportFromDeclaration(declaration) = self.parent()
             && declaration.specifiers.last().is_some_and(|last| last.span == self.span)
         {
-            let comments = f
-                .context()
-                .comments()
-                .comments_behind_last_specifier(self.span.end, declaration.source.span.start);
-            write!(f, FormatTrailingComments::Comments(comments));
+            let source_start = declaration.source.span.start;
+            f.context().comments().comments_behind_last_specifier(self.span.end, source_start)
+        } else {
+            &[]
         }
     }
 }
