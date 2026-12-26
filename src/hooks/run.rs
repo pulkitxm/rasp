@@ -1021,7 +1021,8 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
         all_files: options.all_files,
     };
     let leftover = unstaged::dir(&top)?;
-    if leftover.exists() {
+    let is_within_a_hook = std::env::var_os("RASP_HOOK").is_some() && options.hook != "pre-commit";
+    if !is_within_a_hook && leftover.exists() {
         bail!(
             "a previous hook run was stopped and left your unstaged files in {}; move them back to their places and delete the folder",
             leftover.display()
