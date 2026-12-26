@@ -1023,6 +1023,25 @@ fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
         .collect()
 }
 
+fn is_ignored(config: &KnipConfig, workspace: &str) -> bool {
+    config
+        .ignore_workspaces
+        .iter()
+        .any(|p| super::glob::compile(p).is_some_and(|r| r.is_match(workspace)))
+}
+
+fn ignored_workspaces(root: &Path, config: &KnipConfig) -> Vec<PathBuf> {
+    if config.ignore_workspaces.is_empty() {
+        return Vec::new();
+    }
+    config_matches(root, &workspace_patterns(root, config))
+        .iter()
+        .filter_map(|manifest| manifest.parent())
+        .filter(|dir| *dir != root && is_ignored(config, &rel_path(root, dir)))
+        .map(Path::to_path_buf)
+        .collect()
+}
+
 fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     let mut dirs: Vec<(String, PathBuf)> = vec![(".".to_owned(), root.to_path_buf())];
     for manifest in config_matches(root, &workspace_patterns(root, config)) {
@@ -1036,13 +1055,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
             dirs.push((rel_path(root, dir), dir.to_path_buf()));
         }
     }
-    dirs.retain(|(rel, dir)| {
-        dir.join("package.json").is_file()
-            && !config
-                .ignore_workspaces
-                .iter()
-                .any(|p| super::glob::compile(p).is_some_and(|r| r.is_match(rel)))
-    });
+    dirs.retain(|(rel, dir)| dir.join("package.json").is_file() && !is_ignored(config, rel));
     dirs.sort();
     dirs.dedup();
     let mut list: Vec<Ws> = dirs
@@ -2695,8 +2708,12 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let owned_dirs: HashSet<PathBuf> = workspaces.iter().map(|w| w.dir.clone()).collect();
     let (all_files, separate) = project_files(root, &owned_dirs);
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
+    let ignored = ignored_workspaces(root, &config);
     for file in all_files {
         if let Some((dir, ws)) = workspace_dirs.iter().find(|(d, _)| file.starts_with(d))
+            && !ignored
+                .iter()
+                .any(|gone| file.starts_with(gone) && !dir.starts_with(gone))
             && let Some(list) = owned.get_mut(*ws)
         {
             let rel = rel_path(dir, &file);

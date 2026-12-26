@@ -146,6 +146,41 @@ fn deadcode_production_drops_test_entries_and_reports_code_only_tests_use() {
     assert!(!run.stdout.contains("index.test.ts"), "{}", run.both());
 }
 
+#[test]
+fn deadcode_leaves_out_the_files_of_an_ignored_workspace() {
+    let dir = project(&[
+        (
+            "package.json",
+            "{\"name\":\"shop\",\"private\":true,\"main\":\"index.js\",\"workspaces\":[\"packages/*\"]}\n",
+        ),
+        ("index.js", "import \"./packages/tool/used.js\";\n"),
+        (
+            "packages/ui/package.json",
+            "{\"name\":\"ui\",\"main\":\"index.js\"}\n",
+        ),
+        ("packages/ui/index.js", "console.log(1);\n"),
+        ("packages/ui/lost.js", "console.log(2);\n"),
+        ("packages/tool/package.json", "{\"name\":\"tool\"}\n"),
+        ("packages/tool/used.js", "console.log(3);\n"),
+        ("packages/tool/lost.js", "console.log(4);\n"),
+    ]);
+    let run = rasp(dir.path(), &["deadcode"]);
+    assert!(run.stdout.contains("packages/ui/lost.js"), "{}", run.both());
+    std::fs::write(
+        dir.path().join("knip.json"),
+        "{\"ignoreWorkspaces\":[\"packages/ui\"]}\n",
+    )
+    .unwrap();
+    let run = rasp(dir.path(), &["deadcode"]);
+    assert_eq!(run.code, Some(1), "{}", run.both());
+    assert!(!run.stdout.contains("packages/ui"), "{}", run.both());
+    assert!(
+        run.stdout.contains("packages/tool/lost.js"),
+        "{}",
+        run.both()
+    );
+}
+
 fn formatting_project() -> tempfile::TempDir {
     project(&[
         (
