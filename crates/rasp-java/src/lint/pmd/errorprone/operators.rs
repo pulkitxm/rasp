@@ -103,9 +103,15 @@ pub fn multiple_unary(file: &File<'_>, found: &mut Vec<Violation>) {
             continue;
         };
         let is_unary = |data: &Data<'_>| matches!(data, Data::Unary { .. });
-        if is_unary(tree::stripped(file, expr))
-            && !tree::parent_data(file, id).is_some_and(is_unary)
-        {
+        let inner = tree::strip(file, expr);
+        let is_nested = match file.data(inner) {
+            Data::Literal { .. } => {
+                let (start, end) = tree::span(file, inner);
+                file.text(start, end).starts_with('-')
+            }
+            data => is_unary(data),
+        };
+        if is_nested && !tree::parent_data(file, id).is_some_and(is_unary) {
             let span = tree::location(file, id);
             let message = "Using multiple unary operators may be a bug, and/or is confusing.";
             report(file, found, UNARY, span, message);
