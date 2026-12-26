@@ -17,7 +17,7 @@ pub(crate) mod removal;
 mod stamp;
 mod table;
 
-pub(crate) use quiet::Quiet;
+pub(crate) use quiet::{Later, Quiet};
 use stamp::nanos;
 pub(crate) use stamp::{
     FileState, Mark, Seen, Stamp, changed_since, keeps_folder_times, look_into, mark, names,
@@ -479,6 +479,10 @@ impl Pending {
         self.bytes = Vec::new();
     }
 
+    pub(crate) fn is_of(&self, text: &str) -> bool {
+        content(text.as_bytes()) == self.content
+    }
+
     pub(crate) fn still_holds(&self, path: &Path) -> bool {
         std::fs::read(path).is_ok_and(|bytes| content(&bytes) == self.content)
     }
@@ -535,7 +539,7 @@ impl ResultCache {
     }
 
     #[cfg(test)]
-    fn at(dir: PathBuf, namespace: u128) -> Self {
+    pub(crate) fn at(dir: PathBuf, namespace: u128) -> Self {
         Self::new(Some(dir), PathBuf::new(), namespace)
     }
 

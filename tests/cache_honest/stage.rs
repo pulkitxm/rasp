@@ -37,6 +37,7 @@ impl Stage {
             env: Vec::new(),
             _dir: dir,
         };
+        fs::write(stage.outside("stdin"), "").unwrap();
         for (path, text) in files {
             stage.write(path, text);
         }
@@ -65,6 +66,10 @@ impl Stage {
         fs::write(path, text).unwrap();
     }
 
+    pub(crate) fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.root.join(path)).unwrap()
+    }
+
     pub(crate) fn sh(&self, script: &str) {
         let status = Command::new("sh")
             .args(["-ec", script])
@@ -87,7 +92,7 @@ impl Stage {
             .env_remove("GITHUB_ACTIONS")
             .env_remove("RASP_NO_CACHE")
             .envs(self.env.iter().map(|(name, value)| (name, value)))
-            .stdin(Stdio::null())
+            .stdin(fs::File::open(self.outside("stdin")).unwrap())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         command

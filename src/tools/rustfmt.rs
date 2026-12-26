@@ -116,16 +116,18 @@ struct Rustup {
 }
 
 impl Rustup {
-    fn load() -> Self {
-        let mut found = Self::default();
+    fn places() -> impl Iterator<Item = PathBuf> {
         let home = set("RUSTUP_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::home_dir().map(|home| home.join(".rustup")));
-        let files = home
-            .map(|home| home.join("settings.toml"))
+        home.map(|home| home.join("settings.toml"))
             .into_iter()
-            .chain(cfg!(unix).then(|| PathBuf::from("/etc/rustup/settings.toml")));
-        for (index, file) in files.enumerate() {
+            .chain(cfg!(unix).then(|| PathBuf::from("/etc/rustup/settings.toml")))
+    }
+
+    fn load() -> Self {
+        let mut found = Self::default();
+        for (index, file) in Self::places().enumerate() {
             let Some(settings) = table(&file) else {
                 continue;
             };
@@ -451,6 +453,29 @@ fn folder_of(path: &Path) -> Result<PathBuf> {
         .find(|dir| dir.is_dir())
         .unwrap_or(&path)
         .to_path_buf())
+}
+
+pub(crate) fn places(files: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let project = Project::default();
+    let mut folders = BTreeSet::new();
+    for folder in files.iter().filter_map(|file| folder_of(file).ok()) {
+        drop(project.settings(&folder));
+        let resolved = dunce::canonicalize(&folder).ok();
+        for folder in std::iter::once(folder).chain(resolved) {
+            folders.extend(folder.ancestors().map(Path::to_path_buf));
+        }
+    }
+    let mut places: BTreeSet<PathBuf> = folders
+        .iter()
+        .flat_map(|dir| {
+            let names = CONFIG.iter().chain(TOOLCHAIN).chain(MANIFEST);
+            names.map(|name| dir.join(name))
+        })
+        .chain(user_dirs().iter().flat_map(|dir| CONFIG.iter().map(|name| dir.join(name))))
+        .chain(Rustup::places())
+        .collect();
+    places.extend(project.tables.borrow().keys().cloned());
+    places
 }
 
 pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use super::stamp::{Mark, earliest_change_from_now, link_mark, mark, was_after};
+use super::stamp::{Mark, earliest_change_from_now, link_mark, mark, was_after, was_moved_after};
 
 const MOST_LINKS: usize = 40;
 
@@ -117,6 +117,13 @@ impl Quiet {
             })
     }
 
+    pub(crate) fn held_since(&self, later: &mut Later) -> bool {
+        self.folders.iter().all(|(folder, known)| {
+            let names = known.names.iter();
+            names.map(|name| folder.join(name)).all(|path| later.held(&path))
+        })
+    }
+
     pub(crate) fn later(&self) -> Later {
         Later {
             since: self.since,
@@ -125,9 +132,14 @@ impl Quiet {
     }
 
     fn names(&self, folder: &Path, name: &OsStr) -> bool {
-        self.folders
-            .get(folder)
-            .is_some_and(|known| known.names.contains(name))
+        let alike = || {
+            let mut alike = OsString::from("*.");
+            alike.push(Path::new(name).extension()?);
+            Some(alike)
+        };
+        self.folders.get(folder).is_some_and(|known| {
+            known.names.contains(name) || alike().is_some_and(|alike| known.names.contains(&alike))
+        })
     }
 }
 
@@ -138,6 +150,13 @@ pub(crate) struct Later {
 }
 
 impl Later {
+    pub(crate) fn from_now() -> Self {
+        Self {
+            since: earliest_change_from_now(),
+            known: HashMap::new(),
+        }
+    }
+
     pub(crate) fn held(&mut self, path: &Path) -> bool {
         std::path::absolute(path).is_ok_and(|path| self.look(&path, 0))
     }
@@ -158,7 +177,7 @@ impl Later {
             return is_shared(folder) || !was_after(mark(folder), self.since);
         };
         if meta.is_dir() {
-            return true;
+            return !was_moved_after(link_mark(path), self.since);
         }
         if was_after(link_mark(path), self.since) {
             return false;

@@ -109,6 +109,14 @@ pub(super) fn was_after(mark: Mark, time: i64) -> bool {
     })
 }
 
+pub(super) fn was_moved_after(folder: Mark, time: i64) -> bool {
+    cfg!(unix)
+        && was_after(folder, time)
+        && folder
+            .0
+            .is_some_and(|stamp| stamp.changed != stamp.modified)
+}
+
 #[cfg(target_os = "linux")]
 pub(super) fn earliest_change_from_now() -> i64 {
     use nix::time::{ClockId, clock_gettime};

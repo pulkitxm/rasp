@@ -14,6 +14,7 @@ use crate::child::Limits;
 
 const MOST_INHERITED: usize = 4096;
 
+#[derive(Clone)]
 pub(crate) struct Key {
     parts: Vec<String>,
     binaries: Vec<(PathBuf, String)>,
