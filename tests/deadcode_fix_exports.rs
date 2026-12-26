@@ -14,11 +14,16 @@ fn write(root: &Path, files: &[(&str, &str)]) {
 }
 
 fn fix(files: &[(&str, &str)]) -> tempfile::TempDir {
+    fix_with(&[], files)
+}
+
+fn fix_with(args: &[&str], files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), &[("package.json", APP)]);
     write(dir.path(), files);
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["deadcode", "--lang", "js", "--fix"])
+        .args(args)
         .current_dir(dir.path())
         .output()
         .unwrap();
@@ -104,6 +109,57 @@ fn a_module_without_exports_stays_a_module() {
     let idle = "type A = 1;\nconst b = 1;\n\nexport {};\n";
     assert_eq!(read(&dir, "idle.ts"), idle);
     assert_eq!(read(&dir, "list.ts"), "const c = 1;\n\nexport {};\n");
+}
+
+#[test]
+fn the_added_export_has_the_line_ends_of_the_file() {
+    let dir = fix(&[
+        ("index.ts", "import { x } from './all';\nconsole.log(x);\n"),
+        (
+            "all.ts",
+            "export * from './idle';\nexport * from './only';\nexport const x = 1;\n",
+        ),
+        ("idle.ts", "export type A = 1;\r\nexport const b = 1;\r\n"),
+        ("only.ts", "export { sep } from 'node:path';\r\n"),
+    ]);
+    let idle = "type A = 1;\r\nconst b = 1;\r\n\r\nexport {};\r\n";
+    assert_eq!(read(&dir, "idle.ts"), idle);
+    assert_eq!(read(&dir, "only.ts"), "export {};\r\n");
+}
+
+#[test]
+fn a_fix_of_one_workspace_leaves_hidden_findings_and_the_others_alone() {
+    let lib = "export const used = 1;\nexport const idle = 2;\nexport const spare = 3;\n";
+    let index = "import { used } from './lib';\nconsole.log(used);\n";
+    let dir = fix_with(
+        &["-W", "one"],
+        &[
+            (
+                "package.json",
+                r#"{"name":"app","private":true,"workspaces":["one","two"]}"#,
+            ),
+            (
+                "knip.json",
+                r#"{"ignoreIssues":{"one/other.ts":["exports"]}}"#,
+            ),
+            ("one/package.json", r#"{"name":"one","main":"index.ts"}"#),
+            (
+                "one/index.ts",
+                "import { used } from './lib';\nimport { used as other } from './other';\nconsole.log(used, other);\n",
+            ),
+            ("one/lib.ts", lib),
+            ("one/other.ts", lib),
+            ("two/package.json", r#"{"name":"two","main":"index.ts"}"#),
+            ("two/index.ts", index),
+            ("two/lib.ts", lib),
+        ],
+    );
+    assert_eq!(
+        read(&dir, "one/lib.ts"),
+        "export const used = 1;\nconst idle = 2;\nconst spare = 3;\n"
+    );
+    assert_eq!(read(&dir, "one/other.ts"), lib);
+    assert_eq!(read(&dir, "two/lib.ts"), lib);
 }
 
 #[test]

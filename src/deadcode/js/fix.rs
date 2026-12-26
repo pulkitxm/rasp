@@ -235,8 +235,18 @@ impl Plan {
                     if parse::has_module_syntax(path, &source)
                         && !parse::has_module_syntax(path, &out)
                     {
+                        let end = if source.contains("\r\n") {
+                            "\r\n"
+                        } else {
+                            "\n"
+                        };
                         out.truncate(out.trim_end().len());
-                        out.push_str("\n\nexport {};\n");
+                        if !out.is_empty() {
+                            out.push_str(end);
+                            out.push_str(end);
+                        }
+                        out.push_str("export {};");
+                        out.push_str(end);
                     }
                     sources.push((Fix::new(path, source, out), removals.len()));
                 }

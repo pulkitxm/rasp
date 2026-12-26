@@ -303,11 +303,11 @@ impl<'a> MarkdownFormatContext<'a> {
         containers.iter().filter(|(_, container)| matches!(container, Container::Quote)).count()
     }
 
-    /// Where the source holds a line of only `:::` behind spaces and quote markers, sorted.
     pub fn liquid_ends(&self) -> &BTreeMap<&'a str, Vec<usize>> {
         self.liquid_ends.get_or_init(|| liquid_ends(self.source_text.as_str()))
     }
 
+    /// Where the source holds a line of only `:::` behind spaces and quote markers, sorted.
     pub fn directive_ends(&self) -> &[u32] {
         self.directive_ends.get_or_init(|| {
             let to_u32 = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);

@@ -65,7 +65,7 @@ export const commandTitles: Record<string, string> = {
 
 export const commandDescriptions: Record<string, string> = {
   files:
-    "rasp files finds files and directories by name. It is a port of fd built into rasp, with every fd flag and the same results.",
+    "rasp files finds files and directories by name. It is a port of fd built into rasp, with the same results and every fd flag except --gen-completions.",
   cache:
     "rasp cache shows and clears the task cache that rasp run keeps and the per-file result cache that lets check, spell, fmt and most linters skip unchanged files.",
   daemon:

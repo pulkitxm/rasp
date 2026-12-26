@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, SystemTime};
@@ -448,6 +449,87 @@ fn files_matches_fd_for_every_flag() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+fn flags_in(text: &str) -> BTreeSet<String> {
+    text.split(|c: char| c.is_whitespace() || c == ',' || c == '"')
+        .filter(|word| {
+            let name = word.trim_start_matches('-');
+            let dashes = word.len() - name.len();
+            (dashes == 2 || dashes == 1 && name.len() == 1)
+                && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+fn flags_of_fd(fd: &Path) -> BTreeSet<String> {
+    let text = |args: &[&str]| {
+        let output = Command::new(fd).args(args).output().unwrap();
+        assert!(output.status.success(), "fd {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let help = text(&["--help"]);
+    let named = help
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with('-'))
+        .map(|line| line.split("  ").next().unwrap_or(line));
+    let mut flags = flags_in(&named.collect::<Vec<_>>().join("\n"));
+    assert!(flags.len() > 60, "{flags:?}");
+    let script = text(&["--gen-completions", "bash"]);
+    let all = script
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix("opts="))
+        .unwrap();
+    flags.extend(flags_in(all));
+    flags
+}
+
+#[test]
+fn the_guide_names_every_flag_of_fd_that_is_missing() {
+    let Some(fd) = fd_binary() else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "fd must be installed in CI for the parity suite"
+        );
+        return;
+    };
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    let empty = tempfile::tempdir().unwrap();
+    let config = tempfile::tempdir().unwrap();
+    let missing: BTreeSet<String> = flags_of_fd(&fd)
+        .into_iter()
+        .filter(|flag| {
+            let args = [flag.clone()];
+            let output = run(&rasp, &["files"], empty.path(), &args, config.path());
+            String::from_utf8_lossy(&output.stderr)
+                .contains(&format!("unexpected argument '{flag}'"))
+        })
+        .collect();
+    let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("site/src/data");
+    let guide = std::fs::read_to_string(site.join("guides/files.ts")).unwrap();
+    let entry = guide
+        .split_once("\"Flags of fd that are missing\"")
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map_or("", |(entry, _)| entry);
+    let named: BTreeSet<String> = entry
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .flat_map(flags_in)
+        .collect();
+    assert_eq!(named, missing);
+    let summary = std::fs::read_to_string(site.join("seo.ts")).unwrap();
+    for text in [guide, summary] {
+        let claims = text.lines().filter(|line| line.contains("every fd flag"));
+        for claim in claims {
+            for flag in &missing {
+                assert!(claim.contains(flag.as_str()), "{flag}: {claim}");
+            }
+        }
+    }
 }
 
 #[test]
