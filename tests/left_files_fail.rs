@@ -1142,3 +1142,24 @@ fn a_config_that_contradicts_itself_is_the_one_that_is_named() {
         "{printed}"
     );
 }
+
+#[test]
+fn a_lockfile_is_passed_over_and_does_not_fail_a_run() {
+    let json = b"{\"version\":1,\n \"dependencies\":{}}\n";
+    let toml = b"lock-version='1.0'\n";
+    let files: &[(&str, &[u8])] = &[
+        ("packages.lock.json", json),
+        ("conan.lock", json),
+        ("pylock.toml", toml),
+        ("pylock.dev.toml", toml),
+    ];
+    let dir = project(files);
+    for arguments in [&["fmt"][..], &["fmt", "--check"], &["fmt", "--diff"]] {
+        expect(dir.path(), arguments, 0, "4 files skipped");
+    }
+    for (name, bytes) in files {
+        assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), *bytes);
+        let reason = format!("{name} is left out by its name (lock file)");
+        expect(dir.path(), &["fmt", "--check", name], 0, &reason);
+    }
+}

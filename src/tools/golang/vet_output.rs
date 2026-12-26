@@ -88,7 +88,7 @@ fn is_snippet(line: &str) -> bool {
     let rest = line
         .trim_start()
         .trim_start_matches(|c: char| c.is_ascii_digit());
-    line.starts_with(' ') && rest.trim_start().starts_with("| ")
+    rest.len() < line.len() && rest.trim_start().starts_with("| ")
 }
 
 const NOISE: [&str; 7] = [
@@ -343,6 +343,22 @@ mod tests {
             "./main.go:3:11: fatal error: nope.h: No such file or directory"
         );
         assert_eq!(output.problems, [""; 0]);
+    }
+
+    #[test]
+    fn a_warning_of_the_c_compiler_far_down_in_a_file_is_no_problem() {
+        for line in ["     7", "125566"] {
+            let output = read(
+                "",
+                &format!(
+                    "# example.com/db\ndb.c: In function 'find':\ndb.c:{}:10: warning: assignment discards 'const' qualifier\n{line} |   tail = strrchr(name, '_');\n       |        ^\n",
+                    line.trim()
+                ),
+            );
+            assert_eq!(output.problems, [""; 0], "{line}");
+            assert_eq!(errors(&output), []);
+            assert!(output.broken.is_empty(), "{line}");
+        }
     }
 
     #[test]
