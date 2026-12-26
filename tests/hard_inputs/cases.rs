@@ -2056,6 +2056,20 @@ pub(crate) const WIDE: &[Case] = &[
         "",
     ),
     many("a.kt", "open_comments", "", "/* ", ""),
+    many(
+        "a.kt",
+        "calls_one_line",
+        "package a\n\nfun f() { ",
+        "a(1); ",
+        "}\n",
+    ),
+    many(
+        "a.kt",
+        "lambdas_one_line",
+        "package a\n\nfun f() { ",
+        "a { x: Int, y -> b }; ",
+        "}\n",
+    ),
     many("a.rb", "methods", "", "def f§(a)\n  a + 1\nend\n", ""),
     many(
         "a.php",

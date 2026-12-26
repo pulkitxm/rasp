@@ -1,4 +1,4 @@
-use crate::config::{Config, IndentConfig};
+use crate::config::{Config, IndentConfig, MAX_LINE_LENGTH_OFF};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
@@ -38,8 +38,12 @@ impl Layout {
         Ok(self.child_indent(tree, tree.parent(node).or_crash()?))
     }
 
-    pub(super) const fn exceeded_by(&self, length: usize) -> bool {
-        length > self.max_line_length
+    pub(super) fn exceeds_with(&self, tree: &Tree, leaf: Node, rest: usize) -> Flow<bool> {
+        if self.max_line_length == MAX_LINE_LENGTH_OFF {
+            return Ok(false);
+        }
+        let limit = self.max_line_length.saturating_sub(rest);
+        tree.exceeds_line(leaf, Until::Leaf(Some(leaf)), false, limit)
     }
 
     pub(super) fn exceeds_until(&self, tree: &Tree, node: Node, stop: Option<Node>) -> Flow<bool> {
@@ -63,13 +67,6 @@ impl Layout {
 
 pub(super) fn parent_indent(tree: &Tree, node: Node) -> Flow<String> {
     Ok(tree.indent(tree.parent(node).or_crash()?))
-}
-
-pub(super) fn line_length_until(tree: &Tree, node: Node, stop: Option<Node>) -> Flow<usize> {
-    let leaves = tree
-        .drop_trailing_eol_comment(tree.leaves_on_line(node))
-        .take_while(|leaf| tree.prev_leaf(*leaf) != stop);
-    tree.line_length(leaves)
 }
 
 pub(super) fn function_literal_of_lambda_argument(tree: &Tree, call: Node) -> Option<Node> {

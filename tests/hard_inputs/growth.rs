@@ -81,6 +81,8 @@ const LINTED: &[(&str, &str)] = &[
     ("a.js", "label_loops"),
     ("a.js", "parameters"),
     ("a.js", "unused_functions"),
+    ("a.kt", "calls_one_line"),
+    ("a.kt", "lambdas_one_line"),
     ("a.ts", "generics"),
 ];
 

@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use super::function_signature::minimum_count;
 use crate::config::{Config, IndentConfig};
 use crate::engine::{Emitter, Rule};
@@ -28,10 +30,18 @@ pub struct ArgumentListWrappingRule {
     settings: Option<Settings>,
 }
 
+#[derive(Clone, Copy)]
+struct Followed {
+    version: u64,
+    list: Node,
+    keyword: bool,
+}
+
 struct Settings {
     indent: IndentConfig,
     max_line_length: usize,
     maximum_arguments: usize,
+    followed: Cell<Option<Followed>>,
 }
 
 pub(super) fn indent_level(tree: &Tree, indent: &IndentConfig, node: Node) -> Flow<usize> {
@@ -97,13 +107,6 @@ fn is_dot_qualified_assignment(tree: &Tree, call: Node) -> Flow<bool> {
             .is_some_and(|operation| tree.is_kind(tree.first(operation), EQ)))
 }
 
-fn follows_control_flow_keyword(tree: &Tree, list: Node) -> bool {
-    tree.prev_leaf_where(list, |leaf| {
-        tree.is_white_space_with_newline(leaf) || CONTROL_FLOW.contains(tree.kind(leaf))
-    })
-    .is_some_and(|leaf| !tree.is_white_space(leaf))
-}
-
 fn space_before_argument(tree: &Tree, argument: Node) -> Option<Node> {
     let previous = tree.prev_leaf(argument);
     let mut leaf = previous;
@@ -117,6 +120,40 @@ fn space_before_argument(tree: &Tree, argument: Node) -> Option<Node> {
 }
 
 impl Settings {
+    fn follows_control_flow_keyword(&self, tree: &Tree, list: Node) -> bool {
+        let version = tree.version();
+        let known = self
+            .followed
+            .get()
+            .filter(|known| known.version == version)
+            .map(|known| (tree.first_child_leaf_or_self(known.list), known));
+        let start = tree.first_child_leaf_or_self(list);
+        let mut leaf = Some(start);
+        let keyword = loop {
+            let Some(current) = leaf else {
+                break false;
+            };
+            if let Some((_, known)) = known.filter(|(first, _)| *first == current) {
+                break known.keyword;
+            }
+            if current != start {
+                if tree.is_white_space_with_newline(current) {
+                    break false;
+                }
+                if CONTROL_FLOW.contains(tree.kind(current)) {
+                    break true;
+                }
+            }
+            leaf = tree.prev_leaf_any(current);
+        };
+        self.followed.set(Some(Followed {
+            version,
+            list,
+            keyword,
+        }));
+        keyword
+    }
+
     fn needs_wrapping(&self, tree: &Tree, list: Node) -> Flow<bool> {
         let is_empty = tree
             .first(list)
@@ -152,7 +189,7 @@ impl Settings {
             None => false,
         };
         let level = indent_level(tree, &self.indent, list)?
-            + usize::from(follows_control_flow_keyword(tree, list))
+            + usize::from(self.follows_control_flow_keyword(tree, list))
             + usize::from(tree.kind(child) == VALUE_ARGUMENT);
         let level = level.saturating_sub(usize::from(outdented));
         Ok(format!("\n{}", self.indent.indent.repeat(level)))
@@ -195,6 +232,7 @@ impl Rule for ArgumentListWrappingRule {
                     indent: config.indent_config(),
                     max_line_length: config.max_line_length(),
                     maximum_arguments,
+                    followed: Cell::new(None),
                 }
             });
     }
