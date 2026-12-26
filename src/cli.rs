@@ -2635,6 +2635,16 @@ impl External {
         if self
             .failures
             .iter()
+            .any(|(linter, failure)| linter.is_sqruff() && failure.is::<tools::FileFailure>())
+        {
+            writeln!(
+                err,
+                "to leave a SQL file out on purpose, list it in .sqlfluffignore"
+            )?;
+        }
+        if self
+            .failures
+            .iter()
             .any(|(_, failure)| !is_only_a_warning(failure))
         {
             return Ok(2);

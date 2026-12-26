@@ -77,6 +77,24 @@ fn chosen(files: &[(&str, &str)], dialect: &str, why: &str) {
 const PRISMA: &str = "generator client {\n  provider = \"prisma-client-js\"\n}\n\ndatasource db {\n  // provider = \"mysql\"\n  provider = \"postgresql\"\n  url      = env(\"DATABASE_URL\")\n}\n";
 
 #[test]
+fn a_file_that_no_dialect_reads_comes_with_the_way_to_leave_it_out() {
+    let advice = "to leave a SQL file out on purpose, list it in .sqlfluffignore";
+    let project = project(&[("a.sql", UNREAD)]);
+    let lint = || {
+        let output = command(project.path(), &["lint"]).output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), said)
+    };
+    let (code, said) = lint();
+    assert_eq!(code, Some(2), "{said}");
+    assert_eq!(said.matches(advice).count(), 1, "{said}");
+    write(project.path(), ".sqlfluffignore", "a.sql\n");
+    let (code, said) = lint();
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains(advice), "{said}");
+}
+
+#[test]
 fn prisma_migrations_follow_the_provider_of_the_schema() {
     let migration = "prisma/migrations/20230101_init/migration.sql";
     let why = "prisma/schema.prisma";

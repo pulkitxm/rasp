@@ -175,6 +175,16 @@ impl Formatter {
 }
 
 impl Linter {
+    #[cfg(feature = "sql")]
+    pub(crate) fn is_sqruff(self) -> bool {
+        self == Self::Sqruff
+    }
+
+    #[cfg(not(feature = "sql"))]
+    pub(crate) const fn is_sqruff(self) -> bool {
+        false
+    }
+
     const ALL: &[Self] = &[
         Self::Shellcheck,
         Self::Hadolint,
