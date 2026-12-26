@@ -539,6 +539,53 @@ fn python_fixes_made_before_the_crash_are_still_counted() {
     assert_eq!(project.read("n7.py"), "");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_fix_of_clippy_is_still_counted_beside_one_that_failed() {
+    let manifest = |name: &str| format!("[package]\nname = \"{name}\"\nedition = \"2024\"\n");
+    let (good, bad) = (manifest("good"), manifest("bad"));
+    let source = "pub fn a() -> i32 {\n    return 1;\n}\n";
+    let project = Project::new(&[
+        ("good/Cargo.toml", &good),
+        ("good/src/lib.rs", source),
+        ("bad/Cargo.toml", &bad),
+        ("bad/src/lib.rs", source),
+        ("z.py", "import os\n"),
+    ]);
+    let tools = Project::new(&[]);
+    let cargo = script(
+        &tools,
+        "cargo",
+        "case \"$1 $PWD\" in\n\
+         \"clippy \"*/bad)\n\
+         if test -e \"$TOOL_LOG\"; then exit 1; fi\n\
+         echo > \"$TOOL_LOG\" ;;\n\
+         esac\n\
+         exec cargo \"$@\"\n",
+    );
+    let output = project
+        .command(&["lint", "--fix", "--output-format", "json", "."])
+        .env("RASP_CRASH_ON", "ruff=z.py")
+        .env("RASP_CARGO", cargo)
+        .env("TOOL_LOG", tools.path("log"))
+        .output()
+        .unwrap();
+    assert_left_out(&output, "ruff", "z.py");
+    assert_eq!(
+        project.read("good/src/lib.rs"),
+        "pub fn a() -> i32 {\n    1\n}\n"
+    );
+    assert_eq!(project.read("bad/src/lib.rs"), source);
+    let summary = &json(&output)["summary"];
+    assert_eq!(summary["filesFixed"], 1, "{}", text(&output));
+    assert_eq!(
+        summary["fixesApplied"],
+        serde_json::Value::Null,
+        "{}",
+        text(&output)
+    );
+}
+
 fn piped(project: &Project, arguments: &[&str], crashes: &str, input: &str) -> Output {
     let mut child = project
         .command(arguments)
