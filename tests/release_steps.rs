@@ -286,6 +286,25 @@ fn the_repositories_of_the_site_are_never_skipped() {
     }
 }
 
+#[test]
+fn a_registry_without_the_version_fails_the_install_check() {
+    let release = Release::new();
+    program(
+        &release.path("bin/curl"),
+        "#!/bin/sh\ncase \"$*\" in\n  *ghcr.io/token*) echo '{\"token\": \"t\"}' ;;\n  *-w*) printf 404 ;;\nesac\n",
+    );
+    let output = release.run(&format!(
+        "{} 9.9.9 --quick",
+        root().join("scripts/verify-install.sh").display()
+    ));
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    for channel in ["ghcr", "dockerhub", "npm", "pypi", "crates.io"] {
+        let row = text.lines().find(|line| line.starts_with(channel)).unwrap();
+        assert_eq!(row.split_whitespace().nth(1), Some("FAIL"), "{row}");
+    }
+}
+
 const PUKBOT: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 command="$1 $2"
