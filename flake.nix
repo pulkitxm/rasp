@@ -73,7 +73,7 @@
             "--config"
             "profile.release.lto=\"thin\""
             "--config"
-            "profile.release.package.${manifest.name}.codegen-units=16"
+            "profile.release.package.${manifest.name}.codegen-units=4"
           ];
           doCheck = false;
           postInstall = ''
