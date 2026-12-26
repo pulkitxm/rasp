@@ -422,6 +422,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join(file);
         std::fs::write(&path, TEXT).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(40));
         let home = Arc::new(Home::of(dir.path(), Config::default()).unwrap());
         let open = || {
             let files = vec![(formatter, path.clone(), Arc::clone(&home))];

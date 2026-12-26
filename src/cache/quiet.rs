@@ -264,7 +264,8 @@ impl Later {
         !was_after(mark(folder), self.since)
             || cfg!(not(target_os = "linux")) && {
                 let asked = moment(self.since.saturating_add(CLOCK_TICK));
-                rasp_write::is_explained(folder, moment(self.since), asked)
+                let since = moment(self.since.saturating_sub(1));
+                rasp_write::is_explained(folder, since, asked)
             }
     }
 
