@@ -199,3 +199,14 @@ document.getElementsByClassName('w-1/2');
         "document.querySelectorAll('.a.b');\n"
     );
 }
+
+#[test]
+fn calls_of_push_are_joined_only_on_an_array() {
+    let rule = "unicorn/prefer-single-call";
+    let source = "router.push('/a');\nrouter.push('/b');\n";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+    assert_eq!(
+        fixed_by(rule, "a.js", "const a = [];\na.push(1);\na.push(2);\n"),
+        "const a = [];\na.push(1, 2);\n"
+    );
+}
