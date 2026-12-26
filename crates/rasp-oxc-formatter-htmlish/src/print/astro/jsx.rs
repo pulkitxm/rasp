@@ -314,6 +314,7 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             s.push(">");
             s.anchor(written.end);
         }
+        NodeKind::AstroExpression(_) if starts_with_markup_in_parens(t, id) => hole(t, id, s, f),
         // `{`, `}`, `<`, `>`, which JSX reads as syntax, masked
         NodeKind::Text(_) => {
             s.anchor(start(t, id));
@@ -328,7 +329,6 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             s.mask(from_bracket, syntax);
             s.anchor(end(t, id));
         }
-        NodeKind::AstroExpression(_) if starts_with_markup_in_parens(t, id) => hole(t, id, s, f),
         // Markup up to the `}` too (`{<a/> && b}`, which Astro reads as children): its chunk JSX's children, in no tags
         NodeKind::AstroExpression(_) => {
             s.anchor(t[id].span.start);

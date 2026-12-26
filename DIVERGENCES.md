@@ -1488,6 +1488,14 @@ A browser ends an `<svg>` at a `<b>`, a `<pre>`, a `<p>` or another of the HTML 
 
 Here the dashes are text. Prettier 3.10.3 puts each `---` on a line of its own, and its next run reads the lines between them as front matter. rasp names the file and leaves it as it is.
 
+## HTML: an event handler with an HTML comment stays as written
+
+A browser reads `<!--` anywhere in the code of an attribute such as `onclick` as the start of a comment, and `-->` at the start of a line too. The code printed on one line would hide what follows, so rasp leaves the value of such an attribute as it is and formats the rest of the page. `i --> 0` inside a line is a subtraction and is formatted.
+
+## HTML: a reference to a line break at the start of a `<pre>` or `<textarea>` stays alone
+
+Prettier writes a line break after the tag of a `<textarea>` or a `<pre>` that starts with `&#10;`. The browser drops the first line break only, so the value would grow by one. rasp writes none.
+
 ## HTML: a script whose end tag is cut short is refused
 
 ```html
@@ -1667,14 +1675,6 @@ rasp prints what the plugin prints with `astroCompressHTML: "html"`:
 </p>
 ```
 
-## Vue: the space before a `<select>` stays
-
-Vue removes white space between two elements when it holds a line break, and keeps a space. In `<label>Size</label> <select>…</select>` Prettier puts the `<select>` on its own line, and the space between the label and the box disappears from the page. rasp keeps the `<select>` on the line of the label.
-
-## HTML: a `<textarea>` is a box in the line
-
-Prettier treats a `<textarea>` as a block: it drops the space in `<label>Text <textarea></textarea> </label>next`, and adds one in `a<span><textarea>…</textarea></span>` when the text has several lines. Browsers show both. rasp keeps the space, or adds none, as it does for an `<input>`. A `<textarea>` or a `<pre>` that starts with `&#10;` gets no line break after its tag: the browser drops the first line break only, so the value would grow by one.
-
 ## Astro: brackets an older compiler needs
 
 The compiler of Astro 6 and older (`@astrojs/compiler`) misreads some markup in `{}` that has no brackets around it, and prettier-plugin-astro 1.1.2 removes them. In a project that uses `html` or `none`, rasp keeps them in three places.
@@ -1850,6 +1850,14 @@ Whether white space in a page can be seen depends on the styles of an element. P
 ```
 
 In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line` or `break-spaces`, or `white-space-collapse` to `preserve`, `preserve-breaks` or `preserve-spaces`. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
+
+## HTML: the edges of an inline element with a `<textarea>` keep their spaces
+
+```html
+<p><b>Text<textarea></textarea> </b><i>more</i></p>
+```
+
+A `<textarea>` stands in the line like a word. Prettier 3.10.3 treats it as a block when it is the first or the last child of an inline element. It drops the space before `</b>` here, and it puts a line break, which the browser shows as a space, between `<b>` and a `<textarea>` with several lines. rasp keeps the space where there is one and adds none.
 
 ## HTML: Markdown inside an element stays as written
 
@@ -3568,9 +3576,9 @@ Prettier prints:
 
 and Vue 3.5 no longer calls `send`. rasp leaves the handler as it is. A function in parentheses is formatted and keeps them.
 
-## HTML: an event handler with an HTML comment stays as written
+## Vue: a `<select>` stays on the line of its neighbor
 
-A browser reads `<!--` anywhere in the code of an attribute such as `onclick` as the start of a comment, and `-->` at the start of a line too. The code printed on one line would hide what follows, so rasp leaves the value of such an attribute as it is and formats the rest of the page. `i --> 0` inside a line is a subtraction and is formatted.
+Vue drops the white space between two elements when it holds a line break, and shows it otherwise. For `<label>Size</label> <select></select>` Prettier 3.10.3 puts the `<select>` on a line of its own, and the space on the page is gone. rasp keeps both on one line, and keeps a line break where the source has one.
 
 ## Vue: a cast in an event handler has parentheses
 

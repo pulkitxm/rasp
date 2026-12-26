@@ -20,7 +20,7 @@ use oxc_markdown_parser::{
 };
 
 use crate::{
-    attribute_lines::{ends_in_attribute_line, starts_with_attribute_line},
+    attribute_lines::ends_in_attribute_line,
     context::{Container, DirectiveAround, MarkdownFormatContext},
     options::ProseWrap,
 };
@@ -208,6 +208,14 @@ fn below_an_open_line(
     }
     known.set(siblings.get(index).map(|block| (block.span().start, is_below)));
     is_below
+}
+
+fn is_behind_tag_below_list(above: &[Block<'_>]) -> bool {
+    matches!(above.last(), Some(Block::Liquid(_)))
+        && matches!(
+            above.iter().rfind(|block| !matches!(block, Block::Liquid(_))),
+            Some(Block::List(_))
+        )
 }
 
 fn opens_below_its_marker(list: &List<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
@@ -1010,7 +1018,7 @@ pub fn double_gap(
     let rule_below_attributes = matches!(node, Block::ThematicBreak(_))
         && ends_in_attribute_line(ctx.source_text().slice_range(0, previous.span().end));
     let attributes_above_underline = matches!(node, Block::Heading(h) if matches!(h.kind, HeadingKind::Setext { .. }))
-        && starts_with_attribute_line(
+        && crate::attribute_lines::starts_with_attribute_line(
             ctx.source_text().slice_range(node.span().start, node.span().end),
         );
     let liquid = !rule_below_attributes
@@ -1202,6 +1210,19 @@ pub fn write_block<'a>(
             write!(f, token(if lines { "___" } else { "***" }));
         }
         Block::ThematicBreak(_) => write_thematic_break(siblings, index, parent, f),
+        Block::List(list)
+            if index > 0
+                && matches!(siblings[index - 1], Block::Liquid(_))
+                && opens_below_its_marker(list, f)
+                && !f
+                    .context()
+                    .has_blank_between(siblings[index - 1].span().end, list.span.start) =>
+        {
+            write_kept_directive(&siblings[index..=index], f);
+        }
+        Block::HtmlBlock(h) if is_behind_tag_below_list(&siblings[..index]) => {
+            write_html_block(h, parent == Parent::Root && index + 1 == siblings.len(), 1, f);
+        }
         Block::CodeBlock(code)
             if index > 0
                 && is_indented_code(block)
@@ -1213,24 +1234,14 @@ pub fn write_block<'a>(
         Block::CodeBlock(c) => code::write_code_block(c, f),
         Block::HtmlBlock(h) => {
             let is_last_in_root = parent == Parent::Root && index + 1 == siblings.len();
-            let after_list = matches!(
-                siblings[..index].iter().rfind(|above| !matches!(above, Block::Liquid(_))),
-                Some(Block::List(_))
-            );
-            let opens_item = index == 0 && matches!(parent, Parent::ListItem { .. });
-            write_html_block(h, is_last_in_root, (after_list, opens_item), f);
+            let max_indent = match (index.checked_sub(1), parent) {
+                (None, Parent::ListItem { .. }) => 0,
+                (Some(previous), _) if matches!(siblings[previous], Block::List(_)) => 1,
+                _ => usize::MAX,
+            };
+            write_html_block(h, is_last_in_root, max_indent, f);
         }
         Block::Blockquote(q) => blockquote::write_blockquote(q, f),
-        Block::List(list)
-            if index > 0
-                && matches!(siblings[index - 1], Block::Liquid(_))
-                && opens_below_its_marker(list, f)
-                && !f
-                    .context()
-                    .has_blank_between(siblings[index - 1].span().end, list.span.start) =>
-        {
-            write_kept_directive(&siblings[index..=index], f);
-        }
         Block::List(l) => list::write_list(l, siblings, index, f),
         Block::Definition(d) if below_an_open_line(siblings, index, true, f) => {
             write_verbatim(d.span, f);
@@ -1520,23 +1531,15 @@ fn write_thematic_break(
 fn write_html_block<'a>(
     html: &'a HtmlBlock<'a>,
     is_last_in_root: bool,
-    (after_list, opens_item): (bool, bool),
+    max_indent: usize,
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
     let mut value = join_pieces(&html.lines, f);
-    if is_last_in_root {
+    if is_last_in_root || value.ends_with('\n') && f.context().quotes() > 0 {
         value = value.trim_end_matches(['\n', ' ', '\t']);
     }
-    if f.context().quotes() > 0 && value.ends_with('\n') {
-        value = value.trim_end_matches(['\n', ' ', '\t']);
-    }
-    if after_list {
-        let indent = value.len() - value.trim_start_matches(' ').len();
-        value = &value[indent.saturating_sub(1)..];
-    }
-    if opens_item {
-        value = value.trim_start_matches(' ');
-    }
+    let indent = value.len() - value.trim_start_matches(' ').len();
+    value = &value[indent.saturating_sub(max_indent)..];
     if is_html_comment(value) {
         write_indented_lines(value, f);
         return;

@@ -4,10 +4,10 @@ use std::io::Write as _;
 use std::process::{Command, Stdio};
 
 const KEPT: &[&str] = &[
+    "{% data x %}\n\n1. a\n1. b\n\n  > note\n",
     "1. a\n{% data x %}\n\n   ![b](c)\n\n1. d\n",
     "{% data x %}\n{% data y %}\n\n   ![b](c)\n\n   - one\n   - two\n\n   ```sh\n   run\n     it\n   ```\n\n1. d\n",
     "{% if x %}\n\n  > note\n  > more\n\n{% endif %}\n\n  text\n  more\n",
-    "{% data x %}\n\n1. a\n1. b\n\n  > note\n",
     "{{ x }}\n\n   | a   | b   |\n   | --- | --- |\n   | c   | d   |\n",
 ];
 
