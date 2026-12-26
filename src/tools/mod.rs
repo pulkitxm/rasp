@@ -1041,11 +1041,20 @@ pub(crate) fn is_built_in(path: &Path) -> bool {
     linter(path).is_some_and(Linter::is_built_in)
 }
 
+fn argument(rel: &str) -> String {
+    if rel.starts_with(['-', '@', '!', '~']) {
+        format!("./{rel}")
+    } else {
+        rel.to_owned()
+    }
+}
+
 pub(crate) fn has_unusable_name(path: &Path) -> bool {
     path.file_name().is_some_and(|name| {
         name.to_str().is_none()
-            && linter(Path::new(name.to_string_lossy().as_ref()))
-                .is_some_and(|linter| linter != Linter::Lychee)
+            && (crate::oxlint::has_lintable_extension(path)
+                || linter(Path::new(name.to_string_lossy().as_ref()))
+                    .is_some_and(|linter| linter != Linter::Lychee))
     })
 }
 

@@ -954,12 +954,7 @@ struct Location {
 }
 
 fn argument(root: &Path, file: &Path) -> String {
-    let path = crate::engine::relative(root, file);
-    escaped(if path.starts_with('-') {
-        format!("./{path}")
-    } else {
-        path
-    })
+    escaped(super::argument(&crate::engine::relative(root, file)))
 }
 
 fn escaped(path: String) -> String {
@@ -1785,6 +1780,10 @@ mod tests {
         for (name, wanted) in [
             ("lib/a.rb", "lib/a.rb"),
             ("-dash.rb", "./-dash.rb"),
+            ("@at.rb", "./@at.rb"),
+            ("!not.rb", "./!not.rb"),
+            ("~home.rb", "./~home.rb"),
+            ("~*.rb", r"./~\*.rb"),
             ("lib/-dash.rb", "lib/-dash.rb"),
             ("[id].rb", "[id].rb"),
             ("[g]lob*.rb", r"\[g\]lob\*.rb"),

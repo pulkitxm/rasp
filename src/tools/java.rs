@@ -746,15 +746,6 @@ fn one_ruleset(root: &Path, config: String) -> String {
     }
 }
 
-fn argument(path: &str) -> String {
-    let dot = if path.starts_with(['-', '@']) {
-        "./"
-    } else {
-        ""
-    };
-    format!("{dot}{path}")
-}
-
 fn without_closed(
     root: &Path,
     files: &[PathBuf],
@@ -1034,12 +1025,12 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
         .find_map(|line| {
             let line = line.trim_end().replace('\\', "/");
             if let Some((_, path)) = line.split_once(" was thrown while processing ") {
-                return sources.iter().position(|source| argument(source) == path);
+                return sources.iter().position(|source| super::argument(source) == path);
             }
             sources
                 .iter()
                 .enumerate()
-                .filter(|(_, source)| line.ends_with(&format!(" {}", argument(source))))
+                .filter(|(_, source)| line.ends_with(&format!(" {}", super::argument(source))))
                 .max_by_key(|(_, source)| source.len())
                 .map(|(index, _)| index)
         })?;
@@ -1072,7 +1063,7 @@ fn run_checkstyle(
         "-c".to_owned(),
         config.to_string_lossy().into_owned(),
     ]);
-    args.extend(sources.iter().map(|path| argument(path)));
+    args.extend(sources.iter().map(|path| super::argument(path)));
     run_java(
         "checkstyle",
         &args,
@@ -1468,7 +1459,7 @@ fn run_pmd(
     ];
     args.extend(level.flag());
     args.push("--".to_owned());
-    args.extend(sources.iter().map(|path| argument(path)));
+    args.extend(sources.iter().map(|path| super::argument(path)));
     let output = run_java(
         "pmd",
         &args,
@@ -1499,7 +1490,7 @@ fn run_pmd(
         .collect();
     let gone = sources
         .iter()
-        .filter(|source| not_found.contains(&argument(source).replace('\\', "/")))
+        .filter(|source| not_found.contains(&super::argument(source).replace('\\', "/")))
         .map(|source| PmdError {
             filename: source.clone(),
             message: "PMD did not find it".to_owned(),

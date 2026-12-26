@@ -562,7 +562,7 @@ fn corrected(files: &[PathBuf]) -> Result<Fixed> {
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let names: Vec<String> = files
         .iter()
-        .map(|file| crate::engine::relative(root, file))
+        .map(|file| super::argument(&crate::engine::relative(root, file)))
         .collect();
     let at_once = runs_at_once();
     let most = files_per_run(names.len(), at_once);

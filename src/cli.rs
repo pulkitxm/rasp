@@ -343,9 +343,10 @@ fn pass_on(args: impl IntoIterator<Item = OsString>) -> Option<Command> {
     let args: Vec<OsString> = args.collect();
     let is_read_here = |arg: &OsString| {
         arg.to_str()
-            .is_none_or(|arg| arg == "--" || arg.starts_with("-V") || arg.starts_with("--version"))
+            .is_none_or(|arg| arg.starts_with("-V") || arg.starts_with("--version"))
     };
-    if args.iter().any(is_read_here) {
+    let options = args.split(|arg| arg == "--").next().unwrap_or_default();
+    if options.iter().any(is_read_here) {
         return None;
     }
     match command.to_str()? {
@@ -1103,7 +1104,8 @@ impl Setup {
     }
 
     fn flag(&self, name: &str) -> bool {
-        self.extras.rest.iter().any(|arg| arg == name)
+        let options = self.extras.rest.split(|arg| arg == "--").next();
+        options.is_some_and(|options| options.iter().any(|arg| arg == name))
     }
 
     fn tell_what_to_name(&self) {
@@ -1571,7 +1573,8 @@ fn tell_unlintable(setup: &Setup) -> Result<()> {
     let (unlintable, unreadable): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) =
         unlintable.into_iter().partition(|path| {
             path.to_str().is_some()
-                || tools::linter(Path::new(path.to_string_lossy().as_ref())).is_none()
+                || !tools::has_unusable_name(path)
+                    && tools::linter(Path::new(path.to_string_lossy().as_ref())).is_none()
         });
     for path in &unreadable {
         let error = std::io::Error::other(UNUSABLE_NAME);
@@ -2008,7 +2011,9 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
 fn json_for(rest: &[OsString], flag: &str) -> Vec<OsString> {
     let mut args = rest.to_vec();
     if std::env::var_os(LINT_JSON).is_some() {
-        args.extend([OsString::from(flag), OsString::from("json")]);
+        let end = args.iter().position(|arg| arg == "--");
+        let end = end.unwrap_or(args.len());
+        drop(args.splice(end..end, [flag, "json"].map(OsString::from)));
     }
     args
 }
@@ -4070,7 +4075,7 @@ mod tests {
 
     use clap::Parser as _;
 
-    use super::{CheckArgs, Cli, pass_on};
+    use super::{CheckArgs, Cli, Command, pass_on};
 
     #[test]
     fn arguments_that_are_passed_on_are_the_ones_clap_reads() {
@@ -4104,6 +4109,14 @@ mod tests {
                 let Some(command) = pass_on(args.clone()) else {
                     continue;
                 };
+                if args.get(2).is_some_and(|arg| arg == "--") {
+                    let (Command::Fmt { args: kept } | Command::Lint { args: kept }) = command
+                    else {
+                        unreachable!("{line:?}");
+                    };
+                    assert_eq!(kept, args[2..], "{line:?}");
+                    continue;
+                }
                 count += 1;
                 let direct = Cli {
                     command: Some(command),
@@ -4116,7 +4129,7 @@ mod tests {
         assert!(count > 300, "{count}");
         for line in [
             &["rasp"][..],
-            &["rasp", "fmt", "--", "a.py"],
+            &["rasp", "fmt", "--version", "--", "a.py"],
             &["rasp", "check"],
         ] {
             assert!(

@@ -221,11 +221,6 @@ fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
     for file in files {
         let dir = workspace(root, file);
         let rel = crate::engine::relative(&dir, file);
-        let rel = if rel.starts_with('-') {
-            format!("./{rel}")
-        } else {
-            rel
-        };
         groups.entry(dir).or_default().push(rel);
     }
     groups
@@ -306,7 +301,7 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
             "--only".to_owned(),
             rules.join(","),
         ]);
-        args.extend(chunk.iter().cloned());
+        args.extend(chunk.iter().map(|rel| super::argument(rel)));
         let texts: Texts = chunk
             .iter()
             .filter_map(|file| {
@@ -515,10 +510,14 @@ fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
     Ok(linted)
 }
 
+fn own_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(name.strip_prefix("./").unwrap_or(name))
+}
+
 fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
-    args.extend(names.iter().cloned());
+    args.extend(names.iter().map(|name| super::argument(name)));
     let limits = crate::child::Limits::per_batch(names.len());
     let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
     if output.status.code().is_none() {
@@ -549,7 +548,7 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             } else {
                 Severity::Warn
             },
-            path: crate::engine::relative(root, &dir.join(&span.file_id.path)),
+            path: crate::engine::relative(root, &own_path(dir, &span.file_id.path)),
             line: span.start.line,
             column: span.start.column,
             end_line: span.end.line,

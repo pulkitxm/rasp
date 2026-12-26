@@ -473,6 +473,18 @@ struct SarifRun<'a> {
     properties: Option<serde_json::Value>,
 }
 
+fn sarif_region(d: &Diagnostic) -> serde_json::Value {
+    let (line, column) = (d.line.max(1), d.column.max(1));
+    let end_line = d.end_line.max(line);
+    let first_end = if end_line == line { column + 1 } else { 1 };
+    json!({
+        "startLine": line,
+        "startColumn": column,
+        "endLine": end_line,
+        "endColumn": d.end_column.max(first_end),
+    })
+}
+
 fn sarif_result(d: &Diagnostic) -> serde_json::Value {
     json!({
         "ruleId": d.rule,
@@ -480,7 +492,7 @@ fn sarif_result(d: &Diagnostic) -> serde_json::Value {
         "message": { "text": d.message },
         "locations": [{ "physicalLocation": {
             "artifactLocation": { "uri": uri(&d.path) },
-            "region": { "startLine": d.line, "startColumn": d.column, "endLine": d.end_line, "endColumn": d.end_column.max(d.column + usize::from(d.end_line == d.line && d.end_column <= d.column)) }
+            "region": sarif_region(d)
         }}]
     })
 }
