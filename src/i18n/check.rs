@@ -864,23 +864,18 @@ fn named_locales(bundles: &[LoadedBundle]) -> BTreeSet<&str> {
         .collect()
 }
 
-pub(crate) fn refuse_unknown_locales(
+pub(crate) fn refuse_unknown_source(
     root: &std::path::Path,
     config: &crate::config::Config,
     bundles: &[LoadedBundle],
 ) -> Result<()> {
     let i18n = &config.i18n;
     let plain = |locale: &str| locale.replace('_', "-").to_ascii_lowercase();
-    let unknown = |found: &BTreeSet<&str>| -> Option<(&str, String)> {
+    let unknown = |found: &BTreeSet<&str>| {
         let has_no_name = found.contains(SOURCE_MARKER) || found.contains(TEMPLATE_MARKER);
-        let source = i18n.source.as_ref().filter(|source| {
+        i18n.source.as_ref().filter(|source| {
             !has_no_name && !found.iter().any(|locale| plain(locale) == plain(source))
-        });
-        let mut locales = i18n.locales.iter();
-        locales
-            .find(|locale| !found.contains(locale.as_str()))
-            .map(|locale| ("locales", locale.clone()))
-            .or_else(|| source.map(|source| ("source", source.clone())))
+        })
     };
     let is_nowhere = bundles.is_empty() && !i18n.paths.is_empty();
     if !is_nowhere && unknown(&named_locales(bundles)).is_none() {
@@ -900,7 +895,7 @@ pub(crate) fn refuse_unknown_locales(
         }
         return Ok(());
     }
-    let Some((key, locale)) = unknown(&found) else {
+    let Some(source) = unknown(&found) else {
         return Ok(());
     };
     let known: Vec<&str> = found
@@ -908,7 +903,7 @@ pub(crate) fn refuse_unknown_locales(
         .filter(|locale| *locale != SOURCE_MARKER && *locale != TEMPLATE_MARKER)
         .collect();
     anyhow::bail!(
-        "`{key}` in [i18n] is {locale}, which no locale file has; found {}",
+        "`source` in [i18n] is {source}, which no locale file has; found {}",
         known.join(", ")
     )
 }
@@ -923,7 +918,7 @@ pub(crate) fn run(
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();
     let bundles = load(&project, i18n, &mut errors);
-    refuse_unknown_locales(root, config, &bundles)?;
+    refuse_unknown_source(root, config, &bundles)?;
     let level_map = levels(i18n)?;
     let texts: HashMap<String, String> = bundles
         .iter()
@@ -976,6 +971,32 @@ pub(crate) fn run(
         stats,
         bundles,
     })
+}
+
+pub(crate) fn unread_locales<'a>(bundles: &[LoadedBundle], config: &'a I18nConfig) -> Vec<&'a str> {
+    let read: BTreeSet<&str> = bundles
+        .iter()
+        .flat_map(|bundle| {
+            let named = bundle
+                .bundle
+                .files
+                .iter()
+                .filter_map(|f| f.locale.as_deref());
+            named.chain(bundle.locales.keys().map(String::as_str))
+        })
+        .collect();
+    let unread: Vec<&str> = config
+        .locales
+        .iter()
+        .map(String::as_str)
+        .filter(|locale| !read.contains(locale) && config.source.as_deref() != Some(locale))
+        .collect();
+    let unnamed_source =
+        config.source.is_none() && (read.contains(SOURCE_MARKER) || read.contains(TEMPLATE_MARKER));
+    if unnamed_source && unread.len() == 1 {
+        return Vec::new();
+    }
+    unread
 }
 
 fn source_namespace(bundle: &LoadedBundle, namespace: &str) -> Option<Namespace> {

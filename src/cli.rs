@@ -2082,6 +2082,7 @@ struct Reports {
     python_checked: usize,
     recall: Option<(Arc<Memory>, Trail, python::Reach)>,
     json: String,
+    files_fixed: usize,
 }
 
 impl Reports {
@@ -2099,6 +2100,10 @@ impl Reports {
             return Err(Box::new(self));
         };
         let mut outcome = self.external.unwrap_or_default();
+        if self.files_fixed > 0 {
+            outcome.files_fixed += self.files_fixed;
+            outcome.fixes_applied = 0;
+        }
         pipeline::resolve_links(&mut outcome.diagnostics, &setup.root);
         for (found, failed) in [scripts, self.python.unwrap_or_default()] {
             outcome.diagnostics.extend(found);
@@ -2165,6 +2170,7 @@ fn engine_reports(
     )?;
     let mut json = Vec::new();
     let external = run_external(setup, &scan.external)?;
+    let updated_before = rasp_write::updated_files();
     let mut codes = Vec::new();
     if let Some(external) = &external {
         codes.push(external.settle(setup)?);
@@ -2217,6 +2223,7 @@ fn engine_reports(
         python_code,
         python_checked,
         recall,
+        files_fixed: rasp_write::updated_files() - updated_before,
         code: codes.into_iter().max().unwrap_or(0),
         external: external.map(|external| external.outcome),
         python,
@@ -2377,6 +2384,8 @@ fn show_lint(
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked,
+        files_fixed: found.files_fixed,
+        fixes_applied: found.fixes_applied,
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,
@@ -2477,6 +2486,8 @@ fn lint_to_file(
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked,
+        files_fixed: found.files_fixed,
+        fixes_applied: found.fixes_applied,
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,
