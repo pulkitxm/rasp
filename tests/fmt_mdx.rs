@@ -444,6 +444,22 @@ fn a_loose_list_with_a_tag_stays_loose() {
 }
 
 #[test]
+fn a_line_that_holds_only_a_tag_ends_the_list_above_it() {
+    for (source, expected) in [
+        (
+            "<Steps>\n\n1. a\n\n2. b\n</Steps>\n",
+            "<Steps>\n\n1. a\n\n2. b\n\n</Steps>\n",
+        ),
+        (
+            "- a\n\n- b\n<Tab\n  name=\"x\"\n/>\n\ntext\n",
+            "- a\n\n- b\n\n<Tab name=\"x\" />\n\ntext\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}
+
+#[test]
 fn a_marker_beside_an_emoji_stays_as_written() {
     for text in [
         "\u{1f642}_e_ x\n",

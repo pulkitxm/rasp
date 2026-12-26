@@ -472,6 +472,12 @@ fn interrupts_list(line: &str) -> bool {
     atx_heading(line).is_some() || fence_open(line).is_some() || thematic_break(line).is_some()
 }
 
+fn markup_line_end(value: &str) -> Option<usize> {
+    let tag = tag_end(value, skip_blank(value, 0))?;
+    let end = line_end(value, tag);
+    is_blank(&value[tag..end]).then_some(end)
+}
+
 fn interrupts_blockquote(value: &str) -> bool {
     indented_code(value).is_some()
         || fence_open(value).is_some()
@@ -654,7 +660,8 @@ fn list_items(value: &str) -> (Vec<Item<'_>>, usize) {
             index = next + 1;
             continue;
         } else {
-            if previous_empty || interrupts_list(line) {
+            if previous_empty || interrupts_list(line) || markup_line_end(&value[start..]).is_some()
+            {
                 break;
             }
             let Some(item) = items.last_mut() else { break };
