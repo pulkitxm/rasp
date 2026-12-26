@@ -428,6 +428,18 @@ fn restages_files_fixed_by_rasp_fmt() {
 }
 
 #[test]
+fn a_list_of_files_that_fits_on_no_command_line_is_named_as_the_reason() {
+    let names = "a.txt ".repeat(500_000);
+    let dir = repo(&format!(
+        "[hooks.pre-commit]\ncommands = [{{ run = \"true {names}\" }}]\n"
+    ));
+    let out = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+    assert_ne!(out.status.code(), Some(0));
+    let said = text(&out.stderr);
+    assert!(said.contains("commit fewer files at once"), "{said}");
+}
+
+#[test]
 fn partial_staging_keeps_unstaged_hunks() {
     let dir = repo(
         "[hooks.pre-commit]\ncommands = [{ name = \"ws\", run = \"\\\"$RASP_BIN\\\" check --fix --rule trailing-whitespace {staged_files}\" }]\n",
