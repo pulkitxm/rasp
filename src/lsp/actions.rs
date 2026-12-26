@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use lsp_types::{
     CodeAction, CodeActionKind, DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier,
-    TextDocumentEdit, TextDocumentIdentifier, TextEdit, Url, WorkspaceEdit,
+    Position, TextDocumentEdit, TextDocumentIdentifier, TextEdit, Url, WorkspaceEdit,
 };
 use serde::{Deserialize, Serialize};
 
@@ -39,10 +39,25 @@ struct Limits {
 pub(super) struct Shape {
     pub(super) encoding: Encoding,
     pub(super) versioned: bool,
+    pub(super) adds_last_line: bool,
 }
 
 impl Shape {
+    pub(super) fn ended(self, document: &Document, mut edits: Vec<TextEdit>) -> Vec<TextEdit> {
+        let text = document.text.whole();
+        if self.adds_last_line && !text.ends_with(['\r', '\n']) {
+            let end = document.text.position(text.len(), self.encoding);
+            for edit in &mut edits {
+                if edit.range.end == end && edit.new_text.ends_with('\n') {
+                    edit.range.end = Position::new(end.line + 1, 0);
+                }
+            }
+        }
+        edits
+    }
+
     pub(super) fn change(self, document: &Document, edits: Vec<TextEdit>) -> WorkspaceEdit {
+        let edits = self.ended(document, edits);
         if self.versioned {
             return WorkspaceEdit {
                 document_changes: Some(DocumentChanges::Edits(vec![TextDocumentEdit {

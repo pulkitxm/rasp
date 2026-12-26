@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{PoisonError, RwLock};
@@ -7,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{audit, changed_files, check, commands, context, local_ci};
 use crate::config;
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
@@ -17,6 +18,7 @@ pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. 
 pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get";
 
 const MOST_ITEMS: usize = 50;
+const MOST_TRANSLATIONS: usize = 200;
 const MESSAGE_BUDGET: usize = 300;
 const FIX_DIFF_BUDGET: usize = 20_000;
 
@@ -247,12 +249,13 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "diagnostics": { "type": "array", "items": diagnostic_schema() },
+                    "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; `locales` counts them per locale" },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
                     "locales": { "type": "array", "items": { "type": "object" } },
                     "failed": failed_schema("What could not be read, so it was not checked")
                 },
-                "required": ["diagnostics", "errors", "warnings", "locales", "failed"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "locales", "failed"]
             },
             "annotations": read_only()
         },
@@ -265,7 +268,7 @@ fn tools() -> Value {
                 "properties": {
                     "locales": { "type": "array", "items": { "type": "string" } },
                     "include_untranslated": { "type": "boolean", "description": "Also list values identical to the source" },
-                    "limit": { "type": "integer", "description": "Most items to return, default 200" }
+                    "limit": { "type": "integer", "minimum": 1, "description": "Most items to return, default 200" }
                 },
                 "additionalProperties": false
             },
@@ -289,7 +292,7 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "translations": { "type": "object", "description": "Locale to item id to translation" },
-                    "dry_run": { "type": "boolean" }
+                    "dry_run": { "type": "boolean", "description": "Validate without writing files", "default": false }
                 },
                 "required": ["translations"],
                 "additionalProperties": false
@@ -297,17 +300,40 @@ fn tools() -> Value {
             "outputSchema": {
                 "type": "object",
                 "properties": {
-                    "written": { "type": "integer" },
+                    "dry_run": { "type": "boolean" },
+                    "written": { "type": "integer", "description": "Translations that were written, or would be with `dry_run`" },
                     "files": { "type": "array", "items": { "type": "string" } },
-                    "rejected": { "type": "array", "items": { "type": "object" } },
+                    "rejected": { "type": "array", "items": { "type": "object" }, "description": "Translations that were not written: locale, key and the reason" },
                     "skipped": { "type": "array", "items": { "type": "object" } },
                     "failed": failed_schema("Locale files that could not be read, so nothing in them was applied")
                 },
-                "required": ["written", "files", "rejected", "skipped", "failed"]
+                "required": ["dry_run", "written", "files", "rejected", "skipped", "failed"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         }
     ])
+}
+
+fn not_an_argument(key: &str, of: &str, known: &[&str]) -> String {
+    let takes = if known.is_empty() {
+        "no arguments".to_owned()
+    } else {
+        known.join(", ")
+    };
+    format!("`{key}` is not an argument of this {of}; it takes {takes}")
+}
+
+fn unknown_argument(args: &Value, tool: &Value) -> Option<String> {
+    let known: Vec<&str> = tool
+        .pointer("/inputSchema/properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(serde_json::Map::keys)
+        .map(String::as_str)
+        .collect();
+    let mut given = args.as_object()?.keys();
+    let unknown = given.find(|key| !known.contains(&key.as_str()))?;
+    Some(not_an_argument(unknown, "tool", &known))
 }
 
 fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
@@ -321,7 +347,13 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
     if !args.is_object() {
         return Err("`arguments` must be a JSON object".to_owned());
     }
+    let tools = every_tool();
+    let tool = tools
+        .iter()
+        .find(|tool| tool.get("name") == Some(&json!(name)));
+    let unknown = tool.and_then(|tool| unknown_argument(&args, tool));
     let outcome = match name {
+        _ if let Some(unknown) = unknown => Err(ToolError(unknown)),
         "check" => tool_check(&args),
         "fix" => tool_fix(&args, cancelled),
         "lint" | "spell" => commands::findings(name, &args, cancelled),
@@ -411,6 +443,18 @@ pub(super) fn bool_arg(args: &Value, key: &str) -> Result<bool, ToolError> {
     }
 }
 
+pub(super) fn count_arg(args: &Value, key: &str) -> Result<Option<usize>, ToolError> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .and_then(|count| usize::try_from(count).ok())
+            .filter(|count| *count > 0)
+            .map(Some)
+            .ok_or_else(|| ToolError(format!("`{key}` must be a whole number above 0"))),
+    }
+}
+
 pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolError> {
     let items = match args.get("paths") {
         None | Some(Value::Null) => return Ok(Vec::new()),
@@ -469,13 +513,7 @@ fn tool_check(args: &Value) -> ToolResult {
         None
     };
     let outcome = check(&root, paths, only, false).map_err(|e| fail(&e))?;
-    let found = outcome
-        .diagnostics
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| fail(&anyhow!(e)))?;
-    let (diagnostics, omitted) = limited(found);
+    let (diagnostics, omitted) = limited(as_found(&outcome.diagnostics)?);
     let skipped = as_json(&outcome.skipped);
     let left_out = left_out(&root);
     Ok(json!({
@@ -495,6 +533,14 @@ pub(super) const LEFT_OUT: &str = "Folders that were left out by default, some o
 fn left_out(root: &Path) -> Vec<Value> {
     let (folders, _) = crate::left_out::wholly_and_partly(root);
     limited(folders.into_iter().map(Value::String).collect()).0
+}
+
+fn as_found(diagnostics: &[Diagnostic]) -> Result<Vec<Value>, ToolError> {
+    diagnostics
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| fail(&anyhow!(e)))
 }
 
 fn as_json(skipped: &[crate::skipped::Skipped]) -> Vec<Value> {
@@ -614,9 +660,7 @@ pub(super) fn string_list(args: &Value, key: &str) -> Result<Vec<String>, ToolEr
 fn i18n_project(args: &Value) -> Result<(PathBuf, config::Config), ToolError> {
     let (root, mut config) = project()?;
     let locales = string_list(args, "locales")?;
-    if !locales.is_empty() {
-        config.i18n.locales = locales;
-    }
+    i18n::pick_locales(&root, &mut config, &locales).map_err(|e| fail(&e))?;
     Ok((root, config))
 }
 
@@ -629,8 +673,10 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
         Some(_) => bool_arg(args, "usage")?,
     };
     let report = i18n::check::run(&root, &config, usage).map_err(|e| fail(&e))?;
+    let (diagnostics, omitted) = limited(as_found(&report.outcome.diagnostics)?);
     Ok(json!({
-        "diagnostics": report.outcome.diagnostics,
+        "diagnostics": diagnostics,
+        "omitted": omitted,
         "errors": report.outcome.count(Severity::Error),
         "warnings": report.outcome.count(Severity::Warn),
         "locales": report.stats,
@@ -641,6 +687,7 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
 fn tool_i18n_missing(args: &Value) -> ToolResult {
     let _checking = one_check();
     let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
+    let limit = count_arg(args, "limit")?.unwrap_or(MOST_TRANSLATIONS);
     let (root, config) = i18n_project(args)?;
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
@@ -648,11 +695,6 @@ fn tool_i18n_missing(args: &Value) -> ToolResult {
         fuzzy: true,
     };
     let items = i18n::translate::collect(&report.bundles, &config.i18n, &root, scope);
-    let limit = args
-        .get("limit")
-        .and_then(Value::as_u64)
-        .and_then(|n| usize::try_from(n).ok())
-        .unwrap_or(200);
     let categories: serde_json::Map<String, Value> = items
         .iter()
         .map(|i| {
@@ -678,11 +720,12 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
                 .to_owned(),
         ));
     };
-    let response = serde_json::from_value(translations.clone()).map_err(|_| {
-        ToolError(
-            "`translations` must map each locale to an object of key to translation".to_owned(),
-        )
-    })?;
+    let response: BTreeMap<String, BTreeMap<String, Value>> =
+        serde_json::from_value(translations.clone()).map_err(|_| {
+            ToolError(
+                "`translations` must map each locale to an object of key to translation".to_owned(),
+            )
+        })?;
     let dry_run = bool_arg(args, "dry_run")?;
     let _checking = one_check();
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
@@ -701,9 +744,23 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             .map_err(|e| fail(&e))?;
     let mut applied = applied;
     applied.skipped.clear();
+    let is_wanted = |locale: &str, id: &str| {
+        let mut wanted = items.iter();
+        wanted.any(|item| item.locale == locale && item.id == id)
+    };
+    for (locale, translations) in &response {
+        for id in translations.keys().filter(|id| !is_wanted(locale, id)) {
+            applied.rejected.push(i18n::translate::Rejection {
+                locale: locale.clone(),
+                key: id.clone(),
+                reason: "no such message waits for a translation; take locale and id from `i18n_missing`".to_owned(),
+            });
+        }
+    }
     let mut result = serde_json::to_value(applied).map_err(|e| fail(&anyhow!(e)))?;
     if let Some(result) = result.as_object_mut() {
         drop(result.insert("failed".to_owned(), json!(crate::skipped::unread_so_far())));
+        drop(result.insert("dry_run".to_owned(), json!(dry_run)));
     }
     Ok(result)
 }
@@ -725,8 +782,9 @@ fn resource_templates() -> Value {
 
 pub(crate) fn rule_text(meta: &Meta) -> String {
     format!(
-        "# {id}\n\n{summary}\n\nrecommended preset: {recommended}\nstrict preset: {strict}\nautofix: {fix}\n\nConfigure in rasp.toml:\n\n```toml\n[rules]\n{id} = \"error\"\n```\n\nSuppress one line with a `rasp-ignore {id}` comment.\n",
+        "# {id}\n\n{summary}\n\nrecommended preset: {recommended}\nstrict preset: {strict}\nautofix: {fix}\n\nConfigure in rasp.toml:\n\n```toml\n[rules]\n{id} = \"error\"\n```\n\n{suppression}\n",
         id = meta.id,
+        suppression = meta.suppression(),
         summary = meta.summary,
         recommended = meta.recommended.label(),
         strict = meta.strict.label(),
@@ -807,6 +865,29 @@ fn prompt_reply(description: &str, text: &str) -> Value {
     })
 }
 
+fn wrong_prompt_argument(name: &str, args: &Value) -> Option<String> {
+    let Some(given) = args.as_object() else {
+        return Some("`arguments` must be a JSON object".to_owned());
+    };
+    let prompts = prompts();
+    let prompt = prompts
+        .as_array()?
+        .iter()
+        .find(|prompt| prompt.get("name") == Some(&json!(name)))?;
+    let known: Vec<&str> = prompt
+        .get("arguments")?
+        .as_array()?
+        .iter()
+        .filter_map(|argument| argument.get("name")?.as_str())
+        .collect();
+    given.iter().find_map(|(key, value)| {
+        if !known.contains(&key.as_str()) {
+            return Some(not_an_argument(key, "prompt", &known));
+        }
+        (!value.is_string()).then(|| format!("`{key}` must be a string"))
+    })
+}
+
 fn get_prompt(params: &Value) -> Result<Value, String> {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err("prompts/get needs `name`; call prompts/list to see them".to_owned());
@@ -815,6 +896,9 @@ fn get_prompt(params: &Value) -> Result<Value, String> {
         .get("arguments")
         .cloned()
         .unwrap_or_else(|| json!({}));
+    if let Some(problem) = wrong_prompt_argument(name, &args) {
+        return Err(problem);
+    }
     match name {
         "fix-findings" => {
             let (root, _) = project().map_err(|ToolError(m)| m)?;

@@ -6,9 +6,11 @@ mod linked;
 mod names;
 mod output;
 mod pause;
+mod preview;
 mod room;
 mod spare;
 mod swap;
+mod tally;
 mod turns;
 mod workers;
 mod writers;
@@ -33,7 +35,7 @@ use std::time::Duration;
 use tempfile::{NamedTempFile, TempPath};
 
 pub use crate::address_space::{claim_stack, has_space_for};
-pub use crate::free::{once_a_file_is_free, once_a_program_can_start};
+pub use crate::free::{once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_walk};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
@@ -44,9 +46,11 @@ pub use crate::names::{
 pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
 use crate::platform::Seen;
+pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 use crate::room::Rooms;
 pub use crate::spare::can_start;
 use crate::swap::{CHANGED, Swap, Swapped};
+pub use crate::tally::{note_fixed, take_fixed};
 use crate::turns::Turn;
 pub use crate::workers::start_workers;
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
@@ -238,8 +242,8 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    let read = Some(read.as_ref());
-    put(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)
+    let (read, contents) = (Some(read.as_ref()), contents.as_ref());
+    once_a_file_is_free(|| put(&Rooms::default(), path, read, contents, EVERY_NAME))
         .map(drop)
         .inspect_err(|_| note_unsaved(path))
 }
@@ -346,6 +350,9 @@ fn put_now(
     contents: &[u8],
     manner: Manner,
 ) -> io::Result<Put> {
+    if let Some(done) = preview::put(path, read, contents, manner)? {
+        return Ok(done);
+    }
     if is_holding() {
         return held::put(path, read, contents, manner.merges).map(|()| Put::Done);
     }
