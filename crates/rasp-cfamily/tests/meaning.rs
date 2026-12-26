@@ -1,4 +1,6 @@
 mod common;
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
 
 use common::formatted;
 use rasp_cfamily::budget::Limits;
@@ -266,14 +268,10 @@ fn compact_namespaces_replace_the_labels_of_inner_ones() {
 #[test]
 fn many_joined_strings_take_time_in_proportion_to_their_size() {
     let line = "    \"a word and another word and another one \\x41 end\\n\"\n";
-    let code = format!("const char *a =\n{};\n", line.repeat(4_000));
-    let started = Instant::now();
-    assert!(result("", "x.cpp", &code).is_ok());
-    assert!(
-        started.elapsed() < Duration::from_secs(20),
-        "{:?}",
-        started.elapsed()
-    );
+    let code = |count| format!("const char *a =\n{};\n", line.repeat(count));
+    growth::in_a_straight_line("strings", 4_000, code, |code| {
+        assert!(result("", "x.cpp", code).is_ok());
+    });
 }
 
 #[test]
@@ -536,18 +534,16 @@ fn nested_calls_with_bodies_are_checked_once() {
 
 #[test]
 fn a_chain_of_macros_is_followed_in_one_walk() {
-    let chain: String = (0..20_000).fold(String::new(), |mut code, index| {
-        let _ = writeln!(code, "#define A{} A{index}", index + 1);
-        code
+    let code = |count: usize| {
+        let chain: String = (0..count).fold(String::new(), |mut code, index| {
+            let _ = writeln!(code, "#define A{} A{index}", index + 1);
+            code
+        });
+        format!("#define A0 decltype(auto)\n{chain}A{count} f() {{ return (x); }}\n")
+    };
+    growth::in_a_straight_line("macros", 20_000, code, |code| {
+        refused("RemoveParentheses: ReturnStatement\n", code);
     });
-    let code = format!("#define A0 decltype(auto)\n{chain}A20000 f() {{ return (x); }}\n");
-    let started = Instant::now();
-    refused("RemoveParentheses: ReturnStatement\n", &code);
-    assert!(
-        started.elapsed() < Duration::from_secs(60),
-        "{:?}",
-        started.elapsed()
-    );
 }
 
 #[test]

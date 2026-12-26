@@ -123,13 +123,17 @@ fn escaped(text: &str, kept: u8) -> Cow<'_, str> {
     if is_plain(text.as_bytes()) {
         return Cow::Borrowed(text);
     }
-    let is_hidden = |c: char| c.is_control() && c != '\t' && c != char::from(kept);
-    if !text.contains(is_hidden) {
+    let ends_a_line =
+        |at: usize| kept == b'\n' && text.get(at..).is_some_and(|rest| rest.starts_with("\r\n"));
+    let is_hidden = |(at, c): (usize, char)| {
+        c.is_control() && c != '\t' && c != char::from(kept) && !(c == '\r' && ends_a_line(at))
+    };
+    if !text.char_indices().any(is_hidden) {
         return Cow::Borrowed(text);
     }
     let mut shown = String::with_capacity(text.len());
-    for c in text.chars() {
-        if is_hidden(c) {
+    for (at, c) in text.char_indices() {
+        if is_hidden((at, c)) {
             _ = write!(shown, "\\x{:02X}", u32::from(c));
         } else {
             shown.push(c);
@@ -188,6 +192,20 @@ mod tests {
     use std::time::Duration;
 
     use super::{duration, thousands};
+
+    #[test]
+    fn the_line_ends_of_windows_are_no_hidden_characters() {
+        for (text, shown) in [
+            ("a\r\nb\r\n", "a\r\nb\r\n"),
+            ("\r\n", "\r\n"),
+            ("a\rb\r\n", "a\\x0Db\r\n"),
+            ("a\r\r\n", "a\\x0D\r\n"),
+            ("a\n\r", "a\n\\x0D"),
+        ] {
+            assert_eq!(super::visible_lines(text), shown, "{text:?}");
+        }
+        assert_eq!(super::visible("a\r\nb"), "a\\x0D\\x0Ab");
+    }
 
     #[test]
     fn every_control_character_is_shown_wherever_it_stands() {

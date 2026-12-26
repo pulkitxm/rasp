@@ -1736,20 +1736,23 @@ mod tests {
 
     #[test]
     fn many_openers_that_never_close_take_linear_time() {
-        let started = std::time::Instant::now();
-        let tags = (0..30_000).fold(String::new(), |tags, n| {
-            tags + "x <<A" + &n.to_string() + "\n"
+        let tags = |count: usize| {
+            (0..count).fold(String::new(), |tags, n| {
+                tags + "x <<A" + &n.to_string() + "\n"
+            })
+        };
+        crate::growth::in_a_straight_line("tags", 30_000, tags, |tags| {
+            drop(lex(tags, Lang::Ruby));
         });
-        drop(lex(&tags, Lang::Ruby));
-        let same = "x <<A\n".repeat(100_000);
-        drop(lex(&same, Lang::Ruby));
-        drop(lex(&"/ a /b\n".repeat(50_000), Lang::Ruby));
-        drop(lex(&"((".repeat(30_000), Lang::Shell));
-        drop(lex(
-            &format!("<?php\n{}", "// a\n".repeat(60_000)),
-            Lang::Php,
-        ));
-        assert!(started.elapsed() < std::time::Duration::from_secs(20));
+        for (start, part, count, lang) in [
+            ("", "x <<A\n", 100_000, Lang::Ruby),
+            ("", "/ a /b\n", 50_000, Lang::Ruby),
+            ("", "((", 30_000, Lang::Shell),
+            ("<?php\n", "// a\n", 60_000, Lang::Php),
+        ] {
+            let text = |count| format!("{start}{}", part.repeat(count));
+            crate::growth::in_a_straight_line(part, count, text, |text| drop(lex(text, lang)));
+        }
     }
 
     #[test]

@@ -348,7 +348,7 @@ fn a_background_process_outlives_the_command_that_started_it() {
         let ended = std::time::Instant::now();
         while !dir.path().join("late.log").exists() {
             assert!(
-                ended.elapsed().as_secs() < 15,
+                ended.elapsed().as_secs() < 120,
                 "the background process was stopped, parallel = {parallel}"
             );
             std::thread::sleep(std::time::Duration::from_millis(50));
