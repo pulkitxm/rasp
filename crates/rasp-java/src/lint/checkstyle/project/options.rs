@@ -153,13 +153,30 @@ impl<'m> Options<'m> {
     }
 
     pub fn choice<T: Copy>(&mut self, name: &'static str, default: T, choices: &[(&str, T)]) -> T {
+        self.chosen(name, default, choices, str::eq_ignore_ascii_case)
+    }
+
+    pub fn exact_choice<T: Copy>(
+        &mut self,
+        name: &'static str,
+        default: T,
+        choices: &[(&str, T)],
+    ) -> T {
+        self.chosen(name, default, choices, |choice, value| choice == value)
+    }
+
+    fn chosen<T: Copy>(
+        &mut self,
+        name: &'static str,
+        default: T,
+        choices: &[(&str, T)],
+        is_same: fn(&str, &str) -> bool,
+    ) -> T {
         let Some(value) = self.given(name) else {
             return default;
         };
         let value = value.trim();
-        let chosen = choices
-            .iter()
-            .find(|(choice, _)| choice.eq_ignore_ascii_case(value));
+        let chosen = choices.iter().find(|(choice, _)| is_same(choice, value));
         chosen.map_or_else(
             || {
                 self.refuse(name);
