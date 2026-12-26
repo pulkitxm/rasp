@@ -94,7 +94,7 @@ fn black_isort_and_flake8_move_into_pyproject_and_the_old_configs_go() {
     assert!(!repo.exists(".flake8"));
     assert_eq!(
         repo.read("pyproject.toml"),
-        "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[tool.ruff]\nline-length = 100\nextend-exclude = [\".venv\", \"generated\"]\n\n[tool.ruff.format]\nquote-style = \"preserve\"\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]\nignore = [\"E203\"]\n\n[tool.ruff.lint.isort]\nknown-first-party = [\"shop\"]\n"
+        "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[tool.ruff]\nline-length = 100\nextend-exclude = [\".venv\", \"generated\"]\n\n[tool.ruff.format]\nquote-style = \"preserve\"\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]\nignore = [\"E203\"]\nextend-select = [\"I\"]\n\n[tool.ruff.lint.isort]\nknown-first-party = [\"shop\"]\n"
     );
 }
 
@@ -369,6 +369,28 @@ fn the_imports_that_isort_adds_stay_whole_statements() {
         "{written}"
     );
     drop(repo.rasp(&["lint", "app.py"]));
+}
+
+#[test]
+fn the_import_order_is_still_checked_after_flake8_chose_the_rules() {
+    let repo = Repo::new(&[
+        (
+            "setup.cfg",
+            "[flake8]\nmax-line-length = 88\n\n[isort]\nprofile = black\n",
+        ),
+        (
+            "app.py",
+            "import sys\nimport os\n\nprint(os.name, sys.path)\n",
+        ),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("imported lint.extend-select = [\"I\"]"),
+        "{out}"
+    );
+    let (code, out) = repo.rasp_with(&["lint", "app.py"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("I001"), "{out}");
 }
 
 #[test]

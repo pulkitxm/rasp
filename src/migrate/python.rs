@@ -148,6 +148,24 @@ impl Writer {
         toml_doc::get(&self.doc, &self.full(section), key).and_then(toml_edit::Item::as_integer)
     }
 
+    fn leaves_out(&self, code: &str) -> bool {
+        let places = [self.full(&["lint"]), self.full(&[])];
+        let has_select = places
+            .iter()
+            .any(|path| toml_doc::get(&self.doc, path, "select").is_some());
+        let is_selected = places.iter().any(|path| {
+            ["select", "extend-select"].iter().any(|key| {
+                toml_doc::get(&self.doc, path, key)
+                    .and_then(toml_edit::Item::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .any(|known| known == "ALL" || code.starts_with(known))
+            })
+        });
+        has_select && !is_selected
+    }
+
     fn finish(self, files: &mut Files) {
         let text = self.doc.to_string();
         let before = files.read(&self.path).ok().flatten().unwrap_or_default();
@@ -422,6 +440,9 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
     let mut source = Source::new(name, writer.name.clone());
     source.removal = Some(removal);
     let section: &[&'static str] = &["lint", "isort"];
+    if writer.leaves_out("I001") {
+        writer.extend(&mut source, &["lint"], "extend-select", &["I".to_owned()]);
+    }
     for (key, raw) in settings {
         let shown = format!("{key} = {}", raw.shown());
         if ISORT_FLAGS.contains(&key.as_str()) {
