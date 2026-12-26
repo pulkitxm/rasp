@@ -606,11 +606,40 @@ fn merge(existing: &mut Map<String, Json>, converted: Converted, source: &mut So
     }
 }
 
+fn without_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut in_string = false;
+    while let Some(next) = rest.chars().next() {
+        let skipped = match rest.as_bytes() {
+            [b'/', b'/', ..] if !in_string => rest.find('\n').unwrap_or(rest.len()),
+            [b'/', b'*', ..] if !in_string => rest.find("*/").map_or(rest.len(), |at| at + 2),
+            _ => 0,
+        };
+        if skipped > 0 {
+            rest = rest.get(skipped..).unwrap_or_default();
+            continue;
+        }
+        let taken = if in_string && next == '\\' {
+            rest.chars().take(2).map(char::len_utf8).sum()
+        } else {
+            in_string ^= next == '"';
+            next.len_utf8()
+        };
+        let (kept, after) = rest.split_at(taken);
+        out.push_str(kept);
+        rest = after;
+    }
+    out
+}
+
 fn parse_legacy(name: &str, text: &str) -> Result<Json> {
     let yaml = || serde_yaml_ng::from_str::<Json>(text).with_context(|| format!("invalid {name}"));
     match name {
         ".eslintrc.yaml" | ".eslintrc.yml" => yaml(),
-        ".eslintrc" => json5::from_str(text).or_else(|_| yaml()),
+        ".eslintrc" => json5::from_str(text)
+            .or_else(|_| serde_yaml_ng::from_str(&without_comments(text)))
+            .or_else(|_| yaml()),
         _ => json5::from_str(text).with_context(|| format!("invalid {name}")),
     }
 }

@@ -451,6 +451,23 @@ fn the_rules_of_eslint_recommended_are_written_out() {
 }
 
 #[test]
+fn an_eslintrc_in_yaml_with_comments_of_json_is_read() {
+    let repo = Repo::new(&[(
+        ".eslintrc",
+        "{\n    /* the shop */\n    \"globals\": { \"shop//main\": true },\n    rules: {\n        no-debugger: 2,\n        // no-empty: 2, not yet\n        eqeqeq: [2, \"always\"]\n    }\n}\n",
+    )]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({
+            "globals": { "shop//main": "writable" },
+            "rules": { "no-debugger": "error", "eqeqeq": ["error", "always"] }
+        })
+    );
+}
+
+#[test]
 fn deleting_the_old_configs_is_offered_only_when_one_can_go() {
     let hint = "rerun with --remove-sources";
     let partly = Repo::new(&[(
