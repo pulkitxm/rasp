@@ -220,6 +220,10 @@ const NO_INPUT: &str = "expected exactly one compiler job in ''";
 
 const REMOVED_ARG: &str = "--removed-arg";
 
+const ALIASES_OF_A_HEADER: &str = "-misc-unused-alias-decls";
+
+const MACROS_OF_A_HEADER: &str = "--extra-arg=-Wno-unused-macros";
+
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 
 pub(crate) fn lint(
@@ -827,12 +831,16 @@ impl Run {
         self
     }
 
-    fn missing(&self) -> Option<&str> {
+    fn all_missing(&self) -> impl Iterator<Item = &str> {
         self.found
             .iter()
             .filter(|item| item.rule == COMPILE_ERROR)
-            .find_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
+            .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
             .map(|name| name.as_str())
+    }
+
+    fn missing(&self) -> Option<&str> {
+        self.all_missing().next()
     }
 
     fn only_lacks_headers(&self) -> bool {
@@ -941,7 +949,11 @@ impl Tidy<'_> {
     }
 
     fn without_its_neighbour(&self, rel: &str, mut run: Run) -> Result<Run> {
-        let included = run.includers.as_ref().is_some_and(|all| !all.is_empty());
+        let included = run
+            .includers
+            .iter()
+            .flatten()
+            .any(|source| self.database.lists(self.root, source));
         let error = if unknown_to_clang(rel).is_some() {
             run.error.as_deref()
         } else {
@@ -1154,16 +1166,16 @@ impl Tidy<'_> {
         if request.flags == Flags::Listed || !self.searching {
             return Ok(own);
         }
-        let Some(missing) = own.missing().map(str::to_owned) else {
+        if own.missing().is_none() {
             return Ok(own);
-        };
+        }
         let reach = self.includers.reach(self.root, request.rel);
         drop(own.reach.insert(request.rel.to_owned(), reach.clone()));
         let mut reach = reach;
         reach
             .names
             .retain(|name| !own.search.iter().any(|folder| folder.join(name).is_file()));
-        if !reach.names.contains(&missing) {
+        if !own.all_missing().any(|name| reach.names.contains(name)) {
             return Ok(own);
         }
         let run = self.run(Request {
@@ -1332,6 +1344,7 @@ impl Tidy<'_> {
         let checks: Vec<String> = checks
             .into_iter()
             .chain(learned.crashed.iter().map(|check| format!("-{check}")))
+            .chain((configured && is_header(rel)).then(|| ALIASES_OF_A_HEADER.to_owned()))
             .collect();
         if !checks.is_empty() {
             let checks = checks.join(",");
@@ -1370,6 +1383,9 @@ impl Tidy<'_> {
                     .flat_map(|arg| ["-Xclang", arg])
                     .map(|arg| format!("--extra-arg={arg}")),
             );
+        }
+        if is_header(rel) {
+            args.push(MACROS_OF_A_HEADER.to_owned());
         }
         args.push(DRIVER.to_owned());
         let listed = self
