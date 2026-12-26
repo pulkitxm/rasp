@@ -1,0 +1,160 @@
+use crate::stage::Stage;
+
+const CI: [&str; 1] = ["ci"];
+
+fn stage(files: &[(&str, &str)], config: &str, body: &str) -> Stage {
+    let stage = Stage::new(files).tool("UNUSED_TOOL", "never)", body);
+    let tool = stage.outside("tool").display().to_string();
+    stage.write("rasp.toml", &config.replace("TOOL", &tool));
+    stage
+}
+
+fn config(inputs: &str) -> String {
+    format!(
+        "[tasks.unit]\nrun = \"TOOL\"\ncache = true\ninputs = {inputs}\n\n[pipelines.ci]\ntasks = [\"unit\"]\n"
+    )
+}
+
+fn is_forgotten(stage: &Stage, change: &str, back: &str, path: &str) {
+    let during = stage.while_it_runs(&CI, change, back);
+    assert!(during.contains("1 passed"), "{change}: {during}");
+    let told = format!("unit is not cached: files it reads changed during the run ({path})");
+    assert!(during.contains(&told), "{change}: {during}");
+    assert_eq!(stage.runs(), 1);
+    let after = stage.run(&CI);
+    assert_eq!(stage.runs(), 1, "{change}: {after}");
+    assert!(after.contains("1 failed"), "{change}: {after}");
+}
+
+#[test]
+fn a_file_that_held_another_text_during_a_task_is_forgotten() {
+    for inputs in ["[\"**\"]", "[\"src/*.txt\"]"] {
+        let stage = stage(
+            &[("src/a.txt", "bad\n")],
+            &config(inputs),
+            "grep -q good src/a.txt || exit 1",
+        );
+        is_forgotten(
+            &stage,
+            "echo good > src/a.txt",
+            "echo bad > src/a.txt",
+            "src/a.txt",
+        );
+    }
+}
+
+#[test]
+fn a_file_that_was_there_only_during_a_task_is_forgotten() {
+    for (path, change, back) in [
+        ("src/b.txt", "echo > src/b.txt", "rm src/b.txt"),
+        ("src/b.txt", "echo > src/b.txt", "mv src/b.txt ../b.txt"),
+        (
+            "src/new",
+            "mkdir src/new; echo > src/new/b.txt",
+            "rm -r src/new",
+        ),
+        (
+            "src/new",
+            "mkdir src/new; echo > src/new/b.txt",
+            "rm src/new/b.txt",
+        ),
+    ] {
+        let stage = stage(
+            &[("src/a.txt", "")],
+            &config("[\"src/**\"]"),
+            "[ -e src/b.txt ] || [ -e src/new/b.txt ] || exit 1",
+        );
+        is_forgotten(&stage, change, back, path);
+    }
+}
+
+#[test]
+fn a_file_that_was_gone_during_a_task_is_forgotten() {
+    let stage = stage(
+        &[("src/a.txt", "")],
+        &config("[\"src/**\"]"),
+        "[ ! -e src/a.txt ] || exit 1",
+    );
+    is_forgotten(
+        &stage,
+        "mv src/a.txt src/a.old",
+        "mv src/a.old src/a.txt",
+        "src/a.txt",
+    );
+}
+
+#[test]
+fn settings_of_rasp_that_were_others_during_a_task_are_forgotten() {
+    let stage = stage(
+        &[("src/a.txt", "")],
+        &config("[\"src/**\"]"),
+        "grep -q other rasp.toml || exit 1",
+    );
+    is_forgotten(
+        &stage,
+        "cp rasp.toml ../kept; echo '# other' >> rasp.toml",
+        "cp ../kept rasp.toml",
+        "rasp.toml",
+    );
+}
+
+#[test]
+fn an_output_of_another_task_that_changed_during_a_task_is_forgotten() {
+    for back in ["true", "echo bad > built.txt"] {
+        let config = "[tasks.build]\nrun = \"cp a.txt built.txt\"\ncache = true\ninputs = [\"a.txt\"]\noutputs = [\"built.txt\"]\n\n[tasks.unit]\nrun = \"TOOL\"\ndeps = [\"build\"]\ncache = true\ninputs = [\"other.txt\"]\n\n[pipelines.ci]\ntasks = [\"build\", \"unit\"]\n";
+        let stage = stage(
+            &[("a.txt", "bad\n")],
+            config,
+            "grep -q good built.txt || exit 1",
+        );
+        let during = stage.while_it_runs(&CI, "echo good > built.txt", back);
+        assert!(during.contains("2 passed"), "{during}");
+        let after = stage.run(&CI);
+        assert_eq!(stage.runs(), 2, "{after}");
+        assert!(after.contains("1 failed"), "{after}");
+    }
+}
+
+#[test]
+fn a_setup_over_files_that_were_others_meanwhile_runs_again() {
+    let config = "[tasks.install]\nrun = \"TOOL\"\nsetup = true\ninputs = [\"lock.txt\"]\ncreates = [\"made.txt\"]\n\n[tasks.unit]\nrun = \"echo unit\"\ndeps = [\"install\"]\n\n[pipelines.ci]\ntasks = [\"unit\"]\n";
+    let stage = stage(
+        &[("lock.txt", "one\n")],
+        config,
+        "[ -e made.txt ] || cp lock.txt made.txt",
+    );
+    drop(stage.while_it_runs(&CI, "echo two > lock.txt", "echo one > lock.txt"));
+    assert_eq!(stage.runs(), 1);
+    for expected in [1, 0] {
+        let again = stage.run(&CI);
+        assert_eq!(stage.runs(), expected, "{again}");
+    }
+}
+
+#[test]
+fn what_an_ordinary_task_leaves_and_takes_away_keeps_its_answer() {
+    let body = "\
+        mkdir -p .tool_cache build; echo '*' > .tool_cache/.gitignore; echo > .tool_cache/x\n\
+        echo > build/x; echo line >> own.log; echo > tmp.log; rm tmp.log\n\
+        cat a.txt > a.copy; cat a.copy > a.txt; rm a.copy\n\
+        cp b.txt b.txt.123; mv b.txt.123 b.txt\n\
+        sed -i s/x/x/ c.txt\n\
+        echo > .a.txt.swp; rm .a.txt.swp";
+    let stage = stage(
+        &[
+            ("a.txt", "a\n"),
+            ("b.txt", "b\n"),
+            ("c.txt", "c\n"),
+            (".gitignore", "*.log\nbuild/\n*.copy\n"),
+        ],
+        &config("[\"**\"]"),
+        body,
+    );
+    stage.sh("git init -q");
+    let first = stage.run(&CI);
+    assert!(first.contains("1 passed"), "{first}");
+    assert!(!first.contains("is not cached"), "{first}");
+    let second = stage.run(&CI);
+    assert!(second.contains("1 cached"), "{second}");
+    assert_eq!(stage.runs(), 1);
+}

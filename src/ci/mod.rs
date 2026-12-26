@@ -222,11 +222,14 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs, records: bool) -> Result<
     let is_whole = is_of_it && only.is_empty() && args.selection.affected.is_none();
     let before = (is_of_it && (records || record::has_any(&loaded.root)))
         .then(|| record::Snapshot::take(loaded, config));
+    let vigil = (records && is_whole).then(|| record::watch(loaded));
     let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
     match before {
         Some(Ok(before)) if !done.passed() => record::take_back(&before, loaded, records)?,
-        Some(before) if records && is_whole && done.passed() => {
-            record::keep(before, loaded, config, args.push)?;
+        Some(before) if done.passed() => {
+            if let Some(vigil) = vigil {
+                record::keep(before, vigil, loaded, config, args.push)?;
+            }
         }
         _ => {}
     }

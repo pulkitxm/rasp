@@ -12,7 +12,7 @@ use crate::github::{self, Repo};
 use crate::hooks::git;
 use crate::pipeline::cache::RECORDED;
 use crate::pipeline::config::DEFAULT_PIPELINE;
-use crate::pipeline::{self, Loaded};
+use crate::pipeline::{self, Loaded, Vigil};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NAME: &str = "rasp local ci";
@@ -310,8 +310,13 @@ fn note(why: &anyhow::Error) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn watch(loaded: &Loaded) -> Result<Vigil> {
+    Vigil::over(&git::toplevel(&loaded.root)?, loaded)
+}
+
 pub(super) fn keep(
     before: Result<Snapshot>,
+    vigil: Result<Vigil>,
     loaded: &Loaded,
     config: Option<&Path>,
     is_a_push: bool,
@@ -321,6 +326,9 @@ pub(super) fn keep(
         let taken = before?;
         if Snapshot::take(loaded, config)? != taken {
             bail!("the commit changed during the run");
+        }
+        if let Some(path) = vigil?.doubt() {
+            bail!("{path} was not the same all through the run");
         }
         let repo = repo(root, &taken.sha)?;
         let marks = marks_of(root, &taken.tree, &taken.context);

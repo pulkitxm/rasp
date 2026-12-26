@@ -464,6 +464,11 @@ impl Server {
             })
             .map(|known| known.job.clone())
             .collect();
+        if !jobs.is_empty()
+            && let Some(world) = &mut state.world
+        {
+            world.listen_above();
+        }
         drop(state);
         for job in jobs {
             if self.stopping.load(Ordering::SeqCst) {
@@ -483,8 +488,8 @@ impl Server {
         }
         if state
             .world
-            .as_ref()
-            .is_some_and(|world| world.moved_since(version))
+            .as_mut()
+            .is_some_and(|world| world.moved_since(version) || !world.was_quiet_above())
         {
             return false;
         }

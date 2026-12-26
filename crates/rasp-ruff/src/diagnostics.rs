@@ -458,6 +458,7 @@ pub(crate) fn lint_path(
                 .surroundings(&project.settings)
                 .place(outer_package, recall::imported(path, package, &parsed))
         });
+        rasp_write::pause_at("linting");
         let result = lint_only(
             path,
             package,

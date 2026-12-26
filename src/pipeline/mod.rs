@@ -4,9 +4,11 @@ mod exec;
 mod graph;
 pub(crate) mod init;
 mod report;
+mod scene;
 mod setup;
 mod steady;
 
+pub(crate) use self::scene::Vigil;
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
 pub(crate) use steady::stdout;
 
@@ -23,11 +25,12 @@ use clap::Args;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 
-use self::cache::{Cache, KeyParts, Record};
+use self::cache::{Cache, Content, KeyParts, Reads, Record};
 use self::config::Step;
 use self::exec::Finished;
 use self::graph::Node;
 pub(crate) use self::graph::{Graph, validate};
+use self::scene::{Look, Scene, Witness};
 use crate::cli::git_toplevel;
 use crate::style::{Style, duration, plural};
 
@@ -141,6 +144,7 @@ pub(crate) struct Loaded {
     pub(crate) root: PathBuf,
     pub(crate) config: crate::config::Config,
     config_text: String,
+    configs: Vec<(PathBuf, Look)>,
     is_strict: bool,
 }
 
@@ -154,17 +158,19 @@ pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
     let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
-    let config_text = crate::config::FILE_NAMES
+    let names = crate::config::FILE_NAMES.iter();
+    let given = config.map(|path| cwd.join(path));
+    let configs = scene::looks(names.map(|name| root.join(name)).chain(given));
+    let config_text = configs
         .iter()
-        .map(|name| root.join(name))
-        .chain(config.map(Path::to_path_buf))
-        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .filter_map(|(path, _)| std::fs::read_to_string(path).ok())
         .collect::<Vec<_>>()
         .join("\n");
     Ok(Loaded {
         root,
         config: loaded.config,
         config_text,
+        configs,
         is_strict: false,
     })
 }
@@ -250,7 +256,21 @@ struct Hashed {
     outputs: Vec<String>,
 }
 
-type Hashes = HashMap<Hashed, Arc<(String, Vec<String>)>>;
+type Hashes = HashMap<Hashed, Arc<Content>>;
+
+impl Hashed {
+    fn of(node: &Node) -> Option<Self> {
+        Some(Self {
+            dir: node.dir.clone(),
+            inputs: inputs_for(node)?,
+            outputs: node.spec.outputs.clone(),
+        })
+    }
+}
+
+fn reads_sql(node: &Node) -> bool {
+    matches!(node.spec.step, Some(Step::Lint | Step::Fmt))
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Keyring<'a> {
@@ -268,7 +288,7 @@ fn node_key(
     let Some(node) = ring.graph.nodes.get(index) else {
         return Ok(None);
     };
-    let Some(inputs) = inputs_for(node) else {
+    let Some(wanted) = Hashed::of(node) else {
         return Ok(None);
     };
     let dep_keys: Option<Vec<String>> = node
@@ -279,32 +299,23 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
-    let content = if inputs.is_empty() {
+    let content = if wanted.inputs.is_empty() {
         Arc::default()
+    } else if let Some(known) = hashes.get(&wanted) {
+        Arc::clone(known)
     } else {
-        let wanted = Hashed {
-            dir: node.dir.clone(),
-            inputs,
-            outputs: node.spec.outputs.clone(),
-        };
-        if let Some(known) = hashes.get(&wanted) {
-            Arc::clone(known)
-        } else {
-            let hash = cache::hash_inputs(&node.dir, &wanted.inputs, &wanted.outputs)?;
-            let hash = Arc::new(hash);
-            drop(hashes.insert(wanted, Arc::clone(&hash)));
-            hash
-        }
+        let hash = cache::hash_inputs(&node.dir, &wanted.inputs, &wanted.outputs)?;
+        let hash = Arc::new(hash);
+        drop(hashes.insert(wanted, Arc::clone(&hash)));
+        hash
     };
-    let (inputs_hash, files) = &*content;
-    let reads_sql = matches!(node.spec.step, Some(Step::Lint | Step::Fmt));
-    let signs = reads_sql
-        .then(|| crate::tools::signs_of_sql_dialects(&node.dir, files))
+    let signs = reads_sql(node)
+        .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &content.files))
         .flatten();
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
-        inputs: inputs_hash.clone(),
+        inputs: content.hash.clone(),
         config: ring.loaded.config_text.clone(),
         extra: ring
             .base
@@ -623,6 +634,9 @@ struct Scheduler<'a> {
     stopped: bool,
     running: usize,
     files: Files,
+    witness: Witness,
+    scenes: BTreeMap<usize, Scene>,
+    made: BTreeMap<usize, Vec<PathBuf>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -753,6 +767,59 @@ impl Scheduler<'_> {
         without_unreadable(key).map(|(key, _)| key)
     }
 
+    fn content(&self, node: &Node) -> Option<Arc<Content>> {
+        let wanted = Hashed::of(node)?;
+        if wanted.inputs.is_empty() {
+            return Some(Arc::default());
+        }
+        self.hashes.get(&wanted).map(Arc::clone)
+    }
+
+    fn watch(&mut self, index: usize, node: &Node) -> Result<()> {
+        if self.running == 0 {
+            self.witness.rest();
+        }
+        let Some((wanted, content)) = self
+            .keys
+            .get(index)
+            .and_then(Option::as_ref)
+            .and_then(|_| Hashed::of(node).zip(self.content(node)))
+        else {
+            return Ok(());
+        };
+        let chooses_sql = reads_sql(node);
+        let reads = Reads::new(&wanted.inputs, &wanted.outputs, chooses_sql)?;
+        let mut others = self.loaded.configs.clone();
+        if chooses_sql {
+            others.extend(content.choosers.iter().cloned());
+        }
+        let own = Reads::new(&wanted.outputs, &[], false)?;
+        let made = self
+            .with_deps(&[index], |_| true)
+            .into_iter()
+            .filter_map(|dep| self.made.get(&dep))
+            .flatten()
+            .filter(|path| {
+                let name = path.strip_prefix(&node.dir);
+                !name.is_ok_and(|name| own.file(&name.to_string_lossy().replace('\\', "/")))
+            });
+        others.extend(scene::looks(made.cloned()));
+        let scene = self.witness.begin(&node.dir, content, reads, others);
+        drop(self.scenes.insert(index, scene));
+        Ok(())
+    }
+
+    fn doubt(&mut self, index: usize, node: &Node) -> Option<String> {
+        let scene = self.scenes.remove(&index)?;
+        let now = self.content(node)?;
+        self.witness.doubt(&scene, &now)
+    }
+
+    fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {
+        let outputs = record.outputs.iter().map(|path| node.dir.join(path));
+        drop(self.made.insert(index, outputs.collect()));
+    }
+
     fn keys_to_drop(&mut self, index: usize) -> Vec<String> {
         if !self.use_cache {
             for next in self.with_deps(&[index], |dep| dep != index) {
@@ -841,6 +908,7 @@ impl Scheduler<'_> {
 
     fn cached(
         &mut self,
+        index: usize,
         node: &Node,
         key: &str,
         out: &mut dyn std::io::Write,
@@ -876,6 +944,7 @@ impl Scheduler<'_> {
                 }
             }
         }
+        self.note_outputs(index, node, &record);
         Ok(Some(Outcome {
             id: node.id.clone(),
             command: node.spec.command_label(),
@@ -971,7 +1040,7 @@ impl Scheduler<'_> {
                 self.files = Files::Changed;
             }
             if let Some(key) = &key
-                && let Some(outcome) = self.cached(node, key, out)?
+                && let Some(outcome) = self.cached(index, node, key, out)?
             {
                 self.finish(out, index, outcome)?;
                 return Ok(Next::Done);
@@ -991,6 +1060,7 @@ impl Scheduler<'_> {
         if let Some(why) = self.unread.remove(&index) {
             self.warn(out, &format!("{} is not cached: {why}", node.id))?;
         }
+        self.watch(index, node)?;
         self.running += 1;
         self.files = Files::Changed;
         Ok(Next::Start)
@@ -1021,14 +1091,17 @@ impl Scheduler<'_> {
         } else {
             None
         };
+        let doubt = self.doubt(message.index, node);
+        let after = after.filter(|_| doubt.is_none());
         if finished.success && after != before {
             self.remember(message.index, None);
             if is_done {
                 self.warn(
                     out,
                     &format!(
-                        "{} is not cached: files it reads changed during the run",
-                        node.id
+                        "{} is not cached: files it reads changed during the run{}",
+                        node.id,
+                        doubt.map(|path| format!(" ({path})")).unwrap_or_default()
                     ),
                 )?;
             }
@@ -1053,6 +1126,7 @@ impl Scheduler<'_> {
             } else {
                 self.cache.store(node, &mut record)
             };
+            self.note_outputs(message.index, node, &record);
             if let Err(error) = stored {
                 self.warn(out, &format!("cannot cache {}: {error:#}", node.id))?;
             }
@@ -1291,6 +1365,9 @@ pub(crate) fn execute(
         stopped: false,
         running: 0,
         files: Files::Changed,
+        witness: Witness::default(),
+        scenes: BTreeMap::new(),
+        made: BTreeMap::new(),
     };
     let mut out = stdout();
     writeln!(

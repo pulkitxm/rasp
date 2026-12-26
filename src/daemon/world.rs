@@ -12,6 +12,7 @@ use nix::sys::stat::{FileStat, SFlag, lstat, stat};
 use nix::sys::time::TimeSpec;
 use twox_hash::XxHash3_128;
 
+use crate::cache::Quiet;
 use crate::engine::{self, Pruning};
 
 const FINE: Duration = Duration::from_millis(200);
@@ -433,6 +434,7 @@ pub(super) struct World {
     rules: Vec<Rules>,
     indexes: Vec<Rules>,
     pruned: Vec<Pruned>,
+    above: Option<Quiet>,
 }
 
 impl World {
@@ -547,7 +549,22 @@ impl World {
                 .map(|path| Rules::read(path, clock))
                 .collect(),
             pruned,
+            above: None,
         }))
+    }
+
+    pub(super) fn listen_above(&mut self) {
+        let above: Vec<PathBuf> = self
+            .rules
+            .iter()
+            .filter(|rules| rules.path.is_absolute() && !rules.path.starts_with(&self.top))
+            .map(|rules| rules.path.to_path_buf())
+            .collect();
+        self.above = Some(Quiet::over(&above));
+    }
+
+    pub(super) fn was_quiet_above(&mut self) -> bool {
+        self.above.as_mut().is_none_or(Quiet::held)
     }
 
     pub(super) const fn version(&self) -> u64 {

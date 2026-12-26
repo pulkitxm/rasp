@@ -89,7 +89,7 @@ pub(crate) fn mark(path: &Path) -> Mark {
     )
 }
 
-pub(super) fn link_mark(path: &Path) -> Mark {
+pub(crate) fn link_mark(path: &Path) -> Mark {
     Mark(
         path.symlink_metadata()
             .ok()

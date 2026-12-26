@@ -4,6 +4,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
+use std::time::SystemTime;
 
 use ruff_cache::{CacheKey, CacheKeyHasher};
 use ruff_db::diagnostic::Severity;
@@ -43,6 +44,7 @@ pub(crate) struct Surroundings {
     sources: RwLock<FxHashMap<String, Option<usize>>>,
     links: Mutex<BTreeSet<PathBuf>>,
     lost_sight: AtomicBool,
+    since: SystemTime,
 }
 
 fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl FnOnce() -> T) -> T {
@@ -75,7 +77,16 @@ impl Surroundings {
             sources: RwLock::default(),
             links: Mutex::default(),
             lost_sight: AtomicBool::new(false),
+            since: SystemTime::now(),
         }
+    }
+
+    pub(crate) fn held(&self) -> bool {
+        let modules = self.modules().unwrap_or_default();
+        self.src.iter().chain(&modules).all(|folder| {
+            !rasp_write::names_changed_since(folder, self.since)
+                || rasp_write::was_filled_since(folder, self.since)
+        })
     }
 
     pub(crate) fn lose_sight(&self) {
