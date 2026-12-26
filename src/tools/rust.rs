@@ -23,6 +23,7 @@ use trouble::Trouble;
 
 mod as_text;
 mod compiled;
+mod conditional;
 mod harness;
 mod manifest_lints;
 mod settings;
@@ -973,7 +974,7 @@ impl Run {
             .primary()
             .map_or((0, 0), |span| (span.line_start, span.column_start));
         if seen.insert((path.clone(), line, column, told)) {
-            self.record(from, path, &message);
+            self.record(root, from, path, &message);
         }
     }
 
@@ -1009,7 +1010,7 @@ impl Run {
         !self.errors.is_empty() || found.any(|item| item.severity == Severity::Error)
     }
 
-    fn record(&mut self, from: From<'_>, path: String, message: &Message) {
+    fn record(&mut self, root: &Path, from: From<'_>, path: String, message: &Message) {
         if message.is_a_summary() || (message.primary().is_none() && message.stops_the_crate()) {
             return;
         }
@@ -1026,6 +1027,10 @@ impl Run {
                 &HashSet::<String>::new(),
                 rustfix::Filter::MachineApplicableOnly,
             )
+            && !(message.code().starts_with("unused")
+                && std::fs::read_to_string(root.join(&path)).is_ok_and(|text| {
+                    conditional::may_need(&text, message.code(), &message.text, &suggestion)
+                }))
         {
             has_fix = true;
             self.offered.push(Offer {

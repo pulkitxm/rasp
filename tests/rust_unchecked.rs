@@ -2289,3 +2289,25 @@ fn a_rust_fix_stays_when_only_a_crate_below_does_not_compile_with_its_own() {
         report.stderr
     );
 }
+
+#[test]
+fn a_rust_fix_keeps_what_only_conditional_code_uses() {
+    let source = "use std::collections::{BTreeMap, HashMap, HashSet};\n#[cfg(feature = \"x\")]\npub fn a(_: HashMap<u8, u8>) {}\npub fn b(_: BTreeMap<u8, u8>) -> i32 {\n    let mut one = 1;\n    #[cfg(feature = \"x\")]\n    {\n        one = 2;\n    }\n    let mut two = 2;\n    one + two\n}\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "[features]\nx = []\n")),
+        ("src/lib.rs", source.to_owned()),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    assert_eq!(
+        report.rules,
+        [
+            "src/lib.rs:1 rustc/unused_imports",
+            "src/lib.rs:5 rustc/unused_mut"
+        ],
+        "{}",
+        report.stderr
+    );
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    let wanted = source.replace("mut two", "two");
+    assert_eq!(left, wanted);
+}
