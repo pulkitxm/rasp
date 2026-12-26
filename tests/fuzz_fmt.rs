@@ -333,6 +333,19 @@ fn fmt(directory: &Path, names: &[String]) -> Result<Run, String> {
     })
 }
 
+fn in_comments(text: &str, marker: &str) -> usize {
+    let closing_tags = text.matches(&format!("</{marker}")).count();
+    text.matches(marker).count() - closing_tags
+}
+
+#[test]
+fn the_end_of_a_tag_named_like_a_marker_is_no_second_comment() {
+    let once = "<p><k1000k></k1000k></p>";
+    assert_eq!(in_comments("<p><k1000k></p>", "k1000k"), 1);
+    assert_eq!(in_comments(once, "k1000k"), 1);
+    assert_eq!(in_comments("<!-- k1000k --><!-- k1000k -->", "k1000k"), 2);
+}
+
 fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String)>, String> {
     let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
     std::fs::create_dir_all(directory.path().join(".git")).map_err(|error| error.to_string())?;
@@ -361,7 +374,7 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
         }) {
             Some("a comment is gone")
         } else if markers(source)
-            .any(|marker| once.matches(marker).count() > source.matches(marker).count())
+            .any(|marker| in_comments(once, marker) > in_comments(source, marker))
         {
             Some("a comment is printed twice")
         } else {
