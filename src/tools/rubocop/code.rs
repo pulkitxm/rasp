@@ -112,12 +112,11 @@ fn words(value: &str, between: &[char], is_part: impl Fn(char) -> bool) -> Optio
     while let Some(item) = value.strip_prefix("- ") {
         value = item.trim_start();
     }
-    let value = value.trim_start_matches(['[', '{', ']', '}']);
-    let value = value.trim_end_matches(['[', '{', ']', '}']);
     value
         .split(between)
         .map(|word| {
-            let word = unquoted(word.trim())?;
+            let is_bracket_or_space = |c: char| matches!(c, '[' | '{' | ']' | '}' | ' ' | '\t');
+            let word = unquoted(word.trim_matches(is_bracket_or_space))?;
             let is_plain = word.chars().all(|c| is_word(c) || is_part(c)) && !word.starts_with('/');
             is_plain.then(|| word.to_owned())
         })
