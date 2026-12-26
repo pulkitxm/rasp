@@ -54,7 +54,7 @@ pub(crate) enum HooksCommand {
     },
     #[command(about = "List configured hooks and whether they are installed")]
     List {
-        #[arg(long)]
+        #[arg(long, help = "Print the hooks as JSON")]
         json: bool,
     },
     #[command(

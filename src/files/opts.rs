@@ -43,7 +43,7 @@ pub(crate) struct FilesArgs {
     #[arg(
         long,
         short = 'I',
-        help = "Do not respect .(git|rasp files|rasp)ignore files",
+        help = "Do not respect .(git|fd|rasp)ignore files",
         long_help = "Show search results from files and directories that would otherwise be ignored by '.gitignore', '.ignore', '.fdignore', '.raspignore', or the global ignore file. The flag can be overridden with --ignore.",
         default_value_ifs([
             ("ignore", ArgPredicate::IsPresent, Some("false")),
@@ -83,7 +83,7 @@ This flag can be disabled with --require-git."
     #[arg(
         long,
         hide_short_help = true,
-        help = "Do not respect .(git|rasp files|rasp)ignore files in parent directories",
+        help = "Do not respect .(git|fd|rasp)ignore files in parent directories",
         long_help = "Show search results from files and directories that would otherwise be ignored by '.gitignore', '.ignore', or '.fdignore', '.raspignore' files in parent directories. The flag can be overridden with --ignore-parent."
     )]
     pub(crate) no_ignore_parent: bool,
@@ -468,7 +468,7 @@ Amount of time in milliseconds to buffer, before streaming the search results to
         value_name = "separator",
         hide_short_help = true,
         help = "Set path separator when printing file paths",
-        long_help = "Set the path separator to use when printing file paths. The default is the OS-specific separator ('/' on Unix, '\\' on Windows)."
+        long_help = "Set the path separator to use when printing file paths. The default is '/', on Windows too."
     )]
     pub(crate) path_separator: Option<String>,
 
@@ -655,7 +655,11 @@ impl clap::FromArgMatches for Exec {
                     .map(CommandSet::new_batch)
             })
             .transpose()
-            .map_err(|e| clap::Error::raw(ErrorKind::InvalidValue, e))?;
+            .map_err(|e| {
+                let mut files =
+                    FilesArgs::augment_args(Command::new("files").bin_name("rasp files"));
+                clap::Error::raw(ErrorKind::InvalidValue, e).format(&mut files)
+            })?;
         Ok(Self { command })
     }
 

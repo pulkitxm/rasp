@@ -6,8 +6,8 @@ import { reference } from "../../data/site";
 const tag = `v${reference.version}`;
 
 const initOutput = `$ rasp init --ci github
-.github/workflows/rasp.yml: runs \`rasp run ci\` on pull requests and pushes to main
 .gitignore: added .rasp/cache/
+.github/workflows/rasp.yml: runs \`rasp run ci\` on pull requests and pushes to main
 Wrote .github/workflows/rasp.yml in 3ms`;
 
 const workflow = `name: rasp
@@ -415,9 +415,9 @@ const annotations = `::group::check failed
       runner without a matching release fails with an error annotation.
     </li>
     <li>
-      Cache: restore <code>.rasp/cache</code>, rasp's per-file results and
-      ruff's cache with <code>actions/cache</code>, and save them after the run,
-      also when it fails. The key is{" "}
+      Cache: restore <code>.rasp/cache</code>, rasp's per-file results, ruff's
+      cache and the tools rasp downloaded with <code>actions/cache</code>, and
+      save them after the run, also when it fails. The key is{" "}
       <code>rasp-&lt;os&gt;-&lt;pipeline&gt;-&lt;version&gt;-&lt;sha&gt;</code>,
       with <code>cache-key</code> after the pipeline when set, falling back to
       the newest entry for the same OS, pipeline and version, then for the same
@@ -501,8 +501,8 @@ const annotations = `::group::check failed
           <code>true</code>
         </td>
         <td>
-          Restore and save <code>.rasp/cache</code>, rasp's per-file results and
-          ruff's cache.
+          Restore and save <code>.rasp/cache</code>, rasp's per-file results,
+          ruff's cache and the tools rasp downloaded.
         </td>
       </tr>
       <tr>
@@ -524,6 +524,30 @@ const annotations = `::group::check failed
         </td>
         <td>
           Set to <code>false</code> to only install rasp for later steps.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>trust-local</code>
+        </td>
+        <td>
+          <code>false</code>
+        </td>
+        <td>
+          Skip the <code>ci</code> pipeline when <code>rasp ci --record</code>{" "}
+          recorded a pass for exactly these files: <code>true</code>, or{" "}
+          <code>same-os</code> for results from this system only. Read{" "}
+          <a href="/docs/local-ci/#record">what you trust then</a> first.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>trusted-users</code>
+        </td>
+        <td>empty</td>
+        <td>
+          With <code>trust-local</code>, count only results of these GitHub
+          users, separated by commas or line breaks.
         </td>
       </tr>
       <tr>
@@ -551,7 +575,8 @@ const annotations = `::group::check failed
           Fail when <code>fmt</code>, <code>lint</code>, <code>check</code> or{" "}
           <code>spell</code> did not check a file it was expected to. Files left
           out on purpose, such as lockfiles and binary files, do not count. Set{" "}
-          <code>false</code> to turn it off.
+          <code>false</code> to turn it off. When empty, a{" "}
+          <code>RASP_STRICT</code> variable set on the step decides.
         </td>
       </tr>
       <tr>
@@ -627,8 +652,11 @@ const annotations = `::group::check failed
     </tbody>
   </table>
   <p>
-    The action has two outputs: <code>version</code>, the installed rasp
-    version, and <code>path</code>, the full path to the binary.
+    The action has three outputs: <code>version</code>, the installed rasp
+    version, <code>path</code>, the full path to the binary, and{" "}
+    <code>passed-locally</code>, which is <code>true</code> when{" "}
+    <code>trust-local</code> found a recorded pass and the pipeline was skipped,
+    and <code>false</code> otherwise.
   </p>
 
   <h3 id="doctor">Doctor on pull requests</h3>
@@ -757,8 +785,20 @@ const annotations = `::group::check failed
           <code>true</code>
         </td>
         <td>
-          Restore and save <code>.rasp/cache</code>, rasp's per-file results and
-          ruff's cache.
+          Restore and save <code>.rasp/cache</code>, rasp's per-file results,
+          ruff's cache and the tools rasp downloaded.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>strict</code>
+        </td>
+        <td>
+          <code>true</code>
+        </td>
+        <td>
+          Fail when <code>fmt</code>, <code>lint</code>, <code>check</code> or{" "}
+          <code>spell</code> did not check a file it was expected to.
         </td>
       </tr>
       <tr>
@@ -862,9 +902,9 @@ const annotations = `::group::check failed
     the base branch in the checkout, which <code>fetch-depth: 0</code> provides.
   </p>
   <p>
-    <code>--affected</code> needs a monorepo workspace. In a single-package
-    repository, define a pipeline that checks changed files instead and run it
-    with <code>pipeline: pr</code>:
+    In a single-package repository, <code>--affected</code> makes the built-in
+    steps check only the files changed since the base. To narrow only some
+    steps, define a pipeline for it and run it with <code>pipeline: pr</code>:
   </p>
   <pre><code>{changedTask}</code></pre>
 
@@ -1098,6 +1138,10 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
       <code>filesChecked</code> no longer counts lockfiles, binary files and
       minified files.
     </li>
+    <li>
+      <code>rasp fmt</code> does not rewrite database migrations. It names one
+      that is not formatted and exits 1.
+    </li>
   </ul>
 
   <h2>Exit codes</h2>
@@ -1156,8 +1200,7 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
   <h2>Troubleshooting</h2>
   <dl>
     <dt>
-      <code>unknown revision</code> or nothing selected with{" "}
-      <code>--affected</code>
+      <code>bad revision 'origin/main'</code> with <code>--affected</code>
     </dt>
     <dd>
       The base branch is missing from the checkout. Set{" "}

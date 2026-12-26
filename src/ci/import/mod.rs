@@ -82,7 +82,7 @@ pub(crate) struct ImportArgs {
         value_enum,
         value_delimiter = ',',
         value_name = "ORIGIN",
-        help = "Read only these: github, gitlab, make, just, task or npm; without it, the hosted CI files, or the task runner files when there are none"
+        help = "Read only these: github, gitlab, make, just, task or npm; without it, the hosted CI files, or the first task runner file that checks something when there are none"
     )]
     from: Vec<Origin>,
 }
