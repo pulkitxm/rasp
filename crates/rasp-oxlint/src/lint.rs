@@ -437,6 +437,23 @@ impl CliRunner {
             type_check = false;
         }
 
+        if let Some(rules) = left_out_js_rules(config_store.external_plugin_store()) {
+            if suppression_options.suppress_all || suppression_options.prune_suppressions {
+                print_and_flush_stdout(
+                    stdout,
+                    &format!(
+                        "{rules}. Their entries in oxlint-suppressions.json would be lost, so the file was not changed. Use oxlint from npm to update it.\n"
+                    ),
+                );
+                return CliRunResult::InvalidOptionConfig;
+            }
+            left_out = true;
+            print_and_flush_stderr(
+                stderr,
+                &format!("warning: {rules}. Every other rule ran. oxlint from npm runs them.\n"),
+            );
+        }
+
         // If no external rules, discard `ExternalLinter`
         let mut external_linter = self.external_linter;
         if config_store.external_plugin_store().is_empty() {
@@ -654,6 +671,20 @@ impl CliRunner {
             CliRunResult::LintSucceeded
         }
     }
+}
+
+fn left_out_js_rules(store: &ExternalPluginStore) -> Option<String> {
+    const NAMED: usize = 5;
+    let rules = store.left_out_rules();
+    if rules.is_empty() {
+        return None;
+    }
+    let named = rules.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let more = rules.len().saturating_sub(NAMED);
+    let more = if more == 0 { String::new() } else { format!(" and {more} more") };
+    let count =
+        if rules.len() == 1 { "1 rule".to_string() } else { format!("{} rules", rules.len()) };
+    Some(format!("oxlint left out {count} of `jsPlugins`, which rasp cannot run: {named}{more}"))
 }
 
 impl CliRunner {

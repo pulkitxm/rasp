@@ -271,6 +271,10 @@ impl OxlintRules {
                                 }
                             }
                         }
+                    } else if external_plugin_store.has_unloaded_plugins() {
+                        if severity.is_warn_deny() {
+                            external_plugin_store.leave_out_rule(plugin_name, rule_name);
+                        }
                     }
                 }
             }
