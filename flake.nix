@@ -69,6 +69,12 @@
             allowBuiltinFetchGit = true;
           };
           buildInputs = [ pkgs.rust-jemalloc-sys ];
+          cargoBuildFlags = [
+            "--config"
+            "profile.release.lto=\"thin\""
+            "--config"
+            "profile.release.package.${manifest.name}.codegen-units=16"
+          ];
           doCheck = false;
           postInstall = ''
             install -Dm644 -t $out/share/licenses/rasp LICENSE THIRD-PARTY-LICENSES.txt
