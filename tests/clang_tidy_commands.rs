@@ -305,6 +305,44 @@ echo "$PWD/src/user.c:2:9: warning: an assignment [bugprone-assignment-in-if-con
     assert_eq!(places(&linted), [("src/user.c", 2)]);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_missing_cuda_is_not_asked_for_again_with_each_file() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let cores = std::thread::available_parallelism().unwrap().get();
+    let names: Vec<String> = (0..2 * cores)
+        .map(|n| format!("src/kernel{n:04}.cu"))
+        .collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), OTHER)).collect();
+    let (dir, root) = project(&files);
+    let tidy = dir.path().join("clang-tidy");
+    let script = r#"#!/bin/sh
+case "$*" in *--version*) echo "LLVM version 23.1.7"; exit 0 ;; esac
+for file in "$@"; do case "$file" in *.cu) break ;; esac; done
+case "$*" in
+  *-nocudainc*)
+    echo "$PWD/$file:2:9: warning: an assignment [bugprone-assignment-in-if-condition]" ;;
+  *)
+    echo "$file" >> "$0.log"
+    echo "error: cannot find CUDA installation; provide its path via '--cuda-path' [clang-diagnostic-error]"
+    exit 1 ;;
+esac
+"#;
+    std::fs::write(&tidy, script).unwrap();
+    std::fs::set_permissions(&tidy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let linted = support::lint_with(
+        &root,
+        &["."],
+        None,
+        &[("RASP_CLANG_TIDY", tidy.as_os_str())],
+    );
+    let want: Vec<(&str, u64)> = names.iter().map(|name| (name.as_str(), 2)).collect();
+    assert_eq!(places(&linted), want);
+    let asked = std::fs::read_to_string(dir.path().join("clang-tidy.log")).unwrap();
+    assert!(asked.lines().count() <= cores, "{asked}");
+}
+
 #[test]
 fn findings_of_a_database_with_paths_from_the_build_folder_are_placed_in_the_project() {
     let part = "HIDDEN int part(int a) {\n  if (a = 1) return DEP;\n  return 3;\n}\n";
