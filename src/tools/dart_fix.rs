@@ -20,6 +20,8 @@ const COMPILE_ERRORS: [&str; 3] = [
 
 const CRASH: &str = "getting bulk fixes";
 
+const NO_LIBRARY: &str = "uri_does_not_exist";
+
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Deserialize)]
@@ -464,11 +466,19 @@ impl Job<'_> {
         let mut shown = changed.clone();
         while !changed.is_empty() {
             server.settle(shown.iter())?;
-            let broken = newly_broken(&server.errors, known);
+            let broken = more_errors(&server.errors, known, |_| true);
             let Some(first) = broken.first() else {
                 break;
             };
-            shown = self.guilty(changed, &broken);
+            let missing = more_errors(&server.errors, known, |code| code == NO_LIBRARY);
+            shown = self.guilty(
+                changed,
+                if missing.is_disjoint(changed) {
+                    &broken
+                } else {
+                    &missing
+                },
+            );
             for file in &shown {
                 _ = changed.remove(file);
                 if let Some(text) = texts.get_mut(file) {
@@ -514,8 +524,9 @@ impl Job<'_> {
             "--protocol=analyzer",
             "--suppress-analytics",
         ]);
-        if let Some(package) = packages.first() {
-            _ = command.current_dir(package);
+        let mut folders = packages.iter().flat_map(|package| package.ancestors());
+        if let Some(folder) = folders.find(|folder| folder.is_dir()) {
+            _ = command.current_dir(folder);
         }
         let mut users = self.members.that_use(packages);
         users.retain(|user| {
@@ -606,13 +617,17 @@ impl Job<'_> {
     }
 }
 
-fn newly_broken(now: &CompileErrors, known: &CompileErrors) -> BTreeSet<PathBuf> {
+fn more_errors(
+    now: &CompileErrors,
+    known: &CompileErrors,
+    is_counted: impl Fn(&str) -> bool,
+) -> BTreeSet<PathBuf> {
     now.iter()
         .filter(|(file, counts)| {
             let known = known.get(*file);
             counts.iter().any(|(code, count)| {
                 let known = known.and_then(|known| known.get(code));
-                *count > known.copied().unwrap_or(0)
+                is_counted(code) && *count > known.copied().unwrap_or(0)
             })
         })
         .map(|(file, _)| file.clone())
@@ -629,9 +644,8 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     for file in in_scope(root, files) {
         let file = dunce::simplified(&file).to_path_buf();
         let is_code = file.to_str().is_some_and(is_dart);
-        if let Some(package) = package(&file).filter(|_| is_code)
-            && !included.leaves_out(&package, &file)
-        {
+        let package = package(&file).unwrap_or_else(|| file.clone());
+        if is_code && !included.leaves_out(&package, &file) {
             packages.entry(package).or_default().push(file);
         }
     }
