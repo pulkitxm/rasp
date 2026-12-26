@@ -969,6 +969,9 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     };
     let strict = strict::requested(args.strict, configured);
     let unchecked = strict::conclude(&outcome.skipped, Gate::of(strict, false), args.quiet)?;
+    if unchecked && !args.quiet {
+        strict::name_the_way_out()?;
+    }
     if unchecked || !outcome.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
@@ -2693,6 +2696,16 @@ impl External {
         if self
             .failures
             .iter()
+            .any(|(linter, failure)| linter.is_sqruff() && failure.is::<tools::FileFailure>())
+        {
+            writeln!(
+                err,
+                "to leave a SQL file out on purpose, list it in .sqlfluffignore"
+            )?;
+        }
+        if self
+            .failures
+            .iter()
             .any(|(_, failure)| !is_only_a_warning(failure))
         {
             return Ok(2);
@@ -3853,7 +3866,15 @@ fn web_code(
 fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Result<bool> {
     let strict = strict::requested(flags.strict, prepared.home.config.fmt.strict);
     let gate = Gate::of(strict, flags.dry());
-    strict::conclude(&report.skipped, gate, flags.level() < LogLevel::Error)
+    let quiet = flags.level() < LogLevel::Error;
+    let unchecked = strict::conclude(&report.skipped, gate, quiet)?;
+    let left = |failed: &fmt::Failed| failed.missing.is_none() && !failed.unread;
+    let stops = flags.dry()
+        && report.failed.iter().filter(|failed| left(failed)).count() > report.broken_configs;
+    if !quiet && (unchecked || stops || crate::keep::has_left()) {
+        strict::name_the_way_out()?;
+    }
+    Ok(unchecked)
 }
 
 fn native_report(

@@ -708,6 +708,7 @@ pub(crate) struct Report {
     pub(crate) changed: Vec<Changed>,
     pub(crate) failed: Vec<Failed>,
     pub(crate) more_failed: usize,
+    pub(crate) broken_configs: usize,
     pub(crate) skipped: Vec<Skipped>,
     pub(crate) files: usize,
     pub(crate) duration: Duration,
@@ -737,6 +738,7 @@ impl Report {
             FileOutcome::Failed(failed) => self.failed.push(failed),
             FileOutcome::Config(config) => {
                 if broken.insert(config.path.clone()) {
+                    self.broken_configs += 1;
                     self.failed.push(Failed {
                         path: engine::relative(root, &config.path),
                         message: config.reason,
@@ -1192,6 +1194,17 @@ impl Report {
     }
 }
 
+fn note_replaced(files: &[(PathBuf, String, Kind)]) {
+    let formatters = files
+        .iter()
+        .filter_map(|(_, _, kind)| match kind {
+            Kind::External(tool) => Some(*tool),
+            _ => None,
+        })
+        .collect();
+    crate::tools::note_replaced(&formatters);
+}
+
 fn is_rust(path: &Path) -> bool {
     crate::tools::rust::is_rust(&path.to_string_lossy())
 }
@@ -1313,6 +1326,7 @@ pub(crate) fn run(
     let selected = to_format(request, groups, resolver, &named, &mut skipped);
     let (files, unhandled) = sorted_out(request, resolver, selected, mode.unknown, &mut skipped)?;
     let total = files.len();
+    note_replaced(&files);
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
     fetch_ahead(&files, &caches);
