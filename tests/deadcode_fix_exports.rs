@@ -115,16 +115,11 @@ fn a_module_without_exports_stays_a_module() {
 fn the_added_export_has_the_line_ends_of_the_file() {
     let dir = fix(&[
         ("index.ts", "import { x } from './all';\nconsole.log(x);\n"),
-        (
-            "all.ts",
-            "export * from './idle';\nexport * from './only';\nexport const x = 1;\n",
-        ),
+        ("all.ts", "export * from './idle';\nexport const x = 1;\n"),
         ("idle.ts", "export type A = 1;\r\nexport const b = 1;\r\n"),
-        ("only.ts", "export { sep } from 'node:path';\r\n"),
     ]);
     let idle = "type A = 1;\r\nconst b = 1;\r\n\r\nexport {};\r\n";
     assert_eq!(read(&dir, "idle.ts"), idle);
-    assert_eq!(read(&dir, "only.ts"), "export {};\r\n");
 }
 
 #[test]

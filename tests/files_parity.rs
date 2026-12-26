@@ -479,11 +479,10 @@ fn flags_of_fd(fd: &Path) -> BTreeSet<String> {
     let mut flags = flags_in(&named.collect::<Vec<_>>().join("\n"));
     assert!(flags.len() > 60, "{flags:?}");
     let script = text(&["--gen-completions", "bash"]);
-    let all = script
+    let lists = script
         .lines()
-        .find_map(|line| line.trim_start().strip_prefix("opts="))
-        .unwrap();
-    flags.extend(flags_in(all));
+        .filter_map(|line| line.trim_start().strip_prefix("opts="));
+    flags.extend(lists.flat_map(flags_in));
     flags
 }
 

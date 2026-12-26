@@ -241,12 +241,7 @@ impl Plan {
                             "\n"
                         };
                         out.truncate(out.trim_end().len());
-                        if !out.is_empty() {
-                            out.push_str(end);
-                            out.push_str(end);
-                        }
-                        out.push_str("export {};");
-                        out.push_str(end);
+                        out.push_str(&["", "", "export {};", ""].join(end));
                     }
                     sources.push((Fix::new(path, source, out), removals.len()));
                 }

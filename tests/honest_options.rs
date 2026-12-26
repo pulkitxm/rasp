@@ -21,6 +21,7 @@ fn command(dir: &Path, args: &[&str]) -> Command {
         .env("RASP_CACHE_DIR", dir.join(".git/rasp-cache"))
         .env("RASP_OFFLINE", "1")
         .env("RASP_NO_DAEMON", "1")
+        .env_remove("CI")
         .env_remove("GITHUB_ACTIONS")
         .env_remove("GITHUB_STEP_SUMMARY")
         .stdin(Stdio::null());
