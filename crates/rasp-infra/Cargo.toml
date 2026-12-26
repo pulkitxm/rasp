@@ -5,7 +5,7 @@ edition = "2024"
 description = "Terraform and Protocol Buffers formatting and linting for rasp, in pure Rust"
 repository = "https://github.com/pulkitxm/rasp"
 license = "MIT AND Apache-2.0 AND BSD-3-Clause"
-rust-version = "1.98"
+rust-version = "1.100"
 keywords = ["terraform", "protobuf", "hcl", "formatter"]
 categories = ["development-tools"]
 

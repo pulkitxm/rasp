@@ -5,6 +5,8 @@ mod walk;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+#[cfg(unix)]
+use std::ffi::OsString;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -21,9 +23,12 @@ use crate::config::{self, Config, Group, Home, RuleSetting, Tree};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 pub(crate) use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
+use crate::lsp::details::Detail;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 use crate::skipped::Skipped;
-use walk::Walk;
+#[cfg(unix)]
+pub(crate) use tracked::{forget as forget_index, index_file};
+use walk::{PassesBy, Walk};
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
     "node_modules",
@@ -211,14 +216,13 @@ impl ToolFailure {
                 .to_owned(),
             problem: if let Some((problem, _)) = missing {
                 problem
-            } else if error
-                .downcast_ref::<crate::tools::Unusable>()
-                .is_some_and(|unusable| !unusable.fatal)
-            {
-                Problem::SetupUnused
-            } else if error.is::<crate::tools::FileFailure>()
-                || error.is::<crate::tools::Unusable>()
-            {
+            } else if let Some(unusable) = error.downcast_ref::<crate::tools::Unusable>() {
+                if unusable.fatal {
+                    Problem::FileFailed
+                } else {
+                    Problem::SetupUnused
+                }
+            } else if error.is::<crate::tools::FileFailure>() {
                 Problem::FileFailed
             } else if error.is::<crate::tools::FixFailure>() || crate::tools::is_refused_fix(error)
             {
@@ -256,8 +260,7 @@ impl Problem {
             Self::FileFailed => "could not lint every file",
             Self::Unread => "could not read every file",
             Self::RulesLeftOut => "left out some rules",
-            Self::SetupUnused if tools == 1 => "could not use its setup",
-            Self::SetupUnused => "could not use their setup",
+            Self::SetupUnused => "could not use its setup",
             Self::Unformatted => "could not format every file",
             Self::FixFailed => "could not fix every file",
             Self::Unsaved => "could not save every fix",
@@ -507,9 +510,8 @@ pub(crate) struct Switch<'a> {
 
 impl Switch<'_> {
     pub(crate) fn is_off(&self, path: &str) -> bool {
-        let mut kept_on = KeptOn::default();
-        self.plan.what_keeps_on(self.families, path, &mut kept_on);
-        kept_on.by.is_empty()
+        let path = std::iter::once(path.to_owned());
+        self.plan.what_keeps_on(self.families, path).by.is_empty()
     }
 }
 
@@ -520,6 +522,12 @@ pub(crate) struct KeptOn {
 }
 
 impl KeptOn {
+    pub(crate) fn join(&mut self, other: &Self) {
+        for key in &other.by {
+            self.add(key, other.in_overrides);
+        }
+    }
+
     fn add(&mut self, key: &str, in_overrides: bool) {
         self.in_overrides |= in_overrides;
         if !self.by.iter().any(|known| known == key) {
@@ -574,10 +582,18 @@ impl Plan {
         std::iter::once(&self.engine_levels).chain(self.overrides.iter().map(|o| &o.rules))
     }
 
-    pub(crate) fn what_keeps_on(&self, families: &[&str], path: &str, kept_on: &mut KeptOn) {
-        for (at, family) in families.iter().enumerate() {
-            self.keeps_on(family, at == 0, path, kept_on);
+    pub(crate) fn what_keeps_on(
+        &self,
+        families: &[&str],
+        paths: impl Iterator<Item = String>,
+    ) -> KeptOn {
+        let mut kept_on = KeptOn::default();
+        for path in paths {
+            for (at, family) in families.iter().enumerate() {
+                self.keeps_on(family, at == 0, &path, &mut kept_on);
+            }
         }
+        kept_on
     }
 
     fn keeps_on(&self, family: &str, is_main: bool, path: &str, kept_on: &mut KeptOn) {
@@ -649,18 +665,48 @@ pub(crate) fn collect_files(
     Ok(files)
 }
 
+pub(crate) fn listed(root: &Path, entries: Vec<WalkEntry>, tree: &Tree) -> Vec<PathBuf> {
+    let mut files = file_paths(root, entries);
+    files.retain(|path| {
+        !tree
+            .home(path.parent().unwrap_or(root))
+            .is_ok_and(|home| home.excludes(path))
+    });
+    files
+}
+
 fn walk_from(root: &Path, paths: &[PathBuf], within: &[PathBuf], vendored: bool) -> Vec<WalkEntry> {
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
         paths.to_vec()
     };
-    walk_with(&starts, within, true, true, vendored)
+    walk_noting(
+        &starts,
+        within,
+        ALL_FILES,
+        true,
+        vendored,
+        Some(&Layout::of(root)),
+    )
 }
 
-#[derive(Debug)]
+fn name_excluded(tree: &Tree, root: &Path, paths: &[PathBuf]) -> Result<()> {
+    for path in paths {
+        if path.is_dir() {
+            if tree.home(path)?.excludes_folder(path) {
+                crate::skipped::asked(path, crate::skipped::EXCLUDED_FOLDER);
+            }
+        } else if tree.home(path.parent().unwrap_or(root))?.excludes(path) {
+            crate::skipped::asked(path, crate::skipped::EXCLUDED_FILE);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) struct Layout<'a> {
     root: &'a Path,
+    passes_by: PassesBy<'a>,
     nested: AtomicBool,
 }
 
@@ -668,6 +714,7 @@ impl<'a> Layout<'a> {
     pub(crate) const fn of(root: &'a Path) -> Self {
         Self {
             root,
+            passes_by: &|_| false,
             nested: AtomicBool::new(false),
         }
     }
@@ -684,7 +731,7 @@ impl<'a> Layout<'a> {
         }
     }
 
-    fn is_nested(&self) -> bool {
+    pub(crate) fn is_nested(&self) -> bool {
         self.nested.load(Ordering::Relaxed)
     }
 }
@@ -723,7 +770,7 @@ pub(crate) fn is_excluded_dir(start: &Path, dir: &Path) -> bool {
 }
 
 pub(crate) use entered::{entered, note_entered};
-pub(crate) use path_order::sort as sort_by_path;
+pub(crate) use path_order::{is_plain, sort as sort_by_path};
 pub(crate) use tracked::index_asked_for;
 pub(crate) use walk::{VIRTUALENV, is_virtualenv};
 
@@ -750,31 +797,94 @@ pub(crate) fn is_pruned_name(start: &Path, dir: &Path, vendored: bool) -> bool {
     })
 }
 
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Pruning {
+    by_name: bool,
+    by_name_or_vendored: bool,
+    virtualenv: bool,
+}
+
+#[cfg(unix)]
+impl Pruning {
+    pub(crate) fn of(top: &Path, dir: &Path) -> Self {
+        let by_name = is_pruned_name(top, dir, true);
+        Self {
+            by_name,
+            by_name_or_vendored: by_name || is_vendored(dir),
+            virtualenv: is_virtualenv(dir),
+        }
+    }
+
+    pub(crate) fn depends_on_content(dir: &Path, names: &[OsString]) -> bool {
+        dir.file_name().is_some_and(|name| {
+            let name = name.to_string_lossy();
+            OUTPUT_DIRS.contains(&name.as_ref()) || VENDORED.contains(&name.as_ref())
+        }) || names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(VIRTUALENV))
+    }
+
+    pub(crate) fn may_depend_on(file: &Path) -> bool {
+        file.file_name().is_some_and(|name| name == "package.json")
+            || file
+                .extension()
+                .is_some_and(|ext| ext == "java" || ext == "kt")
+    }
+}
+
 pub(crate) fn may_be_ignored(top: &Path, file: &Path, vendored: bool) -> bool {
-    let folders = file.ancestors().skip(1);
-    let pruned = folders
-        .clone()
+    is_in_pruned_dir(top, file, vendored) || is_ignored_below(top, file)
+}
+
+pub(crate) fn is_in_pruned_dir(top: &Path, file: &Path, vendored: bool) -> bool {
+    file.ancestors()
+        .skip(1)
         .take_while(|dir| *dir != top)
-        .any(|dir| is_pruned_dir(top, dir, vendored));
-    pruned
-        || folders
-            .flat_map(|dir| {
-                let above = dir != top && top.starts_with(dir);
-                [
-                    Some(".ignore"),
-                    Some(".raspignore"),
-                    above.then_some(".gitignore"),
-                ]
-                .into_iter()
-                .flatten()
-                .map(|name| dir.join(name))
-            })
-            .any(|rules| {
-                ignore::gitignore::Gitignore::new(rules)
-                    .0
-                    .matched_path_or_any_parents(file, false)
-                    .is_ignore()
-            })
+        .any(|dir| is_pruned_dir(top, dir, vendored))
+}
+
+fn is_ignored_below(top: &Path, file: &Path) -> bool {
+    file.ancestors()
+        .skip(1)
+        .flat_map(|dir| {
+            let above = dir != top && top.starts_with(dir);
+            [
+                Some(".ignore"),
+                Some(".raspignore"),
+                above.then_some(".gitignore"),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|name| dir.join(name))
+        })
+        .any(|rules| {
+            ignore::gitignore::Gitignore::new(rules)
+                .0
+                .matched_path_or_any_parents(file, false)
+                .is_ignore()
+        })
+}
+
+pub(crate) fn is_left_out(
+    start: &Path,
+    file: &Path,
+    configure: impl FnOnce(&mut ignore::WalkBuilder),
+) -> bool {
+    let mut builder = ignore::WalkBuilder::new(start);
+    configure(&mut builder);
+    let matcher = builder.build_matchers().pop();
+    matcher
+        .zip(file.strip_prefix(start).ok())
+        .is_some_and(|(mut matcher, inside)| matcher.matched(inside, false).is_ignore())
+}
+
+pub(crate) fn is_excluded(root: &Path, file: &Path) -> bool {
+    let entry = WalkEntry {
+        path: file.to_path_buf(),
+        is_dir: false,
+    };
+    Tree::new(root, None).is_ok_and(|tree| listed(root, vec![entry], &tree).is_empty())
 }
 
 pub(crate) fn is_vendored(dir: &Path) -> bool {
@@ -784,6 +894,14 @@ pub(crate) fn is_vendored(dir: &Path) -> bool {
 pub(crate) fn has_vendored_name(dir: &Path) -> bool {
     dir.file_name()
         .is_some_and(|name| VENDORED.contains(&name.to_string_lossy().as_ref()))
+}
+
+pub(crate) fn is_installed(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|name| name == "site-packages")
+}
+
+pub(crate) fn is_not_linted(dir: &Path) -> bool {
+    is_installed(dir) || is_vendored(dir)
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
@@ -871,7 +989,7 @@ pub(crate) struct IgnoreRules {
     pub(crate) parents: bool,
 }
 
-const HIDDEN_TOO: IgnoreRules = IgnoreRules {
+const ALL_FILES: IgnoreRules = IgnoreRules {
     hidden: false,
     dot_ignore: true,
     git: true,
@@ -887,7 +1005,7 @@ pub(crate) fn walk_with(
 ) -> Vec<WalkEntry> {
     let rules = IgnoreRules {
         hidden: !include_hidden,
-        ..HIDDEN_TOO
+        ..ALL_FILES
     };
     walk_by(starts, within, rules, raspignore, vendored)
 }
@@ -941,8 +1059,10 @@ pub(crate) fn walk_noting(
             start,
             rules,
             raspignore,
+            chooses_files: layout.is_some(),
             wants: &|path| scope.holds(path),
             enters: &|dir| !is_pruned_name(start, dir, vendored),
+            passes_by: &|dir| layout.is_some_and(|layout| (layout.passes_by)(dir)),
             configured: &|dir| {
                 if let Some(layout) = layout {
                     layout.configured(dir);
@@ -952,6 +1072,9 @@ pub(crate) fn walk_noting(
         let mut inside = walk.run();
         entered::enter(start, &inside);
         found.append(&mut inside);
+    }
+    if layout.is_some() {
+        crate::left_out::were_named(starts);
     }
     found
 }
@@ -1076,6 +1199,13 @@ pub(crate) fn is_encrypted(rel: &str) -> bool {
 }
 
 pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
+    select_groups_past(request, &|_| false)
+}
+
+pub(crate) fn select_groups_past(
+    request: &Request<'_>,
+    passes_by: PassesBy<'_>,
+) -> Result<Vec<Group>> {
     let Some(within) = request.within() else {
         return Ok(Vec::new());
     };
@@ -1086,9 +1216,26 @@ pub(crate) fn select_groups(request: &Request<'_>) -> Result<Vec<Group>> {
     } else {
         &request.paths
     };
-    let layout = Layout::of(request.root);
-    let entries = walk_noting(starts, &within, HIDDEN_TOO, true, vendored, Some(&layout));
+    let layout = Layout {
+        passes_by,
+        ..Layout::of(request.root)
+    };
+    let entries = walk_noting(starts, &within, ALL_FILES, true, vendored, Some(&layout));
     grouped(request, entries, &layout)
+}
+
+#[cfg(unix)]
+pub(crate) fn project_entries(root: &Path, vendored: bool) -> (Vec<WalkEntry>, Layout<'_>) {
+    let layout = Layout::of(root);
+    let entries = walk_noting(
+        &[root.to_path_buf()],
+        &[],
+        ALL_FILES,
+        true,
+        vendored,
+        Some(&layout),
+    );
+    (entries, layout)
 }
 
 pub(crate) fn grouped(
@@ -1096,6 +1243,9 @@ pub(crate) fn grouped(
     entries: Vec<WalkEntry>,
     layout: &Layout<'_>,
 ) -> Result<Vec<Group>> {
+    if request.only.is_none() {
+        name_excluded(request.tree, request.root, &request.paths)?;
+    }
     let mut files = file_paths(request.root, entries);
     if let Some(only) = &request.only {
         files.retain(|path| only.contains(path));
@@ -1138,8 +1288,25 @@ pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
     decode(read_bytes(path)?)
 }
 
+const FREE_FILE_WAITS: u32 = 10;
+
+fn once_a_file_is_free<T>(open: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut waits = 0..FREE_FILE_WAITS;
+    loop {
+        match open() {
+            Err(error) if rasp_write::has_too_many_open_files(&error) => {
+                let Some(wait) = waits.next() else {
+                    return Err(error);
+                };
+                std::thread::sleep(Duration::from_millis(1 << wait));
+            }
+            done => return done,
+        }
+    }
+}
+
 pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
-    std::fs::read(path)
+    once_a_file_is_free(|| rasp_write::read(path))
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()
 }
@@ -1205,14 +1372,6 @@ pub(crate) fn scopes<'a>(
         .collect()
 }
 
-pub(crate) fn show_from(root: &Path, scope: &Planned<'_>, found: &mut [Diagnostic]) {
-    if !scope.at_root {
-        for diagnostic in found {
-            diagnostic.path = scope.group.home.shown(root, &diagnostic.path);
-        }
-    }
-}
-
 type Selected = (Arc<Home>, Arc<Plan>, PathBuf);
 
 pub(crate) fn select_planned(request: &Request<'_>) -> Result<Vec<Selected>> {
@@ -1251,7 +1410,17 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     );
     let groups = groups?;
     let scopes = scopes(request, &groups, "check", &shared)?;
-    let files: usize = groups.iter().map(|group| group.files.len()).sum();
+    let mut outcome = check_scopes(request, &scopes, progress);
+    outcome.duration = started.elapsed();
+    Ok(outcome)
+}
+
+pub(crate) fn check_scopes(
+    request: &Request<'_>,
+    scopes: &[Planned<'_>],
+    progress: &(dyn Fn(usize) + Sync),
+) -> Outcome {
+    let files: usize = scopes.iter().map(|scope| scope.group.files.len()).sum();
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
@@ -1310,11 +1479,15 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                     Vec::new()
                 }
             };
-            show_from(request.root, scope, &mut found);
+            if !scope.at_root {
+                for diagnostic in &mut found {
+                    diagnostic.path = home.shown(request.root, &diagnostic.path);
+                }
+            }
             found
         })
         .collect();
-    for scope in &scopes {
+    for scope in scopes {
         let home = &scope.group.home;
         diagnostics.extend(
             lockfile_conflicts(&home.base, &scope.group.files, &scope.plan)
@@ -1330,7 +1503,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     skipped.sort();
     let mut failed = unsaved.into_inner().unwrap_or_else(PoisonError::into_inner);
     failed.extend(crate::skipped::failures("check"));
-    Ok(Outcome {
+    Outcome {
         notes: Vec::new(),
         failed,
         skipped,
@@ -1339,8 +1512,8 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         files_failed: 0,
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
-        duration: started.elapsed(),
-    })
+        duration: Duration::ZERO,
+    }
 }
 
 #[derive(Debug)]
@@ -1371,12 +1544,13 @@ fn cached_check(
         Err(error) => return unreadable(path, &error),
     };
     let file = plan.for_file(rel);
-    let large = state.len > file.options.max_bytes;
+    let len = rasp_write::held(path).map_or(state.len, |held| held.len() as u64);
+    let large = len > file.options.max_bytes;
     if large && file.level("max-file-size") == Severity::Off {
         return Checked::Skipped("over the size limit");
     }
     let found = if large {
-        file.oversized(rel, state.len)
+        file.oversized(rel, len)
     } else {
         let read = results.get_or_compute_known(path, slot, &state, |bytes| {
             let bytes = bytes?;
@@ -1390,11 +1564,7 @@ fn cached_check(
         });
         match read {
             Some(Ok(found)) => found,
-            Some(Err(true)) if crate::fmt::Kind::detect(rel).is_some() => {
-                return Checked::Skipped("contains a NUL byte");
-            }
-            Some(Err(true)) => return Checked::Skipped("binary"),
-            Some(Err(false)) => return Checked::Skipped("not UTF-8 text"),
+            Some(Err(binary)) => return Checked::Skipped(not_text(rel, binary)),
             None => {
                 return match std::fs::read(path) {
                     Err(error) => unreadable(path, &error),
@@ -1508,10 +1678,11 @@ pub(crate) fn to_diagnostics(
         if shown.0 != line {
             shown = (line, rules::shown_line(index.line_text(text, line)));
         }
-        diagnostics.push(Diagnostic {
-            fixable: finding
-                .fix
-                .is_some_and(|fix| !changes_a_name(&suppressed.names, &fix)),
+        let fix = finding
+            .fix
+            .filter(|fix| !changes_a_name(&suppressed.names, fix));
+        let diagnostic = Diagnostic {
+            fixable: fix.is_some(),
             rule,
             severity,
             path: rel.to_owned(),
@@ -1521,7 +1692,11 @@ pub(crate) fn to_diagnostics(
             end_column,
             message: finding.message,
             source: Some(shown.1.clone()),
+        };
+        crate::lsp::details::record(&diagnostic, || {
+            Detail::at(finding.start..finding.end).with_fix(fix.into_iter().collect(), true)
         });
+        diagnostics.push(diagnostic);
     }
     diagnostics
 }
@@ -1600,11 +1775,26 @@ impl FilePlan<'_> {
     }
 }
 
+fn not_text(rel: &str, is_binary: bool) -> &'static str {
+    if is_binary && crate::fmt::Kind::detect(rel).is_some() {
+        "contains a NUL byte"
+    } else if is_binary {
+        "binary"
+    } else {
+        "not UTF-8 text"
+    }
+}
+
 pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String, String)> {
     if skip_by_name(rel) {
         return None;
     }
-    let text = String::from_utf8(read_bytes(path)?).ok()?;
+    let bytes = read_bytes(path)?;
+    let is_binary = is_binary(&bytes);
+    let Some(text) = decode(bytes) else {
+        crate::skipped::asked(path, not_text(rel, is_binary));
+        return None;
+    };
     let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
     let edits = wanted_fixes(&text, &found);
     if edits.is_empty() {
@@ -1762,6 +1952,8 @@ fn is_suppressed(suppressions: &Suppressions<'_>, line: usize, rule: &str) -> bo
         .is_some_and(|found| found.every_rule || found.rules.contains(rule))
 }
 
+pub(crate) const LOCKFILE_CONFLICT: &str = "lockfile-conflict";
+
 fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagnostic> {
     const LOCKS: &[(&str, &str)] = &[
         ("package-lock.json", "npm"),
@@ -1810,9 +2002,9 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
                     .find(|(lock, _)| locks.contains_key(lock))
                     .map_or(manifest, |(lock, _)| format!("{prefix}{lock}"))
             };
-            let level = plan.level("lockfile-conflict", &path);
+            let level = plan.level(LOCKFILE_CONFLICT, &path);
             (level != Severity::Off).then(|| Diagnostic {
-                rule: "lockfile-conflict".to_owned(),
+                rule: LOCKFILE_CONFLICT.to_owned(),
                 severity: level,
                 path,
                 line: 1,

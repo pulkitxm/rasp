@@ -7,7 +7,8 @@ use anyhow::{Result, bail};
 use ruff_python_ast::SourceType;
 use ruff_workspace::FormatterSettings;
 use ruff_workspace::resolver::{
-    ResolvedFile, Resolver, RootProject, match_exclusion, project_files_in_path,
+    ResolvedFile, Resolver, RootProject, match_any_exclusion, match_exclusion,
+    project_files_in_path,
 };
 
 use crate::args::{Args, Command, ConfigArguments, FormatArguments};
@@ -124,13 +125,57 @@ impl Found<'_> {
         })
     }
 
-    pub fn lintable(&self) -> impl Iterator<Item = &Path> {
-        self.paths.iter().flatten().filter_map(|file| {
-            let settings = self.resolver.resolve(file.path());
-            let excluded = (settings.file_resolver.force_exclude || !file.is_root())
-                && match_exclusion(file.path(), file.file_name(), &settings.linter.exclude);
-            (!excluded).then_some(file.path())
-        })
+    pub fn formattable_as(&self, path: &Path) -> Option<&FormatterSettings> {
+        let settings = self.resolver.resolve(path);
+        let name = path.file_name().unwrap_or_default();
+        let is_excluded = settings.file_resolver.force_exclude
+            && (match_any_exclusion(path, &settings.file_resolver, None, None).is_some()
+                || match_exclusion(path, name, &settings.formatter.exclude));
+        (!is_excluded).then_some(&settings.formatter)
+    }
+
+    pub fn leaves_out(
+        &self,
+        base: &Path,
+        file: &Path,
+        formats: bool,
+        is_ignored: impl FnOnce() -> bool,
+    ) -> bool {
+        let is_excluded = |path: &Path| {
+            let settings = self.resolver.resolve(path);
+            let own = if formats {
+                &settings.formatter.exclude
+            } else {
+                &settings.linter.exclude
+            };
+            let name = path.file_name().unwrap_or_default();
+            match_exclusion(path, name, &settings.file_resolver.exclude)
+                || match_exclusion(path, name, &settings.file_resolver.extend_exclude)
+                || path == file && match_exclusion(path, name, own)
+        };
+        self.resolver
+            .root_settings()
+            .file_resolver
+            .respect_gitignore
+            && is_ignored()
+            || file
+                .ancestors()
+                .take_while(|path| *path != base)
+                .any(is_excluded)
+    }
+
+    pub fn lintable(&self) -> Vec<&Path> {
+        self.paths
+            .iter()
+            .flatten()
+            .filter(|file| {
+                let settings = self.resolver.resolve(file.path());
+                let excluded = (settings.file_resolver.force_exclude || !file.is_root())
+                    && match_exclusion(file.path(), file.file_name(), &settings.linter.exclude);
+                !excluded
+            })
+            .map(ResolvedFile::path)
+            .collect()
     }
 
     pub fn markdown_named_as_python(&self) -> HashSet<PathBuf> {

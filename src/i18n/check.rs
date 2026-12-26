@@ -864,7 +864,7 @@ pub(crate) fn run(
     }
     let checker = Checker {
         config: i18n,
-        allow_keys: crate::config::globset(&i18n.allow_untranslated_keys)?,
+        allow_keys: crate::config::key_globset(&i18n.allow_untranslated_keys)?,
         key_pattern: i18n.key_pattern.as_deref().map(Regex::new).transpose()?,
     };
     let mut stats = Vec::new();
@@ -1466,7 +1466,7 @@ fn check_usage(
     if !matched_any {
         return Ok(scanned);
     }
-    let ignore = crate::config::globset(&i18n.usage.ignore_unused)?;
+    let ignore = crate::config::key_globset(&i18n.usage.ignore_unused)?;
     let unused: Vec<&(String, String, Located)> = entries
         .par_iter()
         .filter(|(namespace, key, _)| {

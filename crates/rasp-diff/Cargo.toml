@@ -6,7 +6,7 @@ description = "Counts the added and removed lines between two texts, ported from
 authors = ["Armin Ronacher <armin.ronacher@active-4.com>", "Pierre-Étienne Meunier <pe@pijul.org>", "Brandon Williams <bwilliams.eng@gmail.com>"]
 repository = "https://github.com/pulkitxm/rasp"
 license = "Apache-2.0"
-rust-version = "1.98"
+rust-version = "1.100"
 keywords = ["diff", "lines"]
 categories = ["text-processing"]
 

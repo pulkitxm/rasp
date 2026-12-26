@@ -35,6 +35,23 @@ pub(crate) fn as_written(root: &Path, path: &Path) -> anyhow::Result<PathBuf> {
     Ok(below_root.unwrap_or(full))
 }
 
+pub(crate) fn inside(root: &Path, path: PathBuf) -> PathBuf {
+    if !path.is_absolute() || path.starts_with(root) {
+        return path;
+    }
+    let below_root = path
+        .ancestors()
+        .filter_map(|folder| Some((folder.canonicalize().ok()?, folder)))
+        .filter(|(real, folder)| real.starts_with(root) && folder.is_dir())
+        .last()
+        .and_then(|(real, folder)| Some((real, path.strip_prefix(folder).ok()?)));
+    match below_root {
+        Some((real, rest)) if rest.as_os_str().is_empty() => real,
+        Some((real, rest)) => real.join(rest),
+        None => path,
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Canonical {
     dirs: HashMap<PathBuf, PathBuf>,

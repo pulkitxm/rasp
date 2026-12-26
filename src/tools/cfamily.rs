@@ -272,25 +272,19 @@ pub(crate) fn lint(
     Ok(linted)
 }
 
-const NOT_ALONE: &str = "does not compile on its own (";
+const NOT_ALONE: &str = "does not compile without the file that includes it";
 const SDKS: [(&str, &str); 2] = [
     (WITHOUT_CUDA, "the CUDA toolkit"),
     ("cannot find ROCm device library", "ROCm"),
 ];
 
 fn waits_for(reason: &str) -> Option<String> {
-    if let Some(alone) = reason.strip_prefix("it ")
-        && alone.starts_with(NOT_ALONE)
-    {
-        return Some(alone.to_owned());
+    if reason.starts_with(NOT_ALONE) {
+        return Some(reason.to_owned());
     }
     SDKS.iter()
         .find(|(sign, _)| reason.contains(sign))
         .map(|(_, sdk)| format!("waiting for {sdk}, which it is written for"))
-}
-
-fn largest_first(file: &Path) -> std::cmp::Reverse<u64> {
-    std::cmp::Reverse(std::fs::metadata(file).map_or(0, |meta| meta.len()))
 }
 
 fn open_cache(
@@ -1086,12 +1080,8 @@ impl Tidy<'_> {
             Some((source, reason)) => {
                 format!("it does not compile on its own ({error}) or in {source} ({reason})")
             }
-            None if missing => format!("it does not compile on its own ({error})"),
-            None => {
-                format!(
-                    "it does not compile on its own ({error}) and no source file here includes it"
-                )
-            }
+            None if missing => format!("{NOT_ALONE} ({error})"),
+            None => format!("{NOT_ALONE}, and no source file here does ({error})"),
         });
         Ok(own)
     }
@@ -1586,6 +1576,10 @@ fn finding(root: &Path, folders: &Folders, line: &str) -> Option<Found> {
     })
 }
 
+fn largest_first(file: &Path) -> std::cmp::Reverse<u64> {
+    std::cmp::Reverse(std::fs::metadata(file).map_or(0, |meta| meta.len()))
+}
+
 fn bounded<T: Send, R: Send>(
     items: Vec<T>,
     work: impl Fn(T) -> Result<R> + Sync,
@@ -1703,6 +1697,26 @@ mod tests {
     use super::{Found, Merged, Severity, is_c_family, is_include_fragment};
 
     #[test]
+    fn the_largest_file_is_linted_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut files: Vec<_> = [("a.c", 1), ("b.c", 300), ("c.c", 20)]
+            .into_iter()
+            .map(|(name, size)| {
+                let path = dir.path().join(name);
+                std::fs::write(&path, " ".repeat(size)).unwrap();
+                path
+            })
+            .collect();
+        files.sort_by_cached_key(|file| super::largest_first(file));
+        assert!(
+            files
+                .iter()
+                .map(|file| file.file_name().unwrap())
+                .eq(["b.c", "c.c", "a.c"])
+        );
+    }
+
+    #[test]
     fn include_fragments_are_formatted_but_not_linted_on_their_own() {
         for name in ["examples/testcard.inl", "detail/impl.ipp"] {
             assert!(is_c_family(name), "{name}");
@@ -1743,26 +1757,6 @@ mod tests {
         assert_eq!(read(r#". ./odd\"name.h"#), r#"./odd"name.h"#);
         assert_eq!(read(r". .\plain\a.h"), r".\plain\a.h");
         assert!(super::header("warning: x").is_none());
-    }
-
-    #[test]
-    fn the_largest_file_is_linted_first() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut files: Vec<_> = [("a.c", 1), ("b.c", 300), ("c.c", 20)]
-            .into_iter()
-            .map(|(name, size)| {
-                let path = dir.path().join(name);
-                std::fs::write(&path, " ".repeat(size)).unwrap();
-                path
-            })
-            .collect();
-        files.sort_by_cached_key(|file| super::largest_first(file));
-        assert!(
-            files
-                .iter()
-                .map(|file| file.file_name().unwrap())
-                .eq(["b.c", "c.c", "a.c"])
-        );
     }
 
     #[test]

@@ -148,6 +148,7 @@ pub(crate) struct Linted {
     pub(crate) absent: Vec<super::missing::Absent>,
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
+    pub(crate) behind: Vec<super::Behind>,
     pub(crate) refused: Vec<crate::fmt::discover::ConfigError>,
     pub(crate) uncacheable: BTreeSet<String>,
     pub(crate) unchecked: Option<anyhow::Error>,
@@ -390,7 +391,7 @@ mod tests {
             let run = prepared(root);
             assert_eq!(run.misses.len(), 1);
             std::fs::write(&settings, used).unwrap();
-            let fresh = crate::tools::sql::lint(root, &run.misses).unwrap();
+            let fresh = crate::tools::sql::lint(root, &run.misses);
             std::fs::write(&settings, own).unwrap();
             run.finish(&fresh);
             assert_eq!(prepared(root).misses.len(), unknown);

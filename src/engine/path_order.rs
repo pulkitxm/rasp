@@ -23,7 +23,7 @@ pub(crate) fn sort<T: AsRef<Path> + Send>(files: &mut [T]) {
     }
 }
 
-fn is_plain(path: &Path) -> bool {
+pub(crate) fn is_plain(path: &Path) -> bool {
     let bytes = path.as_os_str().as_encoded_bytes();
     let named = |part: &[u8]| !matches!(part, b"" | b"." | b"..");
     let mut rest = bytes.strip_prefix(b"/").unwrap_or(bytes);

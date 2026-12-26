@@ -109,7 +109,8 @@ pub use crate::{
         RuleCategory, RuleFixMeta, RuleFlags, RuleMeta, RuleRunFunctionsImplemented, RuleRunner,
     },
     service::{
-        LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem, refuse_scripts_with,
+        LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem, SeeMessages,
+        messages_are_seen, refuse_scripts_with, see_messages_with,
     },
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},

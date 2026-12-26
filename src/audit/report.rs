@@ -497,6 +497,9 @@ pub(crate) fn pretty(out: &mut dyn Write, report: &Report, style: Style) -> Resu
     for note in again.iter().chain(&report.notes).chain(&left_out(report)) {
         writeln!(out, "{} {note}", style.dim("note:"))?;
     }
+    if let Some(treatment) = &report.fixes {
+        super::fix::show::pretty(out, treatment, style, TERMINAL.lines)?;
+    }
     let mark = if report.passed {
         style.green("✓")
     } else {
@@ -731,6 +734,23 @@ fn markdown_changes(text: &mut String, report: &Report, caps: Caps) {
     _ = writeln!(text);
 }
 
+fn markdown_fixes(text: &mut String, report: &Report, caps: Caps) {
+    let Some(treatment) = &report.fixes else {
+        return;
+    };
+    _ = writeln!(text, "### Fixes\n");
+    _ = writeln!(text, "{}.\n", super::fix::show::headline(treatment));
+    let lines = super::fix::show::lines(treatment);
+    for (word, line) in lines.iter().take(caps.lines) {
+        _ = writeln!(text, "- **{word}** {}", escape_cell(line));
+    }
+    let more = lines.len().saturating_sub(caps.lines);
+    if more > 0 {
+        _ = writeln!(text, "- {more} more lines are in the full report");
+    }
+    _ = writeln!(text);
+}
+
 fn markdown_findings(text: &mut String, report: &Report, caps: Caps) {
     let found = alike(&report.findings);
     if !found.is_empty() {
@@ -804,6 +824,7 @@ pub(crate) fn markdown_with(report: &Report, caps: Caps) -> String {
     if let Some(origin) = origin_line(report) {
         _ = writeln!(text, "{origin}\n");
     }
+    markdown_fixes(&mut text, report, caps);
     markdown_changes(&mut text, report, caps);
     markdown_table(&mut text, report, caps);
     markdown_problems(&mut text, report, caps);

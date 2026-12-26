@@ -10,7 +10,10 @@ use oxlint::cli::{
     skip_folders_with,
 };
 
+use crate::diagnostic::Fix;
+use crate::lsp::details::{self, Repair};
 use crate::style::plural;
+use oxc_linter::{FixKind, PossibleFixes};
 
 mod config;
 
@@ -87,6 +90,13 @@ impl Invocation {
 
     pub(crate) fn replace_paths(&mut self, paths: Vec<PathBuf>) {
         self.command.paths = paths;
+    }
+
+    pub(crate) fn inside(mut self, root: &Path) -> Self {
+        for path in &mut self.command.paths {
+            *path = crate::canonical::inside(root, std::mem::take(path));
+        }
+        self
     }
 
     pub(crate) fn as_json(&self, args: &[OsString]) -> Result<Self> {
@@ -223,7 +233,46 @@ fn guard() {
 
 fn runner(command: LintCommand) -> CliRunner {
     guard();
+    if details::wanted() {
+        oxc_linter::see_messages_with(see);
+    }
     CliRunner::new(command, None)
+}
+
+fn see(messages: &[oxc_linter::Message]) {
+    details::see(messages.iter().map(|message| {
+        let error = &message.error;
+        let (offset, length) = error
+            .labels
+            .first()
+            .map_or((0, 0), |label| (label.offset(), label.len()));
+        let help = error.help.as_deref();
+        let fixes: &[oxc_linter::Fix] = match &message.fixes {
+            PossibleFixes::None => &[],
+            PossibleFixes::Single(fix) => std::slice::from_ref(fix),
+            PossibleFixes::Multiple(fixes) => fixes,
+        };
+        details::Seen {
+            offset: offset as usize,
+            length: length as usize,
+            message: help.map_or_else(
+                || error.message.to_string(),
+                |help| format!("{}: {help}", error.message),
+            ),
+            repairs: fixes
+                .iter()
+                .map(|fix| Repair {
+                    title: fix.message.as_deref().or(help).map(str::to_owned),
+                    safe: FixKind::SafeFix.can_apply(fix.kind),
+                    edits: vec![Fix {
+                        start: fix.span.start as usize,
+                        end: fix.span.end as usize,
+                        replacement: fix.content.to_string(),
+                    }],
+                })
+                .collect(),
+        }
+    }));
 }
 
 fn lenient(command: LintCommand, left_out: &Arc<OnceLock<LeftOut>>) -> CliRunner {
@@ -235,8 +284,12 @@ fn lenient(command: LintCommand, left_out: &Arc<OnceLock<LeftOut>>) -> CliRunner
     }
 }
 
-pub(crate) fn skip_vendored() {
-    skip_folders_with(crate::engine::is_vendored);
+pub(crate) fn leave_out(vendored: bool) {
+    skip_folders_with(if vendored {
+        crate::engine::is_installed
+    } else {
+        crate::engine::is_not_linted
+    });
 }
 
 pub(crate) const VERSION: &str = oxlint::cli::VERSION;

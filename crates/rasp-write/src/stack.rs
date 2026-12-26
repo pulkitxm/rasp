@@ -191,6 +191,12 @@ fn has_room(sizes: &[usize]) -> io::Result<()> {
     Ok(())
 }
 
+#[must_use]
+pub fn fits_another(running: usize, stack: usize) -> bool {
+    let heaps = HEAP_OF_A_THREAD.saturating_mul(running + 1);
+    !*IS_LIMITED || has_room(&[stack, heaps]).is_ok()
+}
+
 pub fn probe(threads: usize, stack: usize) -> io::Result<()> {
     if !*IS_LIMITED {
         return Ok(());

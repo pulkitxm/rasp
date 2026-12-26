@@ -438,12 +438,12 @@ fn a_file_does_not_pay_for_the_scripts_of_another() {
         (&shared, 200, "sleep 0.1"),
     ] {
         let project = Project::new(&[
-            ("rasp.toml", "[limits]\ntimeout = 1\n"),
+            ("rasp.toml", "[limits]\ntimeout = 2\n"),
             ("a/Dockerfile", first),
             ("b/Dockerfile", &runs(&mut (0..quick), "quick")),
         ]);
         let shellcheck = format!(
-            "{start}\nfor file; do\n  [ -f \"$file\" ] || continue\n  while read -r line || [ -n \"$line\" ]; do\n    case $line in *slow*) sleep 0.9 ;; *hang*) sleep 30 ;; esac\n  done < \"$file\"\ndone\necho '[]'\n"
+            "{start}\nfor file; do\n  [ -f \"$file\" ] || continue\n  while read -r line || [ -n \"$line\" ]; do\n    case $line in *slow*) sh -c 'ulimit -t 1; while :; do :; done' 2> /dev/null ;; *hang*) sleep 30 ;; esac\n  done < \"$file\"\ndone\necho '[]'\n"
         );
         let run = project.lint(&shellcheck, &[]);
         assert_eq!(run.code, Some(2), "{}", run.stderr);

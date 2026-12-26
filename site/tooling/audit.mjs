@@ -707,7 +707,7 @@ function closeOpenDialogs() {
 
 async function waitFor(page, check, argument) {
   try {
-    await page.waitForFunction(check, argument, { timeout: 3000 });
+    await page.waitForFunction(check, argument, { timeout: loadingLimit });
     return true;
   } catch {
     return false;

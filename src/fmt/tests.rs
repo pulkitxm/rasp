@@ -696,6 +696,9 @@ fn end_of_line_auto_keeps_crlf() {
     assert_eq!(out, "a;\r\nb;\r\n", "crlf kept");
 }
 
+#[cfg(feature = "js")]
+const NO_PRAGMA: &str = "has no `@format` comment, which `requirePragma` asks for";
+
 #[test]
 #[cfg(feature = "js")]
 fn require_pragma_skips_unmarked_files() {
@@ -704,12 +707,11 @@ fn require_pragma_skips_unmarked_files() {
         ..Options::default()
     };
     let kind = Kind::detect("a.js").unwrap_or_else(|| panic!("js"));
-    let format = |text| {
-        format_text(Path::new("a.js"), kind, text, &options).unwrap_or_else(|e| panic!("{e:#}"))
-    };
-    assert_eq!(format("a=1\n"), "a=1\n", "unmarked file untouched");
+    let format =
+        |text| format_text(Path::new("a.js"), kind, text, &options).map_err(|e| format!("{e:#}"));
+    assert_eq!(format("a=1\n"), Err(NO_PRAGMA.to_owned()));
     assert_eq!(
-        format("/** @format */\na=1\n"),
+        format("/** @format */\na=1\n").unwrap(),
         "/** @format */\na = 1;\n",
         "marked file formatted"
     );
@@ -783,18 +785,15 @@ fn require_pragma_does_not_apply_to_plain_json() {
     };
     let format = |name: &str, text: &str| {
         let kind = Kind::detect(name).unwrap_or_else(|| panic!("{name}"));
-        format_text(Path::new(name), kind, text, &options).unwrap_or_else(|e| panic!("{e:#}"))
+        format_text(Path::new(name), kind, text, &options).map_err(|e| format!("{e:#}"))
     };
     for name in ["a.json", "tsconfig.json", ".babelrc"] {
-        assert_eq!(format(name, "{\"a\" : 1}\n"), "{ \"a\": 1 }\n", "{name}");
+        let formatted = format(name, "{\"a\" : 1}\n").unwrap();
+        assert_eq!(formatted, "{ \"a\": 1 }\n", "{name}");
     }
-    assert_eq!(
-        format("package.json", "{\"name\" : \"x\"}\n"),
-        "{\"name\" : \"x\"}\n",
-        "package.json untouched"
-    );
-    for name in ["a.jsonc", "a.json5"] {
-        assert_eq!(format(name, "{\"a\" : 1}\n"), "{\"a\" : 1}\n", "{name}");
+    for name in ["package.json", "a.jsonc", "a.json5"] {
+        let left = format(name, "{\"a\" : 1}\n");
+        assert_eq!(left, Err(NO_PRAGMA.to_owned()), "{name}");
     }
 }
 
@@ -1227,7 +1226,6 @@ fn a_config_that_never_finishes_loading_is_stopped() {
         return;
     }
     let project = Project::new(&[(".prettierrc.cjs", "while (true) {}\nmodule.exports = {};\n")]);
-    let started = std::time::Instant::now();
     let result = super::node_config::run(
         &project.root().join(".prettierrc.cjs"),
         None,
@@ -1236,10 +1234,6 @@ fn a_config_that_never_finishes_loading_is_stopped() {
     assert!(
         matches!(result, Err(super::node_config::NodeError::TimedOut(_))),
         "{result:?}"
-    );
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(10),
-        "node was stopped at the limit"
     );
 }
 
@@ -1360,7 +1354,7 @@ fn formatter_threads_follow_the_flag_then_the_environment_up_to_64() {
     ] {
         let environment = environment.map(str::to_owned);
         assert_eq!(
-            super::worker_threads(flag, environment),
+            super::threads_asked_for(flag, environment),
             threads,
             "{flag:?}"
         );

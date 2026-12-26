@@ -6,7 +6,7 @@ use std::process::{ChildStdin, ChildStdout, Command};
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
-use super::dart::{dart, in_scope, is_dart, package, runs};
+use super::dart::{dart, fix_syntax, in_scope, is_dart, package, runs};
 use super::{Corrected, Fixed};
 
 const MOST_PASSES: usize = 4;
@@ -330,10 +330,10 @@ fn first_of(packages: &[String]) -> String {
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
-    let mut fixed = Fixed::default();
     let Some(dart) = dart() else {
-        return fixed;
+        return fix_syntax(root, files);
     };
+    let mut fixed = Fixed::default();
     let mut packages: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     for file in in_scope(root, files) {
         let file = dunce::simplified(&file).to_path_buf();

@@ -1,8 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use super::compiled::resolved;
-use super::{Event, Message, Package, Target};
+use super::{Event, Message, Package, Target, canonical};
 
 const MISSING: [&str; 2] = ["can't find crate for `test`", "can't find crate for `std`"];
 const THROUGH_TEST: &str = "(which `test` depends on)";
@@ -41,13 +40,13 @@ impl Lacking {
             {
                 lacking
                     .targets
-                    .extend(event.target.map(|target| resolved(&target.src_path)));
+                    .extend(event.target.map(|target| canonical(&target.src_path)));
             }
         }
         let members: HashSet<PathBuf> = packages
             .iter()
             .flat_map(|package| &package.targets)
-            .map(|target| resolved(&target.src_path))
+            .map(|target| canonical(&target.src_path))
             .collect();
         lacking.excuses_all = !lacking.targets.is_subset(&members);
         lacking
@@ -73,7 +72,7 @@ impl Lacking {
         event
             .target
             .as_ref()
-            .is_some_and(|target| self.has(&resolved(&target.src_path)))
+            .is_some_and(|target| self.has(&canonical(&target.src_path)))
     }
 
     pub(super) fn supersedes(&self, event: &Event) -> bool {
@@ -85,7 +84,7 @@ impl Lacking {
     }
 }
 
-pub(super) fn with_benches(packages: &mut [Package]) {
+pub(super) fn add_benches(packages: &mut [Package]) {
     let without_tests = |target: &Target| target.is_program() && !target.test;
     for package in packages {
         if !package.targets.iter().any(without_tests) {
@@ -141,7 +140,7 @@ pub(super) fn stopped_tests(packages: &[Package], stderr: &str) -> Vec<PathBuf> 
                         }
                     })
                 })
-                .map(|target| resolved(&target.src_path)),
+                .map(|target| canonical(&target.src_path)),
         );
     }
     stopped

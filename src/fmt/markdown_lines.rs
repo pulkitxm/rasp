@@ -1,8 +1,8 @@
 use std::ops::Range;
 
 pub(super) struct Margin<'a> {
-    quotes: usize,
-    column: usize,
+    pub(super) quotes: usize,
+    pub(super) column: usize,
     pub(super) text: &'a str,
 }
 
@@ -11,15 +11,23 @@ pub(super) fn margin(line: &str) -> Margin<'_> {
 }
 
 fn after_margin(line: &str, start: usize) -> Margin<'_> {
-    let text = line.trim_start_matches([' ', '\t', '>']);
-    let margin = line.get(..line.len() - text.len()).unwrap_or_default();
-    Margin {
-        quotes: margin.matches('>').count(),
-        column: margin.bytes().fold(start, |column, byte| match byte {
-            b'\t' => column + 4 - column % 4,
-            _ => column + 1,
-        }),
-        text,
+    let mut margin = Margin {
+        quotes: 0,
+        column: start,
+        text: line,
+    };
+    while let Some(byte @ (b' ' | b'\t' | b'>')) = margin.text.bytes().next() {
+        margin.quotes += usize::from(byte == b'>');
+        margin.column = next_column(margin.column, byte);
+        margin.text = margin.text.get(1..).unwrap_or_default();
+    }
+    margin
+}
+
+pub(super) const fn next_column(column: usize, byte: u8) -> usize {
+    match byte {
+        b'\t' => column + 4 - column % 4,
+        _ => column + 1,
     }
 }
 
@@ -30,6 +38,14 @@ pub(super) fn after_list_marker(text: &str) -> Option<&str> {
             .filter(|_| (1..=9).contains(&(text.len() - rest.len())))
     })?;
     rest.starts_with([' ', '\t']).then_some(rest)
+}
+
+pub(super) const FOOTNOTE_INDENT: &str = "    ";
+
+pub(super) fn after_footnote_label(text: &str) -> Option<&str> {
+    let (label, rest) = text.strip_prefix("[^")?.split_once("]:")?;
+    let is_label = !label.is_empty() && !label.contains([' ', '\t', '[', ']', '\n']);
+    is_label.then(|| rest.trim_start_matches([' ', '\t']))
 }
 
 pub(super) fn item_column(line: &str) -> Option<usize> {
@@ -85,6 +101,10 @@ pub(super) struct FenceTracker<'a> {
 }
 
 impl<'a> FenceTracker<'a> {
+    pub(super) fn item(&self) -> usize {
+        self.items.last().copied().unwrap_or_default()
+    }
+
     pub(super) fn covers(&mut self, line: &'a str) -> bool {
         let Margin {
             mut quotes,
@@ -112,14 +132,17 @@ impl<'a> FenceTracker<'a> {
                 self.open = Some(Fence {
                     marker,
                     quotes,
-                    column: self.items.last().copied().unwrap_or_default(),
+                    column: self.item(),
                 });
                 return true;
             }
-            let Some(rest) = after_list_marker(text) else {
+            let inner = if let Some(rest) = after_list_marker(text) {
+                after_margin(rest, column + text.len() - rest.len())
+            } else if let Some(rest) = after_footnote_label(text) {
+                after_margin(rest, column + FOOTNOTE_INDENT.len())
+            } else {
                 return false;
             };
-            let inner = after_margin(rest, column + text.len() - rest.len());
             quotes += inner.quotes;
             column = inner.column;
             text = inner.text;

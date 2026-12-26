@@ -183,6 +183,55 @@ fn a_terminated_rasp_takes_its_formatter_and_its_children_down() {
     assert_eq!(said, "", "the formatter outlived rasp");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_formatter_that_starts_while_rasp_is_stopped_ends_too() {
+    use std::process::Stdio;
+
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+
+    let dir = project("");
+    let tools = tempfile::tempdir().unwrap();
+    let marker = tools.path().join("started");
+    let slow = fake(
+        tools.path(),
+        "slow",
+        &format!(
+            "kill $PPID\necho $$ >> '{}'\nexec sleep 60",
+            marker.display()
+        ),
+    );
+    for _ in 0..20 {
+        let runs: Vec<_> = (0..12)
+            .map(|_| {
+                rasp(dir.path(), &slow)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        for mut run in runs {
+            _ = run.wait().unwrap();
+        }
+    }
+    let started = std::fs::read_to_string(&marker).unwrap_or_default();
+    let mut left: Vec<Pid> = started
+        .lines()
+        .map(|pid| Pid::from_raw(pid.parse().unwrap()))
+        .collect();
+    let ended = Instant::now();
+    while !left.is_empty() && ended.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+        left.retain(|pid| kill(*pid, None).is_ok());
+    }
+    for pid in &left {
+        _ = kill(*pid, Signal::SIGKILL);
+    }
+    assert!(left.is_empty(), "{} formatters outlived rasp", left.len());
+}
+
 #[cfg(windows)]
 #[test]
 fn a_killed_rasp_takes_its_formatter_down() {
@@ -192,12 +241,14 @@ fn a_killed_rasp_takes_its_formatter_down() {
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let began = tools.path().join("began");
     let ended = tools.path().join("ended");
+    let killed = tools.path().join("killed");
     let slow = fake(
         tools.path(),
         "slow",
         &format!(
-            "echo began> \"{}\"\r\nping -n 5 127.0.0.1 >nul\r\necho ended> \"{}\"",
+            "echo began> \"{}\"\r\nfor /l %%i in (1,1,120) do if not exist \"{}\" ping -n 2 127.0.0.1 >nul\r\necho ended> \"{}\"",
             began.display(),
+            killed.display(),
             ended.display()
         ),
     );
@@ -216,7 +267,8 @@ fn a_killed_rasp_takes_its_formatter_down() {
     }
     child.kill().unwrap_or_else(|error| panic!("{error}"));
     drop(child.wait());
-    std::thread::sleep(Duration::from_secs(8));
+    std::fs::write(&killed, "").unwrap_or_else(|error| panic!("{error}"));
+    std::thread::sleep(Duration::from_secs(5));
     assert!(!ended.exists(), "the formatter outlived rasp");
 }
 

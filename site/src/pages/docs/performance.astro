@@ -43,7 +43,7 @@ Measured the cache in 3ms`;
     what invalidates it and how to turn it off.
   </p>
 
-  <h2 id="layers">Three layers</h2>
+  <h2 id="layers">Four layers</h2>
   <table>
     <thead>
       <tr>
@@ -74,6 +74,16 @@ Measured the cache in 3ms`;
         <td>
           <code>~/.cache/rasp/results</code>
         </td>
+      </tr>
+      <tr>
+        <td>
+          <a href="#the-daemon">Daemon</a>
+        </td>
+        <td>The whole run when nothing changed</td>
+        <td>
+          <code>rasp check</code>
+        </td>
+        <td>In a background process</td>
       </tr>
       <tr>
         <td>
@@ -257,23 +267,24 @@ rasp check src/payments`}</code></pre>
     macOS and Linux. Each project gets a folder named after a hash of its root
     path, with one folder per command, <code>check</code>, <code>spell</code>,{" "}
     <code>fmt</code> and <code>i18n</code>, one per cached linter, such as{" "}
-    <code>lint-shellcheck</code>, and a <code>root</code> file naming the
-    project. Each command keeps its results in one file,{" "}
-    <code>results.bin</code>, sorted by a hash of the file path and with a
-    checksum on every entry. A run on the whole project reads that file once; a
-    run on a few files reads only a few kilobytes of it, except on Windows,
-    where it reads the whole file. Results that changed since go to a small{" "}
-    <code>recent.bin</code> next to it, which is folded in once it holds at
-    least a sixteenth of the project. Nothing is written into your project. This
-    is the ripgrep repository after one run of each command:
+    <code>lint-shellcheck</code>, one per cached formatter, such as{" "}
+    <code>fmt-dart</code>, and a <code>root</code> file naming the project. Each
+    command keeps its results in one file, <code>results.bin</code>, sorted by a
+    hash of the file path and with a checksum on every entry. A run on the whole
+    project reads that file once; a run on a few files reads only a few
+    kilobytes of it, except on Windows, where it reads the whole file. Results
+    that changed since go to a small <code>recent.bin</code> next to it, which
+    is folded in once it holds at least a sixteenth of the project. Nothing is
+    written into your project. This is the ripgrep repository after one run of
+    each command:
   </p>
   <pre><code>{stats}</code></pre>
   <p>
     <code>rasp cache stats --all</code> reports every project on the machine and
     counts the folders of projects that no longer exist.{" "}
     <code>rasp cache clean</code> deletes this project's results, its task cache
-    and those leftover folders. See{" "}
-    <a href="/docs/commands/cache/">rasp cache</a>.
+    and those leftover folders, and finishes what a stopped clean left behind.
+    See <a href="/docs/commands/cache/">rasp cache</a>.
   </p>
 
   <h3>Turning it off</h3>
@@ -391,6 +402,18 @@ rasp check src/payments`}</code></pre>
     A hook or an editor checking the file you just changed looks up only that
     file's entry and usually rewrites only <code>recent.bin</code>, not the
     results of the whole project.
+  </p>
+
+  <h2 id="the-daemon">The daemon</h2>
+  <p>
+    On a project where <code>rasp check</code> takes 60 ms or longer, rasp
+    starts a background process that keeps the last answer in memory. A later{" "}
+    <code>rasp check</code> compares the times and sizes of all files with it
+    and checks only the files that changed. It prints exactly what a run without
+    the daemon prints. The daemon starts by itself on macOS and Linux, but not
+    in CI, and stops after 30 minutes without a run. See{" "}
+    <a href="/docs/commands/daemon/">rasp daemon</a> for how it works and how to
+    turn it off.
   </p>
 
   <h2 id="the-task-cache">The task cache</h2>

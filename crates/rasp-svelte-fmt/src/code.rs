@@ -1,7 +1,46 @@
 use std::collections::HashMap;
 
 use oxc_allocator::{Allocator, ArenaVec};
-use oxc_formatter_core::{Condition, FormatElement, Interned, LineMode, PrintMode, Tag, TagKind};
+use oxc_formatter_core::{
+    Condition, FormatElement, IndentWidth, Interned, LineMode, PrintMode, Tag, TagKind,
+    map_text_in_ir,
+};
+
+fn script_ends(text: &str) -> Vec<usize> {
+    let is_end = |rest: &str| {
+        rest.get(..8)
+            .is_some_and(|tag| tag.eq_ignore_ascii_case("</script"))
+            && !rest
+                .get(8..)
+                .is_some_and(|after| after.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    text.match_indices("</")
+        .map(|(at, _)| at)
+        .filter(|at| text.get(*at..).is_some_and(is_end))
+        .collect()
+}
+
+pub(crate) fn escape_script_ends<'a>(
+    allocator: &'a Allocator,
+    width: IndentWidth,
+    elements: Vec<FormatElement<'a>>,
+) -> Vec<FormatElement<'a>> {
+    let elements = ArenaVec::from_iter_in(elements, &allocator);
+    map_text_in_ir(elements, allocator, &mut |text, _, out| {
+        let ends = script_ends(text);
+        if ends.is_empty() {
+            return false;
+        }
+        let mut escaped = text.to_owned();
+        for at in ends.into_iter().rev() {
+            escaped.insert(at + 1, '\\');
+        }
+        out.push(FormatElement::text(allocator.alloc_str(&escaped), width));
+        true
+    })
+    .into_iter()
+    .collect()
+}
 
 pub(crate) fn single_line<'a>(
     allocator: &'a Allocator,

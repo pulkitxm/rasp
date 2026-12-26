@@ -445,6 +445,13 @@ impl<'a> Printer<'a, '_> {
                     while matches!(elements.last(), Some(FormatElement::Line(_))) {
                         let _ = elements.pop();
                     }
+                    if name == "script" && content.contains('\\') {
+                        elements = code::escape_script_ends(
+                            self.allocator,
+                            self.options.width(),
+                            elements,
+                        );
+                    }
                     let body = Doc::List(vec![Doc::Hardline, Doc::Code(elements)]);
                     let body = if self.options.indent_script_and_style {
                         indent(body)

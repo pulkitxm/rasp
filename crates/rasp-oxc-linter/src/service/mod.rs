@@ -11,7 +11,10 @@ use crate::{DirectivesStore, Linter, RuleTimingStore, suppression::DiffManager};
 mod runtime;
 mod switches;
 use runtime::Runtime;
-pub use runtime::{OsFileSystem, RuntimeFileSystem, refuse_scripts_with};
+pub use runtime::{
+    OsFileSystem, RuntimeFileSystem, SeeMessages, messages_are_seen, refuse_scripts_with,
+    see_messages, see_messages_with,
+};
 #[derive(Clone)]
 pub struct LintServiceOptions {
     /// Current working directory

@@ -1,0 +1,80 @@
+name: GitHub identity
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue to post the test comment on; empty uses the identity-check issue, made on first use
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity
+  cancel-in-progress: false
+
+jobs:
+  comment:
+    name: Who writes a comment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/app-token
+        id: app
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          permission-issues: write
+      - name: Post and delete a comment
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          EXPECTED_IDENTITY: ${{ steps.app.outputs.identity }}
+          USES_APP: ${{ steps.app.outputs.app }}
+          ISSUE: ${{ inputs.issue }}
+        run: node .github/actions/app-token/identity.cjs
+
+  action:
+    name: Who the action posts as
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: write
+    env:
+      CHECK: rasp-identity-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/app-token
+        id: app
+        with:
+          client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+          permission-checks: write
+      - uses: ./
+        env:
+          RASP_CHECK_NAME: ${{ env.CHECK }}
+        with:
+          pipeline: smoke
+          working-directory: tests/fixtures/action
+          cache: "false"
+          app-client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
+      - name: Read back who created the check run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          IDENTITY: ${{ steps.app.outputs.identity }}
+        run: |
+          slug="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=$CHECK" --jq '.check_runs[0].app.slug // empty')"
+          echo "The action's check run was created by \`${slug:-nobody}[bot]\`." | tee -a "$GITHUB_STEP_SUMMARY"
+          test "${slug}[bot]" = "$IDENTITY"

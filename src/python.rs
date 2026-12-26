@@ -24,6 +24,7 @@ use crate::config::Config;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Found, ToolFailure};
 use crate::fmt::depth;
+use crate::lsp::details;
 use crate::ruff_capture::CHILD;
 
 static SOURCE_PREFIX: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
@@ -69,6 +70,7 @@ pub(crate) struct Invocation {
     pub(crate) stdin_name: Option<PathBuf>,
     pub(crate) range: Option<String>,
     pub(crate) standalone: bool,
+    pub(crate) only_shows: bool,
     pub(crate) one_config: bool,
 }
 
@@ -161,8 +163,11 @@ pub(crate) fn settings(config: &Config) -> Vec<String> {
     values
 }
 
-pub(crate) fn forces_excludes(user_args: &[OsString]) -> bool {
-    user_args.iter().any(|arg| arg == "--force-exclude")
+pub(crate) fn forces_excludes(invocation: &Invocation) -> bool {
+    invocation
+        .user_args
+        .iter()
+        .any(|arg| arg == "--force-exclude")
 }
 
 pub(crate) fn may_list_ignored(cwd: &Path, config: &Config, user_args: &[OsString]) -> bool {
@@ -587,6 +592,7 @@ struct KnownKeys {
 enum BlocksFrom {
     Ruff(BlockSettings),
     Memory(Arc<KnownKeys>),
+    Broken(String),
 }
 
 #[derive(Debug, Clone)]
@@ -631,6 +637,7 @@ impl Blocks {
     fn settings(&self, path: &Path) -> Result<Option<&FormatterSettings>> {
         let settings = match &self.0 {
             BlocksFrom::Ruff(settings) => settings,
+            BlocksFrom::Broken(_) => return Ok(None),
             BlocksFrom::Memory(known) if known.files.is_empty() => return Ok(None),
             BlocksFrom::Memory(known) => known
                 .settings
@@ -645,22 +652,21 @@ impl Blocks {
         if settings.is_empty() {
             return Ok(None);
         }
-        Ok(path
-            .canonicalize()
-            .ok()
-            .and_then(|path| settings.get(&path)))
+        Ok(settings.get(&place(path)))
     }
 
     pub(crate) fn files(&self) -> Vec<PathBuf> {
         match &self.0 {
             BlocksFrom::Ruff(settings) => settings.keys().cloned().collect(),
             BlocksFrom::Memory(known) => known.files.keys().cloned().collect(),
+            BlocksFrom::Broken(_) => Vec::new(),
         }
     }
 
     pub(crate) fn extend(&mut self, other: Self) {
-        if let (BlocksFrom::Ruff(settings), BlocksFrom::Ruff(more)) = (&mut self.0, other.0) {
-            settings.extend(more);
+        match (&mut self.0, other.0) {
+            (BlocksFrom::Ruff(settings), BlocksFrom::Ruff(more)) => settings.extend(more),
+            (_, more) => self.0 = more,
         }
     }
 
@@ -673,6 +679,20 @@ impl Blocks {
         Ok(self
             .settings(path)?
             .and_then(|settings| formatted_blocks(path, text, settings, verbatim_lines)))
+    }
+
+    pub(crate) fn problem(&self, text: &str) -> Option<&str> {
+        let BlocksFrom::Broken(problem) = &self.0 else {
+            return None;
+        };
+        let has_python = text.lines().any(|line| {
+            let line = line.trim_start_matches([' ', '\t', '>', '-', '*', '+']);
+            let info = line
+                .strip_prefix("```")
+                .or_else(|| line.strip_prefix("~~~"));
+            info.is_some_and(is_python_info)
+        });
+        has_python.then_some(problem.as_str())
     }
 
     pub(crate) fn key(&self, path: &Path) -> String {
@@ -725,28 +745,24 @@ fn blocks_of(found: &ruff::Found<'_>) -> Blocks {
     Blocks(BlocksFrom::Ruff(block_settings(found)))
 }
 
-pub(crate) fn resolved(mode: Mode, invocation: &Invocation) -> Result<Vec<PathBuf>> {
-    let project = project(&invocation.selection, &invocation.overrides)?;
-    let found = project.find()?;
-    Ok(match mode {
-        Mode::Check => found.lintable().map(Path::to_path_buf).collect(),
-        Mode::Format => found
-            .formattable()
-            .map(|(path, _)| path.to_path_buf())
-            .collect(),
-    })
+fn is_python_info(info: &str) -> bool {
+    let info = info.trim_start_matches(['`', '~', ' ', '\t', '{']);
+    let language = info
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        language.as_str(),
+        "python" | "py" | "python3" | "py3" | "pyi" | "pycon"
+    )
 }
 
-fn block_settings(found: &ruff::Found<'_>) -> BlockSettings {
-    found
-        .formattable()
-        .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "md"))
-        .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings.clone())))
-        .collect()
-}
-
-pub(crate) struct Session {
-    project: ruff::Project,
+fn place(path: &Path) -> PathBuf {
+    path.canonicalize()
+        .ok()
+        .or_else(|| crate::canonical::named(path).ok())
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 fn format_command(
@@ -788,6 +804,73 @@ impl Invocation {
     }
 }
 
+pub(crate) fn blocks_for(path: &Path, user_args: &[OsString], overrides: &[String]) -> Blocks {
+    settings_of(path, user_args, overrides).map_or_else(
+        |error| Blocks(BlocksFrom::Broken(format!("{error:#}"))),
+        |settings| {
+            let settings = settings.map(|settings| (place(path), settings));
+            Blocks(BlocksFrom::Ruff(settings.into_iter().collect()))
+        },
+    )
+}
+
+fn settings_of(
+    path: &Path,
+    user_args: &[OsString],
+    overrides: &[String],
+) -> Result<Option<FormatterSettings>> {
+    let path = std::path::absolute(path)?;
+    let mut args = user_args.to_vec();
+    args.push(path.as_os_str().to_owned());
+    let project = project(&args, overrides)?;
+    let found = project.find()?;
+    if path.exists() {
+        Ok(found
+            .formattable()
+            .last()
+            .map(|(_, settings)| settings.clone()))
+    } else {
+        Ok(found.formattable_as(&path).cloned())
+    }
+}
+
+pub(crate) fn is_left_out(
+    mode: Mode,
+    base: &Path,
+    file: &Path,
+    is_ignored: impl FnOnce() -> bool,
+) -> bool {
+    let left_out = || -> Result<bool> {
+        let project = project(&[file.into()], &[])?;
+        let found = project.find()?;
+        let formats = mode == Mode::Format;
+        Ok(found.leaves_out(base, file, formats, is_ignored))
+    };
+    left_out().unwrap_or_default()
+}
+
+fn block_settings(found: &ruff::Found<'_>) -> BlockSettings {
+    found
+        .formattable()
+        .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "md"))
+        .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings.clone())))
+        .collect()
+}
+
+pub(crate) fn resolved(mode: Mode, invocation: &Invocation) -> Result<Vec<PathBuf>> {
+    let project = project(&invocation.selection, &invocation.overrides)?;
+    let found = project.find()?;
+    let chosen = match mode {
+        Mode::Check => found.lintable(),
+        Mode::Format => found.formattable().map(|(path, _)| path).collect(),
+    };
+    Ok(chosen.into_iter().map(Path::to_path_buf).collect())
+}
+
+pub(crate) struct Session {
+    project: ruff::Project,
+}
+
 pub(crate) struct PythonFiles<'a> {
     files: ruff::Found<'a>,
 }
@@ -810,18 +893,10 @@ fn exceeds_depth(source: &str) -> bool {
     depth::is_too_deep(source, depth::Syntax::Python, crate::nesting::fmt_levels())
 }
 
-fn set_up(args: &Args) -> Result<()> {
-    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return Ok(());
-    }
-    ruff::set_up(args)
-}
-
 impl Session {
     pub(crate) fn start(invocation: Invocation) -> Result<Self> {
         crate::child::watch_signals();
-        set_up(&invocation.args)?;
+        ruff::set_up(&invocation.args)?;
         Ok(Self {
             project: ruff::Project::to_format(invocation.args)?,
         })
@@ -856,7 +931,7 @@ impl PythonFiles<'_> {
         move |path| !named_markdown(path.file_name()) || named.contains(path)
     }
 
-    pub(crate) fn files(&self) -> Vec<PathBuf> {
+    pub(crate) fn sources(&self) -> Vec<PathBuf> {
         let is_ruffs = self.is_ruffs();
         self.files
             .formattable()
@@ -955,6 +1030,7 @@ pub(crate) fn parse(
         stdin_name,
         range,
         standalone,
+        only_shows: mode == Mode::Check && (flag("show_files") || flag("show_settings")),
         one_config,
     })
 }
@@ -1041,15 +1117,19 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     run_here(invocation)
 }
 
+pub(crate) fn places_read() -> [Vec<PathBuf>; 2] {
+    [ruff::folders_read(), ruff::named_read()]
+}
+
+pub(crate) fn linted_files() -> usize {
+    ruff::linted_files()
+}
+
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     match invocation.mode {
         Mode::Format => {
             crate::child::watch_signals();
-            crate::fmt::on_large_stacks(|| {
-                set_up(&invocation.args)?;
-                ruff::run_command(invocation.args)
-            })?
-            .map(code)
+            crate::fmt::on_large_stacks(|| ruff::run(invocation.args))?.map(code)
         }
         Mode::Check => check(invocation, None, None).map(code),
     }
@@ -1060,21 +1140,6 @@ pub(crate) struct Linted {
     pub(crate) code: u8,
     pub(crate) found: Option<Found>,
     pub(crate) reach: Option<Reach>,
-}
-
-impl Linted {
-    pub(crate) fn add(&mut self, more: Self) {
-        self.code = self.code.max(more.code);
-        self.found = match (self.found.take(), more.found) {
-            (Some((mut found, mut failed)), Some((more_found, more_failed))) => {
-                found.extend(more_found);
-                failed.extend(more_failed);
-                Some((found, failed))
-            }
-            (found, more) => found.or(more),
-        };
-        self.reach = self.reach.take().or(more.reach);
-    }
 }
 
 pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<Linted> {
@@ -1124,10 +1189,7 @@ fn check(
         crate::nesting::python_too_deep(source).map(|reason| format!("{reason}, too deep to lint"))
     });
     let hooks = ruff::Hooks { findings, reach };
-    let status = crate::fmt::on_large_stacks(|| {
-        set_up(&invocation.args)?;
-        ruff::run_with(invocation.args, hooks)
-    });
+    let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();
     status?
 }
@@ -1150,7 +1212,7 @@ fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
             let place = |at: Option<ruff::Position>| at.map_or((1, 1), |at| (at.line, at.column));
             let (line, column) = place(finding.start);
             let (end_line, end_column) = place(finding.end);
-            Diagnostic {
+            let diagnostic = Diagnostic {
                 rule: format!("ruff/{}", finding.code.as_deref().unwrap_or("syntax")),
                 severity: Severity::Error,
                 path: rebase.path(finding.path.as_deref().unwrap_or_default(), root),
@@ -1161,7 +1223,16 @@ fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
                 message: finding.message,
                 source: None,
                 fixable: finding.fixable,
-            }
+            };
+            details::record(&diagnostic, || {
+                details::ruff(
+                    Path::new(finding.path.as_deref().unwrap_or_default()),
+                    (line, column),
+                    (end_line, end_column),
+                    finding.repair,
+                )
+            });
+            diagnostic
         })
         .collect()
 }
@@ -1185,7 +1256,11 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
         drop(stdin.write_all(&input));
     }
     let output = child.wait_with_output()?;
-    let stdout = ruff::notebook::in_order(&input, output.stdout);
+    let stdout = if output.stdout == input {
+        output.stdout
+    } else {
+        ruff::notebook::in_order(&input, output.stdout)
+    };
     std::io::stdout().lock().write_all(&stdout)?;
     Ok(output
         .status
