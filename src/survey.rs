@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use ignore::{DirEntry, WalkState};
+use ignore::{DirEntry, ParallelVisitorBuilder as _, WalkState};
 
 use crate::cache::{FileState, Stamp, look_into};
 use crate::{config, engine, memory, oxlint, python, tools};
@@ -285,6 +285,8 @@ impl<'a> ignore::ParallelVisitorBuilder<'a> for Visitors<'a> {
     }
 }
 
+const MOST_WALKERS: usize = 12;
+
 fn expected(dirs: &[PathBuf]) -> usize {
     let [dir] = dirs else {
         return usize::MAX;
@@ -310,8 +312,9 @@ fn walk(dirs: &[PathBuf], vendored: bool, followed: bool, globally: bool) -> (Wa
     let skipped = Arc::new(Mutex::new(LeftOut::default()));
     if let Some(mut builder) = tools::walk_builder(dirs) {
         let left_out = Arc::clone(&skipped);
+        let threads = python::walkers(expected(dirs));
         _ = builder
-            .threads(python::walkers(expected(dirs)))
+            .threads(threads)
             .hidden(false)
             .git_global(globally)
             .filter_entry(move |entry| {
@@ -332,10 +335,19 @@ fn walk(dirs: &[PathBuf], vendored: bool, followed: bool, globally: bool) -> (Wa
                 }
                 !out
             });
-        builder.build_parallel().visit(&mut Visitors {
+        let mut visitors = Visitors {
             all: &all,
             followed,
-        });
+        };
+        let most = if threads == 0 { MOST_WALKERS } else { threads };
+        if rasp_write::can_start(most).is_ok() {
+            builder.build_parallel().visit(&mut visitors);
+        } else {
+            let mut visitor = visitors.build();
+            for entry in builder.build() {
+                _ = visitor.visit(entry);
+            }
+        }
     }
     let seen = all.into_inner().unwrap_or_else(PoisonError::into_inner);
     let left_out = std::mem::take(&mut *skipped.lock().unwrap_or_else(PoisonError::into_inner));

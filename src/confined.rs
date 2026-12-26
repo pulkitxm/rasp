@@ -15,8 +15,17 @@ impl Confined {
             self.enter()?;
             start()
         };
-        std::thread::scope(|scope| scope.spawn(enter).join())
-            .map_err(|_| std::io::Error::other("the thread that starts a confined tool broke"))?
+        std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new().spawn_scoped(scope, enter);
+            let thread = thread.map_err(|error| {
+                std::io::Error::other(format!(
+                    "cannot start a thread that starts a confined tool: {error}"
+                ))
+            })?;
+            thread.join().map_err(|_| {
+                std::io::Error::other("the thread that starts a confined tool broke")
+            })?
+        })
     }
 
     fn enter(&self) -> std::io::Result<()> {

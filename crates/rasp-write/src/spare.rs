@@ -1,0 +1,23 @@
+use std::hint::black_box;
+use std::io;
+use std::sync::{Mutex, PoisonError};
+use std::thread::{Builder, scope};
+
+const SPARE: usize = 2;
+const BLOCK: usize = 64;
+
+pub fn can_start(threads: usize) -> io::Result<()> {
+    let gate = Mutex::new(());
+    scope(|scope| {
+        let shut = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let wait = || {
+            let block = black_box(vec![0_u8; BLOCK]);
+            drop(gate.lock().unwrap_or_else(PoisonError::into_inner));
+            drop(block);
+        };
+        let start = |_| Builder::new().spawn_scoped(scope, wait);
+        let started = (0..threads + SPARE).try_for_each(|at| start(at).map(drop));
+        drop(shut);
+        started
+    })
+}

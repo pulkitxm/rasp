@@ -5217,6 +5217,7 @@ dependencies = [
  "rasp-oxc-config",
  "rasp-oxc-language-server",
  "rasp-oxc-linter",
+ "rasp-write",
  "rayon",
  "rustc-hash",
  "serde",
@@ -5356,6 +5357,7 @@ name = "rasp-write"
 version = "0.1.6"
 dependencies = [
  "nix 0.32.0",
+ "rayon",
  "rustix",
  "similar 3.3.0",
  "tempfile",
