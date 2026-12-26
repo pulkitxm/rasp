@@ -205,7 +205,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp loc` replaces tokei. It is a port of tokei 15 with every flag, every language and the same output, checked in CI by a parity suite that runs the real `tokei` 15.0.0 on the same fixtures and compares the results. If you call tokei in scripts, `rasp loc` takes the same arguments.",
+        "`rasp loc` replaces tokei. It is a port of tokei 15 with every flag, every language and the same output, except that a language in `--types` that does not exist is an error with exit code `2`, where tokei counts nothing for it. This is checked in CI by a parity suite that runs the real `tokei` 15.0.0 on the same fixtures and compares the results. If you call tokei in scripts, `rasp loc` takes the same arguments.",
         "The one addition is that `.raspignore` files and the `[loc]` table in `rasp.toml` apply, so the count skips what the rest of rasp skips.",
       ],
     },
