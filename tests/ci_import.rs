@@ -1,20 +1,33 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+#[path = "support/work.rs"]
+mod work;
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn rasp(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    _ = command
         .args(args)
         .current_dir(dir)
         .env("NO_COLOR", "1")
         .env_remove("GITHUB_ACTIONS")
         .env_remove("GITHUB_STEP_SUMMARY")
-        .env_remove("RASP_CACHE_DIR")
-        .output()
-        .unwrap()
+        .env_remove("RASP_CACHE_DIR");
+    command
+}
+
+fn rasp(dir: &Path, args: &[&str]) -> Output {
+    command(dir, args).output().unwrap()
+}
+
+fn quickly_imported(dir: &Path, most_seconds: u64) -> String {
+    let out = work::output(most_seconds, &mut command(dir, &["ci", "import"]));
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    text(&out.stdout)
 }
 
 fn ok(dir: &Path, args: &[&str]) -> String {
@@ -961,9 +974,7 @@ fn many_jobs_that_wait_for_each_other_are_read_quickly() {
     }
     write(root, CI, &text);
     write(root, "Makefile", "build:\n\techo built\n");
-    let started = std::time::Instant::now();
-    drop(ok(root, &["ci", "import"]));
-    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    drop(quickly_imported(root, 30));
     assert!(read(root, "rasp.toml").contains("j199"));
 }
 
@@ -1004,10 +1015,7 @@ fn text_that_grows_without_end_is_not_followed() {
             axis("F").replacen("          ", "        ", 1),
         ),
     );
-    let started = std::time::Instant::now();
-    let out = rasp(root, &["ci", "import"]);
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    drop(quickly_imported(root, 30));
     assert!(read(root, "rasp.toml").len() < 200_000);
 }
 
@@ -2374,10 +2382,8 @@ fn a_long_chain_of_jobs_is_judged_quickly() {
         .chain((1..300).map(next))
         .collect::<String>();
     write(root, ".gitlab-ci.yml", &text);
-    let started = std::time::Instant::now();
-    let said = ok(root, &["ci", "import"]);
+    let said = quickly_imported(root, 8);
     assert!(said.contains("job299 (not in the ci pipeline"), "{said}");
-    assert!(started.elapsed().as_secs() < 8, "{:?}", started.elapsed());
 }
 
 #[test]

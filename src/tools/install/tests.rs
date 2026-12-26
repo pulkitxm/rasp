@@ -12,12 +12,22 @@ use super::{Client, Source, blocks, hold};
 use crate::output::hex;
 use crate::schema::fetch::{Timeouts, download_agent};
 
-const FAST: Timeouts = Timeouts {
+const BACKOFF: &[Duration] = &[Duration::from_millis(10), Duration::from_millis(30)];
+
+const IMPATIENT: Timeouts = Timeouts {
     connect: Duration::from_millis(500),
     response: Duration::from_secs(2),
     stall: Duration::from_millis(500),
     total: Duration::from_secs(10),
-    backoff: &[Duration::from_millis(10), Duration::from_millis(30)],
+    backoff: BACKOFF,
+};
+
+const PATIENT: Timeouts = Timeouts {
+    connect: Duration::from_mins(2),
+    response: Duration::from_mins(2),
+    stall: Duration::from_mins(2),
+    total: Duration::from_mins(5),
+    backoff: BACKOFF,
 };
 
 const SIZE: u64 = 1000;
@@ -89,7 +99,7 @@ fn answer(stream: &mut TcpStream, data: &[u8], range: Option<(usize, usize)>, re
         ),
         Reply::Status(status) => (format!("{}\r\n", head(status, 0)), &data[..0]),
         Reply::Hang => {
-            std::thread::sleep(Duration::from_secs(3));
+            std::thread::sleep(Duration::from_mins(10));
             return;
         }
     };
@@ -131,10 +141,10 @@ fn bytes(length: usize) -> Vec<u8> {
         .collect()
 }
 
-fn client() -> Client {
+fn client(timeouts: &'static Timeouts) -> Client {
     Client {
         block: SIZE,
-        ..Client::new(download_agent(&FAST), &FAST)
+        ..Client::new(download_agent(timeouts), timeouts)
     }
 }
 
@@ -150,7 +160,7 @@ impl Folder {
     }
 
     fn fetch(&self, server: &Server, wanted: &[u8], spans: &[(u64, u64)]) -> anyhow::Result<()> {
-        let mut download = client().fetch(
+        let mut download = client(&PATIENT).fetch(
             &Source {
                 what: "tool 1.0",
                 url: &server.url,
@@ -351,7 +361,7 @@ fn a_missing_file_fails_at_once() {
 #[test]
 fn a_silent_server_is_asked_once_by_later_downloads() {
     let server = serve(bytes(10), |_, _, _| Reply::Hang);
-    let client = client();
+    let client = client(&IMPATIENT);
     let folder = Folder::new();
     let fetch = || {
         client
@@ -368,6 +378,9 @@ fn a_silent_server_is_asked_once_by_later_downloads() {
     };
     assert!(format!("{:#}", fetch()).contains("after 3 attempts"));
     assert!(fetch().to_string().ends_with("did not answer a moment ago"));
+    while server.asked.lock().unwrap().len() < 3 {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     assert_eq!(server.asked.lock().unwrap().len(), 3);
 }
 
