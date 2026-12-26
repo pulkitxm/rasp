@@ -12,6 +12,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{Corrected, Crashed, FileFailure, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
+use crate::lang::Lang;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -406,6 +407,44 @@ fn accept(chosen: &mut Vec<Edit>, text: &[u8], offered: Vec<Edit>) {
     }
 }
 
+fn holds_comment(code: &[u8]) -> bool {
+    let code = format!("<?php {}", String::from_utf8_lossy(code));
+    crate::quoting::lex(&code, Lang::Php).is_some_and(|lexed| !lexed.comments.is_empty())
+}
+
+fn starts_a_statement(before: &[u8]) -> bool {
+    let line = before.rsplit(|byte| *byte == b'\n').next();
+    (matches!(before, [.., b';' | b'{' | b'}' | b':']) || before.ends_with(b"<?php"))
+        && !line.is_some_and(holds_comment)
+}
+
+fn has_visibility(before: &[u8], after: &[u8]) -> bool {
+    let is_visibility = |word: Option<&[u8]>| {
+        let word = word.unwrap_or_default().to_ascii_lowercase();
+        matches!(&*word, b"public" | b"protected" | b"private")
+    };
+    let ends_word = |byte: &u8| !byte.is_ascii_alphanumeric() && *byte != b'_';
+    is_visibility(before.rsplit(ends_word).next()) || is_visibility(after.split(ends_word).next())
+}
+
+fn keeps_the_rest(rule: &str, text: &[u8], edit: &Edit) -> bool {
+    let (Some(before), Some(removed), Some(after)) = (
+        text.get(..edit.range.start),
+        text.get(edit.range.clone()),
+        text.get(edit.range.end..),
+    ) else {
+        return false;
+    };
+    let is_sound = match rule {
+        "no-self-assignment" => starts_a_statement(before.trim_ascii_end()),
+        "no-redundant-readonly" => {
+            has_visibility(before.trim_ascii_end(), after.trim_ascii_start())
+        }
+        _ => true,
+    };
+    is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))
+}
+
 fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
     let unparsed: BTreeSet<PathBuf> = offered
         .issues
@@ -415,12 +454,18 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         .filter_map(|found| std::fs::canonicalize(&found.span.file_id.path).ok())
         .collect();
     let mut chosen: HashMap<PathBuf, Vec<Edit>> = HashMap::new();
-    for (source, edits) in offered.issues.into_iter().flat_map(|issue| issue.edits) {
+    let edits = offered.issues.into_iter().flat_map(|issue| {
+        let code = issue.code;
+        let named = move |(source, edits)| (code.clone(), source, edits);
+        issue.edits.into_iter().map(named)
+    });
+    for (code, source, edits) in edits {
         let Ok(path) = std::fs::canonicalize(&source.path) else {
             continue;
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
             && text.len() == source.size
+            && edits.iter().all(|edit| keeps_the_rest(&code, text, edit))
         {
             accept(chosen.entry(path).or_default(), text, edits);
         }

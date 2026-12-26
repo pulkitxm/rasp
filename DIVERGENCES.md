@@ -2536,6 +2536,14 @@ mago 1.66.3 calls some fixes safe that change what a program does. rasp reports 
 | `no-redundant-nullsafe`                                        | writes `$user?->{$user->key()} ?? 1` with `->`, and the call on `null` is then an error                                                              |
 | `no-protected-in-final`                                        | makes a property private that a trait declares as protected, which PHP refuses                                                                       |
 
+Some fixes rasp applies, but not everywhere:
+
+| Rule                                               | Where rasp leaves the code as it is                                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `no-self-assignment`                               | when `$a = $a;` is the whole body of an `if` or a loop without braces: without it, the next statement would become the body |
+| `no-redundant-readonly`                            | when `readonly` stands alone, as in `__construct(readonly int $x)`: without it, the class loses the property `$x`           |
+| `combine-consecutive-issets`, `no-redundant-isset` | when a comment stands between the parts, which the fix would delete                                                         |
+
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
 
 ## CSS and Less: a value with a plus sign stays a value of its own

@@ -67,6 +67,11 @@ fn a_fix_that_can_change_what_the_program_does_is_not_applied() {
         "<?php\n$list[next($keys)] = $list[next($keys)] + 1;\n",
         "<?php\necho $user?->{$user->key()} ?? 'none';\n",
         "<?php\nfinal class Post {\n    use HasName;\n    protected $name = 'x';\n}\n",
+        "<?php\nif ($first) $a = $a;\nsave($a);\n",
+        "<?php\nforeach ($all as $one) // each;\n    $a = $a;\nsave($a);\n",
+        "<?php\nreadonly class Point\n{\n    public function __construct(readonly int $x) {}\n}\n",
+        "<?php\nif (isset($a) // the user\n    && isset($b)) {\n    save($a, $b);\n}\n",
+        "<?php\nif (isset($a, /* the name */ $a->b)) {\n    save($a->b);\n}\n",
         "<?if ($user) { ?>\n<b><?$name = 1?></b>\n<?}?>\n",
     ] {
         assert_eq!(fixed("a.php", source), source);
