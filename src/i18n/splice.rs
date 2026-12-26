@@ -364,6 +364,19 @@ fn yaml_entries(text: &str) -> Vec<Line> {
     found
 }
 
+fn yaml_comment(old: &str) -> &str {
+    if old.contains('\n') {
+        return "";
+    }
+    let is_start = |at: &usize| {
+        let before = old.get(..*at).unwrap_or_default();
+        before.ends_with([' ', '\t']) && open_quote(before.trim_start(), None).is_none()
+    };
+    let start = old.match_indices('#').map(|(at, _)| at).find(is_start);
+    let value = old.get(..start.unwrap_or(old.len())).unwrap_or_default();
+    old.get(value.trim_end().len()..).unwrap_or_default()
+}
+
 fn yaml_scalar(text: &str, is_quoted: bool) -> String {
     const WORDS: &[&str] = &["y", "n", "yes", "no", "on", "off", "true", "false", "null"];
     let is_plain = !is_quoted
@@ -414,7 +427,10 @@ fn yaml_put(text: &mut String, steps: &[(String, bool)], value: &str, unit: &str
             break;
         };
         if rest.is_empty() {
-            text.replace_range(line.after..line.end, &format!(" {value}"));
+            let old = line.after..line.end;
+            let comment = yaml_comment(text.get(old.clone()).unwrap_or_default());
+            let new = format!(" {value}{comment}");
+            text.replace_range(old, &new);
             return;
         }
         parent = Some(at);
@@ -437,7 +453,10 @@ fn yaml_put(text: &mut String, steps: &[(String, bool)], value: &str, unit: &str
     };
     let indent = format!("{}{unit}", " ".repeat(outer.indent));
     let entry = yaml_entry(steps, &value, &indent, unit);
-    text.replace_range(outer.after..outer.end, &entry);
+    let old = outer.after..outer.end;
+    let comment = yaml_comment(text.get(old.clone()).unwrap_or_default());
+    let new = format!("{comment}{entry}");
+    text.replace_range(old, &new);
 }
 
 pub(crate) struct Catalog<'a> {
