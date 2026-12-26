@@ -20,7 +20,7 @@ pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
 pub(crate) fn leaves_out_video(path: &Path) -> bool {
     let is_video = rasp_write::read(path).is_ok_and(|bytes| crate::engine::is_video(&bytes));
     if is_video {
-        leave_out(path, "binary");
+        _ = leave_out(path, "binary");
     }
     is_video
 }
@@ -99,6 +99,8 @@ pub(crate) struct Skipped {
     )]
     pub(crate) by_design: bool,
 }
+
+pub(crate) const POINTER: &str = "Git LFS pointer";
 
 pub(crate) const REMOVED: &str = "removed while rasp was running";
 
@@ -218,8 +220,8 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
     said.chain(left_out).chain(asked).collect()
 }
 
-pub(crate) fn leave_out(path: &Path, reason: &str) {
-    _ = enter(&LEFT_OUT, path, &reason);
+pub(crate) fn leave_out(path: &Path, reason: &str) -> bool {
+    enter(&LEFT_OUT, path, &reason)
 }
 
 pub(crate) const NO_LINTER: &str = "has no linter in rasp";

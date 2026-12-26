@@ -438,7 +438,7 @@ fn for_every_screen(media: Option<&str>) -> bool {
     })
 }
 
-fn is_always_on(link: &ElementRef<'_>) -> bool {
+pub(crate) fn is_always_on(link: &ElementRef<'_>) -> bool {
     link.attr("disabled").is_none()
         && !link.attr("rel").is_some_and(|rel| {
             rel.split_ascii_whitespace()
