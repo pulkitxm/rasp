@@ -5,6 +5,8 @@ mod astro;
 mod biome;
 #[cfg(any(feature = "js", feature = "markup"))]
 mod block;
+#[cfg(feature = "js")]
+mod component;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
@@ -17,6 +19,8 @@ mod liquid_code;
 mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;
+#[cfg(feature = "js")]
+mod markup_scan;
 #[cfg(feature = "js")]
 mod mdx;
 mod node_config;
@@ -467,6 +471,10 @@ fn format_or_leave(
             "nested more than {} levels deep, too deep to format",
             depth::MAX_NESTING
         );
+    }
+    #[cfg(feature = "js")]
+    if options.only_the_script == Some(true) {
+        return component::format(path, options, text);
     }
     format_kind(path, kind, text, options, kept)
 }
@@ -1105,7 +1113,7 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> bool {
         let is_minified = |included| Keep::skips_layout(rel, &head, included).is_some();
         return resolver.included(&path).is_ok_and(is_minified)
             || resolver
-                .resolve(&path, kind.group())
+                .resolve_file(&path, kind.group())
                 .is_ok_and(|settings| settings.skip);
     };
     if tool == crate::tools::Formatter::Rubocop {
@@ -1408,7 +1416,7 @@ fn looked_at<'a>(
 fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
     !matches!(kind, Kind::External(_))
         && resolver
-            .resolve(path, kind.group())
+            .resolve_file(path, kind.group())
             .is_ok_and(|settings| settings.skip)
 }
 
@@ -1556,7 +1564,7 @@ fn uncached(
     let Some(text) = engine::read_source(path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| (FileOutcome::unread(path, rel), None));
     };
-    let settings = match resolver.resolve(path, kind.group()) {
+    let settings = match resolver.resolve_file(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
             let outcome = match error.downcast::<ConfigError>() {
@@ -1645,7 +1653,7 @@ fn cached(
         return None;
     }
     let not_text = || Some((FileOutcome::unread(path, rel), None));
-    let settings = match resolver.resolve(path, kind.group()) {
+    let settings = match resolver.resolve_file(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
             if engine::read_source(path, rel).is_none() {

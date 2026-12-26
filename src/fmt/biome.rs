@@ -1,7 +1,7 @@
 use anyhow::{Result, anyhow, bail};
 use biome_formatter::{
-    AttributePosition, BracketSameLine, BracketSpacing, Expand, IndentStyle, IndentWidth,
-    LineEnding, LineWidth, QuoteStyle,
+    AttributePosition, BracketSameLine, BracketSpacing, DelimiterSpacing, Expand, IndentStyle,
+    IndentWidth, LineEnding, LineWidth, QuoteStyle, TrailingNewline,
 };
 use biome_js_formatter::context::{
     ArrowParentheses, JsFormatOptions, OperatorLinebreak, QuoteProperties, Semicolons,
@@ -32,6 +32,8 @@ struct Common {
     line_ending: LineEnding,
     bracket_spacing: BracketSpacing,
     expand: Expand,
+    delimiter_spacing: DelimiterSpacing,
+    trailing_newline: TrailingNewline,
 }
 
 fn common(options: &Options, text: &str) -> Common {
@@ -62,6 +64,8 @@ fn common(options: &Options, text: &str) -> Common {
             Some(super::options::Expand::Never) => Expand::Never,
             _ => Expand::Auto,
         },
+        delimiter_spacing: DelimiterSpacing::from(options.delimiter_spacing.unwrap_or(false)),
+        trailing_newline: TrailingNewline::from(options.trailing_newline.unwrap_or(true)),
     }
 }
 
@@ -89,6 +93,15 @@ fn script(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
     if source.variant() == LanguageVariant::Standard && !source.is_typescript() {
         source = source.with_variant(LanguageVariant::Jsx);
     }
+    script_as(path, source, options, text)
+}
+
+pub(super) fn script_as(
+    path: &Utf8Path,
+    source: JsFileSource,
+    options: &Options,
+    text: &str,
+) -> Result<String> {
     let parser = JsParserOptions {
         parse_class_parameter_decorators: options.parameter_decorators == Some(true),
     };
@@ -102,6 +115,8 @@ fn script(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
         .with_indent_width(c.indent_width)
         .with_line_width(c.line_width)
         .with_line_ending(c.line_ending)
+        .with_trailing_newline(c.trailing_newline)
+        .with_delimiter_spacing(c.delimiter_spacing)
         .with_bracket_spacing(c.bracket_spacing)
         .with_expand(c.expand)
         .with_quote_style(quote(options.single_quote))
@@ -170,6 +185,8 @@ fn json(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
         .with_indent_width(c.indent_width)
         .with_line_width(c.line_width)
         .with_line_ending(c.line_ending)
+        .with_trailing_newline(c.trailing_newline)
+        .with_delimiter_spacing(c.delimiter_spacing)
         .with_bracket_spacing(c.bracket_spacing)
         .with_expand(c.expand)
         .with_trailing_commas(commas);
@@ -189,6 +206,9 @@ fn css(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
     if options.css_tailwind == Some(true) {
         parser = parser.allow_tailwind_directives();
     }
+    if options.css_line_comments == Some(true) {
+        parser = parser.allow_wrong_line_comments();
+    }
     let parsed = biome_css_parser::parse_css(text, source, parser);
     if parsed.has_errors() {
         bail!("biome could not parse {path}");
@@ -199,6 +219,8 @@ fn css(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
         .with_indent_width(c.indent_width)
         .with_line_width(c.line_width)
         .with_line_ending(c.line_ending)
+        .with_trailing_newline(c.trailing_newline)
+        .with_delimiter_spacing(c.delimiter_spacing)
         .with_quote_style(quote(options.single_quote));
     let formatted = biome_css_formatter::format_node(format, &parsed.syntax())?;
     Ok(formatted.print()?.into_code())
@@ -217,6 +239,7 @@ fn graphql(options: &Options, text: &str) -> Result<String> {
         .with_indent_width(c.indent_width)
         .with_line_width(c.line_width)
         .with_line_ending(c.line_ending)
+        .with_trailing_newline(c.trailing_newline)
         .with_bracket_spacing(c.bracket_spacing)
         .with_quote_style(quote(options.single_quote));
     let formatted = biome_graphql_formatter::format_node(format, &parsed.syntax())?;

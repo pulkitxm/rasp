@@ -178,6 +178,16 @@ pub(crate) struct Options {
     #[serde(skip)]
     pub(crate) css_tailwind: Option<bool>,
     #[serde(skip)]
+    pub(crate) css_line_comments: Option<bool>,
+    #[serde(skip)]
+    pub(crate) only_the_script: Option<bool>,
+    #[serde(skip)]
+    pub(crate) max_size: Option<u64>,
+    #[serde(skip)]
+    pub(crate) delimiter_spacing: Option<bool>,
+    #[serde(skip)]
+    pub(crate) trailing_newline: Option<bool>,
+    #[serde(skip)]
     pub(crate) python_markdown: bool,
     #[serde(default, deserialize_with = "saturating_width")]
     pub(crate) print_width: Option<u16>,
@@ -337,6 +347,11 @@ impl Options {
             expand,
             css_modules,
             css_tailwind,
+            css_line_comments,
+            only_the_script,
+            max_size,
+            delimiter_spacing,
+            trailing_newline,
             print_width,
             tab_width,
             use_tabs,

@@ -276,6 +276,13 @@ pub(crate) struct External {
     includes: Vec<Matcher>,
     ignores: Option<Gitignore>,
     editorconfig: bool,
+    of_biome: OfBiome,
+}
+
+#[derive(Debug, Default)]
+struct OfBiome {
+    editorconfig: Option<EditorConfig>,
+    formats_whole_components: bool,
 }
 
 impl External {
@@ -292,11 +299,44 @@ impl External {
                 .fold(true, |enabled, layer| layer.enabled.unwrap_or(enabled))
     }
 
+    fn is_component(path: &Path) -> bool {
+        path.extension().is_some_and(|ext| {
+            ["vue", "svelte", "astro"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+    }
+
+    fn formats_only_scripts_of(&self, path: &Path, group: Group) -> bool {
+        self.origin == Origin::Biome
+            && matches!(group, Group::Html | Group::Svelte)
+            && Self::is_component(path)
+            && !self.of_biome.formats_whole_components
+    }
+
+    fn formats_the_script_of(&self, path: &Path, group: Group) -> bool {
+        cfg!(feature = "js")
+            && self.formats_only_scripts_of(path, group)
+            && self.enabled_for(path, Group::Script)
+    }
+
+    fn indents_scripts(&self, path: &Path) -> bool {
+        self.layers
+            .iter()
+            .filter(|layer| layer.applies(path, Group::Html))
+            .filter_map(|layer| layer.options.vue_indent_script_and_style)
+            .next_back()
+            == Some(true)
+    }
+
     fn biome_formats(&self, path: &Path, group: Group) -> bool {
         let css_file = path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("css"));
-        biome_formats(group) && (group != Group::Css || css_file) && self.enabled_for(path, group)
+        biome_formats(group)
+            && (group != Group::Css || css_file)
+            && !self.formats_only_scripts_of(path, group)
+            && self.enabled_for(path, group)
     }
 }
 
@@ -716,7 +756,25 @@ impl Resolver {
         found
     }
 
-    pub(crate) fn resolve(&self, path: &Path, group: Group) -> Result<Resolved> {
+    pub(crate) fn resolve_file(&self, path: &Path, group: Group) -> Result<Resolved> {
+        let mut found = self.resolve(path, group)?;
+        if !found.skip
+            && let Some(limit) = found.options.max_size
+            && std::fs::metadata(path).is_ok_and(|file| file.len() > limit)
+        {
+            found.skip = true;
+            let config = found.source.as_deref().unwrap_or(path);
+            self.warn(format!(
+                "{} is larger than the {limit} bytes of `files.maxSize` in {} and is not formatted",
+                path.display(),
+                config.display()
+            ));
+        }
+        Ok(found)
+    }
+
+    pub(crate) fn resolve(&self, path: &Path, kind: Group) -> Result<Resolved> {
+        let mut group = kind;
         let mut options = Options::default();
         if group == Group::Python {
             options.print_width = Some(88);
@@ -739,6 +797,12 @@ impl Resolver {
                 other => other,
             },
         };
+        let is_a_script = external
+            .as_ref()
+            .is_some_and(|external| external.formats_the_script_of(path, group));
+        if is_a_script {
+            group = Group::Script;
+        }
         let mut skip = false;
         let mut origin = Origin::Defaults;
         let mut source = None;
@@ -759,7 +823,7 @@ impl Resolver {
                 .iter()
                 .flat_map(|external| external.path.ancestors().skip(1));
             let configs = match origin {
-                Origin::Biome => above.next().and_then(read).into_iter().collect(),
+                Origin::Biome => Arc::default(),
                 Origin::Oxfmt => above.find_map(read).into_iter().collect(),
                 Origin::Defaults | Origin::Prettier => self.editorconfigs(dir),
             };
@@ -769,15 +833,31 @@ impl Resolver {
             if external.origin == Origin::Biome && !biome_formats(group) {
                 skip = true;
             }
-            for layer in external
+            let own = external.of_biome.editorconfig.as_ref();
+            if let Some(own) = own {
+                options.layer(&biome_editorconfig(&own.for_every_file()));
+            }
+            let (overrides, layers): (Vec<&Layer>, Vec<&Layer>) = external
                 .layers
                 .iter()
                 .filter(|layer| layer.applies(path, group))
-            {
+                .partition(|layer| layer.matcher.is_some());
+            for layer in layers {
+                options.layer(&layer.options);
+            }
+            if let Some(own) = own {
+                options.layer(&biome_editorconfig(&own.for_some_files(path)));
+            }
+            for layer in overrides {
                 options.layer(&layer.options);
             }
             skip |= group == Group::Svelte && options.svelte == Some(false);
             skip |= !external.enabled_for(path, group);
+            skip |= external.formats_only_scripts_of(path, group);
+            if is_a_script {
+                options.only_the_script = Some(true);
+                skip |= external.indents_scripts(path);
+            }
         }
         if let Some(rasp) = self.rasp_for(path)? {
             options.layer(&rasp.global);
@@ -949,6 +1029,108 @@ fn editorconfig_options(path: &Path, configs: &[Arc<EditorConfig>], unlimited: b
         },
         ..Options::default()
     }
+}
+
+fn biome_editorconfig(found: &editorconfig::Properties<'_>) -> Options {
+    let mut options = Options::default();
+    for (key, value) in found {
+        _ = set_from_editorconfig(&mut options, key, value);
+    }
+    options
+}
+
+fn set_from_editorconfig(options: &mut Options, key: &str, value: &str) -> bool {
+    let value = value.to_ascii_lowercase();
+    match (key, value.as_str()) {
+        ("indent_style", "space") => options.use_tabs = Some(false),
+        ("indent_style", "tab" | "unset") => options.use_tabs = Some(true),
+        ("indent_size", "unset") => options.tab_width = Some(2),
+        ("indent_size", "tab") => options.tab_width = Some(4),
+        ("indent_size", size) => {
+            let size = size.parse().ok().filter(|size| *size <= 24);
+            options.tab_width = size;
+            return size.is_some();
+        }
+        ("end_of_line", "lf" | "unset") => options.end_of_line = Some(EndOfLine::Lf),
+        ("end_of_line", "crlf") => options.end_of_line = Some(EndOfLine::Crlf),
+        ("end_of_line", "cr") => options.end_of_line = Some(EndOfLine::Cr),
+        ("insert_final_newline", "true" | "unset") => options.trailing_newline = Some(true),
+        ("insert_final_newline", "false") => options.trailing_newline = Some(false),
+        ("indent_style" | "end_of_line" | "insert_final_newline", _) => return false,
+        _ => {}
+    }
+    true
+}
+
+fn root_biome(dir: &Path) -> Option<PathBuf> {
+    let mut configs = dir
+        .ancestors()
+        .skip(1)
+        .flat_map(|dir| BIOME_FILES.iter().map(move |name| dir.join(name)))
+        .filter(|path| path.is_file());
+    configs.find(|path| !is_nested(&own_settings(path)))
+}
+
+fn own_settings(path: &Path) -> Value {
+    let text = crate::engine::read_text(path).ok();
+    text.and_then(|text| json5::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn extends_the_root(own: &Value) -> bool {
+    strings(own.get("extends"))
+        .iter()
+        .any(|parent| parent == "//")
+}
+
+fn is_nested(own: &Value) -> bool {
+    own.get("root").and_then(Value::as_bool) == Some(false) || extends_the_root(own)
+}
+
+fn editorconfig_of_biome(
+    path: &Path,
+    dir: &Path,
+    settings: &Value,
+    notes: &mut Vec<String>,
+) -> Option<EditorConfig> {
+    let is_on = |settings: &Value| {
+        settings
+            .pointer("/formatter/useEditorconfig")
+            .and_then(Value::as_bool)
+            == Some(true)
+    };
+    let own = own_settings(path);
+    let home = if extends_the_root(&own) {
+        let root = root_biome(dir)?;
+        if !read_biome(&root, &mut Vec::new()).is_ok_and(|settings| is_on(&settings)) {
+            return None;
+        }
+        root.parent()?.to_path_buf()
+    } else if is_nested(&own) || !is_on(settings) {
+        return None;
+    } else {
+        dir.to_path_buf()
+    };
+    let file = home.join(".editorconfig");
+    if !file.is_file() {
+        return None;
+    }
+    let Some(config) = EditorConfig::read(&file) else {
+        notes.push(format!(
+            "{} has a line that is not a setting, so it is not followed",
+            file.display()
+        ));
+        return None;
+    };
+    for (key, value) in config.all() {
+        if !set_from_editorconfig(&mut Options::default(), key, value) {
+            notes.push(format!(
+                "`{key} = {value}` in {} is not a valid setting and is not followed",
+                file.display()
+            ));
+        }
+    }
+    Some(config.beside(dir))
 }
 
 fn load(path: &Path, notes: &mut Vec<String>) -> Result<Option<External>> {
@@ -1188,6 +1370,7 @@ fn prettier(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> 
         includes: Vec::new(),
         ignores: None,
         editorconfig: true,
+        of_biome: OfBiome::default(),
     }
 }
 
@@ -1220,6 +1403,7 @@ fn oxfmt(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
         includes: Vec::new(),
         ignores: Some(ignores.build()?),
         editorconfig: true,
+        of_biome: OfBiome::default(),
     })
 }
 
@@ -1294,22 +1478,31 @@ fn read_biome(path: &Path, seen: &mut Vec<PathBuf>) -> Result<Value> {
     let mut merged = Value::Object(Map::new());
     for parent in strings(value.get("extends")) {
         let parent_path = if parent == "//" {
-            dir.ancestors()
-                .skip(1)
-                .flat_map(|d| BIOME_FILES.iter().map(move |n| d.join(n)))
-                .find(|p| p.is_file())
+            root_biome(dir)
         } else {
             Some(dir.join(&parent)).filter(|p| p.is_file())
         };
         if let Some(parent_path) = parent_path {
-            deep_merge(&mut merged, read_biome(&parent_path, seen)?);
+            merge_biome(&mut merged, read_biome(&parent_path, seen)?);
         }
     }
     if let Some(object) = value.as_object_mut() {
         drop(object.remove("extends"));
     }
-    deep_merge(&mut merged, value);
+    merge_biome(&mut merged, value);
     Ok(merged)
+}
+
+fn merge_biome(base: &mut Value, over: Value) {
+    let overrides = |value: &Value| value.get("overrides").and_then(Value::as_array).cloned();
+    let joined = overrides(base).zip(overrides(&over));
+    deep_merge(base, over);
+    if let Some((mut all, own)) = joined
+        && let Some(base) = base.as_object_mut()
+    {
+        all.extend(own);
+        drop(base.insert("overrides".to_owned(), Value::Array(all)));
+    }
 }
 
 fn deep_merge(base: &mut Value, over: Value) {
@@ -1337,8 +1530,17 @@ fn biome_options(
     let number = |key: &str| map.get(key).and_then(Value::as_u64);
     for key in map.keys() {
         match key.as_str() {
-            "enabled" | "includes" | "include" | "ignore" | "useEditorconfig"
-            | "formatWithErrors" => {}
+            "enabled" | "includes" | "include" | "ignore" | "useEditorconfig" => {}
+            "formatWithErrors" => {
+                if flag(key) == Some(true) {
+                    notes.push(
+                        "biome option `formatWithErrors` is not followed; a file with a syntax error stays as it is"
+                            .to_owned(),
+                    );
+                }
+            }
+            "delimiterSpacing" => options.delimiter_spacing = flag(key),
+            "trailingNewline" => options.trailing_newline = flag(key),
             "indentStyle" => options.use_tabs = text(key).map(|v| v == "tab"),
             "indentWidth" | "indentSize" => {
                 options.tab_width = number(key).and_then(|v| u8::try_from(v).ok());
@@ -1460,7 +1662,11 @@ fn biome_layers(
             .map(|(dir, patterns)| Matcher::new(dir, patterns, true).map(Files::Rasp))
             .transpose()
     };
-    let (options, enabled) = biome_options(entry.get("formatter"), false, notes);
+    let (mut options, enabled) = biome_options(entry.get("formatter"), false, notes);
+    options.max_size = entry
+        .get("files")
+        .and_then(|files| files.get("maxSize"))
+        .and_then(Value::as_u64);
     layers.push(Layer {
         groups: None,
         matcher: build(matcher)?,
@@ -1472,6 +1678,17 @@ fn biome_layers(
         let (mut options, mut enabled) = biome_options(formatter, *section == "json", notes);
         let parser = entry.get(*section).and_then(|s| s.get("parser"));
         let flag = |key: &str| parser.and_then(|p| p.get(key)).and_then(Value::as_bool);
+        if *section == "html" && enabled == Some(true) {
+            notes.push(
+                "biome option `html.formatter.enabled`: rasp formats HTML in the style of Prettier, which differs from the HTML formatter of Biome, and leaves the scripts of Vue files alone with `experimentalFullSupportEnabled`"
+                    .to_owned(),
+            );
+        } else if *section == "html" && options.vue_indent_script_and_style == Some(true) {
+            notes.push(
+                "biome option `html.formatter.indentScriptAndStyle` is not followed; the scripts in Vue, Svelte and Astro files stay as they are"
+                    .to_owned(),
+            );
+        }
         match *section {
             "javascript" => {
                 options.parameter_decorators = flag("unsafeParameterDecoratorsEnabled");
@@ -1483,6 +1700,7 @@ fn biome_layers(
             "css" => {
                 options.css_modules = flag("cssModules");
                 options.css_tailwind = flag("tailwindDirectives");
+                options.css_line_comments = flag("allowWrongLineComments");
             }
             _ => {}
         }
@@ -1533,11 +1751,11 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
             includes.push(Matcher::new(dir, &patterns, true)?);
         }
     }
-    let editorconfig = root
-        .get("formatter")
-        .and_then(|f| f.get("useEditorconfig"))
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let whole = value.pointer("/html/experimentalFullSupportEnabled");
+    let of_biome = OfBiome {
+        editorconfig: editorconfig_of_biome(path, dir, value, notes),
+        formats_whole_components: whole.and_then(Value::as_bool) == Some(true),
+    };
     Ok(External {
         origin: Origin::Biome,
         path: path.to_path_buf(),
@@ -1550,6 +1768,7 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
         layers,
         includes,
         ignores: None,
-        editorconfig,
+        editorconfig: false,
+        of_biome,
     })
 }
