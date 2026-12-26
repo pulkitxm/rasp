@@ -39,6 +39,7 @@ mod diagnostics;
 mod diffs;
 mod discover;
 mod findings;
+pub mod kept;
 mod linked;
 mod logging;
 pub mod notebook;
