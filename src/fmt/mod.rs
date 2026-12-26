@@ -697,6 +697,7 @@ pub(crate) struct Report {
     pub(crate) changed: Vec<Changed>,
     pub(crate) failed: Vec<Failed>,
     pub(crate) more_failed: usize,
+    pub(crate) broken_configs: usize,
     pub(crate) skipped: Vec<Skipped>,
     pub(crate) files: usize,
     pub(crate) duration: Duration,
@@ -726,6 +727,7 @@ impl Report {
             FileOutcome::Failed(failed) => self.failed.push(failed),
             FileOutcome::Config(config) => {
                 if broken.insert(config.path.clone()) {
+                    self.broken_configs += 1;
                     self.failed.push(Failed {
                         path: engine::relative(root, &config.path),
                         message: config.reason,

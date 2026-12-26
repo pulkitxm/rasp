@@ -10,6 +10,8 @@ pub(crate) const VARIABLE: &str = "RASP_STRICT";
 pub(crate) const SKIPPED_FILE: &str = "RASP_SKIPPED_FILE";
 pub(crate) const REFUSED: &str = "strict mode: ";
 const NAMED: usize = 20;
+const WAY_OUT: &str =
+    "to leave a file out on purpose, add it to `exclude` under [files] in rasp.toml";
 
 pub(crate) fn requested(flag: bool, configured: bool) -> bool {
     flag || configured || environment()
@@ -69,6 +71,11 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
         }
     }
     Ok(fails)
+}
+
+pub(crate) fn name_the_way_out() -> Result<()> {
+    writeln!(rasp_write::stderr().lock(), "{WAY_OUT}")?;
+    Ok(())
 }
 
 fn count_were(count: usize) -> String {

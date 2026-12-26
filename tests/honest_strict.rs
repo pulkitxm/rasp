@@ -74,6 +74,28 @@ impl Project {
 const UNREADABLE_TEXT: &[u8] = b"const a = '\0';\n";
 
 #[test]
+fn a_file_that_fails_a_format_check_comes_with_the_way_to_leave_it_out() {
+    let project = Project::new(&[]);
+    let advice = "to leave a file out on purpose, add it to `exclude` under [files] in rasp.toml";
+    let check = ["fmt", "--check"];
+    for text in [&b"const a = '\xe9';\n"[..], b"const = 1;\n"] {
+        project.write("a.js", text);
+        let ran = project.rasp(&check);
+        assert_eq!(ran.code, Some(2), "{}", ran.both());
+        assert_eq!(ran.stderr.matches(advice).count(), 1, "{}", ran.both());
+    }
+    project.write("rasp.toml", b"[files]\nexclude = [\"a.js\"]\n");
+    let ran = project.rasp(&check);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(!ran.stderr.contains(advice), "{}", ran.both());
+    project.write(".rubocop.yml", b"require: rubocop-unknown-gem\n");
+    project.write("a.rb", b"# frozen_string_literal: true\n");
+    let ran = Project::ran(project.command(&check).env("PATH", ""));
+    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert!(!ran.stderr.contains(advice), "{}", ran.both());
+}
+
+#[test]
 fn a_skipped_file_gets_no_green_tick_and_fails_a_format_check_or_a_strict_run() {
     let project = Project::new(&[("nul.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
     for (command, code) in [(&["fmt", "--check"][..], 2), (&["fmt"], 0), (&["check"], 0)] {
