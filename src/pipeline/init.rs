@@ -13,9 +13,32 @@ fn action_ref() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
-pub(crate) fn workflow(pipeline: &str, reusable: bool) -> String {
+fn default_branch(root: &Path) -> String {
+    std::process::Command::new("git")
+        .args(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])
+        .current_dir(root)
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .and_then(|name| {
+            name.trim()
+                .strip_prefix("refs/remotes/origin/")
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "main".to_owned())
+}
+
+pub(crate) fn workflow(pipeline: &str, reusable: bool, branch: &str) -> String {
     let version = action_ref();
-    let header = "name: rasp\n\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n\n";
+    let branch = if branch == "main" {
+        branch.to_owned()
+    } else {
+        format!("{branch:?}")
+    };
+    let header = format!(
+        "name: rasp\n\non:\n  pull_request:\n  push:\n    branches: [{branch}]\n\npermissions:\n  contents: read\n\n"
+    );
     if reusable {
         return format!(
             "{header}jobs:\n  rasp:\n    uses: pulkitxm/rasp/.github/workflows/rasp.yml@{version}\n    with:\n      pipeline: {pipeline}\n      version: {version}\n"
@@ -67,7 +90,8 @@ pub(crate) fn run(
             }
             std::fs::create_dir_all(&dir)
                 .with_context(|| format!("cannot create {}", dir.display()))?;
-            let text = workflow(pipeline, reusable);
+            let branch = default_branch(root);
+            let text = workflow(pipeline, reusable, &branch);
             if force {
                 crate::write::replace(&path, text)
             } else {
@@ -78,7 +102,7 @@ pub(crate) fn run(
             crate::footer::say("Wrote .github/workflows/rasp.yml");
             writeln!(
                 out,
-                ".github/workflows/rasp.yml: runs `rasp run {pipeline}` on pull requests and pushes to main{}",
+                ".github/workflows/rasp.yml: runs `rasp run {pipeline}` on pull requests and pushes to {branch}{}",
                 if reusable {
                     " through the reusable workflow"
                 } else {
