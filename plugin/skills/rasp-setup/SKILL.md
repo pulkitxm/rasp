@@ -54,7 +54,7 @@ rasp hooks install
 rasp hooks list
 ```
 
-When `rasp hooks install` stops because `.git/hooks` already holds a script that is not from rasp, look at the script first and move what is still needed into `rasp.toml`. Then run `rasp hooks install --force`, which replaces it and keeps it as `.old`.
+When `.git/hooks` already holds a script that is not from rasp, such as one that husky, pre-commit or lefthook wrote, `rasp hooks install` keeps it and names it, and the hook of rasp does not run. Run `rasp hooks install --force` then: it keeps the old script beside the new one with the ending `.pre-rasp`.
 
 ## 6. Move CI
 

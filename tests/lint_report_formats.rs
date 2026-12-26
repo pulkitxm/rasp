@@ -95,7 +95,8 @@ fn every_format_of_one_engine_gives_one_report_for_every_language() {
             let output = lint(dir.path(), &["--output-format", format]);
             let text = printed(&output);
             let label = format!("{format} of {files:?}:\n{text}\n{}", told(&output));
-            assert_eq!(output.status.code(), Some(1), "{label}");
+            let code = i32::from(files.contains(&PYTHON));
+            assert_eq!(output.status.code(), Some(code), "{label}");
             assert!(!label.contains("not a known format"), "{label}");
             for (path, _) in files {
                 assert!(text.contains(path), "{path} is missing in {label}");
@@ -129,7 +130,7 @@ fn a_format_of_ruff_reports_a_project_without_python() {
         for flag in ["--output-format", "--format", "-f"] {
             let output = lint(dir.path(), &[flag, format]);
             let text = printed(&output);
-            assert_eq!(output.status.code(), Some(1), "{text}{}", told(&output));
+            assert_eq!(output.status.code(), Some(0), "{text}{}", told(&output));
             assert!(text.contains("web.js"), "{flag} {format}: {text}");
             assert!(text.contains("no-debugger"), "{flag} {format}: {text}");
         }

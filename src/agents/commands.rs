@@ -45,7 +45,7 @@ pub(super) fn tools() -> Vec<Value> {
                     "paths": paths_schema(),
                     "changed": changed,
                     "fix": { "type": "boolean", "description": "Write safe fixes to the files", "default": false },
-                    "dry_run": { "type": "boolean", "description": "Return the diff of the safe fixes without writing files, also when `fix` is set. clippy's fixes are shown before it is known whether the crate still compiles with them", "default": false }
+                    "dry_run": { "type": "boolean", "description": "Return the diff of the safe fixes without writing files, also when `fix` is set. For Rust it is the first round of clippy's fixes, before it is known whether the crate still compiles with them", "default": false }
                 },
                 "additionalProperties": false
             },
