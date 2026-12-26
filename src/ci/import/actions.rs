@@ -145,10 +145,20 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
     let short = lower
         .split_once('/')
         .map_or(lower.as_str(), |(_, short)| short);
-    if short.contains("checkout") || short.contains("cache") {
+    if only_fetches(short) {
         return Action::Skip;
     }
-    if lower == "taiki-e/install-action" {
+    if lower == "awalsh128/cache-apt-pkgs-action" {
+        let packages = with("packages").unwrap_or_default();
+        return Action::Tool(
+            Vec::from_iter(packages.split_whitespace()).join(" and "),
+            None,
+        );
+    }
+    if matches!(
+        lower.as_str(),
+        "taiki-e/install-action" | "taiki-e/cache-cargo-install-action"
+    ) {
         let tools = with("tool").unwrap_or_else(|| version.to_owned());
         return Action::Tool(tools.replace(',', " and "), None);
     }
@@ -168,9 +178,37 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
         return Action::Tool("rust".to_owned(), with("toolchain"));
     }
     if let Some((_, tool)) = short.split_once("setup-") {
-        return Action::Tool(tool.trim_end_matches("-action").to_owned(), None);
+        let tool = tool.trim_end_matches("-action");
+        return Action::Tool(tool.trim_start_matches("cached-").to_owned(), None);
     }
     Action::Unknown
+}
+
+fn only_fetches(name: &str) -> bool {
+    const DOES_MORE: &[&str] = &[
+        "apt",
+        "build",
+        "clean",
+        "clear",
+        "delete",
+        "deploy",
+        "install",
+        "invalidate",
+        "pkgs",
+        "publish",
+        "purge",
+        "release",
+        "run",
+        "sdist",
+        "setup",
+        "test",
+        "upload",
+    ];
+    let has = |wanted: &[&str]| {
+        name.split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|part| wanted.contains(&part))
+    };
+    has(&["cache", "caching", "checkout"]) && !has(DOES_MORE)
 }
 
 fn installs_of(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Vec<Step> {

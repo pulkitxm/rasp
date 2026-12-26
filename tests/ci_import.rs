@@ -2850,3 +2850,41 @@ fn a_workflow_that_nothing_imported_calls_is_named() {
     assert!(said.contains(wanted), "{said}");
     assert!(!said.contains("called.yml: "), "{said}");
 }
+
+#[test]
+fn an_action_with_cache_or_checkout_in_its_name_is_not_passed_over() {
+    let dir = project(".");
+    let root = dir.path();
+    let uses = |name: &str, with: &str| {
+        let steps = format!("      - uses: {name}@v1\n{with}      - run: cargo test\n");
+        write(root, CI, &job(&steps));
+        ok(root, &["ci", "import"])
+    };
+    for name in [
+        "example/purge-cdn-cache",
+        "example/checkout-deploy",
+        "example/checkout-python-sdist",
+        "example/test-and-cache",
+    ] {
+        let said = uses(name, "");
+        assert!(said.contains(&format!("docs / {name}: ")), "{said}");
+    }
+    for name in [
+        "example/checkout",
+        "example/rust-cache",
+        "example/cache/save",
+    ] {
+        let said = uses(name, "");
+        assert!(!said.contains(&format!("docs / {name}: ")), "{said}");
+    }
+    let said = uses(
+        "taiki-e/cache-cargo-install-action",
+        "        with: {tool: cargo-hack}\n",
+    );
+    assert!(said.contains("cargo-hack"), "{said}");
+    let said = uses(
+        "awalsh128/cache-apt-pkgs-action",
+        "        with: {packages: libfoo-dev graphviz}\n",
+    );
+    assert!(said.contains("graphviz"), "{said}");
+}
