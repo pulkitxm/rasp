@@ -1051,7 +1051,7 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   rasp does not choose a dialect, because a wrong one would change the string. The
   file fails and is named.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
-  one name with a quote in it, as two names, and `mysql` does so with `` `a``b` ``. rasp does not choose them for such
+  one name with a quote in it, as two names, and `mysql` does so with ``` `a``b` ```. rasp does not choose them for such
   a file. When the dialect is set, rasp reads such a name as one, so that `AL02` does
   not put `AS` into it.
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
