@@ -8,6 +8,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 const FOR_EVERYTHING_ELSE: u64 = 32 << 20;
 const FOR_EACH_THREAD: u64 = 256 << 10;
 const FOR_THE_WORK_OF_A_THREAD: u64 = 8 << 20;
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const LEAST_STACK: u64 = 12 << 20;
 const LEAST_TO_START: u64 = if cfg!(debug_assertions) { 24 } else { 12 } << 20;
 const LEAST_TO_READ: u64 = 4 << 20;

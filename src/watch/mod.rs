@@ -186,6 +186,7 @@ struct Session<'a> {
 }
 
 pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
+    rasp_write::has_space_to_work("rasp watch", 64)?;
     rasp_write::start_workers(None)?;
     let (send, receive) = channel();
     let stop = send.clone();
