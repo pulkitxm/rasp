@@ -298,3 +298,22 @@ fn a_push_checks_what_only_a_merge_changed() {
     let said = passes(&pushed);
     assert!(said.contains("files: c.txt\n"), "{said}");
 }
+
+#[test]
+fn an_amended_commit_names_the_files_that_it_changed() {
+    let project = project("post-rewrite", "echo files: {files}");
+    project.put("a.txt", "1\n");
+    project.save();
+    project.put("b.txt", "1\n");
+    drop(project.git(&["add", "b.txt"]));
+    let amend = ["commit", "-q", "--amend", "-m", "next"];
+    let said = passes(&run(project.path(), "git", &amend));
+    assert!(said.contains("files: b.txt\n"), "{said}");
+    project.put("d.txt", "1\n");
+    project.save();
+    drop(project.git(&["reset", "-q", "--hard", "HEAD^"]));
+    project.put("c.txt", "1\n");
+    drop(project.git(&["add", "c.txt"]));
+    let said = passes(&run(project.path(), "git", &amend));
+    assert!(said.contains("files: c.txt\n"), "{said}");
+}
