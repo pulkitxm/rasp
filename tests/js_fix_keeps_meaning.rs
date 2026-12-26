@@ -335,3 +335,12 @@ fn a_name_is_put_in_a_selector_as_it_is() {
         "document.querySelectorAll('.a\u{a0}b');\n"
     );
 }
+
+#[test]
+fn the_end_of_the_statement_before_an_empty_export_stays() {
+    let rule = "unicorn/require-module-specifiers";
+    assert_eq!(
+        fixed_by(rule, "a.js", "import a from 'a'\nexport {};(b || a)()\n"),
+        "import a from 'a'\n;(b || a)()\n"
+    );
+}
