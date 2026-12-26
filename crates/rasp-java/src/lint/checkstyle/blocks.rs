@@ -330,6 +330,11 @@ fn empty_catch(file: &File<'_>, found: &mut Vec<Finding>) {
     }
 }
 
+fn is_null(file: &File<'_>, label: Id) -> bool {
+    let node = &file.ast[label];
+    file.text(node.start, node.end) == "null"
+}
+
 fn missing_switch_default(file: &File<'_>, found: &mut Vec<Finding>) {
     for (_, node) in file.nodes() {
         let Data::Switch { cases, .. } = &node.data else {
@@ -341,6 +346,7 @@ fn missing_switch_default(file: &File<'_>, found: &mut Vec<Finding>) {
                     || labels
                         .iter()
                         .any(|label| !matches!(file.data(*label), Data::ConstantCaseLabel { .. }))
+                    || labels.first().is_some_and(|label| is_null(file, *label))
             }
             _ => false,
         });
