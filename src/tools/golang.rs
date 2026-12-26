@@ -12,7 +12,7 @@ use super::missing::Absent;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
-use module::{Module, Tidied, WithCgo, built_files, stay_offline, tidy, vet};
+use module::{Module, Tidied, WithCgo, built_files, stay_offline, stay_with_this_go, tidy, vet};
 use vet_output::Missing;
 
 mod module;
@@ -168,6 +168,7 @@ fn platform(go: Option<&Path>, root: &Path) -> rasp_go::Platform {
         .and_then(|go| {
             let mut command = Command::new(go);
             stay_offline(&mut command);
+            stay_with_this_go(&mut command);
             command
                 .arg("env")
                 .args(NAMES)

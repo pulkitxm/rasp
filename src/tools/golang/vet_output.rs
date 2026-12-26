@@ -80,6 +80,12 @@ pub(super) fn is_not_downloaded(message: &str) -> bool {
     NOT_DOWNLOADED.iter().any(|sign| message.contains(sign))
 }
 
+pub(super) fn too_old_go(message: &str) -> Option<&str> {
+    let (_, rest) = message.split_once("(running go ")?;
+    let (version, _) = rest.split_once("; GOTOOLCHAIN=local)")?;
+    Some(version)
+}
+
 pub(super) fn is_outside_workspace(message: &str) -> bool {
     message.contains("go.work") && message.contains("does not contain modules listed")
 }
@@ -308,7 +314,7 @@ pub(super) fn read(stdout: &str, stderr: &str) -> Output {
 
 #[cfg(test)]
 mod tests {
-    use super::{Missing, Output, is_outside_workspace, read};
+    use super::{Missing, Output, is_outside_workspace, read, too_old_go};
 
     fn errors(output: &Output) -> Vec<(String, &str)> {
         output
@@ -419,6 +425,7 @@ mod tests {
         );
         assert_eq!(errors(&output), []);
         let toolchain = "go: go.mod requires go >= 1.99 (running go 1.22.0; GOTOOLCHAIN=local)\n";
+        assert_eq!(too_old_go(toolchain), Some("1.22.0"));
         assert!(
             read("", toolchain)
                 .missing

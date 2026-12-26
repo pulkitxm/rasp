@@ -1103,6 +1103,43 @@ fn a_folder_that_go_refuses_is_not_taken_for_another_of_that_name() {
 
 #[cfg(unix)]
 #[test]
+fn a_newer_go_that_was_downloaded_before_is_used() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tools = empty();
+    let go = tools.path().join("go");
+    let script = r#"#!/bin/sh
+if [ "$GOTOOLCHAIN" = local ]; then
+  echo 'go: go.mod requires go >= 1.99.1 (running go 1.24.13; GOTOOLCHAIN=local)' >&2
+  exit 1
+fi
+case "$1" in
+version) echo "go version $FOUND linux/amd64" ;;
+vet) printf '{"example.com/app": {"printf": [{"posn": "%s/a.go:3:2", "message": "a call"}]}}\n' "$PWD" ;;
+list) printf '{"Dir": "%s", "GoFiles": ["a.go"]}\n' "$PWD" ;;
+esac
+"#;
+    std::fs::write(&go, script).unwrap();
+    std::fs::set_permissions(&go, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.99.1\n"),
+        ("a.go", "package app\n\nfunc f() {}\n"),
+    ]);
+    let lint = |found: &str| project.lint(&[("RASP_GO", &go), ("FOUND", Path::new(found))]);
+    let report = lint("go1.99.1");
+    assert_eq!(report.rules, ["a.go:3 govet/printf"], "{}", report.stderr);
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+    let report = lint("go1.24.13");
+    assert_eq!(report.code, Some(2), "{}", report.stderr);
+    assert!(
+        report.stderr.contains("needs a newer Go than the one here"),
+        "{}",
+        report.stderr
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn no_go_command_may_use_the_network() {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -1136,6 +1173,7 @@ fn no_go_command_may_use_the_network() {
             "env off none * local",
             "list off none * local",
             "mod off none * local",
+            "version off none * auto",
             "vet off none * local"
         ]
         .into()
