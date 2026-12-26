@@ -26,6 +26,7 @@ const FORMATTED: &[(&str, &str)] = &[
     ("a.ts", "non_null_member_chain"),
     ("a.ts", "non_null_members_after_a_call"),
     ("a.ts", "non_null_members_of_a_long_left_side"),
+    ("a.kt", "unsorted_imports"),
     ("a.md", "alternating_lists"),
     ("a.md", "open_cdata"),
     ("a.md", "open_declarations"),
@@ -81,7 +82,10 @@ const LINTED: &[(&str, &str)] = &[
     ("a.js", "label_loops"),
     ("a.js", "parameters"),
     ("a.js", "unused_functions"),
+    ("a.kt", "backing_properties"),
     ("a.kt", "calls_one_line"),
+    ("a.kt", "functions"),
+    ("a.kt", "kept_directives"),
     ("a.kt", "lambdas_one_line"),
     ("a.ts", "generics"),
 ];

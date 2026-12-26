@@ -80,8 +80,8 @@ fn is_private(tree: &Tree, node: Node) -> bool {
         })
 }
 
-fn declarations(tree: &Tree, root: Node, only: Option<Kind>) -> Vec<(Kind, &str)> {
-    let mut found = Vec::new();
+fn only_declaration(tree: &Tree, root: Node, only: Option<Kind>) -> Option<(Kind, &str)> {
+    let mut found = None;
     for node in tree.children(root) {
         let kind = tree.kind(node);
         if only.is_some_and(|only| only != kind) || is_private(tree, node) {
@@ -89,8 +89,8 @@ fn declarations(tree: &Tree, root: Node, only: Option<Kind>) -> Vec<(Kind, &str)
         }
         if let Some(identifier) = tree.find_child(node, IDENTIFIER) {
             let declaration = (kind, without_backticks(tree.leaf_text(identifier)));
-            if !found.contains(&declaration) {
-                found.push(declaration);
+            if *found.get_or_insert(declaration) != declaration {
+                return None;
             }
         }
     }
@@ -113,7 +113,7 @@ fn has_unrelated_declaration(tree: &Tree, root: Node, class: &str) -> bool {
 }
 
 fn violation(tree: &Tree, root: Node, file: &str) -> Option<String> {
-    if let [(_, class)] = declarations(tree, root, Some(CLASS))[..] {
+    if let Some((_, class)) = only_declaration(tree, root, Some(CLASS)) {
         if !has_unrelated_declaration(tree, root, class) {
             return (file != class).then(|| {
                 format!(
@@ -121,7 +121,8 @@ fn violation(tree: &Tree, root: Node, file: &str) -> Option<String> {
                 )
             });
         }
-    } else if let [(OBJECT_DECLARATION | TYPEALIAS, name)] = declarations(tree, root, None)[..] {
+    } else if let Some((OBJECT_DECLARATION | TYPEALIAS, name)) = only_declaration(tree, root, None)
+    {
         let name = pascal_case(name);
         return (file != name).then(|| {
             format!(

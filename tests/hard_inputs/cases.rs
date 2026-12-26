@@ -2058,10 +2058,31 @@ pub(crate) const WIDE: &[Case] = &[
     many("a.kt", "open_comments", "", "/* ", ""),
     many(
         "a.kt",
+        "unsorted_imports",
+        "package a\n\n",
+        "import a.b§.C  // ktlint-disable no-wildcard-imports\n",
+        "\nval a = 1\n",
+    ),
+    many(
+        "a.kt",
+        "backing_properties",
+        "package a\n\nclass A {\n",
+        "    private val _a§ = 1\n    val a§ get() = _a§\n",
+        "}\n",
+    ),
+    many(
+        "a.kt",
         "calls_one_line",
         "package a\n\nfun f() { ",
         "a(1); ",
         "}\n",
+    ),
+    many(
+        "a.kt",
+        "kept_directives",
+        "package a\n\n",
+        "/* ktlint-disable no-multi-spaces */\nval a§  = 1\n\n/* ktlint-enable no-multi-spaces */\n\nval b§  = 1\n\n",
+        "",
     ),
     many(
         "a.kt",
