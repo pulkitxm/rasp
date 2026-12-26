@@ -2489,6 +2489,10 @@ and leaves the dependency checks out. Test: `tests/deadcode_deptry.rs`.
 deptry also skips notebook cells whose `source` is one string instead of a list
 of lines. rasp reads both forms.
 
+## Dead code: a fix keeps files that other files name
+
+`knip --fix --allow-remove-files` deletes every file that no import reaches, also when a `Dockerfile`, a `Makefile`, a shell script or a workflow starts it. rasp still reports such a file, but keeps it, says which files it kept, and keeps the exports and dependencies that they use. It never changes a file that `[files] exclude` or `.raspignore` leaves out. Test: `tests/deadcode_held_back.rs`.
+
 ## Markdown: a pipe after two backslashes stays in its cell
 
 GitHub and markdown-it read a `|` after any backslash as part of the cell. Prettier counts the backslashes, so it splits the cell at `\\|` and puts spaces there. On GitHub the text then moves to the next column and the last cell of the row is cut off.

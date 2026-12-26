@@ -10,6 +10,7 @@ pub(crate) mod config;
 mod exports;
 pub(crate) mod fix;
 mod html;
+pub(crate) mod named;
 mod pages;
 mod parse;
 pub(crate) mod plugins;

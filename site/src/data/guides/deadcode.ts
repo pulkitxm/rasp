@@ -229,7 +229,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--allow-remove-files",
-              text: "Let `--fix` delete unused files. Without it, files are never deleted.",
+              text: "Let `--fix` delete unused files. Without it, files are never deleted. A file that [another file still names](#fixing) is kept.",
             },
           ],
         },
@@ -491,6 +491,7 @@ const guide: CommandGuide = {
             "`--fix` rewrites `package.json` with each object on its own lines, so a compact manifest comes back expanded. Run `rasp fmt package.json` afterwards if your formatter prefers another layout.",
         },
         "Unlisted dependencies, unresolved imports and Python findings are never changed. Files are deleted only with `--allow-remove-files`, and `--fix-type files --allow-remove-files` deletes them without the other JavaScript fixes. Rust fixes still apply; add `--lang js` to leave `Cargo.toml` alone.",
+        "`--fix` never changes a file that `[files] exclude` or `.raspignore` leaves out. It also keeps an unused file whose path is written in another file of the repository, for example in a `Dockerfile`, a `Makefile`, a script or a workflow, together with the files, exports and dependencies that such a file uses. rasp names what it kept: `rasp deadcode: kept 1 unused file that other files name: scripts/seed.js`. Prose, lockfiles, ignore files, `tsconfig.json` and the knip config do not count, and neither does a glob or a path that a program puts together.",
       ],
     },
     {
