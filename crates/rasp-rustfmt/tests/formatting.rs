@@ -432,7 +432,9 @@ fn a_macro_that_is_kept_leaves_the_rest_alone() {
     );
     assert_eq!(formatted(&text), text);
     let text = "fn g() {\n    m!( a => \"a\n   b\",\n c\n );\n}\n";
-    assert_eq!(formatted(text), text);
+    let moved = "fn g() {\n    m!( a => \"a\n   b\",\n    c\n    );\n}\n";
+    assert_eq!(formatted(text), moved);
+    assert_eq!(formatted(moved), moved);
 }
 
 #[test]
@@ -1042,8 +1044,9 @@ fn random_imports_keep_every_name_and_settle() {
         assert_eq!(format(&formatted, &config).unwrap(), formatted, "{text}");
         let (before, after) = (imported_paths(&text), imported_paths(&formatted));
         for path in &before {
-            let may_be_a_function =
-                !visibility.is_empty() || path.rsplit("::").next() == Some(called);
+            let names_a_crate = !path.contains("::") && granularity != "One";
+            let may_be_a_function = !visibility.is_empty() && !names_a_crate
+                || path.rsplit("::").next() == Some(called);
             assert!(
                 after.contains(path)
                     || !may_be_a_function && after.contains(&format!("{path}::self")),
@@ -1055,4 +1058,240 @@ fn random_imports_keep_every_name_and_settle() {
             assert!(before.contains(path), "{path}\n{text}{formatted}");
         }
     }
+}
+
+const COMMENTS: &str = "wrap_comments = true\nnormalize_comments = true\nmax_width = 40\n";
+
+fn assert_settles(cases: &[(&str, &str)], config: &Config) {
+    for (text, expected) in cases {
+        let formatted = format(text, config).unwrap_or_else(|error| panic!("{text}{error}"));
+        assert_eq!(formatted, *expected, "{text}");
+        assert_eq!(format(expected, config).unwrap(), *expected, "{text}");
+    }
+}
+
+#[test]
+fn a_comment_with_its_own_opener_is_wrapped() {
+    assert_settles(
+        &[
+            (
+                "fn f() {}\n//~[msrv, stable]^ ERROR the trait is not implemented for it\n",
+                "fn f() {}\n//~[msrv, stable]^ ERROR the trait is\n//~[msrv, not implemented for it\n",
+            ),
+            (
+                "fn f() {}\n//~ ERROR the trait is not implemented for it\n//~ NOTE see it\n",
+                "fn f() {}\n//~ ERROR the trait is not implemented\n//~ for it NOTE see it\n",
+            ),
+            (
+                "fn a() {} //~ ERROR it must take an argument\nfn b() {}\n//~^ ERROR the trait on this type is unsupported\n",
+                "fn a() {} //~ ERROR it must take an\n          //~ argument\nfn b() {}\n//~^ ERROR the trait on this type is\n//~^ unsupported\n",
+            ),
+            (
+                "fn f() {\n    // > one two three four five six seven\n    // > eight\n    g();\n}\n",
+                "fn f() {\n    // > one two three four five six\n    // > seven\n    // > eight\n    g();\n}\n",
+            ),
+        ],
+        &nightly(COMMENTS),
+    );
+}
+
+#[test]
+fn html_and_breaks_without_a_meaning_are_wrapped() {
+    assert_settles(
+        &[
+            (
+                "/// <div class=\"a\">\n/// One two three four five six seven eight.\n/// </div>\n///\n/// a\nfn f() {}\n",
+                "/// <div class=\"a\">\n/// One two three four five six seven\n/// eight. </div>\n///\n/// a\nfn f() {}\n",
+            ),
+            (
+                "/// One two three four five six seven eight  \n///\n/// a\nfn f() {}\n",
+                "/// One two three four five six seven\n/// eight\n///\n/// a\nfn f() {}\n",
+            ),
+        ],
+        &nightly(COMMENTS),
+    );
+    for kept in [
+        "/// <div><pre>\n/// One two three four five six seven eight.\n/// </pre></div>\nfn f() {}\n",
+        "/// One two three four five six\n/// <div>seven eight nine ten\n///\n/// a</div>\nfn f() {}\n",
+    ] {
+        assert_eq!(format(kept, &nightly(COMMENTS)).unwrap(), kept);
+    }
+}
+
+#[test]
+fn an_import_of_a_crate_joins_what_it_holds() {
+    let config = nightly("imports_granularity = \"Crate\"\n");
+    assert_settles(
+        &[
+            (
+                "pub use common;\npub use common::{A, B};\n",
+                "pub use common::{self, A, B};\n",
+            ),
+            (
+                "pub use x;\npub use x::Y;\nmacro_rules! x {\n    () => {};\n}\n",
+                "pub use x;\npub use x::Y;\nmacro_rules! x {\n    () => {};\n}\n",
+            ),
+            (
+                "pub use x;\nuse x::prelude::*;\npub use x::Y;\n",
+                "pub use x;\nuse x::prelude::*;\npub use x::Y;\n",
+            ),
+            (
+                "pub use m::x;\npub use m::x::Y;\n",
+                "pub use m::{x, x::Y};\n",
+            ),
+        ],
+        &config,
+    );
+    let old = Config::from_toml(
+        "imports_granularity = \"Crate\"\n",
+        Some("2015"),
+        Channel::Nightly,
+    )
+    .unwrap();
+    let text = "pub use x;\npub use x::Y;\n";
+    assert_eq!(format(text, &old).unwrap(), text);
+}
+
+#[test]
+fn options_also_reach_the_imports_and_patterns_of_a_macro_call() {
+    assert_settles(
+        &[
+            (
+                "m!({\n    #[cfg(a)]\n    pub(crate) use b::{c::D, e::F};\n\n    fn f() {}\n});\n",
+                "m!({\n    #[cfg(a)]\n    pub(crate) use b::c::D;\n    #[cfg(a)]\n    pub(crate) use b::e::F;\n\n    fn f() {}\n});\n",
+            ),
+            (
+                "fn f() {\n    m!(match x {\n        A(_, _) => 1,\n        B(a,  _) => 2,\n    });\n}\n",
+                "fn f() {\n    m!(match x {\n        A(..) => 1,\n        B(a, _) => 2,\n    });\n}\n",
+            ),
+        ],
+        &nightly("imports_granularity = \"Item\"\ncondense_wildcard_suffixes = true\n"),
+    );
+    let kept = "fn f() {\n    m!(match x {\n        A(_, _) => & &1,\n    });\n}\n";
+    let config = nightly("condense_wildcard_suffixes = true\n");
+    assert_eq!(format(kept, &config).unwrap(), kept);
+}
+
+#[test]
+fn an_empty_comment_in_a_chain_may_go() {
+    let config = Config::from_toml("use_try_shorthand = true\n", None, Channel::Stable).unwrap();
+    assert_settles(
+        &[(
+            "fn f() {\n    self.with_config()\n        //\n        .limit(MAX_BODY_SIZE)\n        .read_to_vec()\n}\n",
+            "fn f() {\n    self.with_config().limit(MAX_BODY_SIZE).read_to_vec()\n}\n",
+        )],
+        &config,
+    );
+    let told = "fn f() {\n    self.with_config()\n        // a\n        .limit(MAX_BODY_SIZE)\n        .read_to_vec()\n}\n";
+    assert_eq!(format(told, &config).unwrap(), told);
+}
+
+#[test]
+fn generics_that_an_assertion_compares_are_joined() {
+    assert_settles(
+        &[(
+            "fn f() {\n    assert_eq!(g::<A<B> >(1),   2);\n    m!(g::<A<B> >(1),   2);\n}\n",
+            "fn f() {\n    assert_eq!(g::<A<B>>(1), 2);\n    m!(g::<A<B> >(1),   2);\n}\n",
+        )],
+        &Config::default(),
+    );
+}
+
+#[test]
+fn a_comment_behind_the_last_import_stays_as_rustfmt_puts_it() {
+    assert_settles(
+        &[
+            (
+                "use a::e;\nuse b::f; // x\n// c\ntype A = b;\n",
+                "use a::e;\nuse b::f; // x\n          // c\ntype A = b;\n",
+            ),
+            (
+                "use c::e;\nuse b::f; // x\n// c\ntype A = b;\n",
+                "use b::f; // x\nuse c::e;\n// c\ntype A = b;\n",
+            ),
+        ],
+        &Config::default(),
+    );
+    assert_settles(
+        &[(
+            "use a::B;\nuse a::{C, D}; // x\ntype A = b;\n",
+            "use a::{B, C, D}; // x\ntype A = b;\n",
+        )],
+        &nightly("imports_granularity = \"Crate\"\n"),
+    );
+}
+
+#[test]
+fn a_backslash_does_not_end_a_line_of_a_raw_string() {
+    let text = "fn f() {\n        m!(\n            g(a),\n            @r\"\n        b \\\n          c, \\\n        d\",\n        );\n}\n";
+    assert_eq!(
+        formatted(text),
+        "fn f() {\n    m!(\n        g(a),\n        @r\"\n        b \\\n          c, \\\n        d\",\n    );\n}\n"
+    );
+}
+
+#[test]
+fn a_block_comment_behind_a_match_arm_becomes_line_comments() {
+    let config = nightly("normalize_comments = true\n");
+    let arms = |comment: &str| {
+        format!(
+            "fn f() {{\n    match a {{\n        A => 1, {comment}\n        B => 2,\n    }}\n}}\n"
+        )
+    };
+    for (comment, expected) in [
+        (
+            "/* one\n                 * two */",
+            "// one\n        // two",
+        ),
+        (
+            "/* one\n                 two\n                 */",
+            "// one\n        // two",
+        ),
+        (
+            "/* one /* a */\n                 * two */",
+            "/* one /* a */\n                 * two */",
+        ),
+    ] {
+        assert_eq!(format(&arms(comment), &config).unwrap(), arms(expected));
+    }
+}
+
+#[test]
+fn a_doc_line_without_a_space_does_not_keep_a_list_open() {
+    let config = nightly(COMMENTS);
+    assert_eq!(
+        format(
+            "/// - a\n///\n/// b\n///\n/// ```rust\n///let x = 1;\n/// ```\nfn f() {}\n",
+            &config
+        )
+        .unwrap(),
+        "/// - a\n///\n/// b\n///\n/// ```rust\n/// let x = 1;\n/// ```\nfn f() {}\n"
+    );
+}
+
+#[test]
+fn a_macro_call_that_would_lose_an_import_is_kept_and_the_rest_is_formatted() {
+    let config = nightly("imports_granularity = \"Item\"\n");
+    let kept = "m!(n, |a| {\n    #[cfg(a)]\n    use b::{C, D};\n    #[cfg(b)]\n    use b::C;\n    f( );\n});\n";
+    assert_eq!(
+        format(&format!("{kept}fn  f() {{}}\n"), &config).unwrap(),
+        format!("{kept}fn f() {{}}\n")
+    );
+    assert_eq!(
+        format("m!(n, |a| {\n    use b::{C, D};\n    f( );\n});\n", &config).unwrap(),
+        "m!(n, |a| {\n    use b::C;\n    use b::D;\n    f();\n});\n"
+    );
+}
+
+#[test]
+fn a_quote_and_a_comparison_in_a_comment_are_wrapped() {
+    let config = nightly("wrap_comments = true\ncomment_width = 30\n");
+    assert_eq!(
+        format(
+            "// a is one of the words and b > c is one\nfn f() {}\n// > a quote of some words that is too long\nfn g() {}\n// one of the words we need and\n// > b is one of the words\nfn h() {}\n",
+            &config
+        )
+        .unwrap(),
+        "// a is one of the words and b\n// > c is one\nfn f() {}\n// > a quote of some words\n// > that is too long\nfn g() {}\n// one of the words we need\n// and\n// > b is one of the words\nfn h() {}\n"
+    );
 }

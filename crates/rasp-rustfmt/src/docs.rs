@@ -434,6 +434,10 @@ fn unescaped(text: &str) -> Option<String> {
 }
 
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the blocks of Markdown nest in every combination"
+)]
 struct Markdown {
     lines: Vec<String>,
     in_paragraph: bool,
@@ -441,10 +445,61 @@ struct Markdown {
     list: Option<usize>,
     content: usize,
     in_table: bool,
+    in_html: bool,
 }
 
 impl Markdown {
+    fn drop_last_break(&mut self) {
+        _ = self.lines.pop_if(|line| line == "\\");
+    }
+
+    fn ends_list(&self, indent: usize) -> bool {
+        !self.in_paragraph && self.list.is_some_and(|base| indent <= base)
+    }
+
+    fn drop_blank_before_fence(&mut self) {
+        if self.list.is_none()
+            && let [.., above, blank] = self.lines.as_slice()
+            && blank.is_empty()
+            && !above.starts_with('<')
+        {
+            _ = self.lines.pop();
+        }
+    }
+
+    fn html(&mut self, line: &str) -> bool {
+        let text = line.trim();
+        if self.ends_list(columns(line)) && text.starts_with('<') {
+            self.list = None;
+        }
+        let starts = self.list.is_none()
+            && !self.in_table
+            && columns(line) < 4
+            && text
+                .trim_start_matches('<')
+                .trim_start_matches('/')
+                .starts_with(|c: char| c.is_ascii_alphabetic())
+            && starts_html(text, true);
+        let lower = text.to_ascii_lowercase();
+        let keeps_spaces = ["<pre", "<script", "<style", "<textarea"]
+            .iter()
+            .any(|tag| lower.contains(tag));
+        if text.is_empty() || keeps_spaces || !(self.in_html || starts) {
+            self.in_html = false;
+            return false;
+        }
+        if self.in_html {
+            self.append(text);
+        } else {
+            self.start(0, text);
+        }
+        self.in_html = true;
+        self.in_paragraph = false;
+        true
+    }
+
     fn start(&mut self, indent: usize, text: &str) {
+        self.drop_last_break();
         let words: Vec<&str> = text.split_whitespace().collect();
         self.lines.push(" ".repeat(indent) + &words.join(" "));
     }
@@ -462,6 +517,7 @@ impl Markdown {
         let text = line.trim();
         let indent = columns(line);
         if text.is_empty() {
+            self.drop_last_break();
             if self
                 .lines
                 .last()
@@ -474,7 +530,7 @@ impl Markdown {
             self.in_table = false;
             return;
         }
-        if indent == 0 && !self.in_paragraph && !starts_item(text, false) {
+        if self.ends_list(indent) && !starts_item(text, false) {
             self.list = None;
         }
         if !self.in_paragraph {
@@ -493,7 +549,12 @@ impl Markdown {
             self.in_paragraph && self.in_quote && !quoted.is_empty() && !starts_block(quoted, true)
         }) {
             self.append(quoted);
-        } else if !is_rule(text) && starts_item(text, self.in_paragraph && self.list.is_none()) {
+        } else if !is_rule(text)
+            && starts_item(
+                text,
+                self.in_paragraph && (self.list.is_none() || indent >= self.content),
+            )
+        {
             let base = *self.list.get_or_insert(indent);
             self.start(indent.saturating_sub(base), text);
             self.in_paragraph = true;
@@ -561,7 +622,7 @@ fn is_rule(text: &str) -> bool {
 }
 
 fn starts_block(text: &str, interrupts: bool) -> bool {
-    text.starts_with(['>', '|'])
+    text.starts_with('>')
         || interrupts && underlines(text)
         || starts_heading(text)
         || starts_html(text, interrupts)
@@ -788,6 +849,9 @@ fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
             }
             continue;
         }
+        if open.is_none() && markdown.html(line) {
+            continue;
+        }
         if let Some(block) = open.take_if(|block| block.in_quote && inner(line).len() == line.len())
         {
             push_code(&mut markdown.lines, &block.code, false);
@@ -811,6 +875,8 @@ fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
                 block.code.push(code);
             }
         } else if let Some((mark, info)) = fence {
+            markdown.drop_last_break();
+            markdown.drop_blank_before_fence();
             markdown.lines.push(line.trim().to_owned());
             markdown.in_paragraph = false;
             open = Some(Fence {
@@ -836,6 +902,7 @@ fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
     if let Some(block) = open {
         push_code(&mut markdown.lines, &block.code, false);
     }
+    markdown.drop_last_break();
     markdown.lines.join("\n")
 }
 
