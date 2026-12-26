@@ -45,6 +45,13 @@ impl Invocation {
         self.paths = paths;
     }
 
+    pub(crate) fn inside(mut self, root: &Path) -> Self {
+        for path in &mut self.paths {
+            *path = crate::canonical::inside(root, std::mem::take(path));
+        }
+        self
+    }
+
     #[expect(
         clippy::unused_self,
         clippy::needless_pass_by_ref_mut,
@@ -63,7 +70,7 @@ impl Invocation {
     }
 }
 
-pub(crate) const fn skip_vendored() {}
+pub(crate) const fn leave_out(_: bool) {}
 
 pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {
     None

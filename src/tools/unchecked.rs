@@ -26,7 +26,7 @@ fn marker(rule: &str, path: String, line: usize, column: usize) -> Found {
 
 pub(super) fn take(
     found: &mut Vec<Found>,
-    mut is_on: impl FnMut(&str, &str) -> bool,
+    mut level: impl FnMut(&str, &str) -> Option<Severity>,
 ) -> Vec<String> {
     let mut links = BTreeSet::new();
     found.retain(|item| match item.rule.as_str() {
@@ -36,7 +36,10 @@ pub(super) fn take(
                 "links/missing-file",
                 "links/missing-fragment",
             ];
-            if rules.iter().any(|rule| is_on(rule, &item.path)) {
+            if rules
+                .iter()
+                .any(|rule| level(rule, &item.path) != Some(Severity::Off))
+            {
                 _ = links.insert((item.path.clone(), item.line, item.column));
             }
             false

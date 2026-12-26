@@ -304,7 +304,7 @@ run = "echo from-two; touch two.start; i=0; while [ ! -f one.start ] && [ $i -lt
 fn a_killed_rasp_takes_its_commands_down() {
     for parallel in [true, false] {
         let dir = repo(&format!(
-            "[hooks.pre-commit]\nparallel = {parallel}\ncommands = [{{ name = \"slow\", run = \"touch began.log; sleep 4; touch slow.log\" }}]\n",
+            "[hooks.pre-commit]\nparallel = {parallel}\ncommands = [{{ name = \"slow\", run = \"touch began.log; for turn in $(seq 1200); do [ -e killed.log ] && break; sleep 0.1; done; touch slow.log\" }}]\n",
         ));
         write(dir.path(), "a.txt", "a\n");
         drop(git(dir.path(), &["add", "a.txt"]));
@@ -326,7 +326,8 @@ fn a_killed_rasp_takes_its_commands_down() {
         }
         child.kill().unwrap();
         drop(child.wait());
-        std::thread::sleep(std::time::Duration::from_secs(6));
+        write(dir.path(), "killed.log", "");
+        std::thread::sleep(std::time::Duration::from_secs(3));
         assert!(
             !dir.path().join("slow.log").exists(),
             "the command outlived rasp, parallel = {parallel}"

@@ -5,7 +5,7 @@ edition = "2024"
 description = "The oxc linter behind oxlint, vendored from oxc for rasp"
 repository = "https://github.com/pulkitxm/rasp"
 license = "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC"
-rust-version = "1.98"
+rust-version = "1.100"
 authors = ["Boshen <boshenc@gmail.com>", "Oxc contributors"]
 keywords = ["javascript", "typescript", "linter", "oxc"]
 categories = ["development-tools"]
@@ -136,6 +136,7 @@ significant_drop_tightening = "allow"
 branches_sharing_code = "allow"
 fallible_impl_from = "allow"
 empty_enums = "allow"
+try_from_instead_of_from_str = "allow"
 useless_let_if_seq = "allow"
 impl_trait_in_params = "allow"
 significant_drop_in_scrutinee = "warn"
@@ -148,7 +149,6 @@ byte_char_slices = "allow"
 question_mark = "allow"
 ifs_as_logical_ops = "allow"
 new_instead_of_clear = "allow"
-try_from_instead_of_from_str = "allow"
 cargo = { level = "warn", priority = -1 }
 multiple_crate_versions = "allow"
 

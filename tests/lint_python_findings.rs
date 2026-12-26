@@ -226,9 +226,9 @@ fn a_notebook_fixed_because_of_the_config_keeps_its_wide_numbers_and_sorted_keys
 }
 
 #[test]
-fn a_report_file_on_stdin_names_everything_and_refuses_to_fix() {
-    let source = "import os\nprint(missing)\n";
-    let notebook = r#"{"cells":[{"cell_type":"code","execution_count":null,"id":"a","metadata":{"z":1,"wide":123456789012345678901234567890,"a":2},"outputs":[],"source":["import os\n","print(missing)\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
+fn a_report_file_names_every_finding_of_stdin() {
+    let source = "import os\n\nprint(missing)\n";
+    let notebook = r#"{"cells":[{"cell_type":"code","execution_count":null,"id":"a","metadata":{"z":1,"wide":123456789012345678901234567890,"a":2},"outputs":[],"source":["import os\n","\n","print(missing)\n"]}],"metadata":{},"nbformat":4,"nbformat_minor":5}"#;
     for (name, input) in [("a.py", source), ("a.ipynb", notebook)] {
         let dir = project(&[]);
         let args = [
@@ -238,22 +238,23 @@ fn a_report_file_on_stdin_names_everything_and_refuses_to_fix() {
             "json",
             "-o",
             "report.json",
-            "--fix",
         ];
         let output = rasp_stdin(dir.path(), &args, input);
-        assert_eq!(output.status.code(), Some(2), "{name}: {output:?}");
-        assert!(output.stdout.is_empty(), "{name}: {output:?}");
-        assert!(!dir.path().join("report.json").exists(), "{name}");
-        let output = rasp_stdin(dir.path(), &args[..6], input);
         assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(stdout.matches("Checked").count(), 1, "{name}: {stdout}");
         let written = std::fs::read(dir.path().join("report.json")).unwrap();
         let report: Value = serde_json::from_slice(&written).unwrap();
-        let rules: Vec<Value> = places(&report)
+        let mut rules: Vec<Value> = places(&report)
             .iter()
             .map(|place| json!([place[0], place[1]]))
             .collect();
-        let want = ["ruff/I001", "ruff/F401", "ruff/F821"].map(|rule| json!([name, rule]));
-        assert_eq!(rules, want, "{report}");
+        rules.sort_by_key(Value::to_string);
+        assert_eq!(
+            json!(rules),
+            json!([[name, "ruff/F401"], [name, "ruff/F821"]]),
+            "{name}"
+        );
     }
 }
 

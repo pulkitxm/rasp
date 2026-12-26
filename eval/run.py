@@ -125,7 +125,13 @@ def slug(name):
 
 def sh(cmd, cwd=None, env=None, check=True):
     return subprocess.run(
-        cmd, cwd=cwd, env=env, check=check, capture_output=True, text=True
+        cmd,
+        cwd=cwd,
+        env=env,
+        check=check,
+        capture_output=True,
+        text=True,
+        errors="replace",
     )
 
 
@@ -324,9 +330,11 @@ def without_lock_files(files):
     return [file for file in files if Path(file).name not in LOCK_FILES]
 
 
-def python_files(path):
+def python_files(path, ruff=None, check=False):
     out = sh(
-        [str(PY_BIN / "ruff"), "check", "--show-files", "."], cwd=path, check=False
+        [ruff or str(PY_BIN / "ruff"), "check", "--show-files", "."],
+        cwd=path,
+        check=check,
     ).stdout
     return [
         file
@@ -348,10 +356,10 @@ def node_files(tool, path):
     )
 
 
-def biome_files(path):
+def biome_files(path, biome=None):
     out = sh(
         [
-            str(JS_BIN / "biome"),
+            biome or str(JS_BIN / "biome"),
             "format",
             "--verbose",
             "--colors=off",
@@ -380,8 +388,8 @@ def biome_files(path):
     return relative(files, path)
 
 
-def oxlint_files(path):
-    out = sh([str(JS_BIN / "oxlint"), "--debug=files", "."], cwd=path)
+def oxlint_files(path, oxlint=None):
+    out = sh([oxlint or str(JS_BIN / "oxlint"), "--debug=files", "."], cwd=path)
     return relative(out.stdout.splitlines(), path)
 
 

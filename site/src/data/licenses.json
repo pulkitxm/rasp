@@ -1,5 +1,5 @@
 {
-  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 WITH Swift-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
+  "expression": "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 WITH Swift-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND CC-BY-SA-3.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND LicenseRef-VarCon AND MIT-0 AND MPL-2.0 AND PSF-2.0 AND Spencer-94 AND Unicode-3.0 AND Unicode-DFS-2016 AND WTFPL AND Zlib",
   "acknowledgements": [
     {
       "name": "VarCon",
@@ -20,6 +20,18 @@
       "version": "v0.45.1-0.20260917185718-3dd9077b8066",
       "commit": "3dd9077b80666d72d24db9295befc8f90d971975",
       "license": "BSD-3-Clause"
+    },
+    {
+      "name": "dart_style",
+      "url": "https://github.com/dart-lang/dart_style",
+      "version": "3.1.14",
+      "commit": "5a9534fad9ff2faba89596a70323d2b1f1bcf163",
+      "license": "BSD-3-Clause"
+    },
+    {
+      "name": "Rule lists of published Dart lint packages",
+      "url": "https://pub.dev",
+      "license": "BSD-3-Clause AND MIT AND Apache-2.0"
     },
     {
       "name": "actionlint",
@@ -374,6 +386,13 @@
       "license": "CC-BY-SA-3.0"
     },
     {
+      "name": "mago",
+      "url": "https://github.com/carthage-software/mago",
+      "version": "1.66.3",
+      "commit": "022001f1602c17c78972b5346422b4772cda8638",
+      "license": "MIT"
+    },
+    {
       "name": "misspell spelling data",
       "url": "https://github.com/client9/misspell",
       "license": "MIT"
@@ -555,6 +574,11 @@
       "name": "argmax",
       "license": "MIT/Apache-2.0",
       "url": "https://github.com/sharkdp/argmax"
+    },
+    {
+      "name": "ariadne",
+      "license": "MIT",
+      "url": "https://github.com/zesterer/ariadne"
     },
     {
       "name": "arraydeque",
@@ -777,6 +801,16 @@
       "url": "https://github.com/bitflags/bitflags"
     },
     {
+      "name": "blake3",
+      "license": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+      "url": "https://github.com/BLAKE3-team/BLAKE3"
+    },
+    {
+      "name": "blink-alloc",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/zakarumych/blink-alloc"
+    },
+    {
       "name": "block-buffer",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/RustCrypto/utils"
@@ -935,6 +969,11 @@
       "name": "cobs",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/jamesmunns/cobs.rs"
+    },
+    {
+      "name": "codespan-reporting",
+      "license": "Apache-2.0",
+      "url": "https://github.com/brendanzab/codespan"
     },
     {
       "name": "colorchoice",
@@ -1792,6 +1831,66 @@
       "url": "https://github.com/sharkdp/lscolors"
     },
     {
+      "name": "lsp-server",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/rust-lang/rust-analyzer/tree/master/lib/lsp-server"
+    },
+    {
+      "name": "lsp-types",
+      "license": "MIT",
+      "url": "https://github.com/gluon-lang/lsp-types"
+    },
+    {
+      "name": "mago-allocator",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-database",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-formatter",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-formatter-core",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-php-version",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-reporting",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-span",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-syntax",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-syntax-core",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
+      "name": "mago-text-edit",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/carthage-software/mago"
+    },
+    {
       "name": "markdown",
       "license": "MIT",
       "url": "https://github.com/wooorm/markdown-rs"
@@ -1815,6 +1914,11 @@
       "name": "memmap2",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/RazrFalcon/memmap2-rs"
+    },
+    {
+      "name": "memoffset",
+      "license": "MIT",
+      "url": "https://github.com/Gilnaa/memoffset"
     },
     {
       "name": "micromap",
@@ -1902,6 +2006,11 @@
       "url": "https://github.com/notify-rs/notify.git"
     },
     {
+      "name": "notify-debouncer-mini",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/notify-rs/notify.git"
+    },
+    {
       "name": "notify-types",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/notify-rs/notify.git"
@@ -1980,6 +2089,11 @@
       "name": "option-ext",
       "license": "MPL-2.0",
       "url": "https://github.com/soc/option-ext.git"
+    },
+    {
+      "name": "ordered-float",
+      "license": "MIT",
+      "url": "https://github.com/reem/rust-ordered-float"
     },
     {
       "name": "ordermap",
@@ -2353,6 +2467,11 @@
     },
     {
       "name": "rand",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/rust-random/rand"
+    },
+    {
+      "name": "rand_core",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/rust-random/rand"
     },
@@ -2760,6 +2879,11 @@
       "name": "serde_regex",
       "license": "MIT OR Apache-2.0",
       "url": ""
+    },
+    {
+      "name": "serde_repr",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/dtolnay/serde-repr"
     },
     {
       "name": "serde_spanned",
@@ -3455,6 +3579,11 @@
       "name": "xattr",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/Stebalien/xattr"
+    },
+    {
+      "name": "xxhash-rust",
+      "license": "BSL-1.0",
+      "url": "https://github.com/DoumanAsh/xxhash-rust"
     },
     {
       "name": "yansi",

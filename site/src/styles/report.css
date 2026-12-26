@@ -90,7 +90,8 @@
 .plot circle {
   stroke-width: 1.5;
 }
-.plot .faster {
+.plot .faster,
+svg.plot circle:not(.slower) {
   fill: var(--chart-1);
   stroke: var(--background);
   stroke-width: 1;

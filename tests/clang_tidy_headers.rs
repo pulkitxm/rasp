@@ -25,8 +25,7 @@ fn listed_for(root: &Path, compiler: &str, file: &str, flags: &[&str]) {
 
 fn clean(linted: &Linted) {
     assert_eq!(linted.errors(), Vec::<&(String, String, u64)>::new());
-    assert_eq!(linted.failed, Vec::<String>::new());
-    assert!(linted.skipped.is_empty(), "{:?}", linted.skipped);
+    assert_eq!(linted.unread(), Vec::<&str>::new());
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
@@ -12,6 +12,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use super::{Corrected, Crashed, Fixed, Found};
+use crate::child::Limits;
 use crate::diagnostic::Severity;
 
 const KTLINT_URL: &str = "https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint";
@@ -65,8 +66,13 @@ pub(crate) fn is_kotlin(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext == "kt" || ext == "kts")
 }
 
-fn found_java() -> Option<&'static (PathBuf, String)> {
-    static FOUND: OnceLock<Option<(PathBuf, String)>> = OnceLock::new();
+struct Java {
+    path: PathBuf,
+    version: Option<String>,
+}
+
+fn found_java() -> Option<&'static Java> {
+    static FOUND: OnceLock<Option<Java>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
             let name = if cfg!(windows) { "java.exe" } else { "java" };
@@ -82,30 +88,36 @@ fn found_java() -> Option<&'static (PathBuf, String)> {
                 .into_iter()
                 .chain(on_path)
                 .filter(|path| path.is_file());
-            explicit
-                .into_iter()
-                .chain(installed)
-                .find_map(|path| version(&path).map(|version| (path, version)))
+            explicit.into_iter().chain(installed).find_map(started)
         })
         .as_ref()
 }
 
 pub(crate) fn java() -> Option<&'static PathBuf> {
-    found_java().map(|(path, _)| path)
+    found_java().map(|java| &java.path)
 }
 
 pub(super) fn java_version() -> Option<&'static str> {
-    found_java().map(|(_, version)| version.as_str())
+    found_java()?.version.as_deref()
 }
 
-fn version(java: &Path) -> Option<String> {
-    let output = Command::new(java)
-        .arg("-version")
-        .stdin(Stdio::null())
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
-    Some(without_logs(&String::from_utf8_lossy(&output.stderr)))
+fn ran(java: &Path, args: &[&str]) -> Result<Output> {
+    let mut command = Command::new(java);
+    _ = command.args(args);
+    crate::child::output(&mut command, None, Limits::per_file(1))
+}
+
+fn started(path: PathBuf) -> Option<Java> {
+    match ran(&path, &["-version"]) {
+        Ok(output) => output.status.success().then(|| Java {
+            path,
+            version: Some(without_logs(&String::from_utf8_lossy(&output.stderr))),
+        }),
+        Err(error) => error.is::<crate::child::Stopped>().then_some(Java {
+            path,
+            version: None,
+        }),
+    }
 }
 
 fn without_logs(text: &str) -> String {
@@ -116,10 +128,7 @@ fn without_logs(text: &str) -> String {
 }
 
 pub(super) fn java_locale() -> Option<String> {
-    let output = Command::new(java()?)
-        .args(["-XshowSettings:locale", "-version"])
-        .stdin(Stdio::null())
-        .output()
+    let output = ran(java()?, &["-XshowSettings:locale", "-version"])
         .ok()
         .filter(|output| output.status.success())?;
     Some(default_locale(&String::from_utf8_lossy(&output.stderr)))
@@ -196,8 +205,8 @@ pub(crate) fn jvm(java: &Path, compiler: Compiler) -> Command {
     let mut command = Command::new(java);
     _ = command
         .args(JVM_LOGS_TO_STDERR)
-        .args(flags_for(compiler, options))
-        .args(SAME_EVERYWHERE);
+        .args(SAME_EVERYWHERE)
+        .args(flags_for(compiler, options));
     if let Some(mut options) = std::env::var_os("_JAVA_OPTIONS") {
         options.push(" ");
         options.push(SAME_EVERYWHERE.join(" "));
@@ -220,12 +229,7 @@ fn names_utf8_locale() -> bool {
         })
 }
 
-fn ktlint(
-    args: &[String],
-    stdin: Option<&str>,
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
+fn ktlint(args: &[String], stdin: Option<&str>, dir: &Path, limits: Limits) -> Result<Output> {
     let java = java().context("ktlint needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let jar = KTLINT.binary()?;
     let files = args.iter().filter(|arg| !arg.starts_with('-')).count();
@@ -265,7 +269,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         format!("--stdin-path={}", path.display()),
         "--log-level=error".to_owned(),
     ];
-    let output = ktlint(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
+    let output = ktlint(&args, Some(text), dir, Limits::per_file(1))?;
     if output.stdout.is_empty() && !output.status.success() {
         bail!("ktlint failed on {}: {}", path.display(), failure(&output));
     }
@@ -477,14 +481,10 @@ fn format_mirrored(files: &[(&Path, &str)], disabled: &[&str]) -> Result<Vec<Res
 fn format_chunk(cwd: &Path, chunk: &[String]) -> Result<Vec<Report>> {
     let mut args = vec!["--format".to_owned()];
     args.extend(chunk.iter().cloned());
-    lint_reports(args, cwd, crate::child::Limits::per_batch(chunk.len()))
+    lint_reports(args, cwd, Limits::per_batch(chunk.len()))
 }
 
-fn lint_reports(
-    rest: Vec<String>,
-    cwd: &Path,
-    limits: crate::child::Limits,
-) -> Result<Vec<Report>> {
+fn lint_reports(rest: Vec<String>, cwd: &Path, limits: Limits) -> Result<Vec<Report>> {
     let dir = tempfile::tempdir()?;
     let report = dir.path().join("ktlint.json");
     let mut args = vec![
@@ -571,7 +571,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let most = files_per_run(names.len(), at_once);
     let chunks = batches::within_args(names, most);
     super::lint_chunks(KTLINT.name, at_once, chunks, |rels| {
-        let limits = crate::child::Limits::per_batch(rels.len());
+        let limits = Limits::per_batch(rels.len());
         let reports = lint_reports(rels.to_vec(), root, limits)?;
         Ok(reports
             .into_iter()

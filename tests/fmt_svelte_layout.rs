@@ -2,6 +2,8 @@
 
 #[path = "support/svelte.rs"]
 mod svelte;
+#[path = "support/work.rs"]
+mod work;
 
 use std::process::Command;
 
@@ -1098,13 +1100,18 @@ fn many_comments_or_tags_in_strings_do_not_slow_a_page_down() {
     let comments = "<!--c-->\n".repeat(100_000);
     let tags = "<script ".repeat(100_000);
     let page = format!("{comments}<script>\n  let a =\n    \"{tags}\";\n</script>\n");
-    let start = std::time::Instant::now();
-    keeps("{}", &page, &page);
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(60),
-        "{:?}",
-        start.elapsed()
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join("a.svelte");
+    std::fs::write(&path, &page).unwrap();
+    let output = work::output(
+        20,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--no-cache", "a.svelte"])
+            .current_dir(project.path()),
     );
+    assert!(output.status.success(), "{output:?}");
+    let unchanged = std::fs::read_to_string(&path).unwrap() == page;
+    assert!(unchanged, "the page changed");
 }
 
 #[test]

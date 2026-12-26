@@ -1,0 +1,304 @@
+---
+import {
+  cacheOf,
+  commands,
+  describeCase,
+  duration,
+  filesUsed,
+  missingSystems,
+  notMeasured,
+  paired,
+  reasonsOf,
+  runners,
+  scopeNames,
+  share,
+  slower,
+  speed,
+  systemOf,
+  toolName,
+  unmeasured,
+} from "../data/wide";
+
+const repo = "https://github.com/pulkitxm/rasp";
+const systems: Record<string, string> = {
+  linux: "Linux",
+  macos: "macOS",
+  windows: "Windows",
+};
+const missing = missingSystems.map((name) => systems[name]).join(" and ");
+const local = `cargo build --release --locked
+python3 eval/wide.py tools
+python3 eval/wide.py bench --only junegunn/fzf --rasp-commit "$(git rev-parse HEAD)" --out local/results/mine
+python3 eval/wide.py report --results local/results --summary local/wide.json --markdown local/WIDE.md`;
+const dispatch = `gh workflow run bench.yml --repo YOUR_NAME/rasp -f wide=linux=300/20,macos=60/5,windows=60/6`;
+---
+
+<section aria-labelledby="wide">
+  <h2 id="wide">Every command, language and scope</h2>
+  {runners.map((runner) => {
+    const behind = slower(runner);
+    const none = unmeasured(runner);
+    return (
+      <>
+        <p>
+          {systems[systemOf(runner)]}: {runner.rasp} on {runner.repos.length}{" "}
+          pinned public repositories in{" "}
+          {new Set(runner.repos.map((entry) => entry.language)).size} languages,
+          on a {runner.cores.join(" or ")}-core machine (
+          {Object.keys(runner.cpus).join(", ")}). Every command is timed{" "}
+          {runner.runs} times in each repository,{" "}
+          {runner.timed_runs.toLocaleString("en-US")} timed runs in all, and the
+          median of those is kept. The tables show the median of these across
+          the repositories. The tools of a comparison take turns, so a slow
+          minute hits them alike. Look at the number of repositories before
+          trusting a row: one or two say little.
+        </p>
+        <h3 id={`${runner.runner}-slower`}>
+          Where rasp is slower than the tool it replaces on{" "}
+          {systems[systemOf(runner)]}
+        </h3>
+        <table data-kind="data">
+          <thead>
+            <tr>
+              <th scope="col">Command</th>
+              <th scope="col">Compared with</th>
+              <th scope="col">Scope</th>
+              <th scope="col">Cache</th>
+              <th scope="col">rasp</th>
+              <th scope="col">Tool</th>
+              <th scope="col">Median speedup</th>
+              <th scope="col">Repos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {behind.map((row) => {
+              const { command, subject } = describeCase(row.case);
+              return (
+                <tr>
+                  <td>
+                    <code>{command}</code> {subject}
+                  </td>
+                  <td>{toolName(row.tool)}</td>
+                  <td>{scopeNames[row.scope]}</td>
+                  <td>{cacheOf(row)}</td>
+                  <td>{duration(row.rasp_ms)}</td>
+                  <td>{duration(row.tool_ms)}</td>
+                  <td>{speed(row.speedup)}</td>
+                  <td>{row.repos}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {none.length > 0 && (
+          <p>
+            No repository gave a fair comparison yet for{" "}
+            {none
+              .map((row) => {
+                const { command, subject } = describeCase(row.case);
+                return `${command} ${subject ?? ""} against ${toolName(row.tool)}, ${scopeNames[row.scope]} (${reasonsOf(row)})`;
+              })
+              .join("; ")}
+            .
+          </p>
+        )}
+        {["repo", "package", "file"].map((scope) => (
+          <details class="repos" open={scope === "repo"}>
+            <summary>All comparisons, {scopeNames[scope]}</summary>
+            <table data-kind="data">
+              <caption>
+                Speedup is the tool's time over rasp's in each repository, then
+                the median and quartiles across repositories, so the two median
+                times do not divide to it. Where a cache exists, everything but
+                the warm speedup is of the cold runs. Faster and slower count
+                only repositories where the middle half of the runs of both do
+                not overlap. Run spread is the width of that middle half divided
+                by the median.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Command</th>
+                  <th scope="col">Compared with</th>
+                  <th scope="col">Repos</th>
+                  <th scope="col">Files used</th>
+                  <th scope="col">rasp</th>
+                  <th scope="col">Tool</th>
+                  <th scope="col">Cold speedup</th>
+                  <th scope="col">Quartiles</th>
+                  <th scope="col">Warm speedup</th>
+                  <th scope="col">Faster / same / slower</th>
+                  <th scope="col">Run spread, rasp / tool</th>
+                  <th scope="col">Repos left out</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paired(runner, scope).map((row) => {
+                  const { command, subject } = describeCase(row.case);
+                  return (
+                    <tr>
+                      <td>
+                        <code>{command}</code> {subject}
+                      </td>
+                      <td>{toolName(row.tool)}</td>
+                      <td>{row.repos}</td>
+                      <td>{filesUsed(row)}</td>
+                      <td>{duration(row.rasp_ms)}</td>
+                      <td>{duration(row.tool_ms)}</td>
+                      <td>{speed(row.speedup)}</td>
+                      <td>
+                        {speed(row.speedup_q1)} to {speed(row.speedup_q3)}
+                      </td>
+                      <td>{row.warm ? speed(row.warm.speedup) : "n/a"}</td>
+                      <td>
+                        {row.faster} / {row.same} / {row.slower}
+                      </td>
+                      <td>
+                        {share(row.rasp_spread)} / {share(row.tool_spread)}
+                      </td>
+                      <td>{reasonsOf(row)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </details>
+        ))}
+        <h3 id={`${runner.runner}-commands`}>
+          rasp on the whole repository on {systems[systemOf(runner)]}
+        </h3>
+        <p>
+          Repos counts the runs that finished. It includes the incomplete ones,
+          where rasp exited with 2 because it could not handle some file. Runs
+          that failed or took over {runner.limit_s} s have no time, so they are
+          in no median here, and the real medians and slowest runs are higher
+          where the last number is not 0.
+        </p>
+        <table data-kind="data">
+          <thead>
+            <tr>
+              <th scope="col">Command</th>
+              <th scope="col">Repos</th>
+              <th scope="col">Cold median</th>
+              <th scope="col">Quartiles</th>
+              <th scope="col">Slowest</th>
+              <th scope="col">Warm median</th>
+              <th scope="col">Incomplete / failed / over limit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {commands(runner).map((row) => (
+              <tr>
+                <td>
+                  <code>
+                    {row.case === "startup"
+                      ? "rasp --version"
+                      : describeCase(row.case).command}
+                  </code>{" "}
+                  {describeCase(row.case).subject}
+                </td>
+                <td>{row.repos}</td>
+                <td>{duration(row.ms)}</td>
+                <td>
+                  {duration(row.ms_q1)} to {duration(row.ms_q3)}
+                </td>
+                <td>{duration(row.ms_max)}</td>
+                <td>{duration(row.warm?.ms)}</td>
+                <td>
+                  {row.incomplete} / {row.failed} / {row.over_limit}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <h3 id={`${runner.runner}-method`}>
+          How the wide run on {systems[systemOf(runner)]} is measured
+        </h3>
+        <ul>
+          <li>
+            For fmt and lint of one language both tools get the same list of
+            files. A list that makes any tool take more than {runner.target_s} s
+            per run, or that is too long for a command line, is thinned evenly
+            for every tool alike until it fits or start-up is most of the time;
+            "Files used" shows the median of what was left. Shorter lists favour
+            rasp against tools that start Node, Python, Ruby or Java, because
+            start-up is then most of their time. A long list cut to fewer than
+            ten files is left out.
+          </li>
+          <li>
+            spell, grep, files, loc and deadcode take no list: each tool walks
+            the repository by its own rules, so they do not read exactly the
+            same files. A repository where rasp and typos report numbers of
+            typos more than 2% apart is left out.
+          </li>
+          <li>
+            One file is the file of median size in bytes, one package the
+            workspace package with the median number of files.
+          </li>
+          <li>
+            Cold runs of rasp get <code>RASP_NO_CACHE=1</code> and an empty user
+            cache folder. The other tools run cold with their cache turned off.
+            Warm runs repeat the command on an unchanged tree with the cache of
+            an earlier run; a tool that keeps no cache is compared as it is.
+          </li>
+          <li>
+            Linters get the same files but do not run the same rules. rasp runs
+            its oxlint rules where ESLint runs the recommended rules of
+            typescript-eslint, so their findings differ, and the times compare
+            two ways to lint a file, not the same work.
+          </li>
+          <li>
+            A run over {runner.limit_s} s is stopped and counted, not timed.
+            Cargo and Go are not on the path, so <code>rasp lint</code> runs
+            neither clippy nor go vet: both would build the measured
+            repositories.
+          </li>
+          <li>
+            <code>rasp check</code> runs the native checks of rasp on every
+            file; formatting, linting and spelling are their own commands and
+            their own rows.
+          </li>
+          <li>
+            Biome and oxlint are their native binaries, without the Node wrapper
+            that npm adds.
+          </li>
+          <li>
+            Measured{" "}
+            {runner.dates[0] === runner.dates[1]
+              ? `on ${runner.dates[0]}`
+              : `from ${runner.dates[0]} to ${runner.dates[1]}`}{" "}
+            with rasp built from{" "}
+            <a href={`${repo}/commit/${runner.rasp_commit}`}>
+              {runner.rasp_commit.slice(0, 9)}
+            </a>{" "}
+            and{" "}
+            {Object.entries(runner.tools)
+              .map(([tool, version]) => `${toolName(tool)} ${version}`)
+              .join(", ")}
+            .
+          </li>
+          {runner.changed_files > 0 && (
+            <li>
+              Files of the repository changed during {runner.changed_files}{" "}
+              measurements that should only read; they were restored.
+            </li>
+          )}
+          {notMeasured(runner).length > 0 && (
+            <li>Could not be measured: {notMeasured(runner).join(", ")}.</li>
+          )}
+          {missing && (
+            <li>Not measured yet: {missing}. The workflow below runs them.</li>
+          )}
+        </ul>
+        <pre tabindex="0"><code>{local}</code></pre>
+        <pre tabindex="0"><code>{dispatch}</code></pre>
+        <p class="links">
+          <a href={`${repo}/blob/main/eval/wide.py`}>eval/wide.py</a>
+          <a href={`${repo}/tree/main/eval/results/wide/${runner.runner}`}>
+            every single run
+          </a>
+          <a href={`${repo}/blob/main/site/src/data/wide.json`}>raw JSON</a>
+        </p>
+      </>
+    );
+  })}
+</section>

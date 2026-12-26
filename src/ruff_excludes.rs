@@ -180,7 +180,7 @@ fn listed(
     let base = globset::escape(&dunce::simplified(root).to_string_lossy());
     for pattern in &config.files.exclude {
         let globs = config::exclude_globs(pattern);
-        if passable(&globs, root, tree)? {
+        if !config::has_anchored_star(pattern) && passable(&globs, root, tree)? {
             out.extend(globs.iter().map(|glob| format!("{base}/{glob}")));
         } else {
             let matcher = config::globset(std::slice::from_ref(pattern))?;
