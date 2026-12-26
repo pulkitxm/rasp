@@ -567,7 +567,10 @@ const OFF: [&str; 7] = ["", "0", "false", "no", "off", "FALSE", " 0 "];
 #[test]
 fn a_switch_that_says_no_is_off() {
     let dir = project(&[
-        ("rasp.toml", CUSTOM),
+        (
+            "rasp.toml",
+            &format!("{CUSTOM}\n[tasks.build]\nrun = \"echo built\"\n"),
+        ),
         ("a.txt", "foo\n"),
         ("s.json", "{\"$schema\": \"http://127.0.0.1:9/s.json\"}\n"),
     ]);
@@ -611,9 +614,16 @@ fn a_switch_that_says_no_is_off() {
             .output();
         text(&output.unwrap()).contains("::error")
     };
-    assert!(in_actions("true"));
+    let groups = |value: &str| {
+        let output = command(dir.path(), &["run", "build", "--force"])
+            .env("GITHUB_ACTIONS", value)
+            .output();
+        text(&output.unwrap()).contains("::group::")
+    };
+    assert!(in_actions("true") && groups("true"));
     for off in OFF {
         assert!(!in_actions(off), "GITHUB_ACTIONS={off}");
+        assert!(!groups(off), "GITHUB_ACTIONS={off}");
     }
 }
 
@@ -640,4 +650,169 @@ fn a_variable_that_names_no_program_is_said() {
         assert_eq!(output.status.code(), Some(2), "{name}: {}", text(&output));
         assert!(text(&output).contains(name), "{}", text(&output));
     }
+}
+
+fn accepted(output: &Output) -> String {
+    let shown = text(output);
+    assert_ne!(output.status.code(), Some(2), "{shown}");
+    shown
+}
+
+#[test]
+fn a_new_project_may_name_files_that_do_not_exist_yet() {
+    let i18n = "[i18n]\nsource = \"en\"\nlocales = [\"de\"]\npaths = [\"texts/{locale}.json\"]\n";
+    let dir = project(&[("rasp.toml", i18n), ("a.ts", "export const a = 1;\n")]);
+    for args in [
+        &["i18n", "check"][..],
+        &["i18n", "extract"],
+        &["i18n", "translate", "--print-prompt"],
+    ] {
+        let output = rasp(dir.path(), args);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {}", text(&output));
+        let warned = "warning: no locale file matches `paths` in [i18n]: texts/{locale}.json";
+        assert_eq!(text(&output).matches(warned).count(), 1, "{args:?}");
+    }
+    write(dir.path(), "locales/en.json", "{\"a\": \"Hello\"}\n");
+    refused(
+        dir.path(),
+        &["i18n", "check"],
+        "found locales/{locale}.json",
+    );
+    for example in [".env.example", "config/env.example", ".env.sample"] {
+        write(
+            dir.path(),
+            "rasp.toml",
+            &format!("[env]\nexample = \"{example}\"\n"),
+        );
+        let output = rasp(dir.path(), &["env", "check"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+        let warned = format!("`example` in [env] does not exist yet: {example}");
+        assert!(text(&output).contains(&warned), "{}", text(&output));
+    }
+    write(
+        dir.path(),
+        "rasp.toml",
+        "[[overrides]]\nfiles = [\"later/**\"]\nrules = { no-em-dash = \"off\" }\n\n[[fmt.overrides]]\nfiles = [\"later/*.ts\"]\noptions = { semi = false }\n",
+    );
+    for args in [&["check"][..], &["fmt", "--check"]] {
+        drop(accepted(&rasp(dir.path(), args)));
+    }
+}
+
+#[test]
+fn a_translation_function_may_belong_to_an_object() {
+    for function in [
+        "t",
+        "$t",
+        "i18n.t",
+        "this.$t",
+        "I18n.t",
+        "intl.formatMessage",
+    ] {
+        let dir = project(&[
+            ("locales/en.json", "{\"home\": {\"title\": \"Welcome\"}}\n"),
+            (
+                "src/page.tsx",
+                "export const Page = () => <p>Hello out there</p>;\n",
+            ),
+        ]);
+        let args = ["i18n", "extract", "--write", "--function", function];
+        let shown = accepted(&rasp(dir.path(), &args));
+        let page = std::fs::read_to_string(dir.path().join("src/page.tsx")).unwrap();
+        assert!(page.contains(&format!("{{{function}(\"")), "{page}{shown}");
+    }
+    let dir = project(&[("locales/en.json", "{\"a\": \"Hello\"}\n")]);
+    for wrong in [".t", "t.", "i18n..t", "1t", "t()"] {
+        let args = ["i18n", "extract", "--function", wrong];
+        refused(dir.path(), &args, "use one such as t, $t or i18n.t");
+    }
+}
+
+#[test]
+fn an_agent_is_only_needed_when_there_is_something_to_ask() {
+    let dir = project(&[
+        ("locales/en.json", "{\"a\": \"Hello\"}\n"),
+        ("locales/de.json", "{\"a\": \"Hallo\"}\n"),
+    ]);
+    let translate = |agent: &str| {
+        command(
+            dir.path(),
+            &["i18n", "translate", "--agent", agent, "--yes"],
+        )
+        .env("PATH", dir.path())
+        .output()
+        .unwrap()
+    };
+    for agent in ["claude", "codex", "gemini"] {
+        let output = translate(agent);
+        assert_eq!(output.status.code(), Some(0), "{agent}: {}", text(&output));
+    }
+    assert_eq!(translate("claud").status.code(), Some(2));
+    write(dir.path(), "locales/de.json", "{}\n");
+    let output = translate("claude");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(text(&output).contains("agent `claude` is not installed"));
+}
+
+#[test]
+fn a_type_in_an_env_schema_may_leave_its_options_empty() {
+    let dir = project(&[(".env", "A=abc\n")]);
+    for (kind, code) in [
+        ("string()", 0),
+        ("string(min=1,)", 0),
+        ("string( min=1 , max=9 )", 0),
+        ("string(min)", 1),
+        ("string(size=3)", 1),
+    ] {
+        write(dir.path(), ".env.schema", &format!("# @type={kind}\nA=\n"));
+        let output = rasp(dir.path(), &["env", "check"]);
+        assert_eq!(
+            output.status.code(),
+            Some(code),
+            "{kind}: {}",
+            text(&output)
+        );
+        let said = text(&output).contains("use min= or max=");
+        assert_eq!(said, code == 1, "{kind}: {}", text(&output));
+    }
+}
+
+#[test]
+fn a_workspace_may_be_named_by_its_folder_in_any_form() {
+    let dir = project(&[
+        (
+            "package.json",
+            "{\"name\": \"a\", \"workspaces\": [\"p/*\"]}\n",
+        ),
+        ("p/one/package.json", "{\"name\": \"@a/one\"}\n"),
+        ("p/one/left.js", "console.log(2);\n"),
+        ("p/two/package.json", "{\"name\": \"@a/two\"}\n"),
+        ("p/two/left.js", "console.log(2);\n"),
+    ]);
+    for name in ["@a/one", "p/one", "p/one/", "./p/one", "./p/one/"] {
+        let shown = text(&rasp(dir.path(), &["deadcode", "-W", name]));
+        assert!(shown.contains("p/one/left.js"), "{name}: {shown}");
+        assert!(!shown.contains("p/two/left.js"), "{name}: {shown}");
+    }
+    for root in [".", "./"] {
+        let shown = accepted(&rasp(dir.path(), &["deadcode", "-W", root]));
+        assert!(shown.contains("left.js"), "{root}: {shown}");
+    }
+    refused(
+        dir.path(),
+        &["deadcode", "-W", "nope"],
+        "found a, @a/one, @a/two",
+    );
+}
+
+#[test]
+fn a_list_of_languages_may_end_with_a_comma() {
+    let dir = project(&[("a.py", "x = 1\n"), ("a.js", "x = 1;\n")]);
+    for types in ["Python,", "Python, ", ",Python"] {
+        let output = rasp(dir.path(), &["loc", "--types", types]);
+        assert_eq!(output.status.code(), Some(0), "{types}: {}", text(&output));
+        let shown = text(&output);
+        assert!(shown.contains("Python") && !shown.contains("JavaScript"));
+    }
+    refused(dir.path(), &["loc", "--types", ""], "unknown language");
 }

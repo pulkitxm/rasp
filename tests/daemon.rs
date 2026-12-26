@@ -934,7 +934,7 @@ const CONFIGS: &[&str] = &[
     "preset = \"strict\"\n",
     "[files]\nexclude = [\"src/deep\"]\n",
     "[files]\nvendored = true\n",
-    "[rules]\nno-em-dash = \"warn\"\nmax-file-size = { level = \"error\", max = 60 }\n",
+    "[rules]\nno-em-dash = \"warn\"\nmax-file-size = { level = \"error\", max_bytes = 60 }\n",
     "[[custom]]\nid = \"word\"\npattern = \"word\"\nmessage = \"no word\"\n",
     "root = true\n[rules]\ntrailing-whitespace = \"error\"\n",
     "broken = \n",
