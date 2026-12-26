@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use twox_hash::{XxHash3_64, XxHash3_128};
 
+pub(crate) mod passing;
 mod quiet;
 pub(crate) mod removal;
 mod stamp;

@@ -57,6 +57,12 @@ struct Story {
     is_folder: bool,
 }
 
+impl What {
+    const fn is_a_change_of_text(self) -> bool {
+        matches!(self, Self::Written | Self::Altered)
+    }
+}
+
 impl Story {
     fn is_one_write(&self) -> bool {
         let count =
@@ -67,15 +73,27 @@ impl Story {
     }
 
     fn was_named(&self) -> bool {
-        self.all
-            .iter()
-            .any(|what| !matches!(what, What::Written | What::Altered))
+        self.all.iter().any(|what| !what.is_a_change_of_text())
     }
 
     fn was_gone(&self) -> bool {
         self.all
             .iter()
             .any(|what| matches!(what, What::WentTo(_) | What::Deleted))
+    }
+
+    fn is_ours(&self, path: &Path, passing: &[PathBuf]) -> bool {
+        if passing.is_empty() {
+            return false;
+        }
+        let path = crate::cache::passing::real(path);
+        let taken = passing.iter().filter(|taken| **taken == path).count();
+        let count = |wanted: What| self.all.iter().filter(|what| **what == wanted).count();
+        let names = self.all.iter().filter(|what| !what.is_a_change_of_text());
+        self.all.first() == Some(&What::Created)
+            && self.all.last() == Some(&What::Deleted)
+            && [What::Created, What::Deleted].map(count) == [taken; 2]
+            && names.count() == 2 * taken
     }
 
     fn became(&self) -> Option<u32> {
@@ -138,6 +156,9 @@ impl Witness {
         if !self.has_tried {
             self.has_tried = true;
             self.listener = listen::Listener::new();
+            if self.listener.is_none() {
+                rasp_write::note_own_changes();
+            }
         }
         self.gather();
         let wanted: Vec<&String> = content
@@ -184,7 +205,12 @@ impl Witness {
         self.events.clear();
     }
 
-    pub(super) fn doubt(&mut self, scene: &Scene, now: &Content) -> Option<String> {
+    pub(super) fn doubt(
+        &mut self,
+        scene: &Scene,
+        now: &Content,
+        passing: &[PathBuf],
+    ) -> Option<String> {
         self.gather();
         if let Some(path) = changed(&scene.others) {
             let path = path.strip_prefix(&scene.dir).unwrap_or(path);
@@ -208,7 +234,7 @@ impl Witness {
         }
         stories.as_ref().map_or_else(
             || unexplained(scene, now),
-            |stories| came_and_went(scene, stories),
+            |stories| came_and_went(scene, stories, passing),
         )
     }
 
@@ -225,7 +251,11 @@ impl Witness {
     }
 }
 
-fn came_and_went(scene: &Scene, stories: &BTreeMap<String, Story>) -> Option<String> {
+fn came_and_went(
+    scene: &Scene,
+    stories: &BTreeMap<String, Story>,
+    passing: &[PathBuf],
+) -> Option<String> {
     let before: HashSet<&String> = scene.content.folders.iter().map(|(at, _)| at).collect();
     let replaced: HashMap<u32, &String> = stories
         .iter()
@@ -245,6 +275,7 @@ fn came_and_went(scene: &Scene, stories: &BTreeMap<String, Story>) -> Option<Str
     };
     let suspects: Vec<(&String, bool)> = stories
         .iter()
+        .filter(|(name, story)| !story.is_ours(&scene.dir.join(name), passing))
         .filter(|(name, story)| {
             story.was_named() && !is_scratch(last(name)) && !is_draft(name, story)
         })
@@ -328,7 +359,8 @@ impl Vigil {
 
     pub(crate) fn doubt(&mut self) -> Option<String> {
         let now = Content::unread(&self.scene.dir);
-        self.witness.doubt(&self.scene, &now)
+        let passing = crate::cache::passing::every();
+        self.witness.doubt(&self.scene, &now, &passing)
     }
 }
 

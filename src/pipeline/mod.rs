@@ -809,10 +809,10 @@ impl Scheduler<'_> {
         Ok(())
     }
 
-    fn doubt(&mut self, index: usize, node: &Node) -> Option<String> {
+    fn doubt(&mut self, index: usize, node: &Node, passing: &[PathBuf]) -> Option<String> {
         let scene = self.scenes.remove(&index)?;
         let now = self.content(node)?;
-        self.witness.doubt(&scene, &now)
+        self.witness.doubt(&scene, &now, passing)
     }
 
     fn note_outputs(&mut self, index: usize, node: &Node, record: &Record) {
@@ -1083,6 +1083,7 @@ impl Scheduler<'_> {
             skipped: false,
             duration: Duration::ZERO,
             background: exec::Background::Quiet,
+            passing: Vec::new(),
         });
         let before = self.keys.get(message.index).cloned().flatten();
         let is_done = finished.success && finished.background == exec::Background::Quiet;
@@ -1091,7 +1092,7 @@ impl Scheduler<'_> {
         } else {
             None
         };
-        let doubt = self.doubt(message.index, node);
+        let doubt = self.doubt(message.index, node, &finished.passing);
         let after = after.filter(|_| doubt.is_none());
         if finished.success && after != before {
             self.remember(message.index, None);

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use self::partial::{Missing, Partial, Plugins, Why, lacks_a_gem};
 use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
-use super::tool_key::Key;
+use super::tool_key::{Above, Key};
 use super::{Corrected, FileFailure, Fixed, Found, Linter, Skipped};
 use crate::cache::Later;
 use crate::diagnostic::Severity;
@@ -564,29 +564,18 @@ fn gemspecs(dir: &Path) -> Vec<PathBuf> {
 }
 
 pub(crate) fn gemspecs_above(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    folders_above(files)
+    Above::the(files)
+        .dirs
         .iter()
         .flat_map(|dir| gemspecs(dir))
         .collect()
 }
 
-pub(crate) fn gemspec_places(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    folders_above(files)
+pub(crate) fn gemspec_places(files: &[PathBuf]) -> Vec<PathBuf> {
+    Above::the(files)
+        .dirs
         .iter()
         .map(|dir| dir.join("*.gemspec"))
-        .collect()
-}
-
-fn folders_above(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
-        .iter()
-        .filter_map(|file| std::path::absolute(file).ok())
-        .flat_map(|file| {
-            file.ancestors()
-                .skip(1)
-                .map(Path::to_path_buf)
-                .collect::<Vec<_>>()
-        })
         .collect()
 }
 

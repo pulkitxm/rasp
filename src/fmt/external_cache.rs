@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -23,6 +23,7 @@ struct Group {
     paths: Vec<PathBuf>,
     inputs: Inputs,
     results: ResultCache,
+    opened: Later,
     quiet: OnceLock<Mutex<Quiet>>,
     waiting: Mutex<Vec<(Pending, Settled)>>,
 }
@@ -30,6 +31,7 @@ struct Group {
 struct Inputs {
     key: Key,
     gems: Option<Key>,
+    rust: Option<tools::rustfmt::Read>,
     namespace: u128,
 }
 
@@ -70,7 +72,7 @@ impl Group {
 
     fn begin(&self) {
         _ = self.quiet.get_or_init(|| {
-            let beside = beside(self.formatter, &self.paths);
+            let beside = beside(self.formatter, &self.paths, &self.inputs);
             Mutex::new(self.inputs.key.quiet(&beside))
         });
     }
@@ -79,14 +81,26 @@ impl Group {
         let quiet = self.quiet.get();
         quiet.is_none_or(|quiet| quiet.lock().is_ok_and(|mut quiet| quiet.held()))
             && self.inputs.key.has_the_same_tools()
-            && inputs(
-                self.formatter,
-                &self.root,
-                &self.paths,
-                &self.home.config.fmt,
-                self.inputs.gems.clone(),
-            )
-            .is_some_and(|now| now.namespace == self.inputs.namespace)
+            && (self.reads_the_same() || self.has_the_same_inputs())
+    }
+
+    fn reads_the_same(&self) -> bool {
+        self.inputs.rust.is_some()
+            && self.quiet.get().is_some_and(|quiet| {
+                let mut since = self.opened.clone();
+                quiet.lock().is_ok_and(|quiet| quiet.held_since(&mut since))
+            })
+    }
+
+    fn has_the_same_inputs(&self) -> bool {
+        inputs(
+            self.formatter,
+            &self.root,
+            &self.paths,
+            &self.home.config.fmt,
+            self.inputs.gems.clone(),
+        )
+        .is_some_and(|now| now.namespace == self.inputs.namespace)
     }
 }
 
@@ -138,6 +152,7 @@ impl Caches {
                 paths.push(path);
             }
         }
+        let opened = Later::from_now();
         let mut stores: HashMap<Formatter, ResultCache> = HashMap::new();
         let mut caches = Self::none();
         for (formatter, home, paths) in groups {
@@ -162,6 +177,7 @@ impl Caches {
                 paths,
                 inputs,
                 results,
+                opened: opened.clone(),
                 quiet: OnceLock::new(),
                 waiting: Mutex::default(),
             });
@@ -241,13 +257,13 @@ pub(super) const fn takes_longer_than_its_key(tool: Formatter) -> bool {
     )
 }
 
-fn beside(formatter: Formatter, files: &[PathBuf]) -> BTreeSet<PathBuf> {
+fn beside(formatter: Formatter, files: &[PathBuf], inputs: &Inputs) -> Vec<PathBuf> {
     match formatter {
-        Formatter::Rustfmt => tools::rustfmt::places(files),
+        Formatter::Rustfmt => inputs.rust.as_ref().map_or_default(tools::rustfmt::places),
         #[cfg(feature = "php")]
         Formatter::Mago => tools::php_format::places(files),
         Formatter::Rubocop => tools::rubocop::gemspec_places(files),
-        _ => BTreeSet::new(),
+        _ => Vec::new(),
     }
 }
 
@@ -288,6 +304,7 @@ fn inputs(
     known: Option<Key>,
 ) -> Option<Inputs> {
     let mut gems = None;
+    let mut rust = None;
     let mut key = Key::new(format!("{formatter:?}\n{config:?}"));
     match formatter {
         Formatter::Shfmt => {
@@ -323,7 +340,11 @@ fn inputs(
         Formatter::GoogleJavaFormat => {
             tools::java::format_identity(&mut key, files, &config.java)?;
         }
-        Formatter::Rustfmt => key.part(tools::rustfmt::identity(files))?,
+        Formatter::Rustfmt => {
+            let (identity, read) = tools::rustfmt::identity(files)?;
+            key.part(Some(identity))?;
+            rust = Some(read);
+        }
         Formatter::SwiftFormat => {
             key.ancestors(
                 files,
@@ -354,6 +375,7 @@ fn inputs(
             return Some(Inputs {
                 key,
                 gems,
+                rust: None,
                 namespace,
             });
         }
@@ -361,6 +383,7 @@ fn inputs(
             return Some(Inputs {
                 key,
                 gems,
+                rust: None,
                 namespace: crate::cache::namespace(&name(formatter), &[]),
             });
         }
@@ -371,6 +394,7 @@ fn inputs(
     Some(Inputs {
         key,
         gems,
+        rust,
         namespace,
     })
 }

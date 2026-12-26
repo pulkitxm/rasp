@@ -1326,7 +1326,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let untested = (!lacking.is_empty())
         .then(|| keep_going(cargo, &command(&harness::selection(packages))))
         .transpose()?;
-    drop(made_by_cargo);
+    crate::cache::passing::take_away(&lock, || drop(made_by_cargo));
     let said = String::from_utf8_lossy(&output.stderr);
     if locked && has_failed && lockfile_refused(&said) {
         return Ok(Run {

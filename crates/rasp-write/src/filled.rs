@@ -2,7 +2,7 @@ use std::fs::Metadata;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use crate::own::Spans;
+use crate::own::{Spans, Taken};
 
 const TICK: Duration = Duration::from_millis(16);
 const COARSE: Duration = Duration::from_secs(2);
@@ -41,6 +41,39 @@ pub fn kept_its_names(folder: &Path, since: SystemTime) -> bool {
     modified.is_ok_and(|modified| !is_after(modified, since) || is_explained(folder, since, since))
 }
 
+pub fn take_away(path: &Path, take: impl FnOnce()) -> Option<Taken> {
+    let folder = path.parent()?;
+    let modified = || std::fs::metadata(folder).ok()?.modified().ok();
+    let before = modified();
+    let is_there = || path.symlink_metadata().is_ok();
+    let was_there = is_there();
+    let is_last = |named: &SystemTime| before.is_some_and(|before| is_close(*named, before));
+    let is_known =
+        was_there && names(folder).is_some_and(|mut all| all.any(|named| is_last(&named)));
+    take();
+    if !was_there || is_there() {
+        return None;
+    }
+    Some(Taken {
+        from: if is_known {
+            SystemTime::UNIX_EPOCH
+        } else {
+            before?
+        },
+        to: modified()?,
+    })
+}
+
+fn names(folder: &Path) -> Option<impl Iterator<Item = SystemTime>> {
+    let entries = std::fs::read_dir(folder).ok()?;
+    Some(
+        entries
+            .filter_map(|entry| entry.ok()?.metadata().ok())
+            .flat_map(|meta| [meta.created().ok(), renamed(&meta)])
+            .flatten(),
+    )
+}
+
 #[must_use]
 pub fn is_explained(folder: &Path, from: SystemTime, before: SystemTime) -> bool {
     let Some(own) = Spans::of(folder) else {
@@ -49,12 +82,8 @@ pub fn is_explained(folder: &Path, from: SystemTime, before: SystemTime) -> bool
     if own.reach(from) {
         return true;
     }
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return false;
-    };
-    entries
-        .filter_map(|entry| entry.ok()?.metadata().ok())
-        .flat_map(|meta| [meta.created().ok(), renamed(&meta)])
+    names(folder)
+        .into_iter()
         .flatten()
         .filter(|named| *named > before && !own.hold(*named))
         .any(|named| is_close(named, own.end()) || own.reach(named))
@@ -116,6 +145,25 @@ mod tests {
         let since = SystemTime::now();
         come_and_go(dir.path());
         assert!(!kept_its_names(dir.path(), since));
+    }
+
+    #[test]
+    fn a_file_that_we_took_away_explains_a_change() {
+        crate::note_own_changes();
+        let taken = |top: &Path| {
+            let lock = top.join("lock");
+            fs::write(&lock, "").unwrap();
+            later();
+            let taken = super::take_away(&lock, || fs::remove_file(&lock).unwrap());
+            crate::note_taken(&lock, taken.unwrap());
+        };
+        assert!(kept(taken));
+        assert!(!kept(|top| {
+            taken(top);
+            later();
+            come_and_go(top);
+        }));
+        assert!(super::take_away(Path::new("no/such/file"), || {}).is_none());
     }
 
     #[cfg(unix)]

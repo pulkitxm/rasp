@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
@@ -11,6 +12,35 @@ use super::managed::Tool;
 use super::ruby_loads::{self, Loads};
 use crate::cache::{Mark, Quiet, mark};
 use crate::child::Limits;
+
+#[derive(Default)]
+pub(super) struct Above {
+    seen: FxHashSet<OsString>,
+    pub(super) dirs: Vec<PathBuf>,
+}
+
+impl Above {
+    pub(super) fn the(files: &[PathBuf]) -> Self {
+        let mut above = Self::default();
+        for file in files {
+            if let Ok(file) = std::path::absolute(file)
+                && let Some(folder) = file.parent()
+            {
+                above.add(folder);
+            }
+        }
+        above
+    }
+
+    pub(super) fn add(&mut self, folder: &Path) {
+        for dir in folder.ancestors() {
+            if !self.seen.insert(dir.as_os_str().to_owned()) {
+                break;
+            }
+            self.dirs.push(dir.to_path_buf());
+        }
+    }
+}
 
 const MOST_INHERITED: usize = 4096;
 

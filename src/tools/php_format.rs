@@ -27,7 +27,7 @@ use serde_json::{Map, Value};
 
 use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::php_meaning::{Meaning, Reordered, with_unix_lines};
-use super::tool_key::Key;
+use super::tool_key::{Above, Key};
 use crate::child::Stopped;
 use crate::fmt::discover::ConfigError;
 
@@ -512,15 +512,11 @@ fn shared_config() -> Option<PathBuf> {
     shared_places().find(|path| path.is_file())
 }
 
-pub(crate) fn places(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    files
+pub(crate) fn places(files: &[PathBuf]) -> Vec<PathBuf> {
+    Above::the(files)
+        .dirs
         .iter()
-        .filter_map(|file| std::path::absolute(file).ok())
-        .flat_map(|file| {
-            let dirs = file.ancestors().skip(1);
-            dirs.flat_map(|dir| CONFIG_NAMES.map(|name| dir.join(name)))
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|dir| CONFIG_NAMES.map(|name| dir.join(name)))
         .chain(shared_places())
         .collect()
 }

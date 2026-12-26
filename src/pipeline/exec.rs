@@ -38,6 +38,7 @@ pub(crate) struct Finished {
     pub(crate) skipped: bool,
     pub(crate) duration: Duration,
     pub(crate) background: Background,
+    pub(super) passing: Vec<PathBuf>,
 }
 
 pub(crate) const RUNNING: &str = "RASP_RUNNING";
@@ -62,6 +63,7 @@ struct Captured {
 struct Notes<'a> {
     waits: &'a Path,
     skipped: &'a Path,
+    passing: &'a Path,
 }
 
 impl Notes<'_> {
@@ -69,6 +71,7 @@ impl Notes<'_> {
         command
             .env(crate::skipped::WAITS_FILE, self.waits)
             .env(crate::strict::SKIPPED_FILE, self.skipped)
+            .env(crate::cache::passing::FILE, self.passing)
     }
 }
 
@@ -259,9 +262,11 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let started = Instant::now();
     let waits_file = tempfile::NamedTempFile::new()?;
     let skipped_file = tempfile::NamedTempFile::new()?;
+    let passing_file = tempfile::NamedTempFile::new()?;
     let notes = Notes {
         waits: waits_file.path(),
         skipped: skipped_file.path(),
+        passing: passing_file.path(),
     };
     let mut background = Background::Quiet;
     let step = match (&node.spec.run, node.spec.step) {
@@ -300,6 +305,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         skipped,
         duration: started.elapsed(),
         background,
+        passing: crate::cache::passing::told(passing_file.path()),
     })
 }
 

@@ -1,7 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::stamp::{
     CLOCK_TICK, Mark, earliest_change_from_now, link_mark, mark, was_after, was_moved_after,
@@ -12,53 +15,65 @@ const MOST_LINKS: usize = 40;
 #[derive(Debug)]
 struct Folder {
     before: Mark,
-    names: HashSet<OsString>,
+    names: FxHashSet<OsString>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Quiet {
     since: i64,
-    files: Vec<(PathBuf, Mark)>,
-    folders: BTreeMap<PathBuf, Folder>,
-    inside: HashSet<PathBuf>,
+    files: FxHashMap<OsString, Mark>,
+    folders: FxHashMap<OsString, Folder>,
+    inside: FxHashSet<OsString>,
     listener: Option<listen::Listener>,
     is_lost: bool,
 }
 
 #[derive(Default)]
 struct Places {
-    seen: HashSet<PathBuf>,
-    named: BTreeMap<PathBuf, HashSet<OsString>>,
-    files: BTreeSet<PathBuf>,
-    inside: HashSet<PathBuf>,
+    seen: FxHashSet<OsString>,
+    named: FxHashMap<OsString, FxHashSet<OsString>>,
+    files: Vec<OsString>,
+    inside: FxHashSet<OsString>,
     links: usize,
 }
 
 impl Places {
     fn look(&mut self, path: &Path) {
-        if !self.seen.insert(path.to_path_buf()) {
+        if self.seen.contains(path.as_os_str()) {
             return;
         }
-        let Some((folder, name)) = path.parent().zip(path.components().next_back()) else {
+        _ = self.seen.insert(path.as_os_str().to_owned());
+        let mut parts = path.components();
+        let Some(name) = parts.next_back() else {
             return;
         };
+        if matches!(name, Component::RootDir | Component::Prefix(_)) {
+            return;
+        }
+        let folder = parts.as_path();
         self.look(folder);
-        let names = self.named.entry(folder.to_path_buf()).or_default();
-        _ = names.insert(name.as_os_str().to_os_string());
+        let name = name.as_os_str().to_owned();
+        if let Some(names) = self.named.get_mut(folder.as_os_str()) {
+            _ = names.insert(name);
+        } else {
+            let names = std::iter::once(name).collect();
+            drop(self.named.insert(folder.as_os_str().to_owned(), names));
+        }
         let Ok(meta) = path.symlink_metadata() else {
             return;
         };
         if meta.is_dir() {
-            _ = self.inside.insert(path.to_path_buf());
+            _ = self.inside.insert(path.as_os_str().to_owned());
             return;
         }
-        _ = self.files.insert(path.to_path_buf());
+        self.files.push(path.as_os_str().to_owned());
         if meta.is_symlink()
             && self.links < MOST_LINKS
             && let Ok(target) = std::fs::read_link(path)
         {
             self.links += 1;
-            self.look(&folder.join(target));
+            let target = folder.join(target);
+            self.look(&std::path::absolute(&target).unwrap_or(target));
             self.links -= 1;
         }
     }
@@ -69,12 +84,12 @@ impl Quiet {
         let mut places = Places::default();
         let mut is_lost = false;
         for path in paths {
-            match std::path::absolute(path) {
+            match whole(path) {
                 Ok(path) => places.look(&path),
                 Err(_) => is_lost = true,
             }
         }
-        let listener = listen::Listener::to(places.named.keys());
+        let listener = listen::Listener::to(places.named.keys().map(Path::new));
         let since = earliest_change_from_now();
         if listener
             .as_ref()
@@ -86,7 +101,7 @@ impl Quiet {
             .files
             .into_iter()
             .map(|path| {
-                let before = link_mark(&path);
+                let before = link_mark(Path::new(&path));
                 (path, before)
             })
             .collect();
@@ -94,7 +109,7 @@ impl Quiet {
             .named
             .into_iter()
             .map(|(path, names)| {
-                let before = mark(&path);
+                let before = mark(Path::new(&path));
                 let folder = Folder { before, names };
                 (path, folder)
             })
@@ -115,7 +130,7 @@ impl Quiet {
     }
 
     fn still_holds(&self) -> bool {
-        let same = |(path, before): &(PathBuf, Mark)| link_mark(path) == *before;
+        let same = |(path, before): (&OsString, &Mark)| link_mark(Path::new(path)) == *before;
         if !self.files.iter().all(same) {
             return false;
         }
@@ -134,11 +149,12 @@ impl Quiet {
     fn kept_their_times(&self, is_unheard: impl Fn(&Path) -> bool) -> bool {
         self.files
             .iter()
-            .filter(|(path, _)| path.parent().is_none_or(&is_unheard))
+            .filter(|(path, _)| Path::new(path).parent().is_none_or(&is_unheard))
             .all(|(_, before)| !was_after(*before, self.since))
             && self
                 .folders
                 .iter()
+                .map(|(path, folder)| (Path::new(path), folder))
                 .filter(|(path, _)| is_unheard(path))
                 .all(|(path, folder)| self.kept_its_names(path, folder))
     }
@@ -154,7 +170,7 @@ impl Quiet {
             if cfg!(unix) && self.is_a_known_file(&inside) {
                 return true;
             }
-            if self.inside.contains(&inside) {
+            if self.inside.contains(inside.as_os_str()) {
                 return cfg!(unix)
                     && inside.is_dir()
                     && !inside.is_symlink()
@@ -170,25 +186,25 @@ impl Quiet {
     }
 
     fn is_a_known_file(&self, path: &Path) -> bool {
-        let at = self
-            .files
-            .binary_search_by(|(file, _)| file.as_path().cmp(path));
-        at.is_ok_and(|at| self.files.get(at).is_some_and(|(_, mark)| mark.is_known()))
+        self.files
+            .get(path.as_os_str())
+            .is_some_and(|mark| mark.is_known())
     }
 
     pub(crate) fn held_since(&self, later: &mut Later) -> bool {
         self.folders.iter().all(|(folder, known)| {
             let names = known.names.iter();
             names
-                .map(|name| folder.join(name))
-                .all(|path| later.held(&path))
+                .map(|name| Path::new(folder).join(name))
+                .all(|path| later.look(&path, 0))
         })
     }
 
     pub(crate) fn later(&self) -> Later {
         Later {
             since: self.since,
-            known: HashMap::new(),
+            known: FxHashMap::default(),
+            folders: FxHashMap::default(),
         }
     }
 
@@ -198,7 +214,7 @@ impl Quiet {
             alike.push(Path::new(name).extension()?);
             Some(alike)
         };
-        self.folders.get(folder).is_some_and(|known| {
+        self.folders.get(folder.as_os_str()).is_some_and(|known| {
             known.names.contains(name) || alike().is_some_and(|alike| known.names.contains(&alike))
         })
     }
@@ -207,7 +223,8 @@ impl Quiet {
 #[derive(Debug, Clone)]
 pub(crate) struct Later {
     since: i64,
-    known: HashMap<PathBuf, bool>,
+    known: FxHashMap<OsString, bool>,
+    folders: FxHashMap<OsString, bool>,
 }
 
 impl Later {
@@ -217,12 +234,13 @@ impl Later {
         }
         Self {
             since: earliest_change_from_now(),
-            known: HashMap::new(),
+            known: FxHashMap::default(),
+            folders: FxHashMap::default(),
         }
     }
 
     pub(crate) fn held(&mut self, path: &Path) -> bool {
-        std::path::absolute(path).is_ok_and(|path| self.look(&path, 0))
+        whole(path).is_ok_and(|path| self.look(&path, 0))
     }
 
     pub(crate) fn holds_the_same_names(&mut self, folder: &Path) -> bool {
@@ -240,19 +258,24 @@ impl Later {
     }
 
     fn look(&mut self, path: &Path, links: usize) -> bool {
-        if let Some(held) = self.known.get(path) {
+        if let Some(held) = self.known.get(path.as_os_str()) {
             return *held;
         }
         let held = path.parent().is_none_or(|folder| {
             self.look(folder, links) && self.looks_the_same(path, folder, links)
         });
-        _ = self.known.insert(path.to_path_buf(), held);
+        _ = self.known.insert(path.as_os_str().to_owned(), held);
         held
     }
 
     fn looks_the_same(&mut self, path: &Path, folder: &Path, links: usize) -> bool {
         let Ok(meta) = path.symlink_metadata() else {
-            return is_shared(folder) || self.kept_its_names(folder);
+            if let Some(held) = self.folders.get(folder.as_os_str()) {
+                return *held;
+            }
+            let held = is_shared(folder) || self.kept_its_names(folder);
+            _ = self.folders.insert(folder.as_os_str().to_owned(), held);
+            return held;
         };
         if meta.is_dir() {
             return !was_moved_after(link_mark(path), self.since);
@@ -264,6 +287,14 @@ impl Later {
             || links >= MOST_LINKS
             || std::fs::read_link(path)
                 .is_ok_and(|target| self.look(&folder.join(target), links + 1))
+    }
+}
+
+fn whole(path: &Path) -> std::io::Result<Cow<'_, Path>> {
+    if cfg!(unix) && path.is_absolute() {
+        Ok(Cow::Borrowed(path))
+    } else {
+        std::path::absolute(path).map(Cow::Owned)
     }
 }
 
@@ -293,18 +324,18 @@ fn is_temporary(folder: &Path) -> bool {
 mod listen {
     use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify, WatchDescriptor};
 
-    use super::{HashMap, HashSet, OsString, Path, PathBuf};
+    use super::{FxHashSet, HashMap, OsString, Path, PathBuf};
     use crate::cache::keeps_folder_times;
 
     #[derive(Debug)]
     pub(super) struct Listener {
         inotify: Inotify,
         folders: HashMap<WatchDescriptor, Vec<PathBuf>>,
-        unheard: HashSet<PathBuf>,
+        unheard: FxHashSet<OsString>,
     }
 
     impl Listener {
-        pub(super) fn to<'a>(folders: impl Iterator<Item = &'a PathBuf>) -> Option<Self> {
+        pub(super) fn to<'a>(folders: impl Iterator<Item = &'a Path>) -> Option<Self> {
             let inotify = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC).ok()?;
             let wanted = AddWatchFlags::IN_CREATE
                 | AddWatchFlags::IN_DELETE
@@ -313,17 +344,17 @@ mod listen {
                 | AddWatchFlags::IN_ATTRIB
                 | AddWatchFlags::IN_ONLYDIR;
             let mut known: HashMap<WatchDescriptor, Vec<PathBuf>> = HashMap::new();
-            let mut unheard = HashSet::new();
+            let mut unheard = FxHashSet::default();
             for folder in folders {
                 if !folder.is_dir() {
                     continue;
                 }
                 if keeps_folder_times(folder)
-                    && let Ok(watch) = inotify.add_watch(folder.as_path(), wanted)
+                    && let Ok(watch) = inotify.add_watch(folder, wanted)
                 {
-                    known.entry(watch).or_default().push(folder.clone());
+                    known.entry(watch).or_default().push(folder.to_path_buf());
                 } else {
-                    _ = unheard.insert(folder.clone());
+                    _ = unheard.insert(folder.as_os_str().to_owned());
                 }
             }
             Some(Self {
@@ -338,7 +369,7 @@ mod listen {
         }
 
         pub(super) fn is_deaf_to(&self, folder: &Path) -> bool {
-            self.unheard.contains(folder)
+            self.unheard.contains(folder.as_os_str())
         }
 
         pub(super) fn touched(&self) -> Option<Vec<(&Path, OsString)>> {
@@ -365,13 +396,13 @@ mod listen {
 
 #[cfg(not(target_os = "linux"))]
 mod listen {
-    use super::{OsString, Path, PathBuf};
+    use super::{OsString, Path};
 
     #[derive(Debug)]
     pub(super) enum Listener {}
 
     impl Listener {
-        pub(super) fn to<'a>(_: impl Iterator<Item = &'a PathBuf>) -> Option<Self> {
+        pub(super) fn to<'a>(_: impl Iterator<Item = &'a Path>) -> Option<Self> {
             None
         }
 

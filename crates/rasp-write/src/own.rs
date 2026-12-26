@@ -32,6 +32,24 @@ pub fn note_own_changes() {
     IS_ASKED.store(true, Ordering::Relaxed);
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Taken {
+    pub from: SystemTime,
+    pub to: SystemTime,
+}
+
+pub fn note_taken(path: &Path, taken: Taken) {
+    if IS_ASKED.load(Ordering::Relaxed)
+        && let Some((place, _)) = path.parent().and_then(look)
+    {
+        let mut changes = CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
+        changes
+            .entry(place)
+            .or_default()
+            .push((taken.from, taken.to));
+    }
+}
+
 pub fn changing<T>(paths: &[&Path], change: impl FnOnce() -> T) -> T {
     if !IS_ASKED.load(Ordering::Relaxed) {
         return change();
