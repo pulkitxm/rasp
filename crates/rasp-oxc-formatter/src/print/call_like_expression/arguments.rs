@@ -1157,7 +1157,7 @@ fn is_react_hook_with_deps_array(
             // Is there a comment that isn't around the callback or deps?
             !comments.comments_before(arguments.parent().span().end).iter().any(|comment| {
                 !callback.span.contains_inclusive(comment.span)
-                    && !deps.span.contains_inclusive(comment.span)
+                    && (deps.elements.is_empty() || !deps.span.contains_inclusive(comment.span))
             })
         }
         _ => false,
