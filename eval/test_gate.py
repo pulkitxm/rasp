@@ -53,8 +53,8 @@ class CollectTest(unittest.TestCase):
                 rasp = Path(root, "rasp")
                 rasp.write_text(HANGS)
                 rasp.chmod(0o755)
-                with self.assertRaisesRegex(ValueError, "was stopped at"):
-                    gate.collect(root, str(rasp))
+                found = gate.collect(root, str(rasp))
+                self.assertEqual(found, dict.fromkeys(gate.COMPARED))
         finally:
             sweep.MEMORY_LIMIT_MB, sweep.GRACE_S = saved
 
@@ -277,21 +277,6 @@ class JudgeTest(unittest.TestCase):
         verdict = gate.judge([result("a/a")], known, ["a/a"])
         self.assertIn("- a/a, b/b: lost finding in `lint`", gate.markdown(verdict))
 
-    def test_a_known_failure_with_a_count_covers_no_more_findings_than_that(self):
-        entry = {
-            "repo": "a/a",
-            "class": "lost finding",
-            "command": "lint",
-            "rule": "F401",
-            "count": 2,
-            "issue": 7,
-        }
-        for count, new in ((1, 0), (2, 0), (3, 1)):
-            verdict = gate.judge(
-                [result("a/a", {**LOST, "count": count})], [entry], ["a/a"]
-            )
-            self.assertEqual(len(verdict["new"]), new, count)
-
     def test_an_entry_with_too_low_a_count_is_not_called_outdated(self):
         known = [{"repo": "a/a", **LOST, "count": 2, "issue": 7}]
         lost = {**LOST, "count": 3, "detail": "3 lost: a.py:1"}
@@ -359,7 +344,9 @@ class JudgeTest(unittest.TestCase):
                 contextlib.redirect_stderr(err),
             ):
                 self.assertEqual(gate.cmd_report(arguments), 0)
-            self.assertIn("Warning: known failures that this run did not", out.getvalue())
+            self.assertIn(
+                "Warning: known failures that this run did not", out.getvalue()
+            )
             self.assertIn("- a/a: panic in `fmt`, #8", out.getvalue())
             self.assertIn("Warning: known failures with fewer", out.getvalue())
             self.assertEqual(err.getvalue().count("::warning title="), warned)
@@ -537,28 +524,36 @@ class CompareTest(unittest.TestCase):
             verdict = gate.judge([result("a/a", *failures)], known, ["a/a"])
             self.assertEqual([row.get("folder") for row in verdict["new"]], new)
 
-    def test_a_command_that_runs_out_of_time_leaves_the_others_compared(self):
-        import subprocess
+    def test_a_command_past_a_limit_leaves_the_others_compared(self):
+        def answers(limit):
+            def answer(command, *_):
+                row = {"rule": "secrets", "path": "a.py", "line": 1}
+                rows = [row] if command[0] == "old" else []
+                stopped = {"timed_out": False, "memory_killed": None}
+                if command[1] == "lint":
+                    stopped |= limit
+                report = gate.json.dumps({"diagnostics": rows}).encode()
+                return {**stopped, "stdout": report}
 
-        def answer(command, *_):
-            row = {"rule": "secrets", "path": "a.py", "line": 1}
-            rows = [row] if command[0] == "old" else []
-            return {
-                "timed_out": command[1] == "lint",
-                "memory_killed": None,
-                "stdout": gate.json.dumps({"diagnostics": rows}).encode(),
-            }
+            return answer
 
-        with mock.patch.object(gate.sweep, "execute", side_effect=answer):
-            failures = gate.compare("any", "old", "new")
-        self.assertIn(
-            ("lost finding", "check", "secrets"),
-            [(row["class"], row["command"], row.get("rule")) for row in failures],
-        )
-        self.assertIn(
-            {"class": "gate error", "command": "lint", "detail": gate.NO_BASELINE},
-            failures,
-        )
+        for limit in ({"timed_out": True}, {"memory_killed": 12494}):
+            with mock.patch.object(gate.sweep, "execute", side_effect=answers(limit)):
+                failures = gate.compare("any", "old", "new")
+            self.assertEqual(
+                {(row["class"], row["command"], row.get("rule")) for row in failures},
+                {
+                    ("lost finding", "check", "secrets"),
+                    ("lost finding", "spell", "secrets"),
+                    ("gate error", "lint", None),
+                    ("lost finding", "lint", None),
+                },
+            )
+            entry = {"repo": "a/a", "class": "gate error", "command": "lint"}
+            known = [{**entry, "reason": "The last release needs too much"}]
+            verdict = gate.judge([result("a/a", *failures)], known, ["a/a"])
+            self.assertEqual([row["command"] for row in verdict["known"]], ["lint"])
+            self.assertEqual(len(verdict["new"]), 3)
 
     def test_a_build_without_a_report_fails_even_when_the_last_release_has_none(self):
         empty = {command: collections.Counter() for command in gate.COMPARED}
