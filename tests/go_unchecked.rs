@@ -64,6 +64,7 @@ impl Project {
             .args(args)
             .current_dir(dir)
             .env("NO_COLOR", "1")
+            .env("GODEBUG", "goindex=0")
             .env_remove("GITHUB_ACTIONS")
             .env_remove("BUNDLE_GEMFILE")
             .env_remove("CARGO_TARGET_DIR")

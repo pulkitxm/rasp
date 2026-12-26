@@ -623,6 +623,9 @@ fn path_with_rasp() -> Option<std::ffi::OsString> {
     std::env::join_paths(entries).ok()
 }
 
+const LONG_SCRIPT: usize = 30_000;
+const TOO_LONG: &str = "the names of the files do not fit on one command line; commit fewer files at once, or let the command find its files itself instead of naming them with a placeholder such as {staged_files}";
+
 fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<ProcessTree> {
     let mut command = Command::new(shell());
     _ = command
@@ -656,7 +659,16 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Proces
     } else {
         ProcessTree::foreground(&mut command)
     };
-    let mut child = started.with_context(|| format!("cannot start {}", shell().display()))?;
+    let mut child = started.with_context(|| {
+        if prepared.script.len() > LONG_SCRIPT {
+            format!(
+                "cannot start {}, perhaps because {TOO_LONG}",
+                shell().display()
+            )
+        } else {
+            format!("cannot start {}", shell().display())
+        }
+    })?;
     crate::process_tree::spare_the_started();
     if let (Some(data), Some(mut pipe)) = (ctx.stdin.clone(), child.take_stdin()) {
         drop(std::thread::spawn(move || drop(pipe.write_all(&data))));
