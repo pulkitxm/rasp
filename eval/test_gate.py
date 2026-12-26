@@ -413,6 +413,10 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(both["new"], [])
         self.assertEqual(new(first, first.replace("db/a", "db/b")), 1)
         self.assertEqual(new(first.replace("db/", "old/db/")), 1)
+        known[0]["files"] = ["db/*.sql"]
+        self.assertEqual(new(first, first.replace("db/a", "db/old/b")), 0)
+        self.assertEqual(new(first.replace("db/", "old/db/")), 1)
+        self.assertEqual(new(first.replace(".sql", ".sqlx")), 1)
         self.assertEqual(new(), 1)
 
     def test_a_known_failure_covers_only_its_message_and_names_files_that_work_again(
