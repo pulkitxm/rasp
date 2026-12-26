@@ -117,3 +117,28 @@ fn a_crate_at_the_root_is_affected_like_any_other() {
     let linted = run(root, &["lint", "--affected"]);
     assert!(linted.contains("notes.py"), "{linted}");
 }
+
+#[test]
+fn a_config_at_the_root_affects_every_package() {
+    let dir = repo(&[
+        ("package.json", r#"{"workspaces": ["packages/*"]}"#),
+        ("packages/ui/package.json", r#"{"name": "ui"}"#),
+        ("packages/ui/a.py", "import os\n"),
+        ("ruff.toml", "[lint]\nselect = []\n"),
+    ]);
+    let root = dir.path();
+    write(root, "ruff.toml", "[lint]\nselect = [\"F401\"]\n");
+    let linted = run(root, &["lint", "--affected"]);
+    assert!(linted.contains("ruff/F401"), "{linted}");
+    git(root, &["checkout", "-q", "ruff.toml"]);
+    for config in [
+        ".prettierrc.json",
+        "eslint.config.js",
+        "rust-toolchain.toml",
+    ] {
+        write(root, config, "");
+        let found = graph(root, &["--affected"]);
+        assert_eq!(found["affected"]["all"], true, "{config}: {found}");
+        std::fs::remove_file(root.join(config)).unwrap();
+    }
+}

@@ -203,12 +203,64 @@ const GLOBAL_FILES: &[&str] = &[
     ".rasp.toml",
     "tsconfig.json",
     "tsconfig.base.json",
+    ".cargo/config.toml",
+    ".clang-format",
+    ".clang-tidy",
+    ".clippy.toml",
+    ".editorconfig",
+    ".hadolint.yaml",
+    ".hadolint.yml",
+    ".npmrc",
+    ".oxfmtrc.json",
+    ".oxfmtrc.jsonc",
+    ".oxlintrc.json",
+    ".oxlintrc.jsonc",
+    ".pnpmfile.cjs",
+    ".rubocop.yml",
+    ".ruff.toml",
+    ".rustfmt.toml",
+    ".shellcheckrc",
+    ".swiftlint.yml",
+    ".typos.toml",
+    "_typos.toml",
+    "biome.json",
+    "biome.jsonc",
+    "bunfig.toml",
+    "clippy.toml",
+    "oxlint.config.ts",
+    "ruff.toml",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    "typos.toml",
 ];
 
+const GLOBAL_STARTS: [&str; 4] = [
+    ".eslintrc",
+    ".prettierrc",
+    "eslint.config.",
+    "prettier.config.",
+];
+
+fn is_global(relative: &str) -> bool {
+    GLOBAL_FILES.contains(&relative)
+        || !relative.contains('/')
+            && GLOBAL_STARTS
+                .iter()
+                .any(|start| relative.starts_with(start))
+}
+
 pub(crate) fn global_files(root: &Path) -> Vec<(String, PathBuf)> {
-    GLOBAL_FILES
-        .iter()
-        .map(|name| ((*name).to_owned(), root.join(name)))
+    let mut names: BTreeSet<String> = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| is_global(name))
+        .collect();
+    names.extend(GLOBAL_FILES.iter().map(|name| (*name).to_owned()));
+    names
+        .into_iter()
+        .map(|name| (name.clone(), root.join(name)))
         .filter(|(_, path)| path.is_file())
         .collect()
 }
@@ -242,7 +294,7 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
             continue;
         };
         let relative = relative.to_string_lossy().replace('\\', "/");
-        if GLOBAL_FILES.contains(&relative.as_str()) {
+        if is_global(&relative) {
             all = true;
         }
         if let Some(index) = workspace.owner_of(&relative) {
