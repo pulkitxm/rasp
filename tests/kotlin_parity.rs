@@ -506,29 +506,14 @@ fn turn_off(file: &Path, rules: &[&str]) {
     .unwrap();
 }
 
-fn formats_without_a_rule(
+fn formats_without_rules(
     java: &Path,
     jar: &Path,
     files: &[(&String, &[u8])],
+    sets: &[&[&str]],
 ) -> Vec<BTreeSet<Vec<u8>>> {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let mut sets: Vec<Vec<&str>> = RULES_THAT_CAN_BREAK_CODE.map(|rule| vec![rule]).to_vec();
-    sets.push(RULES_THAT_CAN_BREAK_CODE.to_vec());
-    sets.push(vec![
-        "standard:curly-spacing",
-        "standard:function-start-of-body-spacing",
-    ]);
-    sets.push(vec![
-        "standard:curly-spacing",
-        "standard:function-start-of-body-spacing",
-        "standard:colon-spacing",
-    ]);
-    sets.push(vec!["standard:annotation", "standard:annotation-ordering"]);
-    sets.push(vec![
-        "standard:modifier-order",
-        "standard:annotation-ordering",
-    ]);
     let mut copies = Vec::new();
     for (at, rules) in sets.iter().enumerate() {
         for (style, properties) in STYLES {
@@ -546,18 +531,72 @@ fn formats_without_a_rule(
             copies.push(copy);
         }
     }
-    let mut found = vec![BTreeSet::new(); files.len()];
-    for round in 0..3 {
-        if round == 2 {
-            for copy in &copies {
-                std::fs::remove_file(root.join(copy).with_file_name(".editorconfig")).unwrap();
-            }
-        }
+    let read = |copy: &String| std::fs::read(root.join(copy)).unwrap();
+    let format = |copies: &[&String]| {
         let args = ["--format", "--log-level=error"];
-        let paths = copies.iter().map(String::as_str);
+        let paths = copies.iter().map(|copy| copy.as_str());
         drop(ktlint_on(java, jar, &root, &args, paths));
-        for (at, copy) in copies.iter().enumerate().filter(|_| round > 0) {
-            _ = found[at % files.len()].insert(std::fs::read(root.join(copy)).unwrap());
+    };
+    let every: Vec<&String> = copies.iter().collect();
+    format(&every);
+    format(&every);
+    let mut found = vec![BTreeSet::new(); files.len()];
+    let mut different = Vec::new();
+    for (at, copy) in copies.iter().enumerate() {
+        std::fs::remove_file(root.join(copy).with_file_name(".editorconfig")).unwrap();
+        if found[at % files.len()].insert(read(copy)) {
+            different.push((at, copy));
+        }
+    }
+    format(&different.iter().map(|(_, copy)| *copy).collect::<Vec<_>>());
+    for (at, copy) in different {
+        _ = found[at % files.len()].insert(read(copy));
+    }
+    found
+}
+
+fn formats_without_a_rule(
+    java: &Path,
+    jar: &Path,
+    files: &[(&String, &[u8])],
+    results: &[&[u8]],
+) -> Vec<BTreeSet<Vec<u8>>> {
+    const OFTEN: [&[&str]; 8] = [
+        &["standard:function-expression-body"],
+        &["standard:no-unused-imports"],
+        &["standard:lambda-return"],
+        &["standard:class-signature"],
+        &["standard:when-entry-bracing"],
+        &[
+            "standard:curly-spacing",
+            "standard:function-start-of-body-spacing",
+        ],
+        &["standard:annotation", "standard:annotation-ordering"],
+        &["standard:modifier-order", "standard:annotation-ordering"],
+    ];
+    let mut others: Vec<&[&str]> = vec![
+        &RULES_THAT_CAN_BREAK_CODE,
+        &[
+            "standard:curly-spacing",
+            "standard:function-start-of-body-spacing",
+            "standard:colon-spacing",
+        ],
+    ];
+    others.extend(
+        RULES_THAT_CAN_BREAK_CODE
+            .chunks(1)
+            .filter(|rule| !OFTEN.contains(rule)),
+    );
+    assert_eq!(OFTEN.len() + others.len(), 24);
+    let mut found = formats_without_rules(java, jar, files, &OFTEN);
+    let left: Vec<usize> = (0..files.len())
+        .filter(|at| !found[*at].contains(results[*at]))
+        .collect();
+    let files: Vec<_> = left.iter().map(|at| files[*at]).collect();
+    if !files.is_empty() {
+        let more = formats_without_rules(java, jar, &files, &others);
+        for (at, more) in left.into_iter().zip(more) {
+            found[at].extend(more);
         }
     }
     found
@@ -702,7 +741,8 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
         .iter()
         .map(|index| (&files[*index], before[*index].as_slice()))
         .collect();
-    let formats = formats_without_a_rule(&java, &jar, &sources);
+    let results: Vec<&[u8]> = wrong.iter().map(|index| got[*index].as_slice()).collect();
+    let formats = formats_without_a_rule(&java, &jar, &sources, &results);
     let total = wrong.len();
     let wrong: Vec<(usize, BTreeSet<Vec<u8>>)> = wrong
         .into_iter()
