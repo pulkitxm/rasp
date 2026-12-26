@@ -1194,8 +1194,7 @@ fn unreadable_name(source: &[u8], variant: CssVariant) -> Result<Vec<usize>, (u3
             }
             b'.' if slashes(at) => return Err(offsets((at, at + 3))),
             b'.' if !scss && lone_hyphen(at + 1) => {
-                if !(in_value || less && has_call)
-                    || (less && reads_as_selector && arguments == 0)
+                if !(in_value || less && has_call) || (less && reads_as_selector && arguments == 0)
                 {
                     return Err(offsets((at, at + 2)));
                 }

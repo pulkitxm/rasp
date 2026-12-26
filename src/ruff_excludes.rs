@@ -160,18 +160,15 @@ fn listed(
         for config in &mut unreadable {
             let covers = |path: &Path| config.covers(path) && crate::python::is_python(path);
             config.holds_python = targets.iter().any(|path| covers(path))
-                || paths.clone().any(|path| {
-                    covers(path) && !left_out.is_match(engine::relative(root, path))
-                });
+                || paths
+                    .clone()
+                    .any(|path| covers(path) && !left_out.is_match(engine::relative(root, path)));
         }
         unreadable
     } else {
         Vec::new()
     };
-    let mut out: Vec<String> = unreadable
-        .iter()
-        .map(Unreadable::glob)
-        .collect();
+    let mut out: Vec<String> = unreadable.iter().map(Unreadable::glob).collect();
     let raspignore = above || kept.iter().any(|entry| is_raspignore(&entry.path));
     if config.files.exclude.is_empty() && !raspignore {
         let excluded = Excluded {

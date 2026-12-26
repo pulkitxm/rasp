@@ -55,8 +55,7 @@ fn settled(
         let again = pass(&formatted)?;
         if again == formatted {
             if readable(text) != readable(&formatted) {
-                reads_the_same(expected, &formatted, format_code)
-                    .map_err(kept)?;
+                reads_the_same(expected, &formatted, format_code).map_err(kept)?;
             }
             return Ok(formatted);
         }

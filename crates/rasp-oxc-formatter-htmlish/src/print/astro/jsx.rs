@@ -4,14 +4,14 @@
 //! its expressions' code in it as written; what JSX cannot hold is a markup hole this formats first ([`JsText::hole`]):
 //! - a suppressed node, as in every mode
 //! - an element: one whose content is no markup (`<script>`, `<style>`, `<pre>`, `<textarea>`, `is:raw`),
-//!   one whose name JSX cannot read (as written), a doctype, a comment of its own line
+//!   one whose name JSX cannot read (as written), a doctype, a comment
 //! - an attribute: one `prettier-ignore-attribute` names (as written), one `astro.allowShorthand` prints as a shorthand, as in every mode,
 //!   one whose name JSX cannot read (`@click`), a shorthand (`{a}`), a template literal value, a value holding both quotes,
 //!   a value HTML's printer formats (`style`, `on*`, `srcset`, `allow`) but a component's prop, as in every mode,
 //!   and a sequence in an HTML element's value or a spread (`x={a, b}`), as written: parens would make it one of its call's arguments
 //!
 //! What JSX reads otherwise in a text is masked so that JS lays it out as the word it is, and prints as written ([`JsText::mask`]):
-//! `{`, `}`, `<`, `>` as `_`, a comment in a line of text as one word of `_`.
+//! `{`, `}`, `<`, `>` as `_`.
 
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
@@ -328,8 +328,6 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
             s.mask(from_bracket, syntax);
             s.anchor(end(t, id));
         }
-        // A comment of one line reads as a word in a text, as JSX's printer lays out one in `prettier-plugin-astro`
-        NodeKind::Comment(_) if in_text(t, id) => s.mask_all(t[id].span),
         NodeKind::AstroExpression(_) if starts_with_markup_in_parens(t, id) => hole(t, id, s, f),
         // Markup up to the `}` too (`{<a/> && b}`, which Astro reads as children): its chunk JSX's children, in no tags
         NodeKind::AstroExpression(_) => {
@@ -341,31 +339,6 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
         }
         _ => hole(t, id, s, f),
     }
-}
-
-/// The space between comment `id` and a tag of the component around it, which renders, and as a line break would not.
-fn has_space_at_component_edge(t: &Tree<'_>, id: NodeId) -> bool {
-    let item = &t[id];
-    let Some(parent) =
-        item.parent.filter(|&parent| t.astro_element(parent) == AstroElement::Component)
-    else {
-        return false;
-    };
-    let is_one_line = |from, to| t.line_breaks(from, to) == 0;
-    (item.prev.is_none()
-        && item.has_leading_spaces
-        && is_one_line(t.content_start(parent), item.span.start))
-        || (item.next.is_none()
-            && item.has_trailing_spaces
-            && t.end_tag_start(parent).is_some_and(|end| is_one_line(item.span.end, end)))
-}
-
-/// Comment `id` has a text next to it (`a <!-- c --> b`).
-fn in_text(t: &Tree<'_>, id: NodeId) -> bool {
-    let beside = [t[id].prev, t[id].next];
-    beside.into_iter().flatten().any(|other| t.is_text(other))
-        && !has_space_at_component_edge(t, id)
-        && !beside.into_iter().flatten().any(|other| is_space(t, other))
 }
 
 /// An attribute of element `element` JSX reads as Astro does: a name JSX reads (`a`, `a-b`, `a:b`), and a string JSX can quote,
@@ -484,12 +457,6 @@ fn list<'a>(
         let at = prev.map_or(from, |prev| end(t, prev));
         if raw && (is_text(prev) || is_text(Some(child))) {
             raw_gap(t, at, start(t, child), s);
-        } else if raw
-            && prev.is_none()
-            && is_word_comment(t, child)
-            && renders_a_space(t, at, start(t, child), t[child].leading_sensitive)
-        {
-            s.mask(" ", &[' ']);
         } else {
             let to = start(t, child);
             let sensitive = t[child].leading_sensitive;
@@ -504,7 +471,7 @@ fn list<'a>(
                 if run.starts_behind_break || !prev.is_some_and(|prev| is_space(t, prev)) {
                     s.mask("\n", WHITESPACE);
                 }
-            } else if ends_page || glues_a_comment(t, prev, child) {
+            } else if ends_page {
                 s.mask(Span::new(at, to).slice(t.source()), WHITESPACE);
             } else {
                 gap(t, at, to, sensitive, s);
@@ -525,11 +492,6 @@ fn list<'a>(
         let at = end(t, last);
         if raw && is_text(Some(last)) {
             raw_gap(t, at, to, s);
-        } else if raw
-            && is_word_comment(t, last)
-            && renders_a_space(t, at, to, t[last].trailing_sensitive)
-        {
-            s.mask(" ", &[' ']);
         } else if t.renders_trailing_space(last) && t.line_breaks(at, to) == 0 {
             // A space a chunk's text ends in, which JSX would write `{" "}`, no markup to Astro there: masked, part of the last word
             s.mask(Span::new(at, to).slice(t.source()), &[' ', '\t']);
@@ -537,10 +499,6 @@ fn list<'a>(
             gap(t, at, to, t[last].trailing_sensitive, s);
         }
     }
-}
-
-fn is_word_comment(t: &Tree<'_>, id: NodeId) -> bool {
-    matches!(t.kind(id), NodeKind::Comment(_)) && in_text(t, id)
 }
 
 struct Run {
@@ -648,23 +606,6 @@ pub fn is_space_expression(code: &str) -> bool {
 
 fn renders_a_space(t: &Tree<'_>, from: u32, to: u32, sensitive: bool) -> bool {
     sensitive && has_whitespace(t, from, to) && t.line_breaks(from, to) == 0
-}
-
-fn has_rendered_gap(t: &Tree<'_>, prev: Option<NodeId>, next: Option<NodeId>) -> bool {
-    prev.zip(next).is_some_and(|(prev, next)| {
-        renders_a_space(t, end(t, prev), start(t, next), t[next].leading_sensitive)
-    })
-}
-
-fn glues_a_comment(t: &Tree<'_>, prev: Option<NodeId>, child: NodeId) -> bool {
-    let is_word = |id| is_word_comment(t, id);
-    let Some(prev) = prev.filter(|&prev| is_word(prev) || is_word(child) && t.is_text(prev)) else {
-        return false;
-    };
-    is_word(child)
-        || t.is_text(child)
-            && (t.line_breaks(end(t, prev), start(t, child)) > 0
-                || !has_rendered_gap(t, t[prev].prev, Some(prev)))
 }
 
 fn needs_a_written_space(t: &Tree<'_>, chunk: NodeId) -> bool {

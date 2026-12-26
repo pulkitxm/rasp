@@ -12,14 +12,14 @@ use crate::{
     comments::{
         FormatCommentBeforeContent, FormatLineCommentSuffix, Gap, classify_gap,
         flush_leading_comments, has_container_end_comment, is_followed_by_comment,
-        pending_same_line_comment,
-        write_leading_comments, write_trailing_same_line_comment,
+        pending_same_line_comment, write_leading_comments, write_trailing_same_line_comment,
     },
     context::YamlFormatContext,
     options::ProseWrap,
     print::{
-        YamlFormatter, block::last_descendant_block_scalar, column_of, format_with, prints_as_written,
-        source_starts_with_document_marker, to_span, write_node, write_node_or_suppressed,
+        YamlFormatter, block::last_descendant_block_scalar, column_of, format_with,
+        prints_as_written, source_starts_with_document_marker, to_span, write_node,
+        write_node_or_suppressed,
     },
 };
 

@@ -3,7 +3,6 @@
 use std::path::Path;
 use std::process::Command;
 
-
 const OLD: (&str, &str) = (
     "package.json",
     "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }\n",

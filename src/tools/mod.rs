@@ -99,8 +99,8 @@ use self::batches::{Formatted, Results};
 use crate::config::{Config, FmtConfig, Home, Tree};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
-use crate::lang::Lang;
 use crate::fmt::stable::Settled;
+use crate::lang::Lang;
 use crate::lsp::details::Detail;
 use crate::skipped::Skipped;
 

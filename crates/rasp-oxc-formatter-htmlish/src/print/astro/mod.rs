@@ -207,9 +207,7 @@ pub fn write_frontmatter<'a>(
         let has_fenced_markup = code.contains("</") && code.contains("---");
         let part = JsInAstroFrontmatter { cuts_exports: !t.rules().jsx_template };
         let runs = [source_run(0, frontmatter.code)];
-        if !has_fenced_markup
-            && let Ok(Some(ir)) = dispatch_js(code, Some(&part), None, &runs, f)
-        {
+        if !has_fenced_markup && let Ok(Some(ir)) = dispatch_js(code, Some(&part), None, &runs, f) {
             write!(f, ["---", hard_line_break(), format_ir(ir), hard_line_break(), "---"]);
             return;
         }
@@ -289,15 +287,6 @@ impl<'a> JsText<'a> {
         if rest.len() < text.len() {
             self.masked.push((start, text));
         }
-    }
-
-    /// Writes `span` of the source, which JS reads as one word of `_`s of its length.
-    pub fn mask_all(&mut self, span: Span) {
-        let text = span.slice(self.source);
-        self.runs.push(source_run(self.code.len(), span));
-        let at = self.offset();
-        self.masked.push((at, text));
-        self.code.push_ascii_byte_repeat(b'_', text.len());
     }
 
     /// Writes markup hole `ir` (`host_part`), `span` of the source, as an element of its line breaks

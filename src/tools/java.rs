@@ -1025,7 +1025,9 @@ fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
         .find_map(|line| {
             let line = line.trim_end().replace('\\', "/");
             if let Some((_, path)) = line.split_once(" was thrown while processing ") {
-                return sources.iter().position(|source| super::argument(source) == path);
+                return sources
+                    .iter()
+                    .position(|source| super::argument(source) == path);
             }
             sources
                 .iter()

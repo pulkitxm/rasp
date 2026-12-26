@@ -47,10 +47,7 @@ fn colons_at_the_end_of_a_flow_entry_are_kept() {
 #[test]
 fn a_comment_between_a_key_and_its_empty_value_does_not_stop_rasp() {
     for (source, expected) in [
-        (
-            "  k0:\n    ? k2\n    # c\n    : \n",
-            "k0:\n  k2:\n# c\n",
-        ),
+        ("  k0:\n    ? k2\n    # c\n    : \n", "k0:\n  k2:\n# c\n"),
         ("    ?\n     #\n    :\n", "?\n#\n"),
         ("?\n# c\n:\n", "?\n# c\n"),
         (

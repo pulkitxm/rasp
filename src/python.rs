@@ -1050,8 +1050,7 @@ pub(crate) fn is_reached(
         table.to_string()
     };
     let overrides: Vec<String> = overrides.iter().map(without).collect();
-    parse(mode, user_args, &overrides)
-        .is_ok_and(|invocation| resolved(mode, &invocation).is_err())
+    parse(mode, user_args, &overrides).is_ok_and(|invocation| resolved(mode, &invocation).is_err())
 }
 
 pub(crate) struct Session {

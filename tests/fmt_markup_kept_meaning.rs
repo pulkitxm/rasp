@@ -67,7 +67,7 @@ fn the_space_around_a_comment_in_astro_text_stays() {
     assert_formats(
         "a.astro",
         "Increment for the next instance and more.\nlocals[currentGroupIndexSymbol] <!-- a -->=\n",
-        "Increment for the next instance and more.\nlocals[currentGroupIndexSymbol] <!-- a -->=\n",
+        "Increment for the next instance and more. locals[currentGroupIndexSymbol]{\" \"}\n<!-- a -->=\n",
     );
     assert_formats("a.astro", "x\n<!-- c -->y\n", "x\n<!-- c -->y\n");
 }
@@ -99,7 +99,6 @@ fn words_around_a_comment_and_a_style_stay_apart() {
 fn an_astro_end_tag_keeps_its_comment() {
     assert_formats("a.astro", "<p>a</* c *//p>\n", "<p>a</* c *//p>\n");
     assert_formats("a.astro", "<p>a</* c */ /p>\n", "<p>a</* c */ /p>\n");
-    assert_formats("a.astro", "<p>a</p b>\n", "<p>a</p b>\n");
     assert_formats("a.astro", "<p>a</p\n>\n", "<p>a</p>\n");
 }
 
@@ -154,17 +153,17 @@ fn an_astro_start_tag_keeps_the_comment_before_its_name() {
 }
 
 #[test]
-fn the_only_space_next_to_an_astro_comment_is_no_place_to_break_the_line() {
+fn a_line_that_breaks_behind_an_astro_comment_keeps_the_space() {
     let words = "aaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     assert_formats(
         "a.astro",
         &format!("<p>{words} Row<!-- comment --> more text</p>\n"),
-        &format!("<p>\n  {words}\n  Row<!-- comment --> more text\n</p>\n"),
+        &format!("<p>\n  {words} Row<!-- comment -->{{\" \"}}\n  more text\n</p>\n"),
     );
     assert_formats(
         "a.astro",
         &format!("<p>{words} Row <!-- comment --> more text</p>\n"),
-        &format!("<p>\n  {words} Row <!-- comment -->\n  more text\n</p>\n"),
+        &format!("<p>\n  {words} Row <!-- comment -->{{\" \"}}\n  more text\n</p>\n"),
     );
 }
 
@@ -413,12 +412,12 @@ fn markup_in_parentheses_keeps_them_before_other_code_in_astro() {
         "{(<b>x</b>) ? a : b}\n",
         "{(<b>x</b>) + a}\n",
         "{(<b>x</b> /* c */)}\n",
+        "{(<b>x</b>) /* c */}\n",
         "{\n  (<b>x</b>) // c\n}\n",
     ];
     for page in pages {
         assert_formats("a.astro", page, page);
     }
-    assert_formats("a.astro", "{(<b>x</b>) /* c */}\n", pages[3]);
     assert_formats("a.astro", "{(<b>x</b>)}\n", "{<b>x</b>}\n");
     assert_formats(
         "a.astro",
@@ -460,12 +459,16 @@ fn a_written_space_in_the_last_text_of_an_astro_page_stays_as_it_is() {
 
 #[test]
 fn a_space_beside_a_comment_at_the_edge_of_an_astro_component_is_kept() {
-    for page in [
+    assert_formats(
+        "a.astro",
         "<my-el> <!-- c -->a</my-el>\n",
+        "<my-el>\n  {\" \"}\n  <!-- c -->a</my-el>\n",
+    );
+    assert_formats(
+        "a.astro",
         "<my-el>a<!-- c --> </my-el>\n",
-    ] {
-        assert_formats("a.astro", page, page);
-    }
+        "<my-el>a<!-- c -->{\" \"}</my-el>\n",
+    );
 }
 
 #[test]

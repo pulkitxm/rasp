@@ -1132,7 +1132,8 @@ mod tests {
     fn markup_and_vue_script() {
         let src = "<template><!-- a --></template>\n<script>\n// b\n</script>";
         assert_eq!(bodies(src, Lang::Vue), vec!["<!-- a -->", "// b"], "vue");
-        let src = "<!-- <script>// a</script> -->\n<script>\nb /* <!-- c --> */\n</script>\n<!-- d -->";
+        let src =
+            "<!-- <script>// a</script> -->\n<script>\nb /* <!-- c --> */\n</script>\n<!-- d -->";
         assert_eq!(
             bodies(src, Lang::Vue),
             vec![

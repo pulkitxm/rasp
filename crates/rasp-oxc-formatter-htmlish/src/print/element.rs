@@ -168,7 +168,8 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
                 content.strip_prefix("\r\n").or_else(|| content.strip_prefix(['\n', '\r']));
             let holds_reference = t.element(id).is_some_and(|el| el.ignores_first_lf)
                 && is_line_break_reference(after_line_break.unwrap_or(content));
-            let keeps_glued = (holds_reference || t.rules().keeps_pre_start) && after_line_break.is_none();
+            let keeps_glued =
+                (holds_reference || t.rules().keeps_pre_start) && after_line_break.is_none();
             if !keeps_glued && !opening_end_borrowed(t, id) {
                 if holds_reference || t.rules().keeps_pre_start {
                     write!(f, dedent_to_root(&hard_line_break()));

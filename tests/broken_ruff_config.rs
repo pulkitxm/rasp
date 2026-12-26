@@ -71,7 +71,10 @@ fn a_broken_config_in_an_excluded_folder_is_no_failure() {
     for (config, exclude) in [
         ("ruff.toml", "extend-exclude = [\"bad dir\"]"),
         ("ruff.toml", "exclude = [\"bad dir\"]"),
-        ("ruff.toml", "force-exclude = true\nextend-exclude = [\"bad*\"]"),
+        (
+            "ruff.toml",
+            "force-exclude = true\nextend-exclude = [\"bad*\"]",
+        ),
         ("rasp.toml", "[files]\nexclude = [\"bad dir/**\"]"),
         ("rasp.toml", "[files]\nexclude = [\"**/bad dir/**\"]"),
         ("rasp.toml", "[files]\nexclude = [\"bad dir\"]"),
@@ -91,7 +94,10 @@ fn a_broken_config_in_an_excluded_folder_is_no_failure() {
         ] {
             let (code, shown) = rasp(dir.path(), args);
             assert_eq!(code, Some(0), "{exclude} {args:?}: {shown}");
-            assert!(!shown.contains("cannot read"), "{exclude} {args:?}: {shown}");
+            assert!(
+                !shown.contains("cannot read"),
+                "{exclude} {args:?}: {shown}"
+            );
         }
         if !exclude.contains("force") {
             let (code, shown) = rasp(dir.path(), &["lint", "bad dir/a.py"]);
@@ -111,6 +117,9 @@ fn a_broken_config_whose_folder_still_holds_python_fails() {
     for args in [&["fmt", "--check"][..], &["lint"]] {
         let (code, shown) = rasp(dir.path(), args);
         assert_eq!(code, Some(2), "{args:?}: {shown}");
-        assert!(shown.contains("ruff cannot read bad/pyproject.toml"), "{shown}");
+        assert!(
+            shown.contains("ruff cannot read bad/pyproject.toml"),
+            "{shown}"
+        );
     }
 }
