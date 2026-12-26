@@ -1431,7 +1431,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         parsed => parsed,
     };
     oxlint::leave_out(setup.home.config.files.vendored);
-    let script = oxlint::parse(&script_rest);
+    let script = oxlint::invocation(&script_rest);
     let (ruff, script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let found = setup.languages(std::slice::from_ref(&setup.cwd));

@@ -351,3 +351,35 @@ fn a_pyw_file_named_on_the_command_line_is_python() {
         "import os\n\nx = 1\n"
     );
 }
+
+#[test]
+fn a_script_above_the_folder_is_linted_like_every_other_file() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("there/a.js", "debugger;\n"),
+        ("there/deep/b.ts", "debugger;\n"),
+        ("there/p.py", "import os\n"),
+        ("here/rasp.toml", ""),
+        ("here/c.js", "debugger;\n"),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let here = dir.path().join("here");
+    for (args, found) in [
+        (&["../there"][..], &["a.js", "b.ts", "p.py"][..]),
+        (&["../there/a.js"], &["a.js"]),
+        (&["../there/deep/../a.js"], &["a.js"]),
+        (&["../there", "c.js"], &["a.js", "b.ts", "p.py", "c.js"]),
+        (&["../there", "--output-format", "json"], &["a.js", "p.py"]),
+    ] {
+        let (text, code) = run(&here, "lint", args);
+        assert!(!text.contains("must not contain"), "{args:?}: {text}");
+        let wanted = i32::from(found.contains(&"p.py"));
+        assert_eq!(code, Some(wanted), "{args:?}: {text}");
+        for name in found {
+            assert!(text.contains(name), "{args:?} left out {name}: {text}");
+        }
+    }
+}

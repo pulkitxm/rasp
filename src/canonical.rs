@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::Context as _;
 
@@ -21,6 +21,25 @@ pub(crate) fn named(path: &Path) -> anyhow::Result<PathBuf> {
         Some(folder.canonicalize().ok()?.join(rest))
     });
     Ok(real.unwrap_or(full))
+}
+
+pub(crate) fn without_parents(path: &Path) -> PathBuf {
+    let real = match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => dunce::canonicalize(folder).map(|folder| folder.join(name)),
+        _ => dunce::canonicalize(path),
+    };
+    real.unwrap_or_else(|_| {
+        let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let mut plain = PathBuf::new();
+        for part in full.components() {
+            if part == Component::ParentDir {
+                _ = plain.pop();
+            } else {
+                plain.push(part);
+            }
+        }
+        plain
+    })
 }
 
 pub(crate) fn as_written(root: &Path, path: &Path) -> anyhow::Result<PathBuf> {
@@ -84,9 +103,26 @@ impl Canonical {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
-    use super::Canonical;
+    use super::{Canonical, without_parents};
+
+    #[test]
+    fn a_folder_above_is_the_real_one_and_a_missing_one_is_read_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        let resolved = |path: &str| without_parents(&dir.path().join(path));
+        assert_eq!(resolved("a/b/../c.js"), root.join("a/c.js"));
+        assert_eq!(resolved("a/b/.."), root.join("a"));
+        assert!(resolved("a/gone/../c.js").ends_with(Path::new("a").join("c.js")));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("a/b"), root.join("link")).unwrap();
+            assert_eq!(resolved("link/../c.js"), root.join("a/c.js"));
+            assert_eq!(resolved("a/../link"), root.join("link"));
+        }
+    }
 
     fn assert_matches(paths: &[PathBuf]) {
         let mut canonical = Canonical::default();
