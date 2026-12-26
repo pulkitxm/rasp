@@ -1338,7 +1338,11 @@ fn check(
     reach: Option<&mut Option<Reach>>,
 ) -> Result<ExitStatus> {
     crate::child::watch_signals();
-    let hooks = ruff::Hooks { findings, reach };
+    let hooks = ruff::Hooks {
+        findings,
+        reach,
+        shown: crate::slash::tool_text,
+    };
     let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();
     status?
