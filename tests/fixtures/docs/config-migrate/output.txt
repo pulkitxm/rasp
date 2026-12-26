@@ -8,6 +8,7 @@ $ rasp config migrate --remove-sources
 [tool.black] in pyproject.toml -> pyproject.toml
   imported line-length = 100
 [tool.isort] in pyproject.toml -> pyproject.toml
+  left out line-length = 88 (isort's default): ruff wraps imports at line-length, which is 100
   left out profile = "black": ruff sorts imports the way the black profile does
 removed .eslintrc.json
 removed [tool.black] from pyproject.toml

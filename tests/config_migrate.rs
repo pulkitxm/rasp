@@ -394,6 +394,18 @@ fn the_import_order_is_still_checked_after_flake8_chose_the_rules() {
 }
 
 #[test]
+fn defaults_of_isort_that_ruff_does_not_share_are_named() {
+    let repo = Repo::new(&[("setup.cfg", "[isort]\nknown_first_party = shop\n")]);
+    let out = repo.rasp(&["config", "migrate"]);
+    for left in [
+        "multi-line-output = 0 (isort's default): ruff wraps imports only in Black's style",
+        "line-length = 79 (isort's default): ruff wraps imports at line-length, which is 88",
+    ] {
+        assert!(out.contains(&format!("left out {left}")), "{out}");
+    }
+}
+
+#[test]
 fn a_flake8_config_without_a_width_keeps_the_default_width_of_flake8() {
     let long = format!("total = \"{}\"\n", "a".repeat(72));
     let repo = Repo::new(&[

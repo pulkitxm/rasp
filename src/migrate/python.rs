@@ -444,6 +444,28 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
     if writer.leaves_out("I001") {
         writer.extend(&mut source, &["lint"], "extend-select", &["I".to_owned()]);
     }
+    let profile = settings.get("profile").and_then(Raw::text);
+    let has_black_style = profile.as_deref() == Some("black");
+    if profile.is_none() && !settings.contains_key("multi-line-output") {
+        source.dropped(
+            "multi-line-output = 0 (isort's default)",
+            "ruff wraps imports only in Black's style",
+        );
+    }
+    let default_width = if has_black_style {
+        BLACK_WIDTH
+    } else {
+        PEP8_WIDTH
+    };
+    let has_width = ["line-length", "line-width"]
+        .iter()
+        .any(|key| settings.contains_key(*key));
+    if !has_width && default_width != width {
+        source.dropped(
+            format!("line-length = {default_width} (isort's default)"),
+            format!("ruff wraps imports at line-length, which is {width}"),
+        );
+    }
     for (key, raw) in settings {
         let shown = format!("{key} = {}", raw.shown());
         if ISORT_FLAGS.contains(&key.as_str()) {
