@@ -212,6 +212,10 @@ pub(crate) fn enabled(
                     custom_enabled(&plugin.name, ws_dir, root_dir, deps, is_root)
                 } else {
                     plugin.enablers.iter().any(|e| enabled_by(e, deps))
+                        || (matches!(plugin.name.as_str(), "netlify" | "vercel")
+                            && ["json", "toml"]
+                                .iter()
+                                .any(|ext| ws_dir.join(format!("{}.{ext}", plugin.name)).is_file()))
                 }
             }
         };

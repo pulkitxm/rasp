@@ -290,3 +290,62 @@ fn a_vue_file_is_left_out_where_no_vue_compiler_is_installed() {
     ]);
     assert_eq!(found, ["files samples/idle.js"]);
 }
+
+#[test]
+fn the_commands_and_files_that_a_manifest_names_for_a_tool_count() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js",
+            "scripts":{"check":"wireit","make":"tool --preset=@scope/preset"},
+            "wireit":{"check":{"command":"node tools/check.js"}},
+            "gitHooks":{"pre-commit":"node tools/hook.js"},
+            "prisma":{"seed":"node tools/seed.js"},
+            "preconstruct":{"entrypoints":["index.js","deep.js"]},
+            "oclif":{"plugins":["@oclif/plugin-help"]},
+            "pre-commit":["check"],
+            "msw":{"workerDirectory":["public"]},
+            "publishConfig":{"exports":{"production":"./dist/live.mjs"}},
+            "build":{"afterSign":"tools/sign.js"},
+            "dependencies":{"@oclif/plugin-help":"6"},
+            "devDependencies":{"wireit":"1","pre-commit":"1","electron-builder":"26","@scope/preset":"1","idle":"1"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+        ("src/deep.js", "console.log(1);\n"),
+        ("src/live.js", "console.log(1);\n"),
+        ("public/mockServiceWorker.js", "console.log(1);\n"),
+        ("tools/check.js", "console.log(1);\n"),
+        ("vercel.json", "{}"),
+        ("api/hello.js", "console.log(1);\n"),
+        ("tools/hook.js", "console.log(1);\n"),
+        ("tools/seed.js", "console.log(1);\n"),
+        ("tools/sign.js", "console.log(1);\n"),
+        ("tools/idle.js", "console.log(1);\n"),
+    ]);
+    let found: Vec<String> = found
+        .into_iter()
+        .filter(|found| !found.starts_with("binaries") && !found.starts_with("unlisted"))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "devDependencies electron-builder",
+            "devDependencies idle",
+            "files tools/idle.js"
+        ]
+    );
+}
+
+#[test]
+fn a_command_for_another_folder_names_files_of_that_folder() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","scripts":{"build":"pnpm --dir app exec vite build --config ../tools/vite.config.js","old":"node node_modules/older/bin/run.js"},"devDependencies":{"vite":"7","older":"1"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+        ("app/main.js", "console.log(1);\n"),
+        ("tools/vite.config.js", "export default {};\n"),
+    ]);
+    assert_eq!(found, ["files app/main.js"]);
+}

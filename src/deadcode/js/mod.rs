@@ -2967,6 +2967,21 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     .map(|script| (index, script.to_owned(), true)),
             );
         }
+        if index > 0
+            && let Some(text) = crate::skipped::text(&ws.dir.join("mise.toml"))
+        {
+            config_texts.push((index, text));
+        }
+        if let Some(command) = ws.manifest.pointer("/typescript/contentMapper/exec") {
+            let mut words = Vec::new();
+            value_strings(command, &mut words);
+            ws_scripts.push((index, words.join(" "), true));
+        }
+        for name in ["pre-commit", "pre-push"] {
+            if ws.manifest.get(name).is_some() {
+                config_texts.push((index, name.to_owned()));
+            }
+        }
         for (tool, scope) in [
             ("size-limit", "@size-limit/"),
             ("unplugin-icons", "@iconify-json/"),
@@ -2976,7 +2991,22 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 config_texts.extend(named.map(|name| (index, name.clone())));
             }
         }
-        for pointer in ["/config/commitizen", "/imports"] {
+        if let Some(published) = ws.manifest.pointer("/publishConfig/exports") {
+            let mut names = Vec::new();
+            value_strings(published, &mut names);
+            let names = names.iter().filter(|name| !name.contains('*'));
+            let files = names.flat_map(|name| source_candidates(&ws.dir, name));
+            entries.extend(files.filter(|path| is_script(path)));
+        }
+        if let Some(Json::Array(entries_named)) = ws.manifest.pointer("/preconstruct/entrypoints") {
+            for name in entries_named.iter().filter_map(Json::as_str) {
+                entries.extend(source_candidates(&ws.dir.join("src"), name));
+            }
+        }
+        if let Some(seed) = ws.manifest.pointer("/prisma/seed").and_then(Json::as_str) {
+            ws_scripts.push((index, seed.to_owned(), true));
+        }
+        for pointer in ["/config/commitizen", "/imports", "/oclif/plugins"] {
             if let Some(value) = ws.manifest.pointer(pointer) {
                 let mut strings = Vec::new();
                 value_strings(value, &mut strings);
@@ -3004,10 +3034,39 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     .filter(|path| is_script(path) && path.is_file()),
             );
         }
+        let tasks = ws.manifest.get("wireit").and_then(Json::as_object);
+        for command in tasks
+            .into_iter()
+            .flat_map(|tasks| tasks.values())
+            .filter_map(|task| task.get("command")?.as_str())
+        {
+            ws_scripts.push((index, command.to_owned(), true));
+        }
+        if let Some(folders) = ws.manifest.pointer("/msw/workerDirectory") {
+            let mut names = Vec::new();
+            value_strings(folders, &mut names);
+            let files = names
+                .iter()
+                .map(|name| ws.dir.join(name).join("mockServiceWorker.js"));
+            entries.extend(files.filter(|path| path.is_file()));
+        }
+        if ws
+            .plugins
+            .iter()
+            .any(|plugin| plugin.name == "electron-builder")
+            && let Some(build) = ws.manifest.get("build")
+        {
+            let mut names = Vec::new();
+            value_strings(build, &mut names);
+            let files = names
+                .iter()
+                .map(|name| PathBuf::from(absolute(&ws.dir, name)));
+            entries.extend(files.filter(|path| is_script(path) && path.is_file()));
+        }
         if ws.all.contains("prisma") {
             config_texts.push((index, "@prisma/client".to_owned()));
         }
-        for key in ["lint-staged", "nano-staged", "simple-git-hooks"] {
+        for key in ["gitHooks", "lint-staged", "nano-staged", "simple-git-hooks"] {
             if let Some(value) = ws.manifest.get(key) {
                 let mut strings = Vec::new();
                 value_strings(value, &mut strings);
@@ -3122,6 +3181,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 config_texts.push((index, "@vitest/coverage-istanbul".to_owned()));
             }
             for file in &parsed.files {
+                if let Some((_, installed)) = file.rsplit_once("node_modules/") {
+                    config_texts.extend(package_name(installed).map(|name| (index, name)));
+                    continue;
+                }
                 for path in source_candidates(&ws.dir, file)
                     .into_iter()
                     .chain(source_candidates(root, file))
