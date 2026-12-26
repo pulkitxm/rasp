@@ -496,9 +496,15 @@ mod planned {
     });
 
     pub(crate) fn crash(engine: &str, path: &Path) {
-        let planned = PLAN.iter().any(|(wanted, end)| {
-            wanted == engine && path.to_string_lossy().ends_with(end.as_str())
-        });
+        let path = path.to_string_lossy();
+        let path = if cfg!(windows) {
+            path.replace('\\', "/")
+        } else {
+            path.into_owned()
+        };
+        let planned = PLAN
+            .iter()
+            .any(|(wanted, end)| wanted == engine && path.ends_with(end.as_str()));
         assert!(!planned, "a planned crash\nwith a second line");
     }
 }

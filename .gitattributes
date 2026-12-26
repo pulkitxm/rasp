@@ -1,4 +1,7 @@
 tests/fixtures/** -text
+crates/rasp-java/ORIGIN.md text eol=lf
+crates/rasp-java/data/*.txt text eol=lf
+crates/rasp-java/data/*.bin -text
 crates/rasp-java/src/javadoc/markdown/entities.txt -text
 crates/rasp-java/tests/fixtures/** -text
 crates/rasp-java/tests/checkstyle/** -text

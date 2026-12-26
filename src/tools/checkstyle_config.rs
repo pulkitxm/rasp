@@ -246,7 +246,7 @@ fn with_suppressions(config: &str, suppressions: &Path) -> Option<String> {
     }
     let at = CHECKER.find(config)?.end();
     let (head, tail) = config.split_at_checked(at)?;
-    let path = suppressions.to_string_lossy();
+    let path = dunce::simplified(suppressions).to_string_lossy();
     let path = quick_xml::escape::escape(path.as_ref());
     Some(format!(
         "{head}<module name=\"SuppressionFilter\"><property name=\"file\" value=\"{path}\"/></module>{tail}"
@@ -407,7 +407,9 @@ fn expand(value: &str, root: &Path, properties: &HashMap<String, String>) -> Str
                     "basedir"
                     | "project.basedir"
                     | "maven.multiModuleProjectDirectory"
-                    | "session.executionRootDirectory" => root.to_string_lossy().into_owned(),
+                    | "session.executionRootDirectory" => {
+                        dunce::simplified(root).to_string_lossy().into_owned()
+                    }
                     _ => properties
                         .get(name)
                         .cloned()
@@ -434,8 +436,9 @@ pub(super) fn existing(root: &Path, value: &str) -> Option<PathBuf> {
 }
 
 fn from_root(root: &Path, value: &str) -> PathBuf {
-    value
-        .strip_prefix(root.to_string_lossy().as_ref())
+    let without = |root: &Path| value.strip_prefix(root.to_string_lossy().as_ref());
+    without(root)
+        .or_else(|| without(dunce::simplified(root)))
         .filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\']))
         .map_or_else(
             || root.join(value),

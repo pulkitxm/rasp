@@ -734,7 +734,7 @@ impl Options {
         let (Some(name), Some(value)) = (parts.next(), parts.next()) else {
             return false;
         };
-        let here = root.to_string_lossy();
+        let here = dunce::simplified(root).to_string_lossy();
         let value = GRADLE_ROOT.replace_all(value, regex::NoExpand(&here));
         let is_code = found
             .get(5)

@@ -346,10 +346,14 @@ fn java_and_kotlin_are_fixed_and_checked_after_every_save() {
     project.write("kept.kt", messy);
     project.write("free.kt", messy);
     project.write("Free.java", "class Free {int a=1;}\n");
+    until_it_reads(&project, &mut watch, "free.kt", "val c = 1\n");
+    let formatted = "class Free {\n  int a = 1;\n}\n";
+    until_it_reads(&project, &mut watch, "Free.java", formatted);
+    watch.until_said("ktlint/standard/op-spacing");
     let summaries = watch.quiet(SILENCE);
     assert_eq!(project.read("kept.kt"), messy, "{summaries:?}");
     assert_eq!(project.read("free.kt"), "val c = 1\n", "{summaries:?}");
-    assert_eq!(project.read("Free.java"), "class Free {\n  int a = 1;\n}\n");
+    assert_eq!(project.read("Free.java"), formatted);
     let seen = watch.seen.concat();
     assert!(
         seen.contains("ktlint/standard/op-spacing") && seen.contains("kept.kt"),

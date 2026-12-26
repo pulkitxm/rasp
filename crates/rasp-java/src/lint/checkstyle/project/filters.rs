@@ -436,7 +436,7 @@ impl Layout {
 
 impl Filter {
     pub(super) fn excludes(&self, path: &str) -> bool {
-        matches!(self, Self::Excluded(pattern) if pattern.finds(path))
+        matches!(self, Self::Excluded(pattern) if finds_path(pattern, path))
     }
 
     pub(super) const fn is_for_tree(&self) -> bool {
@@ -472,10 +472,14 @@ impl Filter {
     }
 }
 
+fn finds_path(pattern: &Pattern, path: &str) -> bool {
+    pattern.finds(path) || cfg!(windows) && pattern.finds(&path.replace('/', "\\"))
+}
+
 impl Entry {
     fn covers(&self, path: &str, subject: &Subject<'_>) -> bool {
         self.files.as_ref().is_none_or(|(files, windows)| {
-            files.finds(path)
+            finds_path(files, path)
                 || path.contains('\\') && windows.as_ref().is_some_and(|files| files.finds(path))
         }) && self.names(subject)
     }

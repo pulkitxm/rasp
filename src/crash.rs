@@ -387,7 +387,9 @@ fn replace_with(command: &mut Command, _: &Path) -> std::io::Error {
 
 #[cfg(not(unix))]
 fn replace_with(command: &mut Command, state: &Path) -> std::io::Error {
-    match command.status() {
+    let ended = crate::process_tree::ProcessTree::foreground(command)
+        .and_then(|mut restarted| restarted.wait());
+    match ended {
         Ok(status) => {
             remove_state(state);
             remove_all(&temporary());

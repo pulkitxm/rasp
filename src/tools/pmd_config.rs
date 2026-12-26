@@ -65,7 +65,7 @@ pub(crate) fn declared(root: &Path) -> Option<Declared> {
 fn rule_set(root: &Path, name: &str) -> String {
     existing(root, name).map_or_else(
         || name.trim_start_matches('/').to_owned(),
-        |path| path.to_string_lossy().into_owned(),
+        |path| dunce::simplified(&path).to_string_lossy().into_owned(),
     )
 }
 

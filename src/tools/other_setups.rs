@@ -76,7 +76,9 @@ fn required(dir: &Path, packages: &[Setup]) -> Option<(PathBuf, &'static str)> {
     required_in(dir.join("composer.json"), packages).or_else(|| {
         let folders = COMPOSER_TOOLS.iter().map(|name| dir.join(name));
         let mut tools: Vec<PathBuf> = folders
-            .filter_map(|folder| std::fs::read_dir(folder).ok())
+            .filter_map(|folder| {
+                rasp_write::once_a_file_is_free(|| std::fs::read_dir(&folder)).ok()
+            })
             .flat_map(Iterator::flatten)
             .map(|entry| entry.path().join("composer.json"))
             .filter(|path| path.is_file())
@@ -90,12 +92,12 @@ fn required(dir: &Path, packages: &[Setup]) -> Option<(PathBuf, &'static str)> {
 }
 
 fn holds_code(composer: &Path) -> bool {
-    let text = std::fs::read_to_string(composer).unwrap_or_default();
+    let text = rasp_write::read_to_string(composer).unwrap_or_default();
     crate::lenient_json::parse(&text).is_some_and(|all| all.get("autoload").is_some())
 }
 
 fn required_in(path: PathBuf, packages: &[Setup]) -> Option<(PathBuf, &'static str)> {
-    let text = std::fs::read_to_string(&path).ok()?;
+    let text = rasp_write::read_to_string(&path).ok()?;
     let composer = crate::lenient_json::parse(&text)?;
     let is_required = |name: &str| {
         ["require-dev", "require"]
@@ -121,7 +123,7 @@ fn sets_up_detekt(build: &Path) -> bool {
     if name.is_none_or(is_a_setting) {
         return false;
     }
-    std::fs::read_to_string(build).is_ok_and(|text| {
+    rasp_write::read_to_string(build).is_ok_and(|text| {
         if !text.contains("detekt") {
             return false;
         }
@@ -340,7 +342,7 @@ fn config_in(dir: &Path, names: &[&str], key: &str) -> Option<PathBuf> {
         .find(|path| path.is_file());
     file.or_else(|| {
         let package = dir.join("package.json");
-        let text = std::fs::read_to_string(&package).ok()?;
+        let text = rasp_write::read_to_string(&package).ok()?;
         let settings: serde_json::Value = serde_json::from_str(&text).ok()?;
         settings.get(key).map(|_| package)
     })
@@ -367,7 +369,7 @@ fn may_set_up_scripts(dir: &Path) -> bool {
             .flatten()
             .any(|config| config.eq_ignore_ascii_case(name))
     };
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = rasp_write::once_a_file_is_free(|| std::fs::read_dir(dir)) else {
         return true;
     };
     entries.enumerate().any(|(at, entry)| {
@@ -442,7 +444,7 @@ fn is_a_script_config(path: &Path) -> bool {
     is_named(path, crate::hooks::ESLINT_CONFIGS)
         || is_named(path, crate::fmt::BIOME_FILES)
         || is_named(path, &["package.json"])
-            && std::fs::read_to_string(path).is_ok_and(|text| {
+            && rasp_write::read_to_string(path).is_ok_and(|text| {
                 text.contains("\"eslintConfig\"")
                     && crate::lenient_json::parse(&text)
                         .is_some_and(|package| package.get("eslintConfig").is_some())
@@ -529,7 +531,7 @@ fn script_configs(root: &Path, targets: &[PathBuf]) -> BTreeSet<PathBuf> {
 
 fn sets_lint_rules(config: &Path) -> bool {
     let Some(settings) = crate::fmt::biome_settings(config) else {
-        return std::fs::read_to_string(config).is_ok_and(|text| text.contains("\"rules\""));
+        return rasp_write::read_to_string(config).is_ok_and(|text| text.contains("\"rules\""));
     };
     let sets_rules = |all: &serde_json::Value| {
         let linter = all.get("linter").and_then(serde_json::Value::as_object);

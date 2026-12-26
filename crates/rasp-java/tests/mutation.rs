@@ -603,11 +603,6 @@ fn mutated_java_never_crashes_or_changes_on_a_second_run() {
         ));
     }));
     let worker = |index: usize| {
-        let mut random = Random(
-            (seed ^ 0x9e37_79b9_7f4a_7c15)
-                .wrapping_mul(u64::try_from(index).unwrap_or(0) * 2 + 0x2545_f491_4f6c_dd1d)
-                | 1,
-        );
         let current = out.join(format!("current-{index}.java"));
         loop {
             let case = totals.cases.fetch_add(1, Ordering::Relaxed);
@@ -616,6 +611,11 @@ fn mutated_java_never_crashes_or_changes_on_a_second_run() {
                 _ = totals.cases.fetch_sub(1, Ordering::Relaxed);
                 break;
             }
+            let mut random = Random(
+                (seed ^ 0x9e37_79b9_7f4a_7c15)
+                    .wrapping_mul(u64::try_from(case).unwrap_or(0) * 2 + 0x2545_f491_4f6c_dd1d)
+                    | 1,
+            );
             let pool = if random.below(20) == 0 || usual.is_empty() {
                 &seeds
             } else {

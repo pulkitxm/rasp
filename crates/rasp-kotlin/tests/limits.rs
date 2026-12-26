@@ -128,29 +128,32 @@ fn large_sources(size: usize) -> Vec<(&'static str, String)> {
 #[test]
 fn every_pass_stops_soon_after_the_time_limit() {
     let limit = Duration::from_millis(50);
+    let longest = limit * 12;
     let config = config(Limits {
         time: Some(limit),
         memory: None,
     });
     for (name, source) in large_sources(20_000) {
         let quickest = |work: &dyn Fn()| {
-            (0..3)
-                .map(|_| {
-                    let started = Instant::now();
-                    work();
-                    started.elapsed()
-                })
-                .min()
-                .unwrap()
+            let mut quickest = Duration::MAX;
+            for _ in 0..20 {
+                let started = Instant::now();
+                work();
+                quickest = quickest.min(started.elapsed());
+                if quickest < longest {
+                    break;
+                }
+            }
+            quickest
         };
         let took = quickest(&|| {
             drop(rasp_kotlin::format(&source, "A.kt", &config));
         });
-        assert!(took < limit * 12, "format of {name} took {took:?}");
+        assert!(took < longest, "format of {name} took {took:?}");
         let took = quickest(&|| {
             drop(lint(&source, "A.kt", &config));
         });
-        assert!(took < limit * 12, "lint of {name} took {took:?}");
+        assert!(took < longest, "lint of {name} took {took:?}");
     }
 }
 

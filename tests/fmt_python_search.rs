@@ -239,7 +239,8 @@ fn files_in_a_folder_named_like_markdown_are_formatted_with_its_settings() {
     let (code, stdout, stderr) = fmt(dir.path(), &["--check"]);
     assert_eq!(code, Some(1), "{stdout}{stderr}");
     assert!(stdout.contains("a.py"), "{stdout}{stderr}");
-    assert!(stdout.contains("notes.md/b.py"), "{stdout}{stderr}");
+    let shown = stdout.replace('\\', "/");
+    assert!(shown.contains("notes.md/b.py"), "{stdout}{stderr}");
     assert!(stdout.contains("\n3 +   y = \"a\""), "{stdout}{stderr}");
 }
 

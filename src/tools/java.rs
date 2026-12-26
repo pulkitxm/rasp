@@ -1042,15 +1042,12 @@ fn compiler(root: &Path, sources: &[String]) -> Compiler {
 fn batches(root: &Path, files: &[&PathBuf]) -> Vec<Vec<String>> {
     let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) =
         files.iter().copied().partition(|path| is_large(path));
+    let name = |path: &PathBuf| crate::engine::relative(root, path);
+    let small = small.into_iter().map(name).collect();
     large
-        .chunks(1)
-        .chain(small.chunks(256))
-        .map(|chunk| {
-            chunk
-                .iter()
-                .map(|path| crate::engine::relative(root, path))
-                .collect()
-        })
+        .into_iter()
+        .map(|path| vec![name(path)])
+        .chain(super::batches::within_args(small, 256))
         .collect()
 }
 
@@ -1492,7 +1489,7 @@ fn run_checkstyle(
         "-f".to_owned(),
         "xml".to_owned(),
         "-c".to_owned(),
-        config.to_string_lossy().into_owned(),
+        dunce::simplified(config).to_string_lossy().into_owned(),
     ]);
     args.extend(sources.iter().map(|path| argument(path)));
     run_java(

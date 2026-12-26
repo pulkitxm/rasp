@@ -46,6 +46,7 @@ pub(super) fn last_newline(options: &mut Options<'_>) -> Check {
             _ if text.is_empty() => !matches!(end, End::Lf),
             End::Any => text.ends_with(['\n', '\r']),
             End::Lf => text.ends_with('\n') && !text.ends_with("\r\n"),
+            End::System if cfg!(windows) => text.ends_with("\r\n"),
             End::System => text.ends_with('\n'),
             End::Cr => text.ends_with('\r'),
             End::CrLf => text.ends_with("\r\n"),

@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use rayon::prelude::*;
+
 const UGLY: &str = "x  =  1\nputs  \"a\"\n";
 const CONFIG: &str = "AllCops:\n  NewCops: disable\n  SuggestExtensions: false\n";
 const SWALLOWED: [&str; 10] = [
@@ -98,60 +100,55 @@ fn places(options: &str) -> [(Option<String>, Option<&str>); 2] {
     [(Some(options.to_owned()), None), (None, Some(options))]
 }
 
-#[test]
-fn options_that_take_the_arguments_of_rasp_stop_the_run_and_write_nothing() {
+fn assert_nothing_is_written(options: &[&str], runs: &[&[&str]]) {
     let Some(rubocop) = official() else {
         return;
     };
-    for options in SWALLOWED {
-        for (file, env) in places(options) {
-            let (_dir, root) = project(&[("lib/a.rb", UGLY)]);
-            if let Some(file) = &file {
-                write(&root, ".rubocop", file);
-            }
-            let before = snapshot(&root);
-            for args in [
-                &["lint", "."][..],
-                &["fmt", "--check", "."],
-                &["fmt", "."],
-                &["lint", "--fix", "."],
-                &["lint", "lib/a.rb"],
-                &["fmt", "lib/a.rb"],
-            ] {
-                let output = rasp(&root, &rubocop, args, env);
-                let said = said(&output);
-                assert!(!output.status.success(), "{options} {args:?}: {said}");
-                assert_eq!(snapshot(&root), before, "{options} {args:?}: {said}");
-            }
+    let asked: Vec<_> = options
+        .iter()
+        .flat_map(|options| places(options).map(|place| (*options, place)))
+        .collect();
+    asked.par_iter().for_each(|(options, (file, env))| {
+        let (_dir, root) = project(&[("lib/a.rb", UGLY)]);
+        if let Some(file) = file {
+            write(&root, ".rubocop", file);
         }
-    }
+        let before = snapshot(&root);
+        for args in runs {
+            let output = rasp(&root, &rubocop, args, *env);
+            let said = said(&output);
+            assert!(!output.status.success(), "{options} {args:?}: {said}");
+            assert_eq!(snapshot(&root), before, "{options} {args:?}: {said}");
+        }
+    });
+}
+
+#[test]
+fn options_that_take_the_arguments_of_rasp_stop_the_run_and_write_nothing() {
+    assert_nothing_is_written(
+        &SWALLOWED,
+        &[
+            &["lint", "."],
+            &["fmt", "--check", "."],
+            &["fmt", "."],
+            &["lint", "--fix", "."],
+            &["lint", "lib/a.rb"],
+            &["fmt", "lib/a.rb"],
+        ],
+    );
 }
 
 #[test]
 fn options_that_ask_rubocop_to_write_write_nothing() {
-    let Some(rubocop) = official() else {
-        return;
-    };
-    for options in DROPPED {
-        for (file, env) in places(options) {
-            let (_dir, root) = project(&[("lib/a.rb", UGLY)]);
-            if let Some(file) = &file {
-                write(&root, ".rubocop", file);
-            }
-            let before = snapshot(&root);
-            for args in [
-                &["fmt", "--check", "."][..],
-                &["lint", "."],
-                &["fmt", "."],
-                &["lint", "--fix", "."],
-            ] {
-                let output = rasp(&root, &rubocop, args, env);
-                let said = said(&output);
-                assert!(!output.status.success(), "{options} {args:?}: {said}");
-                assert_eq!(snapshot(&root), before, "{options} {args:?}: {said}");
-            }
-        }
-    }
+    assert_nothing_is_written(
+        &DROPPED,
+        &[
+            &["fmt", "--check", "."],
+            &["lint", "."],
+            &["fmt", "."],
+            &["lint", "--fix", "."],
+        ],
+    );
 }
 
 #[test]

@@ -220,6 +220,7 @@ pub(super) fn matters(name: &str, has_crlf: impl Fn() -> bool) -> bool {
     match name.strip_prefix(LINE_ENDINGS) {
         None | Some("MAC_CLASSIC") => true,
         Some("WINDOWS") => !has_crlf(),
+        Some("PLATFORM_NATIVE") if cfg!(windows) => !has_crlf(),
         Some(_) => has_crlf(),
     }
 }

@@ -352,11 +352,15 @@ fn convention_scripts(dir: &Path) -> Vec<PathBuf> {
 
 fn shared_scripts(dir: &Path) -> Vec<PathBuf> {
     let own = scripts_in(dir);
+    let real: Vec<PathBuf> = own
+        .iter()
+        .filter_map(|script| dunce::canonicalize(script).ok())
+        .collect();
     let mut scripts = convention_scripts(dir);
     for script in &own {
         let text = text_of(script).unwrap_or_default();
         for applied in applied_by(dir, &text) {
-            if !scripts.contains(&applied) && !own.contains(&applied) {
+            if !scripts.contains(&applied) && !own.contains(&applied) && !real.contains(&applied) {
                 scripts.push(applied);
             }
         }

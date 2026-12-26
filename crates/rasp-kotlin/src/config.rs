@@ -784,6 +784,7 @@ impl Loader {
             {
                 Ok(None)
             }
+            Err(_) if path.is_dir() => Ok(None),
             Err(error) => Err(fail(error.to_string())),
         };
         _ = files().insert(path.to_path_buf(), (stamp, parsed.clone()));

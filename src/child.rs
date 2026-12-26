@@ -2385,9 +2385,11 @@ const ENDING_SIGNALS: [i32; 4] = [
 ];
 
 #[cfg(unix)]
+static HEEDED: OnceLock<Vec<i32>> = OnceLock::new();
+
+#[cfg(unix)]
 fn ending() -> &'static [i32] {
-    static HEEDED: std::sync::LazyLock<Vec<i32>> = std::sync::LazyLock::new(heeded);
-    &HEEDED
+    HEEDED.get_or_init(heeded)
 }
 
 #[cfg(target_os = "macos")]
@@ -2400,7 +2402,7 @@ fn heeded_when_raised() -> Option<Vec<i32>> {
     use nix::sys::pthread::{pthread_kill, pthread_self};
     use nix::sys::signal::{SigmaskHow, Signal};
     let last = Signal::SIGWINCH;
-    let seen = std::sync::Arc::new(AtomicBool::new(false));
+    let seen = Arc::new(AtomicBool::new(false));
     _ = signal_hook::flag::register(last as i32, seen).ok()?;
     let mut raised = signals();
     raised.add(last);
@@ -2487,6 +2489,10 @@ pub(crate) fn end_by_noted_signal(folder: &Path) {
         std::fs::metadata(folder.join(signal.to_string())).is_ok_and(|note| note.len() > 0)
     });
     let noted = noted.copied();
+    if folder.is_dir() {
+        let heeded = |signal: &i32| folder.join(signal.to_string()).exists();
+        _ = HEEDED.set(ENDING_SIGNALS.into_iter().filter(heeded).collect());
+    }
     for signal in ENDING_SIGNALS {
         drop(std::fs::remove_file(folder.join(signal.to_string())));
     }
