@@ -774,7 +774,9 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
             let mut source = Source::new(*name, TARGET);
             source.lost(
                 *name,
-                "a JavaScript config; convert it with `npx @eslint/migrate-config` and rerun",
+                format!(
+                    "a JavaScript config; convert it with `npx @eslint/migrate-config {name}`, install the packages it names and rerun"
+                ),
             );
             sources.push(source);
             return Ok(());

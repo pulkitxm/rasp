@@ -468,6 +468,16 @@ fn an_eslintrc_in_yaml_with_comments_of_json_is_read() {
 }
 
 #[test]
+fn a_javascript_eslintrc_says_the_whole_command_that_converts_it() {
+    let repo = Repo::new(&[(".eslintrc.cjs", "module.exports = {};\n")]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("convert it with `npx @eslint/migrate-config .eslintrc.cjs`, install the packages it names and rerun"),
+        "{out}"
+    );
+}
+
+#[test]
 fn deleting_the_old_configs_is_offered_only_when_one_can_go() {
     let hint = "rerun with --remove-sources";
     let partly = Repo::new(&[(
