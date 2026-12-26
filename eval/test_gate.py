@@ -193,6 +193,17 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([row["class"] for row in verdict["new"]], ["panic"])
         self.assertEqual([row["repo"] for row in verdict["known"]], ["a/a", "b/b"])
 
+    def test_a_known_high_memory_can_name_the_program(self):
+        failed = {"class": "high memory", "command": "lint"}
+        known = [{**failed, "repo": "a/b", "message": "/shellcheck ", "issue": 1}]
+        for detail, news in (
+            ("3414.1 MB in tools/shellcheck --format=json1 -- a.sh", 0),
+            ("3414.1 MB in tools/rasp lint", 1),
+        ):
+            row = {**failed, "detail": detail}
+            verdict = gate.judge([result("a/b", row)], known, ["a/b"])
+            self.assertEqual(len(verdict["new"]), news)
+
     def test_a_known_failure_with_a_count_covers_no_more_findings_than_that(self):
         entry = {
             "repo": "a/a",
