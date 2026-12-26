@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use oxc_markdown_parser::ast::Block;
 
@@ -24,8 +24,8 @@ pub fn tag_data_end(
     (flat || is_nested_data(&source[start..end])).then_some(last)
 }
 
-pub fn liquid_ends(source: &str) -> HashMap<&str, Vec<usize>> {
-    let mut ends: HashMap<&str, Vec<usize>> = HashMap::new();
+pub fn liquid_ends(source: &str) -> BTreeMap<&str, Vec<usize>> {
+    let mut ends: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     if !source.contains("{%") {
         return ends;
     }

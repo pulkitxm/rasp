@@ -114,7 +114,7 @@ pub fn format_embedded<'a>(
         return None;
     }
     let language = decode::decode(lang, true);
-    if OTHER_LANGUAGES.contains(&language.to_ascii_lowercase().as_str()) {
+    if OTHER_LANGUAGES.iter().any(|other| language.eq_ignore_ascii_case(other)) {
         return None;
     }
     let ir = dispatch_ir(
