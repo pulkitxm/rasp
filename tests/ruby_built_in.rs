@@ -646,11 +646,12 @@ fn plugins_change_the_settings_of_the_built_in_cops() {
     for at in 0..30 {
         writeln!(lets, "  let(:a{at}) {{ {at} }}").unwrap();
     }
-    let spec = format!("# frozen_string_literal: true\n\nRSpec.describe Foo do\n{lets}end\n");
+    let header = "# typed: false\n# frozen_string_literal: true\n";
+    let spec = format!("{header}\nRSpec.describe Foo do\n{lets}end\n");
     let project = Project::new(&[
         (
             ".rubocop.yml",
-            "plugins:\n  - rubocop-sorbet\n  - rubocop-rspec\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
+            "plugins:\n  - rubocop-sorbet\n  - rubocop-rspec\nRSpec:\n  Enabled: false\nLayout/EndOfLine:\n  EnforcedStyle: lf\n",
         ),
         ("a.rb", signature),
         ("spec/foo_spec.rb", &spec),

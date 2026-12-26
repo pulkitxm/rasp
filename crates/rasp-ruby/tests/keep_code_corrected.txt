@@ -154,6 +154,82 @@ end
 BigDecimal(1.25)
 ==
 BigDecimal('1.25')
+@@ RSpec/RedundantAround
+describe 'x' do
+  around(&:run)
+  around { |example| example.run }
+  around { _1.run }
+  it { a }
+end
+==
+describe 'x' do
+  
+  
+  
+  it { a }
+end
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).with(1).never
+==
+expect(foo).not_to receive(:bar).with(1)
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(:bar)
+allow(foo).to receive_message_chain(bar: 1)
+==
+allow(foo).to receive(:bar)
+allow(foo).to receive(:bar).and_return(1)
+@@ RSpec/MetadataStyle
+it 'x', b: true, a: 1 do
+end
+==
+it 'x', :b, a: 1 do
+end
+@@ Minitest/AssertIncludes
+assert a.include?(1)
+==
+assert_includes a, 1
+@@ Minitest/AssertPredicate
+assert a.empty?
+==
+assert_predicate a, :empty?
+@@ Minitest/AssertEqual
+assert 1 == a
+assert a == 'b'
+==
+assert_equal 1, a
+assert_equal a, 'b'
+@@ Minitest/AssertInstanceOf
+assert @a.instance_of?(Foo)
+assert_equal Foo, a.b.class
+==
+assert_instance_of Foo, @a
+assert_instance_of Foo, a.b
+@@ RSpec/DuplicatedMetadata
+it 'x', :a, :a do
+end
+==
+it 'x', :a do
+end
+@@ Minitest/AssertOperator
+assert a < b
+==
+assert_operator a, :<, b
+@@ Minitest/AssertPathExists
+assert ::File.exist?('a')
+==
+assert_path_exists 'a'
+@@ RSpec/ImplicitExpect
+it { should eq(1) }
+==
+it { is_expected.to eq(1) }
+@@ RSpec/MatchArray
+expect(a).to match_array([1, b(<<~SQL)])
+  c
+SQL
+==
+expect(a).to contain_exactly(1, b(<<~SQL))
+  c
+SQL
 @@ Style/UnlessElse,Style/NegatedUnless,Style/NegatedIfElseCondition
 unless !ready
   start

@@ -156,19 +156,1431 @@ rubocop-rspec:
     Exclude:
       - "**/*_spec.rb"
       - "**/spec/**/*"
+  RSpec:
+    Enabled: true
+    StyleGuideBaseURL: https://rspec.rubystyle.guide
+    DocumentationBaseURL: https://docs.rubocop.org/rubocop-rspec
+    Include:
+      - "**/*_spec.rb"
+      - "**/spec/**/*"
+    Exclude:
+      - "**/spec/factories.rb"
+      - "**/spec/factories/**/*.rb"
+      - "**/features/support/factories/**/*.rb"
+    Language:
+      inherit_mode:
+        merge:
+          - Expectations
+          - Helpers
+          - Hooks
+          - Subjects
+      ExampleGroups:
+        inherit_mode:
+          merge:
+            - Regular
+            - Skipped
+            - Focused
+        Regular:
+          - describe
+          - context
+          - feature
+          - example_group
+        Skipped:
+          - xdescribe
+          - xcontext
+          - xfeature
+        Focused:
+          - fdescribe
+          - fcontext
+          - ffeature
+      Examples:
+        inherit_mode:
+          merge:
+            - Regular
+            - Skipped
+            - Focused
+            - Pending
+        Regular:
+          - it
+          - specify
+          - example
+          - scenario
+          - its
+        Focused:
+          - fit
+          - fspecify
+          - fexample
+          - fscenario
+          - focus
+        Skipped:
+          - xit
+          - xspecify
+          - xexample
+          - xscenario
+          - skip
+        Pending:
+          - pending
+      Expectations:
+        - are_expected
+        - expect
+        - expect_any_instance_of
+        - is_expected
+        - should
+        - should_not
+        - should_not_receive
+        - should_receive
+      Helpers:
+        - let
+        - let!
+      Hooks:
+        - prepend_before
+        - before
+        - append_before
+        - around
+        - prepend_after
+        - after
+        - append_after
+      ErrorMatchers:
+        - raise_error
+        - raise_exception
+      Includes:
+        inherit_mode:
+          merge:
+            - Examples
+            - Context
+        Examples:
+          - it_behaves_like
+          - it_should_behave_like
+          - include_examples
+        Context:
+          - include_context
+      SharedGroups:
+        inherit_mode:
+          merge:
+            - Examples
+            - Context
+        Examples:
+          - shared_examples
+          - shared_examples_for
+        Context:
+          - shared_context
+      Subjects:
+        - subject
+        - subject!
+  RSpec/AlignLeftLetBrace:
+    Enabled: false
+    VersionAdded: "1.16"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/AlignLeftLetBrace
+  RSpec/AlignRightLetBrace:
+    Enabled: false
+    VersionAdded: "1.16"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/AlignRightLetBrace
+  RSpec/AnyInstance:
+    Enabled: true
+    VersionAdded: "1.4"
+    StyleGuide: https://rspec.rubystyle.guide/#any_instance_of
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/AnyInstance
+  RSpec/AroundBlock:
+    Enabled: true
+    VersionAdded: "1.11"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/AroundBlock
+  RSpec/Be:
+    Enabled: true
+    VersionAdded: "1.25"
+    StyleGuide: https://rspec.rubystyle.guide/#be-matcher
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/Be
+  RSpec/BeEmpty:
+    Enabled: true
+    AutoCorrect: contextual
+    VersionAdded: "2.20"
+    VersionChanged: "2.31"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/BeEmpty
+  RSpec/BeEq:
+    Enabled: true
+    Safe: false
+    VersionAdded: 2.9.0
+    VersionChanged: "2.16"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/BeEq
+  RSpec/BeEql:
+    Enabled: true
+    Safe: false
+    VersionAdded: "1.7"
+    VersionChanged: "2.16"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/BeEql
+  RSpec/BeNil:
+    Enabled: true
+    EnforcedStyle: be_nil
+    SupportedStyles:
+      - be
+      - be_nil
+    VersionAdded: 2.9.0
+    VersionChanged: 2.10.0
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/BeNil
+  RSpec/BeforeAfterAll:
+    Enabled: true
+    Exclude:
+      - "**/spec/spec_helper.rb"
+      - "**/spec/rails_helper.rb"
+      - "**/spec/support/**/*.rb"
+    VersionAdded: "1.12"
+    VersionChanged: "2.23"
+    StyleGuide: https://rspec.rubystyle.guide/#avoid-hooks-with-context-scope
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/BeforeAfterAll
+  RSpec/ChangeByZero:
+    Enabled: true
+    VersionAdded: "2.11"
+    VersionChanged: "2.14"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ChangeByZero
+    NegatedMatcher: ~
+  RSpec/ClassCheck:
+    StyleGuide: https://rubystyle.guide#is-a-vs-kind-of
+    Enabled: true
+    VersionAdded: "2.13"
+    EnforcedStyle: be_a
+    SupportedStyles:
+      - be_a
+      - be_kind_of
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ClassCheck
+  RSpec/ContainExactly:
+    Enabled: true
+    VersionAdded: "2.19"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ContainExactly
+  RSpec/ContextMethod:
+    Enabled: true
+    VersionAdded: "1.36"
+    StyleGuide: https://rspec.rubystyle.guide/#example-group-naming
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ContextMethod
+  RSpec/ContextWording:
+    Enabled: true
+    Prefixes:
+      - when
+      - with
+      - without
+    AllowedPatterns: []
+    VersionAdded: "1.20"
+    VersionChanged: "2.13"
+    StyleGuide: https://rspec.rubystyle.guide/#context-descriptions
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ContextWording
+  RSpec/DescribeClass:
+    Enabled: true
+    Exclude:
+      - "**/spec/features/**/*"
+      - "**/spec/requests/**/*"
+      - "**/spec/routing/**/*"
+      - "**/spec/system/**/*"
+      - "**/spec/views/**/*"
+    IgnoredMetadata:
+      type:
+        - channel
+        - controller
+        - helper
+        - job
+        - mailer
+        - model
+        - request
+        - routing
+        - view
+        - feature
+        - system
+        - mailbox
+        - aruba
+        - task
+    VersionAdded: "1.0"
+    VersionChanged: "2.7"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/DescribeClass
+  RSpec/DescribeMethod:
+    Enabled: true
+    VersionAdded: "1.0"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/DescribeMethod
+  RSpec/DescribeSymbol:
+    Enabled: true
+    VersionAdded: "1.15"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/DescribeSymbol
+  RSpec/DescribedClass:
+    Enabled: true
+    SkipBlocks: false
+    EnforcedStyle: described_class
+    SupportedStyles:
+      - described_class
+      - explicit
+    OnlyStaticConstants: true
+    SafeAutoCorrect: false
+    VersionAdded: "1.0"
+    VersionChanged: "2.27"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/DescribedClass
+  RSpec/DescribedClassModuleWrapping:
+    Enabled: false
+    VersionAdded: "1.37"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/DescribedClassModuleWrapping
+  RSpec/Dialect:
+    Enabled: false
+    PreferredMethods: {}
+    VersionAdded: "1.33"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/Dialect
+  RSpec/DiscardedMatcher:
+    Enabled: pending
+    VersionAdded: "3.10"
+    CustomMatcherMethods: []
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/DiscardedMatcher
+  RSpec/DuplicatedMetadata:
+    Enabled: true
+    VersionAdded: "2.16"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/DuplicatedMetadata
+  RSpec/EmptyExampleGroup:
+    Enabled: true
+    AutoCorrect: contextual
+    SafeAutoCorrect: false
+    VersionAdded: "1.7"
+    VersionChanged: "2.31"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyExampleGroup
+  RSpec/EmptyHook:
+    Enabled: true
+    AutoCorrect: contextual
+    VersionAdded: "1.39"
+    VersionChanged: "2.31"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyHook
+  RSpec/EmptyLineAfterExample:
+    Enabled: true
+    AllowConsecutiveOneLiners: true
+    VersionAdded: "1.36"
+    StyleGuide: https://rspec.rubystyle.guide/#empty-lines-around-examples
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyLineAfterExample
+  RSpec/EmptyLineAfterExampleGroup:
+    Enabled: true
+    VersionAdded: "1.27"
+    StyleGuide: https://rspec.rubystyle.guide/#empty-lines-between-describes
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyLineAfterExampleGroup
+  RSpec/EmptyLineAfterFinalLet:
+    Enabled: true
+    VersionAdded: "1.14"
+    StyleGuide: https://rspec.rubystyle.guide/#empty-line-after-let
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyLineAfterFinalLet
+  RSpec/EmptyLineAfterHook:
+    Enabled: true
+    VersionAdded: "1.27"
+    VersionChanged: "2.13"
+    StyleGuide: https://rspec.rubystyle.guide/#empty-line-after-let
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyLineAfterHook
+    AllowConsecutiveOneLiners: true
+  RSpec/EmptyLineAfterSharedInclusion:
+    Enabled: pending
+    VersionAdded: "3.11"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyLineAfterSharedInclusion
+  RSpec/EmptyLineAfterSubject:
+    Enabled: true
+    VersionAdded: "1.14"
+    StyleGuide: https://rspec.rubystyle.guide/#empty-line-after-let
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyLineAfterSubject
+  RSpec/EmptyMetadata:
+    Enabled: true
+    AutoCorrect: contextual
+    VersionAdded: "2.24"
+    VersionChanged: "2.31"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyMetadata
+  RSpec/EmptyOutput:
+    Enabled: true
+    VersionAdded: "2.29"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/EmptyOutput
+  RSpec/Eq:
+    Enabled: true
+    VersionAdded: "2.24"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/Eq
+  RSpec/ExampleLength:
+    Enabled: true
+    Max: 5
+    CountAsOne: []
+    VersionAdded: "1.5"
+    VersionChanged: "2.3"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ExampleLength
+  RSpec/ExampleWithoutDescription:
+    Enabled: true
+    EnforcedStyle: always_allow
+    SupportedStyles:
+      - always_allow
+      - single_line_only
+      - disallow
+    VersionAdded: "1.22"
+    StyleGuide: https://rspec.rubystyle.guide/#it-and-specify
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ExampleWithoutDescription
+  RSpec/ExampleWording:
+    Enabled: true
+    CustomTransform:
+      be: is
+      BE: IS
+      have: has
+      HAVE: HAS
+    IgnoredWords: []
+    DisallowedExamples:
+      - works
+    VersionAdded: "1.0"
+    VersionChanged: "2.13"
+    StyleGuide: https://rspec.rubystyle.guide/#should-in-example-docstrings
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ExampleWording
+  RSpec/ExcessiveDocstringSpacing:
+    Enabled: true
+    VersionAdded: "2.5"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ExcessiveDocstringSpacing
+  RSpec/ExpectActual:
+    Enabled: true
+    Exclude:
+      - "**/spec/routing/**/*"
+    VersionAdded: "1.7"
+    VersionChanged: "2.23"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ExpectActual
+  RSpec/ExpectChange:
+    Enabled: true
+    EnforcedStyle: method_call
+    SupportedStyles:
+      - method_call
+      - block
+    SafeAutoCorrect: false
+    VersionAdded: "1.22"
+    VersionChanged: "3.10"
+    NegatedMatcher: ~
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ExpectChange
+  RSpec/ExpectInHook:
+    Enabled: true
+    VersionAdded: "1.16"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ExpectInHook
+  RSpec/ExpectInLet:
+    Enabled: true
+    VersionAdded: "2.30"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ExpectInLet
+  RSpec/ExpectOutput:
+    Enabled: true
+    VersionAdded: "1.10"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ExpectOutput
+  RSpec/Focus:
+    Enabled: true
+    AutoCorrect: contextual
+    VersionAdded: "1.5"
+    VersionChanged: "2.31"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/Focus
+  RSpec/HookArgument:
+    Enabled: true
+    EnforcedStyle: implicit
+    SupportedStyles:
+      - implicit
+      - each
+      - example
+    VersionAdded: "1.7"
+    StyleGuide: https://rspec.rubystyle.guide/#redundant-beforeeach
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/HookArgument
+  RSpec/HooksBeforeExamples:
+    Enabled: true
+    AutoCorrect: contextual
+    VersionAdded: "1.29"
+    VersionChanged: "2.31"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/HooksBeforeExamples
+  RSpec/IdenticalEqualityAssertion:
+    Enabled: true
+    VersionAdded: "2.4"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/IdenticalEqualityAssertion
+  RSpec/ImplicitBlockExpectation:
+    Enabled: true
+    VersionAdded: "1.35"
+    StyleGuide: https://rspec.rubystyle.guide/#implicit-block-expectations
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ImplicitBlockExpectation
+  RSpec/ImplicitExpect:
+    Enabled: true
+    EnforcedStyle: is_expected
+    SupportedStyles:
+      - is_expected
+      - should
+    VersionAdded: "1.8"
+    StyleGuide: https://rspec.rubystyle.guide/#use-expect
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ImplicitExpect
+  RSpec/ImplicitSubject:
+    Enabled: true
+    EnforcedStyle: single_line_only
+    SupportedStyles:
+      - single_line_only
+      - single_statement_only
+      - disallow
+      - require_implicit
+    VersionAdded: "1.29"
+    VersionChanged: "2.13"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ImplicitSubject
+  RSpec/IncludeExamples:
+    Enabled: pending
+    SafeAutoCorrect: false
+    VersionAdded: "3.6"
+    VersionChanged: "3.7"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/IncludeExamples
+  RSpec/IndexedLet:
+    Enabled: true
+    VersionAdded: "2.20"
+    VersionChanged: "2.23"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/IndexedLet
+    Max: 1
+    AllowedIdentifiers: []
+    AllowedPatterns: []
+  RSpec/InstanceSpy:
+    Enabled: true
+    VersionAdded: "1.12"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/InstanceSpy
+  RSpec/InstanceVariable:
+    Enabled: true
+    AssignmentOnly: false
+    VersionAdded: "1.0"
+    VersionChanged: "1.7"
+    StyleGuide: https://rspec.rubystyle.guide/#instance-variables
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/InstanceVariable
+  RSpec/IsExpectedSpecify:
+    Enabled: true
+    VersionAdded: "2.27"
+    StyleGuide: https://rspec.rubystyle.guide/#it-and-specify
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/IsExpectedSpecify
+  RSpec/ItBehavesLike:
+    Enabled: true
+    EnforcedStyle: it_behaves_like
+    SupportedStyles:
+      - it_behaves_like
+      - it_should_behave_like
+    VersionAdded: "1.13"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ItBehavesLike
+  RSpec/IteratedExpectation:
+    Enabled: true
+    VersionAdded: "1.14"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/IteratedExpectation
+  RSpec/LeadingSubject:
+    Enabled: true
+    VersionAdded: "1.7"
+    VersionChanged: "1.14"
+    StyleGuide: https://rspec.rubystyle.guide/#leading-subject
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/LeadingSubject
+  RSpec/LeakyConstantDeclaration:
+    Enabled: true
+    VersionAdded: "1.35"
+    StyleGuide: https://rspec.rubystyle.guide/#declare-constants
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/LeakyConstantDeclaration
+  RSpec/LeakyLocalVariable:
+    Enabled: pending
+    VersionAdded: "3.8"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/LeakyLocalVariable
+  RSpec/LetBeforeExamples:
+    Enabled: true
+    AutoCorrect: contextual
+    VersionAdded: "1.16"
+    VersionChanged: "2.31"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/LetBeforeExamples
+  RSpec/LetSetup:
+    Enabled: true
+    VersionAdded: "1.7"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/LetSetup
+  RSpec/MatchArray:
+    Enabled: true
+    VersionAdded: "2.19"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MatchArray
+  RSpec/MatchWithSimpleRegex:
+    Enabled: pending
+    Safe: false
+    VersionAdded: "3.10"
+    VersionChanged: "<<next>>"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MatchWithSimpleRegex
+  RSpec/MessageChain:
+    Enabled: true
+    VersionAdded: "1.7"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MessageChain
+  RSpec/MessageExpectation:
+    Enabled: false
+    EnforcedStyle: allow
+    SupportedStyles:
+      - allow
+      - expect
+    VersionAdded: "1.7"
+    VersionChanged: "1.8"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MessageExpectation
+  RSpec/MessageSpies:
+    Enabled: true
+    EnforcedStyle: have_received
+    SupportedStyles:
+      - have_received
+      - receive
+    VersionAdded: "1.9"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MessageSpies
+  RSpec/MetadataStyle:
+    Enabled: true
+    EnforcedStyle: symbol
+    SupportedStyles:
+      - hash
+      - symbol
+    VersionAdded: "2.24"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MetadataStyle
+  RSpec/MissingExampleGroupArgument:
+    Enabled: true
+    VersionAdded: "1.28"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MissingExampleGroupArgument
+  RSpec/MissingExpectationTargetMethod:
+    Enabled: true
+    VersionAdded: "3.0"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MissingExpectationTargetMethod
+  RSpec/MultipleDescribes:
+    Enabled: true
+    VersionAdded: "1.0"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MultipleDescribes
+  RSpec/MultipleExpectations:
+    Enabled: true
+    Max: 1
+    VersionAdded: "1.7"
+    VersionChanged: "1.21"
+    StyleGuide: https://rspec.rubystyle.guide/#expectation-per-example
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MultipleExpectations
+  RSpec/MultipleMemoizedHelpers:
+    Enabled: true
+    AllowSubject: true
+    Max: 5
+    VersionAdded: "1.43"
+    StyleGuide: https://rspec.rubystyle.guide/#let-blocks
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MultipleMemoizedHelpers
+  RSpec/MultipleSubjects:
+    Enabled: true
+    VersionAdded: "1.16"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/MultipleSubjects
+  RSpec/NamedSubject:
+    Enabled: true
+    EnforcedStyle: always
+    SupportedStyles:
+      - always
+      - named_only
+    IgnoreSharedExamples: true
+    VersionAdded: 1.5.3
+    VersionChanged: "2.15"
+    StyleGuide: https://rspec.rubystyle.guide/#use-subject
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/NamedSubject
+  RSpec/NestedGroups:
+    Enabled: true
+    Max: 3
+    AllowedGroups: []
+    VersionAdded: "1.7"
+    VersionChanged: "2.13"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/NestedGroups
+  RSpec/NoExpectationExample:
+    Enabled: true
+    Safe: false
+    VersionAdded: "2.13"
+    VersionChanged: "2.14"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/NoExpectationExample
+    AllowedPatterns:
+      - "^expect_"
+      - "^assert_"
+  RSpec/NotToNot:
+    Enabled: true
+    EnforcedStyle: not_to
+    SupportedStyles:
+      - not_to
+      - to_not
+    VersionAdded: "1.4"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/NotToNot
+  RSpec/Output:
+    Enabled: pending
+    AutoCorrect: contextual
+    SafeAutoCorrect: false
+    VersionAdded: "3.9"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/Output
+  RSpec/OverwritingSetup:
+    Enabled: true
+    VersionAdded: "1.14"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/OverwritingSetup
+  RSpec/Pending:
+    Enabled: false
+    VersionAdded: "1.25"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/Pending
+  RSpec/PendingWithoutReason:
+    Enabled: true
+    VersionAdded: "2.16"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/PendingWithoutReason
+  RSpec/PredicateMatcher:
+    Enabled: true
+    Strict: true
+    EnforcedStyle: inflected
+    AllowedExplicitMatchers: []
+    SupportedStyles:
+      - inflected
+      - explicit
+    SafeAutoCorrect: false
+    VersionAdded: "1.16"
+    StyleGuide: https://rspec.rubystyle.guide/#predicate-matchers
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/PredicateMatcher
+  RSpec/ReceiveCounts:
+    Enabled: true
+    VersionAdded: "1.26"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ReceiveCounts
+  RSpec/ReceiveMessages:
+    Enabled: true
+    SafeAutoCorrect: false
+    VersionAdded: "2.23"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ReceiveMessages
+  RSpec/ReceiveNever:
+    Enabled: true
+    VersionAdded: "1.28"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ReceiveNever
+  RSpec/RedundantAround:
+    Enabled: true
+    VersionAdded: "2.19"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/RedundantAround
+  RSpec/RedundantPredicateMatcher:
+    Enabled: true
+    VersionAdded: "2.26"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/RedundantPredicateMatcher
+  RSpec/RemoveConst:
+    Enabled: true
+    VersionAdded: "2.26"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/RemoveConst
+  RSpec/RepeatedDescription:
+    Enabled: true
+    VersionAdded: "1.9"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/RepeatedDescription
+  RSpec/RepeatedExample:
+    Enabled: true
+    VersionAdded: "1.10"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/RepeatedExample
+  RSpec/RepeatedExampleGroupBody:
+    Enabled: true
+    VersionAdded: "1.38"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/RepeatedExampleGroupBody
+  RSpec/RepeatedExampleGroupDescription:
+    Enabled: true
+    VersionAdded: "1.38"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/RepeatedExampleGroupDescription
+  RSpec/RepeatedIncludeExample:
+    Enabled: true
+    VersionAdded: "1.44"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/RepeatedIncludeExample
+  RSpec/RepeatedSubjectCall:
+    Enabled: true
+    VersionAdded: "2.27"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/RepeatedSubjectCall
+  RSpec/ReturnFromStub:
+    Enabled: true
+    EnforcedStyle: and_return
+    SupportedStyles:
+      - and_return
+      - block
+    VersionAdded: "1.16"
+    VersionChanged: "1.22"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ReturnFromStub
+  RSpec/ScatteredLet:
+    Enabled: true
+    AutoCorrect: contextual
+    VersionAdded: "1.14"
+    VersionChanged: "2.31"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ScatteredLet
+  RSpec/ScatteredSetup:
+    Enabled: true
+    AutoCorrect: contextual
+    VersionAdded: "1.10"
+    VersionChanged: "2.31"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/ScatteredSetup
+  RSpec/SharedContext:
+    Enabled: true
+    Strict: false
+    VersionAdded: "1.13"
+    VersionChanged: "3.10"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/SharedContext
+  RSpec/SharedExamples:
+    Enabled: true
+    EnforcedStyle: string
+    SupportedStyles:
+      - string
+      - symbol
+    VersionAdded: "1.25"
+    VersionChanged: "2.26"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/SharedExamples
+  RSpec/SingleArgumentMessageChain:
+    Enabled: true
+    VersionAdded: "1.9"
+    VersionChanged: "1.10"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/SingleArgumentMessageChain
+  RSpec/SkipBlockInsideExample:
+    Enabled: true
+    VersionAdded: "2.19"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/SkipBlockInsideExample
+  RSpec/SortMetadata:
+    Enabled: true
+    VersionAdded: "2.14"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/SortMetadata
+  RSpec/SpecFilePathFormat:
+    Enabled: true
+    Include:
+      - "**/*_spec.rb"
+    Exclude:
+      - "**/spec/routing/**/*"
+    CustomTransform:
+      RuboCop: rubocop
+      RSpec: rspec
+    IgnoreMethods: false
+    IgnoreMetadata:
+      type: routing
+    InflectorPath: "./config/initializers/inflections.rb"
+    SupportedInflectors:
+      - default
+      - active_support
+    EnforcedInflector: default
+    VersionAdded: "2.24"
+    VersionChanged: "3.8"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/SpecFilePathFormat
+  RSpec/SpecFilePathSuffix:
+    Enabled: true
+    VersionAdded: "2.24"
+    Include:
+      - "**/*_spec*rb*"
+      - "**/spec/**/*"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/SpecFilePathSuffix
+  RSpec/StubbedMock:
+    Enabled: true
+    VersionAdded: "1.44"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/StubbedMock
+  RSpec/SubjectDeclaration:
+    Enabled: true
+    VersionAdded: "2.5"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/SubjectDeclaration
+  RSpec/SubjectStub:
+    Enabled: true
+    VersionAdded: "1.7"
+    VersionChanged: "2.8"
+    StyleGuide: https://rspec.rubystyle.guide/#dont-stub-subject
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/SubjectStub
+  RSpec/UndescriptiveLiteralsDescription:
+    Enabled: true
+    VersionAdded: "2.29"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/UndescriptiveLiteralsDescription
+  RSpec/UnspecifiedException:
+    Enabled: true
+    VersionAdded: "1.30"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/UnspecifiedException
+  RSpec/VariableDefinition:
+    Enabled: true
+    EnforcedStyle: symbols
+    SupportedStyles:
+      - symbols
+      - strings
+    VersionAdded: "1.40"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/VariableDefinition
+  RSpec/VariableName:
+    Enabled: true
+    EnforcedStyle: snake_case
+    SupportedStyles:
+      - snake_case
+      - camelCase
+    AllowedPatterns: []
+    VersionAdded: "1.40"
+    VersionChanged: "2.13"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/VariableName
+  RSpec/VerifiedDoubleReference:
+    Enabled: true
+    SafeAutoCorrect: false
+    VersionAdded: 2.10.0
+    VersionChanged: "3.4"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/VerifiedDoubleReference
+  RSpec/VerifiedDoubles:
+    Enabled: true
+    IgnoreNameless: true
+    IgnoreSymbolicNames: false
+    VersionAdded: 1.2.1
+    VersionChanged: "1.5"
+    StyleGuide: https://rspec.rubystyle.guide/#doubles
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/VerifiedDoubles
+  RSpec/VoidExpect:
+    Enabled: true
+    VersionAdded: "1.16"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/VoidExpect
+  RSpec/Yield:
+    Enabled: true
+    VersionAdded: "1.32"
+    Reference: https://www.rubydoc.info/gems/rubocop-rspec/RuboCop/Cop/RSpec/Yield
 rubocop-sorbet:
-  inherit_mode:
-    merge:
-      - Exclude
   Layout/LeadingCommentSpace:
     AllowRBSInlineAnnotation: true
   Lint/SelfAssignment:
     AllowRBSInlineAnnotation: true
+  Sorbet/ForbidTAssertType:
+    Enabled: false
+    VersionAdded: "0.17.0"
+  Sorbet/ForbidTCollectionInstantiation:
+    Enabled: false
+    AutocorrectToRBS: false
+    SafeAutoCorrect: false
+    VersionAdded: "0.17.1"
+  Sorbet/ForbidTHelpers:
+    Enabled: false
+    VersionAdded: "0.11.0"
+  Sorbet/ForbidTSig:
+    Enabled: false
+    VersionAdded: "0.11.0"
+  Sorbet/RedundantTLet:
+    Enabled: true
+    SafeAutoCorrect: false
+    VersionAdded: "0.13.0"
+  Sorbet/StructPropName:
+    Enabled: pending
+    VersionAdded: "0.15.0"
+    EnforcedStyle: snake_case
+    SupportedStyles:
+      - snake_case
+      - camelCase
+    AllowedPatterns: []
+    ForbiddenIdentifiers: []
+    ForbiddenPatterns: []
+  inherit_mode:
+    merge:
+      - Exclude
+  Sorbet:
+    DocumentationBaseURL: https://github.com/Shopify/rubocop-sorbet/blob/main/manual
+    DocumentationExtension: .md
+  Sorbet/AllowIncompatibleOverride:
+    Enabled: true
+    VersionAdded: 0.2.0
+    VersionChanged: "0.17.0"
+  Sorbet/BindingConstantWithoutTypeAlias:
+    Enabled: true
+    VersionAdded: 0.2.0
+  Sorbet/BlockMethodDefinition:
+    Enabled: pending
+    Safe: true
+    SafeAutoCorrect: false
+    VersionAdded: "0.10.1"
+    VersionChanged: "0.10.3"
+  Sorbet/BuggyObsoleteStrictMemoization:
+    Enabled: true
+    VersionAdded: "0.7.3"
+    Safe: true
+    SafeAutoCorrect: false
+  Sorbet/CallbackConditionalsBinding:
+    Enabled: false
+    Safe: false
+    VersionAdded: 0.7.0
+  Sorbet/CapitalizedTypeParameters:
+    Enabled: true
+    SafeAutoCorrect: false
+    VersionAdded: "0.10.3"
+  Sorbet/CheckedTrueInSignature:
+    Enabled: true
+    VersionAdded: 0.2.0
+  Sorbet/ConstantsFromStrings:
+    Enabled: true
+    VersionAdded: 0.2.0
+  Sorbet/EmptyLineAfterSig:
+    Enabled: true
+    VersionAdded: 0.7.0
+    VersionChanged: "0.10.1"
+  Sorbet/EnforceSigilOrder:
+    Enabled: true
+    VersionAdded: 0.3.4
+  Sorbet/EnforceSignatures:
+    Enabled: false
+    Style: sig
+    AutocorrectStyle: sig
+    SafeAutoCorrect: false
+    VersionAdded: 0.3.4
+    VersionChanged: "0.15.0"
+  Sorbet/EnforceSingleSigil:
+    Enabled: true
+    VersionAdded: 0.7.0
+  Sorbet/FalseSigil:
+    Enabled: true
+    VersionAdded: 0.3.3
+    SuggestedStrictness: "false"
+    Include:
+      - "**/*.{rb,rbi,rake,ru}"
+    Exclude:
+      - bin/**/*
+      - db/**/*.rb
+      - script/**/*
+  Sorbet/ForbidComparableTEnum:
+    Enabled: true
+    VersionAdded: 0.8.2
+  Sorbet/ForbidExtendTSigHelpersInShims:
+    Enabled: true
+    VersionAdded: "0.6.0"
+    Include:
+      - "**/*.rbi"
+  Sorbet/ForbidIncludeConstLiteral:
+    Enabled: false
+    VersionAdded: 0.2.0
+    VersionChanged: 0.5.0
+  Sorbet/ForbidMixesInClassMethods:
+    Enabled: false
+    VersionAdded: "0.10.1"
+  Sorbet/ForbidRBIOutsideOfAllowedPaths:
+    Enabled: true
+    VersionAdded: 0.6.1
+    AllowedPaths:
+      - "rbi/**"
+      - "sorbet/rbi/**"
+    Include:
+      - "**/*.rbi"
+  Sorbet/ForbidSig:
+    Enabled: false
+    VersionAdded: 0.9.0
+  Sorbet/ForbidSigWithRuntime:
+    Enabled: false
+    VersionAdded: 0.9.0
+  Sorbet/ForbidSigWithoutRuntime:
+    Enabled: false
+    VersionAdded: 0.9.0
+  Sorbet/ForbidSuperclassConstLiteral:
+    Enabled: false
+    VersionAdded: 0.2.0
+    VersionChanged: 0.6.1
+    Exclude:
+      - db/migrate/*.rb
+  Sorbet/ForbidTEnum:
+    Enabled: false
+    VersionAdded: 0.8.9
+    Safe: false
+  Sorbet/ForbidTStruct:
+    Enabled: false
+    AutocorrectStyle: sig
+    VersionAdded: 0.7.4
+    VersionChanged: "0.15.0"
+    Safe: false
+  Sorbet/ForbidTAbsurd:
+    Enabled: false
+    AutocorrectToRBS: false
+    VersionAdded: 0.10.4
+    SafeAutoCorrect: false
+    VersionChanged: "0.15.0"
+  Sorbet/ForbidTBind:
+    Enabled: false
+    AutocorrectToRBS: false
+    VersionAdded: 0.10.4
+    SafeAutoCorrect: false
+    VersionChanged: "0.15.0"
+  Sorbet/ForbidTBindInAssignment:
+    Enabled: pending
+    SafeAutoCorrect: false
+    VersionAdded: "0.15.0"
+  Sorbet/ForbidTCast:
+    Enabled: false
+    AutocorrectToRBS: false
+    SafeAutoCorrect: false
+    VersionAdded: 0.10.4
+    VersionChanged: "0.16.0"
+  Sorbet/ForbidTLet:
+    Enabled: false
+    AutocorrectToRBS: false
+    SafeAutoCorrect: false
+    VersionAdded: 0.10.4
+    VersionChanged: "0.16.0"
+  Sorbet/ForbidTMust:
+    Enabled: false
+    AutocorrectToRBS: false
+    SafeAutoCorrect: false
+    VersionAdded: 0.10.4
+    VersionChanged: "0.15.0"
+  Sorbet/ForbidTAnyWithNil:
+    Enabled: pending
+    VersionAdded: "0.11.0"
+    Safe: true
+    SafeAutoCorrect: true
+  Sorbet/ForbidTTypeAlias:
+    Enabled: false
+    AutocorrectToRBS: false
+    SafeAutoCorrect: false
+    VersionAdded: 0.10.4
+    VersionChanged: "0.17.1"
+  Sorbet/ForbidTUnsafe:
+    Enabled: false
+    AutocorrectToRBS: false
+    SafeAutoCorrect: false
+    VersionAdded: 0.7.0
+    VersionChanged: "0.16.0"
+  Sorbet/ForbidTUntyped:
+    Enabled: false
+    VersionAdded: 0.6.9
+    VersionChanged: 0.7.0
+  Sorbet/ForbidTypeAliasedShapes:
+    Enabled: false
+    VersionAdded: 0.7.6
+  Sorbet/ForbidUntypedStructProps:
+    Enabled: true
+    VersionAdded: 0.4.0
+  Sorbet/HasSigil:
+    Enabled: false
+    SuggestedStrictness: "false"
+    MinimumStrictness: nil
+    ExactStrictness: nil
+    VersionAdded: 0.3.3
+    Include:
+      - "**/*.{rb,rbi,rake,ru}"
+    Exclude:
+      - bin/**/*
+      - db/**/*.rb
+      - script/**/*
+  Sorbet/IgnoreSigil:
+    Enabled: false
+    SuggestedStrictness: "ignore"
+    VersionAdded: 0.3.3
+    Include:
+      - "**/*.{rb,rbi,rake,ru}"
+    Exclude:
+      - bin/**/*
+      - db/**/*.rb
+      - script/**/*
+  Sorbet/ImplicitConversionMethod:
+    Enabled: false
+    VersionAdded: 0.7.1
+  Sorbet/KeywordArgumentOrdering:
+    Enabled: true
+    VersionAdded: 0.2.0
+  Sorbet/MultipleTEnumValues:
+    Enabled: true
+    VersionAdded: 0.8.2
+  Sorbet/ObsoleteStrictMemoization:
+    Enabled: true
+    VersionAdded: "0.7.1"
+    Safe: true
+    SafeAutoCorrect: true
+  Sorbet/RedundantExtendTSig:
+    Enabled: false
+    Safe: false
+    VersionAdded: 0.7.0
+  Sorbet/RedundantTLetForLiteral:
+    Enabled: pending
+    Safe: true
+    SafeAutoCorrect: false
+    VersionAdded: "0.13.0"
+  Sorbet/Refinement:
+    Enabled: pending
+    VersionAdded: 0.8.6
+  Sorbet/RuntimeOnFailureDependsOnChecked:
+    Enabled: true
+    VersionAdded: "0.12.0"
+  Sorbet/SelectByIsA:
+    Enabled: true
+    VersionAdded: "0.10.1"
+    Safe: true
+    SafeAutoCorrect: true
+  Sorbet/SetterReturnType:
+    Enabled: pending
+    Safe: true
+    SafeAutoCorrect: false
+    VersionAdded: "0.14.0"
+  Sorbet/SignatureBuildOrder:
+    Enabled: true
+    Order:
+      - final
+      - abstract
+      - implementation
+      - override
+      - overridable
+      - type_parameters
+      - params
+      - bind
+      - returns
+      - void
+      - soft
+      - checked
+      - on_failure
+    VersionAdded: 0.3.0
+  Sorbet/SingleLineRbiClassModuleDefinitions:
+    Enabled: false
+    VersionAdded: "0.6.0"
+    Include:
+      - "**/*.rbi"
+  Sorbet/StrictSigil:
+    Enabled: false
+    Safe: false
+    SuggestedStrictness: "strict"
+    VersionAdded: 0.3.3
+    Include:
+      - "**/*.{rb,rbi,rake,ru}"
+    Exclude:
+      - bin/**/*
+      - db/**/*.rb
+      - script/**/*
+  Sorbet/StrongSigil:
+    Enabled: false
+    SuggestedStrictness: "strong"
+    VersionAdded: 0.3.3
+    Include:
+      - "**/*.{rb,rbi,rake,ru}"
+    Exclude:
+      - bin/**/*
+      - db/**/*.rb
+      - script/**/*
+  Sorbet/TrueSigil:
+    Enabled: false
+    SuggestedStrictness: "true"
+    VersionAdded: 0.3.3
+    Include:
+      - "**/*.{rb,rbi,rake,ru}"
+    Exclude:
+      - bin/**/*
+      - db/**/*.rb
+      - script/**/*
+  Sorbet/TypeAliasName:
+    Enabled: true
+    VersionAdded: 0.6.6
+    Include:
+      - "**/*.{rb,rbi,rake,ru}"
+    Exclude:
+      - bin/**/*
+      - db/**/*.rb
+      - script/**/*
+  Sorbet/ValidSigil:
+    Enabled: true
+    RequireSigilOnAllFiles: false
+    SuggestedStrictness: "false"
+    MinimumStrictness: nil
+    ExactStrictness: nil
+    VersionAdded: 0.3.3
+    Include:
+      - "**/*.{rb,rbi,rake,ru}"
+    Exclude:
+      - bin/**/*
+      - db/**/*.rb
+      - script/**/*
+  Sorbet/VoidCheckedTests:
+    Enabled: true
+    VersionAdded: 0.7.7
 rubocop-capybara: {}
 rubocop-factory_bot: {}
 rubocop-graphql: {}
 rubocop-i18n: {}
-rubocop-minitest: {}
+rubocop-minitest:
+  Minitest:
+    Enabled: true
+    DocumentationBaseURL: https://docs.rubocop.org/rubocop-minitest
+    Include:
+      - "**/test/**/*"
+      - "**/*_test.rb"
+  Minitest/AssertEmpty:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-empty"
+    Enabled: true
+    VersionAdded: "0.2"
+  Minitest/AssertEmptyLiteral:
+    Enabled: false
+    VersionAdded: "0.5"
+    VersionChanged: "0.39"
+  Minitest/AssertEqual:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-equal-arguments-order"
+    Enabled: true
+    VersionAdded: "0.4"
+  Minitest/AssertInDelta:
+    StyleGuide: "https://minitest.rubystyle.guide/#assert-in-delta"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/AssertIncludes:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-includes"
+    Enabled: true
+    VersionAdded: "0.2"
+  Minitest/AssertInstanceOf:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-instance-of"
+    Enabled: true
+    VersionAdded: "0.4"
+  Minitest/AssertKindOf:
+    StyleGuide: "https://github.com/rubocop/minitest-style-guide#assert-kind-of"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+    VersionChanged: "0.34"
+  Minitest/AssertMatch:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-match"
+    Enabled: true
+    VersionAdded: "0.6"
+  Minitest/AssertNil:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-nil"
+    Enabled: true
+    VersionAdded: "0.1"
+  Minitest/AssertOperator:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-operator"
+    Enabled: pending
+    VersionAdded: "0.32"
+  Minitest/AssertOutput:
+    StyleGuide: "https://minitest.rubystyle.guide/#assert-output"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/AssertPathExists:
+    StyleGuide: "https://minitest.rubystyle.guide/#assert-path-exists"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/AssertPredicate:
+    StyleGuide: "https://minitest.rubystyle.guide/#assert-predicate"
+    Enabled: pending
+    VersionAdded: "0.18"
+  Minitest/AssertRaisesCompoundBody:
+    Enabled: pending
+    VersionAdded: "0.21"
+  Minitest/AssertRaisesWithRegexpArgument:
+    Enabled: pending
+    Severity: warning
+    VersionAdded: "0.22"
+    VersionChanged: "0.26"
+  Minitest/AssertRespondTo:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-responds-to-method"
+    Enabled: true
+    VersionAdded: "0.3"
+  Minitest/AssertSame:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-same"
+    Enabled: pending
+    VersionAdded: "0.26"
+  Minitest/AssertSilent:
+    StyleGuide: "https://github.com/rubocop/minitest-style-guide#assert-silent"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/AssertTruthy:
+    StyleGuide: "https://minitest.rubystyle.guide#assert-truthy"
+    Enabled: true
+    Safe: false
+    VersionAdded: "0.2"
+    VersionChanged: "0.27"
+  Minitest/AssertWithExpectedArgument:
+    Enabled: pending
+    Severity: warning
+    Safe: false
+    VersionAdded: "0.11"
+    VersionChanged: "0.26"
+  Minitest/AssertionInLifecycleHook:
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/DuplicateTestRun:
+    StyleGuide: "https://minitest.rubystyle.guide/#subclassing-test-cases"
+    Enabled: pending
+    VersionAdded: "0.19"
+  Minitest/EmptyLineBeforeAssertionMethods:
+    Enabled: pending
+    VersionAdded: "0.23"
+  Minitest/Focus:
+    Enabled: pending
+    AutoCorrect: contextual
+    VersionAdded: "0.35"
+  Minitest/GlobalExpectations:
+    StyleGuide: "https://minitest.rubystyle.guide#global-expectations"
+    Enabled: true
+    Severity: warning
+    EnforcedStyle: any
+    Include:
+      - "**/test/**/*"
+      - "**/*_test.rb"
+      - "**/spec/**/*"
+      - "**/*_spec.rb"
+    SupportedStyles:
+      - _
+      - any
+      - expect
+      - value
+    VersionAdded: "0.7"
+    VersionChanged: "0.26"
+  Minitest/LifecycleHooksOrder:
+    StyleGuide: "https://minitest.rubystyle.guide/#hooks-ordering"
+    Enabled: pending
+    VersionAdded: "0.28"
+  Minitest/LiteralAsActualArgument:
+    StyleGuide: "https://minitest.rubystyle.guide/#assert-equal-arguments-order"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/MultipleAssertions:
+    Enabled: "pending"
+    VersionAdded: "0.10"
+    Max: 3
+  Minitest/NoAssertions:
+    Enabled: false
+    VersionAdded: "0.12"
+  Minitest/NoTestCases:
+    Enabled: false
+    VersionAdded: "0.30"
+  Minitest/NonExecutableTestMethod:
+    Enabled: pending
+    Severity: warning
+    VersionAdded: "0.34"
+  Minitest/NonPublicTestMethod:
+    Enabled: pending
+    Severity: warning
+    VersionAdded: "0.27"
+  Minitest/RedundantMessageArgument:
+    Enabled: pending
+    VersionAdded: "0.34"
+  Minitest/RefuteEmpty:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-empty"
+    Enabled: true
+    VersionAdded: "0.3"
+  Minitest/RefuteEqual:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-equal"
+    Enabled: true
+    VersionAdded: "0.3"
+  Minitest/RefuteFalse:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-false"
+    Enabled: true
+    Safe: false
+    VersionAdded: "0.3"
+    VersionChanged: "0.27"
+  Minitest/RefuteInDelta:
+    StyleGuide: "https://minitest.rubystyle.guide/#refute-in-delta"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/RefuteIncludes:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-includes"
+    Enabled: true
+    VersionAdded: "0.3"
+  Minitest/RefuteInstanceOf:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-instance-of"
+    Enabled: true
+    VersionAdded: "0.4"
+  Minitest/RefuteKindOf:
+    StyleGuide: "https://github.com/rubocop/minitest-style-guide#refute-kind-of"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+    VersionChanged: "0.34"
+  Minitest/RefuteMatch:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-match"
+    Enabled: true
+    VersionAdded: "0.6"
+  Minitest/RefuteNil:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-nil"
+    Enabled: true
+    VersionAdded: "0.2"
+  Minitest/RefuteOperator:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-operator"
+    Enabled: pending
+    VersionAdded: "0.32"
+  Minitest/RefutePathExists:
+    StyleGuide: "https://minitest.rubystyle.guide/#refute-path-exists"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/RefutePredicate:
+    StyleGuide: "https://minitest.rubystyle.guide/#refute-predicate"
+    Enabled: pending
+    VersionAdded: "0.18"
+  Minitest/RefuteRespondTo:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-respond-to"
+    Enabled: true
+    VersionAdded: "0.4"
+  Minitest/RefuteSame:
+    StyleGuide: "https://minitest.rubystyle.guide#refute-same"
+    Enabled: pending
+    VersionAdded: "0.26"
+  Minitest/ReturnInTestMethod:
+    StyleGuide: "https://minitest.rubystyle.guide/#skipping-runnable-methods"
+    Enabled: pending
+    VersionAdded: "0.31"
+  Minitest/SkipEnsure:
+    Enabled: pending
+    Severity: warning
+    VersionAdded: "0.20"
+    VersionChanged: "0.26"
+  Minitest/SkipWithoutReason:
+    Enabled: pending
+    VersionAdded: "0.24"
+  Minitest/TestFileName:
+    StyleGuide: "https://minitest.rubystyle.guide/#file-naming"
+    Enabled: pending
+    VersionAdded: "0.26"
+  Minitest/TestMethodName:
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/UnreachableAssertion:
+    Enabled: pending
+    Severity: warning
+    VersionAdded: "0.14"
+    VersionChanged: "0.26"
+  Minitest/UnspecifiedException:
+    StyleGuide: "https://minitest.rubystyle.guide#unspecified-exception"
+    Enabled: "pending"
+    VersionAdded: "0.10"
+  Minitest/UselessAssertion:
+    Enabled: pending
+    VersionAdded: "0.26"
 rubocop-packaging: {}
 rubocop-performance:
   Performance:
@@ -402,10 +1814,39 @@ rubocop-performance:
     Enabled: pending
     Safe: false
     VersionAdded: "1.24"
-rubocop-rake: {}
+rubocop-rake:
+  Rake:
+    Enabled: true
+    Include:
+      - "Rakefile"
+      - "**/*.rake"
+  Rake/ClassDefinitionInTask:
+    Enabled: true
+    VersionAdded: "0.3.0"
+  Rake/Desc:
+    Enabled: true
+    VersionAdded: "0.1.0"
+  Rake/DuplicateNamespace:
+    Enabled: true
+    VersionAdded: "0.5.0"
+  Rake/DuplicateTask:
+    Enabled: true
+    VersionAdded: "0.4.0"
+  Rake/MethodDefinitionInTask:
+    Enabled: true
+    VersionAdded: "0.2.0"
 rubocop-rspec_rails: {}
 rubocop-sequel: {}
-rubocop-shopify: {}
+rubocop-shopify:
+  Lint/NoReturnInMemoization:
+    Enabled: true
+    VersionAdded: "3.0.0"
+    Description: "Checks for the use of a `return` with a value in `begin..end` blocks in the context of instance variable assignment such as memoization."
+
+  Style/ProcCaseWhen:
+    Enabled: true
+    VersionAdded: "3.0.2"
+    Description: "Checks for `case`/`when` where every `when` is a proc or value literal: each inline proc literal allocates a new `Proc` every time the `case` runs and adds `Proc#call` overhead, for what is just a harder-to-read `if`/`elsif` tree."
 rubocop-thread_safety: {}
 rubocop-erb: {}
 rubocop-haml: {}

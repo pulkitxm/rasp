@@ -1,0 +1,57 @@
+plugins: [rubocop-rspec]
+AllCops:
+  { TargetRubyVersion: 3.4, EnabledByDefault: true, SuggestExtensions: false }
+RSpec/BeNil: { EnforcedStyle: be }
+RSpec/ChangeByZero: { NegatedMatcher: not_change }
+RSpec/ClassCheck: { EnforcedStyle: be_kind_of }
+RSpec/ContextWording:
+  { Prefixes: [when, if, /^that\b/], AllowedPatterns: ["^with"] }
+RSpec/DescribedClass: { EnforcedStyle: explicit }
+RSpec/Dialect:
+  { PreferredMethods: { context: describe, specify: it, its: it, xit: skip } }
+RSpec/DiscardedMatcher: { CustomMatcherMethods: [be_valid] }
+RSpec/EmptyLineAfterExample: { AllowConsecutiveOneLiners: false }
+RSpec/EmptyLineAfterHook: { AllowConsecutiveOneLiners: false }
+RSpec/ExampleLength: { Max: 2, CountAsOne: [array, heredoc, hash, method_call] }
+RSpec/ExampleWithoutDescription: { EnforcedStyle: single_line_only }
+RSpec/ExampleWording:
+  {
+    CustomTransform: { be: is, have: got },
+    IgnoredWords: [really],
+    DisallowedExamples: [returns, "is valid"],
+  }
+RSpec/ExpectChange: { EnforcedStyle: block }
+RSpec/HookArgument: { EnforcedStyle: each }
+RSpec/ImplicitExpect: { EnforcedStyle: should }
+RSpec/ImplicitSubject: { EnforcedStyle: disallow }
+RSpec/IndexedLet:
+  { Max: 0, AllowedIdentifiers: [item_1], AllowedPatterns: ["user"] }
+RSpec/InstanceVariable: { AssignmentOnly: true }
+RSpec/ItBehavesLike: { EnforcedStyle: it_should_behave_like }
+RSpec/MessageExpectation: { EnforcedStyle: expect }
+RSpec/MessageSpies: { EnforcedStyle: receive }
+RSpec/MetadataStyle: { EnforcedStyle: hash }
+RSpec/MultipleExpectations: { Max: 3 }
+RSpec/MultipleMemoizedHelpers: { AllowSubject: false, Max: 2 }
+RSpec/NamedSubject: { EnforcedStyle: named_only, IgnoreSharedExamples: false }
+RSpec/NestedGroups: { Max: 2, AllowedGroups: [context] }
+RSpec/NoExpectationExample: { AllowedPatterns: ["^check", assert] }
+RSpec/NotToNot: { EnforcedStyle: to_not }
+RSpec/PredicateMatcher:
+  { EnforcedStyle: explicit, AllowedExplicitMatchers: [be_valid] }
+RSpec/ReturnFromStub: { EnforcedStyle: block }
+RSpec/SharedContext: { Strict: true }
+RSpec/SharedExamples: { EnforcedStyle: symbol }
+RSpec/SpecFilePathFormat: { IgnoreMethods: true, CustomTransform: { API: v1 } }
+RSpec/VariableDefinition: { EnforcedStyle: strings }
+RSpec/VariableName: { EnforcedStyle: camelCase, AllowedPatterns: ["^id"] }
+RSpec/VerifiedDoubles: { IgnoreNameless: false, IgnoreSymbolicNames: true }
+RSpec/SubjectStub: { Enabled: true }
+RSpec:
+  Language:
+    Helpers: [given, let_it_be]
+    Subjects: [subject_it]
+    Expectations: [assert_equal]
+    ExampleGroups: { Regular: [suite] }
+    Examples: { Regular: [test] }
+    Includes: { Examples: [includes_the] }

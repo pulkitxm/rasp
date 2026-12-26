@@ -231,7 +231,7 @@ const fn is_special_global(c: char) -> bool {
     )
 }
 
-fn inspect_sym(name: &str) -> String {
+pub(crate) fn inspect_sym(name: &str) -> String {
     let is_word = |word: &str| {
         let is_word_char =
             |c: char| c == '_' || c.is_ascii_alphanumeric() || !(c.is_ascii() || is_unprintable(c));

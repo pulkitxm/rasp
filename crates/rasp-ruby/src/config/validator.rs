@@ -2,6 +2,7 @@ use super::obsoletion::{Check, is_deprecated};
 use super::registry::{DEPARTMENTS, is_cop, is_department};
 use super::value::{Map, Value};
 use super::{ConfigError, similar};
+use crate::cops::Cops;
 
 const COMMON: [&str; 12] = [
     "Exclude",
@@ -73,6 +74,10 @@ impl Validator<'_> {
         }
         self.check_obsoletions(&mut findings)?;
         findings.unknown = unknown_cops(&unknown);
+        if !findings.unknown.is_empty() {
+            let cops = Cops::with_extensions(self.extensions);
+            findings.unknown.retain(|name| !cops.contains(name));
+        }
         if !findings.unknown.is_empty() && !accept_unknown {
             let messages = findings.unknown.iter().map(|name| self.unrecognized(name));
             return invalid(messages.collect::<Vec<_>>().join("\n"));

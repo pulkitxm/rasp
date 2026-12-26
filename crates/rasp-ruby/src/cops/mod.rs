@@ -4,11 +4,16 @@ mod layout;
 pub mod lint;
 mod metrics;
 mod migration;
+mod minitest;
 mod names;
 mod naming;
 mod performance;
+mod rake;
+pub(crate) mod rspec;
 mod security;
 pub(crate) mod shared;
+mod shopify;
+mod sorbet;
 mod standard;
 mod style;
 
@@ -24,6 +29,11 @@ struct Extension {
 
 const EXTENSIONS: &[Extension] = &[
     Extension {
+        gem: "rubocop-minitest",
+        version: "0.41.0",
+        cops: minitest::COPS,
+    },
+    Extension {
         gem: "rubocop-performance",
         version: "1.27.0",
         cops: performance::COPS,
@@ -32,6 +42,26 @@ const EXTENSIONS: &[Extension] = &[
         gem: "rubocop-rails-omakase",
         version: "1.1.0",
         cops: &[],
+    },
+    Extension {
+        gem: "rubocop-rake",
+        version: "0.7.1",
+        cops: rake::COPS,
+    },
+    Extension {
+        gem: "rubocop-rspec",
+        version: "3.11.0",
+        cops: rspec::COPS,
+    },
+    Extension {
+        gem: "rubocop-shopify",
+        version: "3.1.0",
+        cops: shopify::COPS,
+    },
+    Extension {
+        gem: "rubocop-sorbet",
+        version: "0.17.2",
+        cops: sorbet::COPS,
     },
     Extension {
         gem: "standard",
@@ -101,13 +131,9 @@ pub(crate) fn department(gem: &str) -> Option<&'static str> {
     Some(match gem {
         "rubocop-capybara" => "Capybara",
         "rubocop-factory_bot" => "FactoryBot",
-        "rubocop-minitest" => "Minitest",
         "rubocop-packaging" => "Packaging",
         "rubocop-rails" => "Rails",
-        "rubocop-rake" => "Rake",
-        "rubocop-rspec" => "RSpec",
         "rubocop-rspec_rails" => "RSpecRails",
-        "rubocop-sorbet" => "Sorbet",
         "rubocop-thread_safety" => "ThreadSafety",
         _ => return None,
     })

@@ -25,6 +25,10 @@ const PRESETS: &[Preset] = &[
         )],
     },
     Preset {
+        gem: "rubocop-shopify",
+        files: &[("rubocop.yml", include_str!("presets/rubocop-shopify.yml"))],
+    },
+    Preset {
         gem: "standard",
         files: config!(
             "standard",

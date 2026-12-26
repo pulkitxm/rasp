@@ -296,8 +296,249 @@ a = b.delete_at(0) ? b.delete_at(0) : 9
 def f(a)
   a.instance_exec(1) { |b| yield b }
 end
+@@ RSpec/LeadingSubject
+describe 'x' do
+  before { create }
+  subject!(:foo) { bar }
+end
+@@ RSpec/IteratedExpectation
+it 'x' do
+  results.each { |r| expect(r).to eq(expected.next) }
+end
+@@ RSpec/ReturnFromStub
+allow(foo).to receive(:list) { [] }
+@@ Sorbet/SelectByIsA
+xs.select { |x| x.is_a?(Integer) }
+@@ Minitest/TestMethodName
+class FooTest < Minitest::Test
+  def login
+    assert_equal 1, foo
+  end
+end
+@@ Minitest/AssertInDelta
+assert_equal 0.0005, rate
+@@ Minitest/RefuteInDelta
+refute_equal 1.0, rate
+@@ RSpec/RedundantAround
+around { |example| Retry.new(example, 3).run }
+@@ RSpec/RedundantAround
+around { Bundler.run }
+@@ RSpec/RedundantAround
+around(:each, :slow) do
+  Retry.new(_1).run
+end
+@@ RSpec/MultipleSubjects
+describe 'x' do
+  if a
+    subject { 1 }
+  else
+    subject { 2 }
+  end
+end
+@@ RSpec/Yield
+allow(foo).to receive(:each) { |&block| block.call(@now) }
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).and_return(1).never
+@@ RSpec/RedundantPredicateMatcher
+expect(foo).to be_start_with('x', 'a')
+@@ RSpec/SharedExamples
+RSpec.shared_context :logged_in do
+end
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain('foo.bar' => 1)
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(['foo.bar'])
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(b => 1)
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain("foo#{bar}")
+@@ RSpec/MetadataStyle
+it 'x', skip: false, 'skip': true do
+end
+@@ RSpec/MetadataStyle
+it 'x', b: true, **c do
+end
+@@ RSpec/SortMetadata
+it 'x', b: 1, a: 2, a: 3 do
+end
+@@ RSpec/ImplicitSubject
+it 'x' do
+  subject = 1
+  is_expected.to eq(1)
+end
+@@ RSpec/ChangeByZero
+expect { foo }.to change { a.bar }.by(0)
+@@ RSpec/ScatteredSetup
+describe 'x' do
+  after { a }
+  after { b }
+end
+@@ RSpec/HooksBeforeExamples
+describe 'x' do
+  it { a }
+  before { b }
+end
+@@ RSpec/LetBeforeExamples
+describe 'x' do
+  it { a }
+  let(:b) { 1 }
+end
+@@ RSpec/ScatteredLet
+describe 'x' do
+  let(:a) { 1 }
+  include_context 'b'
+  let(:b) { 1 }
+end
+@@ RSpec/EmptyHook
+describe 'x' do
+  around { |example| }
+end
+@@ RSpec/BeEmpty
+expect(foo).to match_array([])
+@@ Minitest/GlobalExpectations
+Box.new(1).instance_eval { v.must_equal 1 }
+@@ Minitest/AssertIncludes
+assert include?(1)
+@@ Minitest/AssertEmpty
+assert empty?
+@@ Minitest/RefuteEmpty
+refute empty?
+@@ Minitest/AssertPredicate
+assert a.valid?
+@@ Minitest/RefutePredicate
+refute empty?
+@@ Minitest/AssertEqual
+assert a == b
+@@ Minitest/AssertMatch
+assert a =~ /#{b}/
+@@ Minitest/AssertKindOf
+assert a.b.is_a?(foo(1))
+@@ Minitest/RefuteMatch
+refute a.match?(/a/)
+@@ Minitest/AssertEmptyLiteral
+assert_equal [], a
+@@ Minitest/ReturnInTestMethod
+class FooTest < Minitest::Test
+  def test_a
+    return if b
+    assert c
+  end
+end
+@@ Sorbet/VoidCheckedTests
+sig { void.checked(:tests) }
+def foo; end
+@@ Sorbet/ForbidSigWithoutRuntime
+class A
+  extend T::Sig
+  T::Sig::WithoutRuntime.sig { void }
+  def foo; end
+end
+@@ RSpec/ExpectActual
+expect("1.2.3.4").to eq(address)
+@@ RSpec/ReceiveNever
+expect(foo).to receive(:bar).once.never
+@@ RSpec/DuplicatedMetadata
+describe :slow, :slow do
+end
+@@ RSpec/RedundantAround
+it 'x' do
+  timer.around { |t| t.run }
+end
+@@ Minitest/LiteralAsActualArgument
+assert_equal IPAddr.new("1.2.3.4"), "1.2.3.4"
+@@ Minitest/AssertMatch
+assert a =~ /b/
+@@ Minitest/AssertOperator
+assert a !~ b
+@@ Minitest/AssertInstanceOf
+assert a.b.instance_of?(Foo)
+@@ Minitest/AssertKindOf
+assert (k = 5).is_a?(Foo)
+@@ Minitest/RefuteInstanceOf
+refute_equal KIND, a.class
+@@ Minitest/AssertPathExists
+module A
+  class FooTest < Minitest::Test
+    def test_a
+      assert File.exist?('a')
+    end
+  end
+end
+@@ Sorbet/BindingConstantWithoutTypeAlias
+A = T.any(Integer, Float)
+@@ Minitest/LifecycleHooksOrder
+class FooTest < Minitest::Test
+  focus
+  def test_a
+    assert(a)
+  end
+
+  def setup
+    b
+  end
+end
+@@ Minitest/AssertOperator
+assert A === b
+@@ Minitest/RefuteOperator
+refute A === b
+@@ Minitest/AssertPathExists
+assert File.exist?('a')
+@@ Minitest/RefutePathExists
+refute File.exist?('a')
+@@ RSpec/DuplicatedMetadata
+describe 'x', :a, 'y', :a do
+end
+@@ RSpec/DuplicatedMetadata
+it 'x', a, a do
+end
+@@ RSpec/SingleArgumentMessageChain
+allow(foo).to receive_message_chain(bar: 1) do
+  5
+end
 @@ Performance/DoubleStartEndWith
 a::B.start_with?('a') || a::B.start_with?('b')
+@@ RSpec/MatchArray
+expect(a).to match_array([
+  <<~SQL,
+    b
+  SQL
+  'c'
+])
+
+d(<<~SQL)
+  e
+SQL
+@@ RSpec/ContainExactly
+expect(a).to contain_exactly(
+  *b(<<~SQL)
+    c
+  SQL
+)
+
+d(<<~SQL)
+  e
+SQL
+@@ Minitest/RedundantMessageArgument
+assert_equal("a\n", <<~SQL,
+  a
+SQL
+  nil)
+
+b(<<~SQL)
+  c
+SQL
+@@ Minitest/AssertIncludes
+assert a.member?(b)
+@@ Minitest/RefuteIncludes
+refute a.member?(b)
+@@ RSpec/ImplicitExpect
+it 'x' do
+  a { should { b c: 1 } }
+end
+@@ RSpec/ImplicitExpect
+it 'x' do
+  should { b }
+end
 @@ Style/IfInsideElse
 if a
   b
