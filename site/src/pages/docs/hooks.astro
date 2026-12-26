@@ -41,7 +41,7 @@ const sections: Section[] = [
   {
     title: "Which files a command gets",
     blocks: [
-      "A command receives files only through placeholders in its `run` string. rasp replaces each one with shell-quoted paths. If a placeholder expands to nothing after filtering, the command is skipped with `no matching files`. Symbolic links and submodules are left out, because a command would follow them to files that you did not stage.",
+      "A command receives files only through placeholders in its `run` string. rasp replaces each one with shell-quoted paths. If a placeholder expands to nothing after filtering, the command is skipped with `no matching files`. Symbolic links and submodules are left out, because a command would follow them to files that you did not stage. A list that is too long for one command runs the command several times, each time with a part of the files.",
       {
         table: {
           head: ["Placeholder", "Expands to"],

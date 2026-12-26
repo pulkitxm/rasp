@@ -207,8 +207,10 @@ impl Unstaged {
             bail!(saved_told(&saved.join(", ")));
         }
         let names: Vec<&OsStr> = files.iter().map(|file| file.as_os_str()).collect();
-        let args = ["checkout-index", "--"].map(OsStr::new);
-        drop(git::output(&self.top, &[&args[..], &names].concat())?);
+        for part in git::batches(&names, git::LONGEST_COMMAND) {
+            let args = ["checkout-index", "--"].map(OsStr::new);
+            drop(git::output(&self.top, &[&args[..], part].concat())?);
+        }
         for kept in &mut self.kept {
             kept.staged = Content::of(&self.top.join(&kept.file));
         }
