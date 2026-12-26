@@ -2,24 +2,12 @@ name: Format twice
 
 on:
   workflow_dispatch:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - ".github/workflows/twice.yml"
-      - "eval/twice*"
-      - "eval/test_twice.py"
-      - "eval/repos.toml"
-      - "eval/gate.toml"
-      - "src/engine.rs"
-      - "src/fmt/**"
-      - "src/python.rs"
-      - "src/tools/**"
-      - "crates/rasp-dart/**"
-      - "crates/rasp-go/**"
-      - "crates/rasp-svelte-fmt/**"
-      - "crates/rasp-oxc-formatter*/**"
-      - "crates/rasp-ruff/**"
-      - "Cargo.lock"
+  workflow_call:
+    inputs:
+      built:
+        description: The calling workflow has already built the binaries
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,6 +44,7 @@ jobs:
 
   build:
     needs: plan
+    if: ${{ !inputs.built }}
     uses: ./.github/workflows/build.yml
     with:
       target: ${{ github.event_name == 'pull_request' && 'x86_64-unknown-linux-musl' || 'all' }}
@@ -63,6 +52,7 @@ jobs:
   sweep:
     name: ${{ matrix.system.name }} ${{ matrix.shard }}
     needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || inputs.built) }}
     runs-on: ${{ matrix.system.os }}
     timeout-minutes: 330
     strategy:
@@ -134,7 +124,7 @@ jobs:
   verdict:
     name: Verdict ${{ matrix.system.name }}
     needs: [plan, build, sweep]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || inputs.built) }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
