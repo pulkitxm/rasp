@@ -117,7 +117,7 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
     let mut builds: Vec<PathBuf> = rasp_write::list(root)?
         .iter()
         .map(std::fs::DirEntry::path)
-        .filter(|dir| rasp_write::is_there(&dir.join(DATABASE)))
+        .filter(|dir| rasp_write::is_there(&dir.join(DATABASE)) && !rasp_write::is_closed(dir))
         .collect();
     builds.sort();
     Ok(builds.into_iter().next())
@@ -1958,6 +1958,26 @@ mod tests {
         assert_eq!(digest(&watched), before);
         std::fs::remove_file(bases[1].join("sub/Header1.h")).unwrap();
         assert_ne!(digest(&watched), before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_entered_is_not_the_build_folder() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        use super::{CppLint, DATABASE, compile_commands};
+
+        let dir = tempfile::tempdir().unwrap();
+        let [closed, build] = ["a", "b"].map(|name| dir.path().join(name));
+        for folder in [&closed, &build] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(build.join(DATABASE), "[]").unwrap();
+        let mode = std::fs::Permissions::from_mode;
+        std::fs::set_permissions(&closed, mode(0o000)).unwrap();
+        let found = compile_commands(dir.path(), &CppLint::default());
+        std::fs::set_permissions(&closed, mode(0o755)).unwrap();
+        assert_eq!(found.unwrap(), Some(build));
     }
 
     #[test]

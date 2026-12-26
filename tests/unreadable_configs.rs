@@ -656,6 +656,41 @@ fn a_closed_folder_on_the_path_holds_no_program() {
 }
 
 #[test]
+fn a_closed_folder_that_git_ignores_changes_nothing() {
+    let project = Project::new(&[
+        (".gitignore", "data/\n"),
+        ("data/a.py", "import os\n"),
+        PACKAGE,
+        ("a.js", "if (a) {\n  b();\n}\n"),
+        ("a.py", "import os\n"),
+        ("a.c", "int main() { return 0; }\n"),
+        ("a.swift", "let number = text as! String\n"),
+        ("a.md", "* a\n"),
+        ("main.tf", "variable \"a\" {\n  type = string\n}\n"),
+        NEW_COPS,
+        RUBY,
+        RUST,
+        ("src/main.rs", "fn main() {}\n"),
+    ]);
+    let data = project.root().join("data");
+    let commands: [&[&str]; 4] = [
+        &["lint", "a.js", "a.py", "a.swift", "main.tf", "a.rb"],
+        FMT,
+        DEADCODE,
+        &["spell"],
+    ];
+    let expected = commands.map(|args| project.run(&[], args));
+    if close(&data) {
+        for (args, expected) in commands.iter().zip(&expected) {
+            let ran = project.run(&[], args);
+            assert_eq!(ran.code, expected.code, "{args:?}: {}", ran.text);
+            assert_eq!(ran.lines(), expected.lines(), "{args:?}");
+        }
+    }
+    open(&data);
+}
+
+#[test]
 fn a_home_that_is_closed_holds_no_config() {
     let case = CASES
         .iter()
