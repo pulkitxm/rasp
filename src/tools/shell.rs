@@ -1,3 +1,4 @@
+pub(crate) mod embedded;
 mod shader;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
