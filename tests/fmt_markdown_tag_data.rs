@@ -71,3 +71,16 @@ fn text_between_template_tags_is_formatted() {
         assert_eq!(formatted(source), expected, "{source:?}");
     }
 }
+
+#[test]
+fn a_blank_line_of_a_quote_beside_a_template_tag_stays() {
+    for source in [
+        "> a\n{%- if b %}\n>\n> c\n{% endif %}\n>\n> d\n",
+        "- > a\n  >\n  {% if b %}\n  > c\n  {% endif %}\n",
+        "> a\n{: .b }\n>\n> c\n",
+        "> a\n{% b %}\n> >\n{% c %}\n> d\n",
+        "> a\n{% if b %}\n> c\n{% endif %}\n",
+    ] {
+        assert_eq!(formatted(source), source);
+    }
+}

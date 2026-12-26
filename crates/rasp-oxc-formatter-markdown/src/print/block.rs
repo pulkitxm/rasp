@@ -872,7 +872,7 @@ pub fn write_block<'a>(
             };
             write_html_block(h, is_last_in_root, max_indent, f);
         }
-        Block::Blockquote(q) => blockquote::write_blockquote(q, f),
+        Block::Blockquote(q) => blockquote::write_blockquote(q, siblings, index, f),
         Block::List(l) => list::write_list(l, siblings, index, f),
         Block::Definition(d) => link::write_definition(d, f),
         Block::MathBlock(m) => write_math_block(m, f),
