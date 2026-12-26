@@ -346,8 +346,9 @@ fn yaml_entries(text: &str) -> Vec<Line> {
             let parent = open.last().copied();
             let is_item = name.is_none();
             let name = name.unwrap_or_else(|| {
-                let inside = found.iter().filter(|line| line.parent == parent);
-                inside.count().to_string()
+                let last = found.iter().rfind(|line| line.parent == parent);
+                let last = last.and_then(|line| line.name.parse::<usize>().ok());
+                last.map_or(0, |last| last + 1).to_string()
             });
             open.push(found.len());
             found.push(Line {
@@ -480,5 +481,23 @@ impl Catalog<'_> {
         } else {
             Err("the file has a form that cannot be edited in place".to_owned())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::yaml_entries;
+
+    #[test]
+    fn the_items_of_every_list_are_counted_from_zero() {
+        let text = "a:\n- x\n- - y\n  - z\n- k: 1\n  l: 2\n- w\nb:\n  - v\n  - u\n";
+        let names: Vec<String> = yaml_entries(text)
+            .into_iter()
+            .map(|line| line.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["a", "0", "1", "0", "1", "2", "k", "l", "3", "b", "0", "1"]
+        );
     }
 }
