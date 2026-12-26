@@ -166,8 +166,8 @@ struct Comment {
     file: PathBuf,
     line: usize,
     column: usize,
-    end_line: usize,
-    end_column: usize,
+    end_line: Option<usize>,
+    end_column: Option<usize>,
     level: String,
     code: u32,
     message: String,
@@ -538,7 +538,10 @@ impl Shellcheck<'_> {
             let own = own.get(&*comment.file);
             if let Some(slot) = own.and_then(|index| issues.get_mut(*index)) {
                 slot.push(Placed {
-                    end: (comment.end_line, comment.end_column),
+                    end: (
+                        comment.end_line.unwrap_or(comment.line),
+                        comment.end_column.unwrap_or(comment.column),
+                    ),
                     issue: Issue {
                         code: comment.code,
                         severity: severity(&comment.level),
