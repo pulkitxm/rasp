@@ -52,7 +52,11 @@ impl<'a> Cop<'a> for OrAssignment {
             cx.add(
                 node,
                 "Use the double pipe equals operator `||=` instead.",
-                |fix| fix.replace(node, format!("{name} ||= {}", default.source())),
+                |fix| {
+                    if !(cx.keeps_code() && node.is(Kind::If) && node.is_value_used()) {
+                        fix.replace(node, format!("{name} ||= {}", default.source()));
+                    }
+                },
             );
         }
     }

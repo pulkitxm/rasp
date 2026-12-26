@@ -1,5 +1,6 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::branch_swap::can_swap;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
 use crate::source::{Range, RubyStr};
@@ -103,6 +104,11 @@ impl<'a> Cop<'a> for NegatedIfElseCondition<'a> {
                 .ancestors()
                 .any(|ancestor| self.corrected.iter().any(|node| node.same(ancestor)))
             {
+                return;
+            }
+            let is_swap = node.if_branch().is_some();
+            let is_safe = |(first, second)| can_swap(node, first, second);
+            if cx.keeps_code() && is_swap && !branch_ranges(node).is_some_and(is_safe) {
                 return;
             }
             let Some(replacement) = inverted_source(condition) else {

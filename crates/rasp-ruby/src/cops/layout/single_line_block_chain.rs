@@ -42,11 +42,22 @@ impl<'a> Cop<'a> for SingleLineBlockChain {
         let Some(range) = chained_call(node, block) else {
             return;
         };
+        let is_after_heredoc = || {
+            cx.keeps_code()
+                && cx.heredocs().iter().any(|heredoc| {
+                    heredoc.opening.line() == range.line()
+                        && heredoc.opening.end_pos() <= range.begin_pos()
+                })
+        };
         if !heredocs(block).any(|heredoc| heredoc.first_line() == range.line()) {
             cx.add(
                 range,
                 "Put method call on a separate line if chained to a single line block.",
-                |fix| fix.insert_before(range, "\n"),
+                |fix| {
+                    if !is_after_heredoc() {
+                        fix.insert_before(range, "\n");
+                    }
+                },
             );
         }
     }

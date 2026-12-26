@@ -296,3 +296,107 @@ a = b.delete_at(0) ? b.delete_at(0) : 9
 def f(a)
   a.instance_exec(1) { |b| yield b }
 end
+@@ Performance/DoubleStartEndWith
+a::B.start_with?('a') || a::B.start_with?('b')
+@@ Style/IfInsideElse
+if a
+  b
+else
+  if c
+    d
+  end # why
+end
+@@ Style/OrAssignment
+def a
+  b = c
+  b = 5 unless b
+end
+@@ Style/OperatorMethodCall
+2 * (a.+(1))
+@@ Style/EvenOdd
+x % 2 == 0
+@@ Style/RedundantParentheses
+a = -((1).succ)
+@@ Layout/SpaceAfterNot
+! # why
+  a
+@@ Layout/SingleLineBlockChain
+a << <<~T if b.select { |c| c }.any?
+  d
+T
+@@ Lint/LiteralInInterpolation
+"#{{ a: 1 }} #{'a'..'b'} #{3r}"
+/#{'\d'}/
+@@ Style/ClassMethodsDefinitions
+class Foo
+  class << self # public API
+    def one
+      1
+    end # public API
+  end # public API
+end
+@@ Style/ConditionalAssignment
+x = if a
+  1
+elsif b
+  c and nil
+else
+  3
+end
+@@ Style/ConditionalAssignment
+x = case a
+in 1 then b and c
+else 2
+end
+@@ Style/ConditionalAssignment
+t << if a
+  b == 4
+else
+  nil || 8
+end
+@@ Style/ConditionalAssignment
+a && t << (b ? 1 : 2)
+c = (d || t << (b ? 1 : 2))
+t << (b ? 1 : 2) << 1
+@@ Style/ConditionalAssignment
+x = if a
+  1 if b
+else
+  3
+end
+@@ Style/EmptyCaseCondition
+case
+when a && (b..c) then d
+when (e =~ f) || !/g/ then h
+end
+@@ Style/WhileUntilModifier
+while line
+  line = 1
+end
+@@ Style/IfUnlessModifier
+if name
+  name = 1
+end
+@@ Style/MultilineIfModifier
+name = [
+  1
+] if name
+@@ Style/UnlessElse
+unless a
+  name = 1
+else
+  b(name)
+end
+@@ Style/NegatedIfElseCondition
+if !a
+  b(name)
+else
+  name = 1
+end
+x = !a ? (y = 1) : defined?(y)
+@@ Style/ConditionalAssignment
+name = if name
+  1
+else
+  2
+end

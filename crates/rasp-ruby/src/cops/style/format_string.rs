@@ -7,6 +7,7 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     methods: &["format", "sprintf", "%"],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(FormatString::default()),
     ..CopDef::new("Style/FormatString")
 };

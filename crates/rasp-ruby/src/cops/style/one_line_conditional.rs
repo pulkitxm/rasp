@@ -2,6 +2,8 @@ use crate::ast::Child;
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::if_then_corrector::correct_to_if_then;
+use crate::cops::shared::local_names::can_reorder;
+use crate::cops::shared::open_end::has_open_end;
 use crate::kind::Kind;
 
 pub static COP: CopDef = CopDef {
@@ -37,6 +39,7 @@ fn needs_parentheses(node: Node<'_>) -> bool {
         || node.is_assignment()
         || (node.is_call() && is_command && !node.is_operator_method())
         || (node.is_keyword() && (node.is_prefix_not() || is_command))
+        || has_open_end(node)
 }
 
 fn branch_source(branch: Child<'_>) -> String {
@@ -96,7 +99,11 @@ impl<'a> Cop<'a> for OneLineConditional {
             format!("Favor the ternary operator (`?:`) {suffix}")
         };
         cx.add(node, message, |fix| {
-            if cx.is_part_of_ignored_node(node) {
+            let is_swapped = !is_multiline && node.is_unless();
+            let changes_names = || !can_reorder(node, node.if_branch(), node.else_branch());
+            if cx.is_part_of_ignored_node(node)
+                || (cx.keeps_code() && is_swapped && changes_names())
+            {
                 return;
             }
             if is_multiline {

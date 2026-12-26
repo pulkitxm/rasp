@@ -9,6 +9,7 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     methods: &["eval", "class_eval", "module_eval", "instance_eval"],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(EvalWithLocation),
     ..CopDef::new("Style/EvalWithLocation")
 };

@@ -154,3 +154,297 @@ end
 BigDecimal(1.25)
 ==
 BigDecimal('1.25')
+@@ Style/UnlessElse,Style/NegatedUnless,Style/NegatedIfElseCondition
+unless !ready
+  start
+else
+  wait
+end
+==
+if ready
+  start
+else
+  wait
+end
+@@ Style/IfWithSemicolon
+unless a; b else if c then d else e end end
+==
+if a
+  if c then d else e end
+else
+  b
+end
+@@ Style/IfWithSemicolon
+if a; b else unless c then d else e end end
+==
+if a
+  b
+elsif c
+  e
+else
+  d
+end
+@@ Style/UnlessElse
+unless a
+  b
+else c end
+unless d
+  e
+else
+  f
+end
+==
+unless a
+  b
+else c end
+if d
+  f
+else
+  e
+end
+@@ Style/NegatedIfElseCondition
+if !a
+  b
+else c end
+if !d; e else f end
+==
+if !a
+  b
+else c end
+if d; f else e end
+@@ Style/UnlessElse,Style/MultilineIfThen
+unless a? then
+  b
+else c
+  d
+end
+unless a? then
+  b
+else
+  d
+end
+==
+unless a?
+  b
+else c
+  d
+end
+if a?
+  d
+else
+  b
+end
+@@ Style/NegatedIfElseCondition,Style/UnlessElse
+if !a;b;else c end
+unless a;b;else c end
+if !a then b else c end
+==
+if !a;b;else c end
+unless a;b;else c end
+if a then c else b end
+@@ Style/IfInsideElse
+if a
+  b
+else
+  if c
+    # why
+    d
+  end
+end
+==
+if a
+  b
+elsif c
+  # why
+    d
+end
+@@ Style/OrAssignment
+b = 5 unless b
+c
+==
+b ||= 5
+c
+@@ Style/OperatorMethodCall,Style/RedundantParentheses
+2 * (a.+(1))
+b = (a.+(1))
+==
+2 * a.+(1)
+b = a + 1
+@@ Style/SoleNestedConditional
+if x
+  a if b ? c : d
+end
+if x
+  a if (b || c) and d
+end
+unless /b/ =~ x
+  a if b
+end
+if (1..2) === x
+  a if b in Integer
+end
+==
+if x && (b ? c : d)
+  a
+end
+if x && ((b || c) and d)
+  a
+end
+if !(/b/ =~ x) && b
+  a
+end
+if ((1..2) === x) && (b in Integer)
+  a
+end
+@@ Style/RedundantParentheses
+a = b - (1)
+c = -(d.e)
+==
+a = b - 1
+c = -d.e
+@@ Style/ConditionalAssignment
+x = if a and b
+  1
+elsif c
+  d e
+else
+  f || g
+end
+t << (a ? b(1) : [2])
+==
+if a and b
+  x = 1
+elsif c
+  x = d e
+else
+  x = f || g
+end
+a ? t << b(1) : t << [2]
+@@ Style/SoleNestedConditional
+if (i == 2)..(i == 4)
+  foo if c
+end
+unless a..b
+  foo if c
+end
+==
+if ((i == 2)..(i == 4)) && c
+  foo
+end
+if !(a..b) && c
+  foo
+end
+@@ Style/SoleNestedConditional
+if a && defined? String
+  foo if c
+end
+if !defined? b
+  foo if c
+end
+if !b? :z
+  foo if d
+end
+if a == defined? b
+  foo if c
+end
+==
+if (a && defined? String) && c
+  foo
+end
+if (!defined? b) && c
+  foo
+end
+if (!b? :z) && d
+  foo
+end
+if (a == defined? b) && c
+  foo
+end
+@@ Style/SoleNestedConditional
+if a.b = 1
+  foo if c
+end
+unless a and b
+  foo if c
+end
+if a && b
+  foo if c.d
+end
+==
+if (a.b = 1) && c
+  foo
+end
+if !(a and b) && c
+  foo
+end
+if a && b && c.d
+  foo
+end
+@@ Style/RedundantParentheses
+foo if (a && (b && defined? c)) && d
+==
+foo if a && (b && defined? c) && d
+@@ Style/OneLineConditional
+if !defined? a then b else c end
+==
+(!defined? a) ? b : c
+@@ Style/MultilineIfModifier
+def foo(name)
+  name = [
+    1
+  ] if name
+end
+==
+def foo(name)
+  if name
+    name = [
+      1
+    ]
+  end
+end
+@@ Style/UnlessElse
+name = 0
+unless a
+  name = 1
+else
+  b(name)
+end
+==
+name = 0
+if a
+  b(name)
+else
+  name = 1
+end
+@@ Style/RedundantParentheses,Style/TernaryParentheses
+((a.b? C)) ? d : e
+==
+a.b?(C) ? d : e
+@@ Style/UnlessElse
+a.each { name = 1 }
+name = 1
+unless b
+  name = 2
+else
+  c(name)
+end
+==
+a.each { name = 1 }
+name = 1
+if b
+  c(name)
+else
+  name = 2
+end
+@@ Style/RedundantBegin,Style/RedundantParentheses
+a << ((begin; b; end) + c)
+==
+a << ((; b; ) + c)
+@@ Style/ConditionalAssignment,Style/RedundantCondition
+a = (b ? b : c)
+==
+a = b || c
+@@ Style/RedundantCondition
+b ? a = b : a = c
+==
+a = b || c

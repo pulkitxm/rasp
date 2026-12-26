@@ -18,3 +18,13 @@ Performance/IoReadlines:
 
 Standard/BlockSingleLineBraces:
   Enabled: true
+
+Layout/SingleLineBlockChain:
+  Enabled: true
+
+Style/ConditionalAssignment:
+  EnforcedStyle: assign_inside_condition
+  IncludeTernaryExpressions: true
+
+Style/ClassMethodsDefinitions:
+  Enabled: true

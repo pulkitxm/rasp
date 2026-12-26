@@ -14,6 +14,7 @@ pub static COP: CopDef = CopDef {
         Kind::Block,
     ],
     autocorrect: true,
+    may_change_code: true,
     make: |cx| {
         let methods = |key| {
             let mut names = cx.config.strings(key);
