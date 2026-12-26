@@ -217,3 +217,31 @@ fn a_quoted_text_over_several_lines_has_no_keys() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_pot_template_is_the_source_of_the_catalogs_beside_it() {
+    let pot = "msgid \"\"\nmsgstr \"\"\n\nmsgid \"Hello there\"\nmsgstr \"\"\n\nmsgid \"Good bye\"\nmsgstr \"\"\n";
+    let german = "msgid \"\"\nmsgstr \"\"\n\nmsgid \"Hello there\"\nmsgstr \"Hallo\"\n";
+    let english = "msgid \"\"\nmsgstr \"\"\n\nmsgid \"Hello there\"\nmsgstr \"\"\n\nmsgid \"Good bye\"\nmsgstr \"\"\n";
+    for (template, de, en) in [
+        ("po/app.pot", "po/de.po", "po/en.po"),
+        (
+            "languages/shop.pot",
+            "languages/shop-de_DE.po",
+            "languages/shop-en_GB.po",
+        ),
+        (
+            "locale/messages.pot",
+            "locale/de/LC_MESSAGES/messages.po",
+            "locale/en/LC_MESSAGES/messages.po",
+        ),
+    ] {
+        let folder = project(&[(template, pot), (de, german), (en, english)]);
+        let found = check(folder.path());
+        assert_eq!(found.len(), 1, "{template} {found:?}");
+        assert!(
+            found[0].0 == "missing-key" && found[0].1 == de && found[0].3.contains("`Good bye`"),
+            "{template} {found:?}"
+        );
+    }
+}

@@ -1332,6 +1332,9 @@ fn compare_entry(
         LoadedBundle::plural_locale(&bundle.source, checker.config),
     ) || bundle.source == TEMPLATE_MARKER
         && plural::same_language(locale, checker.config.source.as_deref().unwrap_or("en"));
+    if same && bundle.bundle.kind == Kind::Po && target.entry.message.is_empty() {
+        return;
+    }
     let untranslated_ok = source_message
         .texts()
         .iter()
