@@ -317,15 +317,19 @@ fn source_candidates(dir: &Path, entry: &str) -> Vec<PathBuf> {
     }
     let mut out = Vec::new();
     for stem in source_stems(entry) {
+        let file = absolute(dir, &format!("{stem}.ts"));
+        let bare = file.strip_suffix("ts").unwrap_or(&file);
         for ext in ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"] {
-            let path = PathBuf::from(absolute(dir, &format!("{stem}.{ext}")));
+            let path = PathBuf::from(format!("{bare}{ext}"));
             if path.is_file() {
                 out.push(path);
                 return out;
             }
         }
-        for index in ["index.ts", "index.tsx", "index.js"] {
-            let path = PathBuf::from(absolute(dir, &format!("{stem}/{index}")));
+        let file = absolute(dir, &format!("{stem}/index.ts"));
+        let bare = file.strip_suffix("ts").unwrap_or(&file);
+        for ext in ["ts", "tsx", "js"] {
+            let path = PathBuf::from(format!("{bare}{ext}"));
             if path.is_file() {
                 out.push(path);
                 return out;
