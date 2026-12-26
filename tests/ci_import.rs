@@ -2824,3 +2824,14 @@ fn a_step_that_no_matrix_run_reaches_is_named() {
     );
     assert!(!said.contains("Only slow"), "{said}");
 }
+
+#[test]
+fn an_install_without_the_steps_it_is_for_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pip install -r docs.txt\n      - run: npm publish\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    let wanted = "b / pip install -r docs.txt: only prepares for the steps that are left out";
+    assert!(said.contains(wanted), "{said}");
+}

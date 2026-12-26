@@ -621,10 +621,12 @@ impl Reader<'_> {
         self.without_powershell(shown, &mut built.steps);
         let is_empty = |step: &Step| commands::only_prepares(&step.run);
         if self.found.has_left_out(shown) && built.steps.iter().all(is_empty) {
-            for step in std::mem::take(&mut built.steps) {
+            let installs = built.installs.iter().map(|install| install.command.clone());
+            let steps = std::mem::take(&mut built.steps);
+            for label in installs.chain(steps.iter().map(Step::label)) {
                 self.found.leave_out(
                     shown,
-                    step.label(),
+                    label,
                     "only prepares for the steps that are left out",
                 );
             }
