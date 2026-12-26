@@ -7,6 +7,8 @@ use std::sync::OnceLock;
 use fancy_regex::{Regex, RegexBuilder};
 use translate::{Flags, Shape, Translated, translate};
 
+use crate::token::SyntaxError;
+
 const STEPS: usize = 5_000_000;
 
 thread_local! {
@@ -15,6 +17,13 @@ thread_local! {
 
 pub fn gave_up() -> bool {
     HAS_GIVEN_UP.replace(false)
+}
+
+pub fn too_slow() -> SyntaxError {
+    SyntaxError {
+        offset: 0,
+        message: "a pattern of the configuration takes too long on this file".to_owned(),
+    }
 }
 
 fn or_give_up<T: Default>(found: Result<T, fancy_regex::Error>) -> T {
