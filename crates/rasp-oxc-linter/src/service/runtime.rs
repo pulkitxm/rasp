@@ -43,6 +43,14 @@ pub fn on_unread_file(hook: fn(&Path, &str)) {
     _ = ON_UNREAD_FILE.set(hook);
 }
 
+pub type RefuseText = fn(&Path, &str) -> Option<String>;
+
+static REFUSE_TEXT: OnceLock<RefuseText> = OnceLock::new();
+
+pub fn refuse_texts_with(refuse: RefuseText) {
+    _ = REFUSE_TEXT.set(refuse);
+}
+
 type ModulesByPath =
     papaya::HashMap<Arc<OsStr>, SmallVec<[Arc<ModuleRecord>; 1]>, BuildHasherDefault<FxHasher>>;
 
@@ -654,7 +662,7 @@ impl Runtime {
             source_type = source_type.with_jsx(true);
         }
 
-        let source = match file_system.read_source(path, source_type, allocator) {
+        let mut source = match file_system.read_source(path, source_type, allocator) {
             Ok(source) => source,
             Err(e) => return Some(Err(Self::open_file_error(path, e))),
         };
@@ -674,6 +682,13 @@ impl Runtime {
         // so the file must be no longer than `u32::MAX` bytes
         if u32::try_from(source.len()).is_err() {
             return Some(Err(Self::open_file_error(path, "File is 4 GiB or larger")));
+        }
+
+        if let Some(refuse) = REFUSE_TEXT.get()
+            && let Ok(text) = source.as_str()
+            && let Some(reason) = refuse(path, text)
+        {
+            return Some(Err(Self::open_file_error(path, reason)));
         }
 
         Some(Ok(source))

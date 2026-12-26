@@ -448,9 +448,12 @@ pub(super) fn stops_early(ret: &ParserReturn<'_>, text: &str) -> bool {
 }
 
 pub(crate) fn is_too_deep(text: &str) -> bool {
-    [true, false]
-        .into_iter()
-        .all(|skips| nests_too_deep(text.as_bytes(), skips))
+    let bytes = text.as_bytes();
+    let opening = |byte: &&u8| matches!(byte, b'(' | b'[' | b'{' | b'<');
+    bytes.iter().filter(opening).count() > DEEPEST
+        && [true, false]
+            .into_iter()
+            .all(|skips| nests_too_deep(bytes, skips))
 }
 
 fn nests_too_deep(bytes: &[u8], skips: bool) -> bool {

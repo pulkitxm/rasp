@@ -238,7 +238,8 @@ pub(crate) fn parse_text(text: &str, hint: &str) -> Result<Value> {
         let table: toml::Value = toml::from_str(text)?;
         return Ok(super::zod::toml_to_json(&table));
     }
-    serde_json::from_str(text).or_else(|_| json5::from_str(text).map_err(|e| anyhow!("{e}")))
+    serde_json::from_str(text)
+        .or_else(|_| crate::deep_json::from_str(text).map_err(|e| anyhow!("{e}")))
 }
 
 impl Fetcher {

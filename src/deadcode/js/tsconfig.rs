@@ -20,7 +20,7 @@ fn read(path: &Path) -> Option<Json> {
 }
 
 pub(super) fn parsed(path: &Path, text: &str) -> Option<Json> {
-    let value = json5::from_str(text);
+    let value = crate::deep_json::from_str(text);
     if value.is_err() && holds_only_comments(text) {
         return None;
     }

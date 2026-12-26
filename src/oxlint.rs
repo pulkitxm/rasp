@@ -276,6 +276,9 @@ fn runner(command: LintCommand) -> CliRunner {
     if details::wanted() {
         oxc_linter::see_messages_with(see);
     }
+    oxc_linter::refuse_texts_with(|_, text| {
+        crate::deadcode::is_too_deep(text).then(|| "it is nested too deeply".to_owned())
+    });
     oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
     CliRunner::new(command, None)
 }
