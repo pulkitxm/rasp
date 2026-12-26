@@ -55,15 +55,23 @@ fn start(dir: &Path, args: &[&str]) {
 }
 
 struct Project {
-    _room: tempfile::TempDir,
+    room: tempfile::TempDir,
     dir: PathBuf,
 }
 
 impl Project {
+    fn path(&self) -> &Path {
+        &self.dir
+    }
+
     fn put(&self, file: &str, text: &str) {
         let path = self.dir.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    fn get(&self, file: &str) -> String {
+        std::fs::read_to_string(self.dir.join(file)).unwrap()
     }
 
     fn git(&self, args: &[&str]) -> String {
@@ -94,7 +102,7 @@ fn project_with(config: &str, args: &[&str]) -> Project {
     let room = tempfile::tempdir().unwrap();
     let dir = room.path().join("project");
     start(&dir, args);
-    let project = Project { _room: room, dir };
+    let project = Project { room, dir };
     project.put("rasp.toml", config);
     project.save();
     drop(passes(&run(&project.dir, RASP, &["hooks", "install"])));
@@ -109,6 +117,61 @@ fn project(hook: &str, command: &str) -> Project {
 }
 
 const FIX: &str = r#"for f in {staged_files}; do sed "s/bad/good/" "$f" > "$f.new" && cat "$f.new" > "$f" && rm "$f.new"; done"#;
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_takes_the_place_of_a_link_is_checked_as_it_is_staged() {
+    let project = project("pre-commit", "cat {staged_files} > ../seen");
+    std::os::unix::fs::symlink("rasp.toml", project.dir.join("a.txt")).unwrap();
+    project.save();
+    std::fs::remove_file(project.dir.join("a.txt")).unwrap();
+    project.put("a.txt", "staged\n");
+    drop(project.git(&["add", "a.txt"]));
+    project.put("a.txt", "unstaged\n");
+    let said = passes(&project.commit());
+    let seen = std::fs::read_to_string(project.room.path().join("seen"));
+    assert_eq!(seen.unwrap_or_default(), "staged\n", "{said}");
+    assert_eq!(project.get("a.txt"), "unstaged\n");
+    assert_eq!(project.git(&["show", "HEAD:a.txt"]), "staged\n");
+    project.nothing_left();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_never_follows_a_staged_link_to_a_file_that_is_not_staged() {
+    let project = project("pre-commit", "echo {files} >> ../seen");
+    project.put("real.txt", "not staged\n");
+    std::os::unix::fs::symlink("real.txt", project.dir.join("link.txt")).unwrap();
+    drop(project.git(&["add", "link.txt"]));
+    let said = passes(&project.commit());
+    assert!(said.contains("no matching files"), "{said}");
+    project.put("b.txt", "b\n");
+    std::fs::remove_file(project.dir.join("link.txt")).unwrap();
+    std::os::unix::fs::symlink("b.txt", project.dir.join("link.txt")).unwrap();
+    drop(project.git(&["add", "link.txt", "b.txt"]));
+    let args = ["hooks", "run", "pre-commit"];
+    drop(passes(&run(project.path(), RASP, &args)));
+    let args = ["hooks", "run", "pre-commit", "--all-files"];
+    drop(passes(&run(project.path(), RASP, &args)));
+    let seen = std::fs::read_to_string(project.room.path().join("seen")).unwrap();
+    assert_eq!(seen, "b.txt\nb.txt rasp.toml\n");
+}
+
+#[test]
+fn a_hook_leaves_the_files_of_a_staged_submodule_alone() {
+    let project = project("pre-commit", "echo {files} >> ../seen");
+    let other = project.room.path().join("other");
+    start(&other, &[]);
+    std::fs::write(other.join("x.yaml"), "a:   1\n").unwrap();
+    drop(git(&other, &["add", "-A"]));
+    drop(git(&other, &["commit", "-q", "-m", "one"]));
+    drop(project.git(&["submodule", "add", "-q", "../other", "mod"]));
+    let said = passes(&project.commit());
+    let args = ["hooks", "run", "pre-commit", "--all-files"];
+    drop(passes(&run(project.path(), RASP, &args)));
+    let seen = std::fs::read_to_string(project.room.path().join("seen")).unwrap();
+    assert_eq!(seen, ".gitmodules\n.gitmodules rasp.toml\n", "{said}");
+}
 
 #[cfg(target_os = "linux")]
 #[test]

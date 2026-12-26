@@ -41,14 +41,14 @@ const sections: Section[] = [
   {
     title: "Which files a command gets",
     blocks: [
-      "A command receives files only through placeholders in its `run` string. rasp replaces each one with shell-quoted paths. If a placeholder expands to nothing after filtering, the command is skipped with `no matching files`.",
+      "A command receives files only through placeholders in its `run` string. rasp replaces each one with shell-quoted paths. If a placeholder expands to nothing after filtering, the command is skipped with `no matching files`. Symbolic links and submodules are left out, because a command would follow them to files that you did not stage.",
       {
         table: {
           head: ["Placeholder", "Expands to"],
           rows: [
             [
               "`{staged_files}`",
-              "Files added, copied, modified or renamed in the index. Deleted files are left out.",
+              "Files added, copied, modified, renamed or turned from a link into a file in the index. Deleted files are left out.",
             ],
             [
               "`{push_files}`",

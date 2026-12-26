@@ -246,6 +246,47 @@ pub(crate) fn names<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Vec<PathB
         .collect())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    File,
+    Link,
+    Submodule,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Staged {
+    pub(crate) path: PathBuf,
+    pub(crate) kind: Kind,
+}
+
+pub(crate) fn staged_entries(top: &Path) -> Result<Vec<Staged>> {
+    let args = [
+        "diff",
+        "--cached",
+        "--raw",
+        "-z",
+        "--no-renames",
+        "--diff-filter=d",
+    ];
+    let found = output(top, &args)?;
+    let items: Vec<&[u8]> = found.split(|byte| *byte == 0).collect();
+    Ok(items
+        .as_chunks()
+        .0
+        .iter()
+        .filter_map(|[told, path]| {
+            let kind = match told.split(|byte| *byte == b' ').nth(1)? {
+                b"100644" | b"100755" => Kind::File,
+                b"120000" => Kind::Link,
+                b"160000" => Kind::Submodule,
+                _ => return None,
+            };
+            let path = name(path);
+            Some(Staged { path, kind })
+        })
+        .collect())
+}
+
 pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
     Ok(output(dir, args)?
         .split(|b| *b == 0)

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 #[cfg(unix)]
 use std::fmt::Write as _;
@@ -75,7 +75,7 @@ impl Skipping {
 
 #[derive(Debug, Default)]
 struct Lists {
-    staged: Option<Vec<PathBuf>>,
+    staged: Option<Vec<git::Staged>>,
     all: Option<Vec<PathBuf>>,
     push: Option<Vec<PathBuf>>,
     natural: Option<Vec<PathBuf>>,
@@ -102,20 +102,42 @@ impl Context<'_> {
             .collect()
     }
 
-    fn staged(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
+    fn entries(&self, lists: &mut Lists) -> Result<Vec<git::Staged>> {
         if lists.staged.is_none() {
-            lists.staged = Some(git::names(
-                self.top,
-                &[
-                    "diff",
-                    "--cached",
-                    "--name-only",
-                    "-z",
-                    "--diff-filter=ACMR",
-                ],
-            )?);
+            lists.staged = Some(git::staged_entries(self.top)?);
         }
         Ok(lists.staged.clone().unwrap_or_default())
+    }
+
+    fn staged(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
+        let entries = self.entries(lists)?;
+        Ok(entries.into_iter().map(|entry| entry.path).collect())
+    }
+
+    fn only_files(
+        &self,
+        lists: &mut Lists,
+        chosen: Vec<(PathBuf, PathBuf)>,
+    ) -> Result<Vec<(PathBuf, PathBuf)>> {
+        let staged: BTreeMap<PathBuf, git::Kind> = if STAGED_HOOKS.contains(&self.hook) {
+            let entries = self.entries(lists)?.into_iter();
+            entries.map(|entry| (entry.path, entry.kind)).collect()
+        } else {
+            BTreeMap::new()
+        };
+        let is_file = |file: &PathBuf| {
+            staged.get(file).map_or_else(
+                || {
+                    let found = self.top.join(file).symlink_metadata();
+                    found.is_ok_and(|found| found.is_file())
+                },
+                |kind| *kind == git::Kind::File,
+            )
+        };
+        Ok(chosen
+            .into_iter()
+            .filter(|(file, _)| is_file(file))
+            .collect())
     }
 
     fn all(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
@@ -559,6 +581,7 @@ fn plan(
             _ => ctx.natural(lists)?,
         };
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
+        let files = ctx.only_files(lists, files)?;
         if files.is_empty() && !command.always_run {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
@@ -845,26 +868,21 @@ fn finish_job(outcomes: &mut [Outcome], job: Running, status: Status) {
     }
 }
 
-fn partly_staged(top: &Path, staged: &[PathBuf]) -> Result<(Vec<PathBuf>, BTreeSet<PathBuf>)> {
+fn partly_staged(top: &Path, staged: &[git::Staged]) -> Result<(Vec<PathBuf>, BTreeSet<PathBuf>)> {
     let unstaged: BTreeSet<PathBuf> = git::names(top, &["diff", "--name-only", "-z"])?
         .into_iter()
         .collect();
-    let is_folder = |file: &Path| {
-        top.join(file)
-            .symlink_metadata()
-            .is_ok_and(|meta| meta.is_dir())
-    };
     let partial = staged
         .iter()
-        .filter(|file| unstaged.contains(*file) && !is_folder(file))
-        .cloned()
+        .filter(|entry| entry.kind != git::Kind::Submodule && unstaged.contains(&entry.path))
+        .map(|entry| entry.path.clone())
         .collect();
     Ok((partial, unstaged))
 }
 
 fn set_aside_unstaged(
     top: &Path,
-    staged: &[PathBuf],
+    staged: &[git::Staged],
 ) -> Result<(Option<Unstaged>, BTreeSet<PathBuf>)> {
     let (partial, mut unstaged) = partly_staged(top, staged)?;
     if partial.is_empty() {
@@ -1026,7 +1044,7 @@ fn run_commands(
     let stage_fixed = hook.stage_fixed.unwrap_or(pre_commit) && !ctx.all_files;
     let sets_aside = pre_commit && hook.stash_unstaged.unwrap_or(true);
     if sets_aside && hook.commands.iter().any(|c| !c.shebang.is_empty()) {
-        let staged = ctx.staged(&mut lists)?;
+        let staged = ctx.entries(&mut lists)?;
         lists.set_aside = partly_staged(ctx.top, &staged)?.0.into_iter().collect();
     }
     let mut plans = Vec::new();
@@ -1046,7 +1064,7 @@ fn run_commands(
         style.bold(ctx.hook)
     )?;
     let (aside, dirty) = if sets_aside && any_runs {
-        let staged = ctx.staged(&mut lists)?;
+        let staged = ctx.entries(&mut lists)?;
         set_aside_unstaged(ctx.top, &staged)?
     } else if stage_fixed {
         let dirty = git::names(ctx.top, &["diff", "--name-only", "-z"])?
