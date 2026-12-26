@@ -333,6 +333,23 @@ fn a_hook_that_git_runs_for_a_command_of_a_hook_runs_too() {
     project.nothing_left();
 }
 
+#[test]
+fn a_commit_of_named_files_leaves_its_fixes_staged() {
+    let project = project("pre-commit", FIX);
+    project.put("a.txt", "1\n");
+    project.save();
+    project.put("a.txt", "bad\n");
+    project.put("b.txt", "bad\n");
+    drop(project.git(&["add", "b.txt"]));
+    let args = ["commit", "-q", "-m", "next", "--", "a.txt"];
+    drop(passes(&run(project.path(), "git", &args)));
+    assert_eq!(project.git(&["show", "HEAD:a.txt"]), "good\n");
+    assert_eq!(project.git(&["show", ":a.txt"]), "good\n");
+    assert_eq!(project.git(&["status", "--short"]), "A  b.txt\n");
+    assert_eq!(project.git(&["show", ":b.txt"]), "bad\n");
+    project.nothing_left();
+}
+
 #[cfg(unix)]
 fn stopped(parallel: bool, signal: rustix::process::Signal) {
     use std::os::unix::process::CommandExt as _;

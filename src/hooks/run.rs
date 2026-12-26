@@ -923,9 +923,10 @@ fn restage_files(top: &Path, candidates: &[PathBuf], dirty: &BTreeSet<PathBuf>) 
     if changed.is_empty() {
         return Ok(0);
     }
-    let mut add = ["add", "--"].map(OsStr::new).to_vec();
-    add.extend(changed.iter().map(|file| file.as_os_str()));
-    drop(git::output(top, &add)?);
+    git::add(top, None, &changed)?;
+    if let Some(index) = git::index_behind_a_partial_commit() {
+        git::add(top, Some(&index), &changed)?;
+    }
     Ok(changed.len())
 }
 
