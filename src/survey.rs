@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use ignore::{DirEntry, ParallelVisitorBuilder as _, WalkState};
 
 use crate::cache::{FileState, Stamp, look_into};
-use crate::{config, engine, memory, oxlint, python, tools};
+use crate::{config, engine, look, memory, oxlint, python, tools};
 
 #[derive(Debug)]
 pub(crate) struct Entry {
@@ -63,9 +63,10 @@ fn is_hidden(path: &Path) -> bool {
 }
 
 fn is_locked(entry: &Entry) -> bool {
-    entry.path.symlink_metadata().is_err_and(|error| {
-        crate::skipped::is_closed(entry.path.parent().unwrap_or(&entry.path), &error)
-    })
+    !look::is_real_file(&entry.path)
+        && entry.path.symlink_metadata().is_err_and(|error| {
+            crate::skipped::is_closed(entry.path.parent().unwrap_or(&entry.path), &error)
+        })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -394,8 +395,10 @@ fn set_aside_kept_texts(files: &mut Vec<Entry>) -> bool {
 
 impl Survey {
     fn take(targets: &[PathBuf], vendored: bool, follow: Follow) -> Self {
-        let (named, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
-            targets.iter().cloned().partition(|target| target.is_file());
+        let (named, dirs): (Vec<PathBuf>, Vec<PathBuf>) = targets
+            .iter()
+            .cloned()
+            .partition(|target| look::is_file(target));
         let wider = matches!(follow, Follow::PastGlobalIgnores)
             && !ignore::gitignore::Gitignore::global().0.is_empty();
         let followed = !matches!(follow, Follow::Nothing);
@@ -430,7 +433,7 @@ impl Survey {
                 trail
             });
         seen.files.extend(named.into_iter().map(|path| Entry {
-            regular: !path.is_symlink(),
+            regular: look::is_real_file(&path) || !path.is_symlink(),
             path,
             depth: 0,
         }));

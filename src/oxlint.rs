@@ -148,8 +148,11 @@ impl Invocation {
     }
 
     pub(crate) fn accept_no_files(&mut self) {
-        self.command.misc_options.no_error_on_unmatched_pattern |=
-            self.command.paths.iter().all(|path| path.exists());
+        self.command.misc_options.no_error_on_unmatched_pattern |= self
+            .command
+            .paths
+            .iter()
+            .all(|path| crate::look::exists(path));
     }
 
     pub(crate) fn args(&self) -> &[OsString] {

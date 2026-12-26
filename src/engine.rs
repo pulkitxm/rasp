@@ -700,7 +700,7 @@ fn walk_from(root: &Path, paths: &[PathBuf], within: &[PathBuf], vendored: bool)
 
 fn name_excluded(tree: &Tree, root: &Path, paths: &[PathBuf]) -> Result<()> {
     for path in paths {
-        if path.is_dir() {
+        if crate::look::is_dir(path) {
             if tree.home(path)?.excludes_folder(path) {
                 crate::skipped::asked(path, crate::skipped::EXCLUDED_FOLDER);
             }
@@ -1040,6 +1040,13 @@ pub(crate) fn walk_noting(
     for start in starts {
         if let Some(layout) = layout {
             layout.start(start);
+        }
+        if crate::look::is_real_file(start) {
+            found.push(WalkEntry {
+                path: start.clone(),
+                is_dir: false,
+            });
+            continue;
         }
         match std::fs::metadata(start) {
             Ok(meta) if meta.is_dir() => {}

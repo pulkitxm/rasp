@@ -51,6 +51,7 @@ mod kept_spaces;
 mod lang;
 mod left_out;
 mod loc;
+mod look;
 mod lsp;
 mod markup;
 mod memory;

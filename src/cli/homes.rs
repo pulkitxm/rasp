@@ -7,7 +7,7 @@ use anyhow::Result;
 use rustc_hash::FxHashSet;
 
 use super::{Prepared, Scan, Setup, named};
-use crate::{config, engine, python};
+use crate::{config, engine, look, python};
 
 pub(super) struct Folders<'a> {
     root: &'a Path,
@@ -54,13 +54,13 @@ impl<'a> Folders<'a> {
     }
 
     pub(super) fn may_differ_for(&mut self, target: &Path) -> bool {
-        let Ok(meta) = std::fs::symlink_metadata(target) else {
-            return true;
-        };
-        if meta.is_symlink() {
-            return true;
-        }
-        let Some(folder) = (if meta.is_dir() {
+        let is_real_file = look::is_real_file(target);
+        let is_dir = !is_real_file
+            && match std::fs::symlink_metadata(target) {
+                Ok(meta) if !meta.is_symlink() => meta.is_dir(),
+                _ => return true,
+            };
+        let Some(folder) = (if is_dir {
             Some(target)
         } else {
             target.parent()
@@ -72,7 +72,7 @@ impl<'a> Folders<'a> {
         }
         folder.clone_into(&mut self.typed);
         !folder.starts_with(self.root)
-            || folder.canonicalize().map_or(true, |real| real != folder)
+            || !is_real_file && folder.canonicalize().map_or(true, |real| real != folder)
             || self.holds_a_config(folder)
     }
 }

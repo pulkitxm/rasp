@@ -12,6 +12,7 @@ use ruff_workspace::resolver::{
 
 use crate::config::{self, Config};
 use crate::engine::{self, WalkEntry};
+use crate::look;
 use crate::survey::{Entry, Surveys};
 
 #[derive(Debug, Default)]
@@ -30,7 +31,7 @@ pub(crate) fn excluded(
     if let Some(excluded) = surveyed(root, config, targets, nested_configs, surveys) {
         return Ok(excluded);
     }
-    let only_files = targets.iter().all(|target| target.is_file());
+    let only_files = targets.iter().all(|target| look::is_file(target));
     let (mut excluded, kept) = listed(root, config, targets, only_files, nested_configs)?;
     if !config.files.vendored && (targets.is_empty() || !only_files) {
         excluded.globs.extend(vendored(root, targets, &kept));
@@ -79,7 +80,7 @@ fn surveyed(
     }
     let files = || survey.files().iter().map(Entry::path);
     let unreadable = if nested_configs && files().any(|file| nests_config(root, file)) {
-        unreadable_configs(&files(), entered, root, targets)
+        unreadable_configs(&files(), entered, root, targets, false)
     } else {
         Vec::new()
     };
@@ -128,6 +129,15 @@ fn vendored(root: &Path, targets: &[PathBuf], kept: &[WalkEntry]) -> Vec<String>
     out
 }
 
+fn parents(targets: &[PathBuf]) -> Vec<&Path> {
+    let mut parents: Vec<&Path> = targets
+        .iter()
+        .filter_map(|target| target.parent())
+        .collect();
+    parents.dedup_by(|a, b| a.as_os_str() == b.as_os_str());
+    parents
+}
+
 fn listed(
     root: &Path,
     config: &Config,
@@ -137,14 +147,14 @@ fn listed(
 ) -> Result<(Excluded, Vec<WalkEntry>)> {
     let dirs: HashSet<&Path> = root
         .ancestors()
-        .chain(targets.iter().flat_map(|target| target.ancestors().skip(1)))
+        .chain(parents(targets).into_iter().flat_map(Path::ancestors))
         .collect();
     let above = dirs.iter().any(|dir| dir.join(".raspignore").is_file());
     if config.files.exclude.is_empty() && !above && only_files {
         let excluded = Excluded {
             globs: Vec::new(),
             unreadable: if nested_configs {
-                unreadable_configs(&std::iter::empty(), |_| true, root, targets)
+                unreadable_configs(&std::iter::empty(), |_| true, root, targets, true)
             } else {
                 Vec::new()
             },
@@ -155,7 +165,7 @@ fn listed(
     let kept = engine::walk_with(&start, targets, true, true, config.files.vendored);
     let unreadable = if nested_configs {
         let paths = kept.iter().map(|entry| entry.path.as_path());
-        unreadable_configs(&paths, |_| true, root, targets)
+        unreadable_configs(&paths, |_| true, root, targets, only_files)
     } else {
         Vec::new()
     };
@@ -238,14 +248,18 @@ fn config_in(dir: &Path) -> Result<Option<PathBuf>> {
     ruff::once_a_file_is_free(|| settings_toml(dir))
 }
 
-fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf]) -> HashSet<&'a Path> {
+fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf], only_files: bool) -> HashSet<&'a Path> {
     let mut starts: HashSet<&Path> = HashSet::new();
-    for target in targets.iter().filter(|target| target.starts_with(root)) {
-        let is_file = target.is_file();
+    let mut last = None;
+    for target in targets {
+        let is_file = only_files || target.is_file();
         if is_file && !crate::python::is_python(target) {
             continue;
         }
-        starts.extend(target.ancestors().nth(usize::from(is_file)));
+        let start = target.ancestors().nth(usize::from(is_file));
+        if last.replace(start.map(Path::as_os_str)) != Some(start.map(Path::as_os_str)) {
+            starts.extend(start.filter(|_| target.starts_with(root)));
+        }
     }
     let mut known: HashMap<&Path, bool> = HashMap::new();
     starts
@@ -268,12 +282,13 @@ fn unreadable_configs<'p>(
     mut entered: impl FnMut(&'p Path) -> bool,
     root: &Path,
     targets: &'p [PathBuf],
+    only_files: bool,
 ) -> Vec<Unreadable> {
     let configs: HashSet<&Path> = paths
         .clone()
         .filter(|path| nests_config(root, path) && entered(path))
         .filter_map(|path| path.parent())
-        .chain(configured_dirs(root, targets))
+        .chain(configured_dirs(root, targets, only_files))
         .collect();
     let unreadable = |dir: &Path| {
         let error = match config_in(dir) {

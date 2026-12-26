@@ -1,0 +1,120 @@
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock};
+
+use rustc_hash::FxHashSet;
+
+use crate::canonical::Canonical;
+
+#[derive(Debug)]
+struct Seen {
+    cwd: PathBuf,
+    files: FxHashSet<OsString>,
+}
+
+static SEEN: RwLock<Option<Seen>> = RwLock::new(None);
+
+pub(crate) struct Looked;
+
+impl Drop for Looked {
+    fn drop(&mut self) {
+        forget();
+    }
+}
+
+pub(crate) fn forget() {
+    *SEEN.write().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+fn real_files(paths: &[PathBuf]) -> FxHashSet<OsString> {
+    let mut canonical = Canonical::default();
+    let mut is_real_file = |path: &PathBuf| {
+        path.symlink_metadata().is_ok_and(|found| found.is_file())
+            && canonical
+                .entry(path)
+                .is_ok_and(|real| real.as_os_str() == path.as_os_str())
+    };
+    paths
+        .iter()
+        .filter(|path| is_real_file(path))
+        .map(|path| path.as_os_str().to_owned())
+        .collect()
+}
+
+pub(crate) fn at(paths: &[PathBuf], cwd: &Path) -> Looked {
+    let files = real_files(paths);
+    *SEEN.write().unwrap_or_else(PoisonError::into_inner) = Some(Seen {
+        cwd: cwd.to_path_buf(),
+        files,
+    });
+    Looked
+}
+
+pub(crate) fn is_real_file(path: &Path) -> bool {
+    let seen = SEEN.read().unwrap_or_else(PoisonError::into_inner);
+    seen.as_ref()
+        .is_some_and(|seen| seen.files.contains(path.as_os_str()))
+}
+
+fn was_seen(path: &Path) -> bool {
+    if path.is_absolute() {
+        return is_real_file(path);
+    }
+    let seen = SEEN.read().unwrap_or_else(PoisonError::into_inner);
+    seen.as_ref()
+        .is_some_and(|seen| seen.files.contains(seen.cwd.join(path).as_os_str()))
+}
+
+pub(crate) fn is_file(path: &Path) -> bool {
+    was_seen(path) || path.is_file()
+}
+
+pub(crate) fn is_dir(path: &Path) -> bool {
+    !was_seen(path) && path.is_dir()
+}
+
+pub(crate) fn exists(path: &Path) -> bool {
+    was_seen(path) || path.exists()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{at, exists, is_dir, is_file, is_real_file};
+    use crate::canonical::Canonical;
+
+    #[test]
+    fn a_named_file_is_looked_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let (file, folder) = (root.join("a.py"), root.join("b"));
+        std::fs::write(&file, "").unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let missing = root.join("c.py");
+        let looked = at(&[file.clone(), folder.clone(), missing.clone()], &root);
+        assert!(!is_real_file(&folder) && is_dir(&folder));
+        assert!(!is_real_file(&missing) && !exists(&missing));
+        if cfg!(windows) {
+            return;
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(is_real_file(&file) && is_file(&file) && exists(&file) && !is_dir(&file));
+        assert!(is_file("a.py".as_ref()) && !is_real_file("a.py".as_ref()));
+        assert_eq!(Canonical::default().path(&file).unwrap(), file);
+        drop(looked);
+        assert!(!is_real_file(&file) && !is_file(&file) && !exists("a.py".as_ref()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_and_a_file_below_a_link_are_no_real_files() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("real")).unwrap();
+        std::fs::write(root.join("real/a.py"), "").unwrap();
+        symlink(root.join("real"), root.join("folder")).unwrap();
+        symlink(root.join("real/a.py"), root.join("link.py")).unwrap();
+        let named = [root.join("folder/a.py"), root.join("link.py")];
+        assert!(super::real_files(&named).is_empty());
+    }
+}
