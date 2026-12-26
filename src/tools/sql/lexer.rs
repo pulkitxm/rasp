@@ -473,6 +473,25 @@ fn goes_on_behind_a_string(rest: &str) -> bool {
         || starts_with_a_word_behind_a_string(rest)
 }
 
+pub(super) fn has_a_quote_in_a_name(text: &str, syntax: Syntax) -> bool {
+    let doubled = doubled_quote(syntax.dialect);
+    let mut tokens = Lexer::new(text, syntax);
+    memchr::memmem::find(text.as_bytes(), doubled.as_bytes()).is_some()
+        && tokens.any(|token| {
+            let name = token.text.strip_prefix(&doubled[..1]);
+            let name = name.and_then(|name| name.strip_suffix(&doubled[..1]));
+            token.kind == Kind::Quoted && name.is_some_and(|name| name.contains(doubled))
+        })
+}
+
+pub(super) const fn doubled_quote(dialect: DialectKind) -> &'static str {
+    if joins_operators(dialect) {
+        "\"\""
+    } else {
+        "``"
+    }
+}
+
 pub(super) fn has_only_whole_strings(text: &str, dialect: DialectKind) -> bool {
     is_whole(text, Syntax::new(dialect, false))
 }

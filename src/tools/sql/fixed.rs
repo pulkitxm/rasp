@@ -156,6 +156,7 @@ pub(super) struct Setup {
     covered: OnceLock<Linter>,
     rules: Vec<ErasedRule>,
     dialect: Arc<Dialect>,
+    with_quotes_in_names: OnceLock<Dialect>,
     no_grammar: Dialect,
     config: FluffConfig,
     reads_more: bool,
@@ -328,6 +329,7 @@ impl Setup {
                 .map_err(|error| anyhow!("{}", error.value))?
                 .to_vec(),
             dialect,
+            with_quotes_in_names: OnceLock::new(),
             no_grammar: Dialect::new(),
             covers: config::covers(&config),
             linter,
@@ -337,8 +339,17 @@ impl Setup {
         })
     }
 
+    fn dialect_for(&self, text: &str) -> &Dialect {
+        if config::is_guess(&self.config) || !lexer::has_a_quote_in_a_name(text, self.syntax()) {
+            return &self.dialect;
+        }
+        self.with_quotes_in_names
+            .get_or_init(|| engine::with_quotes_in_names((*self.dialect).clone()))
+    }
+
     fn fixer<'a>(
         &'a self,
+        text: &str,
         rules: &'a [ErasedRule],
         reads_again: bool,
         is_covered: bool,
@@ -349,7 +360,7 @@ impl Setup {
             } else {
                 &self.linter
             },
-            dialect: &self.dialect,
+            dialect: self.dialect_for(text),
             rules,
             no_grammar: &self.no_grammar,
             reads_again,
@@ -648,7 +659,7 @@ impl Setup {
             rendered.templated_file = file;
         }
         let read = Read {
-            file: engine::parse(&self.linter, &self.dialect, tables, name, rendered),
+            file: engine::parse(&self.linter, self.dialect_for(text), tables, name, rendered),
             covers,
             has_commands,
         };
@@ -714,7 +725,7 @@ impl Setup {
         let dialect_kind = self.config.dialect_kind();
         let rewrite = |rules: &[ErasedRule]| -> Result<Rewritten> {
             let mut trail = Trail::new(text, self.allowed(self.case));
-            let tree = self.fixer(rules, is_raw, covers.is_some())?.fix(
+            let tree = self.fixer(text, rules, is_raw, covers.is_some())?.fix(
                 &tables,
                 tree.clone(),
                 &file,

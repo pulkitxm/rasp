@@ -1728,3 +1728,36 @@ fn a_line_without_a_place_for_its_break_does_not_end_the_run() {
         assert!(args != ["lint"] || shown(&output).contains("LT02"));
     }
 }
+
+#[test]
+fn a_name_with_a_quote_in_it_stays_one_name() {
+    for (dialects, name) in [
+        (
+            &[
+                "ansi",
+                "clickhouse",
+                "doris",
+                "hive",
+                "impala",
+                "mariadb",
+                "mysql",
+                "sqlite",
+                "starrocks",
+            ][..],
+            "`a``b`",
+        ),
+        (
+            &["duckdb", "greenplum", "materialize", "postgres", "redshift"],
+            "\"a\"\"b\"",
+        ),
+    ] {
+        for dialect in dialects {
+            let text = format!("SELECT {name}, 'x', x.{name} FROM {name} AS x;\n");
+            for result in formatted(dialect, "all", &text) {
+                assert_eq!(result.matches(name).count(), 3, "{dialect}: {result}");
+                assert!(result.contains("'x',\n"), "{dialect}: {result}");
+                assert_eq!(squeezed(&result), squeezed(&text), "{dialect}");
+            }
+        }
+    }
+}
