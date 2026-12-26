@@ -117,3 +117,36 @@ fn installed_packages_are_not_part_of_a_project() {
         ["a.py:1 unused import 'os'"]
     );
 }
+
+#[test]
+fn a_notebook_with_magics_keeps_its_imports() {
+    let cell = |source: &str| serde_json::json!({ "cell_type": "code", "metadata": {}, "outputs": [], "execution_count": null, "source": source });
+    let notebook = serde_json::json!({
+        "cells": [
+            cell("%%bash\npip install -q requests\n"),
+            cell("files = !ls\nfiles?\n"),
+            cell("%%time\nimport requests\n"),
+            cell("if files:\n    %matplotlib inline\nimport missing\n"),
+            cell("%%writefile helper.py\nimport written\n"),
+        ],
+        "metadata": { "language_info": { "name": "python" } },
+        "nbformat": 4,
+        "nbformat_minor": 5
+    });
+    assert_eq!(
+        findings(
+            &[
+                (
+                    "pyproject.toml",
+                    "[project]\nname = \"demo\"\ndependencies = [\"requests\"]\n"
+                ),
+                ("a.ipynb", &notebook.to_string()),
+            ],
+            &[]
+        ),
+        [
+            "a.ipynb:11 'written' imported but missing from the dependency definitions",
+            "a.ipynb:9 'missing' imported but missing from the dependency definitions",
+        ]
+    );
+}

@@ -2487,7 +2487,10 @@ dependencies and reports every import as missing. rasp reads the files that
 and leaves the dependency checks out. Test: `tests/deadcode_deptry.rs`.
 
 deptry also skips notebook cells whose `source` is one string instead of a list
-of lines. rasp reads both forms.
+of lines. rasp reads both forms. In a notebook with a `%%bash` cell, `x = !ls` or
+`np?`, deptry finds a syntax error and drops every import of the notebook. rasp
+leaves out the cells in other languages and reads the rest. Test:
+`tests/deadcode_python.rs`.
 
 ## Python: installed packages are not searched for dead code
 
