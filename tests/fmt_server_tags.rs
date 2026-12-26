@@ -114,6 +114,8 @@ fn a_page_whose_tags_could_mean_something_else_stays_as_written() {
         "<p   >a</p>\n% include b\n<% b %>\n",
         "<p>${a | \"b   c\"}</p>\n<% b %>\n",
         "<p   >a</p>\n<% b\n",
+        "<p   >a</p>\n<script>\n/* <% a */ var b   = 1 %> */\n</script>\n",
+        "<p   >a</p>\n<script>\nvar a   = \"<%= '</script>' %>\";\n</script>\n",
     ] {
         assert_eq!(format("a.html", page), page);
     }

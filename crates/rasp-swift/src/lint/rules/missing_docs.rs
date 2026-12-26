@@ -220,6 +220,17 @@ mod tests {
     }
 
     #[test]
+    fn a_type_in_a_private_type_has_internal_members() {
+        let source = "private struct A {\n  var a: Int\n  struct B { var b: Int }\n}\n";
+        assert_eq!(
+            positions_with(RULE, "{warning: [internal]}", source),
+            [(3, 14)]
+        );
+        let options = "{warning: [internal], evaluate_effective_access_control_level: true}";
+        assert!(positions_with(RULE, options, source).is_empty());
+    }
+
+    #[test]
     fn the_effective_level_is_limited_by_the_parents() {
         let source = "/// a\ninternal struct A { public func b() {} }\n";
         assert_eq!(positions(RULE, source), [(2, 28)]);
