@@ -724,3 +724,40 @@ fn a_block_with_the_wrong_number_of_names_is_an_error_beside_the_findings() -> O
     }
     Ok(())
 }
+
+#[test]
+fn a_version_is_read_as_terraform_reads_it() -> Outcome {
+    for (index, (version, is_right)) in [
+        (">= 1.2.0beta1", true),
+        ("1.0.0rc1", true),
+        ("1.0.0beta.1+linux-x", true),
+        ("1.0.0~x", true),
+        ("1.0.0-", true),
+        ("~> 1.0.0-beta-1", true),
+        ("9223372036854775807", true),
+        ("9223372036854775808", false),
+        ("1.0.0+", false),
+        ("1.0.0+1+2", false),
+        ("1.0.0-a_b", false),
+        ("1.0.0-a..b", false),
+        ("1.0.0-a.", false),
+        ("1.0.x", false),
+        ("1..0", false),
+        ("latest", false),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let text = format!(
+            "terraform {{\n  required_version = \"{version}\"\n}}\nmodule \"a\" {{\n  source  = \"a/b/c\"\n  version = \"{version}\"\n}}\n"
+        );
+        let root = directory(&format!("version{index}"), &[("main.tf", &text)])?;
+        let expected: &[&str] = if *is_right {
+            &[]
+        } else {
+            &["main.tf:2:22 error", "main.tf:6:13 error"]
+        };
+        assert_eq!(found(&run(&root, "")?), expected, "{version}");
+    }
+    Ok(())
+}
