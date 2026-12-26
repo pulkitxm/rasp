@@ -83,6 +83,9 @@ fn config_object<'s, 'a>(
             .and_then(Argument::as_expression)?
             .get_inner_expression();
     }
+    if let Expression::ArrowFunctionExpression(function) = config {
+        config = function.get_expression()?.get_inner_expression();
+    }
     match config {
         Expression::ObjectExpression(object) => Some(object),
         _ => None,
@@ -157,7 +160,8 @@ fn catalog_entry(root: &Path, catalog: &str) -> Option<String> {
 }
 
 fn read_json(path: &PathBuf) -> Option<Value> {
-    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
 }
 
 fn read_yaml(path: &PathBuf) -> Option<Value> {
@@ -173,6 +177,9 @@ fn default_of_version(requirement: &str) -> AstroCompressHtml {
 }
 
 fn newest_major(requirement: &str) -> Option<u32> {
+    let requirement = requirement
+        .strip_prefix("workspace:")
+        .unwrap_or(requirement);
     let requirement = requirement
         .strip_prefix("npm:")
         .map_or(requirement, |alias| {

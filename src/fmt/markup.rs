@@ -55,6 +55,7 @@ pub(super) fn format_svelte(
             },
             &embed::always_plain,
         );
+        embedder.refuse_lost_sign(text)?;
         embedder.into_refusal(text)?;
         formatted
     };
@@ -72,6 +73,8 @@ mod embed {
     use anyhow::Result;
     use oxc_allocator::Allocator;
     use oxc_ast::ast::{Expression, UnaryOperator};
+    use oxc_ast::ast::{JSXElement, JSXFragment};
+    use oxc_ast_visit::Visit;
     use oxc_formatter::{
         ExpressionLayout, JsEmbeddedIn, JsRoot, ProgramLayout, ProgramSemicolons, QuoteStyle,
         SourceType,
@@ -89,6 +92,46 @@ mod embed {
         oxc_parser::Parser::new(&allocator, code, SourceType::ts())
             .parse_expression()
             .is_ok_and(|expression| is_always_plain(&expression))
+    }
+
+    #[derive(Default)]
+    struct Markup {
+        found: bool,
+    }
+
+    impl<'a> Visit<'a> for Markup {
+        fn visit_jsx_element(&mut self, _: &JSXElement<'a>) {
+            self.found = true;
+        }
+
+        fn visit_jsx_fragment(&mut self, _: &JSXFragment<'a>) {
+            self.found = true;
+        }
+    }
+
+    fn holds_jsx(code: &str, typescript: bool) -> bool {
+        if !code.contains('/') || !code.contains('<') || !code.contains('>') {
+            return false;
+        }
+        let allocator = Allocator::default();
+        let code = format!("({code}\n)");
+        let parse = |kind: SourceType| {
+            let parser = oxc_parser::Parser::new(&allocator, &code, kind.with_module(true));
+            let parsed = parser.parse();
+            parsed.diagnostics.is_empty().then_some(parsed.program)
+        };
+        if parse(SourceType::ts()).is_none() {
+            return true;
+        }
+        if typescript {
+            return false;
+        }
+        let Some(program) = parse(SourceType::jsx()) else {
+            return true;
+        };
+        let mut markup = Markup::default();
+        markup.visit_program(&program);
+        markup.found
     }
 
     fn is_always_plain(expression: &Expression<'_>) -> bool {
@@ -140,6 +183,10 @@ mod embed {
             self.refused.into_result(text)
         }
 
+        pub(super) fn refuse_lost_sign(&self, text: &str) -> Result<()> {
+            self.settings.refuse_lost_sign(text)
+        }
+
         pub(super) fn format(
             &self,
             code: Code<'_>,
@@ -171,7 +218,9 @@ mod embed {
                         _ => CssVariant::Css,
                     };
                     let options = self.settings.css_options(variant);
-                    oxc_formatter_css::format_to_ir(&self.session, text, options, None).ok()?
+                    oxc_formatter_css::format_to_ir(&self.session, text, options, None)
+                        .inspect_err(|error| self.settings.note_lost_sign(error, text))
+                        .ok()?
                 }
             };
             Some(ir.ir.iter().cloned().collect())
@@ -184,6 +233,9 @@ mod embed {
             single_quote: bool,
             root: JsRoot,
         ) -> Option<Vec<FormatElement<'a>>> {
+            if matches!(root, JsRoot::Expression(_)) && holds_jsx(text, typescript) {
+                return None;
+            }
             let kinds = if typescript {
                 [SourceType::ts(), SourceType::tsx()]
             } else {
@@ -195,6 +247,11 @@ mod embed {
                     options.quote_style = QuoteStyle::Single;
                 }
                 let embedded_in = JsEmbeddedIn::default();
+                let kind = if matches!(root, JsRoot::Expression(_)) {
+                    oxc::without_html_comments(kind, text)
+                } else {
+                    kind
+                };
                 let ir = oxc_formatter::format_to_ir(
                     &self.session,
                     text,
