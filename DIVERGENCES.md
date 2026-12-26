@@ -794,7 +794,7 @@ $a = (new Foo())->bar();
 
 The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
 
-When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. mago indents the end of a heredoc whatever the version is, which PHP 7.2 and older refuse, and so does rasp. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. It also leaves out mago's finding that code uses syntax of a newer PHP, because libraries often keep such code in a file that only a newer PHP loads. mago indents the end of a heredoc whatever the version is, which PHP 7.2 and older refuse, and so does rasp. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
 
 ## HTML: pages with FreeMarker or Velocity code stay as written
 
