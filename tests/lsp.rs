@@ -2680,3 +2680,33 @@ fn a_file_without_a_linter_is_logged_and_not_shown_to_the_user() {
     });
     assert_eq!(said["method"], "window/logMessage", "{said}");
 }
+
+#[test]
+fn a_buffer_without_a_name_is_formatted_and_has_no_findings() {
+    let dir = project(&[]);
+    let mut client = Client::start(dir.path(), &json!({}));
+    let text = "import os\nx = {  'a':1 }\n";
+    for uri in ["file://", "file:///", "untitled:Untitled-1"] {
+        client.tell(
+            "textDocument/didOpen",
+            &json!({ "textDocument": { "uri": uri, "languageId": "python", "version": 1, "text": text } }),
+        );
+        let edits = client
+            .ask(
+                "textDocument/formatting",
+                &json!({ "textDocument": { "uri": uri }, "options": { "tabSize": 4, "insertSpaces": true } }),
+            )
+            .unwrap();
+        assert_eq!(
+            apply(text, &edits),
+            "import os\n\nx = {\"a\": 1}\n",
+            "{uri}"
+        );
+    }
+    client.tell(
+        "textDocument/didClose",
+        &json!({ "textDocument": { "uri": "file://" } }),
+    );
+    let gone = client.wait(|message| message["method"] == "textDocument/publishDiagnostics");
+    assert_eq!(gone["params"]["diagnostics"], json!([]), "{gone}");
+}

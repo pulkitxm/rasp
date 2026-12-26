@@ -496,7 +496,7 @@ impl Server {
         let item = params.text_document;
         self.give_up(&item.uri);
         let generation = self.next();
-        let on_disk = file_path(&item.uri);
+        let on_disk = file_path(&item.uri).filter(|path| path.file_name().is_some());
         let is_file = on_disk.is_some();
         let path = on_disk.unwrap_or_else(|| {
             let folder = self.folders.first().cloned();
