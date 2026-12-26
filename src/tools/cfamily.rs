@@ -746,6 +746,9 @@ impl Run {
             item.severity != Severity::Error
                 || item.rule != COMPILE_ERROR && !is_doubtful(&item.rule)
         });
+        if let Some(first) = &mut self.first {
+            first.drop_errors();
+        }
     }
 
     fn reads_an_import_as_a_type_library(&self) -> bool {
@@ -1255,6 +1258,9 @@ impl Tidy<'_> {
             return Ok(own);
         }
         if !part {
+            if stopped.is_some() {
+                own.drop_errors();
+            }
             return Ok(own.left_open(stopped.as_deref()));
         }
         own.settled = flags == Flags::Alone && stopped.is_none();
