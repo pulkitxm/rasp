@@ -32,7 +32,9 @@ use ruff_linter::rules::flake8_quotes::settings::Quote;
 use ruff_linter::source_kind::{SourceError, SourceKind};
 use ruff_linter::{warn_user_once, warn_user_once_by_message};
 use ruff_python_ast::{PySourceType, SourceType};
-use ruff_python_formatter::{FormatModuleError, QuoteStyle, format_module_source, format_range};
+use ruff_python_formatter::{
+    FormatModuleError, QuoteStyle, format_module_ast, format_module_source, format_range,
+};
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
 use ruff_text_size::{TextLen, TextRange, TextSize};
 use ruff_workspace::resolver::{Project, ResolvedFile, match_exclusion};
@@ -44,7 +46,7 @@ use crate::args::{ConfigArguments, FormatArguments, FormatRange};
 use crate::cache::{Cache, FileCacheKey, PackageCacheMap, PackageCaches, ScriptCacheMode};
 use crate::discover::Resolver;
 use crate::session::{DepthLimit, Formatted};
-use crate::spread;
+use crate::{spread, tokens};
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
 pub(crate) enum FormatMode {
@@ -293,7 +295,11 @@ pub(crate) fn format_path(
         }
     };
 
-    if limit.refuses(path, unformatted.source_code()) {
+    if (range.is_some()
+        || unformatted.as_ipy_notebook().is_some()
+        || tokens::may_nest_deeply(unformatted.source_code()))
+        && limit.refuses(path, unformatted.source_code())
+    {
         return Ok(FormatResult::Skipped);
     }
 
@@ -323,7 +329,8 @@ pub(crate) fn format_path(
     let caching = caching.filter(|_| range.is_none());
 
     // Format the source.
-    let format_result = match format_source(&unformatted, Some(path), settings, range)? {
+    let format_result = match format_source(&unformatted, Some(path), settings, range, limit)? {
+        FormattedSource::TooDeep => return Ok(FormatResult::Skipped),
         FormattedSource::Formatted(formatted) => match mode {
             FormatMode::Write => {
                 let mut text = Vec::new();
@@ -373,6 +380,7 @@ pub(crate) enum FormattedSource {
     Formatted(SourceKind),
     /// The source was unchanged.
     Unchanged,
+    TooDeep,
 }
 
 impl From<FormattedSource> for FormatResult {
@@ -380,6 +388,7 @@ impl From<FormattedSource> for FormatResult {
         match value {
             FormattedSource::Formatted { .. } => FormatResult::Formatted,
             FormattedSource::Unchanged => FormatResult::Unchanged,
+            FormattedSource::TooDeep => FormatResult::Skipped,
         }
     }
 }
@@ -411,6 +420,7 @@ pub(crate) fn format_source(
     path: Option<&Path>,
     settings: &FormatterSettings,
     range: Option<FormatRange>,
+    limit: &DepthLimit,
 ) -> Result<FormattedSource, FormatCommandError> {
     match &source_kind {
         SourceKind::Python {
@@ -420,6 +430,8 @@ pub(crate) fn format_source(
             let py_source_type = source_kind.py_source_type();
             let options = settings.to_format_options(py_source_type, unformatted, path);
 
+            let refuses =
+                || path.is_some_and(|path| limit.refuses(path, source_kind.source_code()));
             let formatted = if let Some(range) = range {
                 let line_index = LineIndex::from_source_text(unformatted);
                 let byte_range = range.to_text_range(unformatted, &line_index);
@@ -433,9 +445,18 @@ pub(crate) fn format_source(
                     formatted
                 })
             } else {
-                // Using `Printed::into_code` requires adding `ruff_formatter` as a direct dependency, and I suspect that Rust can optimize the closure away regardless.
-                #[expect(clippy::redundant_closure_for_method_calls)]
-                format_module_source(unformatted, options).map(|formatted| formatted.into_code())
+                let parsed = parse(unformatted, ParseOptions::from(options.source_type()));
+                let shallow = parsed
+                    .as_ref()
+                    .is_ok_and(|parsed| tokens::is_shallow(parsed.tokens()));
+                if !shallow && refuses() {
+                    return Ok(FormattedSource::TooDeep);
+                }
+                parsed.map_err(FormatModuleError::from).and_then(|parsed| {
+                    let trivia = parsed.tokens().into();
+                    let formatted = format_module_ast(&parsed, &trivia, unformatted, options)?;
+                    Ok(formatted.print()?.into_code())
+                })
             };
 
             let formatted = formatted.map_err(|err| {

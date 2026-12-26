@@ -46,6 +46,7 @@ pub mod resolve;
 mod session;
 mod spread;
 mod stdin;
+mod tokens;
 mod unchanged;
 pub mod undone;
 mod unsaved;

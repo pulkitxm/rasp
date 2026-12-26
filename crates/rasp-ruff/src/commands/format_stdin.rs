@@ -16,6 +16,7 @@ use crate::commands::format::{
     FormatCommandError, FormatMode, FormatResult, FormattedSource, format_source,
     warn_incompatible_formatter_settings,
 };
+use crate::session::DepthLimit;
 use crate::stdin::{parrot_stdin, read_from_stdin};
 
 /// Run the formatter over a single file, read from `stdin`.
@@ -130,7 +131,7 @@ fn format_source_code(
     };
 
     // Format the source.
-    let formatted = format_source(&source_kind, path, settings, range)?;
+    let formatted = format_source(&source_kind, path, settings, range, &DepthLimit::none())?;
 
     match &formatted {
         FormattedSource::Formatted(formatted) => match mode {
@@ -153,7 +154,7 @@ fn format_source_code(
                 })?;
             }
         },
-        FormattedSource::Unchanged => {
+        FormattedSource::Unchanged | FormattedSource::TooDeep => {
             // Write to stdout regardless of whether the source was formatted
             if mode.is_write() {
                 let mut writer = stdout().lock();
