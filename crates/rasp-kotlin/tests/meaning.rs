@@ -412,6 +412,28 @@ fn a_finding_that_is_not_safe_to_fix_is_still_reported() {
 }
 
 #[test]
+fn a_comma_in_a_doc_comment_does_not_stop_the_other_rules() {
+    for comment in ["Parts are split at `,` or `;`.", "A , or a (,) splits."] {
+        let source = format!("/** {comment} */\nval  a = f(1,2)\n");
+        let text = broken_by_ktlint(&source, comment);
+        assert!(text.ends_with("\nval a = f(1, 2)\n"), "{text}");
+        let findings = lint(&source, "A.kt", &config()).0;
+        assert_eq!(
+            findings.len(),
+            lint_once(&source, "A.kt", &config()).0.len()
+        );
+        let in_comment = findings.iter().filter(|finding| finding.line == 1);
+        assert!(in_comment.into_iter().all(|finding| !finding.fixable));
+        assert!(
+            findings
+                .iter()
+                .filter(|finding| finding.line == 2)
+                .all(|finding| finding.fixable)
+        );
+    }
+}
+
+#[test]
 fn a_rule_that_moves_a_comment_to_other_code_is_left_out() {
     let source = "class A {\n    override protected // c\n    open fun a() {}\n    val  d = 1\n}\n";
     let once = format_once(source, "A.kt", &config()).unwrap();
