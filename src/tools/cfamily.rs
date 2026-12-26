@@ -932,7 +932,11 @@ impl Tidy<'_> {
     }
 
     fn without_its_neighbour(&self, rel: &str, mut run: Run) -> Result<Run> {
-        let included = run.includers.as_ref().is_some_and(|all| !all.is_empty());
+        let included = run
+            .includers
+            .iter()
+            .flatten()
+            .any(|source| self.database.lists(self.root, source));
         let error = if unknown_to_clang(rel).is_some() {
             run.error.as_deref()
         } else {
