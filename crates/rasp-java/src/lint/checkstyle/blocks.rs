@@ -1,5 +1,6 @@
 use super::Rule;
 use super::indentation::mark;
+use super::naming::declared_at;
 use super::siblings::token_after_switch;
 use super::whitespace::Sheet;
 use crate::ast::{Class, ClassKind, Data, Id};
@@ -442,9 +443,8 @@ fn events(file: &File<'_>, contexts: &mut HashMap<Id, Option<Id>>) -> Vec<(u32, 
             }
             Data::ExpressionStatement { .. } if is_for_header(file, id) => continue,
             Data::Method(method) if method.body.is_some() => continue,
-            Data::Variable(_)
-            | Data::Method(_)
-            | Data::ExpressionStatement { .. }
+            Data::Variable(_) | Data::Method(_) => declared_at(file, id),
+            Data::ExpressionStatement { .. }
             | Data::Return { .. }
             | Data::Break { .. }
             | Data::Continue { .. }
@@ -544,9 +544,10 @@ pub(super) fn statements_per_line(
                 let mut previous = None;
                 for resource in resources {
                     let node = &file.ast[*resource];
-                    let line = file.line(node.start);
+                    let start = declared_at(file, *resource);
+                    let line = file.line(start);
                     if matches!(node.data, Data::Variable(_)) && previous == Some(line) {
-                        report(node.start);
+                        report(start);
                     }
                     if matches!(node.data, Data::Variable(_)) {
                         previous = Some(file.line(node.end));
@@ -557,7 +558,7 @@ pub(super) fn statements_per_line(
                 let is_named = is_member_class(file, id) || is_constant_body(file, id);
                 for member in &class.members {
                     if follows_body(file, class, *member, is_named) {
-                        report(file.ast[*member].start);
+                        report(declared_at(file, *member));
                     }
                 }
             }

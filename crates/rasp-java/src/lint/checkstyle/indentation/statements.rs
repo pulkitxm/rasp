@@ -1,3 +1,4 @@
+use super::super::naming::declared_at;
 use super::checker::{Checker, Parent, Place, Task, merged};
 use super::expressions::mark;
 use super::levels::Levels;
@@ -559,7 +560,7 @@ impl Checker<'_, '_> {
         let start = self.start(id);
         let inner = levels.min() + self.by.wrap;
         let first = match self.file.data(id) {
-            Data::Variable(_) => start,
+            Data::Variable(_) => declared_at(self.file, id),
             _ => mark(self.file, id),
         };
         self.aligned(first, &Levels::one(inner));

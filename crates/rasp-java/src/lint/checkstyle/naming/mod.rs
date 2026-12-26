@@ -74,6 +74,13 @@ fn type_anchor(file: &File<'_>, mut ty: Id) -> u32 {
     }
 }
 
+pub(super) fn declared_at(file: &File<'_>, id: Id) -> u32 {
+    match file.data(id) {
+        Data::Variable(variable) => distance::anchor(file, id, variable),
+        _ => method_anchor(file, id),
+    }
+}
+
 fn method_anchor(file: &File<'_>, id: Id) -> u32 {
     let start = file.ast[id].start;
     match file.data(id) {
