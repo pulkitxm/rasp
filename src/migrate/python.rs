@@ -8,6 +8,7 @@ use super::toml_doc::{self, Set};
 use super::{Files, Removal, Source, ini};
 
 const BLACK_WIDTH: i64 = 88;
+const PEP8_WIDTH: i64 = 79;
 const OLDEST_TARGET: u32 = 7;
 
 #[derive(Debug, Clone)]
@@ -748,13 +749,25 @@ fn flake8_setting(
     }
 }
 
+fn names(settings: &Settings, key: &str, rule: &str) -> bool {
+    settings
+        .get(key)
+        .and_then(Raw::list)
+        .is_some_and(|codes| codes.iter().any(|code| rule.starts_with(code.as_str())))
+}
+
+fn checks_width(settings: &Settings) -> bool {
+    let is_selected = !settings.contains_key("select") || names(settings, "select", "E501");
+    is_selected && !names(settings, "ignore", "E501") && !names(settings, "extend-ignore", "E501")
+}
+
 fn flake8(
     files: &Files,
     writer: &mut Writer,
     sources: &mut Vec<Source>,
     has_black: bool,
 ) -> Result<()> {
-    let Some((name, settings, removal)) = flake8_config(files)? else {
+    let Some((name, mut settings, removal)) = flake8_config(files)? else {
         return Ok(());
     };
     let mut source = Source::new(name, writer.name.clone());
@@ -773,6 +786,10 @@ fn flake8(
             false,
         );
         writer.set(&mut source, lint, "select", toml_doc::strings(kept));
+    }
+    if !settings.contains_key("max-line-length") && checks_width(&settings) {
+        let width = Raw::Ini(PEP8_WIDTH.to_string());
+        drop(settings.insert("max-line-length".to_owned(), width));
     }
     for (key, raw) in &settings {
         flake8_setting(writer, &mut source, key, raw, has_black, &mut ignored);

@@ -394,6 +394,19 @@ fn the_import_order_is_still_checked_after_flake8_chose_the_rules() {
 }
 
 #[test]
+fn a_flake8_config_without_a_width_keeps_the_default_width_of_flake8() {
+    let long = format!("total = \"{}\"\n", "a".repeat(72));
+    let repo = Repo::new(&[
+        (".flake8", "[flake8]\nexclude = build\n"),
+        ("app.py", &long),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let (code, out) = repo.rasp_with(&["lint", "app.py"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("E501"), "{out}");
+}
+
+#[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[
         (".flake8", "[flake8]\nmax-line-length = 88\n"),

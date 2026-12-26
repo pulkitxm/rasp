@@ -41,8 +41,9 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "Flake8 codes are checked against ruff's own rule list, including the codes of the Flake8 plugins ruff implements, such as `B` for flake8-bugbear and `SIM` for flake8-simplify. Codes ruff does not have are named as not imported. Without a `select`, Flake8's defaults `E`, `F` and `W` are written, and `C90` when `max-complexity` is set.",
-        "Black's line length sets ruff's `line-length`. Flake8's `max-line-length` goes to `[lint.pycodestyle]` only when it differs from that, so the formatter and the linter keep the widths they had. When neither Black nor ruff's config sets a width, Flake8's becomes `line-length`.",
+        "Flake8 codes are checked against ruff's own rule list, including the codes of the Flake8 plugins ruff implements, such as `B` for flake8-bugbear and `SIM` for flake8-simplify. Codes ruff does not have are named as not imported. Without a `select`, Flake8's defaults `E`, `F` and `W` are written, and `C90` when `max-complexity` is set. When Flake8 chose the rules and isort has a config, `I` is added, so the import order is still checked.",
+        "Black's line length sets ruff's `line-length`. Flake8's `max-line-length` goes to `[lint.pycodestyle]` only when it differs from that, so the formatter and the linter keep the widths they had. When neither Black nor ruff's config sets a width, Flake8's becomes `line-length`. Without a `max-line-length`, that is Flake8's default of 79.",
+        "Only the configs in the top folder of the repository are imported. The ones in folders below it, and the lint rules of a `biome.json`, are named in the output.",
         { h3: "What the output says" },
         "Each old config gets a line naming the file the settings went to, then:",
         {
