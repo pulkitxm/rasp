@@ -100,6 +100,11 @@ pub(in crate::tflint) fn is_constraint(text: &str) -> bool {
     constraints(text).is_some()
 }
 
+pub(in crate::tflint) fn allows(text: &str, parts: &[u64]) -> Option<bool> {
+    let wanted = constraints(text)?;
+    Some(wanted.iter().all(|one| accepts(one, parts)))
+}
+
 fn compare(parts: &[u64], wanted: &Version) -> Ordering {
     let length = parts.len().max(wanted.parts.len());
     let padded = |parts: &[u64]| -> Vec<u64> {

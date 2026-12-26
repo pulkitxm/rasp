@@ -52,6 +52,22 @@ fn a_skipped_file_is_named_when_nothing_else_is_wrong() {
 }
 
 #[test]
+fn a_project_that_asks_for_another_tflint_is_told() {
+    let main = b"terraform {\n  required_version = \">= 1.0\"\n}\n";
+    for (wanted, code) in [(">= 99", Some(2)), ("~> 0.66.0", Some(0))] {
+        let config = format!("tflint {{\n  required_version = \"{wanted}\"\n}}\n");
+        let project = project(&[("main.tf", main), (".tflint.hcl", config.as_bytes())]);
+        let ran = rasp(&project, &["lint"]);
+        assert_eq!(ran.code, code, "{ran:?}");
+        assert_eq!(
+            names(&ran.text(), ".tflint.hcl"),
+            code == Some(2),
+            "{ran:?}"
+        );
+    }
+}
+
+#[test]
 fn shellcheck_that_fails_without_a_comment_is_told() {
     let project = project(&[("run.sh", b"#!/bin/sh\necho a\n")]);
     stand_in(&project, "shellcheck", "echo '{\"comments\":[]}'; exit 1");
