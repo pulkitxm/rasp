@@ -1537,7 +1537,9 @@ fn check_usage(
                 _ = defined.insert(format!("{ns}{separator}{key}"));
                 _ = defined.insert(format!("{ns}:{key}"));
             }
-            entries.push((namespace, key, located));
+            if !(bundle.bundle.framework == Some("rails") && is_read_by_rails(&key)) {
+                entries.push((namespace, key, located));
+            }
         }
     }
     let segments: HashSet<String> = distinct(
@@ -1635,7 +1637,14 @@ fn check_usage(
                 let mut kinds = keyed.iter().map(|b| b.bundle.kind);
                 kinds.any(|kind| usage::reads(&usage.rel, kind))
             };
-            if !used.is_empty() || usage.soft || !reads_a_bundle() || is_a_test(&usage.rel) {
+            let is_provided = is_provided_by_rails(&usage.key)
+                && keyed.iter().any(|b| b.bundle.framework == Some("rails"));
+            if !used.is_empty()
+                || usage.soft
+                || is_provided
+                || !reads_a_bundle()
+                || is_a_test(&usage.rel)
+            {
                 Resolution::Used(used, !usage.soft)
             } else {
                 Resolution::Undefined(usage)
@@ -1730,6 +1739,40 @@ fn called_as(key: &str) -> Option<&str> {
     }
     let (base, form) = key.rsplit_once('_')?;
     (form == "plural" || form.bytes().all(|b| b.is_ascii_digit())).then_some(base)
+}
+
+fn is_read_by_rails(key: &str) -> bool {
+    const ROOTS: &[&str] = &[
+        "activemodel",
+        "activerecord",
+        "date",
+        "datetime",
+        "devise",
+        "doorkeeper",
+        "errors",
+        "helpers",
+        "i18n",
+        "number",
+        "simple_form",
+        "support",
+        "time",
+    ];
+    let root = key.split('.').next().unwrap_or(key);
+    ROOTS.contains(&root)
+}
+
+fn is_provided_by_rails(key: &str) -> bool {
+    const ROOTS: &[&str] = &[
+        "date.",
+        "datetime.",
+        "errors.format",
+        "errors.messages.",
+        "i18n.",
+        "number.",
+        "support.array.",
+        "time.",
+    ];
+    ROOTS.iter().any(|root| key.starts_with(root))
 }
 
 fn is_a_test(rel: &str) -> bool {

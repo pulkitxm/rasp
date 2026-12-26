@@ -251,6 +251,61 @@ fn a_file_that_cannot_read_the_catalog_uses_no_undefined_key() {
 }
 
 #[test]
+fn ruby_calls_are_read_in_every_form() {
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        (
+            "config/locales/en.yml",
+            "en:\n  title: Title\n  menu:\n    home: Home\n    about: About\n  state:\n    open: Open\n    shut: Shut\n  posts:\n    show:\n      head: Head\n      tail: Tail\n  label_old: Old\n  nobody: Nobody\n",
+        ),
+        (
+            "app/views/posts/show.html.erb",
+            "<%= t '.head' %> <%= t(:title) %> <%= t :\"menu.home\" %> <%= t \"state.#{state}\" %> <%= t '.gone' %>\n",
+        ),
+        (
+            "app/helpers/a.rb",
+            "def a\n  I18n.t 'menu.about'\n  [label: :label_old]\nend\n",
+        ),
+        (
+            "app/components/b.rb",
+            "class B\n  def b = t('.unknown_here')\nend\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(
+        of(&found, "undefined-key"),
+        [
+            "app/views/posts/show.html.erb:1 `posts.show.gone` is used here but not defined in any source locale"
+        ],
+        "{found:?}"
+    );
+    assert_eq!(
+        of(&found, "unused-key"),
+        [
+            "config/locales/en.yml:12 `posts.show.tail` is not used in code",
+            "config/locales/en.yml:14 `nobody` is not used in code"
+        ],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn keys_that_rails_reads_are_used() {
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        (
+            "config/locales/en.yml",
+            "en:\n  activerecord:\n    attributes:\n      post:\n        title: Title\n  helpers:\n    submit:\n      create: Create\n  menu: Menu\n  gone: Gone\n",
+        ),
+        ("app/views/a.html.erb", "<%= t('menu') %>\n"),
+    ]);
+    let found = check(folder.path());
+    let unused = of(&found, "unused-key");
+    assert_eq!(unused.len(), 1, "{found:?}");
+    assert!(unused[0].contains("`gone`"), "{found:?}");
+}
+
+#[test]
 fn a_call_with_a_context_or_a_count_uses_the_forms_of_the_key() {
     let folder = project(&[
         ("package.json", I18NEXT),
@@ -417,6 +472,22 @@ fn a_key_that_is_joined_from_parts_is_a_prefix() {
     let unused = of(&found, "unused-key");
     assert_eq!(unused.len(), 1, "{found:?}");
     assert!(unused[0].contains("`off`"), "{found:?}");
+}
+
+#[test]
+fn a_key_that_rails_itself_defines_is_not_undefined() {
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        ("config/locales/en.yml", "en:\n  title: Title\n"),
+        (
+            "app/views/a.html.erb",
+            "<%= t('title') %><%= t('errors.messages.blank') %><%= t('date.order') %><%= t('errors.gone') %>\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    let undefined = of(&found, "undefined-key");
+    assert_eq!(undefined.len(), 1, "{found:?}");
+    assert!(undefined[0].contains("`errors.gone`"), "{found:?}");
 }
 
 #[test]

@@ -22,7 +22,8 @@ pub(crate) struct Usage {
 
 const CODE_EXTS: &[&str] = &[
     "js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts", "vue", "svelte", "astro", "dart", "rb",
-    "erb", "haml", "slim", "py", "kt", "java", "swift", "m", "mm", "html", "php", "twig",
+    "erb", "haml", "slim", "py", "kt", "java", "swift", "m", "mm", "html", "php", "twig", "hbs",
+    "jbuilder",
 ];
 
 const STRING: &str = r#"(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`)"#;
@@ -51,6 +52,8 @@ static MEMBER: LazyLock<Regex> =
 static KEYISH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_$][\w.:-]*$"));
 
 static JOINED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s*(?:\+|%\s*[\[\w(])"));
+
+static SYMBOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|[^\w:])(?::)([a-z_]\w+)"));
 
 static CONTEXT: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^\s*,\s*\{[^)]{0,400}?\bcontext\s*[:,}]"));
@@ -92,6 +95,7 @@ pub(crate) struct Matcher {
     regex: Regex,
     #[cfg(feature = "js")]
     names: std::collections::HashSet<String>,
+    ruby: Regex,
     #[cfg(feature = "js")]
     segments: Option<std::collections::HashSet<String>>,
 }
@@ -104,6 +108,7 @@ impl Matcher {
         functions.sort_by_key(|f| std::cmp::Reverse(f.len()));
         Self {
             regex: call_regex(&functions),
+            ruby: ruby_regex(extra),
             #[cfg(feature = "js")]
             names: functions.into_iter().collect(),
             #[cfg(feature = "js")]
@@ -217,7 +222,7 @@ fn scan_ast(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Option
             template.replace_range(*start..*end, &blank);
         }
     }
-    found.extend(scan_regex(rel, &template, &matcher.regex, separator));
+    found.extend(scan_regex(rel, &template, matcher, separator));
     Some(found)
 }
 
@@ -228,7 +233,21 @@ fn scan_ast(_: &str, _: &str, _: &Matcher, _: &str) -> Option<Vec<Usage>> {
 
 pub(crate) fn scan_file(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<Usage> {
     scan_ast(rel, text, matcher, separator)
-        .unwrap_or_else(|| scan_regex(rel, text, &matcher.regex, separator))
+        .unwrap_or_else(|| scan_regex(rel, text, matcher, separator))
+}
+
+fn ruby_regex(extra: &[String]) -> Regex {
+    let names: Vec<String> = extra
+        .iter()
+        .filter(|name| !name.contains(['$', '.']))
+        .map(|name| regex::escape(name))
+        .chain(["I18n\\.t".into(), "I18n\\.translate".into()])
+        .chain(["t".into(), "translate".into()])
+        .collect();
+    pattern(&format!(
+        r#"(?:^|[^\w'"$.:@-])(?:{})!?(?:\s*\(\s*|[ \t]+)(?::?"((?:[^"\\\n]|\\.)+)"|'((?:[^'\\\n]|\\.)+)'|:([A-Za-z_]\w*))"#,
+        names.join("|")
+    ))
 }
 
 fn call_regex(functions: &[String]) -> Regex {
@@ -282,7 +301,10 @@ fn string_of(captures: &regex::Captures<'_>, first: usize) -> Option<(String, bo
 }
 
 fn rails_scope(rel: &str) -> Option<String> {
-    let rest = rel.strip_prefix("app/views/")?;
+    let (before, rest) = rel.split_once("app/views/")?;
+    if !before.is_empty() && !before.ends_with('/') {
+        return None;
+    }
     let without_ext = rest.split('.').next()?;
     Some(
         without_ext
@@ -297,7 +319,7 @@ fn rails_scope(rel: &str) -> Option<String> {
     clippy::too_many_lines,
     reason = "one pass per call syntax over the same file text and offsets"
 )]
-fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<Usage> {
+fn scan_regex(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<Usage> {
     let mut found = Vec::new();
     let mut push = |key: String,
                     dynamic: bool,
@@ -388,7 +410,26 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
         ))
     });
     let mut seen_offsets = std::collections::HashSet::new();
-    for re in [Some(functions), bound.as_ref()].into_iter().flatten() {
+    let is_ruby = matches!(ext, "erb" | "haml" | "slim" | "rb" | "jbuilder");
+    let calls = is_ruby.then(|| matcher.ruby.captures_iter(text));
+    for captures in calls.into_iter().flatten() {
+        let Some(literal) = [1, 2, 3].iter().find_map(|at| captures.get(*at)) else {
+            continue;
+        };
+        _ = seen_offsets.insert(literal.start());
+        let whole = literal.as_str();
+        let interpolated = captures.get(1).and_then(|_| whole.split_once("#{"));
+        let key = interpolated.map_or(whole, |(prefix, _)| prefix);
+        let (key, soft) = match (key.strip_prefix('.'), rails_scope(rel)) {
+            (Some(lazy), Some(scope)) => (format!("{scope}{separator}{lazy}"), false),
+            (Some(lazy), None) => (lazy.to_owned(), !rel.contains("app/controllers/")),
+            (None, _) => (unescape(key), false),
+        };
+        let after = text.get(captures.get(0).map_or(0, |call| call.end())..);
+        let is_dynamic = interpolated.is_some() || after.is_some_and(|text| JOINED.is_match(text));
+        push(key, is_dynamic, soft, true, Vec::new(), literal.start());
+    }
+    for re in [Some(&matcher.regex), bound.as_ref()].into_iter().flatten() {
         for captures in re.captures_iter(text) {
             let Some((key, dynamic, at)) = string_of(&captures, 2) else {
                 continue;
@@ -409,14 +450,8 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
             } else {
                 Vec::new()
             };
-            let key = match (scope, key.strip_prefix('.')) {
-                (_, Some(lazy)) if matches!(ext, "erb" | "haml" | "slim" | "rb") => {
-                    rails_scope(rel).map_or_else(
-                        || lazy.to_owned(),
-                        |scope| format!("{scope}{separator}{lazy}"),
-                    )
-                }
-                (Some(ns), _) if !ns.is_empty() && !key.contains(':') => {
+            let key = match scope {
+                Some(ns) if !ns.is_empty() && !key.contains(':') => {
                     format!("{ns}{separator}{key}")
                 }
                 _ => key,
@@ -519,6 +554,14 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
                 chain.start(),
             );
         }
+        for symbol in SYMBOL.captures_iter(if is_ruby { text } else { "" }) {
+            if let Some(name) = symbol.get(1)
+                && !seen_offsets.contains(&name.start())
+            {
+                let key = name.as_str().to_owned();
+                push(key, false, true, true, Vec::new(), name.start());
+            }
+        }
         let mut regions = vec![(0, text)];
         while let Some((base, region)) = regions.pop() {
             for captures in LITERAL.captures_iter(region) {
@@ -534,6 +577,19 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
                         push(unescape(prefix), true, true, true, alternatives, at);
                     }
                     continue;
+                }
+                if let Some(double) = captures.get(2) {
+                    let inner = double.as_str();
+                    let at = base + double.start();
+                    if is_ruby
+                        && !seen_offsets.contains(&at)
+                        && let Some((prefix, _)) = inner.split_once("#{")
+                        && prefix.contains(separator)
+                        && KEYISH.is_match(prefix.trim_end_matches(['.', '_', '-']))
+                    {
+                        push(prefix.to_owned(), true, true, true, Vec::new(), at);
+                        continue;
+                    }
                 }
                 let Some((key, dynamic, offset)) = string_of(&captures, 1) else {
                     continue;
