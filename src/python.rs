@@ -406,26 +406,10 @@ fn command(mode: Mode) -> clap::Command {
                 )
             })
             .mut_subcommand("format", |format| {
-                with_selection(format, "format")
+                with_ranges(with_selection(format, "format"))
                     .about(
                         "Format files in place: Python with ruff, other languages with \
                          rasp's engines and official tools",
-                    )
-                    .mut_arg("range", |arg| arg.help(RANGE).long_help(RANGE))
-                    .arg(
-                        clap::Arg::new("rasp_range_start")
-                            .long("range-start")
-                            .value_name("BYTE")
-                            .help(
-                                "Only format from this byte offset, together with --range-end; \
-                                 a Python file is formatted whole",
-                            ),
-                    )
-                    .arg(
-                        clap::Arg::new("rasp_range_end")
-                            .long("range-end")
-                            .value_name("BYTE")
-                            .help("The byte offset where --range-start stops"),
                     )
                     .arg(
                         clap::Arg::new("rasp_list_different")
@@ -471,47 +455,72 @@ fn command(mode: Mode) -> clap::Command {
             }),
         Mode::Check => base
             .mut_arg("quiet", |arg| arg.help("Print only the number of problems"))
-            .mut_subcommand("check", |check| {
-            with_selection(check, "lint")
-                .mut_arg("output_file", |arg| {
-                    arg.env(None::<&'static str>).help(
-                        "Write one report with every linter's findings to this file, in the \
-                         --output-format or --format you chose, and print only the summary",
-                    )
-                })
-                .mut_arg("output_format", |arg| {
-                    arg.hide_env(true)
-                        .help("Format of the findings; without it, rasp prints its own report")
-                })
-                .after_help(
-                    "The options of oxlint, such as --max-warnings, -D and --tsconfig, work too. \
-                     In a folder with only JavaScript or TypeScript files, `rasp lint --help` \
-                     lists them.",
-                )
-                .about(
-                    "Lint files: Python with ruff, JavaScript and TypeScript with oxlint, \
-                     other languages with rasp's engines and official tools",
-                )
-                .arg(
-                    clap::Arg::new("rasp_deny_warnings")
-                        .long("deny-warnings")
-                        .action(clap::ArgAction::SetTrue)
-                        .help("Exit non-zero when warnings are found"),
-                )
-                .arg(
-                    clap::Arg::new("rasp_explain")
-                        .long("explain")
-                        .value_name("RULE")
-                        .help("Explain one rule, such as F401, and exit"),
-                )
-                .arg(
-                    clap::Arg::new("rasp_online")
-                        .long("online")
-                        .action(clap::ArgAction::SetTrue)
-                        .help("Also check that web links in Markdown resolve, and let go vet and clippy download modules, crates and Go toolchains"),
-                )
-        }),
+            .mut_subcommand("check", lint_options),
     }
+}
+
+fn lint_options(check: clap::Command) -> clap::Command {
+    with_selection(check, "lint")
+        .mut_arg("output_file", |arg| {
+            arg.env(None::<&'static str>).help(
+                "Write one report with every linter's findings to this file, in the \
+                 --output-format or --format you chose, and print only the summary",
+            )
+        })
+        .mut_arg("output_format", |arg| {
+            arg.hide_env(true)
+                .help("Format of the findings; without it, rasp prints its own report")
+        })
+        .after_help(
+            "The options of oxlint, such as --max-warnings, -D and --tsconfig, work \
+             too. In a folder with only JavaScript or TypeScript files, \
+             `rasp lint --help` lists them.",
+        )
+        .about(
+            "Lint files: Python with ruff, JavaScript and TypeScript with oxlint, \
+             other languages with rasp's engines and official tools",
+        )
+        .arg(
+            clap::Arg::new("rasp_deny_warnings")
+                .long("deny-warnings")
+                .action(clap::ArgAction::SetTrue)
+                .help("Exit non-zero when warnings are found"),
+        )
+        .arg(
+            clap::Arg::new("rasp_explain")
+                .long("explain")
+                .value_name("RULE")
+                .help("Explain one rule, such as F401, and exit"),
+        )
+        .arg(
+            clap::Arg::new("rasp_online")
+                .long("online")
+                .action(clap::ArgAction::SetTrue)
+                .help(
+                    "Also check that web links in Markdown resolve, and let \
+                     go vet and clippy download modules, crates and Go toolchains",
+                ),
+        )
+}
+
+fn with_ranges(command: clap::Command) -> clap::Command {
+    command
+        .mut_arg("range", |arg| arg.help(RANGE).long_help(RANGE))
+        .arg(
+            clap::Arg::new("rasp_range_start")
+                .long("range-start")
+                .value_name("BYTE")
+                .help(
+                    "Only format from this byte offset, together with --range-end; a Python file \
+                     is formatted whole",
+                ),
+        )
+        .arg(
+            clap::Arg::new("rasp_range_end")
+                .long("range-end")
+                .value_name("BYTE")
+                .help("The byte offset where --range-start stops"),
+        )
 }
 
 fn with_selection(command: clap::Command, verb: &str) -> clap::Command {
