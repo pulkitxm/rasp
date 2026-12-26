@@ -670,6 +670,13 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     </li>
     <li>the path and contents of every input file;</li>
     <li>
+      for a built-in step in a folder of the project and without its own{" "}
+      <code>inputs</code>, the files that lie directly in each folder above it,
+      such as <code>ruff.toml</code> or <code>.editorconfig</code>, the files
+      that <code>rasp.toml</code> names, and for <code>lint</code> also the Terraform, Protocol Buffers, shell, C and C++
+      files of the whole repository when the folder has files of that kind;
+    </li>
+    <li>
       the text of <code>rasp.toml</code> (or <code>.rasp.toml</code>, or the
       file passed to <code>--config</code>);
     </li>

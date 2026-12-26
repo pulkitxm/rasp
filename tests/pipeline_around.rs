@@ -1,0 +1,123 @@
+use std::path::Path;
+use std::process::Command;
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let project = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    std::fs::create_dir_all(project.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
+    for (name, text) in files {
+        write(project.path(), name, text);
+    }
+    project
+}
+
+fn write(root: &Path, name: &str, text: &str) {
+    let path = root.join(name);
+    std::fs::create_dir_all(path.parent().unwrap_or(root))
+        .unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+}
+
+fn run(root: &Path, task: &str) -> (Option<i32>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["run", task])
+        .current_dir(root)
+        .env("RASP_OFFLINE", "1")
+        .env_remove("RASP_CACHE_DIR")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    (output.status.code(), shown)
+}
+
+fn passes(root: &Path, task: &str, is_cached: bool) {
+    let (code, shown) = run(root, task);
+    assert_eq!(code, Some(0), "{shown}");
+    assert_eq!(shown.contains("(1 cached)"), is_cached, "{shown}");
+}
+
+const TASKS: &str = "[tasks.lint]\nstep = \"lint\"\ncwd = \"pk/a\"\n\n[tasks.fmt]\nstep = \"fmt\"\ncwd = \"pk/a\"\n\n[tasks.named]\nstep = \"lint\"\ncwd = \"pk/a\"\ninputs = [\"*.py\"]\n";
+
+#[test]
+fn a_step_in_a_folder_runs_again_when_a_config_above_it_changes() {
+    let project = project(&[
+        ("rasp.toml", TASKS),
+        ("ruff.toml", "[lint]\nignore = [\"F401\"]\n"),
+        ("pk/a/x.py", "import os\n"),
+        ("pk/a/x.json", "{\n  \"a\": {\n    \"b\": 1\n  }\n}\n"),
+        ("pk/b/y.py", "import sys\n"),
+    ]);
+    let root = project.path();
+    for task in ["lint", "fmt", "named"] {
+        passes(root, task, false);
+        passes(root, task, true);
+    }
+    write(root, "pk/b/y.py", "import json\n");
+    for task in ["lint", "fmt", "named"] {
+        passes(root, task, true);
+    }
+    write(root, "ruff.toml", "");
+    let (code, shown) = run(root, "lint");
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("F401"), "{shown}");
+    passes(root, "named", true);
+    write(
+        root,
+        "pk/.editorconfig",
+        "root = true\n[*.json]\nindent_style = space\nindent_size = 4\n",
+    );
+    let (code, shown) = run(root, "fmt");
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("x.json"), "{shown}");
+}
+
+#[test]
+fn a_step_in_a_folder_runs_again_when_a_config_that_rasp_toml_names_changes() {
+    let config = "[lint.terraform]\nconfig = \"ci/tflint.conf\"\n\n[tasks.lint]\nstep = \"lint\"\ncwd = \"env\"\n";
+    let rule = |name: &str| format!("rule \"{name}\" {{\n  enabled = false\n}}\n");
+    let unused = rule("terraform_unused_declarations");
+    let project = project(&[
+        ("rasp.toml", config),
+        ("ci/tflint.conf", &unused),
+        ("ci/other.conf", "one\n"),
+        (
+            "env/main.tf",
+            "terraform {\n  required_version = \">= 1.2\"\n}\nlocals {\n  a = 1\n}\n",
+        ),
+    ]);
+    let root = project.path();
+    passes(root, "lint", false);
+    write(root, "ci/other.conf", "two\n");
+    passes(root, "lint", true);
+    write(root, "ci/tflint.conf", &rule("terraform_typed_variables"));
+    let (_, shown) = run(root, "lint");
+    assert!(shown.contains("terraform_unused_declarations"), "{shown}");
+}
+
+#[test]
+fn a_lint_step_in_a_folder_sees_the_files_that_its_own_belong_to() {
+    let tasks = "[tasks.lint]\nstep = \"lint\"\ncwd = \"pk/a\"\n";
+    let proto =
+        |package: &str| format!("syntax = \"proto3\";\npackage {package};\nmessage A {{}}\n");
+    let project = project(&[
+        ("rasp.toml", tasks),
+        (
+            "buf.yaml",
+            "version: v2\nlint:\n  use: [PACKAGE_SAME_DIRECTORY]\n",
+        ),
+        ("pk/a/a.proto", &proto("pk.a")),
+        ("pk/b/b.proto", &proto("pk.b")),
+        ("pk/b/other.txt", "one\n"),
+    ]);
+    let root = project.path();
+    passes(root, "lint", false);
+    passes(root, "lint", true);
+    write(root, "pk/b/other.txt", "two\n");
+    passes(root, "lint", true);
+    write(root, "pk/b/b.proto", &proto("pk.a"));
+    let (code, shown) = run(root, "lint");
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("declared multiple times"), "{shown}");
+    write(root, "pk/b/b.proto", &proto("pk.b"));
+    passes(root, "lint", true);
+}

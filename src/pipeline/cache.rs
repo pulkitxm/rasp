@@ -202,7 +202,7 @@ const fn stamp(_path: &Path) -> Option<Stamp> {
     None
 }
 
-fn digest(path: &Path) -> std::io::Result<String> {
+pub(super) fn digest(path: &Path) -> std::io::Result<String> {
     static KNOWN: Mutex<BTreeMap<PathBuf, (Stamp, String)>> = Mutex::new(BTreeMap::new());
     let stamp = stamp(path);
     if let Some(stamp) = stamp {
