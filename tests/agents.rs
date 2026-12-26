@@ -2109,7 +2109,10 @@ fn a_cancelled_ci_call_leaves_no_task_running() {
 }
 
 #[cfg(unix)]
-fn leaves_no_task_running(first: &str, leave: impl FnOnce(&mut std::process::Child)) {
+fn leaves_no_task_running(
+    (first, more): (&str, &str),
+    leave: impl FnOnce(&mut std::process::Child),
+) {
     use std::time::{Duration, Instant};
     let dir = git_repo();
     write_files(
@@ -2117,7 +2120,7 @@ fn leaves_no_task_running(first: &str, leave: impl FnOnce(&mut std::process::Chi
         &[(
             "rasp.toml",
             &format!(
-                "[tasks.slow]\nrun = \"{first} for i in $(seq 600); do echo $i >> beats; sleep 0.1; done; echo late > finished\"\n\n[pipelines.ci]\ntasks = [\"slow\"]\n"
+                "[tasks.slow]\nrun = \"{first} for i in $(seq 600); do echo $i >> beats; sleep 0.1; done; echo late > finished\"\n{more}\n[pipelines.ci]\ntasks = [\"slow\"]\n"
             ),
         )],
     );
@@ -2156,7 +2159,7 @@ fn leaves_no_task_running(first: &str, leave: impl FnOnce(&mut std::process::Chi
 #[cfg(unix)]
 #[test]
 fn a_client_that_goes_away_leaves_no_task_running() {
-    leaves_no_task_running("", |server| {
+    leaves_no_task_running(("", ""), |server| {
         drop(server.stdin.take());
         drop(server.stdout.take());
     });
@@ -2165,7 +2168,7 @@ fn a_client_that_goes_away_leaves_no_task_running() {
 #[cfg(unix)]
 #[test]
 fn a_client_that_reads_no_answer_any_more_leaves_no_task_running() {
-    leaves_no_task_running("", |server| {
+    leaves_no_task_running(("", ""), |server| {
         drop(server.stdout.take());
         let ping = json!({ "jsonrpc": "2.0", "id": 8, "method": "ping" });
         writeln!(server.stdin.as_mut().unwrap(), "{ping}").unwrap();
@@ -2175,13 +2178,15 @@ fn a_client_that_reads_no_answer_any_more_leaves_no_task_running() {
 #[cfg(unix)]
 #[test]
 fn a_server_that_is_ended_leaves_no_task_running() {
-    leaves_no_task_running("", ask_to_end);
+    leaves_no_task_running(("", ""), ask_to_end);
 }
 
 #[cfg(unix)]
 #[test]
 fn a_server_that_is_ended_leaves_no_task_running_that_ignores_the_signal() {
-    leaves_no_task_running("trap '' TERM;", ask_to_end);
+    for more in ["", "source = \"ci.yml#slow\"\n"] {
+        leaves_no_task_running(("trap '' TERM;", more), ask_to_end);
+    }
 }
 
 #[cfg(unix)]

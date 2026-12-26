@@ -2657,7 +2657,7 @@ mod tests {
         assert_eq!(sum((0, 0), 0, &[]), (0, 0));
         assert_eq!(sum((1, 2), 0, &[]), (1, 2));
         assert_eq!(sum((1, 2), 2, &[("a", 3), ("b", 1)]), (3, 6));
-        assert_eq!(sum((0, 0), 1, &[("a", 1), ("twin", 1)]), (1, 2));
+        assert_eq!(sum((0, 0), 1, &[("a", 1), ("b", 1)]), (1, 2));
         assert_eq!(sum((1, 2), 2, &[("a", 3)]), (3, 0), "one file unsaid");
         assert_eq!(
             sum((1, 0), 1, &[("a", 3)]),
