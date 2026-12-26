@@ -14,8 +14,6 @@ fn full_name(argument: Node<'_>) -> Option<String> {
 }
 
 pub fn check_names<'a>(cx: &Cx<'a>, arguments: &[Node<'a>], kind: &str) {
-    let allowed = cx.config.strings("AllowedNames");
-    let forbidden = cx.config.strings("ForbiddenNames");
     let Some(min) = cx.config.int("MinNameLength") else {
         cx.abort();
         return;
@@ -25,7 +23,7 @@ pub fn check_names<'a>(cx: &Cx<'a>, arguments: &[Node<'a>], kind: &str) {
             continue;
         };
         let name = full_name.trim_start_matches('_');
-        if allowed.iter().any(|allowed| allowed == name) {
+        if cx.config.includes("AllowedNames", name) {
             continue;
         }
         let sigil = match argument.kind() {
@@ -35,7 +33,7 @@ pub fn check_names<'a>(cx: &Cx<'a>, arguments: &[Node<'a>], kind: &str) {
         };
         let begin = argument.begin_pos();
         let range = cx.range(begin, begin + full_name.char_len() + sigil);
-        if forbidden.iter().any(|forbidden| forbidden == name) {
+        if cx.config.includes("ForbiddenNames", name) {
             cx.offense(range, format!("Do not use {name} as a name for a {kind}."));
         }
         if name.contains(char::is_uppercase) {
