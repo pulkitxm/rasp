@@ -600,6 +600,19 @@ fn lint_fix_does_not_write_files_the_swiftlint_config_leaves_out() {
 }
 
 #[test]
+fn lint_fix_does_not_change_the_text_of_a_string() {
+    let text = "let foo = \"\"\"\nx  \n\"\"\"\n";
+    let code = "let foo = \"\"\"\n\\(bar(1 ,2))  \n\"\"\"\nlet bar = 1  \n";
+    let (_dir, root) = project_with(&[("a.swift", text), ("b.swift", code)]);
+    let output = rasp(&root, &["lint", "--fix", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    assert_eq!(read("a.swift"), text, "{stderr}");
+    let fixed = read("b.swift");
+    assert!(fixed.contains("2))  \n\"\"\"\nlet bar = 1\n"), "{fixed}");
+}
+
+#[test]
 fn lint_fix_matches_swiftlint_fix() {
     let Some(swiftlint) = official() else {
         return;
@@ -634,14 +647,10 @@ fn lint_fix_matches_swiftlint_fix() {
 
 #[test]
 fn a_syntax_error_is_the_first_reason_fmt_gives() {
-    let Some(swift_format) = official_format() else {
-        return;
-    };
     let (_dir, root) = project_with(&[("a.swift", "func a( {\n")]);
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(&root)
-        .env("RASP_SWIFT_FORMAT", &swift_format)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -719,6 +728,37 @@ fn fmt_matches_swift_format() {
         };
         assert_eq!(got, want, "{rel} differs from swift-format");
     }
+}
+
+#[test]
+fn lint_fix_keeps_the_names_of_a_file_together() {
+    let text = "let value: Int = 1;\n";
+    let fix = |config: &str| {
+        let (_dir, root) = project_with(&[
+            ("Sources/a.swift", text),
+            ("alone.swift", text),
+            ("other/.swiftlint.yml", config),
+        ]);
+        std::fs::hard_link(root.join("Sources/a.swift"), root.join("other/b.swift")).unwrap();
+        let output = rasp(&root, &["lint", "--fix", "."]);
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+        assert_eq!(read("alone.swift"), "let value: Int = 1\n", "{output:?}");
+        std::fs::write(root.join("Sources/a.swift"), read("Sources/a.swift") + "\n").unwrap();
+        assert_eq!(read("other/b.swift"), read("Sources/a.swift"), "one file");
+        (output.status.code(), read("other/b.swift"))
+    };
+    assert_eq!(
+        fix("disabled_rules: [todo]\n"),
+        (Some(0), "let value: Int = 1\n\n".to_owned())
+    );
+    assert_eq!(
+        fix("excluded: [b.swift]\n"),
+        (Some(0), "let value: Int = 1\n\n".to_owned())
+    );
+    assert_eq!(
+        fix("disabled_rules: [trailing_semicolon]\n"),
+        (Some(0), "let value: Int = 1\n\n".to_owned())
+    );
 }
 
 #[test]

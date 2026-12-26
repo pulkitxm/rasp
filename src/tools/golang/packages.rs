@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -15,6 +15,10 @@ struct Package {
     incomplete: bool,
     error: Option<Problem>,
     deps_errors: Vec<Problem>,
+    go_files: Vec<String>,
+    cgo_files: Vec<String>,
+    test_go_files: Vec<String>,
+    x_test_go_files: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -26,6 +30,24 @@ struct Problem {
 impl Package {
     fn plain_name(&self) -> &str {
         plain(&self.import_path)
+    }
+
+    fn is_test_variant(&self) -> bool {
+        self.import_path.contains(" [") || is_test_program(&self.import_path)
+    }
+
+    fn sources(&self) -> impl Iterator<Item = PathBuf> {
+        self.go_files
+            .iter()
+            .chain(&self.cgo_files)
+            .map(|name| self.dir.join(name))
+    }
+
+    fn tests(&self) -> impl Iterator<Item = PathBuf> {
+        self.test_go_files
+            .iter()
+            .chain(&self.x_test_go_files)
+            .map(|name| self.dir.join(name))
     }
 
     const fn is_unloadable(&self) -> bool {
@@ -48,6 +70,10 @@ fn is_test_program(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, end)| end == "test")
 }
 
+fn head(name: &str) -> &str {
+    name.split_once(" [").map_or(name, |(head, _)| head)
+}
+
 fn plain(name: &str) -> &str {
     name.split_once(" [").map_or(name, |(_, tested)| {
         tested.trim_end_matches(']').trim_end_matches(".test")
@@ -57,6 +83,12 @@ fn plain(name: &str) -> &str {
 #[derive(Default)]
 pub(super) struct Packages(Vec<Package>);
 
+#[derive(Default)]
+pub(super) struct WithoutTests<'a> {
+    pub(super) names: Vec<&'a str>,
+    pub(super) tests: Left,
+}
+
 pub(super) type Left = HashMap<PathBuf, &'static str>;
 
 impl Packages {
@@ -65,7 +97,7 @@ impl Packages {
             "list",
             "-e",
             "-test",
-            "-json=ImportPath,Dir,Deps,Incomplete,Error,DepsErrors,EmbedFiles,TestEmbedFiles,XTestEmbedFiles",
+            "-json=ImportPath,Dir,Deps,Incomplete,Error,DepsErrors,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles",
             "./...",
         ]);
         output.map_or_else(|_| Self::default(), |output| Self::read(&output.stdout))
@@ -77,7 +109,9 @@ impl Packages {
                 .into_iter::<Package>()
                 .map_while(Result::ok)
                 .filter(|package| {
-                    !is_test_program(&package.import_path) && !package.dir.as_os_str().is_empty()
+                    let is_named =
+                        package.is_unloadable() || !is_test_program(&package.import_path);
+                    is_named && !package.dir.as_os_str().is_empty()
                 })
                 .collect(),
         )
@@ -93,6 +127,37 @@ impl Packages {
             .filter(|package| package.is_unloadable())
             .map(|package| (package.dir.clone(), package.why_unloadable()))
             .collect()
+    }
+
+    pub(super) fn with_unloadable_tests(&self) -> WithoutTests<'_> {
+        let unloadable: HashMap<&Path, &Package> = self
+            .0
+            .iter()
+            .filter(|package| package.is_unloadable() && package.is_test_variant())
+            .map(|package| (&*package.dir, package))
+            .collect();
+        let mut without = WithoutTests::default();
+        for package in &self.0 {
+            let has_code = !package.go_files.is_empty() || !package.cgo_files.is_empty();
+            if package.is_unloadable() || package.is_test_variant() || !has_code {
+                continue;
+            }
+            if let Some(tested) = unloadable.get(&*package.dir) {
+                without.names.push(&package.import_path);
+                let why = tested.why_unloadable();
+                without
+                    .tests
+                    .extend(package.tests().map(|test| (test, why)));
+            }
+        }
+        without
+    }
+
+    pub(super) fn folder(&self, name: &str) -> Option<&Path> {
+        self.0
+            .iter()
+            .find(|package| package.import_path == name)
+            .map(|package| &*package.dir)
     }
 
     pub(super) fn loadable(&self) -> Vec<&str> {
@@ -113,7 +178,7 @@ impl Packages {
         for package in &self.0 {
             let own = broken
                 .iter()
-                .find(|(name, _)| plain(name) == package.plain_name())
+                .find(|(name, _)| head(name) == head(&package.import_path))
                 .map(|(_, broken)| broken.why);
             let imported = || {
                 package
@@ -130,7 +195,9 @@ impl Packages {
                     })
             };
             if let Some(why) = own.or_else(imported) {
-                _ = left.entry(package.dir.clone()).or_insert(why);
+                for file in package.sources() {
+                    _ = left.entry(file).or_insert(why);
+                }
             }
         }
         left
@@ -147,37 +214,39 @@ impl Packages {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-    use std::path::Path;
-
     use super::super::vet_output::{Broken, NOT_COMPILED};
-    use super::{NOT_REACHED, Packages};
+    use super::{NOT_REACHED, Packages, Path, PathBuf};
+    use std::collections::BTreeMap;
 
     #[test]
     fn a_package_counts_as_reached_unless_it_or_an_import_is_broken() {
         let packages = Packages::read(
-            br#"{"ImportPath":"m/x","Dir":"/m/x"}
-{"ImportPath":"m/y","Dir":"/m/y","Deps":["fmt","m/x"]}
-{"ImportPath":"m/z","Dir":"/m/z","Deps":["fmt"]}
-{"ImportPath":"m/z [m/z.test]","Dir":"/m/z","Deps":["fmt","m/t"]}
+            br#"{"ImportPath":"m/x","Dir":"/m/x","GoFiles":["a.go"]}
+{"ImportPath":"m/x_test [m/x.test]","Dir":"/m/x","GoFiles":["a_test.go"]}
+{"ImportPath":"m/y","Dir":"/m/y","GoFiles":["a.go"],"Deps":["fmt","m/x"]}
+{"ImportPath":"m/z","Dir":"/m/z","GoFiles":["a.go"],"Deps":["fmt"]}
+{"ImportPath":"m/z [m/z.test]","Dir":"/m/z","GoFiles":["a.go"],"Deps":["fmt","m/t"]}
 {"ImportPath":"m/z.test","Dir":"/m/z"}
 {"ImportPath":"m/t","Dir":"/m/t","Error":{"Err":"pattern a.txt: no matching files found"}}
 "#,
         );
-        let broken = |spreads| {
+        let broken = |name: &str, spreads| {
             BTreeMap::from([(
-                "m/x".to_owned(),
+                name.to_owned(),
                 Broken {
                     why: NOT_COMPILED,
                     spreads,
                 },
             )])
         };
-        let left = packages.behind(&broken(true));
+        let left = packages.behind(&broken("m/x", true));
         assert_eq!(left.len(), 2);
-        assert_eq!(left[Path::new("/m/x")], NOT_COMPILED);
-        assert_eq!(left[Path::new("/m/y")], NOT_REACHED);
-        assert_eq!(packages.behind(&broken(false)).len(), 1);
+        assert_eq!(left[Path::new("/m/x/a.go")], NOT_COMPILED);
+        assert_eq!(left[Path::new("/m/y/a.go")], NOT_REACHED);
+        assert_eq!(packages.behind(&broken("m/x", false)).len(), 1);
+        let left = packages.behind(&broken("m/x_test", false));
+        let files: Vec<&PathBuf> = left.keys().collect();
+        assert_eq!(files, [Path::new("/m/x/a_test.go")]);
         assert_eq!(packages.loadable(), ["m/x", "m/y", "m/z"]);
         assert_eq!(
             packages.unloadable()[Path::new("/m/t")],

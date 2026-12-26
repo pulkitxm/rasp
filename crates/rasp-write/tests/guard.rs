@@ -55,15 +55,19 @@ fn a_guard_can_stop_a_replacement_until_the_very_end() {
         .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
         .collect();
     assert!(texts.contains("old\nline 1\n") && texts.contains("new\nline 2\n"));
-    if cfg!(target_os = "linux") {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("brief");
-        std::fs::write(&path, "old\n").unwrap();
-        let replaced = rasp_write::update(&path, "old\n", "new\n");
-        assert!(replaced.unwrap_err().to_string().contains(rasp_write::KEPT));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old\n");
-        assert!(std::fs::read_dir(folder.path()).unwrap().any(|entry| {
-            std::fs::read_to_string(entry.unwrap().path()).unwrap() == "new\nline 3\n"
-        }));
-    }
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn a_text_that_someone_writes_while_the_old_one_returns_is_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    rasp_write::ask_before_each_replacement(guard);
+    let path = folder.path().join("brief");
+    std::fs::write(&path, "old\n").unwrap();
+    let replaced = rasp_write::update(&path, "old\n", "new\n");
+    assert!(replaced.unwrap_err().to_string().contains(rasp_write::KEPT));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old\n");
+    assert!(std::fs::read_dir(folder.path()).unwrap().any(|entry| {
+        std::fs::read_to_string(entry.unwrap().path()).unwrap() == "new\nline 3\n"
+    }));
 }

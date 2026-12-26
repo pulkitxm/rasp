@@ -257,18 +257,26 @@ pub enum FormatTrailingComments<'a> {
     // (enclosing_span, preceding_span, following_span_start)
     Node((Span, Span, u32)),
     Comments(&'a [Comment]),
+    TypeOperand(&'a [Comment]),
 }
 
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        fn format_trailing_comments_impl<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
+        fn format_trailing_comments_impl<'a>(
+            comments: &'a [Comment],
+            tokens: &[u8],
+            f: &mut JsFormatter<'_, 'a>,
+        ) {
             let mut total_lines_before = 0;
             let mut previous_comment: Option<&Comment> = None;
             let mut has_line_suffix = false;
 
             for comment in comments {
                 let is_behind_line_comment = previous_comment.map_or_else(
-                    || f.comments().is_behind_printed_line_comment(comment.span.start),
+                    || {
+                        f.comments().is_behind_printed_line_comment(comment.span.start)
+                            || is_behind_line_comment_and_token(comment.span.start, tokens, f)
+                    },
                     Comment::is_line,
                 );
                 f.context_mut().comments_mut().increment_printed_count(comment);
@@ -334,29 +342,33 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
             }
         }
 
-        match self {
-            Self::Node((enclosing_span, preceding_span, following_span_start)) => {
-                let comments = f.context().comments().get_trailing_comments(
+        let (comments, tokens): (_, &[u8]) = match self {
+            Self::Node((enclosing_span, preceding_span, following_span_start)) => (
+                f.context().comments().get_trailing_comments(
                     *enclosing_span,
                     *preceding_span,
                     *following_span_start,
-                );
-
-                if comments.is_empty() {
-                    return;
-                }
-
-                format_trailing_comments_impl(comments, f);
-            }
-            Self::Comments(comments) => {
-                if comments.is_empty() {
-                    return;
-                }
-
-                format_trailing_comments_impl(comments, f);
-            }
+                ),
+                b"|&(",
+            ),
+            Self::Comments(comments) => (*comments, b"|&("),
+            Self::TypeOperand(comments) => (*comments, b"|&()"),
+        };
+        if !comments.is_empty() {
+            format_trailing_comments_impl(comments, tokens, f);
         }
     }
+}
+
+fn is_behind_line_comment_and_token(position: u32, tokens: &[u8], f: &JsFormatter<'_, '_>) -> bool {
+    f.context().comments().printed_comments().last().is_some_and(|comment| {
+        comment.is_line()
+            && !comment.preceded_by_newline()
+            && comment.span.end < position
+            && f.source_text().all_bytes_match(comment.span.end, position, |b| {
+                b.is_ascii_whitespace() || tokens.contains(&b)
+            })
+    })
 }
 
 /// Formats the dangling comments of `node`.

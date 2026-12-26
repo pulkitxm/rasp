@@ -96,7 +96,10 @@ pub(crate) fn signs_of_sql_dialects(folder: &Path, files: &[String]) -> Option<S
     if !files.iter().any(|file| super::sql::is_sql(file)) {
         return None;
     }
-    super::sql::configure_below(&crate::config::root_of(folder));
+    let real = folder
+        .canonicalize()
+        .unwrap_or_else(|_| folder.to_path_buf());
+    super::sql::configure_below(&crate::config::root_of(&real));
     super::sql::signs_of(folder, files)
 }
 

@@ -127,6 +127,34 @@ fn fix_still_applies_after_a_cached_run() {
 }
 
 #[test]
+fn a_cached_run_does_not_decide_whether_a_folder_is_recorded() {
+    let top = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let app = top.path().join("fixtures/app");
+    let git = top.path().join(".git");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(app.join("rasp.toml"), "").unwrap();
+    std::fs::write(app.join("a.py"), "x = 1  \n").unwrap();
+    let is_fixable = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["check", "--format", "json"])
+            .current_dir(&app)
+            .env("RASP_CACHE_DIR", cache.path())
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        value["diagnostics"][0]["fixable"].as_bool().unwrap()
+    };
+    assert!(!is_fixable(), "recorded");
+    std::fs::remove_dir(&git).unwrap();
+    assert!(is_fixable(), "not recorded");
+    std::fs::create_dir_all(&git).unwrap();
+    assert!(!is_fixable(), "recorded again");
+}
+
+#[test]
 fn spell_cache_follows_config_changes() {
     let project = Project::new();
     let word = ["t", "eh"].concat();
@@ -293,7 +321,7 @@ fn cache_clean_removes_results() {
 }
 
 #[test]
-fn oversized_files_are_reported_without_being_cached() {
+fn a_file_over_its_budget_is_reported_from_the_cache_too() {
     let project = Project::new();
     project.write(
         "rasp.toml",
@@ -302,7 +330,7 @@ fn oversized_files_are_reported_without_being_cached() {
     project.write("big.txt", &format!("{}\n", "x".repeat(200)));
     assert_eq!(project.rules(&["check"]), ["max-file-size"], "cold");
     assert_eq!(project.rules(&["check"]), ["max-file-size"], "warm");
-    assert_eq!(project.cached("check"), 1, "only rasp.toml is cached");
+    assert_eq!(project.cached("check"), 2, "both files are cached");
 }
 
 #[test]

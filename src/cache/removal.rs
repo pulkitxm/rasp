@@ -466,6 +466,33 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn what_another_process_still_holds_is_removed_once_it_lets_go() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("entry");
+        std::fs::write(&entry, "stored").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&entry)
+            .unwrap();
+        assert_eq!(
+            std::fs::remove_file(&entry).unwrap_err().raw_os_error(),
+            Some(super::WINDOWS_SHARING_VIOLATION)
+        );
+        std::thread::scope(|scope| {
+            drop(scope.spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                drop(held);
+            }));
+            file(&entry).unwrap();
+        });
+        assert!(!entry.exists());
+    }
+
     #[cfg(unix)]
     #[test]
     fn what_was_left_and_cannot_be_removed_stays_where_it_is_and_is_reported() {

@@ -4,64 +4,64 @@
 
 ## Results
 
-linux-x64-vm: rasp 0.1.6 at `6df2f6a4b`, 215 repositories in 19 languages, 207,620 timed runs behind 20,762 medians, measured 2026-12-24 to 2026-12-25 on Intel(R) Xeon(R) Processor @ 2.60GHz, Intel(R) Xeon(R) Processor @ 2.30GHz. `python3 eval/wide.py report --markdown wide.md` writes every row, these included.
+linux-x64-vm: rasp 0.1.6 at `6df2f6a4b`, 299 repositories in 19 languages, 288,930 timed runs behind 28,893 medians, measured 2026-12-24 to 2026-12-25 on Intel(R) Xeon(R) Processor @ 2.60GHz, Intel(R) Xeon(R) Processor @ 2.30GHz, Intel(R) Xeon(R) Processor @ 2.10GHz. `python3 eval/wide.py report --markdown wide.md` writes every row, these included.
 
 Whole repository, rasp alone:
 
 | Command         | Repos | Cold median | Warm median | Slowest cold |
 | --------------- | ----- | ----------- | ----------- | ------------ |
-| check           | 215   | 28 ms       | 17 ms       | 649 ms       |
-| deadcode        | 213   | 44 ms       | n/a         | 4.11 s       |
-| deadcode-js     | 70    | 116 ms      | n/a         | 3.69 s       |
-| deadcode-python | 81    | 42 ms       | n/a         | 1.60 s       |
-| doctor          | 209   | 291 ms      | n/a         | 8.04 s       |
-| files           | 215   | 14 ms       | n/a         | 280 ms       |
-| fmt             | 155   | 207 ms      | 101 ms      | 8.53 s       |
-| grep            | 215   | 16 ms       | n/a         | 397 ms       |
-| lint            | 146   | 610 ms      | 122 ms      | 8.51 s       |
-| loc             | 215   | 28 ms       | n/a         | 533 ms       |
-| spell           | 213   | 232 ms      | 50 ms       | 6.53 s       |
-| startup         | 215   | 1.7 ms      | n/a         | 12 ms        |
+| check           | 299   | 26 ms       | 16 ms       | 649 ms       |
+| deadcode        | 297   | 38 ms       | n/a         | 4.11 s       |
+| deadcode-js     | 92    | 116 ms      | n/a         | 3.69 s       |
+| deadcode-python | 119   | 37 ms       | n/a         | 1.60 s       |
+| doctor          | 290   | 272 ms      | n/a         | 8.04 s       |
+| files           | 299   | 14 ms       | n/a         | 280 ms       |
+| fmt             | 218   | 212 ms      | 94 ms       | 9.00 s       |
+| grep            | 299   | 15 ms       | n/a         | 397 ms       |
+| lint            | 205   | 563 ms      | 122 ms      | 8.51 s       |
+| loc             | 299   | 26 ms       | n/a         | 533 ms       |
+| spell           | 295   | 213 ms      | 48 ms       | 6.53 s       |
+| startup         | 299   | 1.7 ms      | n/a         | 12 ms        |
 
 Slower than the tool it replaces: the median speedup, then the number of repositories. Rows with few repositories say little.
 
 | Case                                | Cache | Whole repository | One package | One file    |
 | ----------------------------------- | ----- | ---------------- | ----------- | ----------- |
-| fmt-php against mago                | cold  | 0.06x (18)       | 0.12x (5)   | 0.33x (20)  |
-| fmt-shell against shfmt             | cold  | 0.20x (127)      | 0.27x (5)   | 0.25x (143) |
-| lint-sql against sqruff             | cold  | 1.05x (33)       | 0.25x (1)   | 0.83x (33)  |
-| lint-sql against sqruff             | warm  | 1.09x (33)       | 0.25x (1)   | 0.82x (33)  |
-| fmt-c against clang-format          | cold  | 0.61x (61)       | 0.41x (6)   | 0.33x (68)  |
-| fmt-java against google-java-format | cold  | 0.47x (36)       | 0.43x (15)  | 0.35x (39)  |
-| lint-php against mago               | warm  | 0.42x (21)       | 0.54x (5)   | 0.52x (21)  |
-| lint-php against mago               | cold  | 0.42x (21)       | 0.55x (5)   | 0.51x (21)  |
-| lint-oxlint against oxlint          | cold  | 0.48x (137)      | 0.44x (31)  | 0.42x (137) |
-| lint-oxlint against oxlint          | warm  | 0.48x (137)      | 0.45x (31)  | 0.43x (137) |
-| fmt-ruby against rubocop            | cold  | 0.48x (9)        | n/a         | 0.47x (24)  |
-| fmt-kotlin against ktlint           | cold  | 0.47x (2)        | 0.70x (2)   | 0.49x (34)  |
-| fmt-dart against dart               | cold  | 0.51x (14)       | 0.49x (5)   | 0.72x (14)  |
+| fmt-php against mago                | cold  | 0.06x (24)       | 0.11x (6)   | 0.33x (26)  |
+| fmt-shell against shfmt             | cold  | 0.21x (172)      | 0.27x (9)   | 0.25x (190) |
+| fmt-c against clang-format          | cold  | 0.58x (88)       | 0.42x (9)   | 0.33x (101) |
+| fmt-java against google-java-format | cold  | 0.46x (50)       | 0.42x (21)  | 0.35x (53)  |
+| lint-php against mago               | warm  | 0.42x (27)       | 0.55x (6)   | 0.53x (27)  |
+| lint-php against mago               | cold  | 0.42x (27)       | 0.55x (6)   | 0.53x (27)  |
+| lint-oxlint against oxlint          | cold  | 0.48x (186)      | 0.45x (38)  | 0.43x (186) |
+| lint-oxlint against oxlint          | warm  | 0.48x (186)      | 0.46x (38)  | 0.44x (186) |
+| fmt-kotlin against ktlint           | cold  | 0.47x (5)        | 0.48x (3)   | 0.48x (48)  |
+| fmt-ruby against rubocop            | cold  | 0.48x (13)       | n/a         | 0.48x (30)  |
+| fmt-dart against dart               | cold  | 0.50x (21)       | 0.49x (5)   | 0.72x (21)  |
 | fmt-terraform against terraform     | cold  | 0.50x (2)        | n/a         | 0.82x (3)   |
-| fmt-shell against shfmt             | warm  | 0.61x (127)      | 0.53x (5)   | 0.53x (143) |
-| lint-shell against shellcheck       | cold  | 0.87x (125)      | 0.54x (5)   | 0.65x (150) |
-| lint-actions against actionlint     | cold  | 0.75x (191)      | n/a         | 0.55x (196) |
-| fmt-go against gofmt                | cold  | 3.45x (22)       | 4.44x (1)   | 0.56x (23)  |
-| fmt-go against gofmt                | warm  | 3.54x (22)       | 4.54x (1)   | 0.56x (23)  |
-| fmt-rust against rustfmt            | cold  | 0.60x (26)       | 0.58x (11)  | 0.61x (28)  |
-| fmt-ruff against ruff               | cold  | 0.64x (76)       | 0.62x (3)   | 0.60x (80)  |
-| fmt-ruff against ruff               | warm  | 0.66x (76)       | 0.66x (3)   | 0.62x (80)  |
-| lint-docker against hadolint        | cold  | 0.84x (69)       | 0.63x (1)   | 0.80x (69)  |
-| lint-swift against swiftlint        | cold  | 0.75x (33)       | n/a         | 0.68x (34)  |
-| lint-swift against swiftlint        | warm  | 0.75x (33)       | n/a         | 0.84x (34)  |
-| lint-ruff against ruff              | cold  | 0.79x (81)       | 0.75x (4)   | 0.75x (81)  |
-| spell against typos                 | cold  | 1.04x (189)      | 0.82x (91)  | 0.77x (215) |
-| spell against typos                 | warm  | 4.43x (189)      | 0.89x (91)  | 0.78x (215) |
-| lint-ruff against ruff              | warm  | 0.85x (81)       | 0.83x (4)   | 0.81x (81)  |
-| files against fd                    | none  | 0.81x (215)      | n/a         | n/a         |
-| loc against tokei                   | none  | 1.49x (215)      | 0.85x (91)  | 0.99x (215) |
-| lint-ruby against rubocop           | warm  | 0.92x (10)       | n/a         | 0.96x (24)  |
-| grep against rg                     | none  | 0.97x (215)      | 0.97x (91)  | 0.93x (215) |
-| lint-ruby against rubocop           | cold  | 0.95x (10)       | n/a         | 0.97x (24)  |
-| lint-kotlin against ktlint          | cold  | 0.97x (11)       | 0.97x (4)   | 0.97x (36)  |
+| fmt-shell against shfmt             | warm  | 0.62x (172)      | 0.54x (9)   | 0.53x (190) |
+| lint-actions against actionlint     | cold  | 0.75x (262)      | n/a         | 0.56x (268) |
+| fmt-go against gofmt                | cold  | 3.60x (32)       | 0.88x (3)   | 0.58x (33)  |
+| fmt-go against gofmt                | warm  | 3.59x (32)       | 0.87x (3)   | 0.59x (33)  |
+| fmt-rust against rustfmt            | cold  | 0.60x (38)       | 0.59x (18)  | 0.61x (40)  |
+| fmt-ruff against ruff               | cold  | 0.65x (112)      | 0.62x (4)   | 0.60x (118) |
+| fmt-ruff against ruff               | warm  | 0.66x (112)      | 0.66x (4)   | 0.63x (118) |
+| lint-docker against hadolint        | cold  | 0.84x (98)       | 0.65x (2)   | 0.80x (99)  |
+| lint-shell against shellcheck       | cold  | 0.88x (170)      | 0.67x (9)   | 0.66x (201) |
+| lint-swift against swiftlint        | cold  | 0.74x (50)       | 0.87x (1)   | 0.68x (52)  |
+| lint-ruff against ruff              | cold  | 0.79x (119)      | 0.75x (5)   | 0.75x (119) |
+| lint-swift against swiftlint        | warm  | 0.76x (50)       | 0.90x (1)   | 0.84x (52)  |
+| spell against typos                 | cold  | 1.04x (256)      | 0.83x (124) | 0.77x (299) |
+| spell against typos                 | warm  | 4.29x (257)      | 0.89x (124) | 0.78x (299) |
+| lint-ruff against ruff              | warm  | 0.85x (119)      | 0.81x (5)   | 0.81x (119) |
+| files against fd                    | none  | 0.81x (299)      | n/a         | n/a         |
+| lint-sql against sqruff             | cold  | 1.14x (45)       | 0.88x (2)   | 0.83x (45)  |
+| lint-sql against sqruff             | warm  | 1.14x (45)       | 0.86x (2)   | 0.84x (45)  |
+| loc against tokei                   | none  | 1.48x (299)      | 0.85x (124) | 0.99x (299) |
+| lint-ruby against rubocop           | warm  | 0.91x (15)       | n/a         | 0.95x (30)  |
+| grep against rg                     | none  | 0.97x (299)      | 0.97x (124) | 0.93x (299) |
+| lint-ruby against rubocop           | cold  | 0.96x (15)       | n/a         | 0.97x (30)  |
+| lint-kotlin against ktlint          | cold  | 0.97x (13)       | 0.97x (4)   | 0.97x (51)  |
 
 ## How to repeat it
 

@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{RwLockWriteGuard, TryLockError};
+use std::sync::{RwLock, TryLockError, TryLockResult};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -63,7 +63,7 @@ pub(super) fn fix_tool() -> Value {
     json!({
         "name": "audit_fix",
         "title": "Fix what the audit finds",
-        "description": "Fix the findings of `audit` in the source files the pages are built from (Astro, Vue, Svelte, JSX, Markdown, HTML and templates): image sizes, alt texts from titles and captions, lang, title, description, rel=noopener, font-display, preconnect and misspelled ARIA. Fixes that can change how a page looks or behaves, such as a missing viewport, need `unsafe: true`. It builds the site, applies the fixes, builds and audits again, and undoes every fix that does not help or lowers a score. A cancelled call puts unchecked fixes back; after a crash, and on Windows, the next call does. Set `dry_run: true` first to get the diff without writing. A site that is built from other files needs `build` under [audit.web] in rasp.toml. `static_only: true` needs no browser and is much faster. Without `dry_run`, the other tools that read or write files wait until it is done.",
+        "description": "Fix the findings of `audit` in the source files the pages are built from (Astro, Vue, Svelte, JSX, Markdown, HTML and templates): image sizes, alt texts from titles and captions, lang, charset, title, description, rel=noopener, font-display, preconnect and misspelled ARIA. Fixes that can change how a page looks or behaves, such as a missing viewport, need `unsafe: true`. It builds the site, applies the fixes, builds and audits again, and undoes every fix that does not help or lowers a score. A cancelled call puts unchecked fixes back; what it has no time for, and what a crash or a cancelled call on Windows leaves, the next call puts back. Set `dry_run: true` first to get the diff without writing. A site that is built from other files needs `build` under [audit.web] in rasp.toml. `static_only: true` needs no browser and is much faster. Without `dry_run`, the other tools that read or write files wait until it is done.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -117,10 +117,15 @@ fn only_known(args: &Value, schema: &Value) -> Result<(), ToolError> {
     })
 }
 
-fn files(cancelled: &AtomicBool) -> Result<RwLockWriteGuard<'static, ()>, ToolError> {
+static AUDITS: RwLock<()> = RwLock::new(());
+
+fn patiently<T>(
+    lock: impl Fn() -> TryLockResult<T>,
+    cancelled: &AtomicBool,
+) -> Result<T, ToolError> {
     loop {
-        match FILES.try_write() {
-            Ok(writing) => return Ok(writing),
+        match lock() {
+            Ok(held) => return Ok(held),
             Err(TryLockError::Poisoned(left)) => return Ok(left.into_inner()),
             Err(TryLockError::WouldBlock) if cancelled.load(Ordering::Acquire) => {
                 return Err(ToolError(CANCELLED.to_owned()));
@@ -361,6 +366,7 @@ fn run(args: &Value, more: &[&str], cancelled: &AtomicBool) -> Result<Value, Too
 }
 
 pub(super) fn audit(args: &Value, cancelled: &AtomicBool) -> ToolResult {
+    let _auditing = patiently(|| AUDITS.try_read(), cancelled)?;
     Ok(compact(&run(args, &[], cancelled)?))
 }
 
@@ -408,12 +414,14 @@ pub(super) fn fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             more.push(flag);
         }
     }
-    let _writing = if bool_arg(args, "dry_run")? {
-        None
+    let report = if bool_arg(args, "dry_run")? {
+        let _auditing = patiently(|| AUDITS.try_read(), cancelled)?;
+        run(args, &more, cancelled)?
     } else {
-        Some(files(cancelled)?)
+        let _fixing = patiently(|| AUDITS.try_write(), cancelled)?;
+        let _writing = patiently(|| FILES.try_write(), cancelled)?;
+        run(args, &more, cancelled)?
     };
-    let report = run(args, &more, cancelled)?;
     Ok(treatment(&report))
 }
 

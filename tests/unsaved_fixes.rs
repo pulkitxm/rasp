@@ -74,3 +74,26 @@ fn a_python_fix_that_cannot_be_saved_is_named_whatever_rules_are_on() {
         assert_eq!(std::fs::read_to_string(&locked).unwrap(), text);
     }
 }
+
+#[test]
+fn a_layout_that_cannot_be_saved_is_counted_as_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let locked = dir.path().join("locked.json");
+    std::fs::write(&locked, "{\"a\":1}\n").unwrap();
+    if !lock(&locked) {
+        return;
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "."])
+        .current_dir(dir.path())
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let found = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(found.contains("locked.json"), "{found}");
+    assert!(
+        found.contains("✗ formatted 0 files, 1 file could not be formatted"),
+        "{found}"
+    );
+}

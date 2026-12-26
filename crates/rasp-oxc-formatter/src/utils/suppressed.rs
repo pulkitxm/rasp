@@ -23,7 +23,6 @@ use crate::{
 /// so callers must not add parens of their own around this call.
 pub fn write_suppressed_expression(
     span: Span,
-    leading_comments_start: u32,
     needs_parentheses: bool,
     f: &mut JsFormatter<'_, '_>,
 ) {
@@ -31,7 +30,7 @@ pub fn write_suppressed_expression(
         return;
     }
 
-    format_leading_comments_and_open_paren(span, leading_comments_start, needs_parentheses, f);
+    format_leading_comments_and_open_paren(span, span.start, needs_parentheses, f);
     FormatSuppressedNode(span).fmt(f);
     if needs_parentheses {
         // The trailing run before a surviving source `)` prints inside the pair (the verbatim node is one line, no group breaks for it);
@@ -40,7 +39,11 @@ pub fn write_suppressed_expression(
         // type T = (A | B // prettier-ignore
         // ) & C;
         // ```
+        // A caller that hides the run prints it itself, unless the run is what suppresses the node.
         let previous_limit = f.context_mut().comments_mut().take_view_limit();
+        if !f.comments().has_trailing_suppression_comment(span.end) {
+            f.context_mut().comments_mut().restore_view_limit(previous_limit);
+        }
         let run = write_comments_before_closing_paren(f, span.end);
         f.context_mut().comments_mut().restore_view_limit(previous_limit);
         if run.and_then(<[_]>::last).is_some_and(Comment::is_line) {
@@ -84,7 +87,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSuppressedNode {
         write!(f, [text(normalized)]);
 
         // The suppressed node contains comments that should be marked as printed.
+        // All of them, also the ones that a caller hides to print them behind the node.
+        let previous_limit = f.context_mut().comments_mut().take_view_limit();
         f.context_mut().comments_mut().skip_comments_before(self.0.end);
+        f.context_mut().comments_mut().restore_view_limit(previous_limit);
         if raw.ends_with(';') {
             f.context_mut().comments_mut().mark_semicolon_in_place(self.0.end - 1);
         }

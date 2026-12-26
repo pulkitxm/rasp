@@ -32,6 +32,8 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
       or late depending on the clock. spell cold may need 2 percent more than
       the limit: typos searches a short text once for each character, and where
       the linker puts that text changes the whole count by up to 4 percent.
+      "lint one" lints a single small script, and "long line" one with thousands
+      of findings on a single line, like a minified file.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
@@ -59,6 +61,8 @@ COMMANDS = {
     "files": ["files", "--type", "f", "--max-buffer-time", "600000"],
     "loc": ["loc"],
     "lint": ["lint"],
+    "lint one": ["lint", "area1/part1/file1.ts"],
+    "long line": ["lint", "bundle/long.js"],
     "python lint cold": ["lint", "--no-fix"],
     "python lint warm": ["lint", "--no-fix"],
     "python fmt cold": ["fmt", "--check"],
@@ -81,6 +85,31 @@ SOURCES = {
 
 RUST_FILES = 16
 
+PYTHON_CONFIGS = {
+    "pyproject.toml": """[project]
+name = "sample"
+version = "1.0.0"
+requires-python = ">=3.10"
+
+[tool.other]
+extend = true
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["generated", "*_pb2.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"area0/**" = ["E501"]
+"area1/**/file*.py" = ["F401"]
+"**/__init__.py" = ["F401", "I001"]
+""",
+    "area2/pyproject.toml": "[tool.ruff]\nline-length = 80\n",
+    "area3/ruff.toml": 'extend = "../pyproject.toml"\nline-length = 90\n',
+}
+
 
 def project(root: Path, files: int, kinds: tuple[str, ...]) -> None:
     for number in range(files):
@@ -98,6 +127,9 @@ def project(root: Path, files: int, kinds: tuple[str, ...]) -> None:
     (root / "ignored").mkdir()
     (root / "ignored" / "unseen.py").write_text("x = 1\n", encoding="utf-8")
     (root / "rasp.toml").write_text("", encoding="utf-8")
+    if "ts" in kinds:
+        (root / "bundle").mkdir()
+        (root / "bundle" / "long.js").write_text("debugger;" * 4000, encoding="utf-8")
 
 
 def environment(cache: Path) -> dict[str, str]:
@@ -207,6 +239,10 @@ def count(options: argparse.Namespace) -> int:
         for name, (kinds, files) in folders.items():
             (base / name).mkdir()
             project(base / name, files, kinds)
+        for name, text in PYTHON_CONFIGS.items():
+            config = base / "python" / name
+            config.parent.mkdir(exist_ok=True)
+            config.write_text(text, encoding="utf-8")
         roots = {"fmt cold": "plain", "fmt warm": "plain", "fmt rust": "rust"}
         for path in [*base.rglob("*"), base]:
             os.utime(path, (1_700_000_000, 1_700_000_000))
@@ -265,6 +301,10 @@ def count(options: argparse.Namespace) -> int:
     return 1 if slower or broken else 0
 
 
+def wall_times(result: dict) -> list[float]:
+    return [run["time_wall_clock"]["value"] for run in result["measurements"]]
+
+
 def hyperfine(
     folder: Path, runs: int, commands: dict[str, str], extra: list[str]
 ) -> None:
@@ -292,12 +332,7 @@ def hyperfine(
             capture_output=True,
         )
         results = json.loads(report.read_text())["results"]
-    times = {
-        result["command"]: [
-            run["time_wall_clock"]["value"] for run in result["measurements"]
-        ]
-        for result in results
-    }
+    times = {result["command"]: wall_times(result) for result in results}
     fastest = min(statistics.median(found) for found in times.values())
     for command, found in times.items():
         name = next(
@@ -371,7 +406,9 @@ def python(options: argparse.Namespace) -> int:
                     call += [*extra, command]
                 subprocess.run(call, cwd=folder, check=True, capture_output=True)
                 results = json.loads(report.read_text())["results"]
-            ours, theirs = (1000 * result["median"] for result in results)
+            ours, theirs = (
+                1000 * statistics.median(wall_times(result)) for result in results
+            )
             run_name = f"{name} {'warm' if warm else 'cold'}"
             print(
                 f"{folder.resolve().name:<20} {run_name:<10} {ours:>9.1f} {theirs:>9.1f} {ours / theirs:>10.2f}"

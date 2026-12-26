@@ -1,0 +1,19 @@
+{
+  "name": "orchard",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev": "vite",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format:check": "prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm run test:unit && pnpm run test:types",
+    "test:unit": "vitest run",
+    "test:types": "tsd",
+    "test:watch": "vitest",
+    "build": "vite build",
+    "release": "changeset publish"
+  },
+  "devDependencies": { "vite": "7.0.0" }
+}

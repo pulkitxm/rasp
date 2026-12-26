@@ -50,7 +50,7 @@ fn check_fails_for(files: &[(&str, &[u8])], rel: &str, reason: &str) {
     let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
     assert_eq!(code, Some(2), "{rel}: {text}");
     assert!(
-        text.contains(&format!("  {rel}: ")),
+        text.contains(&format!("  {rel}: ")) || text.contains(&format!("failed {rel}  ")),
         "{rel} is not named: {text}"
     );
     assert!(text.contains(reason), "{rel}: {text}");
@@ -212,7 +212,7 @@ fn check_of_piped_text_fails_when_it_was_not_checked() {
     let (code, text) = piped(dir.path(), "latin.js", b"const a = '\xe9';\n");
     assert_eq!(code, Some(2), "{text}");
     assert!(
-        text.contains("latin.js could not be read as UTF-8 text"),
+        text.contains("latin.js: the file could not be read as UTF-8 text"),
         "{text}"
     );
     let (code, text) = piped(dir.path(), "page.html", b"<p>  a  </p>\n");

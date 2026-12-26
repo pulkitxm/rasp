@@ -87,6 +87,8 @@ pub(super) const NOT_COMPILED: &str = "in a package that does not compile";
 pub(super) const NOT_REACHED: &str = "not reached, because clippy stopped at an error before";
 pub(super) const NO_TESTS: &str =
     "without its test code, because clippy stopped at an error before";
+pub(super) const NO_FEATURES: &str =
+    "without every feature its workspace asks for, because clippy stopped at an error before";
 pub(super) const NOT_STARTED: &str = "not linted, because cargo clippy could not start";
 pub(super) const AS_TEXT: &str = "only read as text by an include_str! or include_bytes!";
 pub(super) const NO_HARNESS: &str =
@@ -108,7 +110,7 @@ pub(super) struct Compiled {
     unsure: bool,
 }
 
-fn is_foreign(package_id: &str) -> bool {
+pub(super) fn is_foreign(package_id: &str) -> bool {
     ["registry+", "sparse+", "git+"]
         .iter()
         .any(|source| package_id.contains(source))
@@ -290,11 +292,11 @@ impl Compiled {
         let only_by_a_lint: Vec<PathBuf> = targets
             .into_iter()
             .filter(|target| {
-                let is_broken = self
-                    .stopped
+                let is_stopped = self
+                    .stopped_by_a_lint()
                     .iter()
-                    .any(|stopped| stopped.stop == Stop::Error && stopped.source == *target);
-                !is_broken && !self.lacking.has(target)
+                    .any(|stopped| stopped.source == *target);
+                is_stopped && !self.lacking.has(target)
             })
             .collect();
         self.tested.extend(only_by_a_lint);

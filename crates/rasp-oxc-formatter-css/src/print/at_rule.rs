@@ -763,9 +763,12 @@ fn write_token_value<'a>(
         }
     }
     groups.push(&tokens[start..]);
-    if groups.len() > 1 && groups.last().is_some_and(|g| g.is_empty()) {
+    let dropped_comma = if groups.len() > 1 && groups.last().is_some_and(|g| g.is_empty()) {
         groups.pop();
-    }
+        commas.last().copied()
+    } else {
+        None
+    };
 
     if groups.len() == 1 {
         let only = groups[0];
@@ -781,11 +784,9 @@ fn write_token_value<'a>(
         } else {
             write_token_comma_group_grouped(only, false, f);
         }
-        return;
-    }
-    let groups_ref = &groups;
-    let commas_ref = &commas;
-    if top_level {
+    } else if top_level {
+        let groups_ref = &groups;
+        let commas_ref = &commas;
         // Top level: fill (as many groups per line as fit)
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             let mut filler = f.fill();
@@ -806,12 +807,12 @@ fn write_token_value<'a>(
         // Inside parens: `join(line, ...)` when the paren group breaks,
         // every group goes on its own line;
         // blank lines are preserved after key-value-ish groups.
-        for (i, group_tokens) in groups_ref.iter().enumerate() {
+        for (i, group_tokens) in groups.iter().enumerate() {
             if i > 0 {
                 value::write_group_comma(commas.get(i - 1).copied(), f);
-                let sep_blank =
-                    groups_ref[i - 1].iter().any(|t| matches!(&t.token, Token::Colon(_))) && {
-                        let prev_end = groups_ref[i - 1].last().map_or(0, |t| t.span.end);
+                let sep_blank = groups[i - 1].iter().any(|t| matches!(&t.token, Token::Colon(_)))
+                    && {
+                        let prev_end = groups[i - 1].last().map_or(0, |t| t.span.end);
                         let next_start = group_tokens.first().map_or(prev_end, |t| t.span.start);
                         comments::classify_gap(source.bytes_range(prev_end, next_start))
                             == comments::Gap::Blank
@@ -825,6 +826,9 @@ fn write_token_value<'a>(
             write_token_comma_group_grouped(group_tokens, false, f);
         }
     }
+    if let Some(comma) = dropped_comma.filter(|_| top_level) {
+        value::flush_trailing_value_comments(comma, f);
+    }
 }
 
 /// Space-separated tokens within one comma group;
@@ -837,13 +841,13 @@ fn write_token_comma_group<'a>(
     prelude_head: bool,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    write_token_comma_group_after(None, tokens, prelude_head, f);
+    write_token_comma_group_after(&[], tokens, prelude_head, f);
 }
 
-/// `write_token_comma_group` with `head` as the fill's first entry
-/// (an `@import` href rides the same fill as its modifier words).
+/// `write_token_comma_group` with `head` as the fill's first entries
+/// (an `@import` href and the comments before it ride the same fill as its modifier words).
 fn write_token_comma_group_after<'a>(
-    head: Option<&dyn Format<'a, CssFormatContext<'a>>>,
+    head: &[&dyn Format<'a, CssFormatContext<'a>>],
     tokens: &[TokenWithSpan<'a>],
     prelude_head: bool,
     f: &mut CssFormatter<'_, 'a>,
@@ -859,8 +863,8 @@ fn write_token_comma_group_after<'a>(
             .any(|word| source.text_for(&to_span(tokens[0].span)).eq_ignore_ascii_case(word));
 
     let mut filler = f.fill();
-    if let Some(head) = head {
-        filler.entry(&soft_line_break_or_space(), head);
+    for word in head {
+        filler.entry(&soft_line_break_or_space(), word);
     }
     let mut i = 0;
     while i < tokens.len() {
@@ -1382,7 +1386,7 @@ fn write_import_comma_group<'a>(
     url_first: bool,
     f: &mut CssFormatter<'_, 'a>,
 ) {
-    if word_count == 1 {
+    if word_count < 2 {
         words.fmt(f);
     } else if url_first && word_count == 2 {
         write!(f, group(&words));
@@ -1501,7 +1505,11 @@ fn write_import_prelude_inner<'a>(import: &ImportPrelude<'a>, f: &mut CssFormatt
         value::write_with_comments(span, prelude_end, f, |f| value::write_verbatim(span, f));
     }
     if let Some(supports) = &import.supports {
-        write!(f, space());
+        if line_comment_hides_close(supports, f) {
+            write!(f, soft_line_break_or_space());
+        } else {
+            write!(f, space());
+        }
         value::write_with_comments(to_span(supports.span()), prelude_end, f, |f| {
             write_import_supports(supports, f);
         });
@@ -1519,19 +1527,55 @@ fn write_import_prelude_inner<'a>(import: &ImportPrelude<'a>, f: &mut CssFormatt
 /// (Prettier value-parses it as a token stream; the two differ only on edge cases absent
 /// from real CSS, inherited from `write_supports_condition`).
 fn write_import_supports<'a>(supports: &ImportPreludeSupports<'a>, f: &mut CssFormatter<'_, 'a>) {
-    write!(f, "supports(");
-    match &supports.kind {
+    let close = supports.span().end - 1;
+    let content = format_with(|f: &mut CssFormatter<'_, 'a>| match &supports.kind {
         // `supports(not (display: inline-grid))`, `supports(font-format(woff2))`
         ImportPreludeSupportsKind::SupportsCondition(condition) => {
             write_supports_condition(condition, f);
+            value::flush_trailing_value_comments(close, f);
         }
         // `supports(display: flex)`: a bare declaration (no inner parens)
         ImportPreludeSupportsKind::Declaration(decl) => {
-            let close = supports.span().end - 1;
             write!(f, group(&format_with(|f| write_supports_declaration(decl, close, f))));
         }
+    });
+    // A `//` opens the parens, so that the `)` is no part of it
+    if line_comment_hides_close(supports, f) {
+        write!(
+            f,
+            group(&format_args!("supports(", soft_block_indent(&content), ")")).should_expand(true)
+        );
+    } else {
+        write!(f, ["supports(", content, ")"]);
     }
-    write!(f, ")");
+}
+
+/// Whether a `//` would hide the `)` of `supports()` on its line, so that the parens open.
+/// Not for any other `//`: Sass allows no space before the `)` behind `not (a: b)` and `selector(a > b)`.
+fn line_comment_hides_close(
+    supports: &ImportPreludeSupports<'_>,
+    f: &CssFormatter<'_, '_>,
+) -> bool {
+    let span = supports.span();
+    let close = span.end - 1;
+    let source = f.context().source_text();
+    let comments = f.context().comments();
+    let mut inside = comments.iter_before(close).filter(|comment| comment.span.start > span.start);
+    match &supports.kind {
+        // The value of a custom property holds its comments as text
+        ImportPreludeSupportsKind::Declaration(decl)
+            if source.text_for(&to_span(decl.name.span())).starts_with("--") =>
+        {
+            let text = source.bytes_range(span.start, close);
+            let mut lines = text.split(|&byte| byte == b'\n').rev().skip(1);
+            lines.any(|line| memchr::memmem::find(line, b"//").is_some())
+        }
+        ImportPreludeSupportsKind::Declaration(_) => inside.any(|comment| comment.inline),
+        ImportPreludeSupportsKind::SupportsCondition(_) => inside.last().is_some_and(|comment| {
+            comment.inline
+                && source.bytes_range(comment.span.end, close).iter().all(u8::is_ascii_whitespace)
+        }),
+    }
 }
 
 /// A non-standard import tail, laid out like `write_import_words` (a fill over the comma groups,
@@ -1551,17 +1595,37 @@ fn write_import_modifiers<'a>(
     let (first_group, first_comma) = groups[0];
     let mut filler = f.fill();
     let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        let href = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            write_import_href(&import.href, f);
-        });
+        let href_start = import.href.span().start;
+        let comments = f.context().comments();
+        let leads: Vec<FormatCommentBeforeContent> = if comments
+            .iter_before(href_start)
+            .any(|comment| comment.inline)
+        {
+            vec![]
+        } else {
+            comments
+                .take_before(href_start)
+                .iter()
+                .map(|&comment| FormatCommentBeforeContent::new(comment, BlockCommentAfter::None))
+                .collect()
+        };
+        let has_leads = !leads.is_empty();
+        let word_count = leads.len() + 1 + first_group.len();
         let words = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            write_import_modifier_group(Some(&href), first_group, f);
+            let href = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                value::flush_value_comments(href_start, f);
+                write_import_href(&import.href, f);
+            });
+            let mut head: Vec<&dyn Format<'a, CssFormatContext<'a>>> = Vec::new();
+            head.extend(leads.iter().map(|lead| lead as &dyn Format<'a, CssFormatContext<'a>>));
+            head.push(&href);
+            write_import_modifier_group(&head, first_group, f);
         });
         if multi {
-            // The href is the group's first word; the tail counts tokens, not words,
+            // The tail counts tokens, not words,
             // which only matters for the `url(...)` + one word exception
-            let url_first = matches!(import.href, ImportPreludeHref::Url(_));
-            write_import_comma_group(&words, 1 + first_group.len(), url_first, f);
+            let url_first = !has_leads && matches!(import.href, ImportPreludeHref::Url(_));
+            write_import_comma_group(&words, word_count, url_first, f);
             value::write_group_comma(first_comma, f);
         } else {
             write!(f, words);
@@ -1574,7 +1638,7 @@ fn write_import_modifiers<'a>(
                 value::flush_value_comments(first.span().start, f);
             }
             let words = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                write_import_modifier_group(None, group_values, f);
+                write_import_modifier_group(&[], group_values, f);
             });
             write_import_comma_group(&words, group_values.len(), false, f);
             if i < last {
@@ -1589,17 +1653,15 @@ fn write_import_modifiers<'a>(
 /// One comma group of an import tail, printed as space-separated segments:
 /// a maximal token run goes through `write_token_comma_group` (spaces normalize, strings re-quote),
 /// a rare non-token value (SCSS interpolated string) reprints structurally.
-/// `head` (the href) is the group's first word: it joins a leading token run's fill.
+/// `head` (the href, the comments before it) are the group's first words: they join a leading token run's fill.
 fn write_import_modifier_group<'a>(
-    head: Option<&dyn Format<'a, CssFormatContext<'a>>>,
+    head: &[&dyn Format<'a, CssFormatContext<'a>>],
     values: &[ComponentValue<'a>],
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let mut i = 0;
-    if let Some(head) = head
-        && !matches!(values.first(), Some(ComponentValue::TokenWithSpan(_)))
-    {
-        head.fmt(f);
+    if !head.is_empty() && !matches!(values.first(), Some(ComponentValue::TokenWithSpan(_))) {
+        write_token_comma_group_after(head, &[], false, f);
         if !values.is_empty() {
             write!(f, space());
         }
@@ -1622,7 +1684,8 @@ fn write_import_modifier_group<'a>(
                     _ => None,
                 })
                 .collect();
-            write_token_comma_group_after(head.filter(|_| run_start == 0), &tokens, false, f);
+            let head = if run_start == 0 { head } else { &[] };
+            write_token_comma_group_after(head, &tokens, false, f);
         } else {
             value::write_component_value(&values[i], ValueContext::default(), f);
             i += 1;
@@ -1772,7 +1835,7 @@ fn write_media_query<'a>(query: &MediaQuery<'a>, f: &mut CssFormatter<'_, 'a>) {
         _ if source.text_for(&to_span(query.span())).starts_with('~') => {
             write_glued_word(to_span(query.span()), f);
         }
-        _ => value::write_verbatim(to_span(query.span()), f),
+        _ => value::write_verbatim_value(to_span(query.span()), f),
     }
 }
 

@@ -1,6 +1,6 @@
 use std::ffi::OsStr;
 
-use lazy_regex::{Regex, RegexBuilder};
+use lazy_regex::{Regex, RegexBuilder, regex};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -24,47 +24,29 @@ fn consistent_test_filename_diagnostic(file_path: &str, pattern: &str) -> OxcDia
 #[derive(Debug, Default, Clone, Deserialize)]
 pub struct ConsistentTestFilename(Box<ConsistentTestFilenameConfig>);
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, Deserialize, JsonSchema)]
 pub struct CompiledAllTestPattern(
-    #[serde(deserialize_with = "deserialize_matcher_pattern")] lazy_regex::Regex,
+    #[serde(deserialize_with = "deserialize_matcher_pattern")] Option<lazy_regex::Regex>,
 );
-
-impl Default for CompiledAllTestPattern {
-    fn default() -> Self {
-        Self(
-            Regex::new(r".*\.(test|spec)\.[tj]sx?$")
-                .expect("default all-test pattern should be valid"),
-        )
-    }
-}
 
 impl std::ops::Deref for CompiledAllTestPattern {
     type Target = lazy_regex::Regex;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        self.0.as_ref().unwrap_or_else(|| regex!(r".*\.(test|spec)\.[tj]sx?$"))
     }
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, Deserialize, JsonSchema)]
 pub struct CompiledTestPatternName(
-    #[serde(deserialize_with = "deserialize_matcher_pattern")] lazy_regex::Regex,
+    #[serde(deserialize_with = "deserialize_matcher_pattern")] Option<lazy_regex::Regex>,
 );
-
-impl Default for CompiledTestPatternName {
-    fn default() -> Self {
-        Self(
-            Regex::new(r".*\.test\.[tj]sx?$")
-                .expect("default test filename pattern should be valid"),
-        )
-    }
-}
 
 impl std::ops::Deref for CompiledTestPatternName {
     type Target = lazy_regex::Regex;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        self.0.as_ref().unwrap_or_else(|| regex!(r".*\.test\.[tj]sx?$"))
     }
 }
 
@@ -118,7 +100,7 @@ declare_oxc_lint!(
     short_description = "This rule triggers an error when a file is considered a test file, but its name does not match an expected filename format.",
 );
 
-fn deserialize_matcher_pattern<'de, D>(deserializer: D) -> Result<Regex, D::Error>
+fn deserialize_matcher_pattern<'de, D>(deserializer: D) -> Result<Option<Regex>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -130,10 +112,10 @@ where
     {
         let (pattern, _flags) = stripped.split_at(end);
         // For now, ignore flags and just use the pattern
-        return Regex::new(pattern).map_err(D::Error::custom);
+        return Regex::new(pattern).map(Some).map_err(D::Error::custom);
     }
 
-    RegexBuilder::new(&regex_str).unicode(true).build().map_err(D::Error::custom)
+    RegexBuilder::new(&regex_str).unicode(true).build().map(Some).map_err(D::Error::custom)
 }
 
 impl Rule for ConsistentTestFilename {

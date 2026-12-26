@@ -108,10 +108,9 @@ Measured the cache in 3ms`;
       <code>.raspignore</code>
     </a>{" "}
     and <code>files.exclude</code>, and skipping build and dependency folders,
-    binary files and files that are not UTF-8. Each file is read once and every
-    enabled rule runs on it in the same pass. Formatters, linters and the spell
-    checker are compiled into the binary, so most languages need no subprocess
-    at all.
+    and binary files. Each file is read once and every enabled rule runs on it
+    in the same pass. Formatters, linters and the spell checker are compiled
+    into the binary, so most languages need no subprocess at all.
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
@@ -188,22 +187,25 @@ rasp check src/payments`}</code></pre>
       <a href="/docs/rules/max-file-size/">
         <code>max-file-size</code>
       </a>{" "}
-      budget are never read or cached; they are reported from their size alone.
+      budget and over 10 MiB are never read or cached; they are reported from
+      their size alone.
     </li>
     <li>
       <code>rasp spell</code>: the misspellings in each file.
     </li>
     <li>
-      <code>rasp fmt</code>: whether each file is already formatted, for the
-      languages rasp formats in process, and for files formatted by a downloaded
-      or toolchain tool such as shfmt, and for Rust, their formatted text too,
-      keyed by the tool's version, its config files and the environment
-      variables it reads. Python, SQL and Go files, Ruby files that the built-in
-      cops format and runs with <code>--range</code> are not cached yet.
+      <code>rasp fmt</code>: whether each file is already formatted, or how many
+      lines would change, for the languages rasp formats in process, and for
+      files formatted by a downloaded or toolchain tool such as shfmt, and for
+      Rust, their formatted text too, keyed by the tool's version, its config
+      files and the environment variables it reads. Python, SQL and Go files,
+      Ruby files that the built-in cops format and runs with{" "}
+      <code>--range</code> are not cached yet.
     </li>
     <li>
       <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
-      actionlint and lychee for each file, except online link checks. See{" "}
+      Checkstyle, PMD, actionlint and lychee for each file, except online link
+      checks. See{" "}
       <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a> for
       what each result depends on.
     </li>

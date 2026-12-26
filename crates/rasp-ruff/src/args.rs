@@ -6,6 +6,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use crate::commands::completions::config::{OptionString, OptionStringParser};
+use crate::discover::Listing;
 use anyhow::bail;
 use clap::builder::Styles;
 use clap::builder::styling::{AnsiColor, Effects};
@@ -80,6 +81,8 @@ pub struct GlobalConfigArgs {
         global = true
     )]
     pub(crate) color: Option<TerminalColor>,
+    #[clap(skip)]
+    listing: Option<Arc<dyn Listing>>,
 }
 
 impl GlobalConfigArgs {
@@ -88,8 +91,15 @@ impl GlobalConfigArgs {
     }
 
     #[must_use]
-    fn partition(self) -> (LogLevel, Vec<SingleConfigArgument>, bool) {
-        (self.log_level(), self.config, self.isolated)
+    fn partition(
+        self,
+    ) -> (
+        LogLevel,
+        Vec<SingleConfigArgument>,
+        bool,
+        Option<Arc<dyn Listing>>,
+    ) {
+        (self.log_level(), self.config, self.isolated, self.listing)
     }
 }
 
@@ -117,12 +127,46 @@ pub struct Args {
 }
 
 impl Args {
+    pub fn use_listing(&mut self, listing: Option<Arc<dyn Listing>>) {
+        self.global_options.listing = listing;
+    }
+
     pub fn leave_cache(&mut self) {
         match &mut self.command {
             Command::Check(check) => check.no_cache = true,
             Command::Format(format) => format.no_cache = true,
             _ => {}
         }
+    }
+
+    pub fn leave_unnamed_cache(&mut self) {
+        match &mut self.command {
+            Command::Check(check) => check.no_cache |= check.cache_dir.is_none(),
+            Command::Format(format) => format.no_cache |= format.cache_dir.is_none(),
+            _ => {}
+        }
+    }
+
+    #[must_use]
+    pub fn may_write(&self) -> bool {
+        match &self.command {
+            Command::Format(format) => !format.check && !format.diff,
+            Command::Check(check) if check.add_noqa.is_some() || check.add_ignore.is_some() => true,
+            Command::Check(check) if check.diff => false,
+            Command::Check(check) => check
+                .clone()
+                .may_fix(self.global_options.clone())
+                .unwrap_or(true),
+            _ => false,
+        }
+    }
+}
+
+impl CheckCommand {
+    fn may_fix(self, global_options: GlobalConfigArgs) -> anyhow::Result<bool> {
+        let (cli, config) = self.partition(global_options)?;
+        let root = crate::resolve::resolve(&config, cli.stdin_filename.as_deref())?;
+        Ok(root.project.settings.fix || root.project.settings.fix_only)
     }
 }
 
@@ -692,9 +736,14 @@ pub struct ConfigArguments {
     /// These overrides take precedence over all configuration files,
     /// and also over all overrides specified using any `--config "KEY=VALUE"` flags.
     per_flag_overrides: ExplicitConfigOverrides,
+    listing: Option<Arc<dyn Listing>>,
 }
 
 impl ConfigArguments {
+    pub(crate) fn listing(&self) -> Option<&dyn Listing> {
+        self.listing.as_deref()
+    }
+
     pub(crate) fn script_configuration(&self) -> ScriptConfiguration {
         if self.isolated || self.config_file.is_some() {
             ScriptConfiguration::Disabled
@@ -723,7 +772,7 @@ impl ConfigArguments {
         global_options: GlobalConfigArgs,
         per_flag_overrides: ExplicitConfigOverrides,
     ) -> anyhow::Result<Self> {
-        let (log_level, config_options, isolated) = global_options.partition();
+        let (log_level, config_options, isolated, listing) = global_options.partition();
         let mut config_file: Option<PathBuf> = None;
         let mut overrides = Configuration::default();
 
@@ -772,6 +821,7 @@ You cannot specify more than one configuration file on the command line.
             config_file,
             overrides,
             per_flag_overrides,
+            listing,
         })
     }
 }

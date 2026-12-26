@@ -249,6 +249,7 @@ fn found(
             end_line: finding.line,
             end_column: last_shown(finding.line, finding.column).unwrap_or(finding.end_column),
             message: finding.message,
+            has_fix: false,
             fixes: Vec::new(),
         })
         .collect()

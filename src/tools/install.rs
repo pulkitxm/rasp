@@ -425,7 +425,8 @@ impl Transfer<'_> {
             }
         };
         std::thread::scope(|scope| {
-            let others: Vec<_> = (1..workers).map(|_| scope.spawn(work)).collect();
+            let start = |_| std::thread::Builder::new().spawn_scoped(scope, work).ok();
+            let others: Vec<_> = (1..workers).map_while(start).collect();
             let mut result = match first {
                 Some((block, response, slot)) => {
                     let result = self

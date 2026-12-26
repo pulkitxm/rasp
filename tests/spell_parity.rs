@@ -319,7 +319,8 @@ fn rasp_corrections(dir: &Path) -> BTreeMap<(String, u64), String> {
         .iter()
         .map(|diagnostic| {
             let path = diagnostic["path"].as_str().unwrap().to_owned();
-            let message = diagnostic["message"].as_str().unwrap().to_owned();
+            let message = diagnostic["message"].as_str().unwrap();
+            let message = message.split(" (not fixed").next().unwrap().to_owned();
             ((path, diagnostic["line"].as_u64().unwrap()), message)
         })
         .collect()
@@ -433,13 +434,18 @@ fn the_default_locale_holds_for_every_type_the_config_does_not_name() {
             typos_findings(&binary, dir.path(), &[]),
             "{config}"
         );
-        let misspelt = ["favo", "rit\n"].concat();
+        let misspelt = ["// we saw the organz", "iation in the house here\n"].concat();
+        let spelt = if *fixed == british {
+            ["organ", "isation"]
+        } else {
+            ["organ", "ization"]
+        };
         std::fs::write(dir.path().join("us/a.go"), misspelt).unwrap();
         for _ in 0..2 {
             drop(rasp_findings(dir.path(), &["--fix"]));
             assert_eq!(
                 std::fs::read_to_string(dir.path().join("us/a.go")).unwrap(),
-                format!("{}\n", fixed.split(' ').next().unwrap()),
+                format!("// we saw the {} in the house here\n", spelt.concat()),
                 "{config}"
             );
         }

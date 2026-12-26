@@ -260,3 +260,92 @@ fn thousands_of_excluded_files_stay_out_of_ruff() {
     assert!(!text.contains("_pb2"), "{text}");
     assert!(!text.contains("_gen"), "{text}");
 }
+
+#[test]
+fn every_ruff_config_that_ruff_reads_counts_when_its_folder_is_excluded_above() {
+    for (root, files, found) in [
+        (
+            "exclude = [\"docs\"]\n",
+            [
+                ("dist/ruff.toml", "line-length = 50\n"),
+                ("dist/a.py", "import os\n"),
+            ],
+            "F401",
+        ),
+        (
+            "extend-exclude = [\"skipped\"]\n",
+            [
+                ("pkg/skipped/sub/ruff.toml", "lint.select = [\"E711\"]\n"),
+                ("pkg/skipped/sub/a.py", "x = 1\nprint(x == None)\n"),
+            ],
+            "E711",
+        ),
+    ] {
+        let dir = project();
+        let write = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("ruff.toml", root);
+        write("pkg/ruff.toml", "line-length = 60\n");
+        for (name, text) in files {
+            write(name, text);
+        }
+        let (shown, code) = rasp(dir.path(), &["lint", "--no-fix"]);
+        let line = |line: &str| line.contains(found) && line.contains(files[1].0);
+        let (json, _) = rasp(
+            dir.path(),
+            &["lint", "--no-fix", "--output-format", "concise"],
+        );
+        assert!(json.lines().any(line), "{shown}\n{json}");
+        assert_eq!(code, Some(1), "{shown}");
+    }
+}
+
+#[test]
+fn a_path_that_is_spelled_in_another_way_keeps_the_rules_for_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("src/gen")).unwrap();
+    std::fs::write(
+        dir.path().join("ruff.toml"),
+        "extend-exclude = [\"src/gen\"]\n[lint.per-file-ignores]\n\"src/c.py\" = [\"F401\"]\n",
+    )
+    .unwrap();
+    for file in ["src/a.py", "src/c.py", "src/gen/b.py"] {
+        std::fs::write(dir.path().join(file), "import os\n").unwrap();
+    }
+    for (folder, target) in [
+        ("", "src"),
+        ("", "./src"),
+        ("", "src//"),
+        ("", "."),
+        ("src", "."),
+        ("src", "../src"),
+    ] {
+        let args = ["lint", "--no-fix", "--output-format", "concise", target];
+        let (shown, code) = rasp(&dir.path().join(folder), &args);
+        assert_eq!(shown.matches("F401").count(), 1, "{target}: {shown}");
+        assert_eq!(code, Some(1), "{target}: {shown}");
+    }
+}
+
+#[test]
+fn a_warning_about_a_config_is_said_when_a_folder_that_ruff_skips_holds_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("ruff.toml", "line-length = 80\n"),
+        ("outer/ruff.toml", "extend-exclude = [\"skipme\"]\n"),
+        ("outer/a.py", "x = 1\n"),
+        ("outer/skipme/ruff.toml", "lint.select = [\"D211\"]\n"),
+        ("outer/skipme/a.py", "x = 1\n"),
+        ("zed/ruff.toml", "lint.select = [\"D211\"]\n"),
+        ("zed/a.py", "x = 1\n"),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let (shown, _) = rasp(dir.path(), &["lint", "--no-fix", "--extend-select", "D203"]);
+    assert_eq!(shown.matches("are incompatible").count(), 1, "{shown}");
+}

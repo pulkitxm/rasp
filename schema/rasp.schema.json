@@ -40,6 +40,12 @@
     "agents": {
       "$ref": "#/$defs/Agents"
     },
+    "ci": {
+      "$ref": "#/$defs/CiConfig"
+    },
+    "fix": {
+      "$ref": "#/$defs/FixConfig"
+    },
     "fmt": {
       "$ref": "#/$defs/FmtConfig"
     },
@@ -272,6 +278,46 @@
           "default": true
         }
       }
+    },
+    "CiConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "record": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "FixConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "include": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Category"
+          }
+        }
+      }
+    },
+    "Category": {
+      "type": "string",
+      "enum": [
+        "migrations",
+        "snapshots",
+        "fixtures",
+        "generated",
+        "licences",
+        "minified"
+      ]
     },
     "FmtConfig": {
       "type": "object",
@@ -2016,11 +2062,30 @@
             "null"
           ]
         },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "run": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "shell": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shell"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "setup": {
+          "type": "boolean"
         },
         "step": {
           "anyOf": [
@@ -2052,6 +2117,9 @@
           ]
         },
         "outputs": {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        "creates": {
           "$ref": "#/$defs/OneOrMany"
         },
         "cache": {
@@ -2086,6 +2154,14 @@
           ]
         }
       }
+    },
+    "Shell": {
+      "type": "string",
+      "enum": [
+        "sh",
+        "bash",
+        "pwsh"
+      ]
     },
     "Step": {
       "type": "string",

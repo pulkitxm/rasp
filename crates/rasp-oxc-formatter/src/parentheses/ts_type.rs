@@ -1,5 +1,6 @@
+use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use super::NeedsParentheses;
 use crate::{
@@ -13,7 +14,7 @@ use crate::{
 /// `(| number)[]`) don't exist — the parser unwraps them. In oxc's AST, they do exist, so inner
 /// types need to "see through" them when checking `needs_parentheses` to get the correct parent
 /// context.
-fn effective_parent<'b, 'a>(parent: &'b AstNodes<'b, 'a>) -> &'b AstNodes<'b, 'a> {
+pub fn effective_parent<'b, 'a>(parent: &'b AstNodes<'b, 'a>) -> &'b AstNodes<'b, 'a> {
     match parent {
         AstNodes::TSUnionType(union) if union.types.len() <= 1 => effective_parent(union.parent()),
         AstNodes::TSIntersectionType(intersection) if intersection.types.len() <= 1 => {
@@ -44,7 +45,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSType<'_>> {
 
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSFunctionType<'_>> {
     #[inline]
-    fn needs_parentheses(&self, _f: &JsFormatter<'_, '_>) -> bool {
+    fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
         let parent = effective_parent(self.parent());
 
         // TSFunctionType needs parens when used as an arrow function's return type
@@ -81,7 +82,12 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSFunctionType<'_>> {
             return true;
         }
 
-        function_like_type_needs_parentheses(self.span(), parent, Some(&self.return_type))
+        function_like_type_needs_parentheses(self.span(), parent)
+            || FunctionLike::from(self.as_ref()).needs_parentheses_behind_extends(
+                self.span(),
+                parent,
+                f,
+            )
     }
 }
 
@@ -100,12 +106,14 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSInferType<'_>> {
 
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSConstructorType<'_>> {
     #[inline]
-    fn needs_parentheses(&self, _f: &JsFormatter<'_, '_>) -> bool {
-        function_like_type_needs_parentheses(
-            self.span(),
-            effective_parent(self.parent()),
-            Some(&self.return_type),
-        )
+    fn needs_parentheses(&self, f: &JsFormatter<'_, '_>) -> bool {
+        let parent = effective_parent(self.parent());
+        function_like_type_needs_parentheses(self.span(), parent)
+            || FunctionLike::from(self.as_ref()).needs_parentheses_behind_extends(
+                self.span(),
+                parent,
+                f,
+            )
     }
 }
 
@@ -124,6 +132,168 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSUnionType<'_>> {
     }
 }
 
+/// The parts that a function type and a constructor type share
+struct FunctionLike<'t, 'a> {
+    this_param: Option<&'t TSThisParameter<'a>>,
+    params: &'t FormalParameters<'a>,
+    type_parameters: Option<&'t TSTypeParameterDeclaration<'a>>,
+    returned: &'t TSType<'a>,
+}
+
+impl<'t, 'a> From<&'t TSFunctionType<'a>> for FunctionLike<'t, 'a> {
+    fn from(function: &'t TSFunctionType<'a>) -> Self {
+        Self {
+            this_param: function.this_param.as_deref(),
+            params: &function.params,
+            type_parameters: function.type_parameters.as_deref(),
+            returned: &function.return_type.type_annotation,
+        }
+    }
+}
+
+impl<'t, 'a> From<&'t TSConstructorType<'a>> for FunctionLike<'t, 'a> {
+    fn from(constructor: &'t TSConstructorType<'a>) -> Self {
+        Self {
+            this_param: None,
+            params: &constructor.params,
+            type_parameters: constructor.type_parameters.as_deref(),
+            returned: &constructor.return_type.type_annotation,
+        }
+    }
+}
+
+impl FunctionLike<'_, '_> {
+    /// TypeScript reads no conditional type behind the `extends` of a conditional type and of an `infer`:
+    /// - `A extends ((a: B extends C ? 1 : 2) => D) ? 1 : 2`
+    /// - `A extends (() => infer U extends B) ? 1 : 2`, where the `?` would follow the constraint
+    fn needs_parentheses_behind_extends(
+        &self,
+        span: Span,
+        parent: &AstNodes<'_, '_>,
+        f: &JsFormatter<'_, '_>,
+    ) -> bool {
+        let (start, is_before_question_mark) = match parent {
+            AstNodes::TSConditionalType(conditional) if is_extends_type(span, parent) => {
+                (conditional.check_type.span().end, true)
+            }
+            AstNodes::TSTypeParameter(parameter)
+                if parameter
+                    .constraint
+                    .as_ref()
+                    .is_some_and(|constraint| constraint.span().contains_inclusive(span)) =>
+            {
+                let AstNodes::TSInferType(infer) = parameter.parent() else {
+                    return false;
+                };
+                (infer.span.start, is_extends_type(infer.span, effective_parent(infer.parent())))
+            }
+            _ => return false,
+        };
+        let needs_parentheses = |is_verbatim| {
+            self.holds_bare_conditional(is_verbatim)
+                || (is_before_question_mark && ends_in_constraint(self.returned, is_verbatim))
+        };
+        needs_parentheses(false)
+            || (holds_ignore_comment(start, span, f) && needs_parentheses(true))
+    }
+
+    /// Whether a conditional type stands right in the parameters, or in those of a function type that is
+    /// the type of a parameter itself.
+    fn holds_bare_conditional(&self, is_verbatim: bool) -> bool {
+        let is_annotated = |annotation: Option<&TSTypeAnnotation<'_>>| {
+            annotation.is_some_and(|annotation| {
+                reads_bare_conditional(&annotation.type_annotation, is_verbatim)
+            })
+        };
+        self.this_param.is_some_and(|this| is_annotated(this.type_annotation.as_deref()))
+            || self.params.items.iter().any(|item| is_annotated(item.type_annotation.as_deref()))
+            || self
+                .params
+                .rest
+                .as_ref()
+                .is_some_and(|rest| is_annotated(rest.type_annotation.as_deref()))
+            || self.type_parameters.is_some_and(|declaration| {
+                declaration.params.iter().any(|parameter| {
+                    parameter
+                        .default
+                        .as_ref()
+                        .is_some_and(|default| reads_bare_conditional(default, is_verbatim))
+                        // A conditional type as the constraint itself prints its own parentheses
+                        || parameter.constraint.as_ref().is_some_and(|constraint| {
+                            (is_verbatim || !matches!(constraint, TSType::TSConditionalType(_)))
+                                && reads_bare_conditional(constraint, is_verbatim)
+                        })
+                })
+            })
+    }
+}
+
+/// Whether a part of the type at `span` can print as the source has it, without the parentheses that the formatter adds.
+/// `start` is where the comments in front of the type can start.
+fn holds_ignore_comment(start: u32, span: Span, f: &JsFormatter<'_, '_>) -> bool {
+    let comments = f.context().comments();
+    comments
+        .all_comments_in_range(start, span.end)
+        .any(|comment| comments.is_suppression_comment(comment))
+        || comments.has_any_trailing_suppression_comment(span.end)
+}
+
+fn reads_bare_conditional(ty: &TSType<'_>, is_verbatim: bool) -> bool {
+    match without_lone_operator(ty) {
+        TSType::TSConditionalType(_) => true,
+        TSType::TSFunctionType(function) => {
+            FunctionLike::from(&**function).holds_bare_conditional(is_verbatim)
+        }
+        TSType::TSConstructorType(constructor) => {
+            FunctionLike::from(&**constructor).holds_bare_conditional(is_verbatim)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the last type that `returned` prints is an `infer U extends X` without parentheses,
+/// also behind `x is` and in the function types that it returns.
+/// The `?` of a conditional type can't follow it.
+fn ends_in_constraint(mut returned: &TSType<'_>, is_verbatim: bool) -> bool {
+    loop {
+        returned = match without_lone_operator(returned) {
+            TSType::TSInferType(infer) => return infer.type_parameter.constraint.is_some(),
+            TSType::TSConditionalType(conditional) => &conditional.false_type,
+            TSType::TSFunctionType(function) => &function.return_type.type_annotation,
+            TSType::TSConstructorType(constructor) => &constructor.return_type.type_annotation,
+            TSType::TSTypePredicate(predicate) => match &predicate.type_annotation {
+                Some(named) => &named.type_annotation,
+                None => return false,
+            },
+            // The formatter puts parentheses around an `infer` with a constraint in these
+            TSType::TSUnionType(union) if is_verbatim => &union.types[union.types.len() - 1],
+            TSType::TSIntersectionType(intersection) if is_verbatim => {
+                &intersection.types[intersection.types.len() - 1]
+            }
+            TSType::TSTypeOperatorType(operator) if is_verbatim => &operator.type_annotation,
+            _ => return false,
+        };
+    }
+}
+
+/// A union or an intersection of one member prints only the member
+fn without_lone_operator<'t, 'a>(mut ty: &'t TSType<'a>) -> &'t TSType<'a> {
+    loop {
+        ty = match ty {
+            TSType::TSUnionType(union) if union.types.len() == 1 => &union.types[0],
+            TSType::TSIntersectionType(intersection) if intersection.types.len() == 1 => {
+                &intersection.types[0]
+            }
+            _ => return ty,
+        };
+    }
+}
+
+fn is_extends_type(span: Span, parent: &AstNodes<'_, '_>) -> bool {
+    matches!(parent, AstNodes::TSConditionalType(conditional)
+        if conditional.extends_type.span().contains_inclusive(span))
+}
+
 /// Returns `true` if a function-like TS type (TSFunctionType, TSConstructorType)
 /// needs parentheses based on their parent context.
 ///
@@ -132,34 +302,11 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSUnionType<'_>> {
 /// while `TSConstructorType` does not (the `new` keyword is unambiguous).
 ///
 /// Ported from Biome's function_like_type_needs_parentheses
-fn function_like_type_needs_parentheses<'a>(
-    span: Span,
-    parent: &'a AstNodes<'_, 'a>,
-    return_type: Option<&'a TSTypeAnnotation<'a>>,
-) -> bool {
+fn function_like_type_needs_parentheses<'a>(span: Span, parent: &'a AstNodes<'_, 'a>) -> bool {
     match parent {
-        // In conditional types
+        // The operand in front of `extends`, see [`FunctionLike`] for the one behind it
         AstNodes::TSConditionalType(conditional) => {
-            let is_check_type = conditional.check_type().span() == span;
-            if is_check_type {
-                return true;
-            }
-
-            let is_extends_type = conditional.extends_type().span() == span;
-            if is_extends_type {
-                // Need parentheses if the return type, or the type that a predicate names, is TSInferType with constraint
-                let returned = return_type.and_then(|it| match &it.type_annotation {
-                    TSType::TSTypePredicate(predicate) => {
-                        predicate.type_annotation.as_ref().map(|it| &it.type_annotation)
-                    }
-                    returned => Some(returned),
-                });
-                return matches!(
-                    returned,
-                    Some(TSType::TSInferType(infer)) if infer.type_parameter.constraint.is_some()
-                );
-            }
-            false
+            conditional.check_type().span().contains_inclusive(span)
         }
         AstNodes::TSUnionType(union) => union.types.len() > 1,
         AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,
@@ -176,8 +323,12 @@ fn operator_type_or_higher_needs_parens(span: Span, parent: &AstNodes) -> bool {
         | AstNodes::TSTypeOperator(_)
         | AstNodes::TSRestType(_)
         | AstNodes::TSOptionalType(_) => true,
+        // `[A | (infer B)?]`, where the last member of a union takes the `?`
+        AstNodes::JSDocNullableType(nullable) => nullable.postfix,
         // Indexed access requires parens if this is the object type
-        AstNodes::TSIndexedAccessType(indexed) => indexed.object_type.span() == span,
+        AstNodes::TSIndexedAccessType(indexed) => {
+            indexed.object_type.span().contains_inclusive(span)
+        }
         _ => false,
     }
 }
@@ -196,18 +347,77 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSIntersectionType<'_>> {
     }
 }
 
+/// Whether a suppressed type needs parentheses.
+/// A union of one member keeps its `|` when it prints verbatim, so it is not transparent there:
+/// `X | (| Y)` and `(| keyof A)[]` keep the parentheses that they have in the source.
+pub fn suppressed_type_needs_parentheses(
+    ty: &AstNode<'_, '_, TSType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    match ty.as_kind() {
+        AstNodeKind::TSUnionType(union) => suppressed_union_needs_parentheses(&union, f),
+        AstNodeKind::TSIntersectionType(intersection) => {
+            suppressed_intersection_needs_parentheses(&intersection, f)
+        }
+        _ => ty.needs_parentheses(f),
+    }
+}
+
+/// See [`suppressed_type_needs_parentheses`].
+pub fn suppressed_union_needs_parentheses(
+    union: &AstNode<'_, '_, TSUnionType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    if union.types.len() != 1 {
+        return union.needs_parentheses(f);
+    }
+    matches!(effective_parent(union.parent()), AstNodes::TSUnionType(_))
+        || sole_member_needs_parentheses(&union.types(), union.span, union.parent(), f)
+}
+
+/// See [`suppressed_type_needs_parentheses`].
+pub fn suppressed_intersection_needs_parentheses(
+    intersection: &AstNode<'_, '_, TSIntersectionType<'_>>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    if intersection.types.len() != 1 {
+        return intersection.needs_parentheses(f);
+    }
+    let types = intersection.types();
+    sole_member_needs_parentheses(&types, intersection.span, intersection.parent(), f)
+}
+
+fn sole_member_needs_parentheses(
+    types: &AstNode<'_, '_, ArenaVec<'_, TSType<'_>>>,
+    span: Span,
+    parent: &AstNodes<'_, '_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    match effective_parent(parent) {
+        AstNodes::TSIntersectionType(_) => true,
+        AstNodes::TSRestType(_) => false,
+        parent => {
+            operator_type_or_higher_needs_parens(span, parent)
+                || types.iter().any(|member| {
+                    member.span().end == span.end && suppressed_type_needs_parentheses(&member, f)
+                })
+        }
+    }
+}
+
 impl NeedsParentheses<'_> for AstNode<'_, '_, TSConditionalType<'_>> {
     fn needs_parentheses(&self, _f: &JsFormatter<'_, '_>) -> bool {
         let parent = effective_parent(self.parent());
         match parent {
             AstNodes::TSConditionalType(ty) => {
-                ty.extends_type().span() == self.span() || ty.check_type().span() == self.span()
+                ty.extends_type().span().contains_inclusive(self.span())
+                    || ty.check_type().span().contains_inclusive(self.span())
             }
             // A conditional type is not allowed bare in a type parameter's constraint position:
             // `<T extends (A extends B ? C : D)>` requires the parentheses.
             // The default position (`= ...`) does not.
             AstNodes::TSTypeParameter(param) => {
-                param.constraint().is_some_and(|c| c.span() == self.span())
+                param.constraint().is_some_and(|c| c.span().contains_inclusive(self.span()))
             }
             AstNodes::TSUnionType(union) => union.types.len() > 1,
             AstNodes::TSIntersectionType(intersection) => intersection.types.len() > 1,
@@ -238,7 +448,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSTypeQuery<'_>> {
             AstNodes::TSIndexedAccessType(indexed) => {
                 // The typeof operator only needs parens if it's the object of the indexed access.
                 // If it's the index_type, then the braces already act as the visual precedence.
-                indexed.object_type().span() == self.span()
+                indexed.object_type().span().contains_inclusive(self.span())
             }
             _ => false,
         }

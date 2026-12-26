@@ -55,8 +55,15 @@ pub(super) fn settings(path: &Path) -> Result<Settings> {
     check(&settings)?;
     if !sets_dialect(&settings) {
         let configured = dialect::configured(path)?;
-        let found = configured.map_or_else(|| dialect::of_sqlfluff(path), |set| Ok(Some(set)));
-        if let Some(dialect) = found? {
+        let written = dialect::of_sqlfluff(path);
+        let found = if configured.is_some() {
+            let first = written.ok().flatten();
+            let first = first.filter(|written| written.is_in_a_file_of_sqruff);
+            first.map(|written| written.dialect).or(configured)
+        } else {
+            written?.map(|written| written.dialect)
+        };
+        if let Some(dialect) = found {
             set_dialect(&mut settings, dialect);
         }
     }

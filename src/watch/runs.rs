@@ -116,6 +116,11 @@ fn said(stderr: &[u8]) -> Said {
             } else {
                 said.notes.push(note.to_owned());
             }
+        } else if let Some(left) = line
+            .strip_prefix("note: ")
+            .filter(|note| note.starts_with(crate::keep::NOT_CHANGED))
+        {
+            said.notes.push(left.to_owned());
         } else if let Some(error) = line
             .strip_prefix("rasp: ")
             .or_else(|| line.strip_prefix("error: "))
@@ -328,11 +333,12 @@ impl Runner<'_> {
 
     pub(super) fn format(&self, files: &BTreeSet<PathBuf>) -> Option<Vec<Failure>> {
         let covered = covers(Target::Files(files), self.root);
-        let failure = |message: String| Failure {
+        let told = |message: String, certain: bool| Failure {
             message,
-            certain: true,
+            certain,
             files: covered.clone(),
         };
+        let failure = |message: String| told(message, true);
         let picked = self.picked(files)?;
         if picked.is_empty() {
             return Some(Vec::new());
@@ -346,13 +352,23 @@ impl Runner<'_> {
             Ok(finished) => {
                 let finished = finished?;
                 let said = said(&finished.stderr);
-                if finished.status.success() {
+                let left: Vec<Failure> = said
+                    .notes
+                    .into_iter()
+                    .filter(|note| note.starts_with(crate::keep::NOT_CHANGED))
+                    .map(|note| told(note, false))
+                    .collect();
+                let has_left = finished.status.code() == Some(1) && !left.is_empty();
+                let failed: Vec<Failure> = if finished.status.success() {
                     said.unread.into_iter().map(failure).collect()
-                } else if said.errors.is_empty() {
-                    vec![failure(broken("fmt", &finished, &[]))]
-                } else {
+                } else if !said.errors.is_empty() {
                     said.errors.into_iter().map(failure).collect()
-                }
+                } else if has_left {
+                    Vec::new()
+                } else {
+                    vec![failure(broken("fmt", &finished, &[]))]
+                };
+                failed.into_iter().chain(left).collect()
             }
         })
     }

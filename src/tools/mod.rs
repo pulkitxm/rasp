@@ -7,12 +7,14 @@ mod checkstyle_config;
 mod checkstyle_report;
 pub(crate) mod dart;
 mod dart_fix;
+mod dart_packages;
 mod dart_runs;
 mod docker;
 pub(crate) mod golang;
 mod infra;
 mod install;
 pub(crate) mod java;
+mod java_inputs;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
 mod links;
@@ -40,11 +42,13 @@ mod python_steps;
 pub(crate) mod rubocop;
 pub(crate) mod ruby;
 mod ruby_follow;
+mod ruby_loads;
 pub(crate) mod rust;
 mod rust_modules;
 mod rust_scope;
 pub(crate) mod rustfmt;
 pub(crate) mod shell;
+mod shell_links;
 mod shell_places;
 mod shell_scripts;
 mod shell_sources;
@@ -310,6 +314,12 @@ pub(crate) struct FixFailure {
     reason: String,
 }
 
+impl FixFailure {
+    pub(crate) const fn new(tool: &'static str, reason: String) -> Self {
+        Self { tool, reason }
+    }
+}
+
 impl Linter {
     pub(crate) const fn is_built_in(self) -> bool {
         matches!(self, Self::Hadolint | Self::Actionlint)
@@ -364,6 +374,7 @@ pub(crate) struct Found {
     pub(crate) end_line: usize,
     pub(crate) end_column: usize,
     pub(crate) message: String,
+    pub(crate) has_fix: bool,
     pub(crate) fixes: Vec<Fix>,
 }
 
@@ -426,6 +437,13 @@ impl Fixed {
     pub(crate) fn save(&mut self, files: impl IntoIterator<Item = Corrected>) {
         let writers = crate::write::writers();
         for file in files.into_iter().filter(|file| file.before != file.after) {
+            let (before, after) = (file.before.as_ref(), file.after.as_ref());
+            if let Some(error) =
+                engine::refusal(&file.path, before, after, crate::keep::Change::Content)
+            {
+                self.fail(engine::Unsaved::new(&file.path, error));
+                continue;
+            }
             self.files += 1;
             writers.update(&file.path, file.before, file.after);
         }
@@ -443,7 +461,7 @@ impl Fixed {
         self.notes.push(note);
     }
 
-    fn join(&mut self, other: Self) {
+    fn absorb(&mut self, other: Self) {
         self.files += other.files;
         self.failures.extend(other.failures);
         self.notes.extend(other.notes);
@@ -550,6 +568,16 @@ pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str
 }
 
 #[cfg(feature = "sql")]
+pub(crate) fn reads_neighbours(path: &Path) -> bool {
+    sql::is_sql(&path.to_string_lossy())
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) const fn reads_neighbours(_: &Path) -> bool {
+    false
+}
+
+#[cfg(feature = "sql")]
 pub(crate) fn settle(path: &Path, text: &str) -> Result<Settled> {
     sql::settle(path, text)
 }
@@ -609,7 +637,8 @@ fn format_groups<K: Ord + Copy + Sync>(
                 .get(*at)
                 .is_some_and(|(_, text)| text.len() > LARGE_FILE)
         };
-        let (large, small): (Vec<usize>, Vec<usize>) = members.into_iter().partition(is_large);
+        let (large, mut small): (Vec<usize>, Vec<usize>) = members.into_iter().partition(is_large);
+        small.sort_by_key(|at| std::cmp::Reverse(files.get(*at).map(|(_, text)| text.len())));
         let parts: Vec<Vec<usize>> = large
             .into_iter()
             .map(|at| vec![at])
@@ -708,6 +737,14 @@ pub(crate) fn format_all(
 
 pub(crate) fn is_built_in(path: &Path) -> bool {
     linter(path).is_some_and(Linter::is_built_in)
+}
+
+pub(crate) fn has_unusable_name(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        name.to_str().is_none()
+            && linter(Path::new(name.to_string_lossy().as_ref()))
+                .is_some_and(|linter| linter != Linter::Lychee)
+    })
 }
 
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
@@ -944,7 +981,7 @@ impl<'a> Plans<'a> {
         if let Some(plan) = known.get(home.key()) {
             return Ok(Arc::clone(plan));
         }
-        let plan = Arc::new(Plan::new(&home.config, &[])?);
+        let plan = Arc::new(Plan::new(home, &[])?);
         drop(known.insert(home.key().to_path_buf(), Arc::clone(&plan)));
         drop(known);
         Ok(plan)
@@ -1068,7 +1105,9 @@ impl<'a> Lintable<'a> {
                 .map(|file| Skipped::new(&relative(file), crate::skipped::TURNED_OFF)),
         );
         if linter == Linter::Shellcheck && !files.is_empty() {
-            off.retain(|file| std::fs::File::open(file).is_ok());
+            off.retain(|file| {
+                rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).is_ok()
+            });
             self.only_sourced.extend(off.iter().map(relative));
             files.append(&mut off);
             files.sort();
@@ -1134,16 +1173,30 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
     let mut collected = Collected::default();
     let shares = selected(root, lintable, &mut collected);
     let mut prepared = BTreeMap::new();
+    let mut java_rules: BTreeMap<&(Linter, String), checkstyle_config::Prepared> = BTreeMap::new();
     let mut left_out: BTreeMap<&(Linter, String), Vec<Skipped>> = BTreeMap::new();
     let mut work = Vec::new();
     for (share, home, files) in shares {
         let (linter, settings) = share;
         let online =
             *linter == Linter::Lychee && (options.online || home.config.lint.links.online());
-        let mut ready = if options.fix || online {
-            lint_cache::Prepared::uncached(files)
+        if *linter == Linter::Java
+            && let Ok(rules) = java::rules(root, &home.config.lint.java)
+        {
+            drop(java_rules.insert(share, rules));
+        }
+        let key = if options.fix || online || crate::cache::disabled() {
+            None
+        } else if *linter == Linter::Java {
+            java_rules
+                .get(share)
+                .and_then(|rules| java_inputs::key(root, &home.config.lint.java, rules))
         } else {
-            lint_cache::prepare(root, *linter, files, &lintable.settings(*linter, settings))
+            Some(tool_key::Key::new(lintable.settings(*linter, settings)))
+        };
+        let mut ready = match key {
+            Some(key) => lint_cache::prepare(root, *linter, files, key),
+            None => lint_cache::Prepared::uncached(files),
         };
         collected.found.append(&mut ready.hits);
         for failure in ready.failed.drain(..) {
@@ -1162,19 +1215,21 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
         }
         drop(prepared.insert(share, ready));
     }
-    managed::prefetch(work.iter().flat_map(|((linter, _), home, files, _)| {
-        linter_tools(*linter, root, &home.config, files)
+    managed::prefetch(work.iter().flat_map(|(share, home, files, _)| {
+        let rules = java_rules.get(share);
+        linter_tools(share.0, &home.config, files, rules)
     }));
     let engines: Vec<_> = work
         .iter()
         .map(|(share, home, files, _)| (*share, *home, files.clone()))
         .collect();
-    let results = run_bounded(work, jobs, |((linter, _), home, files, track)| {
+    let results = run_bounded(work, jobs, |(share, home, files, track)| {
+        let linter = &share.0;
         let timer = crate::timings::Timer::start();
-        let linted = if *linter == Linter::Actionlint {
-            Ok(actions::lint(root, &files, &lintable.without_shellcheck))
-        } else {
-            run_linter(*linter, root, &home.config, &files, options, track)
+        let linted = match linter {
+            Linter::Actionlint => Ok(actions::lint(root, &files, &lintable.without_shellcheck)),
+            Linter::Java => java::lint(root, &files, &home.config.lint.java, java_rules.get(share)),
+            _ => run_linter(*linter, root, &home.config, &files, options, track),
         };
         timer.engine(linter.tool(), files.len());
         linted
@@ -1242,11 +1297,11 @@ const TEXT_ONLY: &[Linter] = &[
 fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     let reports_bytes = linter == Linter::Dart && dart::available();
     let is_text = if TEXT_ONLY.contains(&linter) && !reports_bytes {
-        std::fs::read(file).map(|bytes| engine::decode(bytes).is_some())
+        rasp_write::read(file).map(|bytes| engine::decode(bytes).is_some())
     } else if linter == Linter::Mago {
-        std::fs::read(file).map(|bytes| !engine::is_binary(&bytes))
+        rasp_write::read(file).map(|bytes| php::is_wide(&bytes) || !engine::is_binary(&bytes))
     } else {
-        std::fs::File::open(file).map(|_| true)
+        rasp_write::once_a_file_is_free(|| std::fs::File::open(file)).map(|_| true)
     };
     let reason = match is_text {
         Ok(true) => return None,
@@ -1391,23 +1446,25 @@ where
     let workers = jobs.clamp(1, items.len().max(1));
     let queue = Mutex::new(items.into_iter().enumerate());
     let done = Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            drop(scope.spawn(|| {
-                loop {
-                    let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
-                    let Some((index, item)) = next else {
-                        break;
-                    };
-                    let result =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(item)));
-                    done.lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push((index, result));
-                }
-            }));
+    let run = || {
+        loop {
+            let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
+            let Some((index, item)) = next else {
+                break;
+            };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(item)));
+            done.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((index, result));
         }
+    };
+    let has_threads = std::thread::scope(|scope| {
+        let start = |_| std::thread::Builder::new().spawn_scoped(scope, run).ok();
+        (0..workers).map_while(start).count() > 0
     });
+    if !has_threads {
+        run();
+    }
     let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
     done.sort_unstable_by_key(|(index, _)| *index);
     done.into_iter().map(|(_, result)| result).collect()
@@ -1505,9 +1562,8 @@ fn run_linter(
         Linter::Buf => proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files, config.ruby),
-        Linter::Lychee | Linter::Actionlint => Ok(Vec::new().into()),
+        Linter::Lychee | Linter::Actionlint | Linter::Java => Ok(lint_cache::Linted::default()),
         Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
-        Linter::Java => java::lint(root, files, &config.lint.java),
         #[cfg(feature = "sql")]
         Linter::Sqruff => Ok(sql::lint(root, files)),
     }
@@ -1515,9 +1571,9 @@ fn run_linter(
 
 fn linter_tools(
     linter: Linter,
-    root: &Path,
     config: &Config,
     files: &[PathBuf],
+    java_rules: Option<&checkstyle_config::Prepared>,
 ) -> Vec<&'static managed::Tool> {
     match linter {
         Linter::Shellcheck
@@ -1529,7 +1585,8 @@ fn linter_tools(
         Linter::Mago => vec![&php::MAGO],
         Linter::Lychee => vec![&links::LYCHEE],
         Linter::ClangTidy => vec![&cfamily::CLANG_TIDY],
-        Linter::Java if kotlin::available() => java::linter_tool(root, &config.lint.java)
+        Linter::Java if kotlin::available() => java_rules
+            .map(|rules| java::linter_tool(&config.lint.java, rules))
             .into_iter()
             .collect(),
         _ => Vec::new(),
@@ -1544,6 +1601,147 @@ pub(crate) const fn formatter_tool(formatter: Formatter) -> Option<&'static mana
 }
 
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
+
+fn without_kept(mut shares: Shares) -> Shares {
+    for (_, files) in shares.values_mut() {
+        let is_open: Vec<bool> = files
+            .par_iter()
+            .map(|file| {
+                engine::read_bytes(file).is_none_or(|bytes| {
+                    let text = String::from_utf8_lossy(&bytes);
+                    crate::keep::of(file, &text, crate::keep::Change::Content).is_none()
+                })
+            })
+            .collect();
+        let mut is_open = is_open.into_iter();
+        files.retain(|_| is_open.next().unwrap_or(true));
+    }
+    shares
+}
+
+fn fixes_on_its_own(path: &Path) -> bool {
+    #[cfg(feature = "sql")]
+    if linter(path) == Some(Linter::Sqruff) {
+        return true;
+    }
+    matches!(
+        linter(path),
+        Some(
+            Linter::Clippy
+                | Linter::Swiftlint
+                | Linter::Ktlint
+                | Linter::Dart
+                | Linter::Mago
+                | Linter::Rubocop
+        )
+    )
+}
+
+fn ask_fixer(
+    root: &Path,
+    found: &mut [Found],
+    prefix: &str,
+    ask: impl Fn(&Path, &[PathBuf]) -> Result<BTreeSet<(String, String)>>,
+) {
+    let paths: HashSet<&str> = found
+        .iter()
+        .filter(|item| item.has_fix && item.rule.starts_with(prefix))
+        .map(|item| item.path.as_str())
+        .collect();
+    let refused: Vec<PathBuf> = paths
+        .into_iter()
+        .map(|rel| root.join(rel))
+        .filter(|path| {
+            let text = engine::read_bytes(path).and_then(engine::decode);
+            text.is_some_and(|text| {
+                crate::keep::of(path, &text, crate::keep::Change::Content).is_some()
+            })
+        })
+        .collect();
+    if refused.is_empty() {
+        return;
+    }
+    let Ok(made) = ask(root, &refused) else {
+        return;
+    };
+    let refused: HashSet<String> = refused
+        .iter()
+        .map(|path| engine::relative(root, path))
+        .collect();
+    for item in found {
+        if refused.contains(&item.path) && item.rule.starts_with(prefix) {
+            item.has_fix &= made.contains(&(item.path.clone(), item.rule.clone()));
+        }
+    }
+}
+
+fn by_ruby_settings(
+    files: &[PathBuf],
+    lenient: &BTreeSet<PathBuf>,
+) -> impl Iterator<Item = (Vec<PathBuf>, RubySettings)> {
+    let (lenient, strict): (Vec<_>, Vec<_>) = files
+        .iter()
+        .cloned()
+        .partition(|file| lenient.contains(file));
+    [(strict, false), (lenient, true)]
+        .into_iter()
+        .filter(|(files, _)| !files.is_empty())
+        .map(|(files, allow_unfollowed_settings)| {
+            let settings = RubySettings {
+                allow_unfollowed_settings,
+            };
+            (files, settings)
+        })
+}
+
+fn keep_found(root: &Path, found: &mut [Found], fix: bool, lenient_ruby: &BTreeSet<PathBuf>) {
+    use crate::keep::{Change, of};
+
+    if fix {
+        ask_fixer(root, found, "rubocop/", |root, files| {
+            let mut made = BTreeSet::new();
+            for (files, settings) in by_ruby_settings(files, lenient_ruby) {
+                made.extend(ruby::would_correct(root, &files, settings)?);
+            }
+            Ok(made)
+        });
+        ask_fixer(root, found, "swiftlint/", swift::would_correct);
+        ask_fixer(root, found, "dart/", dart::would_correct);
+    }
+    let could_change = |item: &Found| {
+        !item.fixes.is_empty() || fix && item.has_fix && fixes_on_its_own(&root.join(&item.path))
+    };
+    let paths: HashSet<&str> = found
+        .iter()
+        .filter(|item| could_change(item))
+        .map(|item| item.path.as_str())
+        .collect();
+    let known: HashMap<String, crate::keep::Keep> = paths
+        .into_par_iter()
+        .filter_map(|rel| {
+            let path = root.join(rel);
+            let bytes = engine::read_bytes(&path)?;
+            let listed = of(&path, &String::from_utf8_lossy(&bytes), Change::Content);
+            let keep = listed.or_else(|| {
+                let is_foreign = !fixes_on_its_own(&path) && engine::decode(bytes).is_none();
+                is_foreign.then_some(crate::keep::Keep::Foreign)
+            })?;
+            if fix {
+                crate::keep::note_left(&path, keep);
+            }
+            Some((rel.to_owned(), keep))
+        })
+        .collect();
+    for item in found {
+        let keep = known.get(&item.path).copied();
+        if let Some(keep) = keep
+            && could_change(item)
+        {
+            item.fixes.clear();
+            item.message = format!("{} ({})", item.message, keep.note());
+        }
+    }
+}
 
 fn digests(shares: &Shares) -> HashMap<PathBuf, u128> {
     shares
@@ -1570,8 +1768,8 @@ fn write_fixes(
             .or_default()
             .append(&mut item.fixes);
     }
-    let writers = crate::write::writers();
     let mut unsaved = Vec::new();
+    let mut updates = Vec::new();
     let mut counts: HashMap<PathBuf, usize> = HashMap::new();
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
@@ -1585,7 +1783,10 @@ fn write_fixes(
             Ok(text) => text,
         };
         let now = XxHash3_128::oneshot(text.as_bytes());
-        if before.get(&absolute).is_some_and(|digest| *digest != now) {
+        let Some(known) = before.get(&absolute) else {
+            continue;
+        };
+        if *known != now {
             unsaved.push((absolute, crate::write::changed()));
             continue;
         }
@@ -1593,9 +1794,18 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            writers.update(&absolute, text, updated);
+            let content = crate::keep::Change::Content;
+            if let Some(keep) = crate::keep::refused(&absolute, &text, &updated, content) {
+                crate::keep::note_left(&absolute, keep);
+                continue;
+            }
+            updates.push((absolute.clone(), text, updated));
             _ = counts.insert(absolute, count);
         }
+    }
+    let writers = crate::write::writers();
+    for (path, text, updated) in updates {
+        writers.update(&path, text, updated);
     }
     let failed = writers.finish().into_iter();
     unsaved.extend(failed.map(|failed| (failed.path, failed.error)));
@@ -1630,18 +1840,9 @@ fn run_fixers(
         }),
         (Linter::Mago, &php::fix),
         (Linter::Rubocop, &|root, files| {
-            let (lenient, strict): (Vec<_>, Vec<_>) = files
-                .iter()
-                .cloned()
-                .partition(|file| lenient_ruby.contains(file));
             let mut fixed = Fixed::default();
-            for (files, allow_unfollowed_settings) in [(strict, false), (lenient, true)] {
-                if !files.is_empty() {
-                    let settings = RubySettings {
-                        allow_unfollowed_settings,
-                    };
-                    fixed.join(ruby::fix(root, &files, settings));
-                }
+            for (files, settings) in by_ruby_settings(files, lenient_ruby) {
+                fixed.absorb(ruby::fix(root, &files, settings));
             }
             fixed
         }),
@@ -1670,13 +1871,19 @@ fn run_fixers(
 }
 
 fn add_unfixed(unfixed: Vec<EngineFailure>, failures: &mut Vec<EngineFailure>) {
-    let broken: Vec<Linter> = failures.iter().map(|(linter, _)| *linter).collect();
+    let broken: Vec<(Linter, String)> = failures
+        .iter()
+        .map(|(linter, error)| (*linter, error.to_string()))
+        .collect();
     for (linter, error) in unfixed {
         if error.is::<engine::Unsaved>() || error.is::<FileFailure>() || is_refused_fix(&error) {
             failures.push((linter, error));
             continue;
         }
-        if broken.contains(&linter) && !error.is::<crate::child::Stopped>() {
+        let is_told = broken.iter().any(|(broken, reason)| {
+            *broken == linter && (linter != Linter::Rubocop || rubocop::tells(reason, &error))
+        });
+        if is_told && !error.is::<crate::child::Stopped>() {
             continue;
         }
         let error = if error.is::<managed::NotInstalled>() {
@@ -1764,6 +1971,7 @@ pub(crate) fn lint(
     options: LintOptions,
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let (fix, started) = (options.fix, Instant::now());
+    rasp_write::start_workers(None)?;
     let plans = Plans::new(root, tree);
     #[cfg(feature = "sql")]
     let (off, files) = sql::turned_off(&plans, files)?;
@@ -1773,29 +1981,30 @@ pub(crate) fn lint(
     files.extend(off);
     let files = &files;
     let lintable = Lintable::new(&plans, files)?;
+    let wanted = if fix {
+        without_kept(lintable.shares.clone())
+    } else {
+        Shares::new()
+    };
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
+    let lenient_ruby = if fix {
+        lenient_ruby(root, tree, files)?
+    } else {
+        BTreeSet::new()
+    };
     if fix {
-        let lenient_ruby = lenient_ruby(root, tree, files)?;
-        (outcome.files_fixed, warnings) = run_fixers(
-            root,
-            &lintable.shares,
-            options.online,
-            &lenient_ruby,
-            &mut unfixed,
-        );
+        (outcome.files_fixed, warnings) =
+            run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     );
-    let before = if fix {
-        digests(&lintable.shares)
-    } else {
-        HashMap::new()
-    };
+    let before = digests(&wanted);
     let mut collected = collect(root, &lintable, options, jobs);
+    keep_found(root, &mut collected.found, fix, &lenient_ruby);
     if fix {
         write_fixes(
             root,
@@ -1807,6 +2016,7 @@ pub(crate) fn lint(
         if outcome.files_fixed > 0 {
             take_notes().for_each(drop);
             collected = collect(root, &lintable, options, jobs);
+            keep_found(root, &mut collected.found, fix, &lenient_ruby);
         }
     }
     let Collected {
@@ -1839,9 +2049,9 @@ pub(crate) fn lint(
         .map(|file| engine::relative(root, file))
         .collect();
     outcome.files_failed = unlinted.intersection(&selected).count();
-    outcome.files_checked = selected
-        .len()
-        .saturating_sub(skipped.len() + outcome.files_failed + crate::skipped::unread_files());
+    outcome.files_checked = selected.len().saturating_sub(
+        skipped.len() + outcome.files_failed + crate::skipped::unread_files(root, &skipped),
+    );
     skipped.extend(crate::skipped::reported(root));
     skipped.sort();
     skipped.dedup_by(|left, right| left.path == right.path);
@@ -2091,9 +2301,10 @@ fn is_tool_off(config: &Config, plan: &Plan, ecosystem: &str, tool: &'static str
     is_off(config, plan, formatter, linter.copied())
 }
 
-pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
+pub(crate) fn init(root: &Path, home: &Home) -> Result<ExitCode> {
     let found = detect(root);
-    let plan = Plan::new(config, &[])?;
+    let config = &home.config;
+    let plan = Plan::new(home, &[])?;
     let mut out = std::io::stdout().lock();
     if found.is_empty() {
         writeln!(
@@ -2168,6 +2379,58 @@ pub(crate) fn init(root: &Path, config: &Config) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_finding_with_a_fix_names_the_kind_of_file() {
+        use super::{Fix, Found, Severity, keep_found};
+
+        let dir = tempfile::tempdir().unwrap();
+        let header = "This file was generated by gen.py. Do not edit.";
+        let write = |name: &str, bytes: &[u8]| std::fs::write(dir.path().join(name), bytes);
+        write("a.php", format!("<?php\n// {header}\n").as_bytes()).unwrap();
+        write("a.sh", b"#!/bin/sh\necho '\xe9'\n").unwrap();
+        let finding = |path: &str, has_fix: bool, has_edit: bool| Found {
+            rule: "a/b".to_owned(),
+            severity: Severity::Warn,
+            path: path.to_owned(),
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+            message: "a".to_owned(),
+            has_fix,
+            fixes: if has_edit {
+                vec![Fix {
+                    start: 0,
+                    end: 1,
+                    replacement: String::new(),
+                }]
+            } else {
+                Vec::new()
+            },
+        };
+        let mut found = [
+            finding("a.php", true, false),
+            finding("a.php", false, false),
+            finding("a.sh", false, true),
+            finding("a.sh", false, false),
+        ];
+        keep_found(
+            dir.path(),
+            &mut found,
+            true,
+            &std::collections::BTreeSet::new(),
+        );
+        let said = found.each_ref().map(|item| item.message.as_str());
+        let [generated, plain, foreign, unfixable] = said;
+        assert_eq!(generated, "a (not fixed: a generated file)");
+        assert_eq!(
+            foreign,
+            "a (not fixed: a file in another encoding than UTF-8)"
+        );
+        assert_eq!((plain, unfixable), ("a", "a"));
+        assert!(found.iter().all(|item| item.fixes.is_empty()));
+    }
+
     #[test]
     fn bounded_runs_keep_order_cap_concurrency_and_keep_going_after_a_panic() {
         use std::sync::atomic::{AtomicUsize, Ordering};

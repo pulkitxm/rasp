@@ -304,6 +304,41 @@ fn a_file_that_cannot_be_formatted_is_left_alone_and_named() {
 }
 
 #[test]
+fn a_file_that_a_fix_must_leave_alone_is_not_rewritten() {
+    let sums = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08  kept.js\n";
+    let project = Project::new(&[
+        ("SHA256SUMS", sums),
+        ("kept.js", "export const a = 1;\n"),
+        ("free.js", "export const b = 1;\n"),
+    ]);
+    let mut watch = project.watch(&["--fix", "--fmt", "--only", "check,lint"]);
+    drop(watch.whole_project());
+    let messy = "export   const a=1  \n\n\n";
+    project.write("kept.js", messy);
+    project.write("free.js", messy);
+    let summaries = watch.quiet(SILENCE);
+    assert_eq!(project.read("kept.js"), messy, "{summaries:?}");
+    assert_eq!(project.read("free.js"), "export const a = 1;\n");
+    let seen = watch.seen.concat();
+    assert!(
+        seen.contains("not changed") && seen.contains("kept.js"),
+        "{seen}"
+    );
+}
+
+#[test]
+fn a_changed_list_of_checksums_checks_the_files_it_names() {
+    let digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    let project = Project::new(&[
+        ("SHA256SUMS", &format!("{digest}  other.txt\n")),
+        ("a.txt", "trailing  \n"),
+    ]);
+    let mut watch = ready(&project, CHECK);
+    project.write("SHA256SUMS", &format!("{digest}  a.txt\n"));
+    watch.until_said("not fixed: a file listed in a checksum file");
+}
+
+#[test]
 fn a_burst_of_writes_is_one_or_two_runs() {
     let project = Project::new(&[("a.js", "export const a = 1;\n")]);
     let mut watch = ready(&project, CHECK);
@@ -370,7 +405,7 @@ fn a_file_that_strict_mode_could_not_check_is_named_and_hides_nothing() {
         ("a.js", "debugger;\n"),
         ("rasp.toml", "[check]\nstrict = true\n"),
     ]);
-    std::fs::write(project.path("b.js"), b"let a = \"\xe9\";\n").unwrap();
+    std::fs::write(project.path("b.js"), b"let a = \"\0\";\n").unwrap();
     let mut watch = project.watch(CHECK);
     let first = watch.next();
     assert!(
@@ -552,6 +587,29 @@ fn files_are_checked_and_not_written_while_git_works() {
 }
 
 #[test]
+fn a_rust_file_that_is_saved_while_git_works_is_fixed_afterwards() {
+    let source = |body: &str| format!("pub fn one() -> i32 {{\n    {body}\n}}\n");
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", &source("return 1;")),
+    ]);
+    std::fs::remove_dir_all(project.path(".git")).unwrap();
+    project.git(&["init", "-q"]);
+    let mut watch = project.watch(&["--fix", "--only", "lint"]);
+    drop(watch.whole_project());
+    let lock = project.path(".git/index.lock");
+    std::fs::write(&lock, "").unwrap();
+    project.write("src/lib.rs", &source("return 2;"));
+    drop(watch.until(|summary| summary.has("depend on it")));
+    assert_eq!(project.read("src/lib.rs"), source("return 2;"));
+    std::fs::remove_file(lock).unwrap();
+    until_it_reads(&project, &mut watch, "src/lib.rs", &source("2"));
+}
+
+#[test]
 fn a_file_that_holds_its_own_output_is_not_watched() {
     let project = Project::new(&[("a.js", "debugger;\n")]);
     let mut watch = ready(&project, CHECK);
@@ -713,13 +771,13 @@ fn output_that_comes_back_changed_does_not_keep_a_processor_busy() {
 #[test]
 #[cfg(unix)]
 fn a_folder_that_changes_with_a_file_does_not_make_an_echo_faster() {
-    let project = Project::new(&[("a.js", "let a;\n"), ("sub/b.js", "let b;\n")]);
-    let mut watch = ready(&project, CHECK);
-    let touch = |folder: &str| {
-        let folder = std::fs::File::open(project.path(folder)).unwrap();
-        folder.set_modified(std::time::SystemTime::now()).unwrap();
-    };
     for pause in [0, 60] {
+        let project = Project::new(&[("a.js", "let a;\n"), ("sub/b.js", "let b;\n")]);
+        let mut watch = ready(&project, CHECK);
+        let touch = |folder: &str| {
+            let folder = std::fs::File::open(project.path(folder)).unwrap();
+            folder.set_modified(std::time::SystemTime::now()).unwrap();
+        };
         let runs = runs_of_an_echo(&project, &mut watch, |text| {
             project.write_in_place("out.txt", text);
             std::thread::sleep(Duration::from_millis(pause));

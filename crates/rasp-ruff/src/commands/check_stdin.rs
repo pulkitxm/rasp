@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::Path;
 
 use anyhow::Result;
@@ -57,7 +57,7 @@ pub(crate) fn check_stdin(
         Ok(script) => script,
         Err(error) => {
             if fix_mode.is_apply() {
-                io::stdout().lock().write_all(stdin.as_bytes())?;
+                rasp_write::stdout().lock().write_all(stdin.as_bytes())?;
             }
             return Ok(Diagnostics::new(
                 vec![error.diagnostic],

@@ -182,6 +182,30 @@ fn a_fix_that_could_not_be_taken_out_is_named() {
 }
 
 #[test]
+fn a_file_that_a_run_saw_in_between_two_equal_saves_is_checked_again() {
+    let project = Project::new(&[("a.sh", "echo 1\n")]);
+    let tool = fake(
+        &project,
+        "shellcheck",
+        "if grep -q 2 a.sh && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\necho '{\"comments\":[{\"file\":\"a.sh\",\"line\":1,\"endLine\":1,\"column\":1,\"endColumn\":2,\"level\":\"warning\",\"code\":2034,\"message\":\"in between\",\"fix\":null}]}'\ncp a.sh \"$0.copy\"\nmv \"$0.copy\" a.sh\nexit 1\nfi\n[ ! -e \"$0.ran\" ] || echo > \"$0.again\"\necho '{\"comments\":[]}'",
+    );
+    let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
+    drop(watch.whole_project());
+    project.write("a.sh", "echo 2\n");
+    let again = project.outside().join("shellcheck.again");
+    drop(wait_for(&again));
+    let is_clean = |seen: &[String]| {
+        let last = seen.iter().rfind(|line| line.contains(" remaining"));
+        last.is_some_and(|line| line.contains(" 0 remaining"))
+    };
+    let end = Instant::now() + Duration::from_secs(30);
+    while !is_clean(&watch.seen) && Instant::now() < end {
+        drop(watch.quiet(Duration::from_millis(200)));
+    }
+    assert!(is_clean(&watch.seen), "{:#?}", watch.seen);
+}
+
+#[test]
 fn a_change_during_a_run_is_not_missed() {
     let project = Project::new(&[("a.sh", "echo 1\n"), ("b.js", "let b;\n")]);
     let started = project.outside().join("started");
@@ -339,6 +363,10 @@ fn a_file_that_is_no_longer_ignored_is_checked_and_not_rewritten() {
     project.write("sub/.gitignore", "c.js\n");
     project.write("sub/c.js", UNTIDY);
     drop(watch.quiet(Duration::from_millis(300)));
+    project.write("a.js", "debugger;\n");
+    drop(watch.until(|summary| summary.names("a.js:1:1")));
+    project.write("a.js", "export const a = 2;\n");
+    drop(watch.until(|summary| summary.has(" 0 remaining")));
     project.remove("sub/.gitignore");
     let folder = std::fs::File::open(project.path("sub")).unwrap();
     folder.set_modified(std::time::SystemTime::now()).unwrap();

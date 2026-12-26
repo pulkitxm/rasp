@@ -61,13 +61,21 @@ fn missing_roots() -> &'static [rustls::pki_types::CertificateDer<'static>] {
         let configured = ["SSL_CERT_FILE", "SSL_CERT_DIR"]
             .iter()
             .any(|name| std::env::var_os(name).is_some());
-        !configured && rustls_native_certs::load_native_certs().certs.is_empty()
+        !configured
+            && !openssl_probe::probe().cert_file.is_some_and(holds_a_root)
+            && rustls_native_certs::load_native_certs().certs.is_empty()
     });
     if missing {
         webpki_root_certs::TLS_SERVER_ROOT_CERTS
     } else {
         &[]
     }
+}
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn holds_a_root(file: PathBuf) -> bool {
+    use rustls::pki_types::{CertificateDer, pem::PemObject as _};
+    CertificateDer::pem_file_iter(file).is_ok_and(|mut roots| roots.any(|root| root.is_ok()))
 }
 
 #[cfg(not(all(unix, not(target_vendor = "apple"))))]

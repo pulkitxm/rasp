@@ -14,10 +14,12 @@ mod structural;
 mod tokens;
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::mem;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::budget;
 use crate::kinds::{Kind, LangOpts};
 use crate::line::{RunLine, SharedLines, UnwrappedLine};
 use crate::macro_expander::MacroExpander;
@@ -108,6 +110,7 @@ pub struct UnwrappedLineParser<'a, 's> {
     pp_branch_level: i32,
     pp_level_branch_index: Vec<i32>,
     pp_level_branch_count: Vec<i32>,
+    branch_places: Option<BranchPlaces>,
     pp_chain_branch_index: Vec<i32>,
     include_guard: IncludeGuardState,
     include_guard_token: Option<Tok<'a>>,
@@ -124,6 +127,64 @@ const fn include_guard_state(style: PPDirectiveIndentStyle) -> IncludeGuardState
         PPDirectiveIndentStyle::AfterHash | PPDirectiveIndentStyle::BeforeHash => {
             IncludeGuardState::Inited
         }
+    }
+}
+
+const MOST_TOKENS_OF_EVERY_RUN: usize = 2_000_000;
+
+#[derive(Debug, Default)]
+struct BranchPlaces {
+    first_branches: usize,
+    others: BTreeSet<Vec<i32>>,
+}
+
+impl BranchPlaces {
+    fn note(&mut self, place: &[i32]) {
+        if place.iter().any(|index| *index < 0) {
+            return;
+        }
+        if place.iter().all(|index| *index == 0) {
+            self.first_branches = self.first_branches.max(place.len());
+        } else if budget::spent().is_none() && self.others.insert(place.to_vec()) {
+            budget::reserve(size_of_val(place));
+        }
+    }
+
+    fn later_runs(&self, counts: &[i32]) -> Vec<Vec<i32>> {
+        let reached: Vec<&[i32]> = self
+            .others
+            .iter()
+            .map(Vec::as_slice)
+            .filter(|place| {
+                let is_reached = |(index, count): (&i32, &i32)| *index == 0 || index < count;
+                place.iter().zip(counts).all(is_reached)
+            })
+            .collect();
+        let mut branches: FxHashMap<&[i32], i32> = FxHashMap::default();
+        for place in &reached {
+            if let Some((index, parent)) = place.split_last() {
+                let known = branches.entry(parent).or_default();
+                *known = (*known).max(index + 1);
+            }
+        }
+        let zeros = vec![0; self.first_branches];
+        let first_branches = (0..=zeros.len())
+            .filter(|depth| *depth == zeros.len() || counts.get(*depth) > Some(&1))
+            .filter_map(|depth| zeros.get(..depth))
+            .map(|place| (place, i32::from(place.len() < zeros.len())));
+        let mut runs: Vec<Vec<i32>> = first_branches
+            .chain(reached.iter().map(|place| (*place, 0)))
+            .filter_map(|(place, least)| {
+                let Some(count) = counts.get(place.len()) else {
+                    return Some(place.to_vec());
+                };
+                let hidden = branches.get(place).copied().unwrap_or(0).max(least);
+                (hidden < (*count).max(1)).then(|| [place, &[hidden]].concat())
+            })
+            .filter(|run| run.iter().any(|index| *index > 0))
+            .collect();
+        runs.sort_unstable();
+        runs
     }
 }
 
@@ -175,6 +236,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             pp_branch_level: -1,
             pp_level_branch_index: Vec::new(),
             pp_level_branch_count: Vec::new(),
+            branch_places: Some(BranchPlaces::default()),
             pp_chain_branch_index: Vec::new(),
             include_guard: include_guard_state(style.indent_pp_directives),
             include_guard_token: None,
@@ -243,6 +305,7 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
     pub fn parse(mut self) -> Vec<Vec<RunLine<'a>>> {
         let mut shared = SharedLines::default();
         let mut runs = Vec::new();
+        let mut waiting = None;
         loop {
             self.reset();
             self.read_token(0);
@@ -265,19 +328,42 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             }
             runs.push(shared.share(lines));
 
-            while let (Some(index), Some(count)) = (
-                self.pp_level_branch_index.last(),
-                self.pp_level_branch_count.last(),
-            ) && index + 1 >= *count
+            if let Some(places) = self.branch_places.take()
+                && self.tokens_of_every_run() > MOST_TOKENS_OF_EVERY_RUN
             {
-                self.pp_level_branch_index.pop();
-                self.pp_level_branch_count.pop();
+                waiting = Some(places.later_runs(&self.pp_level_branch_count).into_iter());
             }
-            match self.pp_level_branch_index.last_mut() {
-                Some(index) => *index += 1,
-                None => return runs,
-            }
+            let next = match &mut waiting {
+                Some(waiting) => waiting.next(),
+                None => self.next_combination(),
+            };
+            let Some(mut indexes) = next else {
+                return runs;
+            };
+            indexes.resize(self.pp_level_branch_count.len(), 0);
+            self.pp_level_branch_index = indexes;
         }
+    }
+
+    fn tokens_of_every_run(&self) -> usize {
+        self.pp_level_branch_count
+            .iter()
+            .filter_map(|count| usize::try_from(*count).ok())
+            .fold(self.all_tokens.len(), |tokens, count| {
+                tokens.saturating_mul(count.max(1))
+            })
+    }
+
+    fn next_combination(&mut self) -> Option<Vec<i32>> {
+        let mut indexes = mem::take(&mut self.pp_level_branch_index);
+        while let (Some(index), Some(count)) = (indexes.pop(), self.pp_level_branch_count.last()) {
+            if index + 1 < *count {
+                indexes.push(index + 1);
+                return Some(indexes);
+            }
+            _ = self.pp_level_branch_count.pop();
+        }
+        None
     }
 
     fn expanded_run(&self, lines: &[UnwrappedLine<'a>]) -> Vec<UnwrappedLine<'a>> {
@@ -417,4 +503,73 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
 
 fn has_lowercase(tok: &FormatToken<'_>) -> bool {
     tok.text.get().bytes().any(|byte| byte.is_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::BranchPlaces;
+
+    fn runs(places: &[&[i32]], counts: &[i32]) -> Vec<Vec<i32>> {
+        let mut found = BranchPlaces::default();
+        for place in places {
+            found.note(place);
+        }
+        let mut runs = found.later_runs(counts);
+        for run in &mut runs {
+            run.resize(counts.len(), 0);
+        }
+        runs
+    }
+
+    fn all_runs(places: &[&[i32]], counts: &[i32]) -> Vec<Vec<i32>> {
+        let mut seen: BTreeSet<Vec<&[i32]>> = BTreeSet::new();
+        let mut run = vec![0; counts.len()];
+        let mut runs = Vec::new();
+        loop {
+            let shown = places.iter().copied().filter(|p| run.starts_with(p));
+            if seen.insert(shown.collect()) {
+                runs.push(run.clone());
+            }
+            let Some(level) = (0..run.len()).rfind(|at| run[*at] + 1 < counts[*at]) else {
+                break;
+            };
+            run[level] += 1;
+            run[level + 1..].fill(0);
+        }
+        runs.split_off(1)
+    }
+
+    #[test]
+    fn a_run_is_left_out_only_when_an_earlier_one_shows_the_same_branches() {
+        type Case<'a> = (&'a [&'a [i32]], &'a [i32]);
+        let cases: [Case<'_>; 7] = [
+            (
+                &[&[0], &[1], &[2], &[0, 0], &[0, 1], &[2, 0], &[2, 0, 0]],
+                &[3, 2, 1],
+            ),
+            (&[&[0], &[1], &[1, 0], &[1, 1], &[0, 0]], &[2, 2]),
+            (&[&[0], &[0, 0], &[0, 0, 0], &[0, 0, 1]], &[1, 1, 2]),
+            (&[&[0], &[1], &[0, 1]], &[0, 2]),
+            (
+                &[&[0], &[0, 0], &[1], &[1, 0], &[1, 0, 0], &[1, 0, 1]],
+                &[2, 3, 2],
+            ),
+            (&[&[1], &[1, -1], &[1, 0]], &[2, 1]),
+            (&[&[]], &[]),
+        ];
+        for (places, counts) in cases {
+            let places: Vec<&[i32]> = places
+                .iter()
+                .copied()
+                .filter(|place| place.iter().all(|index| *index >= 0))
+                .collect();
+            assert_eq!(
+                runs(&places, counts),
+                all_runs(&places, counts),
+                "{places:?} {counts:?}"
+            );
+        }
+    }
 }

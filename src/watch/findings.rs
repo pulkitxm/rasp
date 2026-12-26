@@ -67,8 +67,10 @@ pub(super) struct Failure {
 
 impl Failure {
     pub(super) fn must_be_told(&self) -> bool {
-        let says = |text: &str| self.message.contains(text);
-        says(rasp_write::KEPT) || says(crate::write::NOT_TAKEN_BACK)
+        self.message.starts_with(crate::keep::NOT_CHANGED)
+            || [rasp_write::KEPT, crate::write::NOT_TAKEN_BACK]
+                .iter()
+                .any(|text| self.message.contains(text))
     }
 }
 

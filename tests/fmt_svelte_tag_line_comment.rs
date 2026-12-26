@@ -201,3 +201,12 @@ fn a_last_line_comment_stays_in_the_tag_with_the_bracket_on_the_same_line() {
 "#,
     );
 }
+
+#[test]
+fn a_block_comment_that_starts_with_a_slash_ends_at_its_own_end() {
+    check("<br   /*/ a */>\n", "<br /*/ a */ />\n");
+    check(
+        "<Panel   /*/ a */ b=\"c\" />\n<Panel   /**/ {open} />\n",
+        "<Panel /*/ a */ b=\"c\" />\n<Panel /**/ {open} />\n",
+    );
+}

@@ -690,6 +690,15 @@ impl Config {
         self.includes(path, |_| true)
     }
 
+    pub fn hidden_file_to_include(&self, path: &Path) -> bool {
+        let absolute = expand(&slashes(path), &self.cwd);
+        absolute.contains("/.")
+            && self.files.include.as_ref().is_some_and(|patterns| {
+                let relative = self.path_relative_to_config(path);
+                patterns.matches_hidden(&relative, &absolute, &self.cwd)
+            })
+    }
+
     pub fn is_in_hidden_folder(&self, path: &Path) -> bool {
         let relative = self.path_relative_to_config(path);
         let mut parts = relative.split('/');
