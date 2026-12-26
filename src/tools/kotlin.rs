@@ -335,6 +335,7 @@ fn runs_at_once() -> usize {
 }
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
+    let _patience = crate::child::patience(KTLINT.name, files.len());
     super::format_groups(
         files,
         files_per_run(files.len(), runs_at_once()),
