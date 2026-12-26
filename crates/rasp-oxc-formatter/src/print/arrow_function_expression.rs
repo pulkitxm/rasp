@@ -289,7 +289,7 @@ impl<'a, 'b> ArrowFunctionLayout<'a, 'b> {
                     head,
                     middle,
                     tail: current,
-                    expand_signatures: should_break,
+                    expand_signatures: should_break && options.call_argument_layout.is_none(),
                     options,
                 }),
             };
