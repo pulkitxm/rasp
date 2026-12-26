@@ -74,7 +74,8 @@ impl Place {
             Data::Variable(variable) if variable.init == Some(child) => {
                 Self::Result { switches: true }
             }
-            Data::Assignment { .. } | Data::Variable(_) => Self::Plain,
+            Data::Assignment { .. } => Self::Result { switches: false },
+            Data::Variable(_) => Self::Plain,
             Data::ArrayAccess { index, .. } if *index == child => Self::Plain,
             _ => self,
         }
@@ -383,6 +384,19 @@ impl<'a, 's> Checker<'a, 's> {
 
     fn is_ending(&self, token: &Token) -> bool {
         token.kind == TokenKind::TextBlock && !self.is_first(token.start)
+    }
+
+    pub fn closes_at(&self, quotes: &Token, levels: &Levels) -> bool {
+        let index = self.file.token_index(quotes.start);
+        let block = index
+            .checked_sub(1)
+            .and_then(|at| self.file.lexed.tokens.get(at));
+        block.is_some_and(|block| {
+            block.kind == TokenKind::TextBlock
+                && block.end == quotes.end
+                && self.is_first(block.start)
+                && levels.has(self.column(quotes.start))
+        })
     }
 
     pub fn is_reference_to_new(&self, token: &Token) -> bool {

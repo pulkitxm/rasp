@@ -138,6 +138,31 @@ fn keeps_the_comments_that_move_with_an_import() {
 }
 
 #[test]
+fn a_class_of_java_lang_stays_imported_beside_a_star_import_that_may_hide_it() {
+    let after = |imports: &str| {
+        let source = format!("package p;\n\n{imports}\nclass A {{\n  Module m;\n}}\n");
+        format(&source, &Options::default()).unwrap()
+    };
+    for other in [
+        "import q.*;",
+        "import static q.Q.*;",
+        "import module q.r;",
+        "import javaparser.*;",
+    ] {
+        let formatted = after(&format!("import java.lang.Module;\n{other}\n"));
+        assert!(formatted.contains("import java.lang.Module;"), "{other}");
+        let unused = after(&format!("import java.lang.Record;\n{other}\n"));
+        assert!(!unused.contains("java.lang"), "{other}");
+        let star = after(&format!("import java.lang.*;\n{other}\n"));
+        assert!(!star.contains("java.lang"), "{other}");
+    }
+    for other in ["", "import java.util.*;\n", "import module java.sql;\n"] {
+        let formatted = after(&format!("import java.lang.Module;\n{other}"));
+        assert!(!formatted.contains("java.lang"), "{other}");
+    }
+}
+
+#[test]
 fn a_long_comment_after_an_import_stays_on_its_line() {
     let long = "a comment that is much too long for the line it is on";
     let source = format!(

@@ -159,7 +159,8 @@ impl<'s> Scanner<'s> {
                     }
                 }
                 Event::ClosingTag => {
-                    open.pop().ok_or(item.start)?;
+                    let has_name = item.end > item.start + "</".len();
+                    open.pop().filter(|_| has_name).ok_or(item.start)?;
                 }
                 Event::Inline => containers.push(Vec::new()),
                 Event::InlineEnd | Event::Block => {

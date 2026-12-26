@@ -414,6 +414,85 @@ fn checkstyle_rules_that_cannot_be_found_are_named() {
 }
 
 #[test]
+fn checkstyle_rules_of_a_second_execution_are_named() {
+    let rules = "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\"/>\n";
+    let pom = |locations: &[&str]| {
+        let runs = locations.iter().enumerate().map(|(at, name)| {
+            format!("<execution><id>run-{at}</id><configuration><configLocation>{name}</configLocation></configuration></execution>")
+        });
+        let runs = runs.collect::<Vec<_>>().concat();
+        format!(
+            "<project><plugin><artifactId>maven-checkstyle-plugin</artifactId><executions>{runs}</executions></plugin></project>\n"
+        )
+    };
+    let line = |other: &str, used: &str| {
+        vec![format!(
+            "the build also names the Checkstyle rules {other}, which rasp does not use; Java files are checked with {used}"
+        )]
+    };
+    for (locations, told) in [
+        (
+            vec!["org/acme/rules.xml", "one.xml"],
+            line("org/acme/rules.xml", "one.xml"),
+        ),
+        (vec!["one.xml", "two.xml"], line("two.xml", "one.xml")),
+        (
+            vec![
+                "one.xml",
+                "${project.basedir}/two.xml",
+                "org/acme/rules.xml",
+            ],
+            line("org/acme/rules.xml (and 1 more)", "one.xml"),
+        ),
+        (vec!["one.xml", "${project.basedir}/one.xml"], Vec::new()),
+        (vec!["one.xml"], Vec::new()),
+    ] {
+        let build = pom(&locations);
+        let (_dir, root) = project(&[
+            ("pom.xml", &build),
+            ("one.xml", rules),
+            ("two.xml", rules),
+            ("src/A.java", JAVA),
+        ]);
+        assert_eq!(warnings(&rasp(&root, &["lint", "."])), told, "{build}");
+    }
+}
+
+#[test]
+fn checkstyle_rules_that_only_a_module_names_are_used() {
+    let rules = "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\"/>\n";
+    let google = "checkstyle/";
+    let lint = |files: &[(&str, &str)]| {
+        let shared = [
+            ("settings.gradle", "include ':app', ':lib'\n"),
+            ("quality/checkstyle.xml", rules),
+            ("lib/quality.xml", rules),
+            ("app/src/main/java/A.java", JAVA),
+        ];
+        let (_dir, root) = project(&[&shared, files].concat());
+        let output = rasp(&root, &["lint", "."]);
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        (text.contains(google), warnings(&output))
+    };
+    let root = "checkstyle { configDirectory = rootProject.file('quality') }\n";
+    let above = "checkstyle { configFile = file('../quality/checkstyle.xml') }\n";
+    let own = "checkstyle { configFile = file('quality.xml') }\n";
+    for files in [
+        vec![("app/build.gradle.kts", root)],
+        vec![("app/build.gradle", root), ("lib/build.gradle", above)],
+        vec![("lib/build.gradle", own)],
+    ] {
+        assert_eq!(lint(&files), (false, Vec::new()), "{files:?}");
+    }
+    let (is_google, told) = lint(&[("app/build.gradle", root), ("lib/build.gradle", own)]);
+    assert!(is_google);
+    assert!(
+        told.iter().any(|line| line.contains("does not follow")),
+        "{told:?}"
+    );
+}
+
+#[test]
 fn many_missing_pmd_rule_sets_take_one_line() {
     let build = "pmd { ruleSetFiles = files('one.xml', 'three.xml', 'two.xml') }\n";
     let engine = ("rasp.toml", "[lint.java]\nengine = \"pmd\"\n");

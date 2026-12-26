@@ -19,7 +19,8 @@ pub(super) fn build(options: &mut Options<'_>) -> Check {
             names.docs(source, found);
         }
         for import in imports {
-            if !names.used.contains(simple_name(source, &import))
+            if (!names.used.contains(simple_name(source, &import))
+                || is_from_java_lang(&import.name))
                 && let Some(first) = import.parts.first()
             {
                 let message = format!("The import `{}` is not used", import.name);
@@ -27,6 +28,11 @@ pub(super) fn build(options: &mut Options<'_>) -> Check {
             }
         }
     })
+}
+
+fn is_from_java_lang(name: &str) -> bool {
+    name.strip_prefix("java.lang.")
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_alphabetic()))
 }
 
 fn simple_name<'s>(source: &Source<'_, 's>, import: &Import) -> &'s str {
@@ -119,7 +125,11 @@ fn scope(source: &Source<'_, '_>, declaration: Ref) -> (u32, u32) {
 
 fn is_use(source: &Source<'_, '_>, ident: Ref) -> bool {
     match source.parent_kind(ident) {
-        Some(Kind::Dot | Kind::MethodRef) => source.previous(ident).is_none(),
+        Some(Kind::Dot) => {
+            let before = source.previous(ident).map(|before| source.kind(before));
+            source.next(ident).is_some() && before != Some(Kind::Dot)
+        }
+        Some(Kind::MethodRef) => source.previous(ident).is_none(),
         Some(Kind::MethodDef) => false,
         _ => true,
     }

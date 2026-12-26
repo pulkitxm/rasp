@@ -2,7 +2,7 @@ use super::checker::{Checker, Parent, Place, Task, is_skipped, merged};
 use super::levels::Levels;
 use crate::ast::{Data, Id};
 use crate::lint::File;
-use crate::token::{Keyword, TokenKind};
+use crate::token::{Keyword, Token, TokenKind};
 use std::rc::Rc;
 
 impl Checker<'_, '_> {
@@ -113,7 +113,7 @@ impl Checker<'_, '_> {
         if let Some(sign) = sign {
             self.at_least(sign, level);
         }
-        self.nominal_except(Some(start), sign, expr, level + self.by.wrap);
+        self.nominal_except(Some(start), sign, expr, level + self.by.wrap, Some(level));
     }
 
     pub fn nominal(&mut self, expr: Id, level: i32) {
@@ -121,10 +121,17 @@ impl Checker<'_, '_> {
     }
 
     pub fn nominal_after(&mut self, owner: Option<u32>, expr: Id, level: i32) {
-        self.nominal_except(owner, None, expr, level);
+        self.nominal_except(owner, None, expr, level, Some(level - self.by.wrap));
     }
 
-    fn nominal_except(&mut self, owner: Option<u32>, sign: Option<u32>, expr: Id, level: i32) {
+    fn nominal_except(
+        &mut self,
+        owner: Option<u32>,
+        sign: Option<u32>,
+        expr: Id,
+        level: i32,
+        quotes: Option<i32>,
+    ) {
         let start = self.start(expr);
         let end = self.end(expr);
         let skip = self.handled(expr);
@@ -142,8 +149,15 @@ impl Checker<'_, '_> {
             Data::Assignment { value, .. }
                 if matches!(self.file.data(*value), Data::MemberReference { .. })
         );
+        let quotes = quotes.map(Levels::one);
+        let is_closing = |known: &Self, token: &Token| {
+            quotes
+                .as_ref()
+                .is_some_and(|quotes| known.closes_at(token, quotes))
+        };
         for token in self.first_tokens(start, end) {
-            if !is_skipped(&skip, token.start) && Some(token.start) != sign {
+            let is_kept = is_skipped(&skip, token.start) || is_closing(self, &token);
+            if !is_kept && Some(token.start) != sign {
                 let is_new = !is_assigned && self.is_reference_to_new(&token);
                 let back = i32::from(is_new) * self.by.wrap;
                 self.at_least(token.start, level - back);
@@ -240,23 +254,27 @@ impl Checker<'_, '_> {
             _ => None,
         };
         let (second, rooted) = receiver.map_or((None, None), |id| self.chain(select, id));
-        let direct = rooted.is_some() && rooted == receiver;
         let base = self.line_column(start);
-        let limit = match receiver.map(|id| self.file.data(id)) {
+        let step = match rooted.map(|id| self.file.data(id)) {
+            None => 0,
             Some(Data::NewClass { .. } | Data::NewArray { .. }) => self.by.wrap,
-            _ => self.by.basic,
-        } + levels.min();
+            Some(_) => self.by.basic,
+        };
         let open = self
             .file
             .next(self.end(select))
             .map_or(close, |token| token.start);
         let is_constructor = self.is_constructor_call(select);
         let is_split = self.is_first(open);
-        let moves = rooted.is_some() || is_constructor && !is_split || !self.is_first(start);
+        let is_rooted = rooted.is_some_and(|root| {
+            let after = self.next_token(self.end(root));
+            self.column(after) != base
+        });
+        let moves = is_rooted || is_constructor && !is_split || !self.is_first(start);
         let levels = &if moves {
             Levels::one(base)
         } else {
-            levels.clone()
+            levels.plus(step)
         };
         let dot = self.call_dot(select);
         let moved = second.is_some_and(|select| {
@@ -273,8 +291,7 @@ impl Checker<'_, '_> {
         } else {
             levels.clone()
         };
-        let shift = i32::from(direct && base < limit);
-        self.at_least(dot, own.min() + shift);
+        self.at_least(dot, own.min());
         self.at_least(name, own.min());
         if let Some(receiver) = receiver.filter(|_| second.is_none() && rooted.is_none()) {
             for token in self.first_tokens(self.after_paren(receiver), self.end(receiver)) {
@@ -305,7 +322,7 @@ impl Checker<'_, '_> {
             if self.is_handled(*arg) {
                 self.at_least(mark(self.file, *arg), own.min() + self.by.basic);
             } else {
-                self.nominal(*arg, own.min() + self.by.basic);
+                self.nominal_except(None, None, *arg, own.min() + self.by.basic, None);
             }
         }
         if is_constructor || is_qualified {
@@ -436,7 +453,9 @@ impl Checker<'_, '_> {
             (Data::Parenthesized { .. }, Some((_, select, _))) => {
                 let at = self.call_name(*select);
                 let levels = Levels::one(self.line_column(at));
-                let place = if self.is_handled(self.unwrapped(id)) {
+                let inner = self.unwrapped(id);
+                let is_switch = matches!(self.file.data(inner), Data::SwitchExpression { .. });
+                let place = if self.is_handled(inner) && !is_switch {
                     place
                 } else {
                     Place::Plain
@@ -487,18 +506,6 @@ impl Checker<'_, '_> {
         id
     }
 
-    pub fn is_called(&self, id: Id) -> bool {
-        let after = |at: u32, kind: TokenKind| {
-            self.file
-                .next(at)
-                .filter(|token| token.kind == kind)
-                .map(|token| token.end)
-        };
-        after(self.end(id), TokenKind::RightParen)
-            .and_then(|at| after(at, TokenKind::Dot))
-            .is_some()
-    }
-
     fn receiver_levels(&self, root: Id, select: Id, parent: &Parent, place: Place) -> Levels {
         let pick = |line: usize| {
             if line == parent.line || !parent.is_call {
@@ -513,9 +520,8 @@ impl Checker<'_, '_> {
                 let parent = parent.shifted(place.receiver().step(false, self.by.wrap));
                 self.placed(start, &parent).plus(self.by.wrap)
             }
-            Data::ArrayAccess { .. } | Data::SwitchExpression { .. } => {
-                pick(self.line(self.start(root))).plus(self.by.basic)
-            }
+            Data::ArrayAccess { .. } => pick(self.line(self.start(root))).plus(self.by.basic),
+            Data::SwitchExpression { .. } => pick(self.line(self.start(root))),
             _ => pick(self.line(self.call_name(select))),
         }
     }
@@ -596,7 +602,7 @@ impl Checker<'_, '_> {
                 if let Some(comma) = comma.filter(|token| token.kind == TokenKind::Comma) {
                     self.at_least(comma.start, levels.min() + self.by.wrap);
                 }
-                self.nominal(*arg, levels.min() + self.by.wrap);
+                self.nominal_except(None, None, *arg, levels.min() + self.by.wrap, None);
                 if let Data::Lambda { .. } = self.file.data(*arg)
                     && (arg == first || self.is_first(self.start(*arg)))
                 {
@@ -858,7 +864,8 @@ impl Checker<'_, '_> {
                     (handled, self.by.wrap)
                 };
                 for token in self.first_tokens(start, end) {
-                    if token.start != first && !is_skipped(&skip, token.start) {
+                    let is_kept = is_skipped(&skip, token.start) || self.closes_at(&token, &inner);
+                    if token.start != first && !is_kept {
                         self.at_least(token.start, inner.min() + wrap);
                     }
                 }

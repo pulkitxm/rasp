@@ -325,13 +325,18 @@ fn plugin(engine: Engine) -> &'static Plugin {
     }
 }
 
+fn checkstyle_pom(root: &Path) -> Option<Pom> {
+    let build = root.join("pom.xml");
+    Pom::read(&build, root, CHECKSTYLE.artifact, CHECKSTYLE.properties)
+}
+
+pub(super) fn checkstyle_locations(root: &Path) -> BTreeSet<String> {
+    let locations = checkstyle_pom(root).map(|pom| pom.values("configLocation"));
+    locations.into_iter().flatten().flatten().collect()
+}
+
 pub(super) fn checkstyle_location(root: &Path) -> Option<String> {
-    let pom = Pom::read(
-        &root.join("pom.xml"),
-        root,
-        CHECKSTYLE.artifact,
-        CHECKSTYLE.properties,
-    )?;
+    let pom = checkstyle_pom(root)?;
     let location = pom.values("configLocation").into_iter().flatten().next();
     location.or_else(|| pom.property("checkstyle.config.location"))
 }

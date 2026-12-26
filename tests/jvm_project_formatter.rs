@@ -156,6 +156,155 @@ fn java_is_left_alone_when_the_build_names_another_formatter() {
 }
 
 #[test]
+fn java_is_left_alone_when_the_project_uses_prettier_for_it() {
+    let plugin = "{\"devDependencies\": {\"prettier-plugin-java\": \"2.6.0\"}}\n";
+    let file = "src/main/java/demo/App.java";
+    for (name, text) in [
+        ("package.json", plugin),
+        (".prettierrc", "plugins:\n  - prettier-plugin-java\n"),
+    ] {
+        for (rel, build) in [
+            ("pom.xml", "<project/>\n"),
+            ("build.gradle", "plugins { id 'java' }\n"),
+        ] {
+            let (_dir, root) = project(&[(rel, build), (name, text), (file, JAVA)]);
+            assert_left_alone(&root, file, "prettier-plugin-java", name);
+            assert_eq!(read(&root, file), JAVA);
+        }
+    }
+    let google = spotless("googleJavaFormat()");
+    let files = [("build.gradle", google.as_str()), ("package.json", plugin)];
+    assert_eq!(formatted(&files, OWN_ORDER), GOOGLE_ORDER);
+}
+
+#[test]
+fn an_import_order_without_a_formatter_is_named() {
+    let pom = |step: &str| {
+        format!(
+            "<project><plugin><artifactId>spotless-maven-plugin</artifactId><configuration><java>{step}</java></configuration></plugin></project>\n"
+        )
+    };
+    let named = "did not follow `importOrder` that";
+    let sorted = "[fmt.java]\nsort_imports = true\n";
+    for (rel, build, settings, is_named) in [
+        ("build.gradle", spotless("importOrder('org')"), "", true),
+        (
+            "build.gradle",
+            spotless("importOrder('org')"),
+            sorted,
+            false,
+        ),
+        ("build.gradle", spotless("// importOrder('org')"), "", false),
+        ("pom.xml", pom("<importOrder/>"), "", true),
+        ("pom.xml", pom("<importOrder/>"), sorted, false),
+        ("pom.xml", pom("<removeUnusedImports/>"), "", false),
+    ] {
+        let files = [(rel, build.as_str()), ("rasp.toml", settings)];
+        let mut files = files.to_vec();
+        files.push(("src/App.java", OWN_ORDER));
+        let (_dir, root) = project(&files);
+        for _ in 0..2 {
+            assert_eq!(fmt(&root, "src").contains(named), is_named, "{build}");
+        }
+        assert_eq!(read(&root, "src/App.java"), GOOGLE_ORDER, "{build}");
+    }
+}
+
+#[test]
+fn the_options_of_a_custom_step_hold_for_doc_comments_too() {
+    let options = |javadoc: &str| {
+        format!(
+            "spotless {{\n  java {{\n    custom(\"own\") {{\n      Formatter(JavaFormatterOptions.builder().style(JavaFormatterOptions.Style.GOOGLE){javadoc}.build()).formatSource(it)\n    }}\n  }}\n}}\n"
+        )
+    };
+    for (javadoc, after) in [
+        ("", JOINED_JAVADOC),
+        (".formatJavadoc(true)", JOINED_JAVADOC),
+        (".formatJavadoc(false)", JAVADOC),
+    ] {
+        let build = options(javadoc);
+        assert_eq!(
+            formatted(&[("build.gradle.kts", &build)], JAVADOC),
+            after,
+            "{build}"
+        );
+    }
+}
+
+#[test]
+fn a_formatter_of_a_parent_in_the_local_maven_repository_counts() {
+    let child = |parent: &str, rest: &str| {
+        format!(
+            "<project><parent><groupId>org.acme</groupId><artifactId>{parent}</artifactId><version>7</version><relativePath/></parent>{rest}</project>\n"
+        )
+    };
+    let google = "<build><plugin><artifactId>spotless-maven-plugin</artifactId><configuration><java><googleJavaFormat/></java></configuration></plugin></build>";
+    let both_plugins = "<project><!-- <googleJavaFormat/> --><build><pluginManagement><plugins>\n<plugin><artifactId>formatter-maven-plugin</artifactId></plugin>\n<plugin><artifactId>spotless-maven-plugin</artifactId><configuration><java><expandWildcardImports/></java></configuration></plugin>\n</plugins></pluginManagement></build></project>\n";
+    let file = "src/main/java/demo/App.java";
+    let (_home, home) = project(&[
+        (
+            ".m2/repository/org/acme/middle/7/middle-7.pom",
+            &child("base", ""),
+        ),
+        (".m2/repository/org/acme/base/7/base-7.pom", both_plugins),
+        (
+            ".m2/repository/org/acme/plain/7/plain-7.pom",
+            "<project/>\n",
+        ),
+        (
+            ".m2/repository/org/acme/open/7/open-7.pom",
+            &child("lost", ""),
+        ),
+    ]);
+    let run = |pom: &str, settings: &str| {
+        let (_dir, root) = project(&[("pom.xml", pom), ("rasp.toml", settings), (file, JAVA)]);
+        let mut last = String::new();
+        for _ in 0..2 {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["fmt", "src"])
+                .current_dir(&root)
+                .env("RASP_CACHE_DIR", root.join(".git/cache"))
+                .env("HOME", &home)
+                .env("USERPROFILE", &home)
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(0), "{pom}");
+            last = String::from_utf8_lossy(&output.stderr).into_owned();
+        }
+        (read(&root, file) == JAVA, last)
+    };
+    let own_style = "[fmt.java]\nstyle = \"google\"\n";
+    for (pom, settings, is_kept, told) in [
+        (child("base", ""), "", true, "belongs to the Eclipse"),
+        (child("middle", ""), "", true, "belongs to the Eclipse"),
+        (
+            child("base", google),
+            "",
+            false,
+            "did not follow `expandWildcardImports`",
+        ),
+        (child("base", ""), own_style, false, ""),
+        (child("plain", ""), "", false, ""),
+        (
+            child("lost", ""),
+            "",
+            false,
+            "did not find org.acme:lost:7, the parent of pom.xml, in the local Maven repository",
+        ),
+        (child("open", ""), "", false, "did not find org.acme:lost:7"),
+        (child("lost", google), "", false, ""),
+        (child("lost", ""), own_style, false, ""),
+        (child("../lost", ""), "", false, ""),
+    ] {
+        let (is_as_it_was, stderr) = run(&pom, settings);
+        assert_eq!(is_as_it_was, is_kept, "{pom}{stderr}");
+        assert!(stderr.contains(told), "{pom}{stderr}");
+        assert_eq!(stderr.is_empty(), told.is_empty(), "{pom}{stderr}");
+    }
+}
+
+#[test]
 fn kotlin_is_left_alone_when_the_build_names_ktfmt() {
     let builds: &[(&str, &str)] = &[
         (

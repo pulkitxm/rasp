@@ -22,7 +22,7 @@ fn opens_scope(file: &File<'_>, id: Id) -> bool {
     }
 }
 
-fn anchor(file: &File<'_>, id: Id, variable: &Variable<'_>) -> u32 {
+pub(super) fn anchor(file: &File<'_>, id: Id, variable: &Variable<'_>) -> u32 {
     let modifiers = &file.ast[variable.modifiers];
     match variable.ty {
         Some(ty) if modifiers.start == modifiers.end => type_anchor(file, ty),

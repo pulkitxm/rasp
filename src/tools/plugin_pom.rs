@@ -172,6 +172,34 @@ fn parent(pom: &Path) -> Option<PathBuf> {
     is_meant.then(|| dunce::canonicalize(path).ok()).flatten()
 }
 
+pub(super) struct Published {
+    pub(super) name: String,
+    pub(super) pom: PathBuf,
+}
+
+pub(super) fn published_parent(pom: &Path) -> Option<Published> {
+    let text = text_of(pom).ok()?;
+    if !text.contains("<parent>") || parent(pom).is_some() {
+        return None;
+    }
+    let known = lineage(&text)?;
+    let part = |name: &str| {
+        let part = known.get(&format!("project/parent/{name}"))?;
+        let is_plain = !part.is_empty() && !part.contains(['/', '\\', '$', ':', '[', '(']);
+        (is_plain && !part.starts_with('.')).then_some(part.as_str())
+    };
+    let (group, artifact, version) = (part("groupId")?, part("artifactId")?, part("version")?);
+    let mut folder = std::env::home_dir()?.join(".m2").join("repository");
+    folder.extend(group.split('.'));
+    Some(Published {
+        name: format!("{group}:{artifact}:{version}"),
+        pom: folder
+            .join(artifact)
+            .join(version)
+            .join(format!("{artifact}-{version}.pom")),
+    })
+}
+
 fn lineage(text: &str) -> Option<BTreeMap<String, String>> {
     let mut reader = Reader::from_str(text);
     let mut open: Vec<String> = Vec::new();

@@ -274,7 +274,7 @@ impl Config {
         let source = source
             .strip_prefix(super::BYTE_ORDER_MARK)
             .unwrap_or(source);
-        let file = File::new(path, source)?;
+        let file = File::for_pmd(path, source)?;
         let mut shared = Vec::new();
         if self.rules.values().any(|(_, rule)| rule.check.is_none()) {
             for rule in GROUPS.iter().copied().flatten() {

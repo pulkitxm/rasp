@@ -1,5 +1,6 @@
 use super::Rule;
 use super::indentation::mark;
+use super::naming::declared_at;
 use super::siblings::token_after_switch;
 use super::whitespace::Sheet;
 use crate::ast::{Class, ClassKind, Data, Id};
@@ -329,6 +330,11 @@ fn empty_catch(file: &File<'_>, found: &mut Vec<Finding>) {
     }
 }
 
+fn is_null(file: &File<'_>, label: Id) -> bool {
+    let node = &file.ast[label];
+    file.text(node.start, node.end) == "null"
+}
+
 fn missing_switch_default(file: &File<'_>, found: &mut Vec<Finding>) {
     for (_, node) in file.nodes() {
         let Data::Switch { cases, .. } = &node.data else {
@@ -340,6 +346,7 @@ fn missing_switch_default(file: &File<'_>, found: &mut Vec<Finding>) {
                     || labels
                         .iter()
                         .any(|label| !matches!(file.data(*label), Data::ConstantCaseLabel { .. }))
+                    || labels.first().is_some_and(|label| is_null(file, *label))
             }
             _ => false,
         });
@@ -442,9 +449,8 @@ fn events(file: &File<'_>, contexts: &mut HashMap<Id, Option<Id>>) -> Vec<(u32, 
             }
             Data::ExpressionStatement { .. } if is_for_header(file, id) => continue,
             Data::Method(method) if method.body.is_some() => continue,
-            Data::Variable(_)
-            | Data::Method(_)
-            | Data::ExpressionStatement { .. }
+            Data::Variable(_) | Data::Method(_) => declared_at(file, id),
+            Data::ExpressionStatement { .. }
             | Data::Return { .. }
             | Data::Break { .. }
             | Data::Continue { .. }
@@ -544,9 +550,10 @@ pub(super) fn statements_per_line(
                 let mut previous = None;
                 for resource in resources {
                     let node = &file.ast[*resource];
-                    let line = file.line(node.start);
+                    let start = declared_at(file, *resource);
+                    let line = file.line(start);
                     if matches!(node.data, Data::Variable(_)) && previous == Some(line) {
-                        report(node.start);
+                        report(start);
                     }
                     if matches!(node.data, Data::Variable(_)) {
                         previous = Some(file.line(node.end));
@@ -557,7 +564,7 @@ pub(super) fn statements_per_line(
                 let is_named = is_member_class(file, id) || is_constant_body(file, id);
                 for member in &class.members {
                     if follows_body(file, class, *member, is_named) {
-                        report(file.ast[*member].start);
+                        report(declared_at(file, *member));
                     }
                 }
             }
@@ -662,7 +669,9 @@ pub(super) fn falls_through(
                 None if checks_last => (first_label(file, cases, index), node.end - 1),
                 None => continue,
             };
-            if !leaves(file, *last, true, true) && !is_relieved(file, next, relieves) {
+            if !leaves(file, *last, (true, true), &mut HashSet::new())
+                && !is_relieved(file, next, relieves)
+            {
                 let message =
                     "The case before this one falls through, end it or say so in a comment";
                 found.push(file.token_finding("FallThrough", at, message.to_owned()));
@@ -680,35 +689,35 @@ fn first_label(file: &File<'_>, cases: &[Id], last: usize) -> u32 {
     first.map_or(0, |first| file.ast[*first].start)
 }
 
-fn is_endless(file: &File<'_>, condition: Option<Id>) -> bool {
-    condition.is_none_or(|condition| {
-        let mut condition = condition;
-        if let Data::Parenthesized { expr } = file.data(condition) {
-            condition = *expr;
-        }
-        let node = &file.ast[condition];
-        matches!(node.data, Data::Literal { .. }) && file.text(node.start, node.end) == "true"
-    })
+fn is_true(file: &File<'_>, id: Id) -> bool {
+    let node = &file.ast[id];
+    matches!(node.data, Data::Literal { .. }) && file.text(node.start, node.end) == "true"
 }
 
-fn ends_in_break(file: &File<'_>, id: Id) -> bool {
-    match file.data(id) {
-        Data::Break { .. } => true,
-        Data::Block { statements, .. } => statements
-            .last()
-            .is_some_and(|last| ends_in_break(file, *last)),
-        Data::If { then, .. } => ends_in_break(file, *then),
-        _ => false,
+fn is_endless(file: &File<'_>, condition: Id) -> bool {
+    match file.data(condition) {
+        Data::Parenthesized { expr } => is_true(file, *expr),
+        _ => is_true(file, condition),
     }
 }
 
-fn leaves(file: &File<'_>, id: Id, by_break: bool, by_continue: bool) -> bool {
+fn has_label<'s>(label: Option<&'s str>, labels: &HashSet<&'s str>) -> bool {
+    label.is_some_and(|label| !labels.contains(label))
+}
+
+fn leaves<'s>(
+    file: &File<'s>,
+    id: Id,
+    (by_break, by_continue): (bool, bool),
+    labels: &mut HashSet<&'s str>,
+) -> bool {
+    let by = (by_break, by_continue);
     let mut id = id;
     loop {
         let (body, endless) = match file.data(id) {
             Data::Return { .. } | Data::Throw { .. } | Data::Yield { .. } => return true,
-            Data::Break { .. } => return by_break,
-            Data::Continue { .. } => return by_continue,
+            Data::Break { label } => return by_break || has_label(*label, labels),
+            Data::Continue { label } => return by_continue || has_label(*label, labels),
             Data::Block { statements, .. } => match statements.last() {
                 Some(last) => {
                     id = *last;
@@ -717,18 +726,26 @@ fn leaves(file: &File<'_>, id: Id, by_break: bool, by_continue: bool) -> bool {
                 None => return false,
             },
             Data::If {
-                then,
-                otherwise: Some(otherwise),
-                ..
+                then, otherwise, ..
             } => {
-                if !leaves(file, *then, by_break, by_continue) {
-                    return false;
+                let is_enough = is_in_an_endless_loop(file, id);
+                let is_left = leaves(file, *then, by, labels);
+                if is_left && is_enough {
+                    return true;
                 }
-                id = *otherwise;
+                match otherwise {
+                    Some(otherwise) if is_left || is_enough => id = *otherwise,
+                    _ => return false,
+                }
                 continue;
             }
-            Data::Synchronized { block: next, .. } | Data::Labeled { body: next, .. } => {
+            Data::Synchronized { block: next, .. } => {
                 id = *next;
+                continue;
+            }
+            Data::Labeled { label, body } => {
+                _ = labels.insert(*label);
+                id = *body;
                 continue;
             }
             Data::Try {
@@ -737,8 +754,8 @@ fn leaves(file: &File<'_>, id: Id, by_break: bool, by_continue: bool) -> bool {
                 finally,
                 ..
             } => {
-                let leaves = |id: Id| leaves(file, id, by_break, by_continue);
-                return finally.is_some_and(leaves)
+                let mut leaves = |id: Id| leaves(file, id, by, labels);
+                return finally.is_some_and(&mut leaves)
                     || (leaves(*block)
                         && catches.iter().all(|catch| match file.data(*catch) {
                             Data::Catch { block, .. } => leaves(*block),
@@ -746,33 +763,52 @@ fn leaves(file: &File<'_>, id: Id, by_break: bool, by_continue: bool) -> bool {
                         }));
             }
             Data::Switch { cases, .. } => {
-                let mut groups = 0;
+                let mut is_open = true;
                 return cases.iter().all(|case| match file.data(*case) {
                     Data::Case {
                         rule: false,
                         statements,
                         ..
-                    } => statements.last().is_none_or(|last| {
-                        groups += 1;
-                        leaves(file, *last, false, by_continue)
-                    }),
+                    } => {
+                        is_open = statements.is_empty();
+                        let last = statements.last();
+                        last.is_none_or(|last| leaves(file, *last, (false, by_continue), labels))
+                    }
                     _ => false,
-                }) && groups > 0;
+                }) && !is_open;
             }
             Data::While { condition, body } | Data::DoWhile { body, condition } => {
-                (*body, is_endless(file, Some(*condition)))
+                (*body, is_endless(file, *condition))
             }
             Data::For {
                 condition, body, ..
-            } => (*body, is_endless(file, *condition)),
+            } => (*body, condition.is_none_or(|one| is_true(file, one))),
             Data::ForEach { body, .. } => (*body, false),
             _ => return false,
         };
-        return if endless {
-            !ends_in_break(file, body)
-        } else {
-            leaves(file, body, false, false)
-        };
+        return endless && !leaves(file, body, (true, false), labels)
+            || leaves(file, body, (false, false), labels);
+    }
+}
+
+fn is_in_an_endless_loop(file: &File<'_>, id: Id) -> bool {
+    let Some(outer) = file.parent(id) else {
+        return false;
+    };
+    let is_else =
+        matches!(file.data(outer), Data::If { otherwise: Some(other), .. } if *other == id);
+    if is_else {
+        return false;
+    }
+    let Some(above) = file.parent(outer) else {
+        return false;
+    };
+    match file.data(above) {
+        Data::While { condition, .. } | Data::DoWhile { condition, .. } => {
+            is_endless(file, *condition)
+        }
+        Data::For { condition, .. } => condition.is_none_or(|one| is_true(file, one)),
+        _ => false,
     }
 }
 

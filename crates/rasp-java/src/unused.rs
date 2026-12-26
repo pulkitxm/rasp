@@ -54,6 +54,24 @@ fn qualified_name(ast: &Ast, id: Id, out: &mut String) {
     }
 }
 
+fn may_hold_other_classes(ast: &Ast, import: Id) -> bool {
+    let mut from = String::new();
+    match &ast[import].data {
+        Data::Import {
+            is_module, name, ..
+        } => match &ast[*name].data {
+            Data::MemberSelect { expr, name } if !is_module && *name == "*" => {
+                qualified_name(ast, *expr, &mut from);
+            }
+            _ if *is_module => qualified_name(ast, *name, &mut from),
+            _ => return false,
+        },
+        _ => return false,
+    }
+    let from = format!("{from}.");
+    !["java.", "javax."].iter().any(|own| from.starts_with(own))
+}
+
 pub fn find(parsed: &Parsed) -> Result<Vec<Replacement>, SyntaxError> {
     let ast = &parsed.ast;
     let Data::CompilationUnit {
@@ -73,6 +91,7 @@ pub fn find(parsed: &Parsed) -> Result<Vec<Replacement>, SyntaxError> {
     }
     let used = collect(parsed)?;
     let separator = line_separator(parsed.source);
+    let is_plain = !imports.iter().any(|id| may_hold_other_classes(ast, *id));
     imports
         .iter()
         .filter_map(|id| {
@@ -90,7 +109,8 @@ pub fn find(parsed: &Parsed) -> Result<Vec<Replacement>, SyntaxError> {
             };
             let mut qualifier = String::new();
             qualified_name(ast, expr, &mut qualifier);
-            let redundant = qualifier == "java.lang" || own_package.as_ref() == Some(&qualifier);
+            let redundant = (qualifier == "java.lang" && (is_plain || name == "*"))
+                || own_package.as_ref() == Some(&qualifier);
             if !redundant && (name == "*" || used.code.contains(name) || used.docs.contains(name)) {
                 return None;
             }
