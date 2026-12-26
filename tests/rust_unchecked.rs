@@ -2190,3 +2190,19 @@ fn a_rust_target_that_is_not_installed_is_named_with_the_way_to_install_it() {
         );
     }
 }
+
+#[test]
+fn a_lint_level_for_an_unknown_lint_is_told() {
+    let lints =
+        |level: &str| format!("[lints.rust]\nunknown_lints = \"{level}\"\nnosuch = \"warn\"\n");
+    for (level, code) in [("warn", 0), ("deny", 1)] {
+        let project = Project::of(&[
+            ("Cargo.toml", package("app", &lints(level))),
+            ("src/lib.rs", "pub fn f() {}\n".to_owned()),
+        ]);
+        let report = project.lint(&[]);
+        assert_eq!(report.rules, ["Cargo.toml:1 rustc/E0602"], "{level}");
+        assert_eq!(report.code, Some(code), "{level}: {}", report.stderr);
+        assert_eq!(report.skipped, Vec::<String>::new(), "{level}");
+    }
+}
