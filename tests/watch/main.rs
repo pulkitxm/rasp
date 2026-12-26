@@ -448,7 +448,8 @@ fn findings_in_a_crate_that_stops_compiling_are_not_called_fixed() {
     ]);
     let mut watch = project.watch(&["--only", "lint"]);
     let first = watch.whole_project();
-    assert!(first.has(" 2 remaining"), "{first:?}");
+    let said = watch.seen.join("\n");
+    assert!(first.has(" 2 remaining"), "{first:?}\n{said}");
     project.write("src/b.rs", broken);
     let stopped = watch.until(|summary| summary.names("rustc/E0308"));
     assert!(stopped.has("1 new, 1 fixed, 2 remaining"), "{stopped:?}");

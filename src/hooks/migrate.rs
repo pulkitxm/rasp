@@ -1139,7 +1139,8 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
         .unwrap_or_else(|| ".lefthook".to_owned())
         .trim_end_matches('/')
         .to_owned();
-    let Some(map) = doc.as_mapping() else {
+    let none = serde_yaml_ng::Mapping::new();
+    let Some(map) = doc.as_mapping().or_else(|| doc.is_null().then_some(&none)) else {
         bail!("{} is not a mapping", path.display());
     };
     for (key, spec) in map {
@@ -2201,7 +2202,8 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         let read = read(&target)?;
         let existing = read.clone().unwrap_or_default();
         let parsed = config::Config::parse(&existing, &target)?;
-        if !parsed.hooks.is_empty() {
+        let is_imported = remove_sources && render(&parsed.hooks)? == rendered;
+        if !parsed.hooks.is_empty() && !is_imported {
             bail!(
                 "{} already has [hooks]; remove them first or merge by hand (see `rasp hooks migrate --dry-run`)",
                 shown(&top, &target)
@@ -2215,8 +2217,10 @@ pub(crate) fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             text.push('\n');
         }
         text.push_str(&rendered);
-        crate::write::amend(&target, read.as_deref(), &text)
-            .with_context(|| format!("cannot write {}", shown(&top, &target)))?;
+        if !is_imported {
+            crate::write::amend(&target, read.as_deref(), &text)
+                .with_context(|| format!("cannot write {}", shown(&top, &target)))?;
+        }
         writeln!(
             out,
             "imported {} into {}",

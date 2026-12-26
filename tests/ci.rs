@@ -292,6 +292,30 @@ fn a_bash_task_runs_in_bash() {
 }
 
 #[test]
+fn a_script_longer_than_a_shell_on_windows_takes_runs_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let words = "one-more-word ".repeat(1500);
+    for shell in ["sh", "bash"] {
+        let task = |last: &str| {
+            let script = format!(
+                "count=0\nfor word in {words}; do count=$((count + 1)); done\nprintf '%s\\n' \"$count \\\"h\u{e9}llo\\\" ${{RASP_SCRIPT-unset}}\"\n{last}"
+            );
+            let config = format!(
+                "[tasks.long]\nshell = \"{shell}\"\nrun = '''\n{script}\n'''\n[pipelines.ci]\ntasks = [\"long\"]\n"
+            );
+            write(dir.path(), "rasp.toml", &config);
+        };
+        task("sh -c 'echo \"child ${RASP_SCRIPT-unset}\"'");
+        let out = exits(dir.path(), &["ci", "--force", "--verbose"], 0);
+        assert!(out.contains("1500 \"h\u{e9}llo\" unset"), "{shell}: {out}");
+        assert!(out.contains("child unset"), "{shell}: {out}");
+        task("exit 3");
+        let out = exits(dir.path(), &["ci", "--force"], 1);
+        assert!(out.contains("1500 "), "{shell}: {out}");
+    }
+}
+
+#[test]
 fn an_edit_right_after_staging_is_seen() {
     let dir = shop();
     let root = dir.path();

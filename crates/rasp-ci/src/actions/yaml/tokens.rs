@@ -651,7 +651,7 @@ impl<'a> Tokens<'a> {
     fn skip_to_next_token(&mut self) -> Result<(), Fault> {
         let scan = self.mark;
         loop {
-            if self.mark.column == 0 && self.char() == '\u{feff}' {
+            if self.mark.index == 0 && self.char() == '\u{feff}' {
                 _ = self.skip();
             }
             while self.char() == ' '

@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use rayon::prelude::*;
 use ruff_python_ast::statement_visitor::{StatementVisitor, walk_stmt};
-use ruff_python_ast::{Expr, PySourceType, Stmt};
+use ruff_python_ast::{Expr, Mod, PySourceType, Stmt};
 use ruff_python_parser::{ParseOptions, parse_unchecked};
 use ruff_text_size::Ranged;
 
@@ -268,16 +268,26 @@ const PYTHON_CELLS: [&str; 9] = [
     "capture", "debug", "ipytest", "prun", "pypy", "python", "python3", "time", "timeit",
 ];
 
-fn without_magic(cell: &str) -> &str {
-    let Some(magic) = cell.trim_start().strip_prefix("%%") else {
-        return cell;
-    };
-    let (line, code) = magic.split_once('\n').unwrap_or((magic, ""));
-    let name = line.split_whitespace().next().unwrap_or_default();
-    if PYTHON_CELLS.contains(&name) {
-        code
-    } else {
-        ""
+fn runs_python(magic: &str) -> bool {
+    let mut words = magic.split_whitespace();
+    let name = words.next().unwrap_or_default();
+    PYTHON_CELLS.contains(&name)
+        || (matches!(name, "file" | "writefile")
+            && words.any(|word| Path::new(word).extension().is_some_and(|ext| ext == "py")))
+}
+
+fn push_python(out: &mut String, cell: &str) {
+    let first = cell.lines().position(|line| !line.trim().is_empty());
+    let magic = first.and_then(|at| {
+        let line = cell.lines().nth(at)?;
+        Some((at, line.trim_start().strip_prefix("%%")?))
+    });
+    let is_python = magic.is_none_or(|(_, magic)| runs_python(magic));
+    for (at, line) in cell.lines().enumerate() {
+        if is_python && magic.is_none_or(|(first, _)| at != first) {
+            out.push_str(line);
+        }
+        out.push('\n');
     }
 }
 
@@ -305,8 +315,7 @@ fn notebook_code(raw: &str) -> Result<String, String> {
             Some(serde_json::Value::String(text)) => text.clone(),
             _ => String::new(),
         };
-        out.push_str(without_magic(&text));
-        out.push('\n');
+        push_python(&mut out, &text);
     }
     Ok(out)
 }
@@ -359,7 +368,7 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 if let Some(error) = parsed.errors().first() {
                     left_out.unchecked(path, &format!("it does not parse: {}", error.error));
                 }
-                if let ruff_python_ast::Mod::Module(module) = parsed.syntax() {
+                if let Mod::Module(module) = parsed.syntax() {
                     visitor.visit_body(&module.body);
                 }
             } else if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
