@@ -546,7 +546,9 @@ fn markdown(text: &str) -> usize {
         if body.is_empty() {
             tags.open.clear();
             html_block = false;
-            deepest = deepest.max(paragraph + emphasis.finish());
+            deepest = deepest
+                .max(indents.0.len() + markers)
+                .max(paragraph + emphasis.finish());
             paragraph = 0;
             continue;
         }
