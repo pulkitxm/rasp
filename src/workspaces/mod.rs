@@ -266,6 +266,7 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
         return Ok(None);
     }
     let mut files = affected.files;
+    files.retain(|file| !file.is_symlink());
     files.extend(affected.unreadable);
     for index in &affected.packages {
         let Some(package) = workspace.packages.get(*index) else {
@@ -283,7 +284,11 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
         files.extend(
             found
                 .into_iter()
-                .filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()))
+                .filter(|entry| {
+                    entry
+                        .file_type()
+                        .is_some_and(|kind| !kind.is_dir() && !kind.is_symlink())
+                })
                 .map(rasp_grep::ignore::DirEntry::into_path),
         );
         for error in errors {

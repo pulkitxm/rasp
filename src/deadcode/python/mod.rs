@@ -398,7 +398,7 @@ impl Scanner<'_> {
         };
         decorators.map_or_else(
             || self.lines.line(stmt.start()),
-            |d| self.lines.line(d.start()),
+            |d| self.lines.line(d.expression.start()),
         )
     }
 
@@ -960,8 +960,18 @@ fn decode(bytes: &[u8]) -> Result<String> {
         .flatten()
         .map(|encoding| encoding.decode(bytes))
         .find(|(_, _, invalid)| !invalid)
-        .map(|(text, _, _)| text.into_owned())
+        .map(|(text, _, _)| universal_newlines(&text))
         .with_context(|| format!("it is not valid {name}"))
+}
+
+fn universal_newlines(text: &str) -> String {
+    let has_old_ends = memchr::memchr_iter(b'\r', text.as_bytes())
+        .any(|at| text.as_bytes().get(at + 1) != Some(&b'\n'));
+    if has_old_ends {
+        text.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        text.to_owned()
+    }
 }
 
 fn is_test_file(path: &Path) -> bool {
@@ -1054,6 +1064,11 @@ fn name(error: rasp_grep::ignore::Error, paths: &[PathBuf]) {
     }
 }
 
+fn holds_installed_packages(entry: &rasp_grep::ignore::DirEntry) -> bool {
+    entry.file_type().is_some_and(|kind| kind.is_dir())
+        && (entry.file_name() == "node_modules" || crate::engine::is_virtualenv(entry.path()))
+}
+
 fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for path in paths {
@@ -1061,7 +1076,10 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
             out.push(path.clone());
         } else if path.is_dir() {
             let mut walk = rasp_grep::ignore::WalkBuilder::new(path);
-            let (entries, errors) = walk.standard_filters(false).found();
+            let (entries, errors) = walk
+                .standard_filters(false)
+                .filter_entry(|entry| entry.depth() == 0 || !holds_installed_packages(entry))
+                .found();
             for error in errors {
                 name(error, paths);
             }
@@ -1109,17 +1127,11 @@ struct VultureConfig {
     min_confidence: Option<u8>,
 }
 
-fn vulture_config(root: &Path) -> VultureConfig {
+fn vulture_config(root: &Path) -> Option<VultureConfig> {
     let path = root.join("pyproject.toml");
-    let Some(text) = crate::skipped::text(&path) else {
-        return VultureConfig::default();
-    };
-    let Some(doc) = crate::skipped::parsed(&path, &text, text.parse::<toml::Table>()) else {
-        return VultureConfig::default();
-    };
-    let Some(table) = doc.get("tool").and_then(|t| t.get("vulture")) else {
-        return VultureConfig::default();
-    };
+    let text = crate::skipped::text(&path)?;
+    let doc = crate::skipped::parsed(&path, &text, text.parse::<toml::Table>())?;
+    let table = doc.get("tool")?.get("vulture")?;
     let list = |key: &str| -> Vec<String> {
         table
             .get(key)
@@ -1131,7 +1143,7 @@ fn vulture_config(root: &Path) -> VultureConfig {
                     .collect()
             })
     };
-    VultureConfig {
+    Some(VultureConfig {
         paths: list("paths"),
         exclude: list("exclude"),
         ignore_names: list("ignore_names"),
@@ -1140,7 +1152,19 @@ fn vulture_config(root: &Path) -> VultureConfig {
             .get("min_confidence")
             .and_then(toml::Value::as_integer)
             .and_then(|v| u8::try_from(v).ok()),
-    }
+    })
+}
+
+fn vulture_config_of(root: &Path, cwd: &Path) -> VultureConfig {
+    vulture_config(root)
+        .or_else(|| {
+            (root != cwd).then_some(())?;
+            Some(VultureConfig {
+                paths: Vec::new(),
+                ..vulture_config(cwd)?
+            })
+        })
+        .unwrap_or_default()
 }
 
 fn exclusions(patterns: &[String]) -> Vec<Regex> {
@@ -1158,7 +1182,7 @@ fn exclusions(patterns: &[String]) -> Vec<Regex> {
 }
 
 pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<Finding> {
-    let config = vulture_config(root);
+    let config = vulture_config_of(root, cwd);
     let pick = |cli: &[String], file: Vec<String>| if cli.is_empty() { file } else { cli.to_vec() };
     let ignore_names: Vec<Regex> = pick(&options.ignore_names, config.ignore_names)
         .iter()
@@ -1181,6 +1205,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
     }
     let files = collect(&targets, &exclude);
     let left_out = LeftOut::new(&targets, &files);
+    let is_elsewhere = |path: &Path| options.elsewhere.iter().any(|dir| path.starts_with(dir));
     let results: Vec<FileResult> = files
         .par_iter()
         .enumerate()
@@ -1191,13 +1216,15 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
             });
             match found {
                 Ok(mut result) => {
-                    if left_out.is_unreported(path) {
+                    if left_out.is_unreported(path) || is_elsewhere(path) {
                         result.items.clear();
                     }
                     Some(result)
                 }
                 Err(error) => {
-                    left_out.unchecked(path, &error);
+                    if !is_elsewhere(path) {
+                        left_out.unchecked(path, &error);
+                    }
                     None
                 }
             }
@@ -1240,7 +1267,9 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         let mut group: Vec<Item> = items
             .iter()
             .filter(|i| i.typ == *typ && (*typ == "unreachable_code" || !used.contains(&i.name)))
-            .filter(|i| seen.insert((i.file, i.first, i.name.clone())))
+            .filter(|i| {
+                *typ == "unreachable_code" || seen.insert((i.file, i.first, i.name.clone()))
+            })
             .cloned()
             .collect();
         if *typ != "unreachable_code" {

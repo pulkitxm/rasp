@@ -465,6 +465,21 @@ fn a_viewport_gets_its_width_and_its_zoom_in_one_run() {
     }
 }
 
+#[test]
+fn a_viewport_that_is_divided_by_spaces_loses_only_what_blocks_the_zoom() {
+    let page = whole("", "x").replace(
+        "width=device-width",
+        "width=device-width, user-scalable=no initial-scale=1 shrink-to-fit=no",
+    );
+    let dir = project(&[("site/index.html", &page)]);
+    track(dir.path());
+    let args = ["site", "--static-only", "--fix", "--unsafe"];
+    drop(rasp(dir.path(), &args, &[]));
+    let fixed = read(dir.path(), "site/index.html");
+    let wanted = "content=\"width=device-width, initial-scale=1, shrink-to-fit=no\"";
+    assert!(fixed.contains(wanted), "{fixed}");
+}
+
 const GARDEN_LAYOUT: &str = "---\nconst x = 1;\n---\n<html class=\"garden\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>x</title>\n<meta property=\"og:locale\" content=\"en\">\n</head>\n<body><slot /></body>\n</html>\n";
 
 #[test]
