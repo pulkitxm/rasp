@@ -18,7 +18,7 @@ mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;
 #[cfg(feature = "js")]
-mod mdx;
+pub(crate) mod mdx;
 mod node_config;
 pub(crate) mod options;
 #[cfg(feature = "js")]

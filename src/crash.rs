@@ -51,6 +51,10 @@ pub(crate) fn watch() {
         rasp_crash::end_on_a_panic();
     }
     std::panic::set_hook(Box::new(crashed));
+    #[cfg(feature = "js")]
+    crate::fmt::mdx::watch_panics();
+    #[cfg(feature = "python")]
+    ruff::watch_panics();
 }
 
 pub(crate) fn forget_restarts(command: &mut Command) {
@@ -383,12 +387,42 @@ fn this_program() -> std::io::Result<PathBuf> {
 }
 
 #[cfg(unix)]
+#[expect(
+    clippy::needless_pass_by_ref_mut,
+    reason = "the other systems start the command"
+)]
 fn replace_with(command: &mut Command, _: &Path) -> std::io::Error {
-    use std::os::unix::process::CommandExt as _;
-    if let Some(name) = std::env::args_os().next() {
-        _ = command.arg0(name);
+    match execute(command) {
+        Ok(never) => match never {},
+        Err(error) => error,
     }
-    command.exec()
+}
+
+#[cfg(unix)]
+fn execute(command: &Command) -> std::io::Result<std::convert::Infallible> {
+    use std::ffi::{CString, OsString};
+    use std::os::unix::ffi::OsStrExt as _;
+    let program = command.get_program();
+    let name = std::env::args_os().next();
+    let arguments = std::iter::once(name.as_deref().unwrap_or(program))
+        .chain(command.get_args())
+        .map(|argument| CString::new(argument.as_bytes()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let own = |name: &OsStr| command.get_envs().any(|(set, _)| set == name);
+    let inherited = std::env::vars_os().filter(|(name, _)| !own(name));
+    let added = command
+        .get_envs()
+        .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())));
+    let variables = inherited
+        .chain(added)
+        .map(|(mut name, value): (OsString, OsString)| {
+            name.push("=");
+            name.push(value);
+            CString::new(name.as_bytes())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let program = CString::new(program.as_bytes())?;
+    nix::unistd::execve(&program, &arguments, &variables).map_err(Into::into)
 }
 
 #[cfg(not(unix))]

@@ -1704,6 +1704,23 @@ fn a_named_file_that_crashed_is_not_said_to_be_left_out_by_settings() {
 }
 
 #[test]
+fn a_crash_while_ruff_starts_on_other_files_never_ends_the_run() {
+    let messy = "x = {  1:2 }\n";
+    let project = Project::new(&[
+        ("a.py", messy),
+        ("b.py", messy),
+        ("c.py", messy),
+        ("d.py", messy),
+    ]);
+    for _ in 0..40 {
+        let output = project.rasp(&["fmt", "--check", "."], "ruff format=a.py");
+        assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+        assert_eq!(times(&output, "ruff format crashed"), 1);
+        assert_eq!(times(&output, "--> d.py"), 1, "{}", text(&output));
+    }
+}
+
+#[test]
 fn a_silent_run_names_the_file_that_crashed() {
     let project = Project::new(&[("a.rs", "fn  a() {}\n"), ("b.rs", "fn  b() {}\n")]);
     let output = project.rasp(&["fmt", "-s", "."], "rustfmt=a.rs");
