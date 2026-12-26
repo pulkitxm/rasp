@@ -192,12 +192,24 @@ impl Quiet {
     }
 
     pub(crate) fn held_since(&self, later: &mut Later) -> bool {
-        self.folders.iter().all(|(folder, known)| {
-            let names = known.names.iter();
-            names
-                .map(|name| Path::new(folder).join(name))
-                .all(|path| later.look(&path, 0))
-        })
+        self.began_unchanged_since(later.since)
+            || self.folders.iter().all(|(folder, known)| {
+                let names = known.names.iter();
+                names
+                    .map(|name| Path::new(folder).join(name))
+                    .all(|path| later.look(&path, 0))
+            })
+    }
+
+    fn began_unchanged_since(&self, since: i64) -> bool {
+        let folders = self.folders.values().map(|folder| folder.before);
+        !self.is_lost
+            && self
+                .files
+                .values()
+                .copied()
+                .chain(folders)
+                .all(|mark| !was_after(mark, since))
     }
 
     pub(crate) fn later(&self) -> Later {
@@ -428,9 +440,10 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    use super::Later;
     use super::Quiet;
     #[cfg(target_os = "linux")]
-    use super::{Later, link_mark, was_after};
+    use super::{link_mark, was_after};
 
     fn held(names: &[&str], before: impl Fn(&Path), during: impl Fn(&Path)) -> [bool; 2] {
         [true, false].map(|listens| {
@@ -587,6 +600,27 @@ mod tests {
             come_and_go(&top.join("project/other"));
         });
         assert_eq!(other, cfg!(target_os = "linux"));
+    }
+
+    #[test]
+    fn what_happened_before_the_look_began_is_noticed_too() {
+        let since = |before: &dyn Fn(&Path)| {
+            let dir = tempfile::tempdir().unwrap();
+            let top = dir.path().join("top");
+            fs::create_dir_all(&top).unwrap();
+            write(&top.join("there"), "a");
+            std::thread::sleep(Duration::from_millis(40));
+            let mut later = Later::from_now();
+            before(&top);
+            let mut quiet = Quiet::over(&[top.join("there"), top.join("missing")]);
+            quiet.held_since(&mut later) && quiet.held()
+        };
+        assert!(since(&|_| {}));
+        assert!(!since(&|top| write(&top.join("there"), "a")));
+        assert!(!since(&|top| {
+            write(&top.join("missing"), "a");
+            fs::remove_file(top.join("missing")).unwrap();
+        }));
     }
 
     #[test]
