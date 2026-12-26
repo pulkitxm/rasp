@@ -72,7 +72,12 @@ const HOME_CONFIGS: [&str; 6] = [
     ".config/shellcheckrc",
 ];
 
-fn variables() -> String {
+fn variables() -> &'static str {
+    static FOUND: OnceLock<String> = OnceLock::new();
+    FOUND.get_or_init(read_variables)
+}
+
+fn read_variables() -> String {
     let mut found: Vec<(OsString, OsString)> = std::env::vars_os()
         .filter(|(name, _)| {
             let bytes = name.as_encoded_bytes();
@@ -214,7 +219,7 @@ pub(super) const fn reads_the_project(step: Step) -> bool {
 }
 
 pub(super) fn surroundings(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<String>> {
-    let mut parts = vec![variables(), tools().to_owned()];
+    let mut parts = vec![variables().to_owned(), tools().to_owned()];
     parts.push(cache::hash_files(&at_home())?);
     if compares(&node.spec.args) {
         parts.extend(

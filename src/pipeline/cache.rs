@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::fs::Metadata;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 #[cfg(unix)]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -513,6 +513,16 @@ fn is_cargo_setting(name: &str) -> bool {
         && !WITHOUT_EFFECT.contains(&name)
 }
 
+fn for_compilers() -> &'static [(String, String)] {
+    static FOUND: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    FOUND.get_or_init(|| {
+        std::env::vars_os()
+            .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+            .filter(|(name, _)| TOOLCHAIN.contains(&name.as_str()) || is_cargo_setting(name))
+            .collect()
+    })
+}
+
 pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     let mut hasher = Sha256::new();
     let spec = serde_json::to_string(&parts.node.spec)?;
@@ -522,16 +532,7 @@ pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
             drop(env.insert(name, hex(value.as_encoded_bytes())));
         }
     }
-    for name in TOOLCHAIN {
-        if let Ok(value) = std::env::var(name) {
-            drop(env.insert(name, value));
-        }
-    }
-    let settings: BTreeMap<String, String> = std::env::vars_os()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .filter(|(name, _)| is_cargo_setting(name))
-        .collect();
-    for (name, value) in &settings {
+    for (name, value) in for_compilers() {
         drop(env.insert(name, value.clone()));
     }
     for item in [

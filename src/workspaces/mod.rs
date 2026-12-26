@@ -262,7 +262,8 @@ pub(crate) fn global_files(root: &Path) -> Vec<(String, PathBuf)> {
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
         .filter(|name| is_global(name))
         .collect();
-    names.extend(GLOBAL_FILES.iter().map(|name| (*name).to_owned()));
+    let nested = GLOBAL_FILES.iter().filter(|name| name.contains('/'));
+    names.extend(nested.map(|name| (*name).to_owned()));
     names
         .into_iter()
         .map(|name| (name.clone(), root.join(name)))

@@ -269,12 +269,21 @@ struct Keyring<'a> {
     base: Option<&'a String>,
 }
 
-fn shared_by_packages(graph: &Graph, node: &Node) -> Result<Option<String>> {
-    node.package
-        .as_ref()
-        .and(graph.workspace.as_deref())
-        .map(|root| cache::hash_files(&crate::workspaces::global_files(root)))
-        .transpose()
+fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
+    let Some(root) = node.package.as_ref().and(graph.workspace.as_deref()) else {
+        return Ok(None);
+    };
+    let shared = Hashed {
+        dir: root.to_path_buf(),
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+    };
+    if let Some(known) = hashes.get(&shared) {
+        return Ok(Some(known.0.clone()));
+    }
+    let hash = cache::hash_files(&crate::workspaces::global_files(root))?;
+    drop(hashes.insert(shared, Arc::new((hash.clone(), Vec::new()))));
+    Ok(Some(hash))
 }
 
 fn hashed(wanted: Hashed, hashes: &mut Hashes) -> Result<Arc<(String, Vec<String>)>> {
@@ -358,7 +367,7 @@ fn node_key(
         inputs: inputs_hash.clone(),
         config: ring.loaded.config_text.clone(),
         extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
-            .chain(shared_by_packages(ring.graph, node)?)
+            .chain(shared_by_packages(ring.graph, node, hashes)?)
             .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
