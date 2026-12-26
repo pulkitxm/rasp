@@ -305,9 +305,13 @@ fn around_step(
     let mut parts = step::surroundings(node, step, loaded)?;
     let is_below = node.dir != loaded.root && node.spec.inputs.is_none();
     if is_below && step::reads_the_project(step) {
+        let mut inputs = vec!["**".to_owned()];
+        if step::has_signs(step) {
+            inputs.push(format!("!**/{}*", step::SIGN));
+        }
         let project = Hashed {
             dir: loaded.root.clone(),
-            inputs: vec!["**".to_owned()],
+            inputs,
             outputs: node.spec.outputs.clone(),
         };
         parts.push(hashed(project, hashes)?.0.clone());
@@ -354,7 +358,7 @@ fn node_key(
         hashed(wanted, hashes)?
     };
     let (inputs_hash, files) = &*content;
-    let reads_sql = matches!(node.spec.step, Some(Step::Lint | Step::Fmt));
+    let reads_sql = node.spec.step.is_some_and(step::has_signs);
     let signs = reads_sql
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, files))
         .flatten();

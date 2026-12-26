@@ -63,6 +63,7 @@ const TOOLS: [&str; 11] = [
     "rustc",
     "swift",
 ];
+pub(super) const SIGN: &str = "drizzle.config.";
 const HOME_CONFIGS: [&str; 6] = [
     ".hadolint.yaml",
     ".rubocop.yml",
@@ -166,7 +167,15 @@ pub(super) fn named(node: &Node) -> Vec<String> {
         .collect()
 }
 
-fn above(node: &Node, loaded: &Loaded) -> Vec<(String, PathBuf)> {
+pub(super) const fn has_signs(step: Step) -> bool {
+    matches!(step, Step::Lint | Step::Fmt)
+}
+
+fn above(node: &Node, step: Step, loaded: &Loaded) -> Vec<(String, PathBuf)> {
+    let is_sign = |path: &Path| {
+        let name = path.file_name().map(std::ffi::OsStr::as_encoded_bytes);
+        name.is_some_and(|name| name.starts_with(SIGN.as_bytes()))
+    };
     let top = up_to_repository(&loaded.root)
         .last()
         .filter(|top| top.join(".git").exists())
@@ -176,6 +185,7 @@ fn above(node: &Node, loaded: &Loaded) -> Vec<(String, PathBuf)> {
         .skip(1)
         .take_while(|dir| dir.starts_with(top))
         .flat_map(cache::files_in)
+        .filter(|path| !has_signs(step) || !is_sign(path))
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
         .collect()
 }
@@ -230,7 +240,7 @@ pub(super) fn surroundings(node: &Node, step: Step, loaded: &Loaded) -> Result<V
         );
     }
     if node.spec.inputs.is_none() {
-        parts.push(cache::hash_files(&above(node, loaded))?);
+        parts.push(cache::hash_files(&above(node, step, loaded))?);
         if step == Step::Env {
             parts.push(cache::hash_files(&environment_files(node, loaded)?)?);
         }
