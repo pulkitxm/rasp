@@ -435,7 +435,7 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         .collect()
 }
 
-pub(super) const fn is_wide(bytes: &[u8]) -> bool {
+const fn is_wide(bytes: &[u8]) -> bool {
     matches!(bytes, [0xff, 0xfe, ..] | [0xfe, 0xff, ..])
 }
 

@@ -257,13 +257,19 @@ fn skipped_files_are_counted_next_to_python_findings() {
 
 #[test]
 fn php_with_other_bytes_keeps_its_findings() {
-    let project = Project::new(&[("a.php", b"<?php\n# c\n$a = \"\xe9\";\n")]);
-    let ran = project.lint(None);
-    assert!(
-        ran.rules().contains(&"mago/no-hash-comment"),
-        "{}",
-        ran.text
-    );
+    for text in [
+        &b"<?php\n# c\n$a = \"\xe9\";\n"[..],
+        b"<?php\n# c\n$a = \"\0\x01\xe9\";\n",
+    ] {
+        let project = Project::new(&[("a.php", text)]);
+        let ran = project.lint(None);
+        assert!(
+            ran.rules().contains(&"mago/no-hash-comment"),
+            "{}",
+            ran.text
+        );
+        assert_eq!(ran.skipped(), [("", ""); 0], "{}", ran.text);
+    }
 }
 
 #[test]
