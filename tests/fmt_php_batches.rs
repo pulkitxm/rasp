@@ -24,7 +24,7 @@ const SOURCES: [(&str, &str); 9] = [
     ("a/mark.php", "\u{feff}<?php\n$a=1;\n"),
     ("a/empty.php", ""),
     ("a/wide.php", "<?php\n$a='héllo 世界 🎉';\n"),
-    ("a/page.php", "<html>\n<?= $a ?>\n</html>"),
+    ("a/page.php", "<html>\n<?=$a?>\n</html>"),
     (
         "a/with space.php",
         "<?php\nfunction  f( ) { return [1,2] ; }\n",

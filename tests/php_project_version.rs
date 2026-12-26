@@ -150,3 +150,32 @@ fn lint_accepts_attributes_that_older_php_reads_as_comments() {
     let found = rasp(&root, &["lint", "."]);
     assert!(!found.contains("mago/semantics"), "{found}");
 }
+
+#[test]
+fn lint_reads_the_mago_config_above_a_package() {
+    if !mago() {
+        return;
+    }
+    let manifest = "{\"require\": {\"php\": \"^8.2\"}}";
+    let source = "<?php\n\n$list = array(1);\n";
+    let off =
+        "[linter.rules]\nstrict-types = { enabled = false }\narray-style = { enabled = false }\n";
+    for (config, text) in [
+        ("mago.toml", off),
+        (
+            "mago.dist.json",
+            "{\"linter\": {\"rules\": {\"strict-types\": {\"enabled\": false}, \"array-style\": {\"enabled\": false}}}}",
+        ),
+        ("packages/mago.toml", off),
+    ] {
+        let (_dir, root) = project(&[
+            (config, text),
+            ("packages/one/composer.json", manifest),
+            ("packages/one/src/a.php", source),
+        ]);
+        let found = rasp(&root, &["lint", "--fix", "."]);
+        assert!(!found.contains("mago/"), "{config}: {found}");
+        let kept = std::fs::read_to_string(root.join("packages/one/src/a.php")).unwrap();
+        assert_eq!(kept, source, "{config}: {found}");
+    }
+}

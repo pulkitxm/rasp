@@ -794,7 +794,7 @@ $a = (new Foo())->bar();
 
 The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
 
-When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. mago indents the end of a heredoc whatever the version is, which PHP 7.2 and older refuse, and so does rasp. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. It also leaves out mago's finding that code uses syntax of a newer PHP, because libraries often keep such code in a file that only a newer PHP loads. mago indents the end of a heredoc whatever the version is, which PHP 7.2 and older refuse, and so does rasp. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
 
 ## HTML: pages with FreeMarker or Velocity code stay as written
 
@@ -2450,6 +2450,12 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
+The same goes for a page or template that ends with text and has no line break after it, such as a file that holds only `main/page`: mago adds a line break, which PHP prints, and rasp does not.
+
+## PHP: a constant named `SELF` keeps its name
+
+Every CodeIgniter 3 project has `define('SELF', ...)` in its `index.php`. mago 1.66.3 takes the constant for the keyword and writes `echo SELF;` as `echo self;`, and PHP then stops with "Undefined constant". rasp keeps the name, and that of a constant named `PARENT`. In `SELF::create()`, `new SELF` and `$a instanceof SELF` the word means the class, and rasp prints it in lower case like mago.
+
 ## Python: a file that ruff could not read again stays as written
 
 Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file as it is and names the star. A code block in Markdown still gets the layout of ruff.
@@ -2535,6 +2541,16 @@ mago 1.66.3 calls some fixes safe that change what a program does. rasp reports 
 | `use-compound-assignment`, `prefer-null-coalescing-assignment` | call a function in `$list[f()] = $list[f()] + 1` once and not twice                                                                                  |
 | `no-redundant-nullsafe`                                        | writes `$user?->{$user->key()} ?? 1` with `->`, and the call on `null` is then an error                                                              |
 | `no-protected-in-final`                                        | makes a property private that a trait declares as protected, which PHP refuses                                                                       |
+
+Some fixes rasp applies, but not everywhere:
+
+| Rule                                               | Where rasp leaves the code as it is                                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `no-self-assignment`                               | when `$a = $a;` is the whole body of an `if` or a loop without braces: without it, the next statement would become the body |
+| `no-redundant-readonly`                            | when `readonly` stands alone, as in `__construct(readonly int $x)`: without it, the class loses the property `$x`           |
+| `combine-consecutive-issets`, `no-redundant-isset` | when a comment stands between the parts, which the fix would delete                                                         |
+| `no-redundant-use`                                 | in a Blade template: mago does not see that `@if ($user instanceof User)` in the page uses the import                       |
+| `array-style`                                      | when `require.php` in `composer.json` allows PHP 5.3, which cannot read `[1]`                                               |
 
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
 
