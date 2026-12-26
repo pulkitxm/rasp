@@ -11,6 +11,7 @@ mod merge;
 mod places;
 mod rewrites;
 mod risk;
+mod runners;
 mod script;
 mod shell;
 mod targets;

@@ -2953,3 +2953,52 @@ fn an_install_that_all_tasks_share_leaves_nothing_out() {
         assert!(config.contains(&format!("run = \"{shared}\"")), "{config}");
     }
 }
+
+#[test]
+fn what_tox_nox_rake_and_cargo_start_is_read() {
+    let files = [
+        (
+            "tox.ini",
+            "[tox]\nenvlist = py{312,313}, lint\n[testenv]\ncommands =\n    pytest {posargs}\n[testenv:lint]\ncommands = ruff check .\n[testenv:up]\ncommands_pre = python -m build\ncommands =\n    {envpython} -m twine \\\n        upload dist/*\n[testenv:{a,b}-out]\ncommands =\n    a: pytest\n    b: twine upload dist/*\n[testenv:same]\ncommands = {[testenv:up]commands}\n",
+        ),
+        (
+            "noxfile.py",
+            "import nox\n\nnox.options.sessions = [\"lint\", \"tests\"]\n\n\ndef send(session):\n    session.run(\"twine\", \"upload\", \"dist/*\")\n\n\n@nox.session\ndef lint(session):\n    session.run(\"ruff\", \"check\")\n\n\n@nox.session(python=[\"3.12\"])\ndef tests(session):\n    session.run(\"pytest\")\n\n\n@nox.session(name=\"to-pypi\")\ndef pypi(session):\n    send(session)\n",
+        ),
+        (
+            "Rakefile",
+            "task default: %w[spec]\n\ndesc 'tests'\ntask :spec do\n  sh 'rspec'\nend\n\nnamespace :gem do\n  task :out => :spec do\n    sh 'gem push x.gem'\n  end\nend\n\ntask all: ['spec', 'gem:out']\n",
+        ),
+        (
+            ".cargo/config.toml",
+            "[alias]\nlint = \"clippy --workspace\"\nxtask = [\"publish\", \"--workspace\"]\n",
+        ),
+        (
+            "other.ini",
+            "[tox]\nenvlist = py\n[testenv]\ncommands = git push\n",
+        ),
+    ];
+    let fine = [
+        "tox",
+        "tox -e py312,lint",
+        "tox run -e a-out",
+        "nox",
+        "nox -s tests-3.12",
+        "rake",
+        "bundle exec rake spec",
+    ];
+    let refused = [
+        "tox -e up",
+        "tox -e lint,up",
+        "tox run -e b-out",
+        "tox -e same",
+        "tox -c other.ini",
+        "python -m tox -e up",
+        "nox -s to-pypi",
+        "nox --session=to-pypi",
+        "rake gem:out",
+        "bundle exec rake all",
+        "cargo xtask",
+    ];
+    takes_over(&files, &fine, &refused);
+}

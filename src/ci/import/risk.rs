@@ -10,6 +10,7 @@ use super::known::locks_anew;
 use super::known::{self, Judgement};
 use super::places::{self, Values, filled, with_known_folders};
 use super::rewrites::{self, Written};
+use super::runners;
 use super::shell::{Command, SHELLS, commands, joined, program};
 use super::targets;
 
@@ -942,6 +943,13 @@ impl Project {
         }
     }
 
+    pub(super) fn on_its_own(&self) -> Self {
+        Self {
+            seen: Rc::default(),
+            ..self.clone()
+        }
+    }
+
     fn following(&self, file: &str) -> Self {
         let beside = match self.spot(file) {
             Spot::Inside(path) => path.parent().map(Path::to_path_buf),
@@ -953,7 +961,7 @@ impl Project {
         }
     }
 
-    fn matching(&self, pattern: &str) -> Vec<String> {
+    pub(super) fn matching(&self, pattern: &str) -> Vec<String> {
         let (folder, last) = pattern.rsplit_once('/').unwrap_or(("", pattern));
         let glob = globset::Glob::new(last).map(|glob| glob.compile_matcher());
         let entries = self
@@ -1682,7 +1690,7 @@ fn shell_script(words: &[String]) -> Result<&String, Option<&String>> {
 
 static TELLS: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
     regex::Regex::new(
-        r#"\b(?:git|hub|npm|pnpm|yarn|cargo|twine|docker|podman|gh|gem|poetry|uv|helm|dotnet|nuget)['", \[\]]+(?:push|publish|upload|release|deploy)\b"#,
+        r#"\b(?:git|hub|npm|pnpm|yarn|cargo|twine|docker|podman|gh|gem|poetry|uv|helm|dotnet|nuget)(?:['", \[\]]+-[cC]['", \[\]]+[^'", ]+)*['", \[\]]+(?:push|publish|upload|release|deploy)\b"#,
     )
     .ok()
 });
@@ -2023,7 +2031,7 @@ const COMPOSER_HOOKS: &[&str] = &[
     "post-autoload-dump",
 ];
 
-fn sends_away(why: &str) -> bool {
+pub(super) fn sends_away(why: &str) -> bool {
     [PUBLISHES, "`git push"]
         .iter()
         .any(|part| why.contains(part))
@@ -2047,11 +2055,7 @@ fn risk_of_install_scripts(
         .iter()
         .flat_map(|place| hooks.iter().map(move |hook| (place, hook)))
         .find_map(|(place, hook)| {
-            let project = Project {
-                seen: Rc::default(),
-                ..place.clone()
-            };
-            let why = project.risk_of_hook(hook)?;
+            let why = place.on_its_own().risk_of_hook(hook)?;
             sends_away(&why).then(|| format!("runs the scripts of package.json, where {why}"))
         })
 }
@@ -2309,6 +2313,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     let followed = match name {
         "git" => return None,
         "find" => risk_of_find(rest, project),
+        "tox" | "nox" | "rake" | "cargo" => runners::risk_of_runner(name, rest, project),
         "trap" => {
             let script = rest.first()?;
             return risk_in(script, &project.deeper());
