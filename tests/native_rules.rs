@@ -579,3 +579,26 @@ fn a_table_with_doubled_braces_is_no_tag_of_a_template() {
     }
     assert!(!run.stdout.contains("test.toml"), "{}", run.both());
 }
+
+#[test]
+fn slashes_in_the_text_of_a_tag_hide_no_debug_call() {
+    let dir = project(&[
+        (
+            "a.tsx",
+            "export const a = (\n  <p>\n    see http://a.b {console.log(1)}\n    /* {console.log(2)} */\n    {/* console.log(3) */}\n  </p>\n); // console.log(4)\n",
+        ),
+        (
+            "b.js",
+            "export const b = <b>x // {console.log(1)}</b>;\n// console.log(2)\n",
+        ),
+        ("c.ts", "export const c = \"</b>\";\n// console.log(1)\n"),
+    ]);
+    let run = compact(dir.path(), &["--rule", "debug-leftovers"]);
+    let places: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter_map(|line| line.split_once(": warning ").map(|(place, _)| place))
+        .collect();
+    let wanted = ["a.tsx:3:21", "a.tsx:4:9", "b.js:1:27"];
+    assert_eq!(places, wanted, "{}", run.both());
+}
