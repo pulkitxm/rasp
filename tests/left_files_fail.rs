@@ -267,8 +267,14 @@ fn a_video_with_the_extension_of_typescript_is_not_source() {
         packets.push(b'G');
         packets.extend([0xff; 187]);
     }
-    let dir = project(&[("intro.ts", &packets), ("a.ts", b"const a = 1;\n")]);
+    let dir = project(&[("intro.ts", &packets), ("a.ts", b"export const a = 1;\n")]);
     expect(dir.path(), &["fmt", "--check"], 0, "");
+    for arguments in [&["lint"][..], &["lint", "--output-format", "json"]] {
+        let output = run(dir.path(), arguments, b"");
+        let said = said(&output);
+        assert_eq!(output.status.code(), Some(0), "{said}");
+        assert!(!said.contains("utf-8"), "{said}");
+    }
 }
 
 #[test]

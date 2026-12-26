@@ -107,7 +107,8 @@ pub use crate::{
     },
     service::{
         LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem, SeeMessages,
-        messages_are_seen, on_unread_file, see_messages_with, tell_of_unread_file,
+        leave_out_unread_files_with, messages_are_seen, on_unread_file, see_messages_with,
+        tell_of_unread_file,
     },
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},
