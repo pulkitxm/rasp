@@ -2826,7 +2826,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     if workspaces.is_empty() {
         return Ok(Analysis {
             has_workspace: options.workspace.is_none(),
-            notes: config.notes,
+            unread: config.unread,
             ..Analysis::default()
         });
     }
@@ -3736,6 +3736,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
                 let typed = reexport.typed || is_type_export(&graph.nodes, index, exported, 0);
                 let here = node.module.local.get(exported);
+                let in_file = ws.scope.ignore_exports_used_in_file.unwrap_or(false);
                 if here.is_some_and(|u| u.typed || (in_file || typed) && u.whole) {
                     continue;
                 }

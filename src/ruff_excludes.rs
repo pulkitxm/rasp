@@ -470,7 +470,9 @@ mod tests {
         }
         let mut config = Config::default();
         config.files.exclude = vec!["b.py".to_owned()];
+        let homes = Tree::single(&root, config.clone()).unwrap();
         let whole = excluded(
+            &homes,
             &root,
             &config,
             std::slice::from_ref(&root),
@@ -479,6 +481,7 @@ mod tests {
         )
         .unwrap();
         let part = excluded(
+            &homes,
             &root,
             &config,
             &[root.join("sub")],
@@ -520,7 +523,9 @@ mod tests {
         std::fs::write(root.join("sub/rasp.toml"), nested).unwrap();
         let mut config = Config::default();
         config.files.exclude = vec!["gone.py".to_owned()];
+        let homes = Tree::new(&root, None).unwrap();
         let whole = excluded(
+            &homes,
             &root,
             &config,
             std::slice::from_ref(&root),
@@ -528,10 +533,9 @@ mod tests {
             &Surveys::default(),
         )
         .unwrap();
-        let tree = Tree::new(&root, None).unwrap();
         let request = Request {
             root: &root,
-            tree: &tree,
+            tree: &homes,
             paths: Vec::new(),
             only: None,
             fix: false,

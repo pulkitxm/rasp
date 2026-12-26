@@ -1130,20 +1130,15 @@ fn semicolons_of_empty_loops_and_of_text_stay() {
 
 #[test]
 fn a_file_that_overflows_the_stack_of_ktlint_costs_only_its_own_result() {
-    let Some((java, _)) = official() else {
-        return;
-    };
-    let deep = format!("package demo\n\nval x = \"x\"{}\n", " + \"x\"".repeat(3000));
+    let deep = format!(
+        "package demo\n\nval x = \"x\"{}\n",
+        " + \"x\"".repeat(300_000)
+    );
     let (_dir, root) = project(&[("src/main/kotlin/Deep.kt", &deep)]);
     let model = root.join("src/main/kotlin/Model.kt");
     let before = std::fs::read_to_string(&model).unwrap();
     let small_stack = [("JAVA_TOOL_OPTIONS", "-Xss512k")];
-    let lint = rasp_with(
-        &root,
-        &java,
-        &["lint", "--output-format", "json"],
-        &small_stack,
-    );
+    let lint = rasp_with(&root, &["lint", "--output-format", "json"], &small_stack);
     let text = String::from_utf8_lossy(&lint.stdout).into_owned();
     assert!(!lint.status.success(), "{text}");
     let report: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -1152,7 +1147,7 @@ fn a_file_that_overflows_the_stack_of_ktlint_costs_only_its_own_result() {
         report["diagnostics"].to_string().contains("Model.kt"),
         "{text}"
     );
-    let fmt = rasp_with(&root, &java, &["fmt"], &small_stack);
+    let fmt = rasp_with(&root, &["fmt"], &small_stack);
     let told = format!(
         "{}{}",
         String::from_utf8_lossy(&fmt.stdout),

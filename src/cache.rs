@@ -759,7 +759,7 @@ impl ResultCache {
     }
 
     pub(crate) fn store_unchanged<T: Serialize>(&self, path: &Path, pending: Pending, value: &T) {
-        if std::fs::read(path).is_ok_and(|bytes| content(&bytes) == pending.content) {
+        if rasp_write::read(path).is_ok_and(|bytes| content(&bytes) == pending.content) {
             self.store(pending, value);
         }
     }
