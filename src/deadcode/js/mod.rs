@@ -3547,7 +3547,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 continue;
             }
             if ws.keeps(dep) {
-                plan.kept.push((ws.dir.join("package.json"), "dependencies"));
+                plan.kept
+                    .push((ws.dir.join("package.json"), "dependencies"));
             } else {
                 plan.dependencies.push((
                     ws.dir.join("package.json"),
@@ -3579,7 +3580,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     continue;
                 }
                 if ws.keeps(dep) {
-                    plan.kept.push((ws.dir.join("package.json"), "devDependencies"));
+                    plan.kept
+                        .push((ws.dir.join("package.json"), "devDependencies"));
                 } else {
                     plan.dependencies.push((
                         ws.dir.join("package.json"),

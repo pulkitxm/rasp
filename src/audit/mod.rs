@@ -306,6 +306,20 @@ fn refuse_outside(args: &WebArgs, web: &WebConfig, root: &Path, cwd: &Path) -> R
     Ok(())
 }
 
+fn refuse_lighthouse_options(args: &WebArgs) -> Result<()> {
+    let given = [
+        ("--runs", args.runs.is_some()),
+        ("--form-factor", !args.form_factors.is_empty()),
+        ("--chrome", args.chrome.is_some()),
+        ("--baseline", args.output.baseline.is_some()),
+        ("--update-baseline", args.output.update_baseline),
+    ];
+    if let Some((option, _)) = given.into_iter().find(|(_, is_given)| *is_given) {
+        bail!("{option} is for Lighthouse, which --static-only skips; drop one of the two");
+    }
+    Ok(())
+}
+
 fn only_urls(args: &WebArgs, web: &WebConfig) -> bool {
     let is_url = |target: &String| target.contains("://");
     if args.targets.is_empty() {
@@ -686,6 +700,21 @@ impl Pass<'_> {
                 .sites
                 .iter()
                 .any(|site| matches!(site.place, Kindred::Folder(_)));
+        let is_missing = |page: &pages::Page| {
+            let site = found.sites.get(page.site);
+            page.file.is_none() && site.is_some_and(|site| matches!(site.place, Kindred::Folder(_)))
+        };
+        if args.static_only
+            && !args.repair.fix
+            && !args.pages.is_empty()
+            && !found.pages.is_empty()
+            && found.pages.iter().all(is_missing)
+        {
+            bail!(
+                "--page {} matches no page of the folder",
+                args.pages.join(", ")
+            );
+        }
         if found.pages.is_empty() && !checks_folders {
             bail!(
                 "no page is left to audit; check include and exclude, or whether the site is built"
@@ -936,6 +965,9 @@ fn audited(args: &WebArgs, headers: Headers) -> Result<ExitCode> {
     };
     if args.static_only && !web.static_audit.enabled {
         bail!("--static-only has nothing to do, because [audit.web.static] is not enabled");
+    }
+    if args.static_only {
+        refuse_lighthouse_options(args)?;
     }
     let pass = Pass {
         args,

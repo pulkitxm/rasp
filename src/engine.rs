@@ -397,7 +397,12 @@ impl Plan {
         let custom = config
             .custom
             .iter()
-            .filter(|c| rule_filter.is_empty() || rule_filter.iter().any(|rule| rules::names_custom(rule, &c.id)))
+            .filter(|c| {
+                rule_filter.is_empty()
+                    || rule_filter
+                        .iter()
+                        .any(|rule| rules::names_custom(rule, &c.id))
+            })
             .map(|c| {
                 Ok(CustomCompiled {
                     id: c.id.clone(),
@@ -660,7 +665,11 @@ impl FilePlan<'_> {
         self.overrides
             .iter()
             .rev()
-            .find_map(|(_, o)| o.rules.get(&custom.reported).or_else(|| o.rules.get(&custom.id)))
+            .find_map(|(_, o)| {
+                o.rules
+                    .get(&custom.reported)
+                    .or_else(|| o.rules.get(&custom.id))
+            })
             .copied()
             .unwrap_or(custom.level)
     }
@@ -2580,7 +2589,11 @@ fn suppressions(text: &str, index: &LineIndex) -> Vec<Suppression> {
         found.push(Suppression {
             line: if next_line { line + 1 } else { line },
             is_everything: named.is_everything,
-            rules: named.words.iter().map(|(_, word)| (*word).to_owned()).collect(),
+            rules: named
+                .words
+                .iter()
+                .map(|(_, word)| (*word).to_owned())
+                .collect(),
             names: named
                 .words
                 .iter()

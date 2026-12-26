@@ -510,9 +510,7 @@ fn with_ranges(command: clap::Command) -> clap::Command {
             clap::Arg::new("rasp_range_start")
                 .long("range-start")
                 .value_name("BYTE")
-                .help(
-                    "Only format from this byte offset, together with --range-end",
-                ),
+                .help("Only format from this byte offset, together with --range-end"),
         )
         .arg(
             clap::Arg::new("rasp_range_end")

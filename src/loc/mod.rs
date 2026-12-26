@@ -445,19 +445,20 @@ fn fail(message: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
-fn plan(args: &LocArgs, settings: &LocConfig) -> Plan {
+fn named_type(name: &str) -> Result<Lang> {
+    Lang::parse(name.trim()).with_context(|| {
+        format!("unknown language `{name}` in --types; run `rasp loc --languages` to list them")
+    })
+}
+
+fn plan(args: &LocArgs, settings: &LocConfig) -> Result<Plan> {
     let types = if args.types.is_empty() {
         settings.types.clone()
     } else {
-        Some(
-            args.types
-                .iter()
-                .flat_map(|t| t.split(','))
-                .filter_map(Lang::parse)
-                .collect(),
-        )
+        let names = args.types.iter().flat_map(|t| t.split(','));
+        Some(names.map(named_type).collect::<Result<_>>()?)
     };
-    Plan {
+    Ok(Plan {
         hidden: args.hidden || settings.hidden == Some(true),
         no_ignore: args.no_ignore || settings.no_ignore == Some(true),
         no_ignore_parent: args.no_ignore_parent || settings.no_ignore_parent == Some(true),
@@ -475,7 +476,7 @@ fn plan(args: &LocArgs, settings: &LocConfig) -> Plan {
         },
         streaming: args.streaming,
         verbose: args.verbose > 0,
-    }
+    })
 }
 
 fn terminal_width() -> Option<usize> {
@@ -492,7 +493,7 @@ pub(crate) fn run(args: &LocArgs) -> Result<ExitCode> {
     let cwd = std::env::current_dir()?;
     let rasp = config::load(&cwd, None)?.config.loc;
     let settings = settings::resolve(&cwd, rasp);
-    let plan = plan(args, &settings);
+    let plan = plan(args, &settings)?;
     let paths: Vec<String> = if args.paths.is_empty() {
         vec![".".to_owned()]
     } else {

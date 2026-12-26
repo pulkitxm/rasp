@@ -328,7 +328,10 @@ impl Tool {
                 .downcast_ref::<std::io::Error>()
                 .is_some_and(|error| error.to_string() == CANNOT_START)
         });
-        if !cfg!(target_os = "linux") || !cannot_start || crate::variables::given(self.env).is_some() {
+        if !cfg!(target_os = "linux")
+            || !cannot_start
+            || crate::variables::given(self.env).is_some()
+        {
             return error;
         }
         let Some(loader) = interpreter(binary).filter(|loader| !Path::new(loader).exists()) else {

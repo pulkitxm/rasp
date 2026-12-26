@@ -621,6 +621,19 @@ fn diagnostic(
     }
 }
 
+fn shapes(config: &SchemaConfig) -> Result<Vec<Value>> {
+    let shape = |(index, rule): (usize, &Rule)| {
+        zod::object_schema(&rule.shape, rule.strict, false, None).with_context(|| {
+            let name = rule.name.clone();
+            format!(
+                "[[schema.rules]] {}",
+                name.unwrap_or_else(|| format!("#{}", index + 1))
+            )
+        })
+    };
+    config.rules.iter().enumerate().map(shape).collect()
+}
+
 pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let cwd = crate::canonical::working_folder()?;
@@ -636,21 +649,7 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         offline: args.offline || crate::variables::is_offline(),
         refresh: args.refresh,
     };
-    let rules = config
-        .rules
-        .iter()
-        .enumerate()
-        .map(|(index, rule)| {
-            zod::object_schema(&rule.shape, rule.strict, false, None).with_context(|| {
-                format!(
-                    "[[schema.rules]] {}",
-                    rule.name
-                        .clone()
-                        .unwrap_or_else(|| format!("#{}", index + 1))
-                )
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let rules = shapes(config)?;
     let catalog = config.catalog.as_ref();
     let catalog = match catalog.filter(|_| args.schema.is_none()) {
         None | Some(Catalog::Enabled(false)) => Vec::new(),
@@ -705,7 +704,9 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     if let Some(problem) = problem
         && !files.iter().any(|file| {
             let name = file.file_name();
-            crate::config::FILE_NAMES.iter().any(|known| name == Some(known.as_ref()))
+            crate::config::FILE_NAMES
+                .iter()
+                .any(|known| name == Some(known.as_ref()))
         })
     {
         return Err(problem);

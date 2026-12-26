@@ -7,8 +7,8 @@ pub(crate) struct Style {
 
 impl Style {
     pub(crate) fn detect(stream_is_terminal: bool) -> Self {
-        let forced = crate::variables::is_on("FORCE_COLOR")
-            || crate::variables::is_on("CLICOLOR_FORCE");
+        let forced =
+            crate::variables::is_on("FORCE_COLOR") || crate::variables::is_on("CLICOLOR_FORCE");
         let disabled = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
         Self {
             color: !disabled && (forced || stream_is_terminal),
@@ -99,8 +99,7 @@ pub(crate) fn timing(style: Style, label: &str, elapsed: std::time::Duration) ->
 }
 
 pub(crate) fn in_ci() -> bool {
-    crate::variables::is_on("CI")
-        || crate::variables::is_on("GITHUB_ACTIONS")
+    crate::variables::is_on("CI") || crate::variables::is_on("GITHUB_ACTIONS")
 }
 
 #[cfg(test)]

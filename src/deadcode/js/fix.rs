@@ -87,14 +87,16 @@ impl Plan {
         self.exports.retain(|r| shown(r.kind, &r.path));
         self.dependencies
             .retain(|(path, section, _)| in_section(section, path));
-        self.kept.retain(|(path, section)| in_section(section, path));
+        self.kept
+            .retain(|(path, section)| in_section(section, path));
     }
 
     pub(crate) fn apply(&self, types: &BTreeSet<String>, remove_files: bool) -> Result<Applied> {
         let wants = |key: &str| types.is_empty() || types.contains(key);
         let deletes = remove_files && wants("files");
+        let kept = self.kept.iter().filter(|(_, section)| wants(section));
         let mut applied = Applied {
-            kept: self.kept.iter().filter(|(_, section)| wants(section)).count(),
+            kept: kept.count(),
             ..Applied::default()
         };
         let mut sources = Vec::new();

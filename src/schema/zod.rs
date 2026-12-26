@@ -482,7 +482,7 @@ mod tests {
     use super::{Field, object_schema};
 
     fn compiled(field: &str) -> anyhow::Result<serde_json::Value> {
-        let shape: BTreeMap<String, Field> = toml::from_str(&format!("at = {field}")).unwrap();
+        let shape: BTreeMap<String, Field> = toml::from_str(&format!("at = {field}"))?;
         object_schema(&shape, true, false, None)
     }
 
@@ -509,11 +509,17 @@ mod tests {
             (r#"{ type = "string", gt = 1 }"#, "gt"),
             (r#"{ type = "int", regex = "a" }"#, "regex"),
             (r#"{ type = "object", items = "int" }"#, "items"),
-            (r#"{ type = "tuple", of = ["int"], unique = true }"#, "unique"),
+            (
+                r#"{ type = "tuple", of = ["int"], unique = true }"#,
+                "unique",
+            ),
             (r#"{ type = "string", shape = { a = "int" } }"#, "shape"),
         ] {
             let error = compiled(field).unwrap_err().to_string();
-            assert!(error.ends_with(&format!("does not take `{option}`")), "{error}");
+            assert!(
+                error.ends_with(&format!("does not take `{option}`")),
+                "{error}"
+            );
         }
     }
 

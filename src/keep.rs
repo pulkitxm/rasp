@@ -723,7 +723,10 @@ pub(crate) fn is_licence(rel: &str, text: &str) -> bool {
     let loud = rel_name(rel).starts_with(|c: char| c.is_ascii_uppercase());
     let name = rel_name(rel).to_ascii_lowercase();
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
-    let stem = name.strip_suffix(ext).unwrap_or(&name).trim_end_matches('.');
+    let stem = name
+        .strip_suffix(ext)
+        .unwrap_or(&name)
+        .trim_end_matches('.');
     let (first, last) = (name.as_bytes().first(), stem.as_bytes().last());
     let known = NAMES.iter().any(|known| {
         let begins = || name.strip_prefix(known);

@@ -1006,7 +1006,10 @@ pub(crate) fn schema_settings(
     explicit: Option<&Path>,
 ) -> Result<(Result<crate::schema::SchemaConfig>, PathBuf)> {
     let Layers { root, files } = layers(start, explicit)?;
-    Ok((section(files, "schema").map(Option::unwrap_or_default), root))
+    Ok((
+        section(files, "schema").map(Option::unwrap_or_default),
+        root,
+    ))
 }
 
 fn section<T: serde::de::DeserializeOwned>(

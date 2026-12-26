@@ -3812,8 +3812,7 @@ fn native_report(
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
-        unknown: if flags.ignore_unknown
-            || crate::variables::is_on(crate::skipped::IGNORE_UNKNOWN)
+        unknown: if flags.ignore_unknown || crate::variables::is_on(crate::skipped::IGNORE_UNKNOWN)
         {
             fmt::Unknown::Ignored
         } else {

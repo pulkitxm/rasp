@@ -313,9 +313,7 @@ fn is_known(id: &str, custom: &[&str]) -> bool {
     let is_of_an_engine = id
         .split_once('/')
         .is_some_and(|(family, rule)| !rule.is_empty() && ENGINE_FAMILIES.contains(&family));
-    is_of_an_engine
-        || is_built_in(id)
-        || custom.iter().any(|custom| names_custom(id, custom))
+    is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
 }
 
 pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
@@ -381,11 +379,7 @@ fn option_of(rule: &str) -> Option<(&'static str, Takes)> {
     }
 }
 
-pub(crate) fn check_options(
-    rule: &str,
-    options: &toml::Table,
-    place: &str,
-) -> anyhow::Result<()> {
+pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> anyhow::Result<()> {
     for (key, value) in options {
         let Some((_, takes)) = option_of(rule).filter(|(name, _)| name == key) else {
             let known = option_of(rule).map_or_else(

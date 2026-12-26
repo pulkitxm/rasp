@@ -105,8 +105,14 @@ impl VarSpec {
     fn refuse_unused(&self) -> Result<(), String> {
         let has_bounds = matches!(self.kind, VarType::String | VarType::Int | VarType::Float);
         let unused = [
-            ("values", !self.values.is_empty() && self.kind != VarType::Enum),
-            ("pattern", self.pattern.is_some() && self.kind != VarType::Regex),
+            (
+                "values",
+                !self.values.is_empty() && self.kind != VarType::Enum,
+            ),
+            (
+                "pattern",
+                self.pattern.is_some() && self.kind != VarType::Regex,
+            ),
             ("min", self.min.is_some() && !has_bounds),
             ("max", self.max.is_some() && !has_bounds),
         ];
@@ -116,9 +122,7 @@ impl VarSpec {
                 "pattern" => "regex",
                 _ => "string, int or float",
             };
-            return Err(format!(
-                "sets `{option}`, which only type {wanted} uses"
-            ));
+            return Err(format!("sets `{option}`, which only type {wanted} uses"));
         }
         if let (Some(min), Some(max)) = (self.min, self.max)
             && min > max

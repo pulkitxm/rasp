@@ -123,7 +123,9 @@ fn check(value: &Json, is_json: bool, notes: &mut Vec<String>) -> Result<()> {
         for kind in strings(value.get(key)).unwrap_or_default() {
             check_type(&kind, key, notes);
             if key == "include" && KNIP_ALONE.contains(&kind.as_str()) {
-                notes.push(format!("rasp does not report `{kind}`, which is in `include`"));
+                notes.push(format!(
+                    "rasp does not report `{kind}`, which is in `include`"
+                ));
             }
         }
     }
@@ -303,8 +305,12 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
     let Some((file, value)) = found else {
         return Ok(KnipConfig::default());
     };
-    let name = file.file_name().map_or_default(|name| name.to_string_lossy());
-    let is_json = file.extension().is_some_and(|e| e == "json" || e == "jsonc");
+    let name = file
+        .file_name()
+        .map_or_default(|name| name.to_string_lossy());
+    let is_json = file
+        .extension()
+        .is_some_and(|e| e == "json" || e == "jsonc");
     let mut notes = Vec::new();
     match &value {
         Some(value) => check(value, is_json, &mut notes)
