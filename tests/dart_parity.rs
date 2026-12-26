@@ -2096,3 +2096,42 @@ fn a_nested_package_that_is_not_installed_gets_a_notice_and_no_error() {
         "{stdout}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_line_break_in_a_path_never_costs_the_file_or_hides_it() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let ugly = "void main( ) { print( 'aaaaaaaaaa', ); }\n";
+    let neat = "void main() {\n  print('aaaaaaaaaa');\n}\n";
+    for (folder, names) in [
+        ("a", &["new\nline.dart"][..]),
+        ("b\nc", &["plain.dart"][..]),
+        (
+            "d",
+            &["re\rturn.dart", "new\nline/b.dart", "new\nline/c.dart"][..],
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(folder);
+        for name in names {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, ugly).unwrap();
+        }
+        let output = rasp(&root, Some(&dart), &["fmt", "."]);
+        assert!(output.status.success(), "{output:?}");
+        for name in names {
+            let now = std::fs::read_to_string(root.join(name)).unwrap();
+            assert_eq!(now, neat, "{name:?}");
+            std::fs::write(root.join(name), "void main( {\n").unwrap();
+        }
+        let output = rasp(&root, Some(&dart), &["lint", "--output-format", "json"]);
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found = report["diagnostics"].as_array().unwrap();
+        for name in names {
+            assert!(found.iter().any(|item| item["path"] == *name), "{report}");
+        }
+    }
+}

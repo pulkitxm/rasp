@@ -1,3 +1,4 @@
+mod around;
 pub(crate) mod cache;
 pub(crate) mod config;
 mod exec;
@@ -279,24 +280,36 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
+    let mut hash = |dir: &Path, inputs: Vec<String>, outputs: &[String]| {
+        let wanted = Hashed {
+            dir: dir.to_path_buf(),
+            inputs,
+            outputs: outputs.to_vec(),
+        };
+        if let Some(known) = hashes.get(&wanted) {
+            return anyhow::Ok(Arc::clone(known));
+        }
+        let hash = Arc::new(cache::hash_inputs(dir, &wanted.inputs, outputs)?);
+        drop(hashes.insert(wanted, Arc::clone(&hash)));
+        Ok(hash)
+    };
     let content = if inputs.is_empty() {
         Arc::default()
     } else {
-        let wanted = Hashed {
-            dir: node.dir.clone(),
-            inputs,
-            outputs: node.spec.outputs.clone(),
-        };
-        if let Some(known) = hashes.get(&wanted) {
-            Arc::clone(known)
-        } else {
-            let hash = cache::hash_inputs(&node.dir, &wanted.inputs, &wanted.outputs)?;
-            let hash = Arc::new(hash);
-            drop(hashes.insert(wanted, Arc::clone(&hash)));
-            hash
-        }
+        hash(&node.dir, inputs, &node.spec.outputs)?
     };
     let (inputs_hash, files) = &*content;
+    let top = around::top(&ring.loaded.root);
+    let mut around = Vec::new();
+    if around::applies(node, &top) {
+        let loaded = ring.loaded;
+        let above = around::above(&top, &node.dir, &loaded.root, &loaded.config_text)?;
+        around.push(above);
+        let others = around::others(node, files);
+        if !others.is_empty() {
+            around.push(hash(&top, others, &[])?.0.clone());
+        }
+    }
     let reads_sql = matches!(node.spec.step, Some(Step::Lint | Step::Fmt));
     let signs = reads_sql
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, files))
@@ -313,6 +326,7 @@ fn node_key(
             .cloned()
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
+            .chain(around)
             .collect(),
     })?))
 }

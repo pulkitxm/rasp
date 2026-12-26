@@ -589,3 +589,56 @@ fn a_header_is_not_read_in_a_language_that_clang_gives_up_on() {
         .collect();
     assert_eq!(missing, [("own.h", 2)]);
 }
+
+const LACKING: &str = "static int helper(int a);\ninline int twice(int a);\ninline int used(int a) { return helper(a) + twice(a); }\n";
+
+const DEFINING: &str = "#include \"part.h\"\nstatic int helper(int a) { return a; }\ninline int twice(int a) { return 2 * a; }\nint all(void) { return used(1); }\n";
+
+fn lacking(files: &[(&str, &[u8])]) -> Vec<(String, u64)> {
+    let (_dir, root) = project(files);
+    let linted = lint(&root, &["part.h"], None);
+    assert!(linted.failed.is_empty(), "{:?}", linted.failed);
+    let found = linted.found.into_iter();
+    found
+        .filter(|(rule, _, _)| rule.starts_with("clang-tidy/clang-diagnostic-undefined-"))
+        .map(|(_, path, line)| (path, line))
+        .collect()
+}
+
+#[test]
+fn a_function_that_only_the_includer_defines_is_no_warning_in_the_header() {
+    let both = vec![("part.h".to_owned(), 1), ("part.h".to_owned(), 2)];
+    let missing = "#include \"part.h\"\nint all(void) { return used(1); }\n";
+    let broken = format!("#include \"nowhere.h\"\n{DEFINING}");
+    let left_out = "#ifdef NEVER\n#include \"part.h\"\n#endif\nint none;\n";
+    let part = ("part.h", LACKING.as_bytes());
+    let one = |text: &str| lacking(&[part, ("whole.cpp", text.as_bytes())]);
+    assert_eq!(one(DEFINING), []);
+    assert_eq!(one(missing), both);
+    assert_eq!(one(&broken), both);
+    assert_eq!(one(left_out), both);
+    assert_eq!(
+        lacking(&[
+            part,
+            ("a.cpp", left_out.as_bytes()),
+            ("b.cpp", left_out.as_bytes()),
+            ("c.cpp", left_out.as_bytes()),
+            ("d.cpp", DEFINING.as_bytes()),
+        ]),
+        []
+    );
+}
+
+#[test]
+fn a_function_that_nobody_defines_stays_a_warning_in_a_header_of_the_header() {
+    let part = "#include \"decl.h\"\ninline int used(int a) { return helper(a); }\n";
+    let found = lacking(&[
+        ("decl.h", b"#pragma once\nstatic int helper(int a);\n"),
+        ("part.h", part.as_bytes()),
+        (
+            "a.cpp",
+            b"#include \"part.h\"\nint all() { return used(1); }\n",
+        ),
+    ]);
+    assert_eq!(found, [("decl.h".to_owned(), 2)]);
+}
