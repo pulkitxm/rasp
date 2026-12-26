@@ -53,6 +53,7 @@ const LAST_LOOK_AT_THE_GATE: Duration = Duration::from_secs(1);
 const MOST_ECHOES: usize = 20;
 const LONGEST_ECHO: Duration = Duration::from_secs(1);
 const MOST_LOOKS_AGAIN: usize = 3;
+const MOST_LOOKS_AT_EVERYTHING: usize = 1;
 const FORGOTTEN_EACH_SECOND: usize = 2;
 const A_FEW: usize = 3;
 
@@ -162,6 +163,37 @@ impl Echo {
     }
 }
 
+#[derive(Debug, Default)]
+struct Looks {
+    again: BTreeMap<PathBuf, usize>,
+    at_everything: usize,
+}
+
+impl Looks {
+    const fn may_be_at_everything(&mut self) -> bool {
+        self.at_everything += 1;
+        self.at_everything <= MOST_LOOKS_AT_EVERYTHING
+    }
+
+    fn may_be_at(&mut self, path: &Path) -> bool {
+        let looks = self.again.entry(path.to_path_buf()).or_default();
+        *looks += 1;
+        *looks <= MOST_LOOKS_AGAIN
+    }
+}
+
+#[derive(Debug)]
+struct Doubts {
+    everything: bool,
+    again: BTreeSet<PathBuf>,
+}
+
+impl Doubts {
+    fn are_any(&self) -> bool {
+        self.everything || !self.again.is_empty()
+    }
+}
+
 struct Session<'a> {
     args: &'a WatchArgs,
     cwd: PathBuf,
@@ -176,7 +208,7 @@ struct Session<'a> {
     waiting: VecDeque<Message>,
     held: Batch,
     dead_links: BTreeSet<PathBuf>,
-    looks_again: BTreeMap<PathBuf, usize>,
+    looks: Looks,
     unwritten: BTreeSet<PathBuf>,
     unwritten_at: Instant,
     unwritten_pause: Duration,
@@ -257,7 +289,7 @@ impl<'a> Session<'a> {
             waiting: VecDeque::new(),
             held: Batch::default(),
             dead_links: BTreeSet::new(),
-            looks_again: BTreeMap::new(),
+            looks: Looks::default(),
             unwritten: BTreeSet::new(),
             unwritten_at: Instant::now(),
             unwritten_pause: FIRST_LOOK_AT_THE_GATE,
@@ -661,8 +693,11 @@ impl<'a> Session<'a> {
             self.dead_links.clear();
         }
         let is_awaited = !delta.is_empty() || !gone.is_empty() || is_revived;
-        let again = self.look_again_at(is_awaited);
-        if !is_awaited && again.is_empty() {
+        if is_awaited {
+            self.looks = Looks::default();
+        }
+        let doubts = self.doubts(batch.lost, &delta);
+        if !is_awaited && !doubts.are_any() {
             return Ok(());
         }
         if let Some(running) = &self.running {
@@ -689,7 +724,7 @@ impl<'a> Session<'a> {
         let is_watched = |path: &PathBuf| self.tree.is_watched(path);
         let saved = delta.present().into_iter().filter(is_watched).collect();
         let foreign = self.foreign(&saved, &delta, &arrived);
-        delta.changed.extend(again);
+        delta.changed.extend(doubts.again);
         let present: BTreeSet<PathBuf> = delta.present().into_iter().filter(is_watched).collect();
         if self.args.writes() && !foreign.is_empty() {
             let Some(failed) = self.write(&foreign, &mut delta) else {
@@ -777,17 +812,13 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    fn look_again_at(&mut self, something_changed: bool) -> BTreeSet<PathBuf> {
-        if something_changed {
-            self.looks_again.clear();
+    fn doubts(&mut self, lost: bool, delta: &Delta) -> Doubts {
+        let mut again = self.tree.written_again(delta);
+        again.retain(|path| self.looks.may_be_at(path));
+        Doubts {
+            everything: lost && self.looks.may_be_at_everything(),
+            again,
         }
-        let mut again = self.tree.written_again();
-        again.retain(|path| {
-            let looks = self.looks_again.entry(path.clone()).or_default();
-            *looks += 1;
-            *looks <= MOST_LOOKS_AGAIN
-        });
-        again
     }
 
     fn tell_of(&mut self, gone: impl IntoIterator<Item = PathBuf>) {

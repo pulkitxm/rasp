@@ -26,6 +26,7 @@ const EACH_FOLDER: bool = cfg!(all(
     any(target_os = "linux", target_os = "android"),
     not(test)
 ));
+const TELLS_A_FOLDER_WHEN_ITS_FILES_CHANGE: bool = cfg!(windows);
 const MOST_HOPS: usize = 40;
 const MOST_PRINTED: usize = 4;
 const END_OF_AN_OUTPUT: u64 = 64 * 1024;
@@ -563,6 +564,10 @@ impl Tree {
         let everything = everything || paths.iter().any(|path| shapes_the_walk(path));
         for path in &paths {
             if self.folders.contains_key(path) {
+                if !TELLS_A_FOLDER_WHEN_ITS_FILES_CHANGE {
+                    self.written_again
+                        .extend(beneath(&self.files, path).cloned());
+                }
                 self.drop_folders(path);
             }
         }
@@ -631,7 +636,7 @@ impl Tree {
             match known {
                 None => _ = delta.created.insert(file),
                 Some(known) if known.holds_the_same(&now) => {
-                    if !Stamp::are_same(known.stamp, now.stamp) {
+                    if known.stamp != now.stamp {
                         _ = self.written_again.insert(file);
                     }
                 }
@@ -728,8 +733,11 @@ impl Tree {
         })
     }
 
-    pub(super) fn written_again(&mut self) -> BTreeSet<PathBuf> {
-        std::mem::take(&mut self.written_again)
+    pub(super) fn written_again(&mut self, delta: &Delta) -> BTreeSet<PathBuf> {
+        let mut again = std::mem::take(&mut self.written_again);
+        let changed: BTreeSet<&PathBuf> = delta.every().collect();
+        again.retain(|path| !changed.contains(path));
+        again
     }
 
     pub(super) fn just_left_out(&mut self) -> Vec<PathBuf> {

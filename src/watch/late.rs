@@ -94,6 +94,7 @@ enum Step {
     Remove(String),
     Rename(String, String),
     Tell(Vec<String>),
+    TellOfLoss,
     Rest,
 }
 
@@ -412,6 +413,10 @@ impl World {
             Step::Tell(names) => {
                 let paths = names.iter().map(|name| self.root.join(name));
                 state.untold.paths = paths.collect();
+                self.tell(state, true);
+            }
+            Step::TellOfLoss => {
+                state.untold.is_lost = true;
                 self.tell(state, true);
             }
         }
@@ -1149,6 +1154,24 @@ fn a_moved_file_leaves_its_old_name_when_only_the_new_one_is_told() {
         .at("after check", vec![])
         .at("after check", vec![rename("a.js", "z.js"), tell(&["z.js"])])
         .then(vec![save("a.js", "three"), tell(&["a.js"])]);
+}
+
+#[test]
+fn what_was_away_during_a_run_is_checked_again() {
+    let files = [("sub/a.js", "one"), ("b.js", "two")];
+    for (from, to) in [("sub", "other"), ("b.js", "c.js")] {
+        for is_lost in [false, true] {
+            let told = if is_lost {
+                Step::TellOfLoss
+            } else {
+                tell(&[from, to])
+            };
+            Script::new(Engine::Lint, &files)
+                .at("lint", vec![rename(from, to)])
+                .at("after lint", vec![rename(to, from)])
+                .then(vec![told]);
+        }
+    }
 }
 
 #[test]
