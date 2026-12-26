@@ -160,7 +160,7 @@ const guide: CommandGuide = {
             ],
             [
               "`RASP_NO_CACHE`",
-              "Any value other than empty or `0` turns the per-file result cache off for that command, including the findings `rasp lint` keeps for external linters and the evaluated `oxlint.config.ts`.",
+              "Any value other than empty, `0`, `false`, `no` or `off` turns the per-file result cache off for that command, including the findings `rasp lint` keeps for external linters and the evaluated `oxlint.config.ts`.",
             ],
             [
               "`RASP_CACHE_MAX_SIZE`",

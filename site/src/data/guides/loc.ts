@@ -42,7 +42,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "-t, --types <TYPES>",
-              text: "Only count these languages, separated by commas, such as `-t TypeScript,Python`. Names are the ones `--languages` prints.",
+              text: "Only count these languages, separated by commas, such as `-t TypeScript,Python`. Names are the ones `--languages` prints, in any case; another name is an error.",
             },
             {
               flag: "--hidden",
@@ -92,7 +92,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "-c, --columns <COLUMNS>",
-              text: "Set the width of the terminal table.",
+              text: "Set the width of the terminal table. Widths below the smallest one that fits are raised to it, as in tokei.",
             },
             {
               flag: "-v, --verbose",
