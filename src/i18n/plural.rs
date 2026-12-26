@@ -93,6 +93,31 @@ pub(crate) fn categories(locale: &str) -> &'static [&'static str] {
         .map_or(ONE, |(_, cats)| cats)
 }
 
+pub(crate) fn rails_categories(locale: &str) -> Vec<&'static str> {
+    let language = language(locale);
+    let is_one_of = |languages: &[&str]| languages.contains(&language.as_str());
+    let unneeded: &[&str] = if is_one_of(&["az", "fa", "kn"]) {
+        &["one"]
+    } else if is_one_of(&["he", "iw"]) {
+        &["two"]
+    } else if is_one_of(&["lv"]) {
+        &["zero"]
+    } else if is_one_of(&["cs", "lt", "sk"]) || categories(locale) == ONE_MANY {
+        &["many"]
+    } else {
+        &[]
+    };
+    let needed = categories(locale).iter().copied();
+    needed.filter(|name| !unneeded.contains(name)).collect()
+}
+
+pub(crate) fn one_is_only_for_one(locale: &str) -> bool {
+    !matches!(
+        language(locale).as_str(),
+        "be" | "bs" | "hr" | "is" | "lt" | "lv" | "mk" | "ru" | "sh" | "sl" | "sr" | "uk"
+    )
+}
+
 pub(crate) fn covered(category: &str, selectors: &std::collections::BTreeSet<String>) -> bool {
     selectors.contains(category)
         || match category {

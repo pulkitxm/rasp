@@ -6,7 +6,8 @@ use regex::Regex;
 
 use super::config::I18nConfig;
 use super::formats::Kind;
-use super::plural::is_locale;
+use super::message::Syntax;
+use super::plural::{is_locale, language};
 
 pub(crate) const LOCALE_TOKEN: &str = "{locale}";
 pub(crate) const NAMESPACE_TOKEN: &str = "{namespace}";
@@ -35,6 +36,7 @@ const SKIPPED_DIRS: &[&str] = &[
     ".git",
     "bower_components",
     ".turbo",
+    ".yarn",
     ".output",
     "storybook-static",
 ];
@@ -75,6 +77,23 @@ pub(crate) struct Bundle {
 }
 
 impl Bundle {
+    pub(crate) fn syntax(&self) -> Syntax {
+        match (self.kind, self.framework) {
+            (Kind::Android | Kind::Strings | Kind::Xcstrings, _) => Syntax::Printf,
+            (Kind::Po, framework) if framework != Some("lingui") => Syntax::Printf,
+            (Kind::Yaml, Some("rails")) | (Kind::Json | Kind::Yaml, Some("i18next")) => {
+                Syntax::Names
+            }
+            (Kind::Json | Kind::Yaml, Some("vue-i18n")) => Syntax::Vue,
+            (Kind::Xliff, _) | (_, None) => Syntax::Any,
+            _ => Syntax::Icu,
+        }
+    }
+
+    pub(crate) fn has_nested_plurals(&self) -> bool {
+        self.kind == Kind::Yaml && matches!(self.framework, None | Some("rails"))
+    }
+
     pub(crate) fn expected_path(&self, locale: &str, namespace: &str) -> String {
         let locale = if self.kind == Kind::Android {
             android_qualifier(locale)
@@ -424,11 +443,12 @@ pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Pr
         });
     }
     let sources = if templates.is_empty() {
+        pair_po_templates(&mut groups);
         pair_xliff_sources(&mut groups)
     } else {
         BTreeMap::new()
     };
-    let frameworks = frameworks(root);
+    let mut frameworks = Frameworks::default();
     let source_hint = source_hint(root, &files);
     let bundles = groups
         .into_iter()
@@ -447,7 +467,7 @@ pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Pr
                 })
         })
         .map(|((template, kind), (_, files))| {
-            let framework = framework_for(kind, &template, &frameworks);
+            let framework = frameworks.of_bundle(kind, root, &template);
             Bundle {
                 source_file: sources.get(&template).cloned(),
                 template,
@@ -495,15 +515,65 @@ fn pair_xliff_sources(groups: &mut Groups) -> BTreeMap<String, String> {
     sources
 }
 
-fn framework_for(kind: Kind, template: &str, frameworks: &[&'static str]) -> Option<&'static str> {
+fn pair_po_templates(groups: &mut Groups) {
+    let is_template = |file: &LocaleFile| file.locale.as_deref() == Some(TEMPLATE_MARKER);
+    let lone: Vec<LocaleFile> = groups
+        .iter()
+        .filter(|((_, kind), _)| *kind == Kind::Po)
+        .filter_map(|(_, (_, files))| files.first().filter(|file| is_template(file)))
+        .cloned()
+        .collect();
+    let folder = |rel: &str| {
+        rel.rsplit_once('/')
+            .map_or("", |(folder, _)| folder)
+            .to_owned()
+    };
+    for ((template, kind), (_, files)) in &mut *groups {
+        if *kind != Kind::Po || files.iter().any(is_template) {
+            continue;
+        }
+        let namespaces: BTreeSet<String> = files.iter().map(|f| f.namespace.clone()).collect();
+        let outer = template.split(LOCALE_TOKEN).next().unwrap_or_default();
+        let outer = outer.trim_end_matches(|c| c != '/').trim_end_matches('/');
+        let near: Vec<&LocaleFile> = lone
+            .iter()
+            .filter(|pot| folder(&pot.rel) == outer)
+            .collect();
+        let sources: Vec<LocaleFile> = namespaces
+            .iter()
+            .filter_map(|namespace| {
+                let name = namespace.rsplit('/').next().unwrap_or_default();
+                let pot = match near.as_slice() {
+                    [only] if name.is_empty() => only,
+                    _ => near.iter().find(|pot| pot.namespace == name)?,
+                };
+                Some(LocaleFile {
+                    namespace: namespace.clone(),
+                    ..(*pot).clone()
+                })
+            })
+            .collect();
+        if sources.len() == namespaces.len() {
+            files.extend(sources);
+        }
+    }
+    let paired: BTreeSet<String> = groups
+        .iter()
+        .filter(|((template, _), (_, files))| files.iter().any(|file| file.rel != *template))
+        .flat_map(|(_, (_, files))| files.iter().filter(|file| is_template(file)))
+        .map(|file| file.rel.clone())
+        .collect();
+    groups.retain(|(template, _), _| !paired.contains(template));
+}
+
+fn framework_for(kind: Kind, frameworks: &[&'static str]) -> Option<&'static str> {
     match kind {
         Kind::Android => return Some("android"),
         Kind::Strings | Kind::Xcstrings => return Some("ios"),
         Kind::Arb => return Some("flutter"),
         _ => {}
     }
-    if kind == Kind::Yaml && template.starts_with("config/locales") && frameworks.contains(&"rails")
-    {
+    if kind == Kind::Yaml && frameworks.contains(&"rails") {
         return Some("rails");
     }
     if kind == Kind::Po && frameworks.contains(&"lingui") {
@@ -512,6 +582,28 @@ fn framework_for(kind: Kind, template: &str, frameworks: &[&'static str]) -> Opt
     frameworks.iter().copied().find(|f| {
         !matches!(*f, "rails" | "flutter" | "lingui") || (*f == "lingui" && kind == Kind::Json)
     })
+}
+
+#[derive(Default)]
+struct Frameworks {
+    by_dir: BTreeMap<PathBuf, Vec<&'static str>>,
+}
+
+impl Frameworks {
+    fn of_bundle(&mut self, kind: Kind, root: &Path, template: &str) -> Option<&'static str> {
+        let path = root.join(template);
+        path.ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .find_map(|dir| {
+                let found = self
+                    .by_dir
+                    .entry(dir.to_path_buf())
+                    .or_insert_with(|| frameworks(dir));
+                framework_for(kind, found)
+            })
+            .or_else(|| framework_for(kind, &[]))
+    }
 }
 
 pub(crate) fn frameworks(root: &Path) -> Vec<&'static str> {
@@ -526,6 +618,7 @@ pub(crate) fn frameworks(root: &Path) -> Vec<&'static str> {
         ("\"react-intl\"", "formatjs"),
         ("\"@formatjs/", "formatjs"),
         ("\"svelte-i18n\"", "svelte-i18n"),
+        ("\"i18next-icu\"", "i18next-icu"),
         ("\"next-i18next\"", "i18next"),
         ("\"react-i18next\"", "i18next"),
         ("\"i18next\"", "i18next"),
@@ -551,7 +644,7 @@ fn source_hint(root: &Path, files: &[(PathBuf, String)]) -> Option<String> {
         r#"defaultLocale['"]?\s*[:=]\s*['"]([A-Za-z_-]+)['"]"#,
         r#"fallbackLng['"]?\s*[:=]\s*\[?\s*['"]([A-Za-z_-]+)['"]"#,
         r#"fallbackLocale['"]?\s*[:=]\s*['"]([A-Za-z_-]+)['"]"#,
-        r"default_locale\s*=\s*:([A-Za-z_]+)",
+        r#"(?m)^[^#\n]*default_locale\s*=\s*:?['"]?([A-Za-z_-]+)"#,
     ];
     let regexes: Vec<Regex> = patterns.iter().filter_map(|p| Regex::new(p).ok()).collect();
     let names = [
@@ -637,7 +730,9 @@ pub(crate) fn resolve_source(
         return source;
     }
     if let Some(source) = hint.and_then(present) {
-        return source;
+        let size = |code: &String| counts.get(code).copied().unwrap_or_default();
+        let base = present(&language(&source)).filter(|base| size(base) > size(&source));
+        return base.unwrap_or(source);
     }
     for code in ["en", "en-US", "en_US", "en-GB", "en_GB"] {
         if let Some(found) = present(code) {
