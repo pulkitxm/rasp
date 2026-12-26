@@ -485,12 +485,15 @@ fn conditional_imports(text: &str) -> BTreeSet<(String, String)> {
 }
 
 fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &str) -> bool {
+    let Some(token) = reason_token(reason) else {
+        return false;
+    };
     let after = conditional_imports(after);
-    matches!(reason_token(reason), Some("pub" | "use"))
-        && conditional_imports(before)
-            .iter()
-            .filter(|import| !after.contains(import))
-            .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
+    conditional_imports(before)
+        .iter()
+        .filter(|import| !after.contains(import))
+        .filter(|(_, lost)| matches!(token, "pub" | "use") || words(lost).next() == Some(token))
+        .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
 }
 
 fn loses_a_configured_import(before: &str, after: &str, reason: &str) -> bool {
@@ -1442,6 +1445,32 @@ fn only_a_lost_import_is_a_reason_to_refuse() {
     assert!(!loses_an_import(before, lost, &reason("y")));
     assert!(!loses_an_import(before, &split, &reason("x")));
     assert!(!loses_an_import("f(x, x);\n", "f(x);\n", &reason("x")));
+}
+
+#[test]
+fn only_an_import_that_stays_under_another_condition_is_a_reason_to_refuse() {
+    let before = "#[cfg(a)]\nuse m::{x, y};\n#[cfg(b)]\nuse m::{x};\n";
+    let lost = "#[cfg(a)]\nuse m::x;\n#[cfg(a)]\nuse m::y;\n";
+    let split = format!("{lost}#[cfg(b)]\nuse m::x;\n");
+    let reason =
+        |name: &str| format!("formatting would change the meaning of the code at `{name}`");
+    for name in ["m", "use"] {
+        let reason = reason(name);
+        assert!(loses_an_import_with_another_condition(
+            before, lost, &reason
+        ));
+        assert!(!loses_an_import_with_another_condition(
+            before, &split, &reason
+        ));
+        assert!(!loses_an_import_with_another_condition(
+            before, "f();\n", &reason
+        ));
+    }
+    assert!(!loses_an_import_with_another_condition(
+        before,
+        lost,
+        &reason("y")
+    ));
 }
 
 #[test]
