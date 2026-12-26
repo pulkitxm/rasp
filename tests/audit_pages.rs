@@ -685,6 +685,11 @@ fn an_interrupted_live_run_continues_and_a_finished_one_starts_again() {
     );
     drop(run());
     assert_eq!(site.log().len(), 4, "a live site may have changed");
+    let output = site.audit(&["--sitemap", "--report-dir", "rasp.toml/reports", &base]);
+    assert_eq!(output.status.code(), Some(2));
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("cannot create rasp.toml"), "{said}");
+    assert_eq!(site.log().len(), 4, "it says so before the audit");
 }
 
 #[test]

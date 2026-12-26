@@ -549,6 +549,11 @@ fn default_format() -> ReportFormat {
     }
 }
 
+fn report_dir(output: &OutputArgs, web: &WebConfig, root: &Path) -> Option<PathBuf> {
+    let configured = || web.output.as_ref().map(|folder| root.join(folder));
+    output.report_dir.clone().or_else(configured)
+}
+
 fn write_reports(dir: &Path, report: &Report) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     let mut json = Vec::new();
@@ -618,11 +623,7 @@ fn conclude(
         }
     }
     drop(out);
-    let report_dir = output
-        .report_dir
-        .clone()
-        .or_else(|| web.output.as_ref().map(|o| root.join(o)));
-    if let Some(dir) = report_dir {
+    if let Some(dir) = report_dir(output, web, root) {
         write_reports(&dir, &report)?;
     }
     crate::output::append_step_summary(&report::markdown(&report))?;
@@ -931,6 +932,10 @@ fn audited(args: &WebArgs, headers: Headers) -> Result<ExitCode> {
     };
     if args.static_only && !web.static_audit.enabled {
         bail!("--static-only has nothing to do, because [audit.web.static] is not enabled");
+    }
+    if let Some(dir) = report_dir(&args.output, &web, &root) {
+        std::fs::create_dir_all(&dir)
+            .with_context(|| format!("cannot create {}", dir.display()))?;
     }
     let pass = Pass {
         args,
