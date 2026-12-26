@@ -565,3 +565,38 @@ fn configurations_that_extend_each_other_end() {
     assert!(text.contains("\"idle\""), "{text}");
     assert!(!text.contains("\"tslib\""), "{text}");
 }
+
+#[test]
+fn a_manifest_names_no_file_outside_of_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            (
+                "part/package.json",
+                r#"{"private":true,"main":"index.js",
+                "publishConfig":{"exports":"../out/one.js"},
+                "preconstruct":{"entrypoints":["../../out/two.js"]},
+                "msw":{"workerDirectory":["../out"]},
+                "build":{"afterSign":"../out/three.js"},
+                "devDependencies":{"electron-builder":"26"},
+                "scripts":{"dist":"electron-builder"}}"#,
+            ),
+            ("part/index.js", "console.log(1);\n"),
+            ("out/one.js", "not a script (\n"),
+            ("out/two.js", "not a script (\n"),
+            ("out/three.js", "not a script (\n"),
+            ("out/mockServiceWorker.js", "not a script (\n"),
+        ],
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["deadcode", "--reporter", "json"])
+        .current_dir(dir.path().join("part"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("out"),
+        "{output:?}"
+    );
+}

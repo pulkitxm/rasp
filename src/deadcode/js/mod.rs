@@ -3164,11 +3164,12 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             value_strings(published, &mut names);
             let names = names.iter().filter(|name| !name.contains('*'));
             let files = names.flat_map(|name| source_candidates(&ws.dir, name));
-            entries.extend(files.filter(|path| is_script(path)));
+            entries.extend(files.filter(|path| is_script(path) && path.starts_with(root)));
         }
         if let Some(Json::Array(entries_named)) = ws.manifest.pointer("/preconstruct/entrypoints") {
             for name in entries_named.iter().filter_map(Json::as_str) {
-                entries.extend(source_candidates(&ws.dir.join("src"), name));
+                let files = source_candidates(&ws.dir.join("src"), name).into_iter();
+                entries.extend(files.filter(|path| path.starts_with(root)));
             }
         }
         if let Some(seed) = ws.manifest.pointer("/prisma/seed").and_then(Json::as_str) {
@@ -3215,8 +3216,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             value_strings(folders, &mut names);
             let files = names
                 .iter()
-                .map(|name| ws.dir.join(name).join("mockServiceWorker.js"));
-            entries.extend(files.filter(|path| path.is_file()));
+                .map(|name| Path::new(&absolute(&ws.dir, name)).join("mockServiceWorker.js"));
+            entries.extend(files.filter(|path| path.starts_with(root) && path.is_file()));
         }
         if ws
             .plugins
@@ -3229,7 +3230,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             let files = names
                 .iter()
                 .map(|name| PathBuf::from(absolute(&ws.dir, name)));
-            entries.extend(files.filter(|path| is_script(path) && path.is_file()));
+            entries.extend(
+                files.filter(|path| is_script(path) && path.starts_with(root) && path.is_file()),
+            );
         }
         if ws.all.contains("prisma") {
             config_texts.push((index, "@prisma/client".to_owned()));
