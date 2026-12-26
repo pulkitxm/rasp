@@ -24,12 +24,13 @@ pub(super) fn tools() -> Vec<Value> {
             "errors": { "type": "integer" },
             "warnings": { "type": "integer" },
             "files_checked": { "type": "integer" },
-            "fixed": { "type": "integer", "description": "Fixes written to files" },
+            "fixed": { "type": "integer", "description": "Fixes written to files, 0 when the linters did not say how many" },
+            "files_fixed": { "type": "integer", "description": "Files that the fixes changed" },
             "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" },
             "skipped": skipped_schema(),
             "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT }
         },
-        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped", "left_out"]
+        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "files_fixed", "failed", "skipped", "left_out"]
     });
     vec![
         json!({
@@ -226,7 +227,8 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         "errors": count("/summary/errors"),
         "warnings": count("/summary/warnings"),
         "files_checked": count("/filesChecked"),
-        "fixed": count("/summary/fixesApplied"),
+        "fixed": count("/summary/fixesApplied").as_u64().unwrap_or(0),
+        "files_fixed": count("/summary/filesFixed"),
         "failed": items(report.get("failed")),
         "skipped": limited(items(report.get("skipped"))).0,
         "left_out": limited(left_out).0

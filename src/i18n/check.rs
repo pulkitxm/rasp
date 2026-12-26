@@ -918,6 +918,32 @@ pub(crate) fn run(
     })
 }
 
+pub(crate) fn unread_locales<'a>(bundles: &[LoadedBundle], config: &'a I18nConfig) -> Vec<&'a str> {
+    let read: BTreeSet<&str> = bundles
+        .iter()
+        .flat_map(|bundle| {
+            let named = bundle
+                .bundle
+                .files
+                .iter()
+                .filter_map(|f| f.locale.as_deref());
+            named.chain(bundle.locales.keys().map(String::as_str))
+        })
+        .collect();
+    let unread: Vec<&str> = config
+        .locales
+        .iter()
+        .map(String::as_str)
+        .filter(|locale| !read.contains(locale) && config.source.as_deref() != Some(locale))
+        .collect();
+    let unnamed_source =
+        config.source.is_none() && (read.contains(SOURCE_MARKER) || read.contains(TEMPLATE_MARKER));
+    if unnamed_source && unread.len() == 1 {
+        return Vec::new();
+    }
+    unread
+}
+
 fn source_namespace(bundle: &LoadedBundle, namespace: &str) -> Option<Namespace> {
     if let Some(found) = bundle
         .locales
