@@ -26,6 +26,19 @@ pub(super) fn has_in(variant: HtmlishVariant, html: &str) -> bool {
     has(html) || is_cms_page(variant, html)
 }
 
+pub(super) fn format<E>(
+    variant: HtmlishVariant,
+    html: &str,
+    format: impl Fn(&str) -> Result<String, E>,
+) -> Option<String> {
+    let is_page = matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml);
+    if !is_page || is_cms_page(variant, html) {
+        return None;
+    }
+    super::template::format_server_html(html, format)
+        .filter(|formatted| !is_cms_page(variant, formatted))
+}
+
 pub(super) fn is_cms_page(variant: HtmlishVariant, html: &str) -> bool {
     matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml)
         && !html
