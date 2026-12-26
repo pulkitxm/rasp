@@ -75,15 +75,22 @@ impl Journal {
 
     fn start(&self) -> io::Result<(PathBuf, File)> {
         std::fs::create_dir_all(&self.folder)?;
-        let staged = once_a_file_is_free(|| {
-            tempfile::Builder::new()
-                .prefix(PREFIX)
-                .suffix(SUFFIX)
-                .make_in(&self.folder, create)
-        })?;
-        drop(staged.as_file().lock());
-        let (file, path) = staged.keep().map_err(|kept| kept.error)?;
-        Ok((path, file))
+        loop {
+            let staged = once_a_file_is_free(|| {
+                tempfile::Builder::new()
+                    .prefix(PREFIX)
+                    .suffix(SUFFIX)
+                    .make_in(&self.folder, create)
+            })?;
+            drop(staged.as_file().lock());
+            match staged.keep() {
+                Ok((file, path)) if path.try_exists()? => return Ok((path, file)),
+                Err(kept) if kept.error.kind() != io::ErrorKind::NotFound => {
+                    return Err(kept.error);
+                }
+                _ => {}
+            }
+        }
     }
 
     pub(super) fn close(&mut self) {
@@ -165,7 +172,7 @@ fn taken(path: PathBuf) -> Option<Abandoned> {
         .split_inclusive(|byte| *byte == b'\n')
         .map_while(|line| serde_json::from_slice(line.strip_suffix(b"\n")?).ok())
         .collect();
-    (!trials.is_empty()).then_some(Abandoned { path, file, trials })
+    Some(Abandoned { path, file, trials })
 }
 
 fn folders(root: &Path, workspace: &Workspace) -> Vec<PathBuf> {
@@ -316,6 +323,44 @@ mod tests {
             let count = ends.iter().filter(|line| **line <= end).count();
             assert_eq!(left_in(&target, &folder).len(), count, "{end}");
         }
+    }
+
+    #[test]
+    fn a_journal_that_was_cut_before_its_first_trial_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dunce::canonicalize(dir.path()).unwrap();
+        let whole = stopped(&folder, &[("a.rs", "old", "new")]);
+        let target = [folder.join("target")];
+        let journal = journals(&target[0]).remove(0);
+        for end in [0, 1, whole.len() - 1] {
+            std::fs::write(&journal, &whole[..end]).unwrap();
+            let restored = restore_in(&target, &folder);
+            assert_eq!(restored.files.len() + restored.changed.len(), 0, "{end}");
+            assert_eq!(restored.failed.len(), 0, "{end}");
+            assert_eq!(journals(&target[0]).len(), 0, "{end}");
+        }
+        assert_eq!(std::fs::read_to_string(folder.join("a.rs")).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_journal_that_just_starts_is_never_taken_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dunce::canonicalize(dir.path()).unwrap();
+        let target = [folder.join("target")];
+        std::thread::scope(|scope| {
+            let starting = scope.spawn(|| {
+                for _ in 0..500 {
+                    let journal = Journal::within(target[0].clone(), &folder);
+                    let (path, file) = journal.start().unwrap();
+                    assert!(path.exists());
+                    super::discard(&path, file);
+                }
+            });
+            while !starting.is_finished() {
+                drop(restore_in(&target, &folder));
+            }
+        });
+        assert_eq!(journals(&target[0]).len(), 0);
     }
 
     #[test]
