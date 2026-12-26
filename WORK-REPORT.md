@@ -108,5 +108,6 @@ Before the merge, on the same changes of this branch:
 - macOS, Windows itself, NixOS as a system, a kernel with exFAT, vfat or casefold, real arm64 hardware, a real clock in 1970 or 2040, 64 real cores.
 - The build of the Nix flake (CI does it) and the native packages that the brief lists as done.
 - `a_path_in_the_wrong_case_names_the_same_file` runs only on macOS and Windows, so CI runs it for the first time. The same commands gave the wanted answers with rasp 0.1.6 for Windows under Wine.
+- The branch wip-any-system could not be deleted: the server refuses it from here (HTTP 403). It holds only older states of this branch and can go.
 
 FIX READY e01ecd172f94e94c996568640f82785c4b181634
