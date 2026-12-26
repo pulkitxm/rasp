@@ -1,16 +1,38 @@
 # Windows without a Windows machine (WIN)
 
-Branch `windows-here`, from `train-ci-parts` at c1f7ce4. Work in progress; the last line `FIX READY` is still missing.
+Branch `windows-here`, rebased onto `train-ci-parts` at 4773365a8 (the base named in the task, c1f7ce4, is part of it).
+
+rasp and its test programs were built for `x86_64-pc-windows-msvc` with the free SDK files and run under Wine 12.0-rc3, with the official tools as Windows builds. Everything that hurt a user on Windows and was found this way is fixed below. Nothing here was run on a real Windows; that is left to CI.
 
 ## Faults and fixes (one commit each)
 
-1. `rasp lint --fix -`, `rasp lint --diff` and `rasp fmt --diff` turned the backslashes of the code itself into slashes: `"src\\app.py"` became `"src/app.py"` in the text that an editor writes back. Now only the paths in messages are changed. Tests in `tests/windows_paths.rs`, unit tests in `src/slash.rs`.
-2. Three tests write a file named `nul.ts`, which Windows 10 keeps for a device (Windows 11 does not). They use `null.ts` now.
-3. A hook with so many files that the script does not fit on a command line (32,767 characters) failed with a bare system error. Now it says what to do.
-4. In a folder deeper than 258 characters, a tool (shfmt, ktlint, google-java-format) cannot start, and the message was `Invalid name (os error 123)`. Now it says why. The linters and formatters inside rasp work there.
-5. The most serious: a path typed in another case (`rasp fmt src` for the folder `Src`) was not found by `files.exclude`, `.raspignore` and `.gitignore`, so excluded files were formatted. Now a named path gets the spelling it has on the disk. Tests: `a_path_named_in_another_case_keeps_its_exclusions` in `tests/windows_paths.rs`, and a unit test in `src/canonical.rs` that runs on every system.
-6. `rasp deadcode` reported the functions of pytest (`test_index` in `tests/`) as unused, 40 of them in Flask 3.1.3, because the list of test folders was compared with backslashes. Vulture on Windows reports none.
-7. `rasp check`, `rasp fmt` and `rasp lint` named the files of a project on another drive or outside the working folder `//?/C:/shop/a.ts`, and shellcheck could not open a file by that name, so `rasp lint C:\\shop` ended with 2. Now they are named `C:/shop/a.ts`.
+1. **`rasp lint --fix -`, `rasp lint --diff` and `rasp fmt --diff` changed the code itself.** `"src\\app.py"` came back as `"src/app.py"`, so an editor that pipes a file through `rasp lint --fix -` wrote a changed string into it. Now only paths in messages are changed. Tests: three in `tests/windows_paths.rs`, unit tests in `src/slash.rs`.
+2. **A path typed in another case ignored the exclusions.** `rasp fmt src` for a folder named `Src` formatted what `files.exclude`, `.raspignore` and `.gitignore` leave out. Now a named path gets the spelling it has on the disk. Tests: `a_path_named_in_another_case_keeps_its_exclusions`, and a unit test in `src/canonical.rs` that runs on every system.
+3. **`rasp deadcode` reported the tests of Python projects as unused**, 40 functions in Flask 3.1.3, because the list of test folders was compared with backslashes. Vulture on Windows reports none of them. Test: `a_folder_of_tests_is_known_by_the_separators_of_every_system` in `src/deadcode/python/mod.rs`.
+4. **Files outside the working folder were named `//?/C:/shop/a.ts`** by `check`, `fmt` and `lint`, for example with `rasp lint C:\shop` from another drive. shellcheck could not open a file by that name, so the run ended with 2. Now it is `C:/shop/a.ts`. Test: `a_project_outside_the_working_folder_is_named_like_a_user_writes_it`.
+5. **A hook with too many files for one command line** (32,767 characters on Windows) failed with a bare system error. Now the message says what to do. Test: `a_list_of_files_that_fits_on_no_command_line_is_named_as_the_reason` in `tests/hooks.rs`.
+6. **A tool cannot start in a folder deeper than 258 characters**, and the message for shfmt, ktlint and google-java-format was `Invalid name (os error 123)`. Now it says why. The formatters and linters inside rasp work there.
+7. **Fault of tests:** five test files wrote `nul.ts` or `nul.js`, a name that Windows 10 keeps for a device (Windows 11 does not). They use `null.ts` and `null.js` now.
+
+Fault 2 could not be shown under Wine with the final code: Wine gives back the name as it was typed where Windows gives the name on the disk. It was checked with a build that looked the names up in the folders; with it the new test passes, without it the same test fails.
+
+## Results (in work)
+
+## Known differences and limits, no fault
+
+- RuboCop on Windows wants CRLF at the end of lines (`Layout/EndOfLine` is `native` there) and ruff does not know `EXE001` there. rasp gives what the official tools give.
+- `rasp fmt` on a terminal prints the paths of ruff with backslashes, and so does its message `Failed to read src\a.py`. Every other path has forward slashes.
+- `rg --help` of the official Windows build ends its lines with CRLF, as it was built from a checkout with CRLF. A rasp that is built on Linux has LF there, so `grep_parity::errors_and_special_modes` fails in a cross build.
+
+## For others
+
+All of these are the same on Linux.
+
+- `rasp lint` reads TypeScript and JavaScript that `.raspignore` leaves out: `Src/Legacy/` in `.raspignore`, then `rasp lint` reports `Src/Legacy/l.ts` (and with `files.exclude` too). The page of the language server says that `.raspignore` counts for `rasp lint`, and the skill `rasp-config` calls it "files no command should read".
+- `rasp fmt Src/Generated/g.ts Src/Generated/g.py` with `files.exclude = ["Src/Generated/**"]` leaves `g.ts` alone and formats `g.py`.
+- `rasp fmt --check src/UPPER.PY` prints nothing and ends with 0, though the file is not formatted. `ruff format --check src/UPPER.PY` ends with 1. `rasp fmt --check src/B.TS` says that it has no formatter and ends with 2.
+- `rasp fmt *.py` in cmd or PowerShell, which do not expand `*`, ends with `no such path *.py`. ruff expands it itself.
+- The fix for paths in another case is for Windows only. macOS has the same kind of file system, and `rasp fmt src` for `Src` was not tried there.
 
 ## How to run the tests of rasp under Wine
 
@@ -41,3 +63,71 @@ What to expect, and what is no fault of rasp:
 - Wine reports Windows 10, so `nul.ts`, `con` and `aux.py` are devices. A folder named `con` as the working folder fails with "Invalid handle".
 - Two files that differ only in case in one folder: `ReplaceFile` fails with 1177. Windows cannot hold them in a normal folder.
 - Command lines over 32,767 characters are not refused.
+
+### wine-tests.py
+
+```python
+"""Run Windows test programs under Wine, a prefix for each worker.
+
+wine-tests.py LIST OUT [-j N] [-t SECONDS] [-k WORD]... [-- ARGUMENTS OF THE TEST PROGRAM]
+LIST holds the lines of cargo test --no-run --message-format=json.
+"""
+import argparse, json, os, queue, re, signal, subprocess, sys, threading, time
+from pathlib import Path
+
+p = argparse.ArgumentParser()
+p.add_argument("list"); p.add_argument("out")
+p.add_argument("-j", type=int, default=4); p.add_argument("-t", type=int, default=300)
+p.add_argument("-k", action="append", default=[]); p.add_argument("-x", action="append", default=[])
+p.add_argument("--done", help="a file with the names of programs to leave out"); p.add_argument("--threads", default="2"); p.add_argument("--prefixes", default=os.environ.get("WINE_PREFIXES", "/tmp/wine-prefixes"))
+own = sys.argv[1:]
+rest = own[own.index("--") + 1:] if "--" in own else []
+a = p.parse_args(own[: own.index("--")] if "--" in own else own)
+out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+work = queue.Queue()
+seen = set(open(a.done).read().split()) if a.done else set()
+for line in open(a.list, encoding="utf-8"):
+    if not line.startswith("{"): continue
+    m = json.loads(line)
+    if m.get("reason") != "compiler-artifact" or not m.get("executable") or not m["profile"]["test"]: continue
+    crate = Path(m["manifest_path"]).parent
+    name = f"{crate.name}--{m['target']['name']}" + ("" if "test" in m["target"]["kind"] else "--unit")
+    if a.k and not any(re.search(k, name) for k in a.k): continue
+    if any(re.search(k, name) for k in a.x) or name in seen: continue
+    seen.add(name)
+    work.put((name, m["executable"], crate))
+total = work.qsize(); lock = threading.Lock(); results = []
+
+def worker(number):
+    prefix = Path(a.prefixes) / str(number)
+    env = {**os.environ, "WINEPREFIX": str(prefix)}
+    while True:
+        try: name, program, crate = work.get_nowait()
+        except queue.Empty: return
+        begun = time.time()
+        log = out / f"{name}.log"
+        with open(log, "wb") as file:
+            child = subprocess.Popen(["wine", program, "--test-threads", a.threads, *rest], cwd=crate, env={**env, "CARGO_MANIFEST_DIR": str(crate)},
+                                     stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT, start_new_session=True)
+            try: code = child.wait(a.t)
+            except subprocess.TimeoutExpired:
+                code = "TIME"
+                subprocess.run(["wineserver", "-k"], env=env)
+                try: os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+                child.wait()
+        text = log.read_text(encoding="utf-8", errors="replace")
+        failed = sorted(set(re.findall(r"^test (\S+)(?: - .*)? \.\.\. .*?FAILED$", text, re.M)) | set(re.findall(r"^    ([\w:]+)$", text.rsplit("\nfailures:\n", 1)[-1], re.M) if "\nfailures:\n" in text else []))
+        passed = sum(int(n) for n in re.findall(r"^test result: .*? (\d+) passed", text, re.M))
+        with lock:
+            results.append((name, code, passed, failed))
+            print(f"[{len(results)}/{total}] {name}: {code}, {passed} passed, {len(failed)} failed, {time.time() - begun:.0f} s", flush=True)
+
+threads = [threading.Thread(target=worker, args=(n,)) for n in range(a.j)]
+[t.start() for t in threads]; [t.join() for t in threads]
+with open(out / "summary.txt", "w") as file:
+    for name, code, passed, failed in sorted(results):
+        for test in failed: print(f"{name} {test}", file=file)
+        if code != 0 and not failed: print(f"{name} ENDED WITH {code}", file=file)
+print("passed", sum(r[2] for r in results), "failed", sum(len(r[3]) for r in results), "programs that ended badly", sum(1 for r in results if r[1] != 0 and not r[3]))
+```
