@@ -395,3 +395,33 @@ fn every_condition_of_an_import_of_the_package_is_used() {
     ]);
     assert_eq!(found, ["exports idle"]);
 }
+
+#[test]
+fn an_import_of_built_output_uses_the_source() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","scripts":{"serve":"node ./demo/server.js"}}"#,
+        ),
+        (
+            "tsconfig.json",
+            r#"{"compilerOptions":{"rootDir":"./src","outDir":"."}}"#,
+        ),
+        (".gitignore", "/lib/\n/demo/\n"),
+        (
+            "index.js",
+            "import { used } from './lib/part.js';\nconsole.log(used);\n",
+        ),
+        (
+            "lib/part.js",
+            "export const used = 1;\nexport const idle = 2;\n",
+        ),
+        (
+            "src/lib/part.ts",
+            "export const used = 1;\nexport const idle = 2;\n",
+        ),
+        ("src/demo/server.ts", "console.log(1);\n"),
+        ("src/old.ts", "console.log(1);\n"),
+    ]);
+    assert_eq!(found, ["exports idle", "files src/old.ts"]);
+}

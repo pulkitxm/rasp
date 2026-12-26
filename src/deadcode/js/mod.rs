@@ -333,6 +333,22 @@ fn source_candidates(dir: &Path, entry: &str) -> Vec<PathBuf> {
     out
 }
 
+fn compiled_script(
+    workspaces: &[Ws],
+    layouts: &[exports::Layout],
+    dir: &Path,
+    file: &str,
+) -> Option<PathBuf> {
+    let path = PathBuf::from(absolute(dir, file));
+    let (ws, layout) = workspaces
+        .iter()
+        .zip(layouts)
+        .filter(|(ws, _)| path.starts_with(&ws.dir))
+        .max_by_key(|(ws, _)| ws.dir.as_os_str().len())?;
+    let source = layout.source_of(&rel_path(&ws.dir, &path))?;
+    source_candidates(&ws.dir, &source).into_iter().next()
+}
+
 fn source_stems(entry: &str) -> Vec<String> {
     let stem = entry
         .trim_end_matches(".d.ts")
@@ -397,6 +413,7 @@ struct Graph<'r> {
     workspace_names: HashMap<String, usize>,
     workspace_paths: Vec<PathBuf>,
     string_files: HashSet<PathBuf>,
+    layouts: Vec<exports::Layout>,
     twins: HashMap<PathBuf, BTreeSet<PathBuf>>,
     tells: bool,
 }
@@ -648,6 +665,14 @@ impl Graph<'_> {
         Err(false)
     }
 
+    fn compiled_from(&self, path: &Path) -> Option<PathBuf> {
+        let ws = self.owner(path)?;
+        let dir = self.workspace_paths.get(ws)?;
+        let source = self.layouts.get(ws)?.source_of(&rel_path(dir, path))?;
+        let source = source_candidates(dir, &source).into_iter().next()?;
+        self.is_gitignored(path).then_some(source)
+    }
+
     fn twins(&self, file: &Path) -> Vec<PathBuf> {
         let named = self.twins.get(file).into_iter().flatten().cloned();
         declared_script(file).into_iter().chain(named).collect()
@@ -670,6 +695,7 @@ impl Graph<'_> {
             Ok(path) => {
                 let in_modules = path.components().any(|c| c.as_os_str() == "node_modules");
                 if !in_modules && path.starts_with(&self.root) {
+                    let path = self.compiled_from(&path).unwrap_or(path);
                     if is_script(&path) {
                         return (Target::Skip, Some(path));
                     }
@@ -2935,6 +2961,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut config_texts: Vec<(usize, String)> = Vec::new();
     let mut config_patterns: Vec<Patterns> = Vec::new();
     let mut ws_scripts: Vec<(usize, String, bool)> = Vec::new();
+    let mut layouts: Vec<exports::Layout> = Vec::new();
     let mut project_sets: Vec<BTreeSet<PathBuf>> = vec![BTreeSet::new(); workspaces.len()];
     entries.extend(
         config
@@ -2997,6 +3024,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
+        layouts.push(layout);
         if let Some(included) = tsconfig::included(root, &ws.dir) {
             entries.extend(
                 files
@@ -3249,6 +3277,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 for path in source_candidates(&ws.dir, file)
                     .into_iter()
                     .chain(source_candidates(root, file))
+                    .chain(compiled_script(&workspaces, &layouts, &ws.dir, file))
                 {
                     if is_script(&path) {
                         if build_scripts.insert(path.clone())
@@ -3343,6 +3372,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         workspace_names,
         workspace_paths: workspaces.iter().map(|w| w.dir.clone()).collect(),
         string_files,
+        layouts,
         twins: condition_twins(&workspaces),
         tells: true,
     };

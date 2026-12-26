@@ -176,9 +176,6 @@ pub(crate) fn folders(dir: &Path) -> Option<(String, Option<String>)> {
         super::rel_path(dir, Path::new(&path))
     };
     let out = rel(options.out?);
-    let inside = !out.is_empty() && !Path::new(&out).is_absolute();
-    inside.then(|| {
-        let source = options.source.map(rel);
-        (out, source.filter(|path| !Path::new(path).is_absolute()))
-    })
+    let source = options.source.map(rel).filter(|path| *path != out);
+    (!Path::new(&out).is_absolute()).then_some((out, source))
 }
