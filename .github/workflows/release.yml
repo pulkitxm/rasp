@@ -276,10 +276,8 @@ jobs:
           if [ -n "$DOCKERHUB_TOKEN" ]; then
             printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username pulkitxm --password-stdin
             tags="$tags,docker.io/pulkitxm/rasp:$VERSION,docker.io/pulkitxm/rasp:latest"
-            echo "Docker: pushed to GHCR and Docker Hub" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::notice::Docker Hub skipped: DOCKERHUB_TOKEN is not set, pushing to GHCR only"
-            echo "Docker: GHCR only, DOCKERHUB_TOKEN is not set" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
       - name: Check the licenses in the image before it is published
@@ -309,6 +307,7 @@ jobs:
         run: |
           for image in ${TAGS//,/ }; do
             docker run --rm "$image" --version
+            echo "Docker: pushed $image" >> "$GITHUB_STEP_SUMMARY"
           done
 
   winget:

@@ -257,6 +257,23 @@ fn a_refused_upload_to_pypi_fails_its_job() {
     assert!(upload.get("continue-on-error").is_none(), "{upload:?}");
 }
 
+#[test]
+fn the_images_are_reported_after_they_ran() {
+    let workflow = workflow("release.yml");
+    let steps = workflow["jobs"]["image"]["steps"].as_sequence().unwrap();
+    let push = steps
+        .iter()
+        .position(|step| step["with"]["push"] == true)
+        .unwrap();
+    let says = |step: &serde_yaml_ng::Value| {
+        step["run"]
+            .as_str()
+            .is_some_and(|run| run.contains("Docker: "))
+    };
+    assert!(!steps[..push].iter().any(says));
+    assert!(steps[push..].iter().any(says));
+}
+
 const PUKBOT: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 command="$1 $2"
