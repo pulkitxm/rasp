@@ -353,7 +353,8 @@ fn the_scripts_of_one_file_share_a_time_limit() {
         ("c/Dockerfile", "FROM debian:12\nRUN make 1\n"),
     ]);
     let started = Instant::now();
-    let busy = "exec perl -e '1 while (times)[0] < 0.4; print qq([]\\n)'\n";
+    let busy =
+        "exec perl -e '1 while do { my @t = times; $t[0] + $t[1] } < 0.4; print qq([]\\n)'\n";
     let run = project.lint(busy, &[]);
     let shown = format!("{:?} {}{}", started.elapsed(), run.stdout, run.stderr);
     assert!(started.elapsed() < Duration::from_secs(20), "{shown}");
@@ -426,7 +427,7 @@ fn a_file_does_not_pay_for_the_scripts_of_another() {
         }
         source
     };
-    let slow = runs(&mut (5..645).step_by(64), "slow");
+    let slow = runs(&mut (5..1285).step_by(64), "slow");
     let hanging = runs(&mut (0..1), "hang");
     let mut shared = String::from("FROM debian:12\n");
     for number in 0..200 {
