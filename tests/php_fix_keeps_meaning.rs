@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 fn mago() -> bool {
     let found = std::env::var_os("RASP_PARITY_MAGO").is_some();
@@ -26,15 +26,19 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn fix(root: &Path) {
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+fn run_fix(root: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--fix", "."])
         .current_dir(root)
         .env_remove("RASP_MAGO")
         .env_remove("MAGO_PHP_VERSION")
         .env_remove("GITHUB_ACTIONS")
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn fix(root: &Path) {
+    let output = run_fix(root);
     assert_eq!(
         output.status.code(),
         Some(1),
@@ -160,5 +164,23 @@ fn a_file_with_a_syntax_error_is_left_alone() {
     for name in ["fine.php", "-dash.php"] {
         let after = std::fs::read_to_string(root.join(name)).unwrap();
         assert_eq!(after, "<?php\n$a = [1];\n", "{name}");
+    }
+}
+
+#[test]
+fn arrays_stay_long_where_php_reads_no_short_ones() {
+    if !mago() {
+        return;
+    }
+    let source = "<?php\n$list = array(1);\n";
+    for (constraint, wanted) in [
+        ("^5.3.2 || ^7.0 || ^8.0", source),
+        ("^5.4 || ^8.0", "<?php\n$list = [1];\n"),
+    ] {
+        let manifest = format!("{{\"require\": {{\"php\": \"{constraint}\"}}}}");
+        let (_dir, root) = project(&[("composer.json", &manifest), ("a.php", source)]);
+        let output = run_fix(&root);
+        let text = std::fs::read_to_string(root.join("a.php")).unwrap();
+        assert_eq!(text, wanted, "{constraint}: {output:?}");
     }
 }

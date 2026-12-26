@@ -281,9 +281,19 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 type Texts = BTreeMap<PathBuf, (PathBuf, Vec<u8>)>;
 
+fn reads_short_arrays(dir: &Path) -> bool {
+    project_version(dir, None)
+        .and_then(|version| oldest_allowed(&version))
+        .is_none_or(|version| version >= (5, 4))
+}
+
 fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
-    let version = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
-    let rules = fixed_rules(dir, &version)?;
+    let place = std::path::absolute(dir)?;
+    let version = version_args(&place, Some(OLDEST_PHP));
+    let mut rules = fixed_rules(dir, &version)?;
+    if !reads_short_arrays(&place) {
+        rules.retain(|rule| rule != "array-style");
+    }
     if rules.is_empty() {
         return Ok(());
     }
