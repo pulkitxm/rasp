@@ -276,7 +276,8 @@ pub(super) fn chosen_separator(command: &str) -> Option<&str> {
 fn is_sqlplus_command(word: &str, rest: &str) -> bool {
     let next = rest.split_whitespace().next().unwrap_or("");
     let is = |name: &str| word.eq_ignore_ascii_case(name);
-    let before = |names: &[&str]| names.iter().any(|name| next.eq_ignore_ascii_case(name));
+    let keyword = next.split('(').next().unwrap_or("");
+    let before = |names: &[&str]| names.iter().any(|name| keyword.eq_ignore_ascii_case(name));
     let statement = (is("set") && before(&["transaction", "role", "constraint", "constraints"]))
         || (is("execute") && before(&["immediate"]))
         || (is("exit") && before(&["when"]));

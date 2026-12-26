@@ -1810,3 +1810,12 @@ fn a_file_is_formatted_with_a_hint_on_lines_of_its_own() {
         }
     }
 }
+
+#[test]
+fn a_file_is_formatted_with_an_execute_immediate_right_before_a_bracket() {
+    let text = "BEGIN\n    x('a');\n    EXECUTE IMMEDIATE('b');\n    y(1,2);\nEND;\n/\n";
+    for result in formatted("oracle", "layout", text) {
+        assert!(result.contains("y(1, 2);"), "{result}");
+        assert!(result.contains("EXECUTE IMMEDIATE"), "{result}");
+    }
+}
