@@ -138,14 +138,16 @@ pub(super) fn is_chosen(root: &Path) -> bool {
 pub(super) fn names_the_same(root: &Path, build: &Path, text: &str) -> bool {
     let used = declared(root).map_or_else(|| root.join(USUAL), |own| PathBuf::from(own.config));
     let folder = build.parent().unwrap_or(root);
-    let mut named = GRADLE_NAMED.captures_iter(text).peekable();
-    named.peek().is_some()
-        && named.all(|found| {
-            [root, folder].iter().any(|dir| {
-                let path = named_path(dir, &found);
-                path.is_some_and(|path| is_same(&path, &used))
-            })
-        })
+    let is_used = |text: &str| {
+        let named = [root, folder].map(|dir| paths_in_gradle(dir, text));
+        let [first, second] = &named;
+        !first.is_empty()
+            && first
+                .iter()
+                .zip(second)
+                .all(|(first, second)| [first, second].iter().any(|named| named.leads_to(&used)))
+    };
+    is_used(text) || text_of(build).is_ok_and(|text| is_used(&for_all_files(&text)))
 }
 
 pub(super) fn missing(root: &Path) -> Option<String> {
@@ -482,6 +484,16 @@ fn checks(root: &Path, value: &str) -> Option<String> {
         )
 }
 
+pub(super) fn places(root: &Path, folder: &Path, name: &str) -> Vec<PathBuf> {
+    let mut resources = folder.ancestors();
+    let resources = resources.find(|folder| folder.ends_with("src/main/resources"));
+    let resource = name.trim_start_matches(['/', '\\']);
+    [root.join(name), folder.join(name)]
+        .into_iter()
+        .chain(resources.map(|folder| folder.join(resource)))
+        .collect()
+}
+
 fn of_a_module(root: &Path, name: &str) -> Option<PathBuf> {
     static MODULE: LazyLock<Regex> =
         LazyLock::new(|| compile(r"<module>\s*([^<>$]+?)\s*</module>"));
@@ -610,29 +622,52 @@ fn named_path(root: &Path, found: &Captures<'_>) -> Option<PathBuf> {
     Some(path)
 }
 
-fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
-    let mut folder = None;
-    GRADLE_NAMED.captures_iter(text).find_map(|found| {
-        let value = found.get(2)?.as_str();
+struct Named {
+    paths: Vec<PathBuf>,
+    is_folder: bool,
+}
+
+impl Named {
+    fn leads_to(&self, file: &Path) -> bool {
+        let is_beside = |path: &Path| {
+            let folders = path.parent().zip(file.parent());
+            self.is_folder && folders.is_some_and(|(folder, own)| is_same(folder, own))
+        };
+        let mut paths = self.paths.iter();
+        paths.any(|path| is_same(path, file) || is_beside(path))
+    }
+}
+
+fn paths_in_gradle(root: &Path, text: &str) -> Vec<Named> {
+    let mut folder: Option<PathBuf> = None;
+    let named = GRADLE_NAMED.captures_iter(text).filter_map(|found| {
         let path = named_path(root, &found)?;
         let is_folder = found.get(1)?.as_str() == "configDirectory";
-        let in_the_folder = || {
-            let folder: &PathBuf = folder.as_ref()?;
-            let is_named = found.get(0)?.as_str().contains("configDirectory");
-            is_named.then(|| folder.join(value))
-        };
-        let mut paths = [Some(path.clone()), in_the_folder()].into_iter().flatten();
-        let config = paths.find(|path| {
-            rasp_write::read_to_string(path)
-                .is_ok_and(|text| text.contains("<module") && text.contains("Checker"))
-        });
+        let is_below = IN_A_FOLDER.is_match(found.get(0)?.as_str());
+        let below = folder.as_ref().filter(|_| is_below);
+        let below = below.map(|folder| Some(folder.join(found.get(2)?.as_str())));
         if is_folder {
             folder = path.parent().map(Path::to_path_buf);
         }
-        Some(Declared {
-            config: config?.to_string_lossy().into_owned(),
-            ..Declared::default()
+        let paths = [Some(path), below.flatten()];
+        Some(Named {
+            paths: paths.into_iter().flatten().collect(),
+            is_folder,
         })
+    });
+    named.collect()
+}
+
+fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
+    let named = paths_in_gradle(root, text);
+    let mut paths = named.into_iter().flat_map(|named| named.paths);
+    let config = paths.find(|path| {
+        rasp_write::read_to_string(path)
+            .is_ok_and(|text| text.contains("<module") && text.contains("Checker"))
+    })?;
+    Some(Declared {
+        config: config.to_string_lossy().into_owned(),
+        ..Declared::default()
     })
 }
 
@@ -667,11 +702,16 @@ static SETS_NAMED_RULES: LazyLock<Regex> = LazyLock::new(|| {
         r"(?m)(?:^|;)[ \t]*checkstyle\.(?:config(?:File|Directory)?\b[ \t]*(?:=|\.set\b|[ \t(])|setConfig(?:File|Directory)?[ \t]*\()[ \t]*([^\n;}]+)",
     )
 });
+static IN_A_FOLDER: LazyLock<Regex> =
+    LazyLock::new(|| compile(r"^configFile\b[^\n]*\w[\w.() \t]*\.(?:file|resolve)\s*\("));
 static WAITS_FOR_A_PLUGIN: LazyLock<Regex> = LazyLock::new(|| compile(r"\bwith(?:Id|Plugin)\b"));
 static SETS_A_VARIABLE: LazyLock<Regex> =
     LazyLock::new(|| compile(r"(?m)\b(\w+)[ \t]*(?::[ \t]*\w+[ \t]*)?=[ \t]*([^=~\s;][^\n;]*)"));
-static A_LITERAL: LazyLock<Regex> =
-    LazyLock::new(|| compile(r#"^(?:[\w.]+\s*\(\s*)*["'][^"'\n]*["'][ \t)]*$"#));
+static A_LITERAL: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r#"^(?:[\w.]+\s*\(\s*)*(?:(?:project\.|rootProject\.)?(?:rootDir|projectDir)\s*,\s*)?["'][^"'\n]*["'][ \t)]*$"#,
+    )
+});
 static NAMES_RULES: LazyLock<Regex> =
     LazyLock::new(|| compile(r"\b(?:config|configDirectory|configFile)\b\s*(?:=|\(|\.set\b)"));
 

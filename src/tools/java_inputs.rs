@@ -225,7 +225,7 @@ fn checkstyle_reads(root: &Path, rules: &Prepared) -> Option<Reads> {
                     if path.contains("${") || (known && is_url(&path)) {
                         return None;
                     }
-                    let paths = [root.join(&path), folder.join(&path)];
+                    let paths = super::checkstyle_config::places(root, folder, &path);
                     if known {
                         reads.files.extend(paths);
                     } else if paths.iter().any(|path| path.is_file()) {

@@ -694,7 +694,7 @@ fn checkstyle_rules(
     };
     let place = |name: &str| {
         let name = with_verbatim_separators(name);
-        let places = [root.join(&*name), folder.join(&*name)];
+        let places = checkstyle_config::places(root, folder, &name);
         places.into_iter().find(|place| place.is_file())
     };
     let read = |name: &str| rasp_write::read_to_string(&place(name)?).ok();

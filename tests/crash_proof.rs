@@ -565,7 +565,14 @@ fn files_fixed_before_the_crash_are_still_counted() {
     files.push(("a.js", "debugger;\n"));
     files.push(("b.css", "a {\n  color: RED;\n  color: RED;\n}\n"));
     let project = Project::new(&files);
-    let args = ["lint", "--fix-suggestions", "--output-format", "json", "."];
+    let args = [
+        "lint",
+        "--fix",
+        "--fix-suggestions",
+        "--output-format",
+        "json",
+        ".",
+    ];
     let fixed = |project: &Project, crashes: &str| {
         let output = project.rasp(&args, crashes);
         let count = json(&output)["summary"]["filesFixed"].as_u64().unwrap();

@@ -599,22 +599,34 @@ fn lint_uses_the_checkstyle_config_named_in_a_gradle_file() {
 #[test]
 fn lint_finds_a_checkstyle_config_by_its_name_in_the_folder_that_the_build_sets() {
     let java = Path::new("no-java-here");
+    let around = |script: &str| {
+        format!("allprojects {{\n    val folder = File(rootDir, \"etc/style\")\n{script}}}\n")
+    };
     for (script, text) in [
         (
             "build.gradle.kts",
-            "val rules = File(rootDir, \"etc/style\")\ncheckstyle {\n    configDirectory.set(rules)\n    configFile = configDirectory.get().file(\"checker.xml\").asFile\n}\n",
+            "val rules = File(rootDir, \"etc/style\")\ncheckstyle {\n    configDirectory.set(rules)\n    configFile = configDirectory.get().file(\"checker.xml\").asFile\n}\n".to_owned(),
+        ),
+        (
+            "build.gradle.kts",
+            around("    checkstyle {\n        configDirectory.set(folder)\n        configFile = folder.resolve(\"checker.xml\")\n    }\n"),
         ),
         (
             "build.gradle",
-            "checkstyle {\n    configDirectory = file('etc/style')\n    configFile = configDirectory.file('checker.xml').get().asFile\n}\n",
+            "checkstyle {\n    configDirectory = file('etc/style')\n    configFile = configDirectory.file('checker.xml').get().asFile\n}\n".to_owned(),
         ),
     ] {
         let (_dir, root) = demo(None);
         write(
             &root,
-            &[(script, text), ("etc/style/checker.xml", NAMED_RULES)],
+            &[(script, &text), ("etc/style/checker.xml", NAMED_RULES)],
         );
-        assert_eq!(checkstyle_rules(&root, java), all_named(), "{script}");
+        assert_eq!(checkstyle_rules(&root, java), all_named(), "{text}");
+        let output = rasp(&root, java, &["lint"]);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(!errors.contains("heckstyle"), "{text}\n{errors}");
+        write(&root, &[("etc/style/checker.xml", "<other/>")]);
+        assert_ne!(checkstyle_rules(&root, java), all_named(), "{text}");
     }
 }
 
@@ -632,7 +644,28 @@ fn lint_finds_a_checkstyle_config_among_the_resources_of_a_module() {
     let (_dir, root) = demo(None);
     write(&root, &[("pom.xml", &pom(modules)), (&first, NAMED_RULES)]);
     assert_eq!(checkstyle_rules(&root, java), all_named());
-    write(&root, &[(&second, NAMED_RULES)]);
+    let beside = first.replace("style/rules.xml", "hidden.xml");
+    let hides = |name: &str| {
+        let filter = format!(
+            "<module name=\"Checker\"><module name=\"SuppressionFilter\"><property name=\"file\" value=\"{name}\"/></module>"
+        );
+        NAMED_RULES.replacen("<module name=\"Checker\">", &filter, 1)
+    };
+    let hidden = |check: &str| {
+        format!(
+            "<!DOCTYPE suppressions PUBLIC \"-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN\" \"https://checkstyle.org/dtds/suppressions_1_2.dtd\">\n<suppressions><suppress checks=\"{check}\" files=\".*\"/></suppressions>\n"
+        )
+    };
+    for name in ["/hidden.xml", "hidden.xml"] {
+        write(
+            &root,
+            &[(&first, &hides(name)), (&beside, &hidden("MemberName"))],
+        );
+        assert_eq!(checkstyle_rules(&root, java), empty_blocks(), "{name}");
+        write(&root, &[(&beside, &hidden("NoSuchRule"))]);
+        assert_eq!(checkstyle_rules(&root, java), all_named(), "{name}");
+    }
+    write(&root, &[(&first, NAMED_RULES), (&second, NAMED_RULES)]);
     assert_ne!(checkstyle_rules(&root, java), all_named());
     write(&root, &[("pom.xml", &pom("<module>tools/b</module>"))]);
     assert_eq!(checkstyle_rules(&root, java), all_named());
