@@ -788,7 +788,7 @@ impl<'a> Session<'a> {
         present
             .iter()
             .filter(|path| {
-                delta.changed.contains(*path)
+                (delta.changed.contains(*path) && !self.tree.is_moved(path))
                     || (self.tree.is_recent(path) && self.is_saved(path, arrived))
             })
             .filter(|path| {

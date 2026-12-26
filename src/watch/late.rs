@@ -1019,8 +1019,16 @@ struct Script {
     ambushes: VecDeque<Ambush>,
 }
 
+fn save(name: &str, text: &str) -> Step {
+    Step::Save(name.to_owned(), text.to_owned(), How::Replaced)
+}
+
 fn save_again(name: &str) -> Step {
     Step::SaveAgain(name.to_owned(), How::Replaced)
+}
+
+fn rename(from: &str, to: &str) -> Step {
+    Step::Rename(from.to_owned(), to.to_owned())
 }
 
 fn tell(names: &[&str]) -> Step {
@@ -1045,6 +1053,18 @@ impl Script {
         }
     }
 
+    const fn fixing(mut self) -> Self {
+        self.args.fix = true;
+        self
+    }
+
+    fn seconds_old(mut self, seconds: u64) -> Self {
+        for (_, _, age) in &mut self.files {
+            *age = seconds;
+        }
+        self
+    }
+
     fn at(mut self, moment: &'static str, steps: Vec<Step>) -> Self {
         self.ambushes.push_back((moment, steps));
         self
@@ -1057,6 +1077,57 @@ impl Script {
             Err(fault) => panic!("{fault}"),
         }
     }
+
+    fn then(self, steps: Vec<Step>) {
+        _ = self.runs(steps);
+    }
+}
+
+#[test]
+fn a_moved_file_is_not_rewritten() {
+    for seconds in [1, 10] {
+        let script = Script::new(Engine::Check, &[("a.js", "fixme1"), ("b.js", "two")]);
+        script.fixing().seconds_old(seconds).then(vec![
+            rename("a.js", "c.js"),
+            tell(&["a.js", "c.js"]),
+            Step::Rest,
+            rename("c.js", "b.js"),
+            tell(&["c.js", "b.js"]),
+        ]);
+    }
+}
+
+#[test]
+fn a_file_that_makes_way_for_a_new_one_is_not_rewritten() {
+    let script = Script::new(Engine::Check, &[("a.js", "fixme1")]);
+    script.fixing().seconds_old(1).then(vec![
+        rename("a.js", "b.js"),
+        save("a.js", "two"),
+        tell(&["a.js"]),
+        tell(&["b.js"]),
+    ]);
+}
+
+#[test]
+fn a_file_from_before_that_moves_out_of_an_ignored_folder_is_not_rewritten() {
+    let files = [("sub/a.js", "fixme1"), (".gitignore", "sub/\n")];
+    let script = Script::new(Engine::Check, &files);
+    script.fixing().seconds_old(1).then(vec![
+        rename("sub/a.js", "b.js"),
+        tell(&["sub/a.js", "b.js"]),
+    ]);
+}
+
+#[test]
+fn an_old_file_from_an_ignored_folder_that_replaces_another_is_not_rewritten() {
+    let files = [
+        ("sub/a.js", "fixme1"),
+        ("b.js", "one"),
+        (".gitignore", "sub/\n"),
+    ];
+    Script::new(Engine::Check, &files)
+        .fixing()
+        .then(vec![rename("sub/a.js", "b.js"), tell(&["b.js"])]);
 }
 
 #[test]

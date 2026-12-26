@@ -20,6 +20,7 @@ use crate::engine;
 
 const DEBOUNCE: Duration = Duration::from_millis(15);
 const RECENT_FOR: Duration = Duration::from_secs(60);
+const ONE_TICK: Duration = Duration::from_millis(20);
 const UNSURE_FOR: Duration = Duration::from_secs(2);
 const EACH_FOLDER: bool = cfg!(all(
     any(target_os = "linux", target_os = "android"),
@@ -43,6 +44,7 @@ pub(super) struct Stamp {
 struct Known {
     stamp: Option<Stamp>,
     content: Option<u128>,
+    is_from_before: bool,
 }
 
 #[cfg(not(windows))]
@@ -111,6 +113,16 @@ impl Known {
                 .is_some_and(|(one, two)| one.is_same_file(&two)),
             (one, two) => one == two,
         }
+    }
+
+    fn file(&self) -> Option<(u64, u64)> {
+        self.stamp?.file
+    }
+
+    fn departs(&self) -> Option<Identity> {
+        self.stamp
+            .filter(|stamp| self.is_from_before || stamp.settled())
+            .map(|stamp| stamp.identity())
     }
 }
 
@@ -199,6 +211,7 @@ pub(super) struct Tree {
     ignored: BTreeMap<PathBuf, Known>,
     linked: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
     departed: BTreeSet<Identity>,
+    opened: Option<SystemTime>,
     last_lines: VecDeque<String>,
     output_files: BTreeSet<PathBuf>,
     standard_output: Vec<Stamp>,
@@ -355,6 +368,7 @@ impl Tree {
             ignored: BTreeMap::new(),
             linked: BTreeMap::new(),
             departed: BTreeSet::new(),
+            opened: None,
             last_lines: VecDeque::new(),
             output_files: BTreeSet::new(),
             standard_output: standard_output(),
@@ -372,7 +386,9 @@ impl Tree {
                 tree.watch(&start, RecursiveMode::Recursive)?;
             }
         }
+        let opened = SystemTime::now();
         drop(tree.update(&BTreeSet::new(), true)?);
+        tree.opened = Some(opened);
         Ok(tree)
     }
 
@@ -407,14 +423,22 @@ impl Tree {
         })
     }
 
+    pub(super) fn is_moved(&self, path: &Path) -> bool {
+        let stamp = self.files.get(path).and_then(|known| known.stamp);
+        stamp.is_some_and(|stamp| self.departed.contains(&stamp.identity()))
+    }
+
     pub(super) fn is_recent(&self, path: &Path) -> bool {
         let stamp = self.files.get(path).and_then(|known| known.stamp);
-        let is_moved =
-            stamp.is_some_and(|stamp| stamp.settled() && self.departed.contains(&stamp.identity()));
-        !is_moved
-            && stamp
-                .and_then(|stamp| stamp.modified)
-                .is_none_or(|at| at.elapsed().unwrap_or_default() < RECENT_FOR)
+        let modified = stamp.and_then(|stamp| stamp.modified);
+        !self.is_moved(path)
+            && self.is_new(stamp)
+            && modified.is_none_or(|at| at.elapsed().unwrap_or_default() < RECENT_FOR)
+    }
+
+    fn is_new(&self, stamp: Option<Stamp>) -> bool {
+        let modified = stamp.and_then(|stamp| stamp.modified);
+        modified.is_none_or(|at| self.opened.is_none_or(|opened| at + ONE_TICK >= opened))
     }
 
     pub(super) fn reread(&mut self, paths: &BTreeSet<PathBuf>) {
@@ -557,11 +581,9 @@ impl Tree {
             ..Delta::default()
         };
         for file in &delta.removed {
-            if let Some(stamp) = self.files.remove(file).and_then(|known| known.stamp)
-                && stamp.settled()
-            {
-                _ = self.departed.insert(stamp.identity());
-            }
+            let known = self.files.remove(file);
+            self.departed
+                .extend(known.and_then(|known| known.departs()));
         }
         let named: BTreeSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
         let looked: Vec<(PathBuf, Known)> = present
@@ -574,7 +596,7 @@ impl Tree {
                 }
             })
             .collect();
-        for (file, now) in looked {
+        for (file, mut now) in looked {
             if self.holds_what_was_printed(&file) {
                 if self.files.remove(&file).is_some() {
                     _ = delta.removed.insert(file.clone());
@@ -583,7 +605,19 @@ impl Tree {
                 self.just_left_out.push(file);
                 continue;
             }
-            let known = self.files.insert(file.clone(), now);
+            let known = self.files.get(&file).copied();
+            now.is_from_before = match known {
+                Some(known) => known.is_from_before && known.holds_the_same(&now),
+                None => self.opened.is_none(),
+            };
+            _ = self.files.insert(file.clone(), now);
+            if let Some(known) = known.filter(|known| known.file() != now.file()) {
+                self.departed.extend(known.departs());
+                if !self.is_new(now.stamp) {
+                    self.departed
+                        .extend(now.stamp.map(|stamp| stamp.identity()));
+                }
+            }
             match known {
                 None => _ = delta.created.insert(file),
                 Some(known) if known.holds_the_same(&now) => {
@@ -774,6 +808,7 @@ fn look(path: &Path, known: Option<Known>, named: bool) -> Look {
         Look::Now(Known {
             stamp: Some(now),
             content: (!large).then(|| content(path)).flatten(),
+            is_from_before: false,
         })
     })
 }
