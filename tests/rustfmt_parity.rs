@@ -1220,7 +1220,7 @@ fn only_a_block_of_docs_that_rustfmt_joins_may_differ() {
 
 #[test]
 fn only_a_tab_in_text_that_is_shown_may_differ() {
-    let docs = |fence: &str, indent: &str| format!("/*!\n{fence}\n{indent}a\n```\n*/\n");
+    let docs = |fence: &str, indent: &str| format!("/*!\n{fence}\n{indent}a\");\n```\n*/\n");
     let differs = |fence: &str, got: &str, expected: &str| {
         let kept = docs(fence, got);
         differs_only_in_kept_comments(&kept, &kept, &docs(fence, expected))
