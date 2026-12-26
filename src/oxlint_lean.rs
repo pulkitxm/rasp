@@ -28,7 +28,7 @@ impl Rejected {
     }
 }
 
-pub(crate) fn parse(_: &[OsString]) -> Result<Invocation, Rejected> {
+pub(crate) fn invocation(_: &[OsString]) -> Result<Invocation, Rejected> {
     Err(Rejected)
 }
 

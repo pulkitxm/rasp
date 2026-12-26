@@ -175,8 +175,8 @@ struct Walked {
 }
 
 #[derive(Debug, Default)]
-struct Found {
-    files: Vec<(String, PathBuf)>,
+pub(super) struct Found {
+    pub(super) files: Vec<(String, PathBuf)>,
     folders: Vec<(String, Mark)>,
     apart: Vec<String>,
 }
@@ -464,7 +464,7 @@ fn own_inputs(dir: &Path, walked: Walked, mut more: Found) -> Found {
     found
 }
 
-fn all_inputs(dir: &Path) -> Result<Found> {
+pub(super) fn all_inputs(dir: &Path) -> Result<Found> {
     let walked = walk(dir, Wanted::Tracked)?;
     let below = below_links(&walked.entries)?;
     Ok(own_inputs(dir, walked, below))
@@ -506,7 +506,7 @@ const fn stamp(_path: &Path) -> Option<Stamp> {
     None
 }
 
-fn digest(path: &Path) -> std::io::Result<String> {
+pub(super) fn digest(path: &Path) -> std::io::Result<String> {
     static KNOWN: Mutex<BTreeMap<PathBuf, (Stamp, String)>> = Mutex::new(BTreeMap::new());
     let stamp = stamp(path);
     if let Some(stamp) = stamp {
@@ -549,6 +549,18 @@ pub(crate) struct Content {
 }
 
 impl Content {
+    pub(super) fn of_kinds(found: &Found, is_wanted: impl Fn(&str) -> bool) -> Self {
+        let files = found.files.iter().filter(|(name, _)| is_wanted(name));
+        let (files, looks) = files.map(|(name, path)| (name.clone(), look(path))).unzip();
+        Self {
+            files,
+            looks,
+            folders: found.folders.clone(),
+            apart: found.apart.clone(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn unread(dir: &Path) -> Result<Self> {
         let walked = walk(dir, Wanted::Tracked)?;
         let Found { files, folders, .. } = own_inputs(dir, walked, Found::default());

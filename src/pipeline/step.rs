@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use anyhow::Result;
 use globset::{Glob, GlobSetBuilder};
 
+use super::around;
 use super::cache;
 use super::config::Step;
 use super::graph::Node;
@@ -171,25 +172,33 @@ pub(super) const fn has_signs(step: Step) -> bool {
     matches!(step, Step::Lint | Step::Fmt)
 }
 
-fn above(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
-    let is_sign = |path: &Path| {
-        let name = path.file_name().map(std::ffi::OsStr::as_encoded_bytes);
-        name.is_some_and(|name| name.starts_with(SIGN.as_bytes()))
-    };
+fn folders_above<'a>(node: &'a Node, loaded: &'a Loaded) -> impl Iterator<Item = &'a Path> {
     let top = up_to_repository(&loaded.root)
         .last()
         .filter(|top| top.join(".git").exists())
         .unwrap_or(&loaded.root);
+    let above = node.dir.ancestors().skip(1);
+    above.take_while(move |dir| dir.starts_with(top))
+}
+
+fn above(
+    node: &Node,
+    step: Step,
+    loaded: &Loaded,
+    files: &[String],
+) -> Result<Vec<(String, PathBuf)>> {
+    let is_sign = |path: &Path| {
+        let name = path.file_name().map(std::ffi::OsStr::as_encoded_bytes);
+        name.is_some_and(|name| name.starts_with(SIGN.as_bytes()))
+    };
     let mut found = Vec::new();
-    for dir in node.dir.ancestors().skip(1) {
-        if !dir.starts_with(top) {
-            break;
-        }
+    for dir in folders_above(node, loaded) {
         found.extend(cache::files_in(dir)?);
     }
     Ok(found
         .into_iter()
         .filter(|path| !has_signs(step) || !is_sign(path))
+        .filter(|path| around::may_hold_settings_of(path, step, files))
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
         .collect())
 }
@@ -248,14 +257,18 @@ pub(super) const fn reads_the_project(step: Step) -> bool {
     matches!(step, Step::Check | Step::Lint | Step::Schema)
 }
 
-pub(super) fn files_around(
-    node: &Node,
-    step: Step,
-    loaded: &Loaded,
-) -> Result<Vec<(String, PathBuf)>> {
+fn named_in_configs(loaded: &Loaded) -> Vec<(String, PathBuf)> {
+    let configs = loaded.configs.iter();
+    let named = configs.flat_map(|(config, _)| around::named_in(config));
+    named
+        .map(|path| (crate::engine::relative(&loaded.root, &path), path))
+        .collect()
+}
+
+fn files_beside(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
     let mut files = at_home();
     if node.spec.inputs.is_none() {
-        files.extend(above(node, step, loaded)?);
+        files.extend(named_in_configs(loaded));
         if step == Step::Env {
             files.extend(environment_files(node, loaded)?);
         }
@@ -265,9 +278,36 @@ pub(super) fn files_around(
     Ok(files)
 }
 
-pub(super) fn surroundings(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<String>> {
+pub(super) fn files_around(
+    node: &Node,
+    step: Step,
+    loaded: &Loaded,
+    files: &[String],
+) -> Result<Vec<(String, PathBuf)>> {
+    let mut found = files_beside(node, step, loaded)?;
+    if node.spec.inputs.is_none() {
+        found.extend(above(node, step, loaded, files)?);
+    }
+    Ok(found)
+}
+
+pub(super) fn surroundings(
+    node: &Node,
+    step: Step,
+    loaded: &Loaded,
+    files: &[String],
+) -> Result<Vec<String>> {
     let mut parts = vec![variables().to_owned(), tools().to_owned()];
-    parts.push(cache::hash_files(&files_around(node, step, loaded)?)?);
+    parts.push(cache::hash_files(&files_beside(node, step, loaded)?)?);
+    if node.spec.inputs.is_none() {
+        if around::reads_settings_alone(step, files) {
+            for folder in folders_above(node, loaded) {
+                parts.push(loaded.around.settings_in(folder)?);
+            }
+        } else {
+            parts.push(cache::hash_files(&above(node, step, loaded, files)?)?);
+        }
+    }
     if compares(&node.spec.args) {
         parts.extend(
             std::iter::once("HEAD")

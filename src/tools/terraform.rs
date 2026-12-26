@@ -71,8 +71,20 @@ fn own_config(dir: &Path) -> Option<PathBuf> {
 }
 
 fn in_hidden_dir(file: &str) -> bool {
-    file.rsplit_once('/')
-        .is_some_and(|(dir, _)| dir.split('/').any(|part| part.starts_with('.')))
+    let is_project = |dir: &&Path| {
+        let mut names = crate::config::FILE_NAMES.iter().chain(&[".git"]);
+        names.any(|name| dir.join(name).exists())
+    };
+    let path = Path::new(file);
+    let folder = path.parent().unwrap_or(path);
+    let below = if path.is_absolute() {
+        let project = folder.ancestors().find(is_project).unwrap_or(folder);
+        folder.strip_prefix(project).unwrap_or(folder)
+    } else {
+        folder
+    };
+    let mut parts = below.components();
+    parts.any(|part| part.as_os_str().as_encoded_bytes().starts_with(b"."))
 }
 
 fn is_downloaded(file: &str) -> bool {
@@ -131,7 +143,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .partition(|file| {
-            in_hidden_dir(file) && (is_downloaded(file) || !has_config(folder_of(file)))
+            is_downloaded(file) || (in_hidden_dir(file) && !has_config(folder_of(file)))
         });
     let hidden_files: Vec<Skipped> = hidden
         .iter()

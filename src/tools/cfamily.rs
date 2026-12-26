@@ -125,6 +125,9 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
 
 const SEARCHED: usize = 500;
 
+const BREAKS_THE_LINE: &str =
+    "its path holds a line break, and the report of clang-tidy cannot be read then";
+
 pub(crate) fn missing_headers(
     root: &Path,
     home: impl Fn(&str) -> Option<Arc<crate::config::Home>>,
@@ -147,11 +150,21 @@ pub(crate) fn missing_headers(
     if files.is_empty() {
         return None;
     }
-    let files = crate::style::plural(files.len(), "file");
-    let linted = linted
+    let settings = |path: &str| Some(format!("{:?}", home(path)?.config.lint.cpp));
+    let mut together: BTreeMap<String, usize> = files
         .iter()
-        .filter(|file| is_c_family(&file.to_string_lossy()))
-        .count();
+        .filter_map(|path| Some((settings(path)?, 0)))
+        .collect();
+    for file in linted {
+        let file = crate::engine::relative(root, file);
+        if is_c_family(&file)
+            && let Some(count) = settings(&file).and_then(|all| together.get_mut(&all))
+        {
+            *count += 1;
+        }
+    }
+    let files = crate::style::plural(files.len(), "file");
+    let linted = together.into_values().max().unwrap_or_default();
     let search = if linted > SEARCHED {
         format!(
             "; rasp searches the project for them only when it lints at most {SEARCHED} C and C++ files, and this run has {}",
@@ -811,6 +824,9 @@ impl Run {
             item.severity != Severity::Error
                 || item.rule != COMPILE_ERROR && !is_doubtful(&item.rule)
         });
+        if let Some(first) = &mut self.first {
+            first.drop_errors();
+        }
     }
 
     fn reads_an_import_as_a_type_library(&self) -> bool {
@@ -861,6 +877,14 @@ impl Run {
         self.error
             .as_deref()
             .filter(|_| self.partial || self.failure.is_none())
+    }
+
+    fn doubt(&self) -> Option<String> {
+        self.found
+            .iter()
+            .filter(|_| self.failure.is_none())
+            .find(|item| item.severity == Severity::Error && is_doubtful(&item.rule))
+            .map(|item| format!("{}:{}: {}", item.path, item.line, item.message))
     }
 
     fn reads(&self) -> Result<(), &str> {
@@ -974,6 +998,9 @@ struct Tidy<'a> {
 
 impl Tidy<'_> {
     fn check(&self, rel: &str) -> Result<Run> {
+        if rel.contains(['\n', '\r']) {
+            return Ok(Run::failed(BREAKS_THE_LINE.to_owned()));
+        }
         if self.database.dir().is_none() {
             return self.read_as(rel, Flags::Alone);
         }
@@ -1053,6 +1080,48 @@ impl Tidy<'_> {
     }
 
     fn read_as(&self, rel: &str, flags: Flags) -> Result<Run> {
+        let run = self.read_in_its_language(rel, flags)?;
+        if !is_header(rel) || run.reads().is_err() || !run.found.iter().any(lacks_definition) {
+            return Ok(run);
+        }
+        self.with_definitions(run, rel, flags)
+    }
+
+    fn with_definitions(&self, mut own: Run, rel: &str, flags: Flags) -> Result<Run> {
+        let sources = self.includers.of(self.root, rel);
+        own.includers = Some(sources.clone());
+        let mut failures = 0;
+        for source in &sources {
+            let whole = self.whole(source, rel, flags)?;
+            let Some(whole) = whole.whole.get() else {
+                continue;
+            };
+            own = own.after(Consulted {
+                watched: whole.watched.clone(),
+                reach: whole.reach.clone(),
+            });
+            if whole.reads().is_err() {
+                failures += 1;
+                if failures == SOURCES_TRIED {
+                    break;
+                }
+            } else if whole.files.contains(rel) {
+                own.found.retain(|item| {
+                    !lacks_definition(item)
+                        || whole.found.iter().any(|other| {
+                            (&other.rule, &other.path, other.line)
+                                == (&item.rule, &item.path, item.line)
+                        })
+                });
+                if !own.found.iter().any(lacks_definition) {
+                    break;
+                }
+            }
+        }
+        Ok(own)
+    }
+
+    fn read_in_its_language(&self, rel: &str, flags: Flags) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
         let alone = flags == Flags::Alone;
         let path = self.root.join(rel);
@@ -1092,7 +1161,7 @@ impl Tidy<'_> {
                 }
                 own = run.after(own.consulted());
                 own.cpp = cpp;
-                return self.read_in_a_source(own, rel, flags).map(Run::or_first);
+                return self.read_with_its_error(own, rel, flags);
             }
         }
         let includers = (first_as_cpp && own.errors_only_in_cpp() > 0)
@@ -1105,7 +1174,11 @@ impl Tidy<'_> {
         let may_be_c = includers.as_ref().is_some_and(is_free_of_cpp) && is_all_seen_by_c(&path);
         own.includers = own.includers.or_else(|| includers.clone());
         if own.compile_error().is_none() && !may_be_c || own.refusal.is_some() {
-            return Ok(own.or_first());
+            return match own.doubt().filter(|_| is_header(rel)) {
+                Some(error) => self.read_in_a_source(own, rel, flags, &error),
+                None => Ok(own),
+            }
+            .map(Run::or_first);
         }
         let mut stopped = None;
         if first_as_cpp {
@@ -1168,7 +1241,7 @@ impl Tidy<'_> {
             }
         }
         let own = own.left_open(stopped.as_deref());
-        self.read_in_a_source(own, rel, flags).map(Run::or_first)
+        self.read_with_its_error(own, rel, flags)
     }
 
     fn objective(&self, request: Request<'_>) -> Option<&'static str> {
@@ -1247,11 +1320,16 @@ impl Tidy<'_> {
         Ok(run)
     }
 
-    fn read_in_a_source(&self, mut own: Run, rel: &str, flags: Flags) -> Result<Run> {
+    fn read_with_its_error(&self, own: Run, rel: &str, flags: Flags) -> Result<Run> {
+        match own.compile_error().map(str::to_owned) {
+            Some(error) => self.read_in_a_source(own, rel, flags, &error),
+            None => Ok(own),
+        }
+        .map(Run::or_first)
+    }
+
+    fn read_in_a_source(&self, mut own: Run, rel: &str, flags: Flags, error: &str) -> Result<Run> {
         let part = unknown_to_clang(rel).is_some();
-        let Some(error) = own.compile_error().map(str::to_owned) else {
-            return Ok(own);
-        };
         let missing = flags == Flags::Alone && error.contains("file not found");
         let sources = if missing {
             Vec::new()
@@ -1313,6 +1391,9 @@ impl Tidy<'_> {
             return Ok(own);
         }
         if !part {
+            if stopped.is_some() {
+                own.drop_errors();
+            }
             return Ok(own.left_open(stopped.as_deref()));
         }
         own.settled = flags == Flags::Alone && stopped.is_none();
@@ -1756,6 +1837,14 @@ const REGISTER: [&str; 2] = [
     "clang-tidy/clang-diagnostic-register",
     "clang-tidy/clang-diagnostic-deprecated-register",
 ];
+
+fn lacks_definition(found: &Found) -> bool {
+    matches!(
+        &*found.rule,
+        "clang-tidy/clang-diagnostic-undefined-internal"
+            | "clang-tidy/clang-diagnostic-undefined-inline"
+    )
+}
 
 fn is_doubtful(rule: &str) -> bool {
     matches!(

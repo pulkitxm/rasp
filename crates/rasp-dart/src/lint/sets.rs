@@ -5,7 +5,7 @@ use serde_yaml_ng::{Mapping, Value};
 
 use crate::constraint::{Constraint, PackageVersion};
 
-type Published = (
+pub(crate) type Published = (
     String,
     HashMap<String, String>,
     HashMap<String, Option<usize>>,
@@ -37,6 +37,8 @@ pub(crate) struct Release {
     index: usize,
 }
 
+pub(crate) type SetKey = (*const Published, usize, usize);
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LintSet {
     release: Release,
@@ -45,6 +47,13 @@ pub(crate) struct LintSet {
 
 pub(crate) fn is_known(package: &str) -> bool {
     DATA.packages.contains_key(package)
+}
+
+pub(crate) fn has(package: &str, file: &str) -> bool {
+    let releases = DATA.packages.get(package).into_iter().flatten();
+    releases
+        .into_iter()
+        .any(|(_, _, changed)| matches!(changed.get(file), Some(Some(_))))
 }
 
 pub(crate) fn can_need(package: &str, other: &str) -> bool {
@@ -134,6 +143,10 @@ impl LintSet {
 
     fn rest(self) -> Option<&'static Mapping> {
         DATA.files.get(self.content).map(|content| &content.rest)
+    }
+
+    pub(crate) fn key(self) -> SetKey {
+        (self.release.all.as_ptr(), self.release.index, self.content)
     }
 
     pub(crate) fn options(self) -> Mapping {

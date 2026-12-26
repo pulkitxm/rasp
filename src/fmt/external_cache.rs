@@ -314,6 +314,10 @@ fn inputs(
         Formatter::Shfmt => {
             key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
+            key.home(&[
+                ".config/shfmt/editorconfig",
+                "Library/Application Support/shfmt/editorconfig",
+            ]);
         }
         Formatter::Gofmt | Formatter::Terraform | Formatter::Buf => return None,
         Formatter::ClangFormat => {

@@ -1,4 +1,5 @@
 mod end_words;
+mod fixes;
 mod other;
 mod shader;
 
@@ -451,38 +452,36 @@ struct Replacement {
 }
 
 struct Indexed {
+    path: PathBuf,
     text: String,
     index: LineIndex,
+    script: OnceLock<fixes::Script>,
 }
 
 impl Indexed {
     fn read(path: &Path) -> Self {
         let text = rasp_write::own_utf8(path).unwrap_or_default();
         let index = LineIndex::new(&text);
-        Self { text, index }
+        Self {
+            path: path.to_path_buf(),
+            text,
+            index,
+            script: OnceLock::new(),
+        }
     }
 
     fn offset(&self, line: usize, column: usize) -> usize {
         let start = self.index.start_of(line).unwrap_or(self.text.len());
         let rest = self.text.get(start..).unwrap_or("");
+        let before = column.saturating_sub(1);
+        if rest.get(..before).is_some_and(str::is_ascii) {
+            return start + before;
+        }
         start
             + rest
                 .char_indices()
-                .nth(column.saturating_sub(1))
+                .nth(before)
                 .map_or(rest.len(), |(at, _)| at)
-    }
-}
-
-fn keeps_meaning(code: u32, text: &str) -> bool {
-    match code {
-        2250 => true,
-        2006 => {
-            !text.starts_with("`(")
-                && !text.contains(['\\', '#'])
-                && !text.contains("case")
-                && !text.replace("<<<", "").contains("<<")
-        }
-        _ => false,
     }
 }
 
@@ -1048,12 +1047,14 @@ fn found(source: &Indexed, comment: Comment) -> Found {
     };
     let start = source.offset(comment.line, comment.column);
     let end = source.offset(comment.end_line, comment.end_column);
-    let safe = source
-        .text
-        .get(start..end)
-        .is_some_and(|text| keeps_meaning(comment.code, text))
-        && !other::is_other_language(&source.text);
-    let fixes = comment.fix.filter(|_| safe).map_or_else(Vec::new, |fix| {
+    let safe = |_: &_| {
+        let script = source
+            .script
+            .get_or_init(|| fixes::Script::new(&source.path, &source.text));
+        script.keeps_meaning(comment.code, &source.text, start, end)
+            && !other::is_other_language(&source.text)
+    };
+    let fixes = comment.fix.filter(safe).map_or_else(Vec::new, |fix| {
         fix.replacements
             .into_iter()
             .map(|r| Fix {

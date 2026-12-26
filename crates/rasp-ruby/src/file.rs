@@ -2,7 +2,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use crate::alignment::string_ranges;
-use crate::ast::{Node, Tree};
+use crate::ast::{LocKey, Node, Tree};
 use crate::cover::Cover;
 use crate::kind::Kind;
 use crate::outline::Outline;
@@ -120,6 +120,24 @@ impl Token {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Heredoc<'a> {
+    pub(crate) opening: Range<'a>,
+    pub(crate) text: Range<'a>,
+    pub(crate) terminator: Range<'a>,
+}
+
+impl<'a> Heredoc<'a> {
+    fn new(node: Node<'a>) -> Option<Self> {
+        let terminator = node.loc(LocKey::HeredocEnd)?;
+        Some(Self {
+            opening: node.range(),
+            text: node.loc(LocKey::HeredocBody)?.join(terminator),
+            terminator,
+        })
+    }
+}
+
 #[derive(Debug)]
 pub struct SourceFile<'a> {
     pub src: &'a Source,
@@ -136,6 +154,7 @@ pub struct SourceFile<'a> {
     outline: OnceCell<Outline<'a>>,
     string_ranges: OnceCell<Cover>,
     documents: OnceCell<Vec<Range<'a>>>,
+    heredocs: OnceCell<Vec<Heredoc<'a>>>,
     next_code_lines: OnceCell<Vec<Option<usize>>>,
     statements: OnceCell<HashMap<usize, (usize, Node<'a>)>>,
 }
@@ -188,6 +207,7 @@ impl<'a> SourceFile<'a> {
             outline: OnceCell::new(),
             string_ranges: OnceCell::new(),
             documents: OnceCell::new(),
+            heredocs: OnceCell::new(),
             next_code_lines: OnceCell::new(),
             statements: OnceCell::new(),
         }
@@ -267,6 +287,15 @@ impl<'a> SourceFile<'a> {
         documents
             .get(next)
             .is_some_and(|document| range.contains(*document))
+    }
+
+    pub(crate) fn heredocs(&self) -> &[Heredoc<'a>] {
+        self.heredocs.get_or_init(|| {
+            let nodes = self.root.into_iter().flat_map(Node::each_node);
+            let mut heredocs: Vec<_> = nodes.filter_map(Heredoc::new).collect();
+            heredocs.sort_by_key(|heredoc| heredoc.terminator.begin);
+            heredocs
+        })
     }
 
     pub(crate) fn string_ranges(&self) -> &Cover {

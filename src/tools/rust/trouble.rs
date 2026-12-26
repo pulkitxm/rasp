@@ -1,10 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use super::{Event, Message};
+
 pub(super) enum Trouble {
     NotDownloaded,
     NoClippy,
     NoToolchain,
+    NoTarget(String),
     NoBuild(NoBuild),
     Failed(String),
     Crashed(String),
@@ -46,6 +49,15 @@ const NO_TOOLCHAIN: [&str; 3] = [
     "could not download file from ",
     "could not download nonexistent rust version",
     "' is not installed",
+];
+const NO_TARGET: &str = "consider downloading the target with `rustup target add ";
+const UNRESOLVED: [&str; 2] = ["no matching package", "failed to select a version for "];
+const CAUSES: [&str; 5] = [
+    "candidate versions found which didn't match: ",
+    "location searched: ",
+    "required by package `",
+    "package `",
+    "the package `",
 ];
 const BUILD_SCRIPT: &str = "failed to run custom build command for";
 const STOPPED: &str = "process didn't exit successfully: ";
@@ -150,6 +162,34 @@ fn build_script(said: &str) -> Option<String> {
     Some(cause.map_or_else(|| first.to_owned(), |cause| format!("{first}: {cause}")))
 }
 
+fn unresolved(said: &str) -> Option<String> {
+    let mut lines = said.lines().map(str::trim);
+    let first = lines.find(|line| line.starts_with("error: ") && has_any(line, &UNRESOLVED))?;
+    let causes = lines.filter(|line| CAUSES.iter().any(|cause| line.starts_with(cause)));
+    let told: Vec<&str> = std::iter::once(first)
+        .chain(causes)
+        .map(|line| line.trim_end_matches('.'))
+        .collect();
+    Some(told.join("; "))
+}
+
+pub(super) fn missing_target(message: &Message) -> Option<&str> {
+    let mut notes = message.children.iter();
+    notes.find_map(|note| note.message.strip_prefix(NO_TARGET)?.split('`').next())
+}
+
+pub(super) fn no_target(output: &Output) -> Option<Trouble> {
+    if output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| line.contains(NO_TARGET))
+        .filter_map(|line| serde_json::from_str::<Event>(line).ok()?.message)
+        .find_map(|message| missing_target(&message).map(str::to_owned))
+        .map(Trouble::NoTarget)
+}
+
 pub(super) fn of(output: &Output, has_error: bool, online: bool) -> Option<Trouble> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     if output.status.success() {
@@ -158,10 +198,9 @@ pub(super) fn of(output: &Output, has_error: bool, online: bool) -> Option<Troub
     }
     let said = String::from_utf8_lossy(&output.stderr);
     if !stdout.contains("{\"reason\"") {
-        return Some(
-            before_the_build(&said, online)
-                .unwrap_or_else(|| Trouble::Failed(super::super::reason(output))),
-        );
+        return Some(before_the_build(&said, online).unwrap_or_else(|| {
+            Trouble::Failed(unresolved(&said).unwrap_or_else(|| super::super::reason(output)))
+        }));
     }
     let has_script = said.contains(BUILD_SCRIPT);
     let has_crashed = said
@@ -214,6 +253,7 @@ impl Trouble {
             Self::NotDownloaded => "its crates are not downloaded".to_owned(),
             Self::NoClippy => "its toolchain has no clippy".to_owned(),
             Self::NoToolchain => "its Rust toolchain is not installed".to_owned(),
+            Self::NoTarget(target) => format!("the Rust target {target} is not installed"),
             Self::NoBuild(NoBuild { said, .. }) | Self::Failed(said) | Self::Crashed(said) => said,
         }
     }
@@ -222,21 +262,30 @@ impl Trouble {
         match self {
             Self::NotDownloaded => Some("waiting for `cargo fetch`"),
             Self::NoBuild(NoBuild { why, .. }) => Some(why),
-            Self::NoClippy | Self::NoToolchain | Self::Failed(_) | Self::Crashed(_) => None,
+            Self::NoClippy
+            | Self::NoToolchain
+            | Self::NoTarget(_)
+            | Self::Failed(_)
+            | Self::Crashed(_) => None,
         }
     }
 
-    pub(super) fn missing(&self, manifest: &str) -> Option<(&'static str, String, &'static str)> {
+    pub(super) fn missing(&self, manifest: &str) -> Option<(&'static str, String, String)> {
         match self {
             Self::NoClippy => Some((
                 "clippy",
                 format!("the toolchain of {manifest} has no clippy"),
-                "run `rustup component add clippy`",
+                "run `rustup component add clippy`".to_owned(),
             )),
             Self::NoToolchain => Some((
                 "the Rust toolchain",
                 format!("the Rust toolchain of {manifest} is not installed"),
-                "run `rustup toolchain install` in its folder",
+                "run `rustup toolchain install` in its folder".to_owned(),
+            )),
+            Self::NoTarget(target) => Some((
+                "the Rust target",
+                format!("the Rust target {target} of {manifest} is not installed"),
+                format!("run `rustup target add {target}` in its folder"),
             )),
             _ => None,
         }
@@ -262,7 +311,9 @@ mod tests {
             Some(Trouble::NoClippy) => "clippy",
             Some(Trouble::NoToolchain) => "toolchain",
             Some(Trouble::NoBuild(super::NoBuild { why, .. })) => why,
-            Some(Trouble::Failed(_) | Trouble::Crashed(_)) | None => "failed",
+            Some(Trouble::NoTarget(_) | Trouble::Failed(_) | Trouble::Crashed(_)) | None => {
+                "failed"
+            }
         }
     }
 
