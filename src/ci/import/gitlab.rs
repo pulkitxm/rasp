@@ -685,7 +685,7 @@ impl Reader<'_> {
                     .map(|name| format!("needs the secret {name}"))
                 });
             if let Some(why) = why {
-                lost.add(&step.label(), &step.run, &why);
+                lost.add(&step.label(), &step.run, &why, self.root);
                 found.leave_out(name, step.label(), why);
             } else if !step.run.trim().is_empty() {
                 outside = outside.or_else(|| lost.needed_by(&step, self.root));

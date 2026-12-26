@@ -765,7 +765,7 @@ impl Reader<'_> {
                         self.push(found, &label, place, built);
                     }
                     Err(why) => {
-                        built.lost.add(&label, &run, &why);
+                        built.lost.add(&label, &run, &why, self.root);
                         self.found.leave_out(place.job, label, why);
                     }
                 }
@@ -776,9 +776,10 @@ impl Reader<'_> {
     }
 
     fn push(&mut self, mut step: Step, label: &str, place: &Place<'_>, built: &mut Built) {
+        let folder = self.root.join(step.dir.as_deref().unwrap_or_default());
         let (kept, dropped) = risk::without_installs(&step.run);
         for (line, why) in dropped {
-            built.lost.add(label, &line, &why);
+            built.lost.add(label, &line, &why, &folder);
             self.found.leave_out(place.job, label, why);
         }
         if kept.trim().is_empty() {
@@ -791,7 +792,7 @@ impl Reader<'_> {
                 .only_on
                 .is_none_or(|(system, wanted)| (system == place.system) == wanted);
             if runs_here {
-                built.lost.add(label, &step.run, &why);
+                built.lost.add(label, &step.run, &why, &folder);
             }
             let others = commands::others_in(&step.run, &why);
             let why = if others.is_empty() {
@@ -882,13 +883,13 @@ impl Reader<'_> {
                 label,
                 "checks out another folder or repository; steps that use it need it in place",
             );
+            built
+                .lost
+                .checkout(label, &with("path").unwrap_or_default(), self.root);
             return Ok(());
         }
         if is_checkout
             && let Some(commit) =
-            built
-                .lost
-                .checkout(label, &with("path").unwrap_or_default(), self.root);
                 actions::with(step, "ref").filter(|commit| !commit.contains("${{"))
         {
             self.found.note(format!(

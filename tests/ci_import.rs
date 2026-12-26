@@ -3047,3 +3047,36 @@ fn an_install_gets_the_variables_that_its_gemfile_reads() {
     );
     assert_eq!(config.matches("bundle install").count(), 4, "{config}");
 }
+
+#[test]
+fn a_left_out_step_builds_when_its_package_script_does() {
+    let dir = project(".");
+    let root = dir.path();
+    let package = r#"{"name": "p", "scripts": {
+        "unit": "vitest run", "bench": "node bench.mjs",
+        "unit:all": "vitest run && npm run unit:built && grove check", "unit:built": "npm run build && vitest run",
+        "build": "tsc -p .", "lint": "eslint . && grove check"
+    }}"#;
+    write(root, "package.json", package);
+    let job = |name: &str, script: &str| {
+        format!(
+            "  {name}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm run {script}\n      - run: npx vitest run bench\n"
+        )
+    };
+    let file = format!(
+        "on: push\njobs:\n{}{}",
+        job("needs-it", "unit:all"),
+        job("does-not", "lint")
+    );
+    write(root, CI, &file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("a later step may need what it builds"),
+        "{said}"
+    );
+    let config = read(root, "rasp.toml");
+    assert!(
+        config.contains("tasks = [\"does-not\"]"),
+        "{config}\n{said}"
+    );
+}
