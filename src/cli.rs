@@ -4046,8 +4046,31 @@ fn list_rules(json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn explained_elsewhere(rule: &str) -> Option<String> {
+    let code = rule.strip_prefix("ruff/").unwrap_or(rule);
+    let is_code = code.ends_with(|c: char| c.is_ascii_digit());
+    if cfg!(feature = "python") && is_code && python::ruff_code(code).is_some() {
+        return Some(format!(
+            "`{rule}` is a rule of ruff; run `rasp lint --explain {code}` to read about it"
+        ));
+    }
+    let name = rule.strip_prefix("oxlint/").unwrap_or(rule);
+    let (id, _) = oxlint::rule(name).filter(|_| cfg!(feature = "js"))?;
+    let (plugin, name) = id.split_once('/').unwrap_or(("eslint", &id));
+    let plugin = match plugin {
+        "next" => "nextjs".to_owned(),
+        plugin => plugin.replace('-', "_"),
+    };
+    Some(format!(
+        "`{rule}` is a rule of oxlint; read about it at https://oxc.rs/docs/guide/usage/linter/rules/{plugin}/{name}"
+    ))
+}
+
 fn explain(rule: &str) -> Result<ExitCode> {
     let Some(meta) = rules::meta(rule) else {
+        if let Some(place) = explained_elsewhere(rule) {
+            bail!("{place}");
+        }
         let ids: Vec<&str> = CATALOG.iter().map(|meta| meta.id).collect();
         bail!("{}", rules::unknown(rule, "", &ids));
     };
