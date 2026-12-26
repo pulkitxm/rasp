@@ -164,6 +164,60 @@ fn tracked_but_ignored(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+fn fixed_start(pattern: &str) -> &str {
+    let glob = pattern
+        .find(['*', '?', '[', '{', '\\'])
+        .unwrap_or(pattern.len());
+    if glob == pattern.len() {
+        return pattern;
+    }
+    let folder = pattern.get(..glob).and_then(|start| start.rfind('/'));
+    folder.and_then(|end| pattern.get(..end)).unwrap_or("")
+}
+
+fn is_outside(path: &str) -> bool {
+    path == ".." || path.starts_with("../") || Path::new(path).has_root()
+}
+
+fn named_inputs(
+    dir: &Path,
+    inputs: &[String],
+    known: &[(String, PathBuf)],
+) -> Vec<(String, PathBuf)> {
+    let mut named = Vec::new();
+    for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
+        let pattern = plain(pattern);
+        let start = fixed_start(&pattern);
+        let is_whole = start == pattern;
+        if !is_whole && !is_outside(start) {
+            continue;
+        }
+        let path = dir.join(start);
+        let Ok(meta) = path.metadata() else {
+            continue;
+        };
+        if !meta.is_dir() {
+            named.push((start.to_owned(), path));
+            continue;
+        }
+        let below = format!("{start}/");
+        if !is_outside(start) && known.iter().any(|(name, _)| name.starts_with(&below)) {
+            continue;
+        }
+        let folder = dunce::canonicalize(&path).unwrap_or(path);
+        let mut found = all_inputs(&folder);
+        if found.is_empty() && is_whole {
+            found = walk(&folder, false);
+        }
+        named.extend(
+            found
+                .into_iter()
+                .map(|(name, path)| (format!("{below}{name}"), path)),
+        );
+    }
+    named
+}
+
 fn all_inputs(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut files = walk(dir, true);
     let hidden = tracked_but_ignored(dir);
@@ -256,7 +310,14 @@ pub(crate) fn hash_inputs(
 ) -> Result<(String, Vec<String>)> {
     let include = Patterns::new(inputs)?;
     let produced = Patterns::new(outputs)?;
-    let files: Vec<(String, PathBuf)> = all_inputs(dir)
+    let mut files = all_inputs(dir);
+    let named = named_inputs(dir, inputs, &files);
+    if !named.is_empty() {
+        files.extend(named);
+        files.sort();
+        files.dedup_by(|left, right| left.0 == right.0);
+    }
+    let files: Vec<(String, PathBuf)> = files
         .into_iter()
         .filter(|(relative, _)| include.matches(relative))
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
