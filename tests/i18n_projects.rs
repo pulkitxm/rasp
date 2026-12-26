@@ -251,6 +251,28 @@ fn a_file_that_cannot_read_the_catalog_uses_no_undefined_key() {
 }
 
 #[test]
+fn a_call_with_a_context_or_a_count_uses_the_forms_of_the_key() {
+    let folder = project(&[
+        ("package.json", I18NEXT),
+        (
+            "locales/en.json",
+            "{\"friend_male\": \"He\", \"friend_female\": \"She\", \"item\": \"Item\", \"item_plural\": \"Items\", \"place_ordinal_one\": \"{{count}}st\", \"place_ordinal_other\": \"{{count}}th\", \"left\": \"Left\"}",
+        ),
+        (
+            "src/a.ts",
+            "t('friend', { context: who }); t('item', { count: 2 }); t('place', { count: 2, ordinal: true }); t('enemy', { context: who });\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    let undefined = of(&found, "undefined-key");
+    assert_eq!(undefined.len(), 1, "{found:?}");
+    assert!(undefined[0].contains("`enemy`"), "{found:?}");
+    let unused = of(&found, "unused-key");
+    assert_eq!(unused.len(), 1, "{found:?}");
+    assert!(unused[0].contains("`left`"), "{found:?}");
+}
+
+#[test]
 fn a_regional_overlay_is_not_the_source() {
     let folder = project(&[
         ("package.json", VUE),

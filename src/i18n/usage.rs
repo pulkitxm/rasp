@@ -52,6 +52,9 @@ static KEYISH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_$][\w.:-]*$
 
 static JOINED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s*(?:\+|%\s*[\[\w(])"));
 
+static CONTEXT: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"^\s*,\s*\{[^)]{0,400}?\bcontext\s*[:,}]"));
+
 static ATTRS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r"\b(?:i18nKey|i18n-key|keypath|v-t|data-i18n|translate)\s*=\s*\{{?\s*{STRING}"
@@ -419,7 +422,16 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
                 _ => key,
             };
             let rest = captures.get(0).and_then(|call| text.get(call.end()..));
+            let mut alternatives: Vec<String> = alternatives;
             let dynamic = dynamic || rest.is_some_and(|rest| JOINED.is_match(rest));
+            if rest.is_some_and(|rest| CONTEXT.is_match(rest)) {
+                let forms: Vec<String> = std::iter::once(&key)
+                    .chain(&alternatives)
+                    .map(|name| format!("{name}_"))
+                    .collect();
+                alternatives.extend(forms.iter().cloned());
+                push(String::new(), true, true, true, forms, at);
+            }
             push(key, dynamic, false, unbound, alternatives, at);
         }
     }

@@ -1544,7 +1544,7 @@ fn check_usage(
         defined
             .par_iter()
             .flat_map_iter(|k| {
-                let base = plural_suffix(k).map(|(b, _)| b);
+                let base = called_as(k);
                 k.split(separator)
                     .chain(base.into_iter().flat_map(|b| b.split(separator)))
                     .flat_map(|part| part.split(':'))
@@ -1574,12 +1574,7 @@ fn check_usage(
             .flat_map_iter(|k| k.match_indices(separator).filter_map(|(at, _)| k.get(..at)))
             .collect(),
     );
-    let bases = distinct(
-        defined
-            .par_iter()
-            .filter_map(|k| plural_suffix(k).map(|(b, _)| b))
-            .collect(),
-    );
+    let bases = distinct(defined.par_iter().filter_map(|k| called_as(k)).collect());
     let mut suffixes: Vec<(&str, &str)> = defined
         .par_iter()
         .flat_map_iter(|full| {
@@ -1611,7 +1606,9 @@ fn check_usage(
             let leaf_only = usage.soft && usage.unbound;
             for name in names {
                 let plain = name.split_once(':').map_or(name.as_str(), |(_, rest)| rest);
-                let hit = if leaf_only {
+                let hit = if name.ends_with(CONTEXT) {
+                    defined.iter().any(|key| key.starts_with(name.as_str()))
+                } else if leaf_only {
                     defined.contains(name.as_str()) || defined.contains(plain)
                 } else {
                     resolves(name)
@@ -1697,7 +1694,7 @@ fn check_usage(
                 format!("{ns}{separator}{key}"),
                 format!("{ns}:{key}"),
             ];
-            let base = plural_suffix(key).map(|(b, _)| b);
+            let base = called_as(key);
             let is_used = names.iter().any(|n| {
                 used.contains(n.as_str())
                     || n.match_indices(separator)
@@ -1723,6 +1720,16 @@ fn check_usage(
         );
     }
     Ok(scanned)
+}
+
+const CONTEXT: char = '_';
+
+fn called_as(key: &str) -> Option<&str> {
+    if let Some((base, _)) = plural_suffix(key) {
+        return Some(base.strip_suffix("_ordinal").unwrap_or(base));
+    }
+    let (base, form) = key.rsplit_once('_')?;
+    (form == "plural" || form.bytes().all(|b| b.is_ascii_digit())).then_some(base)
 }
 
 fn is_a_test(rel: &str) -> bool {
