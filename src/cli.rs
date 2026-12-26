@@ -2131,7 +2131,7 @@ impl Reports {
             .diagnostics
             .retain(|found| !is_unread(&setup.root, found));
         outcome.diagnostics.sort();
-        outcome.add_fixed(self.files_fixed, &rasp_write::take_fixed());
+        outcome.add_fixed(self.files_fixed, rasp_write::take_fixed());
         Ok(outcome)
     }
 

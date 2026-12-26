@@ -318,12 +318,11 @@ impl Outcome {
             .len()
     }
 
-    pub(crate) fn add_fixed(&mut self, files: usize, problems: &BTreeMap<PathBuf, usize>) {
-        let is_counted =
-            problems.len() >= files && (self.fixes_applied > 0 || self.files_fixed == 0);
+    pub(crate) fn add_fixed(&mut self, files: usize, told: rasp_write::Tally) {
+        let is_counted = told.files >= files && (self.fixes_applied > 0 || self.files_fixed == 0);
         self.files_fixed += files;
         self.fixes_applied = if is_counted {
-            self.fixes_applied + problems.values().sum::<usize>()
+            self.fixes_applied + told.problems
         } else {
             0
         };
@@ -2633,7 +2632,6 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::path::Path;
 
     use super::{FixFailure, Outcome, apply_fixes, collect_files, settled};
@@ -2641,29 +2639,21 @@ mod tests {
 
     #[test]
     fn the_number_of_fixes_is_told_only_when_every_linter_said_it() {
-        let told = |files: &[(&str, usize)]| {
-            let files = files.iter().map(|(path, fixes)| ((*path).into(), *fixes));
-            files.collect::<BTreeMap<_, _>>()
-        };
-        let sum = |before: (usize, usize), files, problems: &[(&str, usize)]| {
+        let sum = |before: (usize, usize), changed, (files, problems): (usize, usize)| {
             let mut outcome = Outcome {
                 files_fixed: before.0,
                 fixes_applied: before.1,
                 ..Outcome::default()
             };
-            outcome.add_fixed(files, &told(problems));
+            outcome.add_fixed(changed, rasp_write::Tally { files, problems });
             (outcome.files_fixed, outcome.fixes_applied)
         };
-        assert_eq!(sum((0, 0), 0, &[]), (0, 0));
-        assert_eq!(sum((1, 2), 0, &[]), (1, 2));
-        assert_eq!(sum((1, 2), 2, &[("a", 3), ("b", 1)]), (3, 6));
-        assert_eq!(sum((0, 0), 1, &[("a", 1), ("b", 1)]), (1, 2));
-        assert_eq!(sum((1, 2), 2, &[("a", 3)]), (3, 0), "one file unsaid");
-        assert_eq!(
-            sum((1, 0), 1, &[("a", 3)]),
-            (2, 0),
-            "the other tools unsaid"
-        );
+        assert_eq!(sum((0, 0), 0, (0, 0)), (0, 0));
+        assert_eq!(sum((1, 2), 0, (0, 0)), (1, 2));
+        assert_eq!(sum((1, 2), 2, (2, 4)), (3, 6));
+        assert_eq!(sum((0, 0), 1, (2, 2)), (1, 2));
+        assert_eq!(sum((1, 2), 2, (1, 3)), (3, 0), "one file unsaid");
+        assert_eq!(sum((1, 0), 1, (1, 3)), (2, 0), "the other tools unsaid");
     }
 
     #[test]

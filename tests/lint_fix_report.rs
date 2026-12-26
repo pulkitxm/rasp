@@ -70,8 +70,11 @@ fn the_report_of_a_fix_counts_the_files_it_changed() {
 fn a_fixed_file_with_a_link_to_it_counts_once() {
     let dir = project(&[("a.py", "import os\n")]);
     std::os::unix::fs::symlink("a.py", dir.path().join("link.py")).unwrap();
+    let output = lint(dir.path(), &["--output-format", "json"]);
+    let before: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(before["summary"]["fixable"], 2, "for each name: {before}");
     let output = lint(dir.path(), &["--fix", "--output-format", "json"]);
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["summary"]["filesFixed"], 1, "{report}");
-    assert_eq!(report["summary"]["fixesApplied"], 1, "{report}");
+    assert_eq!(report["summary"]["fixesApplied"], 2, "{report}");
 }

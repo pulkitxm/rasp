@@ -1,7 +1,7 @@
 use std::path::Path;
 
 #[test]
-fn a_file_with_two_names_counts_once_and_every_round_counts() {
+fn a_file_with_two_names_is_one_file_and_its_problems_count_for_each_name() {
     let dir = tempfile::tempdir().unwrap();
     let path = |name: &str| dir.path().join(name);
     std::fs::write(path("one"), "1").unwrap();
@@ -17,8 +17,12 @@ fn a_file_with_two_names_counts_once_and_every_round_counts() {
         std::os::unix::fs::symlink("other", path("link")).unwrap();
         rasp_write::note_fixed(&path("link"), 1);
     }
-    let mut fixed: Vec<usize> = rasp_write::take_fixed().into_values().collect();
-    fixed.sort_unstable();
-    assert_eq!(fixed, [1, 3, 4]);
-    assert!(rasp_write::take_fixed().is_empty(), "taken once");
+    let problems = if cfg!(unix) { 11 } else { 10 };
+    let told = rasp_write::Tally { files: 3, problems };
+    assert_eq!(rasp_write::take_fixed(), told);
+    let nothing = rasp_write::Tally {
+        files: 0,
+        problems: 0,
+    };
+    assert_eq!(rasp_write::take_fixed(), nothing, "taken once");
 }

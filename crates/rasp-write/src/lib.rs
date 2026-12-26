@@ -50,7 +50,7 @@ pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 use crate::room::Rooms;
 pub use crate::spare::can_start;
 use crate::swap::{CHANGED, Swap, Swapped};
-pub use crate::tally::{note_fixed, take_fixed};
+pub use crate::tally::{Tally, note_fixed, take_fixed};
 use crate::turns::Turn;
 pub use crate::turns::updated_files;
 pub use crate::workers::start_workers;
