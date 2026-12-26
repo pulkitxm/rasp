@@ -2702,6 +2702,10 @@ Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two v
 
 Sass 1 divides in `1 / - 2`, which gives `-0.5`, and it reads `1 / -2` as two numbers with a slash between them. Sass 2 reads both as two numbers. Every version reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, and between two minus signs. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
 
+## Shell: the end word of a here-document keeps its dash
+
+In `cat << -EOF` the here-document ends at a line `-EOF`. shfmt 3.15.0 drops the space and prints `cat <<-EOF`, which means something else: the shell then removes tabs and waits for a line `EOF`, so the rest of the script becomes part of the text. rasp keeps the space.
+
 ## Shell: `lint --fix` leaves out fixes that can change the script
 
 ShellCheck 0.12.0 offers fixes for a person to review, and most of them change what a script does. rasp reports these findings, and `lint --fix` leaves the script as it is:
