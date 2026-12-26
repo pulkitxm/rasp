@@ -741,10 +741,6 @@ impl Run {
     }
 
     fn is_worse(&self, other: &Self, likely: bool) -> bool {
-        let of_a_library = self.reads_an_import_as_a_type_library();
-        if of_a_library != other.reads_an_import_as_a_type_library() {
-            return of_a_library;
-        }
         let (missing, other_missing) = (self.missing().is_some(), other.missing().is_some());
         if missing != other_missing {
             return missing;
@@ -925,11 +921,13 @@ impl Tidy<'_> {
         } else {
             run.compile_error()
         };
-        if error.is_none() || included || self.database.lists(self.root, rel) {
+        let of_a_library = run.reads_an_import_as_a_type_library();
+        if error.is_none() || included && !of_a_library || self.database.lists(self.root, rel) {
             return Ok(run);
         }
         let mut alone = self.read_as(rel, Flags::Alone)?;
-        if alone.reads().is_ok() {
+        let only_alone_imports = of_a_library && !alone.reads_an_import_as_a_type_library();
+        if alone.reads().is_ok() || only_alone_imports && alone.stopped().is_none() {
             alone.includers = alone.includers.or_else(|| run.includers.take());
             alone.cpp = alone.cpp.or(run.cpp);
             return Ok(alone.after(run.consulted()));
@@ -1081,7 +1079,51 @@ impl Tidy<'_> {
         self.read_in_a_source(own, rel, flags).map(Run::or_first)
     }
 
+    fn objective(&self, request: Request<'_>) -> Option<&'static str> {
+        if request.flags == Flags::Listed || !is_header(request.rel) {
+            return None;
+        }
+        let names_cpp = |flag: &String| {
+            let language = flag.strip_prefix("-x").unwrap_or(flag);
+            matches!(language, "c++" | "c++-header")
+        };
+        let is_cpp = match request.language {
+            Some("c-header") => false,
+            Some("c++-header") => true,
+            Some(_) => return None,
+            None => {
+                Path::new(request.rel)
+                    .extension()
+                    .is_some_and(|ext| ext != "h")
+                    || self.flags.iter().any(names_cpp)
+            }
+        };
+        Some(if is_cpp {
+            "objective-c++-header"
+        } else {
+            "objective-c-header"
+        })
+    }
+
     fn reaching(&self, request: Request<'_>) -> Result<Run> {
+        let mut own = self.searched(request)?;
+        if !own.reads_an_import_as_a_type_library() {
+            return Ok(own);
+        }
+        let Some(language) = self.objective(request) else {
+            return Ok(own);
+        };
+        let mut run = self.searched(Request {
+            language: Some(language),
+            ..request
+        })?;
+        if run.refused || run.stopped().is_some() {
+            return Ok(own.after(run.consulted()));
+        }
+        Ok(run.after(own.consulted()))
+    }
+
+    fn searched(&self, request: Request<'_>) -> Result<Run> {
         let mut own = self.run(request)?;
         if request.flags == Flags::Listed || !self.searching {
             return Ok(own);
