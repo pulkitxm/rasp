@@ -369,11 +369,12 @@ pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
         .map_err(|rejected| anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0))?;
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    _ = runner(command.command)
+    let result = runner(command.command)
         .with_cwd(root.to_path_buf())
         .run(&mut stdout, &mut stderr);
-    if stdout.is_empty() && !stderr.is_empty() {
-        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stderr).trim());
+    if could_not_run(&result) || stdout.is_empty() && !stderr.is_empty() {
+        let said = [stdout, stderr].concat();
+        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&said).trim());
     }
     Ok(stdout)
 }

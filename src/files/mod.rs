@@ -54,7 +54,7 @@ pub(crate) fn run(opts: FilesArgs) -> std::process::ExitCode {
             ExitCode::GeneralError
         }
     };
-    if !quiet && !matches!(code, ExitCode::GeneralError) {
+    if !quiet && !matches!(code, ExitCode::GeneralError | ExitCode::Refused) {
         let found = walk::FOUND.load(std::sync::atomic::Ordering::Relaxed);
         crate::footer::say_beside_data(format!("Found {}", crate::style::plural(found, "file")));
     }

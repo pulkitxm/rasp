@@ -85,6 +85,11 @@ pub(crate) fn execute_commands<I: Iterator<Item = io::Result<Command>>>(
 }
 
 pub(crate) fn handle_cmd_error(cmd: Option<&Command>, err: io::Error) -> ExitCode {
+    let code = if rasp_write::is_refused(&err) {
+        ExitCode::Refused
+    } else {
+        ExitCode::GeneralError
+    };
     match (cmd, err) {
         (Some(cmd), err) if err.kind() == io::ErrorKind::NotFound => {
             print_error!(
@@ -96,5 +101,5 @@ pub(crate) fn handle_cmd_error(cmd: Option<&Command>, err: io::Error) -> ExitCod
             print_error!("Problem while executing command: {}", err);
         }
     }
-    ExitCode::GeneralError
+    code
 }

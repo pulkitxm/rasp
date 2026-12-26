@@ -24,6 +24,13 @@ pub fn can_start(threads: usize) -> io::Result<()> {
     })
 }
 
+pub fn is_refused(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory
+    )
+}
+
 pub fn both<A: Send, B>(other: impl Fn() -> A + Sync, own: impl FnOnce() -> B) -> (Option<A>, B) {
     scope(|scope| {
         let Ok(started) = Builder::new().spawn_scoped(scope, &other) else {

@@ -621,6 +621,7 @@ struct Scheduler<'a> {
     started: Vec<bool>,
     demanded: Vec<bool>,
     stopped: bool,
+    refused: Option<String>,
     running: usize,
     files: Files,
 }
@@ -1003,6 +1004,14 @@ impl Scheduler<'_> {
         let Some(node) = self.graph.nodes.get(message.index) else {
             return Ok(());
         };
+        if let Err(error) = &message.result
+            && let Some(why) = refusal(error)
+        {
+            self.stopped = true;
+            _ = self
+                .refused
+                .get_or_insert_with(|| format!("cannot run {}: {why}", node.id));
+        }
         let finished = message.result.unwrap_or_else(|error| Finished {
             success: false,
             code: None,
@@ -1135,6 +1144,13 @@ fn github_report(
         )?;
     }
     crate::output::append_step_summary(&summary)
+}
+
+fn refusal(error: &anyhow::Error) -> Option<String> {
+    let mut causes = error.chain().filter_map(|cause| cause.downcast_ref());
+    causes
+        .any(rasp_write::is_refused)
+        .then(|| format!("{error:#}"))
 }
 
 fn worker<'a>(
@@ -1289,6 +1305,7 @@ pub(crate) fn execute(
         started: vec![false; graph.nodes.len()],
         demanded: vec![false; graph.nodes.len()],
         stopped: false,
+        refused: None,
         running: 0,
         files: Files::Changed,
     };
@@ -1333,6 +1350,9 @@ pub(crate) fn execute(
         }
     })?;
     work.compare(&mut out)?;
+    if let Some(why) = scheduler.refused {
+        bail!(why);
+    }
     Ok(Done {
         outcomes: scheduler.outcomes.into_iter().flatten().collect(),
         elapsed: started.elapsed(),

@@ -45,10 +45,10 @@ pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::Rooms;
-pub use crate::spare::{both, can_start};
+pub use crate::spare::{both, can_start, is_refused};
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
-pub use crate::workers::start_workers;
+pub use crate::workers::{has_workers, start_workers};
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 
 pub const HELD: &str = "another program is still writing it, so it was left alone";

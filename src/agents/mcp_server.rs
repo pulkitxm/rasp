@@ -20,6 +20,7 @@ const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
+const INTERNAL_ERROR: i64 = -32603;
 const UNSUPPORTED_VERSION: i64 = -32022;
 
 const TOOL_STACK: usize = 8 << 20;
@@ -54,6 +55,8 @@ pub(crate) fn serve() -> Result<ExitCode> {
                 ("tools/call", Some(id)) => {
                     let cancelled = Arc::new(AtomicBool::new(false));
                     drop(lock(running).insert(id.clone(), Arc::clone(&cancelled)));
+                    let asked = message.get("id").cloned().unwrap_or_default();
+                    let name = id.clone();
                     let call = std::thread::Builder::new()
                         .stack_size(TOOL_STACK)
                         .spawn_scoped(scope, move || {
@@ -64,8 +67,12 @@ pub(crate) fn serve() -> Result<ExitCode> {
                             {
                                 drop(send(&reply));
                             }
-                        })?;
-                    drop(call);
+                        });
+                    if let Err(refused) = call {
+                        drop(lock(running).remove(&name));
+                        let why = format!("cannot start a thread for this call: {refused}");
+                        send(&error(&asked, INTERNAL_ERROR, &why))?;
+                    }
                 }
                 _ => {
                     if let Some(reply) = respond(&message, &AtomicBool::new(false)) {

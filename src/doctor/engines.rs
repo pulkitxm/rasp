@@ -12,6 +12,7 @@ use super::Excluded;
 use super::merge::Effective;
 use crate::config::{Config, Tree};
 use crate::diagnostic::{Diagnostic, Severity};
+use crate::engine::Problem;
 
 pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
     let mut ignored = effective.ignore_patterns.clone();
@@ -404,15 +405,18 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             .stdin(std::process::Stdio::null())
             .output()?;
         let text = String::from_utf8_lossy(&output.stdout);
+        let reason = String::from_utf8_lossy(&output.stderr);
+        if !output.status.success() && text.trim().is_empty() {
+            bail!("ruff failed: {}", reason.trim());
+        }
+        let (diagnostics, failures) = crate::pipeline::parse_lint(&text, root, root)
+            .context("ruff printed output rasp cannot read")?;
+        if let Some(failure) = failures.iter().find(|one| one.problem == Problem::Failed) {
+            bail!("ruff failed: {}", failure.message);
+        }
         if !output.status.success() {
-            let reason = String::from_utf8_lossy(&output.stderr);
-            if text.trim().is_empty() {
-                bail!("ruff failed: {}", reason.trim());
-            }
             write!(rasp_write::stderr().lock(), "{reason}")?;
         }
-        let (diagnostics, _) = crate::pipeline::parse_lint(&text, root, root)
-            .context("ruff printed output rasp cannot read")?;
         found.extend(diagnostics.into_iter().map(|mut diagnostic| {
             let code = diagnostic.rule.trim_start_matches("ruff/");
             diagnostic.severity = effective.ruff_level(code);

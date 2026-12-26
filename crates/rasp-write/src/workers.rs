@@ -27,6 +27,10 @@ pub fn start_workers(threads: Option<usize>) -> io::Result<()> {
     started.clone().map_err(io::Error::other)
 }
 
+pub fn has_workers() -> bool {
+    start_workers(None).is_ok()
+}
+
 fn usual_threads() -> usize {
     let asked = std::env::var("RAYON_NUM_THREADS").ok();
     asked

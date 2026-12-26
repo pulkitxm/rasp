@@ -147,7 +147,7 @@ impl Evidence {
                 .environments
                 .iter()
                 .all(|(dir, was)| engine::is_virtualenv(dir) == *was)
-            && if self.folders.len() >= MANY && rasp_write::start_workers(None).is_ok() {
+            && if self.folders.len() >= MANY && rasp_write::has_workers() {
                 self.folders.par_iter().with_min_len(MANY / 2).all(is_same)
             } else {
                 self.folders.iter().all(is_same)
