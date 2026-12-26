@@ -3,6 +3,7 @@ import collections
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -159,7 +160,8 @@ def matches(known, name, failure, message, tool):
 
 
 def names(file, message):
-    return f" {file}: " in f" {message}"
+    pattern = "[^:]*".join(map(re.escape, file.split("*")))
+    return re.search(f" {pattern}: ", f" {message}") is not None
 
 
 def parts(known, name, failure):
