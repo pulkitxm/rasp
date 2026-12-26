@@ -180,7 +180,7 @@ impl Matcher {
 struct PrettierPattern {
     text: String,
     negated: bool,
-    glob: Option<Glob>,
+    glob: Option<Arc<Glob>>,
 }
 
 impl PrettierPattern {
