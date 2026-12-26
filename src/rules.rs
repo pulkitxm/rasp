@@ -709,9 +709,12 @@ static SECRET_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| 
         ("AWS access key", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
         (
             "GitHub token",
-            r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{60,}",
+            r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|\bghs_[0-9]+_eyJ[A-Za-z0-9_.-]{20,}|\bgithub_pat_[A-Za-z0-9_]{60,}",
         ),
-        ("GitLab token", r"\bglpat-[A-Za-z0-9_-]{20}\b"),
+        (
+            "GitLab token",
+            r"\bglpat-[A-Za-z0-9_-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9}|\.[0-9a-z]{9})?",
+        ),
         ("Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
         ("Stripe live key", r"\b(?:sk|rk)_live_[A-Za-z0-9]{20,}"),
         (
@@ -720,7 +723,7 @@ static SECRET_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| 
         ),
         (
             "OpenAI key",
-            r"\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}",
+            r"\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b",
         ),
         ("Google API key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
         ("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
@@ -746,6 +749,7 @@ const SECRET_LITERALS: &[&str] = &[
     "sk-proj-",
     "sk-svcacct-",
     "sk-admin-",
+    "T3BlbkFJ",
     "AIza",
     "npm_",
     "PRIVATE KEY",
