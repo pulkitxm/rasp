@@ -19,7 +19,7 @@ mod tsconfig;
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context as _, Result};
 use ignore::gitignore::Gitignore;
@@ -339,6 +339,17 @@ fn source_candidates(dir: &Path, entry: &str) -> Vec<PathBuf> {
     out
 }
 
+fn front_of(dir: &Path) -> Option<PathBuf> {
+    let manifest = crate::deadcode::read_text(dir.join("package.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Json>(&text).ok())
+        .unwrap_or(Json::Null);
+    let entries = manifest_entries(&manifest).into_iter();
+    entries
+        .chain(std::iter::once("src/index.ts".to_owned()))
+        .find_map(|entry| source_candidates(dir, &entry).into_iter().next())
+}
+
 fn compiled_script(
     workspaces: &[Ws],
     layouts: &[exports::Layout],
@@ -418,6 +429,7 @@ struct Graph<'r> {
     workspace_dirs: HashMap<PathBuf, usize>,
     workspace_names: HashMap<String, usize>,
     workspace_paths: Vec<PathBuf>,
+    fronts: Vec<OnceLock<Option<PathBuf>>>,
     string_files: HashSet<PathBuf>,
     layouts: Vec<exports::Layout>,
     twins: HashMap<PathBuf, BTreeSet<PathBuf>>,
@@ -651,17 +663,11 @@ impl Graph<'_> {
                 .unwrap_or("")
                 .trim_start_matches('/');
             if sub.is_empty() {
-                let manifest = crate::deadcode::read_text(dir.join("package.json"))
-                    .ok()
-                    .and_then(|t| serde_json::from_str::<Json>(&t).ok())
-                    .unwrap_or(Json::Null);
-                for entry in manifest_entries(&manifest) {
-                    if let Some(found) = source_candidates(dir, &entry).into_iter().next() {
-                        return Ok(found);
-                    }
-                }
-                if let Some(found) = source_candidates(dir, "src/index.ts").into_iter().next() {
-                    return Ok(found);
+                let front = self.fronts.get(*ws);
+                if let Some(found) =
+                    front.and_then(|front| front.get_or_init(|| front_of(dir)).as_ref())
+                {
+                    return Ok(found.clone());
                 }
             } else if let Ok(found) = self.resolvers[1].resolve(dir, &format!("./{sub}")) {
                 return Ok(found.into_path_buf());
@@ -3468,6 +3474,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         workspace_dirs,
         workspace_names,
         workspace_paths: workspaces.iter().map(|w| w.dir.clone()).collect(),
+        fronts: workspaces.iter().map(|_| OnceLock::new()).collect(),
         string_files,
         layouts,
         twins: condition_twins(&workspaces),
