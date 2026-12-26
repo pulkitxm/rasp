@@ -24,6 +24,10 @@ impl<'a> AnnotatingParser<'a, '_> {
         let Some(tok) = self.current else {
             return false;
         };
+        if tok.is(Kind::Comment) {
+            self.next();
+            return true;
+        }
         let previous = tok.previous_non_comment();
         if self.is_cpp
             && previous.is(TT::AttributeRSquare)

@@ -719,6 +719,7 @@ impl<'a> Layout<'a, '_> {
         let mut max_column = i32::MAX;
         let mut newlines = 0_i32;
         let mut start_of_sequence = 0;
+        let mut next_code = 0;
         let mut break_before_next = false;
         let mut is_in_pp = self
             .changes
@@ -805,15 +806,15 @@ impl<'a> Layout<'a, '_> {
             }
 
             let mut was_aligned_with_start_of_next_line = false;
+            if newlines_before >= 1 && next_code <= index {
+                let mut behind = self.changes.iter().skip(index + 1);
+                next_code = behind
+                    .position(|next| next.tok.is_not(Kind::Comment))
+                    .map_or(size, |after| index + 1 + after);
+            }
             if newlines_before >= 1
-                && let Some((change, following)) = self
-                    .changes
-                    .get_mut(index..)
-                    .and_then(<[_]>::split_first_mut)
-                && let Some(next_end) = following
-                    .iter()
-                    .find(|next| next.tok.is_not(Kind::Comment))
-                    .map(|next| next.range_end)
+                && let Some(next_end) = self.changes.get(next_code).map(|next| next.range_end)
+                && let Some(change) = self.changes.get_mut(index)
             {
                 let comment_column = spelling_column(self.code, change.range_end);
                 let next_column = spelling_column(self.code, next_end);
