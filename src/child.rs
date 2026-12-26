@@ -2491,7 +2491,7 @@ pub(crate) fn end_by_noted_signal(folder: &Path) {
     let noted = noted.copied();
     if folder.is_dir() {
         let heeded = |signal: &i32| folder.join(signal.to_string()).exists();
-        _ = HEEDED.set(ENDING_SIGNALS.into_iter().filter(heeded).collect());
+        drop(HEEDED.set(ENDING_SIGNALS.into_iter().filter(heeded).collect()));
     }
     for signal in ENDING_SIGNALS {
         drop(std::fs::remove_file(folder.join(signal.to_string())));
