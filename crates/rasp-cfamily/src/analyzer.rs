@@ -121,7 +121,8 @@ fn keep_quoted_text(code: &str, lang: LangOpts, tokens: &[Tok<'_>]) {
             Gap::Touching
         };
         tok.is_quoted.set(true);
-        if word.holds_statements && gap != Gap::Free {
+        let is_on_the_next_line = word.starts_a_body && tok.newlines_before.get() > 0;
+        if word.holds_statements && (gap != Gap::Free || is_on_the_next_line) {
             tok.finalized.set(true);
         }
         if !was_comment {

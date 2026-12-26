@@ -698,6 +698,7 @@ impl Rules<'_> {
         };
         let mut end = 0;
         let mut line_start = true;
+        let mut follows_comment = false;
         loop {
             let token = lexer.lex();
             let start = token.start as usize;
@@ -709,7 +710,8 @@ impl Rules<'_> {
             if token.kind == Kind::Eof || is_spent() {
                 return scan.items;
             }
-            let touches = start == end;
+            let touches = start == end && !follows_comment;
+            follows_comment = token.kind == Kind::Comment;
             end = start + token.len as usize;
             let raw = text.get(start..end).unwrap_or_default();
             if self.style.sort_includes.enabled {
