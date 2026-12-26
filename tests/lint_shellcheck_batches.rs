@@ -580,6 +580,55 @@ fn a_changed_editorconfig_is_not_answered_from_the_cache() {
 
 #[cfg(unix)]
 #[test]
+fn a_library_that_shellcheck_opts_lets_in_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "app/a.sh",
+        "#!/bin/sh\n. ../lib.sh\necho \"$value\"\n",
+    );
+    let run = || {
+        let output = rasp(&dir.path().join("app"))
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .env("SHELLCHECK_OPTS", "-x")
+            .output()
+            .unwrap();
+        rules(&serde_json::from_slice(&output.stdout).unwrap())
+    };
+    write(dir.path(), "lib.sh", "#!/bin/sh\nvalue=1\n");
+    assert_eq!(run(), []);
+    write(dir.path(), "lib.sh", "#!/bin/sh\nother=1\n");
+    assert!(
+        run()
+            .iter()
+            .any(|(path, rule)| path == "a.sh" && rule.contains("SC2154"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_rcfile_that_shellcheck_opts_names_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/a.sh", "#!/bin/sh\nls $1\n");
+    let rcfile = dir.path().join("rcfile");
+    let run = || {
+        let output = rasp(&dir.path().join("app"))
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .env("SHELLCHECK_OPTS", format!("--rcfile={}", rcfile.display()))
+            .output()
+            .unwrap();
+        rules(&serde_json::from_slice(&output.stdout).unwrap()).len()
+    };
+    std::fs::write(&rcfile, "disable=SC2086\n").unwrap();
+    assert_eq!(run(), 0);
+    std::fs::write(&rcfile, "").unwrap();
+    assert_eq!(run(), 1);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_long_line_full_of_paths_takes_no_time() {
     let project = tempfile::tempdir().unwrap();
     let paths = "\"/api/v0/item\":{\"source\":\"/etc/a b/0\"},/etc /usr ".repeat(4000);
