@@ -336,6 +336,8 @@ impl Config {
     }
 
     fn from_table(table: toml::Table, origin: &Path) -> Result<Self> {
+        refuse_lists(&table, &mut Vec::new())
+            .with_context(|| format!("invalid config {}", dunce::simplified(origin).display()))?;
         #[cfg(debug_assertions)]
         let checked = toml::Value::Table(table.clone());
         let mut config: Self = toml::Value::Table(table)
@@ -1017,6 +1019,135 @@ pub(crate) fn schema_settings(
     ))
 }
 
+const TABLES: &[&str] = &[
+    "agents",
+    "audit",
+    "audit.web",
+    "audit.web.budgets",
+    "audit.web.budgets.desktop",
+    "audit.web.budgets.desktop.resources.*",
+    "audit.web.budgets.mobile",
+    "audit.web.budgets.mobile.resources.*",
+    "audit.web.budgets.resources.*",
+    "audit.web.group-budgets.*",
+    "audit.web.group-budgets.*.desktop",
+    "audit.web.group-budgets.*.desktop.resources.*",
+    "audit.web.group-budgets.*.mobile",
+    "audit.web.group-budgets.*.mobile.resources.*",
+    "audit.web.group-budgets.*.resources.*",
+    "audit.web.page-budgets.*",
+    "audit.web.page-budgets.*.desktop",
+    "audit.web.page-budgets.*.desktop.resources.*",
+    "audit.web.page-budgets.*.mobile",
+    "audit.web.page-budgets.*.mobile.resources.*",
+    "audit.web.page-budgets.*.resources.*",
+    "audit.web.regression",
+    "audit.web.site-budgets",
+    "audit.web.site-budgets.desktop",
+    "audit.web.site-budgets.desktop.resources.*",
+    "audit.web.site-budgets.mobile",
+    "audit.web.site-budgets.mobile.resources.*",
+    "audit.web.site-budgets.resources.*",
+    "audit.web.static",
+    "audit.web.static.limits",
+    "check",
+    "ci",
+    "custom.[]",
+    "daemon",
+    "doctor",
+    "doctor.packs.[]",
+    "env",
+    "env.vars.*",
+    "files",
+    "fix",
+    "fmt",
+    "fmt.css",
+    "fmt.go",
+    "fmt.graphql",
+    "fmt.html",
+    "fmt.java",
+    "fmt.javascript",
+    "fmt.json",
+    "fmt.markdown",
+    "fmt.overrides.[]",
+    "fmt.overrides.[].options",
+    "fmt.python",
+    "fmt.shell",
+    "fmt.toml",
+    "fmt.yaml",
+    "hooks.*",
+    "hooks.*.commands.[]",
+    "hooks.*.conventional",
+    "i18n",
+    "i18n.extract",
+    "i18n.translate",
+    "i18n.translate.agents.*",
+    "i18n.usage",
+    "limits",
+    "lint",
+    "lint.cpp",
+    "lint.java",
+    "lint.links",
+    "lint.protobuf",
+    "lint.terraform",
+    "loc",
+    "overrides.[]",
+    "overrides.[].rules.*",
+    "pipelines.*",
+    "ruby",
+    "rules.*",
+    "schema",
+    "schema.mappings.[]",
+    "schema.rules.[]",
+    "schema.rules.[].shape.*",
+    "schema.rules.[].shape.*.items",
+    "schema.rules.[].shape.*.keys",
+    "schema.rules.[].shape.*.of.[]",
+    "schema.rules.[].shape.*.shape.*",
+    "spell",
+    "sql",
+    "tasks.*",
+];
+
+fn is_a_table(path: &[&str]) -> bool {
+    TABLES.iter().any(|known| {
+        let mut parts = known.split('.');
+        let mut path = path.iter();
+        path.by_ref().all(|key| {
+            let part = parts.next();
+            part == Some(key) || part == Some("*")
+        }) && parts.next().is_none()
+    })
+}
+
+fn refuse_lists<'t>(table: &'t toml::Table, path: &mut Vec<&'t str>) -> Result<()> {
+    for (key, value) in table {
+        path.push(key);
+        refuse_list(value, path)?;
+        _ = path.pop();
+    }
+    Ok(())
+}
+
+fn refuse_list<'t>(value: &'t toml::Value, path: &mut Vec<&'t str>) -> Result<()> {
+    match value {
+        toml::Value::Table(table) => refuse_lists(table, path),
+        toml::Value::Array(_) if is_a_table(path) => {
+            let place = path.join(".").replace(".[]", "");
+            bail!("invalid type: a list, expected a table in [{place}]")
+        }
+        toml::Value::Array(items) => {
+            path.push("[]");
+            for item in items {
+                refuse_list(item, path)?;
+            }
+            _ = path.pop();
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 fn section<T: serde::de::DeserializeOwned>(
     files: Vec<(PathBuf, Result<toml::Table>)>,
     name: &str,
@@ -1029,6 +1160,7 @@ fn section<T: serde::de::DeserializeOwned>(
     let Some(section) = merged(tables.into_iter()).remove(name) else {
         return Ok(None);
     };
+    refuse_list(&section, &mut vec![name])?;
     section
         .try_into()
         .map(Some)
