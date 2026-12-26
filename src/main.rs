@@ -65,6 +65,7 @@ mod pipeline;
 mod plain;
 mod process_tree;
 mod progress;
+mod project_code;
 mod prose;
 #[cfg(feature = "python")]
 mod python;
@@ -156,7 +157,8 @@ fn main() -> ExitCode {
         }
         Err(error) => {
             let mut err = rasp_write::stderr().lock();
-            drop(writeln!(err, "rasp: {error:#}"));
+            let error = format!("{error:#}");
+            drop(writeln!(err, "rasp: {}", style::visible_lines(&error)));
             drop(err);
             with_unread(ExitCode::from(2), true)
         }

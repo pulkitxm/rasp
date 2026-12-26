@@ -490,7 +490,14 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         args.reporter
     };
     let mut out = rasp_write::stdout().lock();
-    report::render(&mut out, &report, reporter, args.sort_by_size)?;
+    if matches!(reporter, Reporter::Symbols | Reporter::Compact) {
+        let mut shown = Vec::new();
+        report::render(&mut shown, &report, reporter, args.sort_by_size)?;
+        let shown = String::from_utf8_lossy(&shown);
+        out.write_all(crate::style::visible_but_painted(&shown).as_bytes())?;
+    } else {
+        report::render(&mut out, &report, reporter, args.sort_by_size)?;
+    }
     if matches!(
         reporter,
         Reporter::Symbols | Reporter::Compact | Reporter::Markdown
