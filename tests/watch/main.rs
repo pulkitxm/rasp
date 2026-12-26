@@ -1,5 +1,8 @@
 mod random;
 #[cfg(unix)]
+#[path = "../support/running.rs"]
+mod running;
+#[cfg(unix)]
 mod unix;
 mod watching;
 

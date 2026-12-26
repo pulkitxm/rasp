@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use crate::running::runs;
 use crate::watching::Project;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
@@ -25,15 +26,6 @@ fn wait_for(path: &Path) -> String {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("{} never came", path.display())
-}
-
-fn alive(pid: &str) -> bool {
-    let output = Command::new("ps")
-        .args(["-o", "stat=", "-p", pid])
-        .output()
-        .unwrap();
-    let state = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    !state.is_empty() && !state.starts_with('Z')
 }
 
 #[test]
@@ -63,16 +55,17 @@ fn ctrl_c_leaves_no_process_behind() {
             );
             let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
             let pid = wait_for(&pid).trim().to_owned();
-            assert!(alive(&pid));
+            let alive = || runs(&pid, &[tool.to_str().unwrap()]);
+            assert!(alive());
             let started = Instant::now();
             watch.signal(signal);
             assert_eq!(watch.wait().code(), Some(0));
             assert!(started.elapsed() < Duration::from_secs(20));
             let end = Instant::now() + Duration::from_secs(3);
-            while alive(&pid) && Instant::now() < end {
+            while alive() && Instant::now() < end {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            assert!(!alive(&pid), "{signal} left {pid} running");
+            assert!(!alive(), "{signal} left {pid} running");
         }
     }
 }
