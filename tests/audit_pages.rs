@@ -92,6 +92,10 @@ struct Site {
     dir: tempfile::TempDir,
 }
 
+fn let_files_grow_older_than_the_next_run() {
+    std::thread::sleep(std::time::Duration::from_millis(50));
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -177,9 +181,9 @@ impl Site {
             .current_dir(self.root())
             .env("NO_COLOR", "1")
             .env("RASP_LIGHTHOUSE", self.root().join("fake"))
-            .envs(env.iter().copied())
-            .output()
-            .unwrap()
+            .envs(env.iter().copied());
+        let_files_grow_older_than_the_next_run();
+        command.output().unwrap()
     }
 
     fn audit(&self, args: &[&str]) -> Output {
@@ -692,6 +696,7 @@ fn an_interrupted_live_run_continues_and_a_finished_one_starts_again() {
 #[test]
 fn a_run_that_is_killed_keeps_its_results() {
     let site = Site::new(ONE, &["/", "/a/", "/hang/"]);
+    let_files_grow_older_than_the_next_run();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["audit", "web", "--chrome", "fake-chrome", "--no-static"])
         .current_dir(site.root())

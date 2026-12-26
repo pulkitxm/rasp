@@ -119,6 +119,10 @@ pub fn warm_up() {
     std::sync::LazyLock::force(&ruff_linter::rules::flake8_copyright::settings::COPYRIGHT);
 }
 
+pub fn listen_for_panics() {
+    drop(ruff_db::panic::catch_unwind(|| {}));
+}
+
 pub fn run(args: Args) -> Result<ExitStatus> {
     set_up(&args)?;
     run_command(args)

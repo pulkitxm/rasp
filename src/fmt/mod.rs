@@ -61,6 +61,8 @@ pub(crate) use self::discover::{
     BIOME_FILES, Discovery, Group, Resolver, biome_settings, is_formatter_config,
 };
 use self::external_cache::Found;
+#[cfg(feature = "js")]
+pub(crate) use self::mdx::listen_for_panics;
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
