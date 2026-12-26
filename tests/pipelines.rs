@@ -1053,3 +1053,38 @@ fn the_action_gives_rasp_run_the_token_the_docs_promise() {
         Some("${{ secrets.app-private-key }}")
     );
 }
+
+#[test]
+fn a_tool_that_reads_the_whole_project_finds_no_file_of_the_cache() {
+    let dir = repo();
+    let root = dir.path();
+    let config = "[tasks.install]\nrun = \"git --version\"\ninputs = [\"in.txt\"]\ncreates = [\"made\"]\nsetup = true\n\n[tasks.build]\nrun = \"git --version\"\ndeps = [\"install\"]\ninputs = [\"in.txt\"]\noutputs = [\"dist/**\"]\n";
+    write(root, "rasp.toml", config);
+    write(root, "in.txt", "same\n");
+    write(root, "made/a", "a\n");
+    write(root, "dist/package.json", "{ }\n");
+    write(root, "dist/x/a.js", "a( )\n");
+    drop(ok(root, &["run", "build"]));
+    let mut open = vec![root.join(".rasp")];
+    let mut found = Vec::new();
+    while let Some(folder) = open.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                open.push(path);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    assert!(found.len() > 4, "{found:?}");
+    let is_read = |path: &&std::path::PathBuf| {
+        path.extension()
+            .is_some_and(|end| end == "json" || end == "js")
+    };
+    assert_eq!(found.iter().find(is_read), None);
+    std::fs::remove_dir_all(root.join("dist")).unwrap();
+    assert!(ok(root, &["run", "build"]).contains("2 cached"));
+    assert_eq!(read(root, "dist/x/a.js"), "a( )\n");
+    assert_eq!(read(root, "dist/package.json"), "{ }\n");
+}

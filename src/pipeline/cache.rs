@@ -347,6 +347,10 @@ pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
+fn kept_as(folder: &Path, relative: &str) -> PathBuf {
+    folder.join(format!("{relative}~"))
+}
+
 impl Cache {
     pub(crate) fn new(root: &Path) -> Self {
         let dir = crate::cache::configured_dir(root).unwrap_or_else(|| root.join(DIR));
@@ -354,7 +358,7 @@ impl Cache {
     }
 
     fn record_path(&self, key: &str) -> PathBuf {
-        self.dir.join("runs").join(format!("{key}.json"))
+        self.dir.join("runs").join(key)
     }
 
     fn outputs_dir(&self, key: &str) -> PathBuf {
@@ -409,7 +413,7 @@ impl Cache {
             if !produced.matches(&relative) || path.starts_with(&cache) {
                 continue;
             }
-            let destination = target.path().join(&relative);
+            let destination = kept_as(target.path(), &relative);
             if let Some(parent) = destination.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -459,7 +463,7 @@ impl Cache {
         let source = source.join(record.folder.as_deref().unwrap_or_default());
         let mut restored = 0;
         for relative in &record.outputs {
-            let cached = source.join(relative);
+            let cached = kept_as(&source, relative);
             let destination = node.dir.join(relative);
             let bytes = std::fs::read(&cached).with_context(|| {
                 format!(
