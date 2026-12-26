@@ -224,6 +224,9 @@ impl CliRunner {
         let walker = Walk::new(&paths, &self.cwd, &ignore_options, override_builder);
         let mut paths = match walker.paths() {
             Ok(paths) => paths,
+            Err(error) if rasp_write::has_too_many_open_files(&error) => {
+                return refused(stdout, "look for files", &error);
+            }
             Err(error) => return threads_refused(stdout, "look for files", &error),
         };
 
@@ -765,7 +768,11 @@ impl CliRunner {
 }
 
 fn threads_refused(stdout: &mut dyn Write, purpose: &str, error: &std::io::Error) -> CliRunResult {
-    print_and_flush_stdout(stdout, &format!("cannot start the threads that {purpose}: {error}\n"));
+    refused(stdout, &format!("start the threads that {purpose}"), error)
+}
+
+fn refused(stdout: &mut dyn Write, what: &str, error: &std::io::Error) -> CliRunResult {
+    print_and_flush_stdout(stdout, &format!("cannot {what}: {error}\n"));
     CliRunResult::ThreadNotStarted
 }
 

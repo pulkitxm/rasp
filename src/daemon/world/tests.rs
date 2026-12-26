@@ -283,3 +283,40 @@ fn an_ignore_file_written_without_a_trace_in_the_times_is_seen_for_a_minute() {
     }
     assert!(!world.sweep());
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn the_project_is_followed_when_no_thread_can_start() {
+    const NAME: &str = "daemon::world::tests::the_project_is_followed_when_no_thread_can_start";
+    const LARGER_THAN_MEMORY: &str = "281474976710656";
+    const MANY: usize = 2_100;
+    if std::env::var_os("RUST_MIN_STACK").is_none_or(|size| size != LARGER_THAN_MEMORY) {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--test-threads=1", "--nocapture"])
+            .env("RUST_MIN_STACK", LARGER_THAN_MEMORY)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && text.contains("1 passed"),
+            "{text}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    drop(rasp_write::can_start(1).unwrap_err());
+    let scene = Scene::new();
+    scene.write(".gitignore", "out\n");
+    scene.write("out/c.ts", "c");
+    for number in 0..MANY {
+        scene.write(&format!("many/{number}.ts"), "");
+    }
+    let mut world = scene.settled();
+    assert_eq!(world.len(), MANY + 3);
+    assert!(world.file(&scene.top.join("src/b.ts")).is_some());
+    assert!(world.file(&scene.top.join("out/c.ts")).is_none());
+    let version = world.version();
+    scene.write("many/7.ts", "changed");
+    assert!(world.sweep());
+    assert_eq!(scene.touched(&world, version), ["many/7.ts"]);
+}

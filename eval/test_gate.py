@@ -615,6 +615,10 @@ class RunTest(unittest.TestCase):
             if entry["class"] == "tool failure":
                 self.assertTrue(entry.get("message") or entry.get("issue"))
                 self.assertTrue(entry.get("files") or entry.get("tools"))
+                self.assertNotRegex(
+                    entry.get("message", ""),
+                    r"^(go vet|clippy|rubocop) could not lint\s*$",
+                )
             if entry["class"] == "lost finding" and not (
                 entry.get("issue", 794) == 794 or "folders" in entry
             ):

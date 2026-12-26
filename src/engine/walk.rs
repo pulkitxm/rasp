@@ -187,7 +187,12 @@ fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignor
         Some(error) if error.is_io() => error.into_io_error().map_or(Ok(None), Err),
         added => Ok(added),
     });
-    errors.extend(added.ok().flatten());
+    errors.extend(added.unwrap_or_else(|error| {
+        rasp_write::refusal(&error).map(|error| ignore::Error::WithPath {
+            path: file.to_path_buf(),
+            err: Box::new(ignore::Error::Io(error)),
+        })
+    }));
     builder.build().unwrap_or_else(|error| {
         errors.push(error);
         Gitignore::empty()
