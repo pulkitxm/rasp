@@ -103,7 +103,7 @@ impl SuppressionManager {
             };
         }
 
-        let read = std::fs::read(&suppression_file_path).ok();
+        let read = rasp_write::read(&suppression_file_path).ok();
         match SuppressionTracking::from_file(&suppression_file_path, cwd) {
             Ok(suppression_file) => Self {
                 suppressions_by_file: Some(suppression_file),

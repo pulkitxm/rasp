@@ -99,27 +99,40 @@ pub fn discover_configs_in_ancestors<'a>(
 pub fn discover_configs_in_tree(
     root: &Path,
     base_config_path: &Path,
-) -> impl IntoIterator<Item = DiscoveredConfigFile> {
-    let walker = ignore::WalkBuilder::new(root)
-        .hidden(false) // don't skip hidden files
+) -> (Vec<DiscoveredConfigFile>, Vec<ignore::Error>) {
+    let mut walk = ignore::WalkBuilder::new(root);
+    walk.hidden(false) // don't skip hidden files
         .parents(false) // disable gitignore from parent dirs
         .ignore(false) // disable .ignore files
         .git_global(false) // disable global gitignore
-        .follow_links(true)
-        .build_parallel();
+        .follow_links(true);
 
-    let (sender, receiver) = mpsc::channel::<Vec<DiscoveredConfigFile>>();
-    let mut builder =
-        ConfigWalkBuilder { sender, base_config_path: base_config_path.to_path_buf() };
-    walker.visit(&mut builder);
-    drop(builder);
-
-    receiver.into_iter().flatten()
+    let mut configs = Vec::new();
+    let mut errors = Vec::new();
+    drop(rasp_write::once_a_file_is_free(|| {
+        let (sender, receiver) = mpsc::channel::<Collected>();
+        let mut builder =
+            ConfigWalkBuilder { sender, base_config_path: base_config_path.to_path_buf() };
+        walk.build_parallel().visit(&mut builder);
+        drop(builder);
+        walk.threads(1);
+        configs.clear();
+        errors.clear();
+        for (found, unread) in receiver {
+            configs.extend(found);
+            errors.extend(unread);
+        }
+        errors.iter().find_map(rasp_write::refusal_in_walk).map_or(Ok(()), Err)
+    }));
+    errors.retain(|error| error.io_error().is_some_and(|error| !rasp_write::is_absent(error)));
+    (configs, errors)
 }
+
+type Collected = (Vec<DiscoveredConfigFile>, Vec<ignore::Error>);
 
 // Helper types for parallel directory walking
 struct ConfigWalkBuilder {
-    sender: mpsc::Sender<Vec<DiscoveredConfigFile>>,
+    sender: mpsc::Sender<Collected>,
     base_config_path: PathBuf,
 }
 
@@ -127,6 +140,7 @@ impl<'s> ignore::ParallelVisitorBuilder<'s> for ConfigWalkBuilder {
     fn build(&mut self) -> Box<dyn ignore::ParallelVisitor + 's> {
         Box::new(ConfigWalkCollector {
             configs: vec![],
+            errors: vec![],
             sender: self.sender.clone(),
             base_config_path: self.base_config_path.clone(),
         })
@@ -135,14 +149,16 @@ impl<'s> ignore::ParallelVisitorBuilder<'s> for ConfigWalkBuilder {
 
 struct ConfigWalkCollector {
     configs: Vec<DiscoveredConfigFile>,
-    sender: mpsc::Sender<Vec<DiscoveredConfigFile>>,
+    errors: Vec<ignore::Error>,
+    sender: mpsc::Sender<Collected>,
     base_config_path: PathBuf,
 }
 
 impl Drop for ConfigWalkCollector {
     fn drop(&mut self) {
         let configs = std::mem::take(&mut self.configs);
-        self.sender.send(configs).unwrap();
+        let errors = std::mem::take(&mut self.errors);
+        self.sender.send((configs, errors)).unwrap();
     }
 }
 
@@ -163,7 +179,10 @@ impl ignore::ParallelVisitor for ConfigWalkCollector {
                 }
                 ignore::WalkState::Continue
             }
-            Err(_) => ignore::WalkState::Skip,
+            Err(error) => {
+                self.errors.push(error);
+                ignore::WalkState::Skip
+            }
         }
     }
 }

@@ -388,7 +388,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 fn fix_and_save(root: &Path, file: &Path) -> Fixed {
     let mut fixed = Fixed::default();
-    let Ok(text) = rasp_write::read_to_string(file) else {
+    let Some(text) = rasp_write::own_utf8(file) else {
         return fixed;
     };
     let refused = |reason| RefusedFix {

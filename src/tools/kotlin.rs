@@ -82,7 +82,7 @@ fn found_java() -> Option<&'static (PathBuf, Option<String>)> {
             let installed = home
                 .into_iter()
                 .chain(on_path)
-                .filter(|path| path.is_file());
+                .filter(|path| rasp_write::is_there(path));
             explicit.into_iter().chain(installed).find_map(with_version)
         })
         .as_ref()
@@ -488,7 +488,7 @@ fn lint_reports(rest: Vec<String>, cwd: &Path, limits: Limits) -> Result<Vec<Rep
     if out_of_memory || output.status.code().is_none() {
         return Err(Crashed(failure(&output)).into());
     }
-    let text = std::fs::read_to_string(&report).unwrap_or_default();
+    let text = rasp_write::read_to_string(&report).unwrap_or_default();
     if text.trim().is_empty() {
         if output.status.success() {
             bail!("ktlint failed: it printed no report");
@@ -529,7 +529,7 @@ fn corrected(files: &[PathBuf]) -> Result<Fixed> {
     }
     let texts: Vec<_> = files
         .iter()
-        .filter_map(|file| Some((file.as_path(), std::fs::read_to_string(file).ok()?)))
+        .filter_map(|file| Some((file.as_path(), rasp_write::own_utf8(file)?)))
         .collect();
     let sources: Vec<_> = texts
         .iter()

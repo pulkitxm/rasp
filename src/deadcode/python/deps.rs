@@ -25,10 +25,7 @@ fn site_packages(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for env in envs {
         for lib in ["lib", "Lib", "lib64"] {
-            let Ok(read) = std::fs::read_dir(env.join(lib)) else {
-                continue;
-            };
-            for entry in read.flatten() {
+            for entry in rasp_write::own_folder(&env.join(lib)) {
                 let site = entry.path().join("site-packages");
                 if site.is_dir() {
                     out.push(site);
@@ -50,10 +47,7 @@ fn site_packages(root: &Path) -> Vec<PathBuf> {
 fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
     let mut map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for site in site_packages(root) {
-        let Ok(read) = std::fs::read_dir(&site) else {
-            continue;
-        };
-        for entry in read.flatten() {
+        for entry in rasp_write::own_folder(&site) {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             let Some(stem) = name
@@ -62,8 +56,8 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
             else {
                 continue;
             };
-            let metadata = std::fs::read_to_string(path.join("METADATA"))
-                .or_else(|_| std::fs::read_to_string(path.join("PKG-INFO")))
+            let metadata = rasp_write::own_text(&path.join("METADATA"))
+                .or_else(|| rasp_write::own_text(&path.join("PKG-INFO")))
                 .unwrap_or_default();
             let package = metadata
                 .lines()
@@ -72,7 +66,7 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
                     || stem.split('-').next().unwrap_or(stem).to_owned(),
                     |n| n.trim().to_owned(),
                 );
-            let mut modules: BTreeSet<String> = std::fs::read_to_string(path.join("top_level.txt"))
+            let mut modules: BTreeSet<String> = rasp_write::own_text(&path.join("top_level.txt"))
                 .unwrap_or_default()
                 .lines()
                 .map(str::trim)
@@ -80,7 +74,7 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
                 .map(str::to_owned)
                 .collect();
             if modules.is_empty() {
-                for line in std::fs::read_to_string(path.join("RECORD"))
+                for line in rasp_write::own_text(&path.join("RECORD"))
                     .unwrap_or_default()
                     .lines()
                 {
@@ -110,10 +104,7 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
 }
 
 fn has_python_files(dir: &Path, deep: bool) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
+    rasp_write::folder_if_allowed(dir).iter().any(|entry| {
         let path = entry.path();
         path.extension().is_some_and(|ext| ext == "py")
             || (deep && path.is_dir() && has_python_files(&path, deep))
@@ -124,10 +115,7 @@ fn first_party(root: &Path, project: &Project) -> BTreeSet<String> {
     let mut out = project.settings.known_first_party.clone();
     out.extend(project.name.clone());
     for source in [root.to_path_buf(), root.join("src")] {
-        let Ok(read) = std::fs::read_dir(&source) else {
-            continue;
-        };
-        for entry in read.flatten() {
+        for entry in rasp_write::own_folder(&source) {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             if path.is_dir() {
@@ -297,12 +285,10 @@ fn notebook_code(raw: &str) -> String {
 }
 
 fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -> Vec<ImportSite> {
-    let walker = ignore::WalkBuilder::new(root)
-        .hidden(false)
-        .require_git(false)
-        .build();
-    let files: Vec<PathBuf> = walker
-        .filter_map(crate::skipped::or_walk_error)
+    let mut walk = ignore::WalkBuilder::new(root);
+    _ = walk.hidden(false).require_git(false);
+    let files: Vec<PathBuf> = crate::skipped::walked(&walk)
+        .into_iter()
         .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
         .map(ignore::DirEntry::into_path)
         .filter(|p| {

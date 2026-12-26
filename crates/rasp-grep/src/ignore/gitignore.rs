@@ -1,6 +1,6 @@
 use std::{
     fs::File,
-    io::{BufRead, BufReader, ErrorKind, Read},
+    io::{BufRead, BufReader, ErrorKind},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -422,14 +422,16 @@ pub fn gitconfig_excludes_path() -> Option<PathBuf> {
         .or_else(excludes_file_default)
 }
 
+fn contents(path: &Path) -> Option<Vec<u8>> {
+    once_a_file_is_free(|| std::fs::read(path)).ok()
+}
+
 fn gitconfig_global_env_contents() -> Option<Vec<u8>> {
     let path = std::env::var_os("GIT_CONFIG_GLOBAL").map(PathBuf::from)?;
     if path.as_os_str().is_empty() {
         return None;
     }
-    let mut file = BufReader::new(File::open(path).ok()?);
-    let mut contents = vec![];
-    file.read_to_end(&mut contents).ok().map(|_| contents)
+    contents(&path)
 }
 
 fn gitconfig_system_contents() -> Option<Vec<u8>> {
@@ -437,16 +439,12 @@ fn gitconfig_system_contents() -> Option<Vec<u8>> {
         .map(PathBuf::from)
         .filter(|x| !x.as_os_str().is_empty())
         .unwrap_or_else(|| PathBuf::from("/etc/gitconfig"));
-    let mut file = BufReader::new(File::open(path).ok()?);
-    let mut contents = vec![];
-    file.read_to_end(&mut contents).ok().map(|_| contents)
+    contents(&path)
 }
 
 fn gitconfig_home_contents() -> Option<Vec<u8>> {
     let home = home_dir()?;
-    let mut file = BufReader::new(File::open(home.join(".gitconfig")).ok()?);
-    let mut contents = vec![];
-    file.read_to_end(&mut contents).ok().map(|_| contents)
+    contents(&home.join(".gitconfig"))
 }
 
 fn gitconfig_xdg_contents() -> Option<Vec<u8>> {
@@ -455,9 +453,7 @@ fn gitconfig_xdg_contents() -> Option<Vec<u8>> {
         .filter(|x| !x.as_os_str().is_empty())
         .or_else(|| home_dir().map(|p| p.join(".config")))
         .map(|x| x.join("git/config"))?;
-    let mut file = BufReader::new(File::open(path).ok()?);
-    let mut contents = vec![];
-    file.read_to_end(&mut contents).ok().map(|_| contents)
+    contents(&path)
 }
 
 fn excludes_file_default() -> Option<PathBuf> {

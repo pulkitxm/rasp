@@ -131,7 +131,7 @@ pub(super) fn format(job: &Job, rest: Vec<OsString>) -> Result<ExitCode> {
 }
 
 fn state(kind: Kind, job: &Job, was_external: bool) -> State {
-    if !job.file.is_file() {
+    if !rasp_write::is_there(&job.file) {
         return State::Missing;
     }
     let kinds = if job.fix.is_empty() {
@@ -156,16 +156,18 @@ fn is_external(file: &Path) -> bool {
 
 pub(super) const MARK_BYTES: &[u8] = "\u{feff}".as_bytes();
 
-fn is_marked(file: &Path) -> bool {
-    let mut start = Vec::new();
-    std::fs::File::open(file)
-        .and_then(|file| file.take(3).read_to_end(&mut start))
-        .is_ok()
-        && start == MARK_BYTES
-}
-
-fn is_utf8(file: &Path) -> bool {
-    std::fs::read(file).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_ok())
+fn differs_on_disk(disk: &std::io::Result<Vec<u8>>) -> Option<String> {
+    let reason = match disk {
+        Ok(bytes) if std::str::from_utf8(bytes).is_ok() => return None,
+        Ok(_) => "on disk it is not valid UTF-8, so the command line may find something else",
+        Err(error) if rasp_write::is_absent(error) => return None,
+        Err(error) => {
+            return Some(format!(
+                "on disk it cannot be read, so the command line cannot check it: {error}"
+            ));
+        }
+    };
+    Some(reason.to_owned())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,7 +199,9 @@ fn compare(saved: &[u8], text: &str) -> Saved {
 }
 
 fn perform(kind: Kind, job: &Job) -> Trailer {
-    let marked = is_marked(&job.file) || job.source == Source::Buffer && job.marked;
+    let disk = rasp_write::once_a_file_is_free(|| std::fs::read(&job.file));
+    let is_marked = disk.as_ref().is_ok_and(|text| text.starts_with(MARK_BYTES));
+    let marked = is_marked || job.source == Source::Buffer && job.marked;
     let was_external = is_external(&job.file);
     if job.source == Source::Buffer {
         let mut text = if marked {
@@ -215,15 +219,24 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
             ..Trailer::default()
         };
     }
-    let mut is_foreign = false;
+    let mut on_disk = None;
     let saved = match job.source {
         Source::Buffer => {
-            is_foreign = kind == Kind::Check && !is_utf8(&job.file);
+            if kind == Kind::Check {
+                on_disk = differs_on_disk(&disk);
+            }
             Saved::Same
         }
-        Source::Disk => {
-            std::fs::read(&job.file).map_or(Saved::Differs, |saved| compare(&saved, &job.text))
-        }
+        Source::Disk => match disk {
+            Ok(saved) => compare(&saved, &job.text),
+            Err(error) if rasp_write::is_absent(&error) => Saved::Differs,
+            Err(error) => {
+                return Trailer {
+                    refused: Some(format!("the file on disk cannot be read: {error}")),
+                    ..Trailer::default()
+                };
+            }
+        },
     };
     match saved {
         Saved::Same | Saved::Alike => {}
@@ -245,10 +258,8 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
     }
     if job.fix.is_empty() {
         details::want();
-        if is_foreign {
-            let reason =
-                "on disk it is not valid UTF-8, so the command line may find something else";
-            details::unchecked(reason.to_owned(), false);
+        if let Some(reason) = on_disk {
+            details::unchecked(reason, false);
         }
         let refused = command(kind, &job.file, false);
         let recorded = details::take();

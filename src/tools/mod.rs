@@ -1925,7 +1925,7 @@ fn to_diagnostics(plans: &Plans<'_>, root: &Path, found: Vec<Found>) -> Result<V
             continue;
         }
         let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = rasp_write::read_to_string(&root.join(&item.path)).unwrap_or_default();
+            let text = rasp_write::own_utf8(&root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
             (text, index, BTreeMap::new())
         });

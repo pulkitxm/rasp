@@ -55,7 +55,7 @@ fn go_binary() -> Option<PathBuf> {
     let name = if cfg!(windows) { "go.exe" } else { "go" };
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(name))
-        .find(|path| path.is_file())
+        .find(|path| rasp_write::is_there(path))
 }
 
 fn untidy(root: &Path, module: &Path) -> Found {
@@ -97,11 +97,10 @@ fn illegal_place(bytes: &[u8]) -> Option<(usize, usize)> {
 
 fn go_sources(dir: &Path) -> std::io::Result<Vec<GoSource>> {
     let mut sources = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
+    for entry in rasp_write::list(dir)? {
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_go(&name) && entry.path().is_file() {
-            let bytes = std::fs::read(entry.path())?;
+            let bytes = rasp_write::read(&entry.path())?;
             sources.push(GoSource {
                 name,
                 text: String::from_utf8_lossy(&bytes).into_owned(),
@@ -114,7 +113,7 @@ fn go_sources(dir: &Path) -> std::io::Result<Vec<GoSource>> {
 }
 
 fn ignored(module: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(module.join("go.mod")).unwrap_or_default();
+    let text = rasp_write::own_text(&module.join("go.mod")).unwrap_or_default();
     let mut paths = Vec::new();
     let mut in_block = false;
     for line in text.lines() {
@@ -257,7 +256,7 @@ fn failure(root: &Path, module: &Path, tool: &'static str, error: &anyhow::Error
 fn module_of(folder: &Path) -> Option<PathBuf> {
     folder
         .ancestors()
-        .find(|dir| dir.join("go.mod").is_file())
+        .find(|dir| rasp_write::is_there(&dir.join("go.mod")))
         .map(Path::to_path_buf)
 }
 
@@ -294,7 +293,7 @@ fn is_template(path: &Path) -> bool {
 }
 
 fn has_template(manifest: &Path) -> bool {
-    std::fs::read_to_string(manifest).is_ok_and(|text| {
+    rasp_write::own_text(manifest).is_some_and(|text| {
         text.lines()
             .filter_map(|line| line.split("//").next())
             .any(|line| line.contains("{{"))

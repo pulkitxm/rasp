@@ -151,7 +151,7 @@ impl Rustup {
 }
 
 fn table(path: &Path) -> Option<toml::Table> {
-    toml::from_str(&crate::engine::read_text(path).ok()?).ok()
+    toml::from_str(&rasp_write::own_text(path)?).ok()
 }
 
 fn set(name: &str) -> Option<OsString> {
@@ -220,20 +220,20 @@ enum Pinned {
     Default,
 }
 
-fn pinned(file: &Path) -> Option<Pinned> {
-    let text = crate::engine::read_text(file).ok()?;
+fn pinned(file: &Path) -> Result<Option<Pinned>, String> {
+    let text = crate::engine::read_text(file)
+        .map_err(|error| format!("cannot read the toolchain from {}: {error}", file.display()))?;
     let Ok(table) = toml::from_str::<toml::Table>(&text) else {
-        return Some(Pinned::Toolchain(Toolchain::named(text.trim())));
+        return Ok(Some(Pinned::Toolchain(Toolchain::named(text.trim()))));
     };
-    let toolchain = table.get("toolchain")?;
-    Some(
+    Ok(table.get("toolchain").map(|toolchain| {
         toolchain
             .get("channel")
             .or_else(|| toolchain.get("path"))
             .map_or(Pinned::Default, |name| {
                 Pinned::Toolchain(Toolchain::named(name.as_str().unwrap_or_default()))
-            }),
-    )
+            })
+    }))
 }
 
 type Nearest = Result<Option<PathBuf>, String>;
@@ -246,7 +246,7 @@ struct Project {
     tables: Memo<PathBuf, Table>,
     texts: Memo<PathBuf, Result<String, String>>,
     editions: Memo<PathBuf, Edition>,
-    toolchains: Memo<PathBuf, Toolchain>,
+    toolchains: Memo<PathBuf, Result<Toolchain, String>>,
     rustup: OnceCell<Rustup>,
 }
 
@@ -340,26 +340,28 @@ impl Project {
             })
     }
 
-    fn toolchain(&self, dir: &Path) -> Toolchain {
+    fn toolchain(&self, dir: &Path) -> Result<Toolchain, String> {
         if let Some(name) = set("RUSTUP_TOOLCHAIN") {
-            return Toolchain::named(&name.to_string_lossy());
+            return Ok(Toolchain::named(&name.to_string_lossy()));
         }
         once(&self.toolchains, &dir.to_path_buf(), || {
             let rustup = self.rustup.get_or_init(Rustup::load);
             for dir in dir.ancestors() {
                 if let Some(name) = rustup.overrides.get(dir) {
-                    return Toolchain::named(name);
+                    return Ok(Toolchain::named(name));
                 }
-                let Ok(Some(file)) = file_in(dir, TOOLCHAIN) else {
+                let Some(file) = file_in(dir, TOOLCHAIN)? else {
                     continue;
                 };
-                match pinned(&file) {
-                    Some(Pinned::Toolchain(toolchain)) => return toolchain,
+                match pinned(&file)? {
+                    Some(Pinned::Toolchain(toolchain)) => return Ok(toolchain),
                     Some(Pinned::Default) => break,
                     None => {}
                 }
             }
-            Toolchain::named(rustup.default.as_deref().unwrap_or_default())
+            Ok(Toolchain::named(
+                rustup.default.as_deref().unwrap_or_default(),
+            ))
         })
     }
 
@@ -387,7 +389,7 @@ impl Project {
         Ok(Settings {
             source: self.source(&resolved)?,
             edition: self.edition(dir).map_err(anyhow::Error::msg)?,
-            toolchain: self.toolchain(&resolved),
+            toolchain: self.toolchain(&resolved).map_err(anyhow::Error::msg)?,
         })
     }
 

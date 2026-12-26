@@ -4730,6 +4730,7 @@ dependencies = [
 name = "rasp-cfamily"
 version = "0.1.6"
 dependencies = [
+ "rasp-write",
  "regex",
  "rustc-hash",
  "tempfile",
@@ -4743,6 +4744,7 @@ dependencies = [
  "dunce",
  "globset",
  "indexmap",
+ "rasp-write",
  "regex",
  "serde",
  "serde_json",
@@ -4915,6 +4917,7 @@ name = "rasp-dart"
 version = "0.1.6"
 dependencies = [
  "dunce",
+ "rasp-write",
  "regex",
  "serde",
  "serde_json",
@@ -4959,6 +4962,7 @@ dependencies = [
 name = "rasp-infra"
 version = "0.1.6"
 dependencies = [
+ "rasp-write",
  "regex",
  "serde_json",
  "serde_yaml_ng",
@@ -5238,6 +5242,7 @@ dependencies = [
  "fancy-regex 0.21.0",
  "indexmap",
  "rasp-ruby-parser",
+ "rasp-write",
  "regex",
  "rustix",
  "saphyr-parser",
@@ -5344,6 +5349,7 @@ version = "0.1.6"
 dependencies = [
  "bumpalo",
  "fancy-regex 0.21.0",
+ "rasp-write",
  "regex",
  "rustc-hash",
  "serde",

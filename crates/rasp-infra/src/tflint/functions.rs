@@ -370,11 +370,13 @@ fn path(scope: &Scope<'_, '_>, name: &str) -> Option<PathBuf> {
 }
 
 fn content(path: &Path) -> std::io::Result<Option<String>> {
-    let data = std::fs::metadata(path)?;
+    let name = |error: &std::io::Error| rasp_write::name(path, error);
+    let data = std::fs::metadata(path).inspect_err(name)?;
     if (!data.is_file() && !data.is_dir()) || data.len() > MAX_FILE {
         return Ok(None);
     }
-    std::fs::read(path).map(|bytes| String::from_utf8(bytes).ok())
+    let bytes = rasp_write::read(path).inspect_err(name)?;
+    Ok(String::from_utf8(bytes).ok())
 }
 
 fn regex(pattern: &str) -> Option<Regex> {
@@ -417,12 +419,12 @@ fn string(scope: &Scope<'_, '_>, name: &str, value: &str) -> Outcome {
             Some(Ok(text)) => Ok(text.map(Value::Text)),
             Some(Err(_)) => Err(Failure::Argument(0)),
         },
-        "filebase64" if path(scope, value).is_some_and(|path| !path.exists()) => {
+        "filebase64" if path(scope, value).is_some_and(|path| !rasp_write::may_exist(&path)) => {
             Err(Failure::Argument(0))
         }
         "filebase64sha256" | "filebase64sha512" | "filemd5" | "filesha1" | "filesha256"
         | "filesha512"
-            if path(scope, value).is_some_and(|path| !path.exists()) =>
+            if path(scope, value).is_some_and(|path| !rasp_write::may_exist(&path)) =>
         {
             Err(Failure::Whole)
         }

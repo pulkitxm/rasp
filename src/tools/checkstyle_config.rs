@@ -66,8 +66,7 @@ impl Declared {
             });
         };
         properties.push(property("checkstyle.suppressions.file", suppressions));
-        let filtered = std::fs::read_to_string(&self.config)
-            .ok()
+        let filtered = rasp_write::own_utf8(Path::new(&self.config))
             .and_then(|text| with_suppressions(&text, suppressions));
         let Some(text) = filtered else {
             return Ok(Prepared {
@@ -138,7 +137,7 @@ struct Pom {
 }
 
 fn maven(root: &Path) -> Option<Declared> {
-    let text = std::fs::read_to_string(root.join("pom.xml")).ok()?;
+    let text = rasp_write::own_text(&root.join("pom.xml"))?;
     let pom = read_pom(&text)?;
     let named = |name: &str| pom.properties.get(name).cloned();
     let defaults = Locations {
@@ -315,7 +314,7 @@ fn checks(root: &Path, value: &str) -> Option<String> {
 
 fn gradle(root: &Path) -> Option<Declared> {
     gradle_files(root).iter().find_map(|path| {
-        let text = std::fs::read_to_string(path).ok()?;
+        let text = rasp_write::own_text(path)?;
         text.contains("checkstyle")
             .then(|| named_in_gradle(root, &text))
             .flatten()
@@ -329,13 +328,11 @@ fn gradle_files(root: &Path) -> Vec<PathBuf> {
             .map_or_default(|name| name.to_string_lossy());
         name.ends_with(".gradle") || name.ends_with(".gradle.kts")
     };
-    let mut top: Vec<PathBuf> = std::fs::read_dir(root).map_or_default(|entries| {
-        entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| is_script(path))
-            .collect()
-    });
+    let mut top: Vec<PathBuf> = rasp_write::own_folder(root)
+        .iter()
+        .map(std::fs::DirEntry::path)
+        .filter(|path| is_script(path))
+        .collect();
     top.sort_unstable();
     let starts: Vec<PathBuf> = GRADLE_DIRS
         .iter()
@@ -377,8 +374,8 @@ fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
         if caps.get(1)?.as_str() == "configDirectory" {
             path.push("checkstyle.xml");
         }
-        let is_config = std::fs::read_to_string(&path)
-            .is_ok_and(|text| text.contains("<module") && text.contains("Checker"));
+        let is_config = rasp_write::own_text(&path)
+            .is_some_and(|text| text.contains("<module") && text.contains("Checker"));
         is_config.then(|| Declared {
             config: path.to_string_lossy().into_owned(),
             ..Declared::default()

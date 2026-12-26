@@ -1,4 +1,3 @@
-use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -36,7 +35,7 @@ pub(crate) fn show_settings(
 
     let source_type = resolved.settings.linter.extension.get_source_type(&path);
     let script = if should_read_script_metadata(resolved.settings.preview, source_type)
-        && let Ok(source) = fs::read_to_string(&path)
+        && let Some(source) = rasp_write::own_utf8(&path)
     {
         script(
             resolved,

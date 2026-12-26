@@ -312,7 +312,7 @@ struct Built {
 pub(super) const NOT_BUILT: &str = "left out of the Go build here";
 
 fn mentions_cgo(file: &Path) -> bool {
-    std::fs::read_to_string(file).is_ok_and(|text| text.contains("\"C\"") || text.contains("cgo"))
+    rasp_write::own_text(file).is_some_and(|text| text.contains("\"C\"") || text.contains("cgo"))
 }
 
 pub(super) struct WithCgo {
@@ -343,7 +343,7 @@ impl WithCgo {
         let is_set = std::env::var_os("CGO_ENABLED").is_some_and(|set| set == "0")
             || lines
                 .next()
-                .and_then(|file| std::fs::read_to_string(file).ok())
+                .and_then(|file| rasp_write::own_text(Path::new(file)))
                 .is_some_and(|text| text.lines().any(|line| line.trim() == "CGO_ENABLED=0"));
         Self {
             files: listed_files(module, &[("CGO_ENABLED", "1")]).unwrap_or_default(),

@@ -15,6 +15,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+rasp-write = { version = "=0.1.6", path = "../rasp-write" }
 regex = "1.13"
 rustc-hash = "2.1"
 typed-arena = "2.0"

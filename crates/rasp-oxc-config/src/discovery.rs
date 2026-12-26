@@ -1,5 +1,5 @@
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     path::{Path, PathBuf},
 };
 
@@ -120,8 +120,7 @@ impl ConfigDiscovery {
     /// Symlinks are followed, so a symlinked config is recognized.
     /// Directories and dangling symlinks are skipped.
     ///
-    /// Returns `Ok(None)` when `dir` is unreadable;
-    /// the caller can decide whether that warrants a diagnostic.
+    /// When `dir` cannot be listed, the supported names are looked up one by one.
     ///
     /// # Errors
     /// Returns [`ConfigConflict`] when more than one supported config file is found directly inside `dir`.
@@ -133,7 +132,7 @@ impl ConfigDiscovery {
         let mut path = dir.to_path_buf();
         let has_candidate = self.entries.iter().any(|(name, _)| {
             path.push(name);
-            let is_file = path.is_file();
+            let is_file = rasp_write::is_there(&path);
             path.pop();
             is_file
         });
@@ -141,18 +140,25 @@ impl ConfigDiscovery {
             return Ok(None);
         }
 
-        let Ok(entries) = rasp_write::once_a_file_is_free(|| std::fs::read_dir(dir)) else {
-            return Ok(None);
+        let by_name = || self.entries.iter().map(|(name, _)| OsString::from(name)).collect();
+        let names: Vec<OsString> = match rasp_write::list(dir) {
+            Ok(entries) => entries.iter().map(std::fs::DirEntry::file_name).collect(),
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => by_name(),
+            Err(error) => {
+                rasp_write::name(dir, &error);
+                by_name()
+            }
         };
 
         // `(priority, config)` so Vite+ mode can pick the first entry in `entries` order.
         let mut matches = Vec::new();
-        for entry in entries.flatten() {
-            let Some(priority) = self.priority(&entry.file_name()) else { continue };
+        for name in names {
+            let Some(priority) = self.priority(&name) else { continue };
+            let path = dir.join(name);
 
             // NOTE: `Path::is_file()` follows symlinks; `FileType::is_file()` does not.
-            if entry.path().is_file() {
-                matches.push((priority, self.entries[priority].1(entry.path())));
+            if rasp_write::is_there(&path) {
+                matches.push((priority, self.entries[priority].1(path)));
             }
         }
 

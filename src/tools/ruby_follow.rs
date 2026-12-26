@@ -156,7 +156,7 @@ impl CommandLine {
     }
 
     fn read(dir: &Path, formatting: bool) -> Self {
-        let file = std::fs::read(dir.join(OPTIONS_FILE)).unwrap_or_default();
+        let file = rasp_write::own_file(&dir.join(OPTIONS_FILE)).unwrap_or_default();
         let file = String::from_utf8_lossy(&file);
         let variable = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
         Self {
@@ -283,7 +283,7 @@ impl Links<'_> {
                 let holds_ruby = if linked.is_dir() {
                     ignore::WalkBuilder::new(&linked)
                         .build()
-                        .flatten()
+                        .filter_map(crate::skipped::or_walk_error)
                         .take(LINKED_ENTRIES_LOOKED_AT)
                         .any(|inside| {
                             let as_linked = inside
@@ -313,10 +313,10 @@ fn links_below(start: &Path, vendored: bool) -> Vec<PathBuf> {
     let mut links = Vec::new();
     let mut folders = vec![start.to_path_buf()];
     while let Some(folder) = folders.pop() {
-        let Ok(entries) = std::fs::read_dir(&folder) else {
+        let Ok(entries) = crate::skipped::named(&folder, rasp_write::list(&folder)) else {
             continue;
         };
-        for entry in entries.flatten() {
+        for entry in entries {
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
@@ -341,10 +341,10 @@ fn links_below(start: &Path, vendored: bool) -> Vec<PathBuf> {
 
 fn is_listed(start: &Path, path: &Path) -> bool {
     let wanted = path.to_path_buf();
-    ignore::WalkBuilder::new(start)
-        .filter_entry(move |entry| wanted.starts_with(entry.path()))
-        .build()
-        .flatten()
+    let mut walk = ignore::WalkBuilder::new(start);
+    _ = walk.filter_entry(move |entry| wanted.starts_with(entry.path()));
+    crate::skipped::walked(&walk)
+        .iter()
         .any(|entry| entry.path() == path)
 }
 

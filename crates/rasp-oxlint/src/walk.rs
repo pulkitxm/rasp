@@ -120,6 +120,11 @@ impl ignore::ParallelVisitor for WalkCollector {
             Err(error) => {
                 if let Some(refused) = rasp_write::refusal_in_walk(&error) {
                     self.refused = Some(refused);
+                } else if error
+                    .io_error()
+                    .is_some_and(|error| error.kind() != std::io::ErrorKind::PermissionDenied)
+                {
+                    rasp_write::name_in_walk(Path::new("."), &error);
                 }
                 ignore::WalkState::Skip
             }

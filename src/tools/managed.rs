@@ -450,7 +450,7 @@ impl Tool {
 }
 
 fn interpreter(binary: &Path) -> Option<String> {
-    let bytes = std::fs::read(binary).ok()?;
+    let bytes = rasp_write::read(binary).ok()?;
     let number = |at: usize, length: usize| {
         let bytes = bytes.get(at..at.checked_add(length)?)?;
         bytes.iter().rev().try_fold(0_usize, |number, byte| {

@@ -109,9 +109,12 @@ pub(crate) fn is_script(path: &Path) -> bool {
     may_be_script(path)
         && !crate::engine::is_stream(path)
         && path.is_file()
-        && std::fs::File::open(path)
-            .and_then(|file| file.take(256).read_to_end(&mut start))
-            .is_ok()
+        && crate::skipped::named(
+            path,
+            rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
+                .and_then(|file| file.take(256).read_to_end(&mut start)),
+        )
+        .is_ok()
         && runs_ruby(&start)
 }
 
@@ -589,7 +592,8 @@ pub(crate) fn note_skipped_links(
             .and_then(|name| name.to_str())
             .is_some_and(is_ruby)
     };
-    let is_ruby_project = root.join(".rubocop.yml").is_file() || root.join("Gemfile").is_file();
+    let is_ruby_project = rasp_write::is_there(&root.join(".rubocop.yml"))
+        || rasp_write::is_there(&root.join("Gemfile"));
     if !is_ruby_project && !checked.iter().any(|file| named_ruby(file)) {
         return Ok(());
     }
@@ -1090,7 +1094,7 @@ pub(crate) fn would_correct(
             .par_iter()
             .filter_map(|(file, config)| {
                 let rel = crate::engine::relative(root, file);
-                let text = std::fs::read_to_string(file).ok()?;
+                let text = rasp_write::own_utf8(file)?;
                 let outcome = run(&rel, &text, config, corrections()).ok()?;
                 let made = outcome.offenses.into_iter();
                 let made = made.filter(|offense| offense.status == Status::Corrected);
@@ -1107,7 +1111,7 @@ pub(crate) fn would_correct(
 fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Corrected>> {
     let rel = crate::engine::relative(root, file);
     let path = Path::new(&rel);
-    let Ok(text) = String::from_utf8(std::fs::read(file)?) else {
+    let Ok(text) = String::from_utf8(rasp_write::read(file)?) else {
         bail!("left unchanged, because it is not UTF-8 text");
     };
     _ = take_given_up();
@@ -1347,7 +1351,7 @@ fn found(path: &str, offense: Offense) -> Found {
 
 fn lint_file(rel: &str, file: &Path, config: &Config) -> Result<Inspected> {
     let path = Path::new(rel);
-    runner::lint(rel, std::fs::read(file)?, config).map_err(|error| match error {
+    runner::lint(rel, rasp_write::read(file)?, config).map_err(|error| match error {
         Error::Config(reason) => {
             let file = PathBuf::from(config.loaded_path().unwrap_or(".rubocop.yml"));
             ConfigError::new(file, reason).into()

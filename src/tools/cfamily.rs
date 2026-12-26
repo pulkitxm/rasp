@@ -106,18 +106,18 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
         } else {
             path.parent().map(Path::to_path_buf).unwrap_or(path)
         };
-        if !dir.join(DATABASE).is_file() {
+        if !rasp_write::is_there(&dir.join(DATABASE)) {
             bail!("no compile_commands.json in {}", dir.display());
         }
         return Ok(Some(dir));
     }
-    if root.join(DATABASE).is_file() {
+    if rasp_write::is_there(&root.join(DATABASE)) {
         return Ok(Some(root.to_path_buf()));
     }
-    let mut builds: Vec<PathBuf> = std::fs::read_dir(root)?
-        .filter_map(Result::ok)
+    let mut builds: Vec<PathBuf> = rasp_write::list(root)?
+        .iter()
         .map(|entry| entry.path())
-        .filter(|dir| dir.join(DATABASE).is_file())
+        .filter(|dir| rasp_write::is_there(&dir.join(DATABASE)))
         .collect();
     builds.sort();
     Ok(builds.into_iter().next())
@@ -166,17 +166,18 @@ pub(crate) fn missing_headers(
 }
 
 fn config_folder(folder: &Path) -> Option<&Path> {
-    folder
-        .ancestors()
-        .find(|dir| dir.join(".clang-tidy").is_file() || dir.join("_clang-tidy").is_file())
+    folder.ancestors().find(|dir| {
+        rasp_write::is_there(&dir.join(".clang-tidy"))
+            || rasp_write::is_there(&dir.join("_clang-tidy"))
+    })
 }
 
 fn config_without_removed_key(folder: &Path) -> Option<String> {
     let config = folder
         .ancestors()
         .map(|dir| dir.join(".clang-tidy"))
-        .find(|config| config.is_file())?;
-    let text = std::fs::read_to_string(config).ok()?;
+        .find(|config| rasp_write::is_there(config))?;
+    let text = rasp_write::own_text(&config)?;
     let kept: String = text
         .split_inclusive('\n')
         .filter(|line| !line.starts_with("AnalyzeTemporaryDtors:"))
@@ -558,10 +559,9 @@ fn stamp(path: &Path) -> Option<u128> {
 fn folder_stamp(path: &Path) -> Option<u128> {
     let mut states = vec![format!("{:?}", stamp(path)?)];
     let mut names = 0_u128;
-    let links = std::fs::read_dir(path)
+    let links = rasp_write::list(path)
+        .ok()?
         .into_iter()
-        .flatten()
-        .flatten()
         .inspect(|entry| {
             let name = entry.file_name();
             names = names.wrapping_add(XxHash3_128::oneshot(name.as_encoded_bytes()));

@@ -104,7 +104,7 @@ impl Plan {
             let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
             for ((path, digest), mut ranges) in by_file {
                 let mut removed = 0;
-                let source = std::fs::read_to_string(path)
+                let source = rasp_write::read_to_string(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
                 if crate::cache::content(source.as_bytes()) != digest {
                     anyhow::bail!(
@@ -153,7 +153,7 @@ impl Plan {
             }
             for (path, removals) in by_file {
                 let mut removed = 0;
-                let bytes = std::fs::read(path)
+                let bytes = rasp_write::read(path)
                     .with_context(|| format!("cannot read {}", path.display()))?;
                 let source = crate::engine::text_of(&bytes)
                     .with_context(|| format!("{} is not UTF-8", path.display()))?;
@@ -201,7 +201,13 @@ impl Plan {
 
     fn remove_files(&self, applied: &mut Applied) {
         for (file, seen) in &self.files {
-            let bytes = std::fs::read(file).unwrap_or_default();
+            let bytes = match rasp_write::read(file) {
+                Err(error) if !rasp_write::is_absent(&error) => {
+                    applied.left.push(format!("{} ({error})", file.display()));
+                    continue;
+                }
+                read => read.unwrap_or_default(),
+            };
             let text = String::from_utf8_lossy(&bytes);
             if crate::keep::leaves_alone(file, &text, crate::keep::Change::Content) {
                 continue;

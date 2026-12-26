@@ -17,7 +17,10 @@ enum Java {
 struct Build {
     java: Option<(Java, PathBuf)>,
     ktfmt: Option<PathBuf>,
+    unread: Option<PathBuf>,
 }
+
+static BUILDS: LazyLock<Mutex<HashMap<PathBuf, Build>>> = LazyLock::new(Mutex::default);
 
 const ANCHORS: &[&str] = &[
     "pom.xml",
@@ -106,21 +109,21 @@ fn is_script(path: &Path) -> bool {
 }
 
 fn scripts_below(dir: &Path) -> Vec<PathBuf> {
-    ignore::WalkBuilder::new(dir)
+    let mut walk = ignore::WalkBuilder::new(dir);
+    _ = walk
         .filter_entry(|entry| entry.file_name() != "build")
-        .sort_by_file_path(Path::cmp)
-        .build()
-        .filter_map(Result::ok)
+        .sort_by_file_path(Path::cmp);
+    rasp_write::own_walk(&walk)
+        .into_iter()
         .map(ignore::DirEntry::into_path)
         .filter(|path| is_script(path) && path.is_file())
         .collect()
 }
 
 fn scripts_in(dir: &Path) -> Vec<PathBuf> {
-    let mut scripts: Vec<PathBuf> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(entry.ok()?.path()))
+    let mut scripts: Vec<PathBuf> = rasp_write::own_folder(dir)
+        .iter()
+        .map(std::fs::DirEntry::path)
         .filter(|path| is_script(path) && path.is_file())
         .collect();
     scripts.sort();
@@ -131,7 +134,7 @@ fn convention_scripts(dir: &Path) -> Vec<PathBuf> {
     let mut names: BTreeSet<String> = ["gradle", "buildSrc"].map(str::to_owned).into();
     for settings in ["settings.gradle", "settings.gradle.kts"] {
         let path = dir.join(settings);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = rasp_write::own_text(&path).unwrap_or_default();
         names.extend(
             INCLUDED_BUILD
                 .captures_iter(&without_comments(&path, &text))
@@ -154,7 +157,10 @@ fn convention_scripts(dir: &Path) -> Vec<PathBuf> {
 fn read_build(scripts: Vec<PathBuf>) -> Build {
     let mut build = Build::default();
     for path in scripts {
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let Some(text) = rasp_write::own_text(&path) else {
+            if path.exists() {
+                build.unread = Some(path);
+            }
             continue;
         };
         let text = without_comments(&path, &text);
@@ -173,7 +179,7 @@ fn read_build(scripts: Vec<PathBuf>) -> Build {
 fn parent_poms(dir: &Path) -> Vec<PathBuf> {
     let mut poms = Vec::new();
     let mut pom = dir.join("pom.xml");
-    while let Some(parent) = std::fs::read_to_string(&pom).ok().and_then(|text| {
+    while let Some(parent) = rasp_write::own_text(&pom).and_then(|text| {
         let found = RELATIVE_PATH.captures(&text)?.get(1)?.as_str().to_owned();
         let parent = pom.parent()?.join(found);
         let parent = if parent.is_dir() {
@@ -193,7 +199,10 @@ fn parent_poms(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn build_at(dir: &Path) -> Build {
-    if !ANCHORS.iter().any(|name| dir.join(name).is_file()) {
+    if !ANCHORS
+        .iter()
+        .any(|name| rasp_write::is_there(&dir.join(name)))
+    {
         return Build::default();
     }
     [scripts_in, convention_scripts, parent_poms]
@@ -207,12 +216,12 @@ impl Build {
         Self {
             java: self.java.or(other.java),
             ktfmt: self.ktfmt.or(other.ktfmt),
+            unread: self.unread.or(other.unread),
         }
     }
 }
 
 fn build_of(dir: &Path) -> Build {
-    static BUILDS: LazyLock<Mutex<HashMap<PathBuf, Build>>> = LazyLock::new(Mutex::default);
     let mut builds = BUILDS.lock().unwrap_or_else(PoisonError::into_inner);
     let mut below = Vec::new();
     let mut known = Build::default();
@@ -231,6 +240,22 @@ fn build_of(dir: &Path) -> Build {
         drop(builds.insert(dir.to_path_buf(), known.clone()));
     }
     known
+}
+
+pub(crate) fn forget_builds() {
+    let mut builds = BUILDS.lock().unwrap_or_else(PoisonError::into_inner);
+    builds.clear();
+}
+
+fn without(unread: Option<PathBuf>) -> Result<(), LeftAlone> {
+    unread.map_or(Ok(()), |path| Err(unread_config(&path)))
+}
+
+pub(super) fn unread_config(path: &Path) -> LeftAlone {
+    LeftAlone::new(format!(
+        "{} cannot be read, and it may say how to format this file",
+        crate::slash::path(dunce::simplified(path))
+    ))
 }
 
 pub(super) fn formatted_by(tool: &str, config: &Path, file: &Path, how: &str) -> LeftAlone {
@@ -257,8 +282,9 @@ pub(crate) fn java_style(path: &Path, configured: Option<Style>) -> Result<Style
     if let Some(style) = configured {
         return Ok(style);
     }
-    let Some((formatter, build)) = folder(path).and_then(|dir| build_of(&dir).java) else {
-        return Ok(Style::default());
+    let known = folder(path).map(|dir| build_of(&dir)).unwrap_or_default();
+    let Some((formatter, build)) = known.java else {
+        return without(known.unread).map(|()| Style::default());
     };
     match formatter {
         Java::GoogleJavaFormat(style) => Ok(style),
@@ -273,7 +299,7 @@ pub(crate) fn java_style(path: &Path, configured: Option<Style>) -> Result<Style
 
 fn sets_up_ktlint(dir: &Path) -> bool {
     dir.ancestors().any(|dir| {
-        std::fs::read_to_string(dir.join(".editorconfig")).is_ok_and(|text| {
+        rasp_write::own_text(&dir.join(".editorconfig")).is_some_and(|text| {
             text.lines()
                 .any(|line| line.trim_start().starts_with("ktlint"))
         })
@@ -284,8 +310,9 @@ pub(crate) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
     let Some(dir) = folder(path) else {
         return Ok(());
     };
-    let Some(build) = build_of(&dir).ktfmt else {
-        return Ok(());
+    let known = build_of(&dir);
+    let Some(build) = known.ktfmt else {
+        return without(known.unread);
     };
     if sets_up_ktlint(&dir) {
         return Ok(());

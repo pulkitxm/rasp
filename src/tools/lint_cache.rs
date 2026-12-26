@@ -121,10 +121,11 @@ impl Dependency {
 
     pub(crate) fn observe(path: PathBuf, content: bool) -> Self {
         let state = match std::fs::metadata(&path) {
+            Err(error) if content && !rasp_write::is_absent(&error) => State::Unsure,
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
             Ok(meta) if content && meta.is_file() => {
-                contents(&path).map_or(State::Missing, |bytes| State::of(&bytes))
+                contents(&path).map_or(State::Unsure, |bytes| State::of(&bytes))
             }
             Ok(_) => State::File,
         };

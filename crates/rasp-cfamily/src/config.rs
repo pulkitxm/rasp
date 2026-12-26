@@ -394,7 +394,7 @@ fn load_config(
     style: &mut FormatStyle,
     is_dot_h_file: bool,
 ) -> Result<Vec<u8>, Option<String>> {
-    let text = std::fs::read(path).map_err(|error| {
+    let text = rasp_write::read(path).map_err(|error| {
         Some(format!(
             "Error reading {file}: {}",
             io_error_message(&error)
@@ -430,7 +430,7 @@ pub fn folders_inherited_by(config: &Path) -> Vec<PathBuf> {
     let Some(directory) = config.parent() else {
         return Vec::new();
     };
-    let Ok(text) = std::fs::read(config) else {
+    let Some(text) = rasp_write::own_file(config) else {
         return Vec::new();
     };
     read_styles(&text, "", &llvm_style(LanguageKind::Cpp), true)
@@ -477,7 +477,7 @@ impl Search {
             let mut found = false;
             for name in [".clang-format", "_clang-format"] {
                 let config = directory.join(name);
-                if !config.is_file() {
+                if !rasp_write::is_there(&config) {
                     continue;
                 }
                 let file = config.display().to_string();

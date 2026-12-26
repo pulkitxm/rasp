@@ -12,6 +12,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{Corrected, Crashed, FileFailure, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
+use crate::fmt::LeftAlone;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -104,28 +105,44 @@ fn oldest_allowed(constraint: &str) -> Option<(u32, u32)> {
         .min()
 }
 
-fn project_php(dir: &Path) -> Option<String> {
-    dir.ancestors().find_map(|dir| {
-        let text = std::fs::read(dir.join("composer.json")).ok()?;
+fn project_php(dir: &Path) -> Result<Option<String>, LeftAlone> {
+    let mut unread = None;
+    let version = dir.ancestors().find_map(|dir| {
+        let path = dir.join("composer.json");
+        let Some(text) = rasp_write::own_file(&path) else {
+            if unread.is_none() && path.is_file() {
+                unread = Some(path);
+            }
+            return None;
+        };
         let manifest: serde_json::Value = serde_json::from_slice(&text).ok()?;
         let (major, minor) = oldest_allowed(manifest.pointer("/require/php")?.as_str()?)?;
         Some(format!("{major}.{minor}"))
+    });
+    unread.map_or(Ok(version), |path| {
+        Err(super::project_formatter::unread_config(&path))
     })
 }
 
-pub(super) fn project_version(dir: &Path, fallback: Option<&str>) -> Option<String> {
+pub(super) fn project_version(
+    dir: &Path,
+    fallback: Option<&str>,
+) -> Result<Option<String>, LeftAlone> {
     let configured = std::env::var_os("MAGO_PHP_VERSION").is_some()
-        || dir
-            .ancestors()
-            .any(|dir| CONFIG_NAMES.iter().any(|name| dir.join(name).is_file()));
+        || dir.ancestors().any(|dir| {
+            CONFIG_NAMES
+                .iter()
+                .any(|name| rasp_write::is_there(&dir.join(name)))
+        });
     if configured {
-        return None;
+        return Ok(None);
     }
-    project_php(dir).or_else(|| fallback.map(str::to_owned))
+    Ok(project_php(dir)?.or_else(|| fallback.map(str::to_owned)))
 }
 
 fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
-    project_version(dir, fallback).map_or_default(|version| {
+    let version = project_version(dir, fallback).unwrap_or_else(|_| fallback.map(str::to_owned));
+    version.map_or_default(|version| {
         vec![
             format!("--php-version={version}"),
             "--allow-unsupported-php-version".to_owned(),
@@ -137,7 +154,10 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
     file.ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
-        .find(|dir| dir.join("mago.toml").is_file() || dir.join("composer.json").is_file())
+        .find(|dir| {
+            rasp_write::is_there(&dir.join("mago.toml"))
+                || rasp_write::is_there(&dir.join("composer.json"))
+        })
         .unwrap_or(root)
         .to_path_buf()
 }
@@ -292,7 +312,7 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
             .iter()
             .filter_map(|file| {
                 let path = dir.join(file);
-                let text = std::fs::read(&path).ok()?;
+                let text = rasp_write::own_file(&path)?;
                 Some((std::fs::canonicalize(&path).ok()?, (path, text)))
             })
             .collect();
@@ -441,7 +461,8 @@ pub(super) const fn is_wide(bytes: &[u8]) -> bool {
 
 fn starts_wide(path: &Path) -> bool {
     let mut mark = [0; 2];
-    std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut mark).is_ok())
+    rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
+        .is_ok_and(|mut file| file.read_exact(&mut mark).is_ok())
         && is_wide(&mark)
 }
 

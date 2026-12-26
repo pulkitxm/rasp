@@ -648,7 +648,7 @@ impl Config {
     pub fn gem_versions_in_target(&self) -> Option<&Lockfile> {
         self.gems
             .get_or_init(|| {
-                let text = std::fs::read_to_string(lockfile_path(&self.base_dir)?).ok()?;
+                let text = rasp_write::own_utf8(Path::new(&lockfile_path(&self.base_dir)?))?;
                 let local = |gems: &Lockfile| gems.values().any(LockedGem::is_local);
                 let gems = gems::parse_lockfile(&text);
                 Some(

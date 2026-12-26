@@ -1042,23 +1042,16 @@ fn walked(paths: &[PathBuf], only: Option<&Path>) -> impl Iterator<Item = PathBu
     })
 }
 
-fn or_named(
-    entry: Result<ignore::DirEntry, ignore::Error>,
-    paths: &[PathBuf],
-) -> Option<ignore::DirEntry> {
-    entry
-        .map_err(|error| {
-            let mut inner = &error;
-            while let ignore::Error::WithDepth { err, .. } = inner {
-                inner = err;
-            }
-            if let ignore::Error::WithPath { path, .. } = inner
-                && walked(paths, Some(path)).any(|walked| walked == *path)
-            {
-                crate::skipped::walk_error(&error);
-            }
-        })
-        .ok()
+fn name(error: &ignore::Error, paths: &[PathBuf]) {
+    let mut inner = error;
+    while let ignore::Error::WithDepth { err, .. } = inner {
+        inner = err;
+    }
+    if let ignore::Error::WithPath { path, .. } = inner
+        && walked(paths, Some(path)).any(|walked| walked == *path)
+    {
+        crate::skipped::walk_error(error);
+    }
 }
 
 fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
@@ -1067,11 +1060,11 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
         if path.is_file() {
             out.push(path.clone());
         } else if path.is_dir() {
-            let walker = ignore::WalkBuilder::new(path)
-                .standard_filters(false)
-                .build();
-            let mut found: Vec<PathBuf> = walker
-                .filter_map(|entry| or_named(entry, paths))
+            let mut walk = ignore::WalkBuilder::new(path);
+            let (entries, errors) = rasp_write::walk(walk.standard_filters(false));
+            errors.iter().for_each(|error| name(error, paths));
+            let mut found: Vec<PathBuf> = entries
+                .into_iter()
                 .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
                 .map(ignore::DirEntry::into_path)
                 .filter(|p| p.extension().is_some_and(|e| e == "py"))

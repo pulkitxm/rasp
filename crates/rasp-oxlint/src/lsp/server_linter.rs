@@ -354,7 +354,7 @@ impl ServerLinterBuilder {
         extended_paths: &mut FxHashSet<PathBuf>,
         workspace_uri: Option<&str>,
     ) -> (FxHashMap<PathBuf, Config>, Vec<ClientMessage>) {
-        let config_paths = discover_configs_in_tree(root_path, base_config_path);
+        let (config_paths, unread) = discover_configs_in_tree(root_path, base_config_path);
 
         let mut loader = ConfigLoader::new(
             self.external_linter.as_ref(),
@@ -370,7 +370,15 @@ impl ServerLinterBuilder {
 
         let (configs, errors) = loader.load_discovered_with_root_dir(root_path, config_paths);
 
-        let mut client_messages = Vec::with_capacity(errors.len());
+        let mut client_messages: Vec<ClientMessage> = unread
+            .into_iter()
+            .map(|error| ClientMessage {
+                message: format!(
+                    "oxlint configs may be missing, because a folder cannot be read: {error}"
+                ),
+                r#type: MessageType::Error,
+            })
+            .collect();
         for error in errors {
             // show message to the LSP client
             client_messages.push(ClientMessage {
@@ -387,19 +395,18 @@ impl ServerLinterBuilder {
 
     #[expect(clippy::filetype_is_file)]
     fn create_ignore_glob(root_path: &Path) -> Vec<Gitignore> {
-        let walk = ignore::WalkBuilder::new(root_path)
-            .ignore(true)
-            .hidden(false)
-            .git_global(false)
-            .filter_entry(|entry| {
-                !(entry.file_name() == ".git"
-                    && entry.file_type().is_some_and(|file_type| file_type.is_dir()))
-            })
-            .build()
-            .flatten();
+        let mut walk = ignore::WalkBuilder::new(root_path);
+        walk.ignore(true).hidden(false).git_global(false).filter_entry(|entry| {
+            !(entry.file_name() == ".git"
+                && entry.file_type().is_some_and(|file_type| file_type.is_dir()))
+        });
+        let (entries, errors) = rasp_write::walk(&walk);
+        for error in errors {
+            warn!("ignore files may be missing, because a folder cannot be read: {error}");
+        }
 
         let mut gitignore_globs = vec![];
-        for entry in walk {
+        for entry in entries {
             if !entry.file_type().is_some_and(|v| v.is_file()) {
                 continue;
             }
@@ -413,7 +420,14 @@ impl ServerLinterBuilder {
             }
             if let Some(ignore_file_dir) = ignore_file_path.parent() {
                 let mut builder = ignore::gitignore::GitignoreBuilder::new(ignore_file_dir);
-                builder.add(ignore_file_path);
+                let added = rasp_write::once_a_file_is_free(|| {
+                    builder = ignore::gitignore::GitignoreBuilder::new(ignore_file_dir);
+                    let error = builder.add(ignore_file_path);
+                    error.as_ref().and_then(rasp_write::refusal_in_walk).map_or(Ok(error), Err)
+                });
+                if let Ok(Some(error)) = added {
+                    warn!("a part of {} is not used: {error}", ignore_file_path.display());
+                }
                 if let Ok(gitignore) = builder.build() {
                     gitignore_globs.push(gitignore);
                 }

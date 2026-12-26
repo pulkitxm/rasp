@@ -7,7 +7,7 @@ pub(super) struct Config {
 }
 
 fn read(path: &Path) -> Option<toml::Table> {
-    toml::from_str(&crate::engine::read_text(path).ok()?).ok()
+    toml::from_str(&rasp_write::own_text(path)?).ok()
 }
 
 pub(super) fn configs(root: &Path) -> Vec<Config> {

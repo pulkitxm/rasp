@@ -116,6 +116,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     footer::start();
+    rasp_write::on_unread(skipped::unread_config);
     let mut args = std::env::args_os();
     let command = args.nth(1);
     if command.as_ref().is_some_and(|command| command == "grep") {

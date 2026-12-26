@@ -22,12 +22,10 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
 }
 
 pub(crate) fn served_by_php(dir: &Path) -> bool {
-    dir.join("composer.json").is_file()
-        || std::fs::read_dir(dir).is_ok_and(|entries| {
-            entries
-                .flatten()
-                .any(|entry| has_extension(&entry.path(), &["php"]))
-        })
+    rasp_write::is_there(&dir.join("composer.json"))
+        || rasp_write::own_folder(dir)
+            .iter()
+            .any(|entry| has_extension(&entry.path(), &["php"]))
 }
 
 fn script_names(path: &Path) -> Vec<String> {
@@ -50,14 +48,12 @@ fn script_names(path: &Path) -> Vec<String> {
 
 impl Pages {
     pub(crate) fn read(root: &Path) -> Self {
-        let pages: Vec<_> = ignore::WalkBuilder::new(root)
-            .hidden(false)
-            .require_git(false)
-            .filter_entry(|entry| {
-                entry.file_name() != "node_modules" && entry.file_name() != ".git"
-            })
-            .build()
-            .flatten()
+        let mut walk = ignore::WalkBuilder::new(root);
+        _ = walk.hidden(false).require_git(false).filter_entry(|entry| {
+            entry.file_name() != "node_modules" && entry.file_name() != ".git"
+        });
+        let pages: Vec<_> = crate::skipped::walked(&walk)
+            .into_iter()
             .map(ignore::DirEntry::into_path)
             .filter(|path| {
                 has_extension(path, TEMPLATES)

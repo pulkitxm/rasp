@@ -84,7 +84,11 @@ fn has_build_file(root: &Path, file: &Path) -> bool {
     file.ancestors()
         .skip(1)
         .take_while(|dir| dir.starts_with(root))
-        .any(|dir| BUILD_FILES.iter().any(|name| dir.join(name).is_file()))
+        .any(|dir| {
+            BUILD_FILES
+                .iter()
+                .any(|name| rasp_write::is_there(&dir.join(name)))
+        })
 }
 
 fn source_folder(root: &Path, roots: &Roots, file: &Path) -> PathBuf {

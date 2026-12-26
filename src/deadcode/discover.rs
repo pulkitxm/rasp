@@ -20,11 +20,9 @@ fn is_manifest(lang: Lang, name: &str) -> bool {
 }
 
 pub(crate) fn has_manifest(dir: &Path, lang: Lang) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|entries| {
-        entries.flatten().any(|entry| {
-            entry.file_type().is_ok_and(|kind| !kind.is_dir())
-                && is_manifest(lang, &entry.file_name().to_string_lossy())
-        })
+    rasp_write::folder_if_allowed(dir).iter().any(|entry| {
+        entry.file_type().is_ok_and(|kind| !kind.is_dir())
+            && is_manifest(lang, &entry.file_name().to_string_lossy())
     })
 }
 
@@ -36,7 +34,8 @@ pub(crate) struct Nested {
 
 pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
     let start = base.to_path_buf();
-    let walker = ignore::WalkBuilder::new(base)
+    let mut walk = ignore::WalkBuilder::new(base);
+    _ = walk
         .add_custom_ignore_filename(".raspignore")
         .git_global(false)
         .require_git(false)
@@ -44,18 +43,10 @@ pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
             entry.depth() == 0
                 || !(entry.file_type().is_some_and(|kind| kind.is_dir())
                     && crate::engine::is_excluded_dir(&start, entry.path()))
-        })
-        .build();
+        });
     let mut found: BTreeMap<Lang, Vec<PathBuf>> = BTreeMap::new();
     let mut python_files = Vec::new();
-    for entry in walker {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => {
-                crate::skipped::walk_error(&error);
-                continue;
-            }
-        };
+    for entry in crate::skipped::walked(&walk) {
         if entry.depth() == 0 || entry.file_type().is_none_or(|kind| kind.is_dir()) {
             continue;
         }
