@@ -24,6 +24,14 @@ fn a_pattern_that_nests_without_an_end_is_refused() {
 }
 
 #[test]
+fn a_repetition_with_reversed_bounds_is_refused() {
+    for (format, is_fine) in [("a{1,2}", true), ("a{2,2}", true), ("a{2,1}", false)] {
+        let config = Config::new(&module(&todo(format), "").expect("the rules"));
+        assert_eq!(config.is_ok(), is_fine, "{format}");
+    }
+}
+
+#[test]
 fn a_pattern_that_takes_too_long_is_an_error_and_no_silence() {
     let config = Config::new(&module(&todo("(a|aa)+b(?!x)|TODO"), "").expect("the rules"));
     let config = config.expect("every rule is supported");

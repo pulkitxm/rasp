@@ -372,8 +372,17 @@ impl Translator {
         }
         let is_valid = text.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
             && text.matches(',').count() < 2
+            && !is_reversed(&text)
             && self.eat('}');
         text.push('}');
         is_valid.then_some(text)
     }
+}
+
+fn is_reversed(count: &str) -> bool {
+    let bounds = count.trim_start_matches('{').split_once(',');
+    bounds.is_some_and(|(least, most)| {
+        let (least, most) = (least.parse::<u64>(), most.parse::<u64>());
+        matches!((least, most), (Ok(least), Ok(most)) if most < least)
+    })
 }
