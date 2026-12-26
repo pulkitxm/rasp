@@ -21,6 +21,7 @@ pub(super) fn stay_offline(command: &mut Command) {
     _ = command
         .env("GOPROXY", "off")
         .env("GONOPROXY", "none")
+        .env("GONOSUMDB", "*")
         .env("GOTOOLCHAIN", "local");
 }
 

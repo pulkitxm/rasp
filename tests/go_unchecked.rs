@@ -1112,7 +1112,7 @@ fn no_go_command_may_use_the_network() {
     let tools = empty();
     let (log, asked) = (tools.path().join("log"), tools.path().join("go"));
     let script = format!(
-        "#!/bin/sh\necho \"$1 $GOPROXY $GONOPROXY $GOTOOLCHAIN\" >> '{}'\nexec '{}' \"$@\"\n",
+        "#!/bin/sh\necho \"$1 $GOPROXY $GONOPROXY $GONOSUMDB $GOTOOLCHAIN\" >> '{}'\nexec '{}' \"$@\"\n",
         log.display(),
         go.display(),
     );
@@ -1133,10 +1133,10 @@ fn no_go_command_may_use_the_network() {
     assert_eq!(
         calls,
         [
-            "env off none local",
-            "list off none local",
-            "mod off none local",
-            "vet off none local"
+            "env off none * local",
+            "list off none * local",
+            "mod off none * local",
+            "vet off none * local"
         ]
         .into()
     );
