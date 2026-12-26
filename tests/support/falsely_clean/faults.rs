@@ -135,6 +135,19 @@ fn a_report_of_pmd_without_files_is_told() {
 }
 
 #[test]
+fn a_report_of_a_tflint_plugin_without_issues_is_told() {
+    let project = project(&[
+        (
+            "main.tf",
+            b"terraform {\n  required_version = \">= 1.0\"\n}\n",
+        ),
+        (".tflint.hcl", b"plugin \"aws\" {\n  enabled = true\n}\n"),
+    ]);
+    stand_in(&project, "tflint", "echo '{\"errors\":[]}'");
+    assert_refused(&rasp(&project, &["lint"]), "tflint");
+}
+
+#[test]
 fn a_source_with_a_zero_byte_is_named() {
     let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
     for command in ["check", "spell"] {
