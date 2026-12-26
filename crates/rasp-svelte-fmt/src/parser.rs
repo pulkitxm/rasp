@@ -54,7 +54,7 @@ pub(crate) struct Parser<'a> {
 }
 
 fn is_js_space(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
+    c.is_whitespace() && c != '\u{85}' || c == '\u{feff}'
 }
 
 const MAX_NESTING: usize = 1000;
@@ -311,6 +311,9 @@ impl<'a> Parser<'a> {
         }
         let self_closing = self.eat("/");
         self.expect(">")?;
+        if self_closing && at_root && matches!(name, "script" | "style") {
+            return self.error(start, format!("Svelte allows no `/>` on a `<{name}>` here"));
+        }
         if self_closing || VOID_ELEMENTS.contains(&name) || name.starts_with('!') {
             return self.push_element(start, element);
         }
@@ -746,6 +749,9 @@ impl<'a> Parser<'a> {
             },
             "await" => {
                 let (block, branch) = await_header(code);
+                if !block.value.or(block.error).is_none_or(may_be_binding) {
+                    return self.error(start, "this await block needs a name for its result");
+                }
                 OpenKind::Await { block, branch }
             }
             "key" => OpenKind::Key(code),
@@ -802,6 +808,9 @@ impl<'a> Parser<'a> {
                     return Err(error);
                 };
                 let binding = Some(trim(binding)).filter(|binding| !binding.is_empty());
+                if !binding.is_none_or(may_be_binding) {
+                    return Err(error);
+                }
                 let children = std::mem::take(&mut open.fragment);
                 finish_branch(block, *branch, children);
                 *branch = next;
@@ -947,6 +956,10 @@ fn each_header(code: &str) -> Each<'_> {
         each.expression = trim(code.get(..end).unwrap_or_default());
     }
     each
+}
+
+fn may_be_binding(code: &str) -> bool {
+    code.starts_with(|c: char| matches!(c, '{' | '[' | '\\') || is_name(c) && !c.is_ascii_digit())
 }
 
 fn await_header(code: &str) -> (Await<'_>, Branch) {

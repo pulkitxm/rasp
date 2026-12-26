@@ -2,8 +2,7 @@ use std::collections::HashMap;
 
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_formatter_core::{
-    Condition, FormatElement, IndentWidth, Interned, LineMode, PrintMode, Tag, TagKind,
-    map_text_in_ir,
+    Condition, FormatElement, Interned, LineMode, PrintMode, Tag, TagKind, map_text_in_ir,
 };
 
 fn script_ends(text: &str) -> Vec<usize> {
@@ -22,7 +21,6 @@ fn script_ends(text: &str) -> Vec<usize> {
 
 pub(crate) fn escape_script_ends<'a>(
     allocator: &'a Allocator,
-    width: IndentWidth,
     elements: Vec<FormatElement<'a>>,
 ) -> Vec<FormatElement<'a>> {
     let elements = ArenaVec::from_iter_in(elements, &allocator);
@@ -35,7 +33,7 @@ pub(crate) fn escape_script_ends<'a>(
         for at in ends.into_iter().rev() {
             escaped.insert(at + 1, '\\');
         }
-        out.push(FormatElement::text(allocator.alloc_str(&escaped), width));
+        out.push(FormatElement::text(allocator.alloc_str(&escaped)));
         true
     })
     .into_iter()
@@ -166,6 +164,13 @@ fn is_text(element: &FormatElement<'_>, wanted: &str) -> bool {
     }
 }
 
+pub(crate) fn opens_parenthesis(elements: &[FormatElement<'_>]) -> bool {
+    elements
+        .iter()
+        .find(|element| is_code(element))
+        .is_some_and(|element| is_text(element, "("))
+}
+
 pub(crate) fn strip_semicolon(elements: &mut Vec<FormatElement<'_>>) {
     if let Some(at) = elements.iter().rposition(is_code)
         && elements
@@ -224,6 +229,7 @@ fn is_code(element: &FormatElement<'_>) -> bool {
             | FormatElement::Space
             | FormatElement::ExpandParent
             | FormatElement::LineSuffixBoundary
+            | FormatElement::LineCommentEnd
     ) && !is_comment(element)
 }
 
