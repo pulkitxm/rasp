@@ -768,3 +768,8 @@ fn a_comment_inside_the_parentheses_of_a_type_cast_stays_there() {
 fn a_comment_after_in_of_a_mapped_type_prints_above_the_union() {
     matches_prettier("mapped-type-union-comment.ts");
 }
+
+#[test]
+fn a_language_comment_in_front_of_a_longer_expression_formats_no_template() {
+    matches_prettier("embedded-language-comment.ts");
+}
