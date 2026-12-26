@@ -592,3 +592,67 @@ fn a_heredoc_that_rubocop_ends_too_early_is_named_and_left_alone() {
         assert_eq!(project.read("a.rb"), source);
     }
 }
+
+#[test]
+fn a_ruby_file_that_parses_or_is_left_out_does_not_fail_the_check() {
+    let config = "AllCops:\n  TargetRubyVersion: 3.4\n  NewCops: disable\n  Exclude:\n    - 'broken/**/*'\nMetrics/MethodLength:\n  Max: 1\n";
+    let new = "Point = Data.define(:x, :y)\n\ndef add(x, y) = Point.new(x:, y:)\n\ndef long\n  a = 1\n  b = 2\n  [a, b].map { it + 1 }\nend\n";
+    let Some(project) = Project::new(&[
+        (".rubocop.yml", config),
+        ("broken/a.rb", "class A\n"),
+        ("empty.rb", ""),
+        ("words.rb", "# é\nputs('é')"),
+        ("new.rb", new),
+        ("data.rb", "puts DATA.read\n__END__\nclass A\n"),
+    ]) else {
+        return;
+    };
+    for args in [&[][..], &["--check"]] {
+        let output = project.fmt(args);
+        assert_eq!(output.status.code(), Some(0), "{args:?} {}", told(&output));
+    }
+}
+
+#[test]
+fn only_a_comment_that_ruby_reads_names_the_encoding_of_piped_text() {
+    let config = "AllCops:\n  Exclude:\n    - left_out.rb\n";
+    let Some(project) = Project::new(&[(".rubocop.yml", config)]) else {
+        return;
+    };
+    let pipe = |name: &str, text: &str| {
+        let input = project.dir.path().join(".git/input");
+        std::fs::write(&input, text).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check", "--stdin-filepath", name])
+            .current_dir(project.dir.path())
+            .env("RASP_RUBOCOP", &project.rubocop)
+            .env_remove("GITHUB_ACTIONS")
+            .stdin(std::fs::File::open(input).unwrap())
+            .output()
+            .unwrap()
+    };
+    for (comment, is_other) in [
+        ("# encoding: iso-8859-1", true),
+        ("# vim: set fileencoding=latin1 :", true),
+        ("# a\n# coding: sjis", true),
+        ("a = 1\n# decoding: words", true),
+        ("# coding: utf-8", false),
+        ("# Encoding: UTF8-MAC", false),
+        ("# a\n# b\n# coding: sjis", false),
+    ] {
+        let text = format!("{comment}\nputs  'é'\n");
+        let output = pipe("a.rb", &text);
+        let code = if is_other { 2 } else { 1 };
+        let said = told(&output);
+        assert_eq!(output.status.code(), Some(code), "{comment}: {said}");
+        let names = said.contains("names another encoding than UTF-8");
+        assert_eq!(names, is_other, "{comment}: {said}");
+        let output = pipe("left_out.rb", &text);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{comment}: {}",
+            told(&output)
+        );
+    }
+}
