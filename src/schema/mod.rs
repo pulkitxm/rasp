@@ -1,6 +1,7 @@
 pub(crate) mod document;
 pub(crate) mod fetch;
 mod locate;
+pub(crate) mod resolve;
 pub(crate) mod zod;
 
 use std::collections::{BTreeMap, HashMap};

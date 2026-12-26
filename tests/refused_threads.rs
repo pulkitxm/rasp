@@ -346,3 +346,26 @@ fn the_linter_for_editors_names_the_threads_it_could_not_start() {
     let cause = "cannot start the threads of the server: ";
     assert_eq!(text.matches(cause).count(), 1, "{text}");
 }
+
+#[test]
+fn a_tool_that_must_be_downloaded_is_named_when_no_thread_can_look_for_its_host() {
+    let (_dir, root) = project(true);
+    std::fs::write(root.join("deploy.sh"), "if true; then\necho   1\nfi\n").unwrap();
+    for args in [&["fmt", "."][..], &["fmt", "--check", "deploy.sh"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .env("RUST_MIN_STACK", LARGER_THAN_MEMORY)
+            .env("RASP_TOOLS_DIR", root.join(".tools"))
+            .env("RASP_CACHE_DIR", root.join(".cache"))
+            .env("HTTPS_PROXY", "http://127.0.0.1:9")
+            .env("https_proxy", "http://127.0.0.1:9")
+            .env("PATH", "")
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let text = printed(&output);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
+        assert!(!text.contains("panicked"), "{args:?}: {text}");
+        assert!(text.contains("shfmt"), "{args:?}: {text}");
+    }
+}

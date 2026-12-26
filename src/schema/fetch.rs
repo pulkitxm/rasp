@@ -122,25 +122,25 @@ fn pem(roots: &[rustls::pki_types::CertificateDer<'_>]) -> String {
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
+        let config = ureq::Agent::config_builder()
             .tls_config(tls())
             .timeout_global(Some(Duration::from_secs(30)))
             .user_agent(concat!("rasp/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into()
+            .build();
+        super::resolve::agent(config)
     })
 }
 
 pub(crate) fn download_agent(timeouts: &Timeouts) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .tls_config(tls())
         .timeout_connect(Some(timeouts.connect))
         .timeout_recv_response(Some(timeouts.response))
         .timeout_per_read(Some(timeouts.stall))
         .timeout_global(Some(timeouts.total))
         .user_agent(concat!("rasp/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into()
+        .build();
+    super::resolve::agent(config)
 }
 
 pub(crate) fn download(what: &str, url: &str, limit: u64) -> Result<Vec<u8>> {

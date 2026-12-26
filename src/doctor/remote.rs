@@ -70,7 +70,7 @@ pub(crate) fn token(text: &str, options: Option<&UrlPack>) -> Result<Option<Toke
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .tls_config(crate::schema::fetch::tls())
         .timeout_connect(Some(TIMEOUTS.connect))
         .timeout_recv_response(Some(TIMEOUTS.response))
@@ -78,8 +78,8 @@ fn agent() -> ureq::Agent {
         .timeout_global(Some(TIMEOUTS.total))
         .max_redirects(0)
         .user_agent(concat!("rasp/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into()
+        .build();
+    crate::schema::resolve::agent(config)
 }
 
 const REDIRECTS: usize = 5;
