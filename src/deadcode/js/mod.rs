@@ -65,6 +65,7 @@ pub(crate) struct Analysis {
     pub(crate) files: usize,
     pub(crate) workspaces: usize,
     pub(crate) has_workspace: bool,
+    pub(crate) names: Vec<String>,
     pub(crate) notes: Vec<String>,
 }
 
@@ -203,6 +204,15 @@ fn rel_path(root: &Path, path: &Path) -> String {
 }
 
 impl Ws {
+    fn shown(&self) -> String {
+        let name = if self.name.is_empty() {
+            &self.rel
+        } else {
+            &self.name
+        };
+        name.clone()
+    }
+
     fn keeps(&self, dependency: &str) -> bool {
         self.unjudged.contains(dependency) || (self.held && self.unnamed.contains(dependency))
     }
@@ -3622,9 +3632,13 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         issues.extend(cycles(&graph));
     }
     let workspace_filter = options.workspace.as_ref().and_then(|w| {
+        let folder = match w.trim_start_matches("./").trim_end_matches('/') {
+            "" if !w.is_empty() => ".",
+            folder => folder,
+        };
         workspaces
             .iter()
-            .find(|ws| ws.name == *w || ws.rel == *w || ws.rel == w.trim_start_matches("./"))
+            .find(|ws| ws.name == *w || ws.rel == folder)
             .map(|ws| rel_path(root, &ws.dir))
     });
     let has_workspace = options.workspace.is_none() || workspace_filter.is_some();
@@ -3658,6 +3672,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         files: graph.nodes.len(),
         workspaces: workspaces.len(),
         has_workspace,
+        names: workspaces.iter().map(Ws::shown).collect(),
         notes: config.notes,
     })
 }

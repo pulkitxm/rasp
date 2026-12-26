@@ -318,6 +318,9 @@ fn analyze_python(
 }
 
 #[cfg(feature = "js")]
+const NAMES_SHOWN: usize = 10;
+
+#[cfg(feature = "js")]
 fn check_names(args: &DeadcodeArgs) -> Result<()> {
     let known = report::Kind::ALL.map(report::Kind::key);
     let include = args.include.iter().map(|kind| ("--include", kind));
@@ -383,6 +386,8 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let mut unsure = Vec::new();
     #[cfg(feature = "js")]
     let mut has_workspace = args.workspace.is_none();
+    #[cfg(feature = "js")]
+    let mut names = Vec::new();
     let mut report = Report::default();
     let mut err = rasp_write::stderr();
     if targets.is_empty() {
@@ -426,6 +431,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 {
                     let (root, analysis) = analyze_js(args, &target)?;
                     has_workspace |= analysis.has_workspace;
+                    names.extend(analysis.names);
                     for note in &analysis.notes {
                         writeln!(err, "warning: {note}")?;
                     }
@@ -498,7 +504,16 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     }
     #[cfg(feature = "js")]
     if let Some(name) = args.workspace.as_ref().filter(|_| !has_workspace) {
-        bail!("no workspace has the name or the folder `{name}`");
+        let known = match names.len() {
+            0 => "none found".to_owned(),
+            1..=NAMES_SHOWN => format!("found {}", names.join(", ")),
+            more => format!(
+                "found {} and {} more",
+                names[..NAMES_SHOWN].join(", "),
+                more - NAMES_SHOWN
+            ),
+        };
+        bail!("no workspace has the name or the folder `{name}`; {known}");
     }
     #[cfg(feature = "js")]
     if let Some(mut removals) = removals {
