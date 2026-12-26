@@ -296,8 +296,42 @@ pub(crate) fn parse_node(text: &str, json: bool) -> std::result::Result<Node, (u
     if json {
         serde_json::from_str::<Node>(text).map_err(|e| (e.line(), e.to_string()))
     } else {
-        serde_yaml_ng::from_str::<Node>(text)
+        plain_yaml(text)
+            .map(merged)
             .map_err(|e| (e.location().map_or(1, |l| l.line()), e.to_string()))
+    }
+}
+
+pub(crate) fn plain_yaml(text: &str) -> serde_yaml_ng::Result<Node> {
+    serde_yaml_ng::from_str(text)
+}
+
+fn merged(node: Node) -> Node {
+    match node {
+        Node::Map(items) => {
+            let mut own = Vec::with_capacity(items.len());
+            let mut inherited = Vec::new();
+            for (key, value) in items {
+                match (key.as_str(), merged(value)) {
+                    ("<<", Node::Map(items)) => inherited.extend(items),
+                    ("<<", Node::Seq(maps)) => {
+                        inherited.extend(maps.into_iter().flat_map(|map| match map {
+                            Node::Map(items) => items,
+                            _ => Vec::new(),
+                        }));
+                    }
+                    (_, value) => own.push((key, value)),
+                }
+            }
+            for (key, value) in inherited {
+                if !own.iter().any(|(name, _)| *name == key) {
+                    own.push((key, value));
+                }
+            }
+            Node::Map(own)
+        }
+        Node::Seq(items) => Node::Seq(items.into_iter().map(merged).collect()),
+        other => other,
     }
 }
 

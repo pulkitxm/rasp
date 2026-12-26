@@ -96,3 +96,19 @@ fn a_yaml_catalog_with_tags_is_read() {
     assert_eq!(of(&found, "parse-error"), Vec::<String>::new(), "{found:?}");
     assert_eq!(of(&found, "missing-key"), Vec::<String>::new(), "{found:?}");
 }
+
+#[test]
+fn a_yaml_merge_key_gives_its_keys() {
+    let en =
+        "en:\n  base: &base\n    ok: Good\n    no: Bad\n  page:\n    <<: *base\n    ok: Fine\n";
+    let de = "de:\n  base: &base\n    ok: Gut\n    no: Schlecht\n  page:\n    ok: Prima\n";
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        ("config/locales/en.yml", en),
+        ("config/locales/de.yml", de),
+    ]);
+    let found = check(folder.path());
+    let missing = of(&found, "missing-key");
+    assert_eq!(missing.len(), 1, "{found:?}");
+    assert!(missing[0].contains("de is missing `page.no`"), "{found:?}");
+}
