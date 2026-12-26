@@ -8,7 +8,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 const FOR_EVERYTHING_ELSE: u64 = 32 << 20;
 const FOR_EACH_THREAD: u64 = 256 << 10;
 const FOR_THE_WORK_OF_A_THREAD: u64 = 8 << 20;
-const LEAST_TO_START: u64 = 12 << 20;
+const LEAST_STACK: u64 = 12 << 20;
+const LEAST_TO_START: u64 = if cfg!(debug_assertions) { 24 } else { 12 } << 20;
 const LEAST_TO_READ: u64 = 4 << 20;
 const SMALL_FILE: u64 = 128 << 10;
 const MORE_THAN_RESERVED: u64 = 16 << 30;
@@ -215,7 +216,7 @@ fn used() -> Option<u64> {
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn stack_may_grow() -> bool {
     use nix::sys::resource::{Resource, getrlimit};
-    getrlimit(Resource::RLIMIT_STACK).is_ok_and(|(limit, _)| limit >= LEAST_TO_START)
+    getrlimit(Resource::RLIMIT_STACK).is_ok_and(|(limit, _)| limit >= LEAST_STACK)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
