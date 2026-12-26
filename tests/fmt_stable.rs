@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const CYCLE: &str = r#"case "$text" in
-  start) echo ccc ;;
-  ccc) echo bb ;;
-  bb) echo aa ;;
-  aa) echo ccc ;;
-  late) echo later ;;
-  later) echo settled ;;
+  'start)') echo 'ccc)' ;;
+  'ccc)') echo 'bb)' ;;
+  'bb)') echo 'aa)' ;;
+  'aa)') echo 'ccc)' ;;
+  'late)') echo 'later)' ;;
+  'later)') echo 'settled)' ;;
   *) echo "$text" ;;
 esac"#;
 const GROWING: &str = r#"echo "${text}x""#;
@@ -107,13 +107,13 @@ impl Project {
 fn a_second_run_changes_nothing() {
     for cached in [false, true] {
         for (from, to) in [
-            ("start\n", "aa\n"),
-            ("ccc\n", "aa\n"),
-            ("bb\n", "aa\n"),
-            ("aa\n", "aa\n"),
-            ("late\n", "settled\n"),
-            ("later\n", "settled\n"),
-            ("settled\n", "settled\n"),
+            ("start)\n", "aa)\n"),
+            ("ccc)\n", "aa)\n"),
+            ("bb)\n", "aa)\n"),
+            ("aa)\n", "aa)\n"),
+            ("late)\n", "settled)\n"),
+            ("later)\n", "settled)\n"),
+            ("settled)\n", "settled)\n"),
         ] {
             let project = Project::new(CYCLE, cached);
             project.write(from);
@@ -139,7 +139,7 @@ fn a_second_run_changes_nothing() {
 #[test]
 fn a_clean_file_takes_one_pass() {
     let project = Project::new(CYCLE, false);
-    project.write("settled\n");
+    project.write("settled)\n");
     assert_eq!(project.fmt(&["--check", "."]).0, Some(0));
     assert_eq!(project.runs(), 1);
 }
@@ -147,16 +147,16 @@ fn a_clean_file_takes_one_pass() {
 #[test]
 fn every_pass_is_cached() {
     let project = Project::new(CYCLE, true);
-    project.write("start\n");
+    project.write("start)\n");
     assert_eq!(project.fmt(&["--check", "."]).0, Some(1));
     let runs = project.runs();
     assert_eq!(runs, 4);
     assert_eq!(project.fmt(&["."]).0, Some(0));
     assert_eq!(project.fmt(&["--check", "."]).0, Some(0));
-    for text in ["ccc\n", "bb\n", "aa\n"] {
+    for text in ["ccc)\n", "bb)\n", "aa)\n"] {
         project.write(text);
         assert_eq!(project.fmt(&["."]).0, Some(0));
-        assert_eq!(project.read(), "aa\n", "from {text:?}");
+        assert_eq!(project.read(), "aa)\n", "from {text:?}");
     }
     assert_eq!(project.runs(), runs);
 }
@@ -164,10 +164,10 @@ fn every_pass_is_cached() {
 #[test]
 fn later_passes_over_text_on_stdin_are_cached() {
     let project = Project::new(CYCLE, true);
-    project.write("settled\n");
-    assert_eq!(project.stdin("late\n").0, "settled\n");
+    project.write("settled)\n");
+    assert_eq!(project.stdin("late)\n").0, "settled)\n");
     assert_eq!(project.runs(), 3);
-    assert_eq!(project.stdin("late\n").0, "settled\n");
+    assert_eq!(project.stdin("late)\n").0, "settled)\n");
     assert_eq!(project.runs(), 4);
 }
 
@@ -175,7 +175,7 @@ fn later_passes_over_text_on_stdin_are_cached() {
 fn a_file_that_never_settles_is_left_alone_with_a_warning() {
     for cached in [false, true] {
         let project = Project::new(GROWING, cached);
-        project.write("x\n");
+        project.write("x)\n");
         for args in [&["--check", "."][..], &["."], &["."], &["--check", "."]] {
             let (code, text) = project.fmt(args);
             let (expected_code, expected) = if args.contains(&"--check") {
@@ -191,10 +191,10 @@ fn a_file_that_never_settles_is_left_alone_with_a_warning() {
             };
             assert_eq!(code, expected_code, "{args:?}: {text}");
             assert!(text.contains(expected), "{args:?}: {text}");
-            assert_eq!(project.read(), "x\n");
+            assert_eq!(project.read(), "x)\n");
         }
-        let (out, err) = project.stdin("x\n");
-        assert_eq!(out, "x\n");
+        let (out, err) = project.stdin("x)\n");
+        assert_eq!(out, "x)\n");
         assert!(
             err.contains(
                 "a.rb still changes after 16 runs of its formatter, so it was left unformatted"
