@@ -387,6 +387,14 @@ mod jsx {
         if crate::deadcode::is_too_deep(source) {
             return Vec::new();
         }
+        crate::deadcode::with_room(source, || translators_of(path, source, function))
+    }
+
+    fn translators_of(
+        path: &std::path::Path,
+        source: &str,
+        function: &str,
+    ) -> Vec<super::Translator> {
         let allocator = Allocator::default();
         let source_type = SourceType::from_path(path).unwrap_or_default();
         let parsed = Parser::new(&allocator, source, source_type).parse();
@@ -408,6 +416,15 @@ mod jsx {
         if crate::deadcode::is_too_deep(source) {
             anyhow::bail!("cannot parse {}: it is nested too deeply", path.display());
         }
+        crate::deadcode::with_room(source, || candidates(path, source, attributes, ignore))
+    }
+
+    fn candidates(
+        path: &std::path::Path,
+        source: &str,
+        attributes: &[String],
+        ignore: &[regex::Regex],
+    ) -> anyhow::Result<Vec<Candidate>> {
         let allocator = Allocator::default();
         let source_type = SourceType::from_path(path).unwrap_or_default();
         let parsed = Parser::new(&allocator, source, source_type).parse();

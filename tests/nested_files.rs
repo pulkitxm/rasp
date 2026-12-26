@@ -3,6 +3,7 @@ use std::process::{Command, Stdio};
 
 const LEVELS: usize = 100_000;
 const SOUND: &str = "debugger;\n";
+const CHAINS: [&str; 6] = ["- ", "a+", "a??", "a?b:", "a=>", "a=b[c]="];
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -48,10 +49,18 @@ fn a_deep_script_does_not_end_the_check_of_the_others() {
         ("deep.jsx", "<a>"),
         ("deep.js", "typeof "),
         ("deep.js", "if(a){}else "),
+        ("deep.js", "if(a){b,c;}else "),
+        ("deep.js", "a:"),
+        ("deep.js", "a(b, c)||"),
+        ("deep.js", "a**"),
+        ("deep.js", "new "),
+        ("deep.ts", "a as "),
         ("deep.js", "a=async()=>"),
         ("deep.js", "`${"),
         ("deep.ts", "namespace a{"),
         ("deep.vue", "<script>f("),
+        ("deep.js", "a+\n"),
+        ("deep.js", "a??"),
     ] {
         let deep = open.repeat(LEVELS);
         let (_dir, root) = project(&[(name, &deep), ("sound.js", SOUND)]);
@@ -75,6 +84,8 @@ fn a_script_within_the_limit_is_checked() {
         nested("{", "}", 200),
         nested("function a(){", "}", 200),
         nested("a(()=>{", "});", 100),
+        format!("{}c;\n{SOUND}", "a +\n".repeat(5000)),
+        format!("{}c;\n{SOUND}", "b(d && e);\n".repeat(20_000)),
     ] {
         let (_dir, root) = project(&[("a.js", &text)]);
         let (code, printed) = rasp(&root, &["lint"]);
@@ -91,6 +102,7 @@ fn deep_configs_and_scripts_do_not_crash_deadcode() {
         cases.extend(json().map(|text| (name, text)));
     }
     cases.extend(["a.js", "vite.config.js"].map(|name| (name, "(".repeat(LEVELS))));
+    cases.extend(CHAINS.map(|chain| ("a.js", format!("b={}c\n", chain.repeat(LEVELS)))));
     for (name, text) in &cases {
         let mut files = vec![("package.json", manifest), (*name, text.as_str())];
         if *name != "a.js" {
@@ -99,6 +111,27 @@ fn deep_configs_and_scripts_do_not_crash_deadcode() {
         let (_dir, root) = project(&files);
         let (code, printed) = rasp(&root, &["deadcode"]);
         assert!(matches!(code, Some(0..=2)), "{name}: {code:?} {printed}");
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_script_with_a_long_chain_is_read() {
+    for part in ["a + ", "'a, b;' + ", "a(b, c) || ", "typeof "] {
+        let chain = format!("import './used';\nb = {}c;\n", part.repeat(6000));
+        let (_dir, root) = project(&[
+            ("package.json", r#"{"name":"a","main":"a.js"}"#),
+            ("a.js", &chain),
+            ("b.js", SOUND),
+            ("used.js", SOUND),
+            ("unused.js", SOUND),
+        ]);
+        let (code, printed) = rasp(&root, &["deadcode"]);
+        assert_eq!(code, Some(1), "{part}: {printed}");
+        assert!(
+            printed.contains("unused.js") && !printed.contains("/used.js"),
+            "{part}: {printed}"
+        );
     }
 }
 
@@ -125,15 +158,19 @@ fn deep_settings_are_named_when_they_cannot_be_read() {
 #[cfg(feature = "js")]
 #[test]
 fn a_deep_script_does_not_crash_the_check_of_messages() {
-    let deep = "(".repeat(LEVELS);
-    let (_dir, root) = project(&[
-        ("package.json", r#"{"dependencies":{"i18next":"1"}}"#),
-        ("locales/en.json", r#"{"a":"b"}"#),
-        ("src/deep.tsx", &deep),
-        ("src/a.tsx", "t('a');\n"),
-    ]);
-    for command in ["check", "extract"] {
-        let (code, printed) = rasp(&root, &["i18n", command]);
-        assert!(matches!(code, Some(0..=2)), "{command}: {code:?} {printed}");
+    for deep in std::iter::once("(").chain(CHAINS) {
+        let (_dir, root) = project(&[
+            ("package.json", r#"{"dependencies":{"i18next":"1"}}"#),
+            ("locales/en.json", r#"{"a":"b"}"#),
+            ("src/deep.tsx", &format!("b={}c\n", deep.repeat(LEVELS))),
+            ("src/a.tsx", "t('a');\n"),
+        ]);
+        for command in ["check", "extract"] {
+            let (code, printed) = rasp(&root, &["i18n", command]);
+            assert!(
+                matches!(code, Some(0..=2)),
+                "{command} {deep}: {code:?} {printed}"
+            );
+        }
     }
 }

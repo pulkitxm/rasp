@@ -8,12 +8,14 @@ use oxc_span::{GetSpan as _, SourceType};
 use regex::Regex;
 
 use super::parse::{pattern_length, quoted_length, starts_pattern};
+use crate::fmt::depth::{count, is_script_deeper_than, needs_room};
 
 const OPEN: &str = "<script";
 const CLOSE: &str = "</script";
 const MOST_READ_TWICE: usize = 4 * 1024 * 1024;
 const MOST_OF_A_LINE: usize = 1024;
 const DEEPEST: usize = 1000;
+const LONGEST_CHAIN: usize = 50_000;
 
 type Range = (usize, usize);
 
@@ -449,11 +451,21 @@ pub(super) fn stops_early(ret: &ParserReturn<'_>, text: &str) -> bool {
 
 pub(crate) fn is_too_deep(text: &str) -> bool {
     let bytes = text.as_bytes();
-    let opening = |byte: &&u8| matches!(byte, b'(' | b'[' | b'{' | b'<');
-    bytes.iter().filter(opening).count() > DEEPEST
+    let opens = |byte| matches!(byte, b'(' | b'[' | b'{' | b'<');
+    let has_many = count(bytes, opens) > DEEPEST;
+    has_many
         && [true, false]
             .into_iter()
             .all(|skips| nests_too_deep(bytes, skips))
+        || is_script_deeper_than(text, LONGEST_CHAIN)
+}
+
+pub(crate) fn with_room<T: Send>(text: &str, read: impl Fn() -> T + Sync) -> T {
+    if needs_room(text) {
+        crate::fmt::on_large_stack(&read).unwrap_or_else(|_| read())
+    } else {
+        read()
+    }
 }
 
 fn nests_too_deep(bytes: &[u8], skips: bool) -> bool {
