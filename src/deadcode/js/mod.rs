@@ -2530,6 +2530,26 @@ fn is_referenced(ws: &Ws, dependency: &str, visited: &mut BTreeSet<String>) -> b
     hosts.iter().any(|h| is_referenced(ws, h, visited))
 }
 
+fn is_type_export(nodes: &[Node], file: usize, name: &str, depth: u8) -> bool {
+    let Some(node) = nodes.get(file).filter(|_| depth < REEXPORTS) else {
+        return false;
+    };
+    if let Some(export) = node.module.exports.iter().find(|e| e.name == name) {
+        return export.kind.is_type() || export.kind == ExportKind::Enum;
+    }
+    let targets = node.module.reexports.iter().zip(&node.reexport_targets);
+    targets.into_iter().any(|(reexport, target)| {
+        let name = match &reexport.kind {
+            ReExportKind::Named { imported, exported } if exported == name => imported,
+            ReExportKind::Star => name,
+            _ => return false,
+        };
+        matches!(target, Target::File(to) if is_type_export(nodes, *to, name, depth + 1))
+    })
+}
+
+const REEXPORTS: u8 = 20;
+
 fn kept_exports(graph: &Graph<'_>, from: usize) -> HashSet<(PathBuf, String)> {
     let mut out = HashSet::new();
     let mut keep = |target: &Target, name: &str| {
@@ -3282,7 +3302,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 {
                     continue;
                 }
-                let is_type = export.kind.is_type();
+                let is_type = export.kind.is_type() || export.kind == ExportKind::Enum;
                 let (kind, namespace) = if used.namespace_all {
                     (
                         if is_type {
@@ -3327,14 +3347,20 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         if !is_entry && !used.all {
             for reexport in &node.module.reexports {
                 let exported = match &reexport.kind {
-                    ReExportKind::Named { imported, exported } if imported != exported => exported,
-                    ReExportKind::Namespace { exported } => exported,
-                    ReExportKind::Named { .. } | ReExportKind::Star => continue,
+                    ReExportKind::Named { exported, .. } | ReExportKind::Namespace { exported } => {
+                        exported
+                    }
+                    ReExportKind::Star => continue,
                 };
                 if used.names.contains_key(exported) {
                     continue;
                 }
-                let kind = match (used.namespace_all, reexport.typed) {
+                let typed = reexport.typed || is_type_export(&graph.nodes, index, exported, 0);
+                let here = node.module.local.get(exported);
+                if here.is_some_and(|u| u.typed || (in_file || typed) && u.whole) {
+                    continue;
+                }
+                let kind = match (used.namespace_all, typed) {
                     (true, true) => Kind::NsTypes,
                     (true, false) => Kind::NsExports,
                     (false, true) => Kind::Types,
