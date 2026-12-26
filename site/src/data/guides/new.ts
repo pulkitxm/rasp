@@ -75,10 +75,10 @@ const guide: CommandGuide = {
       blocks: [
         "rasp prints the package name and directory, every file it wrote, and what it did with the workspace config:",
         {
-          code: "created @acme/icons in packages/icons\n  packages/icons/package.json\n  packages/icons/tsconfig.json\n  packages/icons/src/index.ts\npackages/icons is already covered by the workspace globs",
+          code: "created @acme/icons in packages/icons\n  packages/icons/package.json\n  packages/icons/tsconfig.json\n  packages/icons/src/index.ts\npackages/icons is already covered by the workspace globs\nCreated 3 files in 10ms",
         },
         {
-          code: "created @acme/docs in tools/docs\n  tools/docs/package.json\n  tools/docs/tsconfig.json\n  tools/docs/src/index.ts\nadded tools/docs to pnpm-workspace.yaml",
+          code: "created @acme/docs in tools/docs\n  tools/docs/package.json\n  tools/docs/tsconfig.json\n  tools/docs/src/index.ts\nadded tools/docs to pnpm-workspace.yaml\nCreated 3 files in 10ms",
         },
         "The exit code is `0` on success and `2` on any error, such as a duplicate name, a non-empty directory or a workspace that does not match the template.",
       ],

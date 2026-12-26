@@ -81,7 +81,7 @@ pub(crate) struct DoctorArgs {
     #[arg(
         long = "pack",
         value_name = "SPEC",
-        help = "Rule pack to use, repeatable: an official pack like rasp/strict@^1 or a path to a .json or .yaml pack; replaces [doctor] packs"
+        help = "Rule pack to use, repeatable: an official pack like rasp/strict@^1, a path to a .json or .yaml pack or an https URL; replaces [doctor] packs"
     )]
     packs: Vec<String>,
     #[arg(

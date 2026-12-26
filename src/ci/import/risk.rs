@@ -739,7 +739,8 @@ impl Project {
     }
 
     #[cfg(not(unix))]
-    fn can_run(&self, _name: &str) -> bool {
+    #[expect(clippy::unused_self, reason = "it is needed on Unix")]
+    const fn can_run(&self, _name: &str) -> bool {
         true
     }
 

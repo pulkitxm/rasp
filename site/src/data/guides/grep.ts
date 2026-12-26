@@ -209,7 +209,7 @@ const guide: CommandGuide = {
           ],
         },
         { code: "--smart-case\n--glob=!*.min.js\n--max-columns=200" },
-        "With that file saved as `~/.config/ripgreprc` and `RIPGREP_CONFIG_PATH` set to its path, every `rasp grep` run uses smart case, skips minified files and trims very long lines.",
+        "With that file saved as `~/.config/ripgreprc` and `RIPGREP_CONFIG_PATH` set to its path, every `rasp grep` run uses smart case, skips minified files and leaves out very long lines.",
       ],
     },
     {
@@ -303,7 +303,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp grep` replaces `rg`. It runs ripgrep 16.0.0's search engine and flag parser, and CI runs a parity suite that executes the real ripgrep 16.0.0 release on the same fixtures and compares the output byte for byte. The fixtures cover ignore files at every level, hidden and binary files, Unicode, CRLF and NUL data, multiline, context, replacement, sorting, JSON output and file size filters.",
-        "The single intended difference is `.raspignore`. Where ripgrep reads `.rgignore`, `rasp grep` reads both `.rgignore` and `.raspignore`. If you need ripgrep's exact file set, pass `--no-ignore-dot` together with an `.ignore` file, or remove the `.raspignore` entries you do not want.",
+        "The single intended difference is `.raspignore`. Where ripgrep reads `.rgignore`, `rasp grep` reads both `.rgignore` and `.raspignore`. If you need ripgrep's exact file set, pass `--no-ignore-dot` and add your own ignore files back, as in `--no-ignore-dot --ignore-file .ignore`, or remove the `.raspignore` entries you do not want.",
       ],
     },
     {

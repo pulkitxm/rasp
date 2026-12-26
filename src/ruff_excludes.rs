@@ -234,6 +234,10 @@ impl ConfigurationTransformer for Plain {
     }
 }
 
+fn config_in(dir: &Path) -> Result<Option<PathBuf>> {
+    ruff::once_a_file_is_free(|| settings_toml(dir))
+}
+
 fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf]) -> HashSet<&'a Path> {
     let mut starts: HashSet<&Path> = HashSet::new();
     for target in targets.iter().filter(|target| target.starts_with(root)) {
@@ -253,7 +257,7 @@ fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf]) -> HashSet<&'a Path>
                 .find(|dir| {
                     *known
                         .entry(dir)
-                        .or_insert_with(|| !matches!(settings_toml(dir), Ok(None)))
+                        .or_insert_with(|| !matches!(config_in(dir), Ok(None)))
                 })
         })
         .collect()
@@ -272,10 +276,11 @@ fn unreadable_configs<'p>(
         .chain(configured_dirs(root, targets))
         .collect();
     let unreadable = |dir: &Path| {
-        let error = match settings_toml(dir) {
+        let error = match config_in(dir) {
             Ok(None) => return None,
             Ok(Some(config)) => {
-                resolve_scoped_settings(&config, &Plain, ConfigurationOrigin::Ancestor, None)
+                let origin = ConfigurationOrigin::Ancestor;
+                ruff::once_a_file_is_free(|| resolve_scoped_settings(&config, &Plain, origin, None))
                     .err()?
             }
             Err(error) => error,

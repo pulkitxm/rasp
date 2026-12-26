@@ -28,6 +28,7 @@ check     225 files, 36.3 KiB
 fmt       11 files, 2.0 KiB
 spell     207 files, 46.9 KiB
 total     443 files, 85.3 KiB
+limit     1.0 GiB, all projects use 85.3 KiB; set RASP_CACHE_MAX_SIZE to change it
 Measured the cache in 3ms`;
 ---
 
@@ -69,7 +70,8 @@ Measured the cache in 3ms`;
         <td>Rechecking files that did not change</td>
         <td>
           <code>rasp check</code>, <code>rasp spell</code>,{" "}
-          <code>rasp fmt</code> and the i18n usage scan
+          <code>rasp fmt</code>, eight linters of <code>rasp lint</code> and the
+          i18n usage scan
         </td>
         <td>
           <code>~/.cache/rasp/results</code>
@@ -123,8 +125,8 @@ Measured the cache in 3ms`;
   </p>
   <p>
     Files are handed to the official tools many at a time, split over the CPU
-    cores: ktlint, mago, <code>dart format</code> and google-java-format start
-    once for a batch of files, not once for each. When a batch runs past a{" "}
+    cores: ktlint, mago and google-java-format start once for a batch of files,
+    not once for each. When a batch runs past a{" "}
     <a href="/docs/configuration/#limits">limit</a>, its files are tried again
     alone or in smaller batches, so the others keep their result.
     <code>RASP_LINT_JOBS</code> counts tools, not these processes. Java starts
@@ -198,14 +200,14 @@ rasp check src/payments`}</code></pre>
       lines would change, for the languages rasp formats in process, and for
       files formatted by a downloaded or toolchain tool such as shfmt, and for
       Rust, their formatted text too, keyed by the tool's version, its config
-      files and the environment variables it reads. Python, SQL and Go files,
-      Ruby files that the built-in cops format and runs with{" "}
-      <code>--range</code> are not cached yet.
+      files and the environment variables it reads. Python, SQL, Go, Terraform
+      and Protocol Buffers files, Ruby files that the built-in cops format and
+      runs with <code>--range</code> are not cached yet.
     </li>
     <li>
       <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
-      Checkstyle, PMD, actionlint and lychee for each file, except online link
-      checks. See{" "}
+      Checkstyle, PMD, clang-tidy, actionlint and lychee for each file, except
+      online link checks. See{" "}
       <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a> for
       what each result depends on.
     </li>

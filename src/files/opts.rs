@@ -468,7 +468,7 @@ Amount of time in milliseconds to buffer, before streaming the search results to
         value_name = "separator",
         hide_short_help = true,
         help = "Set path separator when printing file paths",
-        long_help = "Set the path separator to use when printing file paths. The default is the OS-specific separator ('/' on Unix, '\\' on Windows)."
+        long_help = "Set the path separator to use when printing file paths. The default is '/', on Windows too."
     )]
     pub(crate) path_separator: Option<String>,
 

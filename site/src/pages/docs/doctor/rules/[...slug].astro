@@ -33,6 +33,9 @@ const article = (label: string) => (/^[aeiou]/i.test(label) ? "An" : "A");
 const nativeRule =
   rule?.engine === "rasp" &&
   reference.rules.some((native) => native.id === rule.id);
+const isOff = rule?.settings.every(
+  (setting: { level: string }) => setting.level === "off",
+);
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 ---
 
@@ -40,7 +43,7 @@ const json = (value: unknown) => JSON.stringify(value, null, 2);
   <Docs
     title={rule.id}
     seoTitle={`rasp doctor ${rule.id} rule`}
-    description={`${rule.hint ?? rule.message ?? `The ${rule.id} rule`}. Which rasp doctor packs turn on ${rule.id}, at what level and with which options.`}
+    description={`${rule.hint ?? rule.message ?? `The ${rule.id} rule`}. Which rasp doctor packs set ${rule.id}, at what level and with which options.`}
     parents={[
       { label: "Project health", href: "/docs/doctor/" },
       { label: "Doctor rules", href: "/docs/doctor/rules/" },
@@ -50,7 +53,7 @@ const json = (value: unknown) => JSON.stringify(value, null, 2);
     <p class="lead">
       {rule.hint ??
         rule.message ??
-        `${article(engineLabels[rule.engine])} ${engineLabels[rule.engine]} that rasp doctor runs.`}
+        `${article(engineLabels[rule.engine])} ${engineLabels[rule.engine]} that rasp doctor ${isOff ? "keeps off" : "runs"}.`}
     </p>
     <dl class="facts" data-pagefind-ignore>
       <div>
@@ -134,13 +137,17 @@ const json = (value: unknown) => JSON.stringify(value, null, 2);
 ) : (
   <Docs
     title="Doctor rules"
-    description={`The ${doctor.rules.length} rules the rasp doctor packs turn on, by category, with the level each pack sets.`}
+    description={`The ${doctor.rules.length} rules the rasp doctor packs name, by category, with the level each pack sets.`}
     parents={[{ label: "Project health", href: "/docs/doctor/" }]}
   >
     <h1>Doctor rules</h1>
     <p class="lead">
       The {doctor.rules.length} rules that the latest version of each rasp
-      doctor pack turns on, by category, with the level each pack sets.
+      doctor pack names, by category, with the level each pack sets.{" "}
+      <code>off</code> means that the pack keeps the rule off.{" "}
+      <code>rasp/strict</code> also turns on the other rules in the{" "}
+      <code>correctness</code> category of oxlint and, with{" "}
+      <code>ruff/ALL</code>, most rules of ruff.
     </p>
     <ul>
       {doctor.packs.map((pack) => (

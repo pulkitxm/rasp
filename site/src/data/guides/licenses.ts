@@ -15,7 +15,7 @@ const guide: CommandGuide = {
       title: "How it works",
       blocks: [
         "The command prints the file `LICENSE` and then the file `THIRD-PARTY-LICENSES.txt` of the release the binary was built from. Every release archive and package carries the same two files. It reads no project and no configuration, and needs no network.",
-        "A summary of the same information, one line per project and crate, is on the [Licenses](/docs/licenses/) page.",
+        "A summary of the same information, with every project and crate and its license, is on the [Licenses](/docs/licenses/) page.",
       ],
     },
     {

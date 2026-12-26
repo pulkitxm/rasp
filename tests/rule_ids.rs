@@ -67,6 +67,30 @@ fn explain_suggests_the_closest_id() {
 }
 
 #[test]
+fn explain_names_a_comment_only_where_one_works() {
+    let dir = project(&[]);
+    for id in ["max-lines", "secrets"] {
+        let run = rasp(dir.path(), &["explain", id]);
+        assert!(
+            run.stdout.contains(&format!(
+                "Suppress one line with a `rasp-ignore {id}` comment."
+            )),
+            "{}",
+            run.stdout
+        );
+    }
+    for id in ["max-file-size", "lockfile-conflict"] {
+        let run = rasp(dir.path(), &["explain", id]);
+        assert!(
+            run.stdout.contains("A comment cannot suppress this rule."),
+            "{}",
+            run.stdout
+        );
+        assert!(!run.stdout.contains("rasp-ignore"), "{}", run.stdout);
+    }
+}
+
+#[test]
 fn an_unknown_id_in_rules_fails_loudly() {
     let run = check(
         &[

@@ -21,7 +21,7 @@ const areas = [
       [
         "rasp lint",
         "/docs/commands/lint/",
-        "Lints every language with one command and one exit code. Python and JavaScript findings keep ruff's and oxlint's output.",
+        "Lints every language with one command and one exit code. Python and JavaScript findings are the ones ruff and oxlint report.",
         "oxlint and most ESLint setups, ruff, Flake8, ShellCheck, hadolint, actionlint, SwiftLint",
       ],
       [
@@ -39,7 +39,7 @@ const areas = [
       [
         "rasp watch",
         "/docs/commands/watch/",
-        "Checks, lints and optionally fixes what changed, and what depends on it, after every save.",
+        "Checks and lints what changed, and what depends on it, after every save, and fixes and formats it when you ask for that.",
         "ruff check --watch, eslint-watch, bacon",
       ],
     ],
@@ -143,7 +143,7 @@ const faq = [
   {
     question: "Do I need Node.js or Python installed?",
     answer:
-      "No, not for the languages whose engines are compiled in: JavaScript, TypeScript, JSX, Vue, Astro, Svelte, HTML, CSS, JSON, YAML, TOML, GraphQL, Markdown, MDX, Python, Ruby, SQL and Swift, and for formatting Rust, Go and Dart. PHP is formatted without a download too. Some languages run on the official tool at a pinned version, which rasp downloads once and verifies. A few use the toolchain you already have, such as cargo clippy for Rust and go vet for Go. Without Go, rasp still runs the vet checks that need no types.",
+      "No, not for the languages whose engines are compiled in: JavaScript, TypeScript, JSX, Vue, Astro, Svelte, HTML, CSS, JSON, YAML, TOML, GraphQL, Markdown, MDX, Python, Ruby, SQL, Swift, Terraform and Protocol Buffers, and for formatting Rust, Go, Dart, C, C++ and PHP. Some languages run on the official tool at a pinned version, which rasp downloads once and verifies. A few use the toolchain you already have, such as cargo clippy for Rust and go vet for Go. Without Go, rasp still runs the vet checks that need no types.",
   },
   {
     question: "Do my existing configs keep working?",
@@ -217,8 +217,9 @@ const faq = [
     <li>
       <strong>One binary.</strong> rasp is written in Rust and ships as a single
       executable for Linux, macOS and Windows. The engines for web languages,
-      Python, SQL, search, spelling and line counting are compiled into it, and
-      so is the PHP formatter.
+      Python, Ruby, SQL, Swift, Terraform, search, spelling and line counting
+      are compiled into it, and so are more formatters, such as those for Rust,
+      Go and PHP.
     </li>
     <li>
       <strong>One config file.</strong> Everything lives in{" "}
@@ -234,8 +235,9 @@ const faq = [
     </li>
     <li>
       <strong>Compatible, not new.</strong> Where a language already has a
-      standard tool, rasp runs that tool's engine or the tool itself at a pinned
-      version, so the result matches what your team gets today.
+      standard tool, rasp runs that tool's engine, a port of it or the tool
+      itself at a pinned version, so the result matches what your team gets
+      today.
     </li>
   </ul>
 
@@ -547,7 +549,8 @@ const faq = [
         </td>
         <td>
           Hooks and an MCP server for Claude Code, Codex, Cursor, Gemini CLI,
-          Windsurf, Cline, Zed and GitHub Copilot
+          Windsurf, Cline, GitHub Copilot and Qwen Code, and the MCP server for
+          Zed and opencode
         </td>
       </tr>
     </tbody>

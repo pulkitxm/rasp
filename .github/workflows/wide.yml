@@ -26,3 +26,4 @@ jobs:
       shards: 128
       minutes: 150
       online: true
+      parallel: 6

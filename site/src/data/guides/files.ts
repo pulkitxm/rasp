@@ -252,7 +252,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`1`",
-                "An error, such as an invalid regex, or no results with `--quiet`.",
+                "An error, such as an invalid regex, a command of `--exec` or `--exec-batch` that failed, or no results with `--quiet`.",
               ],
               ["`2`", "An unknown flag or a bad argument."],
             ],

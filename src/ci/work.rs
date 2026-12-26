@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Result, bail};
 use sha2::{Digest as _, Sha256};
 
+use crate::child::random;
 use crate::hooks::git;
 use crate::style::plural;
 
@@ -322,7 +323,7 @@ impl Work {
         new.extend(listed(&top, &folders, &others).ok()?);
         let cache = git::git_path(&top, COPIES).ok()?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-        let folder = cache.join(format!("{:015}-{}", now.as_millis(), std::process::id()));
+        let folder = cache.join(format!("{:015}-{:016x}", now.as_millis(), random()));
         std::fs::create_dir_all(&cache).ok()?;
         prune(&cache);
         let is_new = |name: &String| !changed.contains(name);

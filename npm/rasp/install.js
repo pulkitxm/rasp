@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { randomUUID } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const { binaryPath } = require("./platform.js");
 
@@ -13,7 +14,7 @@ function linkNativeBinary() {
   execFileSync(binary, ["--version"], { stdio: "ignore" });
   const binDir = fs.realpathSync(path.join(__dirname, "bin"));
   const shim = path.join(binDir, "rasp");
-  const staged = `${shim}.${process.pid}`;
+  const staged = `${shim}.${randomUUID()}`;
   fs.symlinkSync(path.relative(binDir, binary), staged);
   try {
     fs.renameSync(staged, shim);

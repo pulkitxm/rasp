@@ -1,6 +1,8 @@
 /// This file is mostly copied from `tower-lsp-server` crate.
 /// https://github.com/tower-lsp-community/ls-types/blob/a6feea6c723b3314d80c69e66b452978f62f6afb/src/uri.rs
 /// The current version does not support this util functions anymore.
+#[cfg(windows)]
+use cow_utils::CowUtils;
 use percent_encoding::AsciiSet;
 use std::{
     borrow::Cow,
@@ -29,7 +31,7 @@ const ASCII_SET: AsciiSet =
 fn strict_canonicalize<P: AsRef<Path>>(path: P) -> std::io::Result<PathBuf> {
     use std::io;
 
-    fn impl_(path: PathBuf) -> std::io::Result<PathBuf> {
+    fn impl_(path: &Path) -> std::io::Result<PathBuf> {
         let head = path.components().next().ok_or(io::Error::other("empty path"))?;
         let disk_;
         let head = if let std::path::Component::Prefix(prefix) = head {
@@ -49,7 +51,7 @@ fn strict_canonicalize<P: AsRef<Path>>(path: P) -> std::io::Result<PathBuf> {
     }
 
     let canon = std::fs::canonicalize(path)?;
-    impl_(canon)
+    impl_(&canon)
 }
 
 #[cfg(windows)]
@@ -59,7 +61,7 @@ fn capitalize_drive_letter(path: &str) -> String {
         let mut chars = path.chars();
         let drive_letter = chars.next().unwrap().to_ascii_uppercase();
         let rest: String = chars.collect();
-        format!("{}{}", drive_letter, rest)
+        format!("{drive_letter}{rest}")
     } else {
         path.to_string()
     }
@@ -129,7 +131,7 @@ pub fn file_path_to_uri<A: AsRef<Path>>(path: A) -> Option<Uri> {
         format!(
             "file:///{}",
             percent_encoding::utf8_percent_encode(
-                &capitalize_drive_letter(&fragment.to_string_lossy().replace('\\', "/")),
+                &capitalize_drive_letter(&fragment.to_string_lossy().cow_replace('\\', "/")),
                 &ASCII_SET
             )
         )

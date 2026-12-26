@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
+#[path = "support/running.rs"]
+mod running;
 #[path = "support/time_limit.rs"]
 mod time_limit;
 
@@ -1127,6 +1129,8 @@ fn a_program_that_keeps_naming_the_folder_does_not_hold_rasp_back() {
     let output = site.audit(&[]);
     let took = started.elapsed();
     let pid = std::fs::read_to_string(site.root().join("log.stays")).unwrap();
+    let log = site.root().join("log").display().to_string();
+    assert!(running::runs(&pid, &[&log]), "it outlived rasp");
     let ended = Command::new("kill").arg(pid.trim()).status().unwrap();
     assert!(ended.success(), "it outlived rasp");
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));

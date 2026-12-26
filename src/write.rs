@@ -170,7 +170,7 @@ pub(crate) fn update_and(
     path: &Path,
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
-    written: impl FnOnce(),
+    written: impl Fn(),
 ) -> io::Result<()> {
     crate::child::watch_signals();
     rasp_write::update_and(path, read, contents, written)

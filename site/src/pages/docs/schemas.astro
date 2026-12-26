@@ -207,8 +207,9 @@ tasks = ["check", "schema"]`}</code></pre>
     is not followed.
   </p>
   <p>
-    A file with no schema is skipped. If you named it on the command line, you
-    get a <code>schema-missing</code> warning instead.
+    A file with no schema is skipped. If you named it, or a folder that holds
+    it, on the command line, you get a <code>schema-missing</code> warning
+    instead.
   </p>
 
   <h2>Which files are read</h2>
@@ -532,7 +533,9 @@ schema = "https://json.schemastore.org/github-workflow.json"`}</code></pre>
           <code>schema-missing</code>
         </td>
         <td>warning</td>
-        <td>A file you named that no schema covers.</td>
+        <td>
+          A file that you named, or in a folder you named, without a schema.
+        </td>
       </tr>
     </tbody>
   </table>

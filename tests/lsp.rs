@@ -1,9 +1,14 @@
 #[path = "lsp/client.rs"]
 mod client;
+#[cfg(unix)]
+#[path = "support/running.rs"]
+mod running;
 
 use std::path::Path;
 
 use client::{Client, apply, apply_as, cli, everywhere, modern, project, slice, uri};
+#[cfg(unix)]
+use running::runs;
 use serde_json::{Value, json};
 
 const MARK: char = '\u{feff}';
@@ -1015,16 +1020,6 @@ fn a_mark_that_no_edit_reaches_is_not_offered_as_a_fix() {
 }
 
 #[cfg(unix)]
-fn is_running(pid: &str) -> bool {
-    let output = std::process::Command::new("ps")
-        .args(["-o", "stat=", "-p", pid.trim()])
-        .output()
-        .unwrap();
-    let state = String::from_utf8(output.stdout).unwrap();
-    !state.trim().is_empty() && !state.trim().starts_with('Z')
-}
-
-#[cfg(unix)]
 fn until(what: &str, is_so: impl Fn() -> bool) {
     for _ in 0..6000 {
         if is_so() {
@@ -1195,7 +1190,8 @@ fn a_tool_that_reads_the_whole_project_ends_with_its_run_and_leaves_nothing() {
         let running = || {
             let pids = started();
             let pids = pids.split_whitespace();
-            pids.filter(|pid| is_running(pid)).count()
+            let ours = [tools.path().to_str().unwrap(), "sleep 600"];
+            pids.filter(|pid| runs(pid, &ours)).count()
         };
         let cache = tools.path().join("cache");
         let mut client = Client::start_with(
@@ -1333,7 +1329,8 @@ fn cancelling_a_format_ends_the_tool_it_started() {
     assert!(pid.ends_with('\n'), "the formatter never started");
     client.tell("$/cancelRequest", &json!({ "id": id }));
     assert_eq!(client.finish(id).unwrap_err()["code"], -32800);
-    until("the formatter still runs", || !is_running(&pid));
+    let ours = [tools.path().to_str().unwrap(), "sleep 600"];
+    until("the formatter still runs", || !runs(&pid, &ours));
 }
 
 #[test]
@@ -2046,7 +2043,8 @@ fn a_type_aware_run_ends_with_the_text_it_was_started_for() {
     std::fs::write(&tool, script).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     let started = || std::fs::read_to_string(&log).unwrap_or_default();
-    let running = || started().lines().filter(|pid| is_running(pid)).count();
+    let ours = [tools.path().to_str().unwrap(), "sleep 600"];
+    let running = || started().lines().filter(|pid| runs(pid, &ours)).count();
     let mut client = Client::start_with(dir.path(), &json!({}), &[("OXLINT_TSGOLINT_PATH", &tool)]);
     client.open(&path, "f();\n");
     for run in 1..=3 {

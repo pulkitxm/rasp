@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 use tempfile::{NamedTempFile, TempPath};
 
 pub use crate::address_space::{claim_stack, has_space_for};
-pub use crate::free::{once_a_file_is_free, once_a_program_can_start};
+pub use crate::free::{once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_walk};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
@@ -270,13 +270,15 @@ pub fn update_and(
     path: &Path,
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
-    written: impl FnOnce(),
+    written: impl Fn(),
 ) -> io::Result<()> {
-    let read = Some(read.as_ref());
-    undivided(|| {
-        _ = put_now(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)?;
-        written();
-        Ok(())
+    let (read, contents) = (Some(read.as_ref()), contents.as_ref());
+    once_a_file_is_free(|| {
+        undivided(|| {
+            _ = put_now(&Rooms::default(), path, read, contents, EVERY_NAME)?;
+            written();
+            Ok(())
+        })
     })
     .inspect_err(|_| note_unsaved(path))
 }

@@ -173,7 +173,6 @@ const fn can_run(_path: &Path) -> bool {
     false
 }
 
-#[cfg(unix)]
 type Stamp = [i64; 7];
 
 #[cfg(unix)]
@@ -193,9 +192,6 @@ fn stamp(path: &Path) -> Option<Stamp> {
         meta.ctime_nsec(),
     ])
 }
-
-#[cfg(not(unix))]
-type Stamp = ();
 
 #[cfg(not(unix))]
 const fn stamp(_path: &Path) -> Option<Stamp> {

@@ -6,6 +6,24 @@ fn lint_help_lists_the_flags_rasp_adds_to_ruff() {
     let help = String::from_utf8_lossy(&output.stdout);
     assert!(help.contains("--explain <RULE>"), "{help}");
     assert!(help.contains("--online"), "{help}");
+    assert!(help.contains("--deny-warnings"), "{help}");
+    assert!(help.contains("--max-warnings"), "{help}");
+    assert!(!help.contains("RUFF_OUTPUT_FORMAT"), "{help}");
+    assert_eq!(output.status.code(), Some(0), "{help}");
+}
+
+#[test]
+fn fmt_help_says_which_ranges_work() {
+    let output = run_in_python_repo(&["fmt", "--help"]);
+    let help = String::from_utf8_lossy(&output.stdout);
+    for flag in [
+        "--range <RANGE>",
+        "--range-start <BYTE>",
+        "--range-end <BYTE>",
+    ] {
+        assert!(help.contains(flag), "{flag}: {help}");
+    }
+    assert!(!help.contains("--range=-3"), "{help}");
     assert_eq!(output.status.code(), Some(0), "{help}");
 }
 

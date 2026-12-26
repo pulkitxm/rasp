@@ -272,7 +272,7 @@ jobs:
           PROBE: ${{ matrix.probe }}
           SCRIPT: ${{ matrix.script }}
           ROUTE: ${{ matrix.route }}
-          MINUTES: ${{ matrix.minutes || 10 }}
+          MINUTES: 10
           GITHUB_TOKEN: ${{ github.token }}
           PROTO_PLUGIN: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.event.pull_request.head.sha || github.sha }}/packaging/proto.toml
         run: |

@@ -1,6 +1,11 @@
 mod random;
 #[cfg(unix)]
+#[path = "../support/running.rs"]
+mod running;
+#[cfg(unix)]
 mod unix;
+#[cfg(unix)]
+mod unseen_states;
 mod watching;
 
 use std::time::Duration;
@@ -237,7 +242,7 @@ fn fixes_and_formatting_do_not_start_another_run() {
 
     project.write("a.js", "var a   = 'x'  \r\nexport {a}   \n\n\n\n");
     project.write("b.py", "import os\nx   =  1   \n");
-    let summaries = watch.quiet(SILENCE);
+    let summaries = watch.next_and_quiet(SILENCE);
     let most = if cfg!(target_os = "linux") { 6 } else { 9 };
     assert!(
         (1..=most).contains(&summaries.len()),
@@ -283,7 +288,7 @@ fn files_that_a_config_above_excludes_are_not_rewritten() {
     let messy = "import os\nx   =  1\n";
     project.write("kept/a.py", messy);
     project.write("b.py", messy);
-    let summaries = watch.quiet(SILENCE);
+    let summaries = watch.next_and_quiet(SILENCE);
     assert!(!summaries.is_empty());
     assert!(!watch.seen.concat().contains("kept/a.py"), "{summaries:?}");
     assert_eq!(project.read("b.py"), "x = 1\n");
@@ -316,7 +321,7 @@ fn a_file_that_a_fix_must_leave_alone_is_not_rewritten() {
     let messy = "export   const a=1  \n\n\n";
     project.write("kept.js", messy);
     project.write("free.js", messy);
-    let summaries = watch.quiet(SILENCE);
+    let summaries = watch.next_and_quiet(SILENCE);
     assert_eq!(project.read("kept.js"), messy, "{summaries:?}");
     assert_eq!(project.read("free.js"), "export const a = 1;\n");
     let seen = watch.seen.concat();

@@ -8,7 +8,7 @@ const agents = [
     name: "Claude Code",
     id: "claude",
     files:
-      "`.claude/settings.json`, `.mcp.json`, `.claude/skills/rasp/SKILL.md`",
+      "`.claude/settings.json`, `.mcp.json` and three skills in `.claude/skills`",
     events: "`PostToolUse` on `Edit|Write|MultiEdit`, `Stop`, `SessionStart`",
     reply:
       "post-tool exits `2` with the findings on stderr. stop prints `decision: block`. session-start prints the summary as plain text.",
@@ -16,15 +16,17 @@ const agents = [
   {
     name: "Codex",
     id: "codex",
-    files: "`.codex/hooks.json`, `[mcp_servers.rasp]` in `.codex/config.toml`",
+    files:
+      "`.codex/hooks.json`, `[mcp_servers.rasp]` in `.codex/config.toml` and the skills in `.agents/skills`",
     events: "`PostToolUse` on `apply_patch|Edit|Write`, `Stop`, `SessionStart`",
     reply:
-      "post-tool prints `decision: block` with `additionalContext`. stop prints `decision: block`. session-start prints `additionalContext`.",
+      "post-tool and session-start print `additionalContext`. stop prints `decision: block`.",
   },
   {
     name: "Cursor",
     id: "cursor",
-    files: "`.cursor/hooks.json`, `.cursor/mcp.json`",
+    files:
+      "`.cursor/hooks.json`, `.cursor/mcp.json` and the skills in `.agents/skills`",
     events: "`afterFileEdit`, `stop` (with `loop_limit: 3`), `sessionStart`",
     reply:
       "post-tool and session-start print `additional_context`. stop prints `followup_message`.",
@@ -32,7 +34,8 @@ const agents = [
   {
     name: "Gemini CLI",
     id: "gemini",
-    files: "`.gemini/settings.json` (hooks and `mcpServers`)",
+    files:
+      "`.gemini/settings.json` (hooks and `mcpServers`) and the skills in `.agents/skills`",
     events: "`AfterTool` on `write_file|replace`, `AfterAgent`, `SessionStart`",
     reply:
       "post-tool and session-start print `additionalContext`. stop prints `decision: deny` so the agent keeps working.",
@@ -49,7 +52,7 @@ const agents = [
     name: "Cline",
     id: "cline",
     files:
-      "`.clinerules/hooks/PostToolUse`, `TaskComplete`, `TaskStart` (executable shell scripts)",
+      "`.clinerules/hooks/PostToolUse`, `TaskComplete`, `TaskStart` (executable shell scripts), each with a `.ps1` twin for Windows, and the skills in `.cline/skills`",
     events: "`PostToolUse`, `TaskComplete`, `TaskStart`",
     reply:
       'Every reply is `contextModification` JSON, and `{"cancel":false}` when there is nothing to report. Cline\'s MCP settings are user level.',
@@ -57,16 +60,34 @@ const agents = [
   {
     name: "Zed",
     id: "zed",
-    files: "`context_servers.rasp` in `.zed/settings.json`",
+    files:
+      "`context_servers.rasp` in `.zed/settings.json` and the skills in `.agents/skills`",
     events: "None. Zed has no hooks.",
     reply: "Zed uses the MCP server and its tools, resources and prompts.",
   },
   {
     name: "GitHub Copilot",
     id: "copilot",
-    files: "`.github/hooks/rasp.json`, `servers.rasp` in `.vscode/mcp.json`",
+    files:
+      "`.github/hooks/rasp.json`, `.mcp.json` and the skills in `.agents/skills`",
     events:
       "`postToolUse`, `agentStop`, `sessionStart`, each with a 60 second timeout",
+    reply:
+      "post-tool and session-start print `additionalContext`. stop prints `decision: block`.",
+  },
+  {
+    name: "opencode",
+    id: "opencode",
+    files: "`mcp.rasp` in `opencode.json` and the skills in `.opencode/skills`",
+    events: "None. rasp writes no hooks for opencode.",
+    reply: "opencode uses the MCP server and its tools.",
+  },
+  {
+    name: "Qwen Code",
+    id: "qwen",
+    files:
+      "`.qwen/settings.json` (hooks and `mcpServers`) and the skills in `.qwen/skills`",
+    events: "`PostToolUse` on `write_file|edit`, `Stop`, `SessionStart`",
     reply:
       "post-tool and session-start print `additionalContext`. stop prints `decision: block`.",
   },
@@ -89,12 +110,14 @@ const markers = [
   ["Cline", "`.clinerules`"],
   ["Zed", "`.zed`"],
   ["GitHub Copilot", "`.github/copilot-instructions.md`"],
+  ["opencode", "`.opencode`, `opencode.json` or `opencode.jsonc`"],
+  ["Qwen Code", "`.qwen`"],
 ];
 ---
 
 <Docs
   title="Coding agents"
-  description="Feed rasp findings to Claude Code, Codex, Cursor, Gemini CLI, Windsurf, Cline, Zed and GitHub Copilot through native hooks, an MCP server and a skill."
+  description="Feed rasp findings to Claude Code, Codex, Cursor, Gemini CLI, Windsurf, Cline, Zed, GitHub Copilot, opencode and Qwen Code through native hooks, an MCP server and skills."
 >
   <h1>Coding agents</h1>
   <p class="lead">
@@ -293,11 +316,14 @@ rasp checks edited files after each write and changed files before stopping; run
   </p>
   <pre data-title=".mcp.json"><code>{reference.init.mcp}</code></pre>
   <p>
-    rasp also writes the rasp skill to <code>.claude/skills/rasp/SKILL.md</code>
-    , unless that file already exists. The skill tells Claude to run{" "}
-    <code>rasp check</code> on the files it changed, apply fixes with{" "}
-    <code>--fix</code>, look rules up with <code>rasp explain</code>, and not
-    finish while <code>rasp check --changed</code> reports errors.
+    rasp also writes three skills to <code>.claude/skills</code>, and leaves a
+    skill file that already exists as it is. <code>rasp</code> tells Claude to
+    run <code>rasp lint --fix</code>, <code>rasp check --fix</code> and{" "}
+    <code>rasp fmt</code> on the files it changed, look rules up with{" "}
+    <code>rasp explain</code>, not finish while one of them reports an error,
+    and run <code>rasp ci</code> before a commit. <code>rasp-config</code> is
+    for changing <code>rasp.toml</code>, and <code>rasp-setup</code> for moving
+    a repository to rasp.
   </p>
   <h3>Codex</h3>
   <p>
@@ -335,7 +361,8 @@ args = ["mcp"]`}</code></pre>
   <h3>Cline</h3>
   <p>
     Cline runs executable scripts from <code>.clinerules/hooks</code>. Each
-    script is two lines, for example <code>PostToolUse</code>:
+    script is two lines, for example <code>PostToolUse</code>. The{" "}
+    <code>.ps1</code> file beside it runs the same command on Windows:
   </p>
   <pre data-title=".clinerules/hooks/PostToolUse"><code>{`#!/bin/sh
 exec rasp hook cline post-tool`}</code></pre>
@@ -351,8 +378,8 @@ exec rasp hook cline post-tool`}</code></pre>
   "timeoutSec": 60
 }`}</code></pre>
   <p>
-    The MCP server goes in <code>.vscode/mcp.json</code> as{" "}
-    <code>servers.rasp</code> with <code>"type": "stdio"</code>.
+    The MCP server goes in <code>.mcp.json</code>, the same entry as for Claude
+    Code.
   </p>
 
   <h2>The MCP server</h2>
@@ -363,8 +390,8 @@ exec rasp hook cline post-tool`}</code></pre>
     serves rasp over the Model Context Protocol on stdio. Hooks push findings to
     the agent after each edit. MCP lets the agent pull: check a whole directory,
     preview fixes, explain a rule or work on translations when it decides to.
-    Zed, which has no hooks, uses MCP only. These tools are listed by the server
-    itself:
+    Zed and opencode, for which rasp writes no hooks, use MCP only. These tools
+    are listed by the server itself:
   </p>
   <table>
     <thead>
@@ -438,7 +465,7 @@ autofix = true`}</code></pre>
   <p>
     The rasp repository is also a Claude Code plugin marketplace named{" "}
     <code>rasp</code>. Its <code>rasp</code> plugin bundles the three Claude
-    Code hooks, the MCP server and the rasp skill, so you get them in every
+    Code hooks, the MCP server and the three skills, so you get them in every
     project without writing files to the repository:
   </p>
   <pre><code>{`claude plugin marketplace add pulkitxm/rasp
@@ -491,14 +518,12 @@ claude plugin install rasp@rasp`}</code></pre>
     </li>
     <li>
       Existing JSON config files may contain comments or trailing commas, and
-      rasp reads them, but it writes them back as plain JSON, so comments are
-      lost. A file it cannot parse stops <code>rasp init</code> with an error
-      that names the file.
+      rasp keeps them. A file it cannot parse stops <code>rasp init</code> with
+      an error that names the file.
     </li>
     <li>
       Windsurf and Cline keep MCP servers in user level settings, so add{" "}
-      <code>rasp</code> with the argument <code>mcp</code> there by hand. The
-      Cline hooks are <code>/bin/sh</code> scripts.
+      <code>rasp</code> with the argument <code>mcp</code> there by hand.
     </li>
     <li>
       The stop hook needs a git repository to know what changed. Outside one it

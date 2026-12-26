@@ -23,6 +23,7 @@ pub(super) struct Summary {
     pub(super) failures: Vec<Failure>,
     pub(super) first: bool,
     pub(super) follows: bool,
+    pub(super) moves: bool,
     pub(super) what: String,
     pub(super) took: Duration,
 }
@@ -107,7 +108,7 @@ fn summarize(
         .collect();
     list(out, &style.red("new  "), &new, MOST_CHANGED, style)?;
     list(out, &style.green("fixed"), &fixed, MOST_CHANGED, style)?;
-    if cleared || !summary.follows || !new.is_empty() || !fixed.is_empty() {
+    if cleared || !summary.follows || summary.moves || !new.is_empty() || !fixed.is_empty() {
         list(out, &style.dim("left "), &left, MOST_REMAINING, style)?;
     }
     for failure in &summary.failures {

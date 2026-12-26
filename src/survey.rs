@@ -230,7 +230,10 @@ impl ignore::ParallelVisitor for Visitor<'_> {
     fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
         match entry {
             Ok(entry) => {
-                if let Some(error) = entry.error().filter(|error| refusal(error).is_some()) {
+                if let Some(error) = entry
+                    .error()
+                    .filter(|error| rasp_write::refusal_in_walk(error).is_some())
+                {
                     self.walked.errors.push(error.clone());
                 }
                 let kind = entry.file_type();
@@ -310,26 +313,16 @@ fn expected(dirs: &[PathBuf]) -> usize {
     count().unwrap_or(usize::MAX)
 }
 
-fn refusal(error: &ignore::Error) -> Option<std::io::Error> {
-    match error {
-        ignore::Error::Partial(errors) => errors.iter().find_map(refusal),
-        ignore::Error::WithPath { err, .. }
-        | ignore::Error::WithDepth { err, .. }
-        | ignore::Error::WithLineNumber { err, .. } => refusal(err),
-        ignore::Error::Io(error) if rasp_write::has_too_many_open_files(error) => {
-            error.raw_os_error().map(std::io::Error::from_raw_os_error)
-        }
-        _ => None,
-    }
-}
-
 fn walk(dirs: &[PathBuf], vendored: bool, followed: bool, globally: bool) -> (Walked, LeftOut) {
     let mut found = None;
     let mut threads = python::walkers(expected(dirs));
     drop(rasp_write::once_a_file_is_free(|| {
         let (seen, _) = &*found.insert(walk_with(threads, dirs, vendored, followed, globally));
         threads = 1;
-        seen.errors.iter().find_map(refusal).map_or(Ok(()), Err)
+        seen.errors
+            .iter()
+            .find_map(rasp_write::refusal_in_walk)
+            .map_or(Ok(()), Err)
     }));
     found.unwrap_or_default()
 }

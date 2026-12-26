@@ -23,7 +23,7 @@ const guide: CommandGuide = {
             ],
             [
               "`uncached`",
-              "The task is never cached: a `run` task with no `inputs`, a task with `cache = false`, or a task that depends on one of those.",
+              "The task is never cached: a `run` task with neither `inputs` nor `cache = true`, a task with `cache = false`, or a task that depends on one of those.",
             ],
           ],
         },
@@ -76,7 +76,7 @@ const guide: CommandGuide = {
         {
           code: planCi,
         },
-        "With `--affected`, a second line names the packages selected, or says that every package is in scope because a file outside every package changed. In this monorepo `web` depends on `@shop/ui`, and only `web` changed:",
+        "With `--affected`, a second line names the packages selected, or says that every package is in scope because a workspace-wide file such as `rasp.toml` or the lockfile changed. In this monorepo `web` depends on `@shop/ui`, and only `web` changed:",
         {
           code: planAffected,
         },
@@ -98,7 +98,7 @@ const guide: CommandGuide = {
             ],
             [
               "`inputs`, `outputs`",
-              "The globs that are hashed and the globs that are stored. `inputs` is `null` when the task itself is never cached: `cache = false`, or a `run` task with no `inputs`. A task that is uncached only because of a dependency still lists its `inputs`, with `key` `null`.",
+              "The globs that are hashed and the globs that are stored. `inputs` is `null` when the task itself is never cached: `cache = false`, or a `run` task with neither `inputs` nor `cache = true`. A task that is uncached only because of a dependency still lists its `inputs`, with `key` `null`.",
             ],
             [
               "`key`, `status`",

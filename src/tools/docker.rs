@@ -97,7 +97,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             }
         };
         let path = crate::engine::relative(root, file);
-        match std::fs::read(file) {
+        match rasp_write::read(file) {
             Ok(source) => {
                 let analysis = analyse(&String::from_utf8_lossy(&source), &config);
                 checked.push((file, path, analysis));

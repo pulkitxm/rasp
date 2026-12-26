@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::free::once_a_file_is_free;
 use crate::platform::{Identity, Seen};
 use crate::room::Rooms;
 use crate::writers::{lock, most_threads};
@@ -79,7 +80,8 @@ pub fn update_unless_linked(
 }
 
 pub fn save_unless_linked(fix: &Fix) -> io::Result<bool> {
-    put_unless_linked(&Rooms::default(), fix, true).inspect_err(|_| note_unsaved(&fix.path))
+    once_a_file_is_free(|| put_unless_linked(&Rooms::default(), fix, true))
+        .inspect_err(|_| note_unsaved(&fix.path))
 }
 
 pub(crate) fn put_fix(rooms: &Rooms, fix: &Fix, manner: Manner) -> io::Result<Put> {

@@ -52,14 +52,14 @@ export const prettierOptions: { option: string; support: string }[] = [
     option: "singleQuote",
     support: "JS, TS, CSS, JSON5, YAML, Markdown, Python",
   },
-  { option: "jsxSingleQuote", support: "JSX, TSX" },
+  { option: "jsxSingleQuote", support: "JSX, TSX, Astro" },
   { option: "quoteProps", support: "JS, TS, JSON5" },
   {
     option: "trailingComma",
     support:
       "JS, TS, SCSS maps, JSONC, JSON5, YAML flow collections, TOML arrays",
   },
-  { option: "bracketSpacing", support: "JS, TS, JSON, YAML" },
+  { option: "bracketSpacing", support: "JS, TS, JSON, YAML, GraphQL" },
   { option: "objectWrap", support: "JS, TS, JSON" },
   { option: "bracketSameLine", support: "JSX, HTML, Vue, Astro, Svelte" },
   { option: "arrowParens", support: "JS, TS" },

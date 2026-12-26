@@ -13,10 +13,18 @@ use ruff_workspace::resolver::{
 use ruff_python_ast as ast;
 
 use crate::args::ConfigArguments;
+use crate::discover::once_a_file_is_free;
 
 /// Resolve the relevant settings strategy and defaults for the current
 /// invocation.
 pub fn resolve(
+    config_arguments: &ConfigArguments,
+    stdin_filename: Option<&Path>,
+) -> Result<RootProject> {
+    once_a_file_is_free(|| root_project(config_arguments, stdin_filename))
+}
+
+fn root_project(
     config_arguments: &ConfigArguments,
     stdin_filename: Option<&Path>,
 ) -> Result<RootProject> {

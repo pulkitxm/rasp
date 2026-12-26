@@ -1,9 +1,11 @@
 use std::io::Read as _;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use crate::running::runs;
 use crate::watching::Project;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
@@ -25,15 +27,6 @@ fn wait_for(path: &Path) -> String {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("{} never came", path.display())
-}
-
-fn alive(pid: &str) -> bool {
-    let output = Command::new("ps")
-        .args(["-o", "stat=", "-p", pid])
-        .output()
-        .unwrap();
-    let state = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    !state.is_empty() && !state.starts_with('Z')
 }
 
 #[test]
@@ -63,16 +56,17 @@ fn ctrl_c_leaves_no_process_behind() {
             );
             let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
             let pid = wait_for(&pid).trim().to_owned();
-            assert!(alive(&pid));
+            let alive = || runs(&pid, &[tool.to_str().unwrap()]);
+            assert!(alive());
             let started = Instant::now();
             watch.signal(signal);
             assert_eq!(watch.wait().code(), Some(0));
             assert!(started.elapsed() < Duration::from_secs(20));
             let end = Instant::now() + Duration::from_secs(3);
-            while alive(&pid) && Instant::now() < end {
+            while alive() && Instant::now() < end {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            assert!(!alive(&pid), "{signal} left {pid} running");
+            assert!(!alive(), "{signal} left {pid} running");
         }
     }
 }
@@ -181,28 +175,61 @@ fn a_fix_that_could_not_be_taken_out_is_named() {
     assert!(project.read("src/lib.rs").ends_with("// mine\n"));
 }
 
+const IN_BETWEEN: &str = r#"{"comments":[{"file":"a.sh","line":1,"endLine":1,"column":1,"endColumn":2,"level":"warning","code":2034,"message":"in between","fix":null}]}"#;
+
 #[test]
 fn a_file_that_a_run_saw_in_between_two_equal_saves_is_checked_again() {
     let project = Project::new(&[("a.sh", "echo 1\n")]);
     let tool = fake(
         &project,
         "shellcheck",
-        "if grep -q 2 a.sh && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\necho '{\"comments\":[{\"file\":\"a.sh\",\"line\":1,\"endLine\":1,\"column\":1,\"endColumn\":2,\"level\":\"warning\",\"code\":2034,\"message\":\"in between\",\"fix\":null}]}'\ncp a.sh \"$0.copy\"\nmv \"$0.copy\" a.sh\nexit 1\nfi\n[ ! -e \"$0.ran\" ] || echo > \"$0.again\"\necho '{\"comments\":[]}'",
+        &format!(
+            "if grep -q 2 a.sh && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\necho '{IN_BETWEEN}'\nexit 1\nfi\necho '{{\"comments\":[]}}'"
+        ),
     );
+    let mut watch = project.watch_with(
+        &["--only", "lint"],
+        &[
+            ("RASP_SHELLCHECK", &tool),
+            ("RASP_NO_CACHE", Path::new("1")),
+        ],
+    );
+    drop(watch.whole_project());
+    project.write("a.sh", "echo 2\n");
+    drop(watch.until(|summary| summary.names("in between")));
+    project.write("a.sh", "echo 2\n");
+    let again = watch.until(|summary| summary.has(" 0 remaining"));
+    assert!(again.has(" 1 fixed"), "{again:?}");
+    let nothing = watch.quiet(Duration::from_secs(1));
+    assert!(nothing.is_empty(), "{nothing:?}");
+}
+
+#[test]
+fn a_file_saved_again_with_the_same_text_during_a_run_is_checked_again() {
+    let project = Project::new(&[("a.sh", "echo 1\n")]);
+    let tool = fake(
+        &project,
+        "shellcheck",
+        &format!(
+            "if grep -q 2 a.sh && [ ! -e \"$0.ran\" ]; then\nsleep 1\n: > \"$0.ran\"\nsleep 5\necho '{IN_BETWEEN}'\nexit 1\nfi\necho '{{\"comments\":[]}}'"
+        ),
+    );
+    let ran = project.outside().join("shellcheck.ran");
     let mut watch = project.watch_with(&["--only", "lint"], &[("RASP_SHELLCHECK", &tool)]);
     drop(watch.whole_project());
     project.write("a.sh", "echo 2\n");
-    let again = project.outside().join("shellcheck.again");
-    drop(wait_for(&again));
-    let is_clean = |seen: &[String]| {
-        let last = seen.iter().rfind(|line| line.contains(" remaining"));
-        last.is_some_and(|line| line.contains(" 0 remaining"))
-    };
     let end = Instant::now() + Duration::from_secs(30);
-    while !is_clean(&watch.seen) && Instant::now() < end {
-        drop(watch.quiet(Duration::from_millis(200)));
+    while !ran.exists() {
+        assert!(Instant::now() < end, "the linter never ran");
+        std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(is_clean(&watch.seen), "{:#?}", watch.seen);
+    let copy = project.outside().join("copy.sh");
+    std::fs::write(&copy, "echo 2\n").unwrap();
+    std::fs::rename(&copy, project.path("a.sh")).unwrap();
+    let after = watch.until(|summary| !summary.has("still linting"));
+    assert!(after.has(" 0 remaining"), "{after:?}");
+    let nothing = watch.quiet(Duration::from_secs(1));
+    assert!(nothing.is_empty(), "{nothing:?}");
 }
 
 #[test]

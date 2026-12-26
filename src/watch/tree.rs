@@ -14,7 +14,7 @@ use rayon::prelude::*;
 use super::depends;
 use super::own::Text;
 use super::python_files::PythonFiles;
-use super::writers::Listening;
+use super::writers::{self, Listening};
 use crate::config;
 use crate::engine;
 
@@ -26,6 +26,7 @@ const MOST_HOPS: usize = 40;
 const MOST_PRINTED: usize = 4;
 const END_OF_AN_OUTPUT: u64 = 64 * 1024;
 const IGNORE_FILES: [&str; 3] = [".gitignore", ".ignore", ".raspignore"];
+const DRAFTS: [&str; 5] = ["tmp", "swp", "swx", "swo", "bak"];
 const SHAPES_THE_WALK: [&str; 3] = ["package.json", "__init__.py", "pyvenv.cfg"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,15 +147,31 @@ pub(super) struct Delta {
     pub(super) changed: BTreeSet<PathBuf>,
     pub(super) created: BTreeSet<PathBuf>,
     pub(super) removed: BTreeSet<PathBuf>,
+    pub(super) unseen: BTreeSet<PathBuf>,
 }
 
 impl Delta {
     pub(super) fn is_empty(&self) -> bool {
+        self.unseen.is_empty() && self.is_only_unseen()
+    }
+
+    pub(super) fn is_only_unseen(&self) -> bool {
         self.changed.is_empty() && self.created.is_empty() && self.removed.is_empty()
     }
 
     pub(super) fn present(&self) -> BTreeSet<PathBuf> {
-        self.changed.union(&self.created).cloned().collect()
+        let written = self.changed.iter().chain(&self.created);
+        written.chain(&self.unseen).cloned().collect()
+    }
+
+    fn names(&self, path: &Path) -> bool {
+        [&self.changed, &self.created, &self.removed, &self.unseen]
+            .iter()
+            .any(|paths| paths.contains(path))
+    }
+
+    pub(super) fn may_have_come_or_gone(&self, path: &Path) -> bool {
+        !self.changed.contains(path) || self.unseen.contains(path)
     }
 
     pub(super) fn every(&self) -> impl Iterator<Item = &PathBuf> {
@@ -162,9 +179,11 @@ impl Delta {
             .iter()
             .chain(&self.created)
             .chain(&self.removed)
+            .chain(&self.unseen)
     }
 
     pub(super) fn merge(&mut self, later: Self) {
+        self.unseen.extend(later.unseen);
         for path in later.changed {
             if !self.created.contains(&path) {
                 _ = self.changed.insert(path);
@@ -172,6 +191,7 @@ impl Delta {
         }
         for path in later.created {
             if self.removed.remove(&path) {
+                _ = self.unseen.insert(path.clone());
                 _ = self.changed.insert(path);
             } else {
                 _ = self.created.insert(path);
@@ -179,7 +199,9 @@ impl Delta {
         }
         for path in later.removed {
             _ = self.changed.remove(&path);
-            if !self.created.remove(&path) {
+            if self.created.remove(&path) {
+                _ = self.unseen.insert(path);
+            } else {
                 _ = self.removed.insert(path);
             }
         }
@@ -200,7 +222,7 @@ pub(super) struct Tree {
     output_files: BTreeSet<PathBuf>,
     standard_output: Vec<Stamp>,
     just_left_out: Vec<PathBuf>,
-    written_again: BTreeSet<PathBuf>,
+    passed_folders: BTreeSet<PathBuf>,
     folders: BTreeSet<PathBuf>,
     debouncer: Debouncer<Listening>,
     pub(super) python: Arc<PythonFiles>,
@@ -332,7 +354,13 @@ impl Tree {
         let (within, around) = (starts.clone(), above.clone());
         let only_what_matters = move |mut result: DebounceEventResult| {
             if let Ok(DebouncedEventBatch::Events(events)) = &mut result {
-                events.retain(|event| matters(&event.path, &within, &around));
+                events.retain(|event| {
+                    let matters = matters(&event.path, &within, &around);
+                    if !matters {
+                        writers::forget_name(&event.path);
+                    }
+                    matters
+                });
                 if events.is_empty() {
                     return;
                 }
@@ -356,7 +384,7 @@ impl Tree {
             output_files: BTreeSet::new(),
             standard_output: standard_output(),
             just_left_out: Vec::new(),
-            written_again: BTreeSet::new(),
+            passed_folders: BTreeSet::new(),
             folders: BTreeSet::new(),
             debouncer,
             python: Arc::default(),
@@ -504,6 +532,7 @@ impl Tree {
     }
 
     pub(super) fn update(&mut self, paths: &BTreeSet<PathBuf>, everything: bool) -> Result<Delta> {
+        let moved = writers::that_came_or_went(paths);
         let links = self.links_to(paths);
         let paths: Vec<PathBuf> = paths
             .iter()
@@ -520,6 +549,10 @@ impl Tree {
             }
         }
         let everything = everything || paths.iter().any(|path| shapes_the_walk(path));
+        let moved_folders: Vec<&PathBuf> = moved
+            .keys()
+            .filter(|path| self.folders.contains(*path))
+            .collect();
         for path in &paths {
             if self.folders.contains(path) {
                 self.drop_folders(path);
@@ -584,8 +617,8 @@ impl Tree {
             match known {
                 None => _ = delta.created.insert(file),
                 Some(known) if known.holds_the_same(&now) => {
-                    if !Stamp::are_same(known.stamp, now.stamp) {
-                        _ = self.written_again.insert(file);
+                    if known.stamp != now.stamp {
+                        _ = delta.unseen.insert(file);
                     }
                 }
                 Some(_) => _ = delta.changed.insert(file),
@@ -601,12 +634,64 @@ impl Tree {
             self.look_outside(&mut delta);
         }
         self.look_at_ignored_configs(&paths, &mut delta);
+        self.doubt_what_moved(&moved, &moved_folders, &mut delta);
         self.python.follow(
             &self.root,
             &delta,
             self.files.keys().chain(self.outside.keys()),
         );
         Ok(delta)
+    }
+
+    fn doubt_what_moved(
+        &mut self,
+        moved: &BTreeMap<PathBuf, bool>,
+        folders: &[&PathBuf],
+        delta: &mut Delta,
+    ) {
+        for folder in folders {
+            let inside = self.files.range((*folder).clone()..).map(|(file, _)| file);
+            let inside = inside.take_while(|file| file.starts_with(folder));
+            let same = inside
+                .filter(|file| !delta.created.contains(*file) && !delta.changed.contains(*file));
+            let same: Vec<PathBuf> = same.cloned().collect();
+            delta.unseen.extend(same);
+        }
+        for (path, may_be_folder) in moved {
+            if self.is_noise(path) || delta.names(path) {
+                continue;
+            }
+            if let Some(known) = self.files.get(path) {
+                if known.stamp.is_some_and(|stamp| stamp.changed.is_none()) {
+                    _ = delta.unseen.insert(path.clone());
+                }
+                continue;
+            }
+            if path.symlink_metadata().is_ok()
+                || depends::is_made_by_a_linter(path)
+                || is_a_draft(path)
+                || !self.would_be_listed(path)
+            {
+                continue;
+            }
+            if has_plain_extension(path) {
+                _ = delta.unseen.insert(path.clone());
+            } else if *may_be_folder {
+                _ = delta.unseen.insert(path.clone());
+                _ = self.passed_folders.insert(path.clone());
+            }
+        }
+    }
+
+    fn would_be_listed(&self, path: &Path) -> bool {
+        path.ancestors()
+            .skip(1)
+            .find(|folder| folder.exists())
+            .is_some_and(|folder| self.folders.contains(folder))
+    }
+
+    pub(super) fn take_passed_folders(&mut self) -> BTreeSet<PathBuf> {
+        std::mem::take(&mut self.passed_folders)
     }
 
     pub(super) fn has_printed(&mut self, line: String) {
@@ -642,10 +727,6 @@ impl Tree {
                 .iter()
                 .any(|line| memchr::memmem::find(&end, line.as_bytes()).is_some())
         })
-    }
-
-    pub(super) fn written_again(&mut self) -> BTreeSet<PathBuf> {
-        std::mem::take(&mut self.written_again)
     }
 
     pub(super) fn just_left_out(&mut self) -> Vec<PathBuf> {
@@ -688,7 +769,11 @@ impl Tree {
                     _ = self.ignored.insert(path.clone(), now);
                     match known {
                         None => _ = delta.created.insert(path.clone()),
-                        Some(known) if known.holds_the_same(&now) => {}
+                        Some(known) if known.holds_the_same(&now) => {
+                            if known.stamp != now.stamp {
+                                _ = delta.unseen.insert(path.clone());
+                            }
+                        }
                         Some(_) => _ = delta.changed.insert(path.clone()),
                     }
                 }
@@ -710,12 +795,12 @@ impl Tree {
             let Look::Now(now) = look(&path, known, true) else {
                 continue;
             };
-            let changed = known.is_none_or(|known| known.content != now.content);
             _ = self.outside.insert(path.clone(), now);
-            if changed && known.is_some() {
-                _ = delta.changed.insert(path);
-            } else if changed {
-                _ = delta.created.insert(path);
+            match known {
+                None => _ = delta.created.insert(path),
+                Some(known) if known.content != now.content => _ = delta.changed.insert(path),
+                Some(known) if known.stamp != now.stamp => _ = delta.unseen.insert(path),
+                Some(_) => {}
             }
         }
     }
@@ -745,6 +830,20 @@ impl Tree {
     pub(super) fn is_watched(&self, path: &Path) -> bool {
         self.files.contains_key(path)
     }
+}
+
+fn is_a_draft(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| DRAFTS.iter().any(|draft| extension == *draft))
+}
+
+fn has_plain_extension(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        extension
+            .as_encoded_bytes()
+            .iter()
+            .all(u8::is_ascii_alphanumeric)
+    })
 }
 
 fn beneath<'a>(set: &'a BTreeSet<PathBuf>, path: &'a Path) -> impl Iterator<Item = &'a PathBuf> {
@@ -788,6 +887,7 @@ mod tests {
             changed: paths(changed),
             created: paths(created),
             removed: paths(removed),
+            ..Delta::default()
         }
     }
 
@@ -795,6 +895,10 @@ mod tests {
     fn queued_changes_add_up_to_what_happened_since_the_last_run() {
         let mut queued = delta(&["a"], &["b", "c"], &["d", "e"]);
         queued.merge(delta(&["b", "f"], &["d"], &["a", "c"]));
-        assert_eq!(queued, delta(&["d", "f"], &["b"], &["a", "e"]));
+        let mut sum = delta(&["d", "f"], &["b"], &["a", "e"]);
+        sum.unseen = paths(&["c", "d"]);
+        assert_eq!(queued, sum);
+        assert!(queued.may_have_come_or_gone(Path::new("d")));
+        assert!(!queued.may_have_come_or_gone(Path::new("f")));
     }
 }

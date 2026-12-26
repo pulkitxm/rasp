@@ -94,7 +94,13 @@ impl Difference {
     }
 
     pub(super) fn changes_nothing(&self) -> bool {
-        self.failures.is_empty() && self.clone().changes() == Changes::default()
+        self.failures.is_empty()
+            && !self.moves_findings()
+            && self.clone().changes() == Changes::default()
+    }
+
+    pub(super) fn moves_findings(&self) -> bool {
+        places(&self.after) != places(&self.before)
     }
 }
 
@@ -102,6 +108,13 @@ impl Difference {
 pub(super) struct Changes {
     pub(super) new: Vec<Diagnostic>,
     pub(super) fixed: Vec<Diagnostic>,
+}
+
+fn places(found: &[Diagnostic]) -> BTreeSet<(&str, usize, usize, &str)> {
+    found
+        .iter()
+        .map(|at| (&*at.path, at.line, at.column, &*at.rule))
+        .collect()
 }
 
 fn keep_unproven(

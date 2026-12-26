@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/running.rs"]
+mod running;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -929,9 +933,9 @@ fn an_interrupted_lint_leaves_no_shellcheck_running() {
         let text = format!("#!/bin/sh\n. ./s{next}.sh\n");
         write(project.path(), &format!("s{at}.sh"), &text);
     }
-    let pids = || -> Vec<i32> {
+    let pids = || -> Vec<String> {
         let text = std::fs::read_to_string(&started).unwrap_or_default();
-        text.lines().filter_map(|pid| pid.parse().ok()).collect()
+        text.lines().map(str::to_owned).collect()
     };
     let within = |seconds: u64, done: &dyn Fn() -> bool| {
         let started = std::time::Instant::now();
@@ -957,14 +961,15 @@ fn an_interrupted_lint_leaves_no_shellcheck_running() {
     )
     .unwrap();
     _ = child.wait().unwrap();
-    let running = || -> Vec<i32> {
-        let alive = |pid: &i32| kill(Pid::from_raw(*pid), None).is_ok();
+    let ours = [shellcheck.to_str().unwrap(), "sleep 100"];
+    let running = || -> Vec<String> {
+        let alive = |pid: &String| running::runs(pid, &ours);
         pids().into_iter().filter(alive).collect()
     };
     let ended = within(20, &|| running().is_empty());
     let left = running();
     for pid in &left {
-        _ = kill(Pid::from_raw(*pid), Signal::SIGKILL);
+        _ = kill(Pid::from_raw(pid.parse().unwrap()), Signal::SIGKILL);
     }
     assert!(ended, "{left:?}");
 }

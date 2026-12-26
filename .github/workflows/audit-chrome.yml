@@ -43,5 +43,9 @@ jobs:
         run: git config --global core.longpaths true
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
+          shared-key: test
           save-if: false
-      - run: cargo test --locked --no-fail-fast --test audit --test audit_sites --test audit_cleanup -- --ignored --nocapture --test-threads 1
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - run: cargo nextest run --locked --test audit --test audit_sites --test audit_cleanup --run-ignored only --test-threads 1 --success-output immediate --profile parts

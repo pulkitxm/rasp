@@ -1053,7 +1053,7 @@ pub(crate) enum FormatCommandError {
     Ignore(#[from] ignore::Error),
     Configuration(PathBuf, ScriptSettingsError),
     Parse {
-        error: DisplayParseError,
+        error: Box<DisplayParseError>,
         source_file: SourceFile,
         notebook_index: Option<NotebookIndex>,
     },
@@ -1074,11 +1074,11 @@ impl FormatCommandError {
             .map(|notebook| notebook.index().clone());
 
         Self::Parse {
-            error: DisplayParseError::from_source_kind(
+            error: Box::new(DisplayParseError::from_source_kind(
                 error,
                 path.map(Path::to_path_buf),
                 source_kind,
-            ),
+            )),
             source_file,
             notebook_index,
         }

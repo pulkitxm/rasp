@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/running.rs"]
+mod running;
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -809,16 +813,6 @@ fn on_path(name: &str) -> bool {
 }
 
 #[cfg(unix)]
-fn is_running(id: &str) -> bool {
-    let out = Command::new("ps")
-        .args(["-o", "stat=", "-p", id.trim()])
-        .output()
-        .unwrap();
-    let state = text(&out.stdout);
-    !state.trim().is_empty() && !state.trim().starts_with('Z')
-}
-
-#[cfg(unix)]
 #[test]
 fn what_an_imported_job_leaves_running_is_stopped() {
     let dir = tempfile::tempdir().unwrap();
@@ -835,14 +829,14 @@ fn what_an_imported_job_leaves_running_is_stopped() {
         "{shown}"
     );
     assert!(started.elapsed().as_secs() < 20, "{shown}");
-    assert!(!is_running(&read(root, "server.id")));
+    assert!(!running::runs(&read(root, "server.id"), &["sleep 30"]));
 
     let apart = "timeout 30 sleep 30 > /dev/null 2>&1 & sleep 0.5; pgrep -P $! > server.id";
     write(root, "rasp.toml", &task(apart, "source = \"ci.yml#e2e\"\n"));
     if on_path("timeout") && on_path("pgrep") {
         drop(exits(root, &["ci"], 0));
         assert!(
-            !is_running(&read(root, "server.id")),
+            !running::runs(&read(root, "server.id"), &["sleep 30"]),
             "in a group of its own"
         );
     }
@@ -888,7 +882,7 @@ fn stopping_rasp_stops_an_imported_job_and_all_it_started() {
         .unwrap();
     assert!(stopped.success());
     assert!(!rasp.wait().unwrap().success());
-    assert!(!is_running(&id));
+    assert!(!running::runs(&id, &["sleep 60"]));
 }
 
 #[test]

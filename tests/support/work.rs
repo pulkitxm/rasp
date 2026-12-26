@@ -1,11 +1,26 @@
+use std::io::ErrorKind;
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 #[path = "effort.rs"]
 mod effort;
 
+const TRIES: usize = 20;
+
+fn scratch() -> tempfile::NamedTempFile {
+    for _ in 1..TRIES {
+        match tempfile::NamedTempFile::new() {
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            file => return file.unwrap(),
+        }
+    }
+    tempfile::NamedTempFile::new().unwrap()
+}
+
 pub(crate) fn output(most_seconds: u64, command: &mut Command) -> Output {
-    let [stdout, stderr] = [(), ()].map(|()| tempfile::NamedTempFile::new().unwrap());
+    let [stdout, stderr] = [(), ()].map(|()| scratch());
     let mut child = command
         .stdin(Stdio::null())
         .stdout(stdout.reopen().unwrap())

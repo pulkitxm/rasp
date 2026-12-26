@@ -79,6 +79,9 @@ impl Worker {
                 }
             };
             _ = command.arg(&runtime.chrome).arg(scratch);
+            if cfg!(windows) && matches!(runtime.engine, Engine::Managed { .. }) {
+                _ = command.arg(std::env::current_exe()?);
+            }
             environment::clean(&mut command);
             for variable in ["TMPDIR", "TEMP", "TMP"] {
                 _ = command.env(variable, scratch);

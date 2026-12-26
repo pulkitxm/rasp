@@ -240,6 +240,12 @@ impl Watch {
         summaries
     }
 
+    pub(crate) fn next_and_quiet(&mut self, quiet: Duration) -> Vec<Summary> {
+        let mut summaries = vec![self.next()];
+        summaries.extend(self.quiet(quiet));
+        summaries
+    }
+
     #[cfg(unix)]
     pub(crate) fn signal(&self, name: &str) {
         let sent = Command::new("kill")

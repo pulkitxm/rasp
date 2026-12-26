@@ -42,6 +42,7 @@ export const commandTitles: Record<string, string> = {
   mcp: "an MCP server for coding agents",
   hook: "hooks for coding agents",
   init: "set up tools, CI and coding agents",
+  config: "import ESLint, Black, isort and Flake8 settings",
   grep: "search file contents with ripgrep built in",
   files: "find files by name, like fd",
   loc: "count lines of code, like tokei",
@@ -55,6 +56,7 @@ export const commandTitles: Record<string, string> = {
   plan: "preview a task graph before running it",
   tasks: "list tasks and pipelines",
   deadcode: "unused files, exports and dependencies",
+  watch: "check what changed after every save",
   doctor: "a health score with strict rule packs",
   cache: "inspect and clear the caches",
   daemon: "answers kept warm between runs",
@@ -65,7 +67,7 @@ export const commandDescriptions: Record<string, string> = {
   files:
     "rasp files finds files and directories by name. It is a port of fd built into rasp, with every fd flag and the same results.",
   cache:
-    "rasp cache shows and clears the task cache that rasp run keeps and the per-file result cache that lets check, spell and fmt skip unchanged files.",
+    "rasp cache shows and clears the task cache that rasp run keeps and the per-file result cache that lets check, spell, fmt and most linters skip unchanged files.",
   daemon:
     "rasp keeps the answer of rasp check in a background process that starts and stops by itself. rasp daemon shows and stops it.",
   hook: "rasp hook is the command a coding agent runs as a hook. It checks what the agent just changed and answers in the format that agent reads.",

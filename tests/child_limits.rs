@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/running.rs"]
+mod running;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -217,17 +221,15 @@ fn a_formatter_that_starts_while_rasp_is_stopped_ends_too() {
         }
     }
     let started = std::fs::read_to_string(&marker).unwrap_or_default();
-    let mut left: Vec<Pid> = started
-        .lines()
-        .map(|pid| Pid::from_raw(pid.parse().unwrap()))
-        .collect();
+    let ours = [slow.to_str().unwrap(), "sleep 60"];
+    let mut left: Vec<&str> = started.lines().collect();
     let ended = Instant::now();
     while !left.is_empty() && ended.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(20));
-        left.retain(|pid| kill(*pid, None).is_ok());
+        left.retain(|pid| running::runs(pid, &ours));
     }
     for pid in &left {
-        _ = kill(*pid, Signal::SIGKILL);
+        _ = kill(Pid::from_raw(pid.parse().unwrap()), Signal::SIGKILL);
     }
     assert!(left.is_empty(), "{} formatters outlived rasp", left.len());
 }

@@ -33,6 +33,7 @@ const guide: CommandGuide = {
             "The project is not in a git repository, or the repository holds more than 500,000 files and folders that git does not ignore.",
             "The repository is not on ext4, XFS, Btrfs, ZFS, F2FS, bcachefs, overlayfs, APFS or HFS+. On others, such as network file systems, file times can lag behind. Or another file system is mounted inside it.",
             "More than 1,000 of the checked files changed at once, for example after a switch to another branch. The daemon then prepares a new answer.",
+            "A folder below the project has a `rasp.toml` of its own.",
             "The check finds so many problems that the answer takes more than 4 MB. A run in full is as fast then, so the daemon does not keep it and tries again after 5 minutes.",
             "More than 8 different commands take turns, such as checks with 9 different sets of `--rule`. The daemon keeps the answers used last.",
             "The repository is a git worktree that is linked with a relative path, or the check covers a file whose name is not valid UTF-8.",
@@ -66,7 +67,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "rasp daemon status",
-              text: "Print whether a daemon runs for this project, how many files it watches and how many runs it answered. Exits `0` when it runs and `1` when it does not. Only a daemon that this command would use counts, so it says `not running` in a sandbox that sets `no_new_privs`.",
+              text: "Print whether a daemon runs for this project, how many files it watches, how many runs it answered and why some commands run in full. Exits `0` when it runs and `1` when it does not. Only a daemon that this command would use counts, so it says `not running` in a sandbox that sets `no_new_privs`.",
             },
             {
               flag: "rasp daemon status --json",

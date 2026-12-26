@@ -1073,7 +1073,8 @@ fn make_executable(file: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-fn make_executable(_: &Path) -> Result<()> {
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on Unix")]
+const fn make_executable(_: &Path) -> Result<()> {
     Ok(())
 }
 

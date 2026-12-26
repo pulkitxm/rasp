@@ -14,7 +14,7 @@ tasks
   loc              rasp loc
   schema           rasp schema validate
   spell            rasp spell
-Listed 9 tasks and 1 pipeline in 2ms`;
+Listed 8 tasks and 1 pipeline in 2ms`;
 
 const firstConfig = `[tasks.build]
 description = "Bundle the app"
@@ -287,10 +287,10 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
   </p>
   <Alert warning>
     <p>
-      <code>--affected</code> needs a monorepo workspace. In a single-package
-      repository the built-in steps fail with <code>no workspace found</code>.
-      To check only changed files there, wrap the step:{" "}
-      <code>[tasks.changed]</code> with <code>step = "check"</code> and{" "}
+      In a single-package repository the built-in steps check only the files
+      changed since <code>REF</code>, and your own <code>run</code> tasks run as
+      usual. To narrow one step there, wrap it: <code>[tasks.changed]</code>{" "}
+      with <code>step = "check"</code> and{" "}
       <code>args = ["--changed", "origin/main"]</code>.
     </p>
   </Alert>
@@ -414,7 +414,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
         <td>string or list</td>
         <td>
           Files a <code>setup</code> task makes. While they are untouched and
-          its <code>inputs</code> are the same, the task is not run again.
+          its <code>inputs</code> are the same, the task is not run again. Needs{" "}
+          <code>setup = true</code> and <code>inputs</code>.
         </td>
       </tr>
       <tr>
@@ -676,7 +677,8 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     <li>
       the values of the <code>pass_env</code> variables, and of variables that
       choose what a compiler builds, such as <code>GOOS</code>,{" "}
-      <code>CGO_ENABLED</code> and <code>RUSTFLAGS</code>;
+      <code>CGO_ENABLED</code> and <code>RUSTFLAGS</code>, or how strict rasp
+      is, <code>RASP_STRICT</code>;
     </li>
     <li>the keys of every dependency;</li>
     <li>

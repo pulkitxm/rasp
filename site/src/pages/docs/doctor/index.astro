@@ -91,7 +91,7 @@ const packsList =
 const packsShow =
   "$ rasp doctor packs show acme/team\nacme/team 1.0.0\nsource   https://packs.acme.dev/team.json, signed by ed25519:827d3271fcb76b6c, pinned by hash\nsha256   889ad7184eebf6108e5d70c99975caee4f81b7229275448a4e214cdc92c8a01e\nneeds    rasp 0.1.0 or newer\nextends  rasp/strict@^1\napplies  always\n\nRules (1)\n  acme/no-legacy-api  warn   Architecture: Use the v2 API client\nShowed acme/team 1.0.0 in 35ms";
 const packsVerify =
-  "$ rasp doctor packs verify\nFAIL  acme/team 1.0.0  the cached copy ~/.rasp/packs/sha256/889ad7184eebf6108e5d70c99975caee4f81b7229275448a4e214cdc92c8a01e.json does not match the lock\nok    rasp/strict 1.1.0  pack cache\n1 of 2 packs in .rasp/doctor.lock failed; a normal run downloads a damaged pack again, and rasp doctor update re-pins a changed one\nVerified 2 packs in 37ms";
+  "$ rasp doctor packs verify\nFAIL  acme/team 1.0.0  the cached copy ~/.rasp/packs/sha256/889ad7184eebf6108e5d70c99975caee4f81b7229275448a4e214cdc92c8a01e.json does not match the lock\nok    rasp/strict 1.1.0  built into rasp\n1 of 2 packs in .rasp/doctor.lock failed; a normal run downloads a damaged pack again, and rasp doctor update re-pins a changed one\nVerified 2 packs in 37ms";
 const noMatch =
   "$ rasp doctor --pack rasp/strict@^2\nrasp: pack rasp/strict@^2: no built-in pack matches";
 ---
@@ -112,7 +112,7 @@ const noMatch =
   <p>
     Every option, output format and the full list of settings are on the{" "}
     <a href="/docs/commands/doctor/">rasp doctor</a> page. Every rule the
-    official packs turn on has a page under{" "}
+    official packs name has a page under{" "}
     <a href="/docs/doctor/rules/">Doctor rules</a>.
   </p>
 
@@ -550,14 +550,13 @@ const noMatch =
         </td>
         <td>
           doctor could not score the project: a pack it cannot read or that
-          breaks the rules below, or an engine that has no build for your
-          platform, could not be installed or failed.
+          breaks the rules below, or an engine that failed.
         </td>
       </tr>
     </tbody>
   </table>
   <p>
-    When a tool cannot run, doctor goes on without it, marks the score as
+    When an engine cannot run, doctor goes on without it, marks the score as
     partial in every format and exits <code>2</code>.{" "}
     <code>swiftlint = "off"</code> under <code>[rules]</code> turns SwiftLint
     off here too.
@@ -633,12 +632,13 @@ const noMatch =
 
   <h2 id="pin-and-share">9. Pin and share packs</h2>
   <p>
-    Without a lock, doctor uses the official packs built into the binary and
-    your own packs from the repository, and goes to the network only for a pack
-    from a URL. <code>rasp doctor update</code> fetches newer official packs
-    from the signed index and writes <code>.rasp/doctor.lock</code>, which pins
-    every pack to its exact bytes by SHA-256. Commit it, and every machine and
-    every CI run uses the same rules. The{" "}
+    Without a lock, doctor uses the official packs built into the binary, or
+    newer ones that <code>rasp doctor update</code> has cached, and your own
+    packs from the repository, and goes to the network only for a pack from a
+    URL. <code>rasp doctor update</code> fetches newer official packs from the
+    signed index and writes <code>.rasp/doctor.lock</code>, which pins every
+    pack to its exact bytes by SHA-256. Commit it, and every machine and every
+    CI run uses the same rules. The{" "}
     <a href="/docs/commands/doctor/#locking-the-packs">rasp doctor</a> page
     covers the lock and the index in full; this section shows a team pack that
     lives outside the repository.
