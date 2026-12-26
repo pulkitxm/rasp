@@ -98,7 +98,7 @@ pub(crate) fn has_loose(files: &[PathBuf], roots: &[PathBuf]) -> bool {
         .any(|file| !roots.iter().any(|root| file.starts_with(root)))
 }
 
-fn shallowest(mut dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+pub(crate) fn shallowest(mut dirs: Vec<PathBuf>) -> Vec<PathBuf> {
     dirs.sort_by(|a, b| {
         a.components()
             .count()

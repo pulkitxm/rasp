@@ -174,6 +174,42 @@ fn files_in_hidden_folders_count_without_a_manifest_at_the_root() {
 }
 
 #[test]
+fn every_named_folder_is_analyzed() {
+    let files = [
+        PROJECT,
+        (
+            "src/a.py",
+            "def used():\n    return 1\n\n\ndef idle():\n    return 2\n",
+        ),
+        ("scripts/b.py", "import os\nfrom a import used\n\nused()\n"),
+    ];
+    let expected = [
+        "scripts/b.py:1 unused import 'os'",
+        "src/a.py:5 unused function 'idle'",
+    ];
+    assert_eq!(findings(&files, &["src", "scripts"]), expected);
+    assert_eq!(
+        findings(&files, &["--lang", "python", "src", "scripts"]),
+        expected
+    );
+}
+
+#[test]
+fn a_named_folder_with_a_project_of_another_language_keeps_the_python_of_the_next() {
+    assert_eq!(
+        findings(
+            &[
+                ("web/package.json", "{\"name\":\"web\"}\n"),
+                ("api/pyproject.toml", "[tool.other]\n"),
+                ("api/a.py", "import os\n"),
+            ],
+            &["web", "api"]
+        ),
+        ["api/a.py:1 unused import 'os'"]
+    );
+}
+
+#[test]
 fn a_named_python_file_is_analyzed_beside_a_package_json() {
     let files = [
         ("package.json", "{\"name\":\"web\"}\n"),
