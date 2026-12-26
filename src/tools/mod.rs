@@ -2399,14 +2399,38 @@ fn behind_hidden(plans: &Plans<'_>, behind: Vec<(Linter, Behind)>) -> Result<Vec
     Ok(failures)
 }
 
+const TEXTS_KEPT: usize = 256;
+
+#[derive(Default)]
+struct ShownLines {
+    texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)>,
+}
+
+impl ShownLines {
+    fn line(&mut self, root: &Path, path: &str, line: usize) -> String {
+        if self.texts.len() >= TEXTS_KEPT && !self.texts.contains_key(path) {
+            self.texts.clear();
+        }
+        let (text, index, lines) = self.texts.entry(path.to_owned()).or_insert_with(|| {
+            let text = rasp_write::own_utf8(&root.join(path)).unwrap_or_default();
+            let index = LineIndex::new(&text);
+            (text, index, BTreeMap::new())
+        });
+        lines
+            .entry(line)
+            .or_insert_with(|| crate::rules::shown_line(index.line_text(text, line)))
+            .clone()
+    }
+}
+
 fn to_diagnostics(
     plans: &Plans<'_>,
     root: &Path,
     found: Vec<Found>,
     stopped: &BTreeSet<Place>,
 ) -> Result<Vec<Diagnostic>> {
-    let mut diagnostics = Vec::new();
-    let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();
+    let mut diagnostics = Vec::with_capacity(found.len());
+    let mut shown = ShownLines::default();
     for mut item in found {
         let is_unparsed = item.is_unparsed() || stopped.contains(&item.place());
         let (rule, severity) = plans.settle(item.rule, &item.path, item.severity)?;
@@ -2415,16 +2439,8 @@ fn to_diagnostics(
         if severity == Severity::Off {
             continue;
         }
-        let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
-            let text = rasp_write::own_utf8(&root.join(&item.path)).unwrap_or_default();
-            let index = LineIndex::new(&text);
-            (text, index, BTreeMap::new())
-        });
-        let source = lines
-            .entry(item.line)
-            .or_insert_with(|| crate::rules::shown_line(index.line_text(text, item.line)));
         let diagnostic = Diagnostic {
-            source: Some(source.clone()),
+            source: Some(shown.line(root, &item.path, item.line)),
             rule: item.rule,
             severity,
             path: item.path,
@@ -2992,6 +3008,47 @@ mod tests {
         ];
         let error = super::gather("mago", runs).map(|_| ()).unwrap_err();
         assert!(error.is::<super::managed::NotInstalled>(), "{error:#}");
+    }
+
+    #[test]
+    fn many_findings_take_no_more_room_than_they_need() {
+        use super::{BTreeSet, Found, Plans, Severity, ShownLines, TEXTS_KEPT, to_diagnostics};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let files = TEXTS_KEPT + 9;
+        for number in 0..files {
+            std::fs::write(root.join(format!("{number}.md")), format!("# {number}\n")).unwrap();
+        }
+        let tree = crate::config::Tree::new(&root, None).unwrap();
+        let found: Vec<Found> = (0..files)
+            .map(|number| Found {
+                rule: "a/b".to_owned(),
+                severity: Severity::Warn,
+                path: format!("{number}.md"),
+                line: 1,
+                column: 1,
+                end_line: 1,
+                end_column: 1,
+                message: "a".to_owned(),
+                has_fix: false,
+                fixes: Vec::new(),
+            })
+            .collect();
+        let diagnostics =
+            to_diagnostics(&Plans::new(&root, &tree), &root, found, &BTreeSet::new()).unwrap();
+        assert_eq!((diagnostics.len(), diagnostics.capacity()), (files, files));
+        for told in &diagnostics {
+            let number = told.path.trim_end_matches(".md");
+            assert_eq!(told.source, Some(format!("# {number}")));
+        }
+
+        let mut shown = ShownLines::default();
+        for number in (0..files).chain(0..files) {
+            let line = shown.line(&root, &format!("{number}.md"), 1);
+            assert_eq!(line, format!("# {number}"));
+            assert!(shown.texts.len() <= TEXTS_KEPT);
+        }
     }
 
     #[test]
