@@ -205,7 +205,7 @@ fn is_outside_python_item(
 ) -> bool {
     let source = f.context().source_text().as_str();
     f.options().python_markdown
-        && matches!(child, Block::Definition(_))
+        && matches!(child, Block::Definition(_) | Block::FootnoteDefinition(_))
         && column_of(source, child.span().start)
             < column_of(source, item.span.start) + python_block::CONTENT_INDENT
 }

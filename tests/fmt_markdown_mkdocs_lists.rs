@@ -298,3 +298,13 @@ fn a_link_definition_below_a_list_item_leaves_the_item_tight() {
         "- a [b]\n\n  [b]: c\n\n- d\n    - e [f]\n\n        [f]: g\n"
     );
 }
+
+#[test]
+fn a_footnote_below_a_list_item_leaves_the_item_tight() {
+    let page = "* a [^1]\n\n  [^1]:\n    b\n    c\n\n* d\n";
+    let files = [("mkdocs.yml", "site_name: a\n"), ("docs/a.md", page)];
+    assert_eq!(
+        format(&files, "docs/a.md"),
+        "- a [^1]\n\n  [^1]:\n\n    b\n    c\n\n- d\n"
+    );
+}
