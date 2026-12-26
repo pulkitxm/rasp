@@ -285,6 +285,7 @@ fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Anal
         only_dependencies: args.dependencies,
         only_exports: args.exports,
         only_files: args.files,
+        fix: args.fix,
         remove_files: args.fix && args.allow_remove_files,
     };
     let analysis = js::analyze(&root, &options)?;
