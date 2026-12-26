@@ -1228,6 +1228,21 @@ fn what_was_there_for_a_moment_during_a_run_leaves_no_findings() {
 }
 
 #[test]
+fn a_failure_about_a_file_that_moved_during_the_run_is_forgotten() {
+    let files = [("a.rb", "one"), (".rubocop.yml", "A: 1\n")];
+    Script::new(Engine::Lint, &files)
+        .at("after lint", vec![])
+        .at(
+            "lint",
+            vec![rename("a.rb", "b.rb"), tell(&["a.rb", "b.rb"])],
+        )
+        .then(vec![
+            save(".rubocop.yml", "A: 2\n"),
+            tell(&[".rubocop.yml"]),
+        ]);
+}
+
+#[test]
 fn a_tool_that_writes_what_was_there_does_not_run_forever() {
     let mut script = Script::new(Engine::Check, &[("a.js", "one")]);
     let most = 1 + super::MOST_LOOKS_AGAIN;

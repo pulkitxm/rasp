@@ -583,7 +583,7 @@ impl<'a> Session<'a> {
         let nothing = BTreeSet::new();
         for mut answer in answers {
             if !answer.failed.is_empty() {
-                answer.narrow_failures(&self.tree.root, &self.tree.names());
+                answer.narrow_failures(&self.tree.root, &(&self.tree.names() | skip));
             }
             let skip = if answer.source.engine == Engine::Deadcode {
                 &nothing
