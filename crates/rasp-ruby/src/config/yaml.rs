@@ -119,6 +119,7 @@ fn read(text: &str) -> Result<Document, ReadError> {
     let value = match root {
         Some(node) => Builder {
             anchors: HashMap::new(),
+            copied: 0,
         }
         .value(&node)?,
         None => Value::Nil,
@@ -229,17 +230,45 @@ impl<'a, T: Input> Reader<'a, T> {
     }
 }
 
+const MOST_COPIED: usize = 10_000_000;
+
 struct Builder {
-    anchors: HashMap<usize, Value>,
+    anchors: HashMap<usize, (Value, usize)>,
+    copied: usize,
+}
+
+fn size(value: &Value) -> usize {
+    match value {
+        Value::Str(text) | Value::Sym(text) => 1 + text.len(),
+        Value::Array(items) => 1 + items.iter().map(size).sum::<usize>(),
+        Value::Map(map) => {
+            1 + map
+                .iter()
+                .map(|(key, value)| key.len() + size(value))
+                .sum::<usize>()
+        }
+        _ => 1,
+    }
 }
 
 impl Builder {
     fn value(&mut self, node: &Node<'_>) -> Result<Value, ConfigError> {
         let value = match &node.kind {
             Kind::Alias(id) => {
-                return self.anchors.get(id).cloned().ok_or_else(|| {
-                    ConfigError::Syntax(format!("the alias at line {} refers to itself", node.line))
-                });
+                let Some((value, size)) = self.anchors.get(id) else {
+                    return Err(ConfigError::Syntax(format!(
+                        "the alias at line {} refers to itself",
+                        node.line
+                    )));
+                };
+                self.copied += size;
+                if self.copied > MOST_COPIED {
+                    return Err(ConfigError::Syntax(format!(
+                        "the alias at line {} repeats too much text",
+                        node.line
+                    )));
+                }
+                return Ok(value.clone());
             }
             Kind::Scalar { text, plain } => scalar(text, *plain, node.tag.as_deref())?,
             Kind::Sequence(items) => {
@@ -267,7 +296,8 @@ impl Builder {
             }
         };
         if node.anchor != 0 {
-            self.anchors.insert(node.anchor, value.clone());
+            self.anchors
+                .insert(node.anchor, (value.clone(), size(&value)));
         }
         Ok(value)
     }
