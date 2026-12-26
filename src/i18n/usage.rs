@@ -192,8 +192,8 @@ fn scan_ast(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Option
     for (start, end, _) in &ranges {
         if let Some(slice) = text.get(*start..*end) {
             let blank: String = slice
-                .chars()
-                .map(|c| if c == '\n' { '\n' } else { ' ' })
+                .bytes()
+                .map(|byte| if byte == b'\n' { '\n' } else { ' ' })
                 .collect();
             template.replace_range(*start..*end, &blank);
         }

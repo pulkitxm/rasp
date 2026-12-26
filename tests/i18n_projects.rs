@@ -1,0 +1,80 @@
+#![cfg(feature = "js")]
+use std::path::Path;
+use std::process::{Command, Output};
+
+type Found = Vec<(String, String, usize, String)>;
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join(".git")).unwrap();
+    for (path, content) in files {
+        let path = folder.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    folder
+}
+
+fn rasp(folder: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["i18n"])
+        .args(arguments)
+        .current_dir(folder)
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("CI")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap()
+}
+
+fn check(folder: &Path) -> Found {
+    let output = rasp(folder, &["check", "--format", "json"]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(matches!(output.status.code(), Some(0 | 1)), "{error}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let findings = report["diagnostics"].as_array().unwrap();
+    findings
+        .iter()
+        .map(|finding| {
+            let text = |name: &str| finding[name].as_str().unwrap().to_owned();
+            let line = usize::try_from(finding["line"].as_u64().unwrap()).unwrap();
+            let rule = text("rule").replace("i18n/", "");
+            (rule, text("path"), line, text("message"))
+        })
+        .collect()
+}
+
+fn of(found: &Found, rule: &str) -> Vec<String> {
+    let named = found.iter().filter(|(name, ..)| name == rule);
+    named
+        .map(|(_, path, line, message)| format!("{path}:{line} {message}"))
+        .collect()
+}
+
+const VUE: &str = "{\"dependencies\": {\"vue-i18n\": \"11.0.0\"}}";
+const NEXT: &str = "{\"dependencies\": {\"next-intl\": \"4.0.0\"}}";
+const I18NEXT: &str = "{\"dependencies\": {\"i18next\": \"25.0.0\"}}";
+const RAILS: &str = "gem \"rails\"\n";
+
+#[test]
+fn a_component_with_other_letters_in_two_scripts_is_read() {
+    let words = "漢字".repeat(40);
+    let vue = format!(
+        "<script>\nconst a = '{words}';\n</script>\n<script setup>\nconst b = '{words}';\n</script>\n<template>{{{{ $t('gone.key') }}}}{{{{ $t('home.title') }}}}</template>\n"
+    );
+    let folder = project(&[
+        ("package.json", VUE),
+        (
+            "locales/en.json",
+            "{\"home\": {\"title\": \"Welcome home\"}}",
+        ),
+        ("src/App.vue", &vue),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(
+        of(&found, "undefined-key"),
+        ["src/App.vue:7 `gone.key` is used here but not defined in any source locale"],
+        "{found:?}"
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+}
