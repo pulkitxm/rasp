@@ -356,6 +356,14 @@ pub(super) fn shapes_the_walk(path: &Path) -> bool {
         || is_exclude(path)
 }
 
+pub(super) fn ignores(path: &Path) -> bool {
+    is_exclude(path)
+        || path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| IGNORE_FILES.contains(&name) || super::is_rasp_config(name))
+}
+
 pub(super) fn is_exclude(path: &Path) -> bool {
     path.ends_with(".git/info/exclude")
 }

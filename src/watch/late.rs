@@ -1312,6 +1312,14 @@ fn a_new_file_that_is_found_before_its_event_comes_is_fixed() {
 }
 
 #[test]
+fn a_run_that_saw_other_ignore_rules_is_repeated() {
+    Script::new(Engine::Lint, &[("a.js", "one"), ("b.js", "two")])
+        .at("lint", vec![save(".gitignore", "a.js\n")])
+        .at("after lint", vec![save(".gitignore", "*.py\n")])
+        .then(vec![tell(&[".gitignore"])]);
+}
+
+#[test]
 #[ignore = "takes minutes, set RASP_WATCH_SCHEDULES to how many schedules to try"]
 fn many_schedules_of_late_events_end_in_what_fresh_runs_find() {
     let number = |name: &str| std::env::var(name).ok()?.parse().ok();

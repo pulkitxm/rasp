@@ -226,6 +226,11 @@ impl Doubts {
     fn are_any(&self) -> bool {
         self.everything || !self.again.is_empty() || !self.passed.is_empty()
     }
+
+    fn touch_what_is_ignored(&self, delta: &Delta) -> bool {
+        let mut paths = delta.every().chain(&self.again);
+        paths.any(|path| tree::ignores(path))
+    }
 }
 
 struct Session<'a> {
@@ -752,6 +757,7 @@ impl<'a> Session<'a> {
         if batch.lost
             || doubts.everything
             || is_revived
+            || doubts.touch_what_is_ignored(&delta)
             || (self.findings.has_unchecked_projects()
                 && delta
                     .every()
