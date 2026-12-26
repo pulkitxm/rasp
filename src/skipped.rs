@@ -20,7 +20,7 @@ pub(crate) fn unchecked(path: &Path, reason: &dyn std::fmt::Display) {
 pub(crate) fn leaves_out_video(path: &Path) -> bool {
     let is_video = rasp_write::read(path).is_ok_and(|bytes| crate::engine::is_video(&bytes));
     if is_video {
-        leave_out(path, "binary");
+        _ = leave_out(path, "binary");
     }
     is_video
 }
