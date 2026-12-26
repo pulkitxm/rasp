@@ -21,6 +21,15 @@ fn project(folder: &Path, name: &str, text: &str) {
     std::fs::write(folder.join(name), text).unwrap();
 }
 
+#[cfg(unix)]
+fn tool(folder: &Path, text: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = folder.join("tool");
+    std::fs::write(&path, format!("#!/bin/sh\n{text}")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
 #[cfg(target_os = "linux")]
 fn unreadable_folder(root: &Path) -> PathBuf {
     use std::os::unix::ffi::OsStrExt as _;
@@ -58,4 +67,24 @@ fn findings_below_a_folder_that_is_not_text_keep_their_short_path() {
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains("ruff/F401"), "{said}");
     assert!(said.lines().any(|line| line == "a.py"), "{said}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn java_is_formatted_below_a_folder_that_is_not_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = unreadable_folder(dir.path());
+    project(&folder, "A.java", "class a;\n");
+    let program = tool(
+        dir.path(),
+        "here=$(pwd -P)\n[ \"$(printf %s \"$here\" | LC_ALL=C tr -d '\\200-\\377')\" = \"$here\" ] || exit 1\nfor file in \"$@\"; do\n  case \"$file\" in\n    -*) ;;\n    *) sed -i 's/a;/a ;/' \"$file\" || exit 1 ;;\n  esac\ndone\n",
+    );
+    project(&folder.join("b"), "B.java", "class a;\n");
+    std::fs::remove_dir(folder.join("b/.git")).unwrap();
+    let (code, said) = rasp(&folder, &["fmt"], &[("RASP_GOOGLE_JAVA_FORMAT", program)]);
+    assert_eq!(code, Some(0), "{said}");
+    for name in ["A.java", "b/B.java"] {
+        let formatted = std::fs::read_to_string(folder.join(name)).unwrap();
+        assert_eq!(formatted, "class a ;\n", "{name}: {said}");
+    }
 }

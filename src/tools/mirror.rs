@@ -1,4 +1,7 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
@@ -146,8 +149,25 @@ fn folders_above(files: &[(&Path, &str)]) -> Result<BTreeSet<PathBuf>> {
 
 fn mirrored(path: &Path) -> PathBuf {
     path.components()
-        .filter(|component| matches!(component, Component::Normal(_)))
+        .filter_map(|component| match component {
+            Component::Normal(name) => Some(readable(name)),
+            _ => None,
+        })
         .collect()
+}
+
+fn readable(name: &OsStr) -> Cow<'_, OsStr> {
+    if name.to_str().is_some() {
+        return Cow::Borrowed(name);
+    }
+    let mut text = String::new();
+    for chunk in name.as_encoded_bytes().utf8_chunks() {
+        text.push_str(chunk.valid());
+        for byte in chunk.invalid() {
+            _ = write!(text, "%{byte:02X}");
+        }
+    }
+    Cow::Owned(text.into())
 }
 
 fn common_dir(targets: &[PathBuf]) -> PathBuf {
