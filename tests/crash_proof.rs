@@ -555,6 +555,32 @@ fn piped(project: &Project, arguments: &[&str], crashes: &str, input: &str) -> O
 }
 
 #[test]
+fn files_fixed_before_the_crash_are_still_counted() {
+    let mut names: Vec<String> = (0..30).map(|n| format!("n{n}.py")).collect();
+    names.push("z.py".to_owned());
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "import os\n"))
+        .collect();
+    files.push(("a.js", "debugger;\n"));
+    files.push(("b.css", "a {\n  color: RED;\n  color: RED;\n}\n"));
+    let project = Project::new(&files);
+    let args = ["lint", "--fix-suggestions", "--output-format", "json", "."];
+    let fixed = |project: &Project, crashes: &str| {
+        let output = project.rasp(&args, crashes);
+        let count = json(&output)["summary"]["filesFixed"].as_u64().unwrap();
+        (count, output)
+    };
+    let (all, _) = fixed(&Project::new(&files), "");
+    let (others, output) = fixed(&project, "ruff=z.py");
+    assert_left_out(&output, "ruff", "z.py");
+    assert!(all > 31, "{all}");
+    assert_eq!(others, all - 1, "{}", text(&output));
+    assert_eq!(project.read("z.py"), "import os\n");
+    assert_eq!(project.read("n7.py"), "");
+}
+
+#[test]
 fn an_agent_hook_still_reports_the_other_files() {
     let project = Project::new(&[
         ("a.sh", "<<<<<<< a\n=======\n>>>>>>> b\n"),

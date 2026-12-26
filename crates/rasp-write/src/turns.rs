@@ -1,5 +1,5 @@
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hasher as _;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,7 @@ struct Turns {
 }
 
 struct Saved {
+    path: PathBuf,
     from: Vec<u64>,
     now: u64,
 }
@@ -32,6 +33,11 @@ static ENDED: Condvar = Condvar::new();
 
 fn turns() -> MutexGuard<'static, Turns> {
     TURNS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn updated_files() -> BTreeSet<PathBuf> {
+    let turns = turns();
+    turns.saved.values().map(|file| file.path.clone()).collect()
 }
 
 pub(crate) fn mark(text: &[u8]) -> u64 {
@@ -88,10 +94,14 @@ impl Turn {
         let read = mark(read);
         let replaced = mark(replaced);
         let mut turns = turns();
-        let saved = turns.saved.entry(self.key.clone()).or_insert(Saved {
-            from: Vec::new(),
-            now: replaced,
-        });
+        let saved = turns
+            .saved
+            .entry(self.key.clone())
+            .or_insert_with(|| Saved {
+                path: self.path.clone(),
+                from: Vec::new(),
+                now: replaced,
+            });
         if saved.now != replaced {
             saved.from.clear();
         }

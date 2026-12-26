@@ -2,6 +2,7 @@ use std::io::Write as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::thread::Builder;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
@@ -106,6 +107,7 @@ const INHERITED: [&str; 9] = [
 
 fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome>> {
     let check = |files: &[PathBuf]| -> Result<Outcome> {
+        rasp_write::start_workers(None)?;
         let groups = request.tree.groups(files.to_vec())?;
         let scopes = engine::scopes(request, &groups, "check", &ResultCache::off())?;
         Ok(engine::check_scopes(request, &scopes, &|_| {}))
@@ -167,7 +169,7 @@ fn start(top: &Path, request: &Request<'_>) -> Result<()> {
         serde_json::to_writer(&mut stdin, &Job::of(request)?)?;
         stdin.flush()?;
     }
-    drop(std::thread::spawn(move || child.wait()));
+    drop(Builder::new().spawn(move || child.wait()));
     Ok(())
 }
 
@@ -193,7 +195,10 @@ pub(crate) fn stop(root: &Path) -> Stopped {
     let deadline = Instant::now() + STOPPING;
     std::thread::scope(|scope| {
         for socket in &sockets {
-            drop(scope.spawn(|| query(socket, &Ask::Stop, |_| Some(()))));
+            let ask = || query(socket, &Ask::Stop, |_| Some(()));
+            if Builder::new().spawn_scoped(scope, ask).is_err() {
+                _ = ask();
+            }
         }
     });
     while sockets.iter().any(|socket| socket.exists()) {

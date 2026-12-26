@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::io::{IsTerminal as _, Write as _};
 use std::panic::PanicHookInfo;
@@ -9,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use rasp_crash::{Crash, Earlier};
+use rasp_crash::{Crash, Earlier, Kept};
 use rustc_hash::FxHashSet;
 use serde::{Deserialize as _, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -24,6 +25,8 @@ const LEFT: &str = "left";
 const RESTARTED: &str = "RASP_CRASH_RESTARTED";
 const DETAILS: &str = "RASP_CRASH_DETAILS";
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
+const UPDATED: &str = "updated";
+const OF_TOOLS: &str = "updated by a tool";
 const LONGEST_REASON: usize = 200;
 const LONGEST_PRINT: Duration = Duration::from_secs(5);
 const LONGEST_WRITE: Duration = Duration::from_secs(10);
@@ -309,10 +312,13 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
             crashes.push(crash);
         }
     }
-    let earlier = Earlier {
-        crashes,
-        kept: rasp_crash::all_kept(),
-    };
+    let mut kept = rasp_crash::all_kept();
+    kept.extend(rasp_write::updated_files().into_iter().map(|path| Kept {
+        what: UPDATED.to_owned(),
+        path,
+        value: String::new(),
+    }));
+    let earlier = Earlier { crashes, kept };
     let mut state = earlier.to_json();
     let mut left = temporary();
     left.extend(crate::child::scratch());
@@ -428,6 +434,31 @@ pub(crate) fn finish<T: Serialize>(name: &str, result: &T) {
     if let Ok(result) = serde_json::to_string(&noted) {
         rasp_crash::keep(SECTION, Path::new(name), result);
     }
+}
+
+pub(crate) fn updated_files() -> BTreeSet<PathBuf> {
+    let mut files = rasp_write::updated_files();
+    if !rasp_crash::crashes().is_empty() {
+        let kept = rasp_crash::all_kept().into_iter();
+        files.extend(
+            kept.filter(|kept| kept.what == UPDATED)
+                .map(|kept| kept.path),
+        );
+    }
+    files
+}
+
+pub(crate) fn files_of_tools() -> BTreeSet<PathBuf> {
+    let mut files = updated_files();
+    if first_time("the tools are done", Path::new("")) {
+        for file in &files {
+            rasp_crash::keep(OF_TOOLS, file, String::new());
+        }
+    } else {
+        let now = rasp_write::updated_files();
+        files.retain(|file| now.contains(file) || rasp_crash::kept(OF_TOOLS, file).is_some());
+    }
+    files
 }
 
 pub(crate) fn say_once(line: &str) {

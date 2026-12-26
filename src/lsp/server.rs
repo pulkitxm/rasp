@@ -41,7 +41,7 @@ const CONFIG_FILES: &[&str] = &[
     "**/{typos.toml,_typos.toml,.typos.toml,Cargo.toml,Cargo.lock,clippy.toml,.clippy.toml,rustfmt.toml,.rustfmt.toml,go.mod}",
     "**/{.sqlfluff,.sqlfluffignore,.sqruff,.sqruffignore,.shellcheckrc,shellcheckrc,.hadolint.yaml,.hadolint.yml,hadolint.yaml,hadolint.yml}",
     "**/{.swiftlint.yml,.swift-format,.swiftformat,.rubocop,.rubocop.yml,.rubocop_todo.yml,.standard.yml,.standard_todo.yml,.clang-tidy,.clang-format,.clangd,compile_commands.json}",
-    "**/{analysis_options.yaml,pubspec.yaml,buf.yaml,buf.work.yaml,.tflint.hcl,lychee.toml,.lycheeignore,actionlint.yaml,actionlint.yml}",
+    "**/{analysis_options.yaml,pubspec.yaml,buf.yaml,buf.work.yaml,.tflint.hcl,.tflint.json,lychee.toml,.lycheeignore,actionlint.yaml,actionlint.yml}",
     "**/{mago.*,mago.dist.*,checkstyle.xml,google_checks.xml,sun_checks.xml,pmd.xml,pmd-ruleset.xml}",
 ];
 

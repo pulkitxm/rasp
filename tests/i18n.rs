@@ -1611,3 +1611,35 @@ fn angular_translate_adds_missing_units_from_the_source_xliff() {
         }
     }
 }
+
+#[test]
+fn a_configured_locale_without_a_file_is_named() {
+    let named = |files: &[&str], settings: &str| {
+        let dir = project();
+        for file in files {
+            let text = if Path::new(file).extension().is_some_and(|ext| ext == "xml") {
+                "<resources>\n    <string name=\"title\">Shop</string>\n</resources>\n"
+            } else {
+                "{ \"title\": \"Shop\" }\n"
+            };
+            write(dir.path(), file, text);
+        }
+        write(dir.path(), "rasp.toml", &format!("[i18n]\n{settings}\n"));
+        let out = rasp(dir.path(), &["i18n", "check", "--no-usage", "--quiet"]);
+        assert_ne!(out.status.code(), Some(2), "{}", text(&out.stderr));
+        let told = text(&out.stderr);
+        if told.contains("found no file") {
+            let hint = "; set source when";
+            assert_ne!(told.contains(hint), settings.contains("source"), "{told}");
+        }
+        told.contains("warning: found no file for fr of [i18n] locales")
+    };
+    let web = ["locales/en.json", "locales/de.json"];
+    assert!(named(&web, "locales = [\"de\", \"fr\"]"));
+    assert!(!named(&web, "locales = [\"de\"]"));
+    assert!(!named(&web, "locales = [\"en\", \"de\"]"));
+    let app = ["res/values/strings.xml", "res/values-de/strings.xml"];
+    assert!(!named(&app, "locales = [\"fr\", \"de\"]"));
+    assert!(!named(&app, "source = \"fr\"\nlocales = [\"fr\", \"de\"]"));
+    assert!(named(&app, "source = \"en\"\nlocales = [\"fr\", \"de\"]"));
+}

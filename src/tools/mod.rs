@@ -2363,13 +2363,14 @@ pub(crate) fn lint(
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     let mut warnings = Vec::new();
+    let mut files_of_fixers = 0;
     let lenient_ruby = if fix {
         lenient_ruby(root, tree, files)?
     } else {
         BTreeSet::new()
     };
     if fix {
-        (outcome.files_fixed, warnings) =
+        (files_of_fixers, warnings) =
             run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
         add_written_fixes(files, &mut outcome);
     }
@@ -2388,6 +2389,10 @@ pub(crate) fn lint(
             &mut outcome,
             &mut unfixed,
         );
+        if files_of_fixers > 0 {
+            outcome.files_fixed += files_of_fixers;
+            outcome.fixes_applied = 0;
+        }
         if outcome.files_fixed > 0 {
             take_notes().for_each(drop);
             collected = collect(root, &lintable, options, jobs);
