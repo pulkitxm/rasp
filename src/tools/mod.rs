@@ -670,12 +670,15 @@ fn format_halves(
     files: &[(&Path, &str)],
     format: &impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
 ) -> Result<Vec<Result<String>>> {
-    let stopped = match format(files) {
+    let error = match format(files) {
         Ok(results) => return Ok(results),
-        Err(error) => error.downcast::<crate::child::Stopped>()?,
+        Err(error) => error,
     };
+    if !error.is::<crate::child::Stopped>() && !error.is::<Crashed>() {
+        return Err(error);
+    }
     if files.len() == 1 {
-        return Ok(vec![Err(stopped.into())]);
+        return Ok(vec![Err(error)]);
     }
     let mut results = Vec::with_capacity(files.len());
     for half in files.chunks(files.len().div_ceil(2)) {
