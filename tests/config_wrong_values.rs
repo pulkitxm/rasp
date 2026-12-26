@@ -223,6 +223,11 @@ fn a_value_that_may_have_two_shapes_is_refused_with_both() {
             "the name of a pack",
         ),
         (
+            "[doctor.rules]\nno-debugger = [\"warn\"]",
+            "[doctor.rules.no-debugger]",
+            "expected one of the names",
+        ),
+        (
             "[hooks.commit-msg]\nconventional = 1",
             "[hooks.commit-msg.conventional]",
             "a table with the rules",
@@ -234,5 +239,6 @@ fn a_value_that_may_have_two_shapes_is_refused_with_both() {
         assert_eq!(code, Some(2), "{text}");
         assert!(text.contains(place) && text.contains(said), "{text}");
         assert!(!text.contains("untagged"), "{text}");
+        assert!(!text.contains("unit variant"), "{text}");
     }
 }

@@ -1183,7 +1183,11 @@ fn one_line(error: &toml::de::Error) -> String {
         .replace("a nonzero usize", "a whole number of 1 or more")
         .replace("a nonzero u64", "a whole number of 1 or more")
         .replace("expected usize", "expected a whole number of 0 or more")
-        .replace("expected u64", "expected a whole number of 0 or more");
+        .replace("expected u64", "expected a whole number of 0 or more")
+        .replace(
+            "invalid type: unit variant, expected string only",
+            "expected one of the names of this setting in quotes",
+        );
     let text = text.trim_end();
     match text.rsplit_once("\nin `") {
         Some((message, keys)) if !message.contains('\n') => {
