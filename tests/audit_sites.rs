@@ -1500,3 +1500,83 @@ fn a_sitemap_in_a_folder_only_reads_regular_files_of_that_folder() {
         assert_eq!(report["static_pages"], 2, "{child}: {report}");
     }
 }
+
+fn official(url: &str, version: &str) -> Value {
+    use etcetera::BaseStrategy as _;
+    let cache = etcetera::choose_base_strategy().unwrap().cache_dir();
+    let managed = cache.join(format!("rasp/audit/lighthouse-{version}"));
+    let program = managed.join("node_modules/lighthouse/cli/index.js");
+    let output = Command::new("node")
+        .arg(program)
+        .args([url, "--preset=desktop", "--output=json", "--quiet"])
+        .arg("--chrome-flags=--headless=new --no-sandbox")
+        .output()
+        .unwrap();
+    serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {}", text(&output.stderr)))
+}
+
+#[test]
+#[ignore = "needs Node.js and Chrome, and downloads Lighthouse; run with --ignored"]
+fn scores_and_problems_are_those_of_the_official_lighthouse() {
+    const CHECKED: [&str; 3] = ["accessibility", "best-practices", "seo"];
+    let poor = "<!doctype html><html><head><meta http-equiv=refresh content=900></head><body><img src=/none.png><a href=/x></a><p style=color:#ccc>pale</p><input><script>console.error('x'); undefined.x</script></body></html>";
+    let white = "<style>body{color:#fff;background:#fff}</style></head>";
+    let blank = PAGE.replace("</head>", white);
+    let (base, _) = serve(routes(&[
+        ("/good/", 200, PAGE),
+        ("/poor/", 200, poor),
+        ("/blank/", 200, &blank),
+    ]));
+    let dir = project(&[]);
+    let args = [
+        "--no-static",
+        "--runs",
+        "2",
+        "--form-factor",
+        "desktop",
+        "--page",
+        "/good/",
+        "--page",
+        "/poor/",
+        "--page",
+        "/blank/",
+        &base,
+    ];
+    let (output, report) = audit(dir.path(), &args);
+    assert_eq!(
+        report["failed"],
+        serde_json::json!([]),
+        "{}",
+        text(&output.stderr)
+    );
+    let label = report["lighthouse"].as_str().unwrap();
+    let version = label.split(' ').nth(1).unwrap();
+    for page in ["/good/", "/poor/", "/blank/"] {
+        let theirs = official(&format!("{base}{page}"), version);
+        let results = report["results"].as_array().unwrap();
+        let ours = results.iter().find(|r| r["target"] == page).unwrap();
+        for category in CHECKED {
+            assert_eq!(
+                ours["median"]["scores"][category].as_f64(),
+                theirs["categories"][category]["score"].as_f64(),
+                "{page} {category}"
+            );
+            let lost = theirs["categories"][category]["auditRefs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|audit| audit["weight"].as_f64() > Some(0.0))
+                .filter_map(|audit| audit["id"].as_str())
+                .filter(|id| theirs["audits"][id]["score"].as_f64() < Some(1.0))
+                .filter(|id| !theirs["audits"][id]["score"].is_null());
+            for id in lost {
+                let known = report["problems"].as_array().unwrap().iter().any(|found| {
+                    found["audit"] == id
+                        && found["pages"].as_array().unwrap().iter().any(|p| p == page)
+                });
+                assert!(known, "{page} {category}: {id} is not in the report");
+            }
+        }
+    }
+}
