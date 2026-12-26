@@ -1210,7 +1210,7 @@ fn set_up(opened: Opened, gone: Gone, memory: Option<Memory>) -> Result<Setup> {
         .and_then(|path| homes::folder_of(&path))
         .map_or_else(|| Ok(Arc::clone(&home)), |folder| tree.home(&folder))?;
     let (overrides, mut unreadable) =
-        python::overrides(&own.config, &own.base, &scope, &extras.rest, &surveys)?;
+        python::overrides(&tree, &own, &scope, &extras.rest, &surveys)?;
     if !unreadable.is_empty()
         && let Some(selected) = selection(
             &root,
