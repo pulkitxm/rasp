@@ -1550,6 +1550,21 @@ fn write_import_supports<'a>(supports: &ImportPreludeSupports<'a>, f: &mut CssFo
     }
 }
 
+fn custom_property_hides_close(
+    decl: &oxc_css_parser::ast::Declaration<'_>,
+    close: u32,
+    f: &CssFormatter<'_, '_>,
+) -> bool {
+    let source = f.context().source_text();
+    let name = to_span(decl.name.span());
+    if !source.text_for(&name).starts_with("--") {
+        return false;
+    }
+    let text = source.bytes_range(name.end, close);
+    let mut lines = text.split(|&byte| byte == b'\n').rev().skip(1);
+    lines.any(|line| memchr::memmem::find(line, b"//").is_some())
+}
+
 /// Whether a `//` would hide the `)` of `supports()` on its line, so that the parens open.
 /// Not for any other `//`: Sass allows no space before the `)` behind `not (a: b)` and `selector(a > b)`.
 fn line_comment_hides_close(
@@ -1562,13 +1577,10 @@ fn line_comment_hides_close(
     let comments = f.context().comments();
     let mut inside = comments.iter_before(close).filter(|comment| comment.span.start > span.start);
     match &supports.kind {
-        // The value of a custom property holds its comments as text
         ImportPreludeSupportsKind::Declaration(decl)
-            if source.text_for(&to_span(decl.name.span())).starts_with("--") =>
+            if custom_property_hides_close(decl, close, f) =>
         {
-            let text = source.bytes_range(span.start, close);
-            let mut lines = text.split(|&byte| byte == b'\n').rev().skip(1);
-            lines.any(|line| memchr::memmem::find(line, b"//").is_some())
+            true
         }
         ImportPreludeSupportsKind::Declaration(_) => inside.any(|comment| comment.inline),
         ImportPreludeSupportsKind::SupportsCondition(_) => inside.last().is_some_and(|comment| {
@@ -2221,8 +2233,12 @@ fn write_supports_in_parens<'a>(in_parens: &SupportsInParens<'a>, f: &mut CssFor
             }
         }
         SupportsInParensKind::Feature(feature) => {
+            let opens = custom_property_hides_close(&feature.decl, close, f);
             let content = format_with(|f| write_supports_declaration(&feature.decl, close, f));
-            write!(f, group(&format_args!("(", soft_block_indent(&content), ")")));
+            write!(
+                f,
+                group(&format_args!("(", soft_block_indent(&content), ")")).should_expand(opens)
+            );
         }
         SupportsInParensKind::Selector(list) => {
             write!(f, "selector(");

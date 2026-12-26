@@ -141,7 +141,7 @@ impl ConfigDiscovery {
             return Ok(None);
         }
 
-        let Ok(entries) = std::fs::read_dir(dir) else {
+        let Ok(entries) = rasp_write::once_a_file_is_free(|| std::fs::read_dir(dir)) else {
             return Ok(None);
         };
 
