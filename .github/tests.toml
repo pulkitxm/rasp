@@ -1,21 +1,41 @@
 [profile.dev]
 debug = 0
+
+[profile.dev.package.rasp-dart]
 opt-level = 1
 
-[profile.dev.package.rasp-cfamily]
-opt-level = 0
+[profile.dev.package.rasp-go]
+opt-level = 1
 
-[profile.dev.package.rasp-cli]
-opt-level = 0
+[profile.dev.package.rasp-oxc-formatter]
+opt-level = 1
 
-[profile.dev.package.rasp-infra]
-opt-level = 0
+[profile.dev.package.rasp-oxc-formatter-core]
+opt-level = 1
 
-[profile.dev.package.rasp-oxc-language-server]
-opt-level = 0
+[profile.dev.package.rasp-oxc-formatter-css]
+opt-level = 1
 
-[profile.dev.package.rasp-oxc-linter]
-opt-level = 0
+[profile.dev.package.rasp-oxc-formatter-graphql]
+opt-level = 1
 
-[profile.dev.package.rasp-oxlint]
-opt-level = 0
+[profile.dev.package.rasp-oxc-formatter-htmlish]
+opt-level = 1
+
+[profile.dev.package.rasp-oxc-formatter-json]
+opt-level = 1
+
+[profile.dev.package.rasp-oxc-formatter-markdown]
+opt-level = 1
+
+[profile.dev.package.rasp-oxc-formatter-toml]
+opt-level = 1
+
+[profile.dev.package.rasp-oxc-formatter-yaml]
+opt-level = 1
+
+[profile.dev.package.rasp-rustfmt]
+opt-level = 1
+
+[profile.dev.package.rasp-swift]
+opt-level = 1
