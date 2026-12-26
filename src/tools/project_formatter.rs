@@ -1116,8 +1116,6 @@ pub(crate) fn identity(files: &[PathBuf], treatment: impl Fn(&Path) -> String) -
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::path::PathBuf;
-
     #[test]
     fn a_script_applied_beside_the_build_is_read_once_below_a_link() {
         let folder = tempfile::tempdir().unwrap();
@@ -1128,6 +1126,6 @@ mod tests {
         let link = folder.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(super::scripts_in(&link).len(), 2);
-        assert_eq!(super::shared_scripts(&link), [] as [PathBuf; 0]);
+        assert_eq!(super::shared_scripts(&link).len(), 0);
     }
 }
