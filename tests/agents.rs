@@ -2167,3 +2167,31 @@ fn a_server_that_is_ended_leaves_no_task_running() {
         nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
     });
 }
+
+#[test]
+fn a_codex_config_keeps_its_windows_line_endings() {
+    let dir = git_repo();
+    let path = dir.path().join(".codex/config.toml");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let before = "# mine\r\nmodel = \"gpt-5\"\r\n";
+    std::fs::write(&path, before).unwrap();
+    let added = "\r\n[mcp_servers.rasp]\r\ncommand = \"rasp\"\r\nargs = [\"mcp\"]\r\n";
+    for (args, expected) in [
+        (
+            ["init", "--agents=codex"].as_slice(),
+            format!("{before}{added}"),
+        ),
+        (
+            ["init", "--agents=codex", "--undo"].as_slice(),
+            before.to_owned(),
+        ),
+    ] {
+        let output = rasp(dir.path(), args, "");
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            expected,
+            "{args:?}"
+        );
+    }
+}

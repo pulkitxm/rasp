@@ -516,7 +516,7 @@ pub(super) fn add_codex_server(
     ));
     drop(servers.insert("rasp", toml_edit::Item::Table(server)));
     changes.push(format!("{file}: added mcp_servers.rasp"));
-    Ok(Edited::Text(document.to_string()))
+    Ok(Edited::Text(written(&document, text)))
 }
 
 pub(super) fn remove_codex_server(
@@ -544,12 +544,21 @@ pub(super) fn remove_codex_server(
         drop(document.remove("mcp_servers"));
     }
     changes.push(format!("{file}: removed mcp_servers.rasp"));
-    let text = document.to_string();
+    let text = written(&document, text);
     Ok(if text.trim().is_empty() {
         Edited::Empty("")
     } else {
         Edited::Text(text)
     })
+}
+
+fn written(document: &toml_edit::DocumentMut, before: &str) -> String {
+    let text = document.to_string();
+    let lines = before.matches('\n').count();
+    if lines == 0 || before.matches("\r\n").count() < lines {
+        return text;
+    }
+    text.replace("\r\n", "\n").replace('\n', "\r\n")
 }
 
 fn parse_toml(file: &str, text: &str) -> Result<toml_edit::DocumentMut> {
