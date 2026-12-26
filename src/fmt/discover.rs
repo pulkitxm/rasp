@@ -1146,7 +1146,9 @@ fn editorconfig_of_biome(
     let own = own_settings(path);
     let home = if extends_the_root(&own) {
         let root = root_biome(dir)?;
-        if !read_biome(&root, &mut Vec::new()).is_ok_and(|settings| is_on(&settings)) {
+        if !read_biome(&root, &mut Read::default(), &mut Vec::new())
+            .is_ok_and(|settings| is_on(&settings))
+        {
             return None;
         }
         root.parent()?.to_path_buf()

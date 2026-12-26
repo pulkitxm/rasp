@@ -385,7 +385,6 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
     }
     let value = value.unwrap_or(Json::Null);
     let mut config = KnipConfig {
-        notes,
         file: Some(file),
         root: scope(&value),
         ignore_workspaces: strings(value.get("ignoreWorkspaces")).unwrap_or_default(),

@@ -4,7 +4,9 @@
     reason = "a failing test may panic"
 )]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(unix))]
+use std::time::Instant;
 
 use rasp_ci::docker::{Config, analyse};
 use rasp_ci::{Finding, Severity};
