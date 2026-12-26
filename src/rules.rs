@@ -1045,6 +1045,10 @@ static DEBUG_RS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\bdbg!\
 static DEBUG_RB: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bbinding\.(?:pry|irb)\b|\bbyebug\b").ok());
 
+fn is_in_a_comment(lexed: &Lexed, at: usize) -> bool {
+    !lexed.has_doubtful_comments && lexed.comment_at(at).is_some()
+}
+
 pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
     if options
         .debug_allow_paths
@@ -1069,7 +1073,7 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
         for found in re.find_iter(line) {
             let start = offset + found.start();
             let at = start + found.as_str().len() - found.as_str().trim_start().len();
-            if ctx.lexed().in_string(at) {
+            if ctx.lexed().in_string(at) || is_in_a_comment(ctx.lexed(), at) {
                 continue;
             }
             out.push(Finding::new(
