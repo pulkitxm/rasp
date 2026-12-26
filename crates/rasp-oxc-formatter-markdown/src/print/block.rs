@@ -740,6 +740,9 @@ pub fn double_gap(
         matches!((previous, node), (Block::Paragraph(_), Block::HtmlBlock(h)) if h.kind != 7);
     let list_in_python_paragraph = f.options().python_markdown
         && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
+    let text_of_python_footnote = f.options().python_markdown
+        && matches!((previous, node),
+            (Block::FootnoteDefinition(note), Block::Paragraph(_)) if note.children.is_empty());
     let rule_below_attributes = matches!(node, Block::ThematicBreak(_))
         && ends_in_attribute_line(ctx.source_text().slice_range(0, previous.span().end));
     let liquid =
@@ -764,6 +767,7 @@ pub fn double_gap(
             && (html_after_html
                 || html_after_paragraph
                 || list_in_python_paragraph
+                || text_of_python_footnote
                 || liquid
                 || directive_in_text
                 || remainder_after_definition())))

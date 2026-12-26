@@ -305,6 +305,18 @@ fn a_footnote_below_a_list_item_leaves_the_item_tight() {
     let files = [("mkdocs.yml", "site_name: a\n"), ("docs/a.md", page)];
     assert_eq!(
         format(&files, "docs/a.md"),
-        "- a [^1]\n\n  [^1]:\n\n    b\n    c\n\n- d\n"
+        "- a [^1]\n\n  [^1]:\n    b\n    c\n\n- d\n"
+    );
+}
+
+#[test]
+fn text_on_the_line_below_a_footnote_name_stays_in_the_footnote() {
+    let page = "a[^2]\n\n[^2]:\n  The text\n\n- b\n";
+    assert_eq!(
+        format(
+            &[("mkdocs.yml", "site_name: a\n"), ("docs/a.md", page)],
+            "docs/a.md"
+        ),
+        "a[^2]\n\n[^2]:\nThe text\n\n- b\n"
     );
 }
