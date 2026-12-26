@@ -320,3 +320,18 @@ node.dataset.aB = x;
 ";
     assert_eq!(fixed_by(rule, "a.js", source), expected);
 }
+
+#[test]
+fn a_name_is_put_in_a_selector_as_it_is() {
+    let rule = "unicorn/prefer-query-selector";
+    let source = "document.getElementsByName(`a\\${b}`);\n";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+    assert_eq!(
+        fixed_by(
+            rule,
+            "a.js",
+            "document.getElementsByClassName('a\u{a0}b');\n"
+        ),
+        "document.querySelectorAll('.a\u{a0}b');\n"
+    );
+}
