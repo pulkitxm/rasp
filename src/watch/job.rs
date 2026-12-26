@@ -314,18 +314,26 @@ impl<'a> Writer<'a> {
         (!now.is_empty()).then_some(now)
     }
 
-    fn write(&mut self, run: impl FnOnce(Runner<'_>) -> Option<Vec<Failure>>) -> Option<()> {
+    fn write(
+        &mut self,
+        files: &BTreeSet<PathBuf>,
+        run: impl FnOnce(Runner<'_>, &BTreeSet<PathBuf>) -> Option<Vec<Failure>>,
+    ) -> Option<()> {
         let held = Mutex::default();
-        let mut failed = run(Runner {
+        let runner = Runner {
             held: Some(&held),
             ..self.runner
-        })?;
+        };
+        let mut failed = run(runner, files)?;
         let held = held.into_inner().unwrap_or_else(PoisonError::into_inner);
         if !held.is_empty() {
             failed.retain(|failure| {
                 failure.must_be_told() || !failure.message.contains(rasp_write::HELD)
             });
             self.untouched.later.extend(held);
+        }
+        if failed.iter().any(|failure| failure.certain) {
+            self.untouched.failed.extend(files.iter().cloned());
         }
         self.failed.extend(failed);
         Some(())
@@ -338,8 +346,8 @@ impl<'a> Writer<'a> {
         is_for: impl Fn(&Path) -> bool,
     ) -> Option<()> {
         self.admit(files, is_for).map_or(Some(()), |files| {
-            self.write(|runner| {
-                let answer = runner.report(engine, Target::Files(&files), true)?;
+            self.write(&files, |runner, files| {
+                let answer = runner.report(engine, Target::Files(files), true)?;
                 Some(answer.failed)
             })
         })
@@ -347,7 +355,9 @@ impl<'a> Writer<'a> {
 
     pub(super) fn format(&mut self, files: &BTreeSet<PathBuf>) -> Option<()> {
         self.admit(files, crate::cli::is_formattable)
-            .map_or(Some(()), |files| self.write(|runner| runner.format(&files)))
+            .map_or(Some(()), |files| {
+                self.write(&files, |runner, files| runner.format(files))
+            })
     }
 }
 

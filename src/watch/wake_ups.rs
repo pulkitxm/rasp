@@ -561,6 +561,8 @@ const SCRIPTS: &[&[Act]] = &[
     &[Save(RS), Open(RS), Close(RS)],
     &[Save(JS), MoveAway(JS), MoveBack(JS)],
     &[Save(RS), MoveAway(RS), MoveBack(RS)],
+    &[BreakTheTools, Save(JS), MendTheTools, SaveTheSame(JS)],
+    &[BreakTheTools, Save(RS), MendTheTools, SaveTheSame(RS)],
     &[BreakTheTools, Save(RS), MendTheTools, Save(RS)],
     &[Lock, Save(JS), Unlock, Lock, Unlock],
     &[Lock, Save(RS), Unlock, Lock, Unlock],

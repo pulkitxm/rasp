@@ -715,7 +715,8 @@ impl<'a> Session<'a> {
         }
         let is_watched = |path: &PathBuf| self.tree.is_watched(path);
         let saved = delta.present().into_iter().filter(is_watched).collect();
-        let foreign = self.foreign(&saved, &delta, &arrived);
+        let mut foreign = self.foreign(&saved, &delta, &arrived);
+        foreign.extend(again.iter().filter(|path| self.own().owes(path)).cloned());
         delta.changed.extend(again);
         let present: BTreeSet<PathBuf> = delta.present().into_iter().filter(is_watched).collect();
         if self.args.writes() && !foreign.is_empty() {

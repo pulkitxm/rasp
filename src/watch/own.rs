@@ -23,6 +23,7 @@ pub(super) struct Own {
     written: BTreeMap<PathBuf, u128>,
     tries: BTreeMap<PathBuf, Vec<Text>>,
     unsure: BTreeSet<PathBuf>,
+    unfixed: BTreeSet<PathBuf>,
     unsettled: Unsettled,
 }
 
@@ -40,6 +41,7 @@ pub(super) struct Settled {
     left: BTreeSet<PathBuf>,
     later: BTreeSet<PathBuf>,
     unsure: BTreeSet<PathBuf>,
+    failed: BTreeSet<PathBuf>,
     rounds: BTreeMap<PathBuf, Vec<Text>>,
 }
 
@@ -57,6 +59,8 @@ pub(super) fn until_settled<State>(
     let mut rewritten = BTreeSet::new();
     for _ in 0..MOST_ROUNDS {
         let untouched = write(state, &settled.left)?;
+        settled.failed.retain(|path| !settled.left.contains(path));
+        settled.failed.extend(untouched.failed.iter().cloned());
         settled.left.retain(|path| !untouched.holds(path));
         for (path, text) in read(state, &(&untouched.later | &untouched.by_git)) {
             let before = settled.texts.remove(&path);
@@ -123,6 +127,11 @@ impl Own {
         _ = self.written.remove(path);
         drop(self.tries.remove(path));
         _ = self.unsure.remove(path);
+        _ = self.unfixed.remove(path);
+    }
+
+    pub(super) fn owes(&self, path: &Path) -> bool {
+        self.unfixed.contains(path)
     }
 
     fn add_tries(&mut self, path: &Path, new: Vec<Text>) -> &[Text] {
@@ -141,6 +150,7 @@ impl Own {
             {
                 drop(self.tries.remove(&path));
                 _ = self.written.insert(path.clone(), last.content);
+                _ = self.unfixed.insert(path.clone());
                 _ = self.unsettled.given_up.insert(path);
             } else {
                 _ = self.written.remove(&path);
@@ -148,6 +158,11 @@ impl Own {
             }
         }
         for (path, text) in settled.texts {
+            _ = if settled.failed.contains(&path) || settled.left.contains(&path) {
+                self.unfixed.insert(path.clone())
+            } else {
+                self.unfixed.remove(&path)
+            };
             if settled.left.contains(&path) {
                 let new = settled.rounds.remove(&path).unwrap_or_default();
                 let rounds = self.add_tries(&path, new);
@@ -288,7 +303,11 @@ mod tests {
                     } else {
                         (BTreeSet::new(), files.clone())
                     };
-                    Some(Untouched { later, by_git })
+                    Some(Untouched {
+                        later,
+                        by_git,
+                        ..Untouched::default()
+                    })
                 },
             );
             let mut own = Own::default();
@@ -420,6 +439,24 @@ mod tests {
     }
 
     #[test]
+    fn a_fix_that_failed_is_owed_until_it_works() {
+        let file = File::new();
+        let mut own = Own::default();
+        file.save("a ");
+        for has_failed in [true, false] {
+            let unsettled = settle_once(&mut own, &file, || {
+                let mut untouched = Untouched::default();
+                if has_failed {
+                    _ = untouched.failed.insert(file.path.clone());
+                }
+                untouched
+            });
+            assert!(own.is_settled() && unsettled.again.is_empty());
+            assert_eq!(own.owes(&file.path), has_failed);
+        }
+    }
+
+    #[test]
     fn a_fight_ends_where_every_write_has_to_wait() {
         let file = File::new();
         let mut own = Own::default();
@@ -439,7 +476,7 @@ mod tests {
                     }
                     Some(Untouched {
                         later: left.clone(),
-                        by_git: BTreeSet::new(),
+                        ..Untouched::default()
                     })
                 },
             );
@@ -453,5 +490,6 @@ mod tests {
         assert_eq!(runs, 30);
         let content = crate::cache::content(file.read().as_bytes());
         assert!(own.holds(&file.path, Some(content)));
+        assert!(own.owes(&file.path));
     }
 }
