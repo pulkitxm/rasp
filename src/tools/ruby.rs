@@ -21,7 +21,7 @@ use rayon::prelude::*;
 use super::batches::{Formatted, Results, Source as SourceFile};
 use super::lint_cache::Linted;
 use super::ruby_follow::{CommandLine, Links, OPTIONS_FILE, RubySettings};
-use super::{Corrected, FileFailure, Fixed, Found, Unusable, rubocop};
+use super::{Corrected, FileFailure, Fixed, Found, Unusable, begin, rubocop};
 use crate::diagnostic::Severity;
 use crate::fmt::LeftAlone;
 use crate::fmt::discover::ConfigError;
@@ -122,6 +122,7 @@ pub(crate) fn is_script_text(path: &Path, text: &str) -> bool {
     may_be_script(path) && runs_ruby(text.as_bytes())
 }
 
+const TOOL: &str = "rubocop";
 const VERSION: &str = "1.93.0";
 const GAVE_UP: &str = "a pattern, such as one in AllowedPatterns of a RuboCop configuration, took too long on some text, so this file was not fully checked";
 const NEWEST_RUBY: u16 = 40;
@@ -618,7 +619,7 @@ pub(crate) fn note_skipped_links(
     let is_left_out = |file: &Path| {
         tree.home(file.parent().unwrap_or(root))
             .is_ok_and(|home| home.excludes(file))
-            || configs.excludes(file)
+            || excludes(&configs, file)
     };
     for skipped in links.skipped(is_checked, is_left_out) {
         note(skipped);
@@ -632,7 +633,11 @@ pub(crate) fn excludes_link(root: &Path, link: &Path) -> bool {
         .and_then(|name| name.to_str())
         .is_some_and(is_ruby)
         || is_script(link);
-    is_ruby_file && Configs::new(root, false, RubySettings::default()).excludes(link)
+    is_ruby_file && excludes(&Configs::new(root, false, RubySettings::default()), link)
+}
+
+fn excludes(configs: &Configs, file: &Path) -> bool {
+    rasp_crash::working(TOOL, file).is_some_and(|_working| configs.excludes(file))
 }
 
 pub(crate) fn leaves_out(path: &Path) -> bool {
@@ -654,9 +659,11 @@ pub(crate) fn has_result_options(files: &[PathBuf]) -> bool {
 pub(crate) fn needs_rubocop(files: &[PathBuf], settings: RubySettings) -> bool {
     let configs = Configs::new(Path::new("."), true, settings);
     rubocop::available()
-        && files
-            .par_iter()
-            .any(|file| matches!(configs.choose(&absolute(file)), Ok(Engine::Installed(_))))
+        && files.par_iter().any(|file| {
+            rasp_crash::working(TOOL, file).is_some_and(|_working| {
+                matches!(configs.choose(&absolute(file)), Ok(Engine::Installed(_)))
+            })
+        })
 }
 
 fn is_included(config: &Config, path: &Path, is_script: impl Fn() -> bool) -> bool {
@@ -953,6 +960,7 @@ impl Configs {
     fn ask_for_excludes(&self, files: &[PathBuf]) {
         let mut folders: BTreeMap<&Path, Vec<PathBuf>> = BTreeMap::new();
         for file in files {
+            let _working = rasp_crash::working(TOOL, file);
             if self.checks_excludes_elsewhere(file) && self.with_every_exclude(file).is_none() {
                 let folder = rubocop::run_folder(file);
                 folders.entry(folder).or_default().push(file.clone());
@@ -998,7 +1006,10 @@ pub(crate) fn format_all(files: &[SourceFile<'_>], settings: RubySettings) -> Re
     let format = || {
         let engines: Vec<Chosen> = files
             .par_iter()
-            .map(|(path, _)| configs.choose(&absolute(path)))
+            .map(|(path, _)| {
+                let _working = rasp_crash::working(TOOL, path);
+                configs.choose(&absolute(path))
+            })
             .collect();
         let installed: Vec<usize> = engines
             .iter()
@@ -1015,6 +1026,7 @@ pub(crate) fn format_all(files: &[SourceFile<'_>], settings: RubySettings) -> Re
             .par_iter()
             .filter_map(|index| {
                 let (path, text) = files.get(*index)?;
+                let _working = rasp_crash::working(TOOL, path);
                 let answer = configs.format_alone(&absolute(path), text)?;
                 Some((*index, answer.map(Formatted::from)))
             })
@@ -1035,6 +1047,7 @@ pub(crate) fn format_all(files: &[SourceFile<'_>], settings: RubySettings) -> Re
             .collect();
         work.into_par_iter()
             .map(|((path, text), engine, answer)| {
+                let _working = rasp_crash::working(TOOL, path);
                 let config = match (engine?, answer) {
                     (Engine::BuiltIn(config), _) => config,
                     (Engine::Partial(config, error), _) => {
@@ -1104,6 +1117,7 @@ pub(crate) fn would_correct(
             .built_in
             .par_iter()
             .filter_map(|(file, config)| {
+                let _working = rasp_crash::working(TOOL, file);
                 let rel = crate::engine::relative(root, file);
                 let text = rasp_write::own_utf8(file)?;
                 let outcome = run(&rel, &text, config, corrections()).ok()?;
@@ -1120,6 +1134,7 @@ pub(crate) fn would_correct(
 }
 
 fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Corrected>> {
+    let _working = rasp_crash::working(TOOL, file);
     let rel = crate::engine::relative(root, file);
     let path = Path::new(&rel);
     let Ok(text) = String::from_utf8(rasp_write::read(file)?) else {
@@ -1166,6 +1181,7 @@ struct Split {
     partial: Vec<(PathBuf, Arc<Config>)>,
     installed: Vec<(PathBuf, Chosen<Arc<Config>>)>,
     refused: Vec<ConfigError>,
+    crashed: Vec<FileFailure>,
     unchecked: Vec<PathBuf>,
     excluded: Vec<PathBuf>,
     left: BTreeMap<PathBuf, (String, Vec<PathBuf>)>,
@@ -1173,9 +1189,18 @@ struct Split {
 
 fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
     let configs = Configs::new(root, false, settings);
-    let engines: Vec<(&PathBuf, Option<Chosen>)> = files
-        .par_iter()
+    let mut crashed = Vec::new();
+    let mut whole = Vec::new();
+    for file in files {
+        match begin(TOOL, root, file) {
+            Ok(_working) => whole.push(file),
+            Err(failure) => crashed.push(failure),
+        }
+    }
+    let engines: Vec<(&PathBuf, Option<Chosen>)> = whole
+        .into_par_iter()
         .map(|file| {
+            let _working = rasp_crash::working(TOOL, file);
             _ = take_given_up();
             let is_left_out = configs.leaves_out(file);
             let engine = if !is_left_out {
@@ -1201,11 +1226,13 @@ fn split(root: &Path, files: &[PathBuf], settings: RubySettings) -> Split {
         partial: Vec::new(),
         installed: Vec::new(),
         refused: Vec::new(),
+        crashed,
         unchecked: Vec::new(),
         excluded: Vec::new(),
         left: BTreeMap::new(),
     };
     for (file, engine) in engines {
+        let _working = rasp_crash::working(TOOL, file);
         let Some(engine) = engine else {
             split.excluded.push(file.clone());
             continue;
@@ -1280,6 +1307,7 @@ impl Split {
             let Ok(config) = fallback else {
                 continue;
             };
+            let _working = rasp_crash::working(TOOL, &file);
             let is_left_out = configs.leaves_out(&file);
             let checked = if let Some(shortfall) = configs.shortfall(&file, &config) {
                 self.refuse(&file, with_failure(&shortfall, &error));
@@ -1380,14 +1408,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
     let mut linted = Linted::default();
     match split.run_installed(&configs, |files| rubocop::lint(root, files)) {
         Ok(installed) => linted = installed.unwrap_or_default(),
-        Err(error) if split.refused.is_empty() => return Err(error),
+        Err(error) if split.refused.is_empty() && split.crashed.is_empty() => return Err(error),
         Err(error) => {
             let files = split.installed_files().into_iter();
             linted
                 .unlinted
                 .extend(files.map(|file| crate::engine::relative(root, &file)));
             linted.failed.push(FileFailure {
-                tool: "rubocop",
+                tool: TOOL,
                 path: ".".to_owned(),
                 reason: format!("{error:#}"),
             });
@@ -1399,6 +1427,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
             .par_iter()
             .chain(&split.partial)
             .map(|(file, config)| {
+                let _working = rasp_crash::working(TOOL, file);
                 let rel = crate::engine::relative(root, file);
                 _ = take_given_up();
                 let inspected = lint_file(&rel, file, config);
@@ -1406,6 +1435,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
             })
             .collect()
     })?;
+    linted.failed.extend(split.crashed);
     linted.refused = split.refused;
     let excluded = split.excluded.iter();
     linted.skipped.extend(
@@ -1426,7 +1456,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
             )
         }));
         linted.unusable.push(Unusable {
-            tool: "rubocop",
+            tool: TOOL,
             path,
             reason,
             fatal: false,
@@ -1462,7 +1492,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], settings: RubySettings) -> Re
         }
         if !unchecked.is_empty() {
             linted.failed.push(FileFailure {
-                tool: "rubocop",
+                tool: TOOL,
                 path,
                 reason: unchecked.join("; "),
             });

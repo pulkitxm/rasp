@@ -174,13 +174,21 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         {
             return false;
         }
-        let mut parent = binary.parent();
-        while let AstNodes::BinaryExpression(outer) = parent
-            && outer.operator == BinaryOperator::BitwiseOR
-        {
-            parent = outer.parent();
-        }
-        f.context().is_embedded_root(parent)
+        let known = f.context().vue_filter();
+        let is_filter = match known.get() {
+            Some((span, answer)) if span == binary.left.span() => answer,
+            _ => {
+                let mut parent = binary.parent();
+                while let AstNodes::BinaryExpression(outer) = parent
+                    && outer.operator == BinaryOperator::BitwiseOR
+                {
+                    parent = outer.parent();
+                }
+                f.context().is_embedded_root(parent)
+            }
+        };
+        known.set(Some((binary.span, is_filter)));
+        is_filter
     }
 
     fn should_inline_logical_expression(&self) -> bool {

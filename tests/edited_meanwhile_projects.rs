@@ -263,10 +263,10 @@ fn a_file_that_nobody_edits_is_removed() {
 fn an_edit_that_does_not_change_the_hooks_keeps_the_old_files() {
     let dir = project(&[
         ("rasp.toml", "preset = \"strict\"\n"),
-        (".husky/pre-commit", ". ./.husky/common.sh\ncargo test\n"),
-        (".husky/common.sh", "set -e\n"),
+        (".husky/pre-commit", ". ./.husky/_/husky.sh\ncargo test\n"),
+        (".husky/_/husky.sh", "set -e\n"),
     ]);
-    let helper = dir.path().join(".husky/common.sh");
+    let helper = dir.path().join(".husky/_/husky.sh");
     let output = pause::rasp(
         dir.path(),
         &["hooks", "migrate", "--remove-sources"],
@@ -276,15 +276,15 @@ fn an_edit_that_does_not_change_the_hooks_keeps_the_old_files() {
     let text = fs::read_to_string(&helper).unwrap_or_default();
     assert_eq!(text, "set -eu\n", "{said}");
     assert!(!output.status.success(), "{said}");
-    assert!(said.contains("common.sh"), "{said}");
+    assert!(said.contains(".husky/_/husky.sh ("), "{said}");
 }
 
 #[test]
 fn old_hooks_that_stay_are_all_named_and_git_stops_using_them() {
     let dir = project(&[
         ("rasp.toml", "preset = \"strict\"\n"),
-        (".husky/pre-commit", ". ./.husky/common.sh\ncargo test\n"),
-        (".husky/common.sh", "set -e\n"),
+        (".husky/pre-commit", ". ./.husky/_/husky.sh\ncargo test\n"),
+        (".husky/_/husky.sh", "set -e\n"),
         (".husky/_/pre-commit", "#!/bin/sh\n"),
     ]);
     let path = || {
@@ -300,13 +300,13 @@ fn old_hooks_that_stay_are_all_named_and_git_stops_using_them() {
         dir.path(),
         &["hooks", "migrate", "--remove-sources"],
         Some(&|| {
-            fs::write(dir.path().join(".husky/common.sh"), "set -eu\n").unwrap();
+            fs::write(dir.path().join(".husky/_/husky.sh"), "set -eu\n").unwrap();
             fs::write(dir.path().join(".husky/new.sh"), "new\n").unwrap();
         }),
     );
     let said = said(&output);
     assert!(!output.status.success(), "{said}");
-    assert!(said.contains(".husky/common.sh ("), "{said}");
+    assert!(said.contains(".husky/_/husky.sh ("), "{said}");
     assert!(said.contains(".husky/new.sh ("), "{said}");
     assert!(!dir.path().join(".husky/pre-commit").exists(), "{said}");
     let set = path().args(["config", "core.hooksPath"]).output().unwrap();
@@ -321,11 +321,10 @@ fn links_are_removed_with_the_files_they_name() {
     let dir = project(&[
         ("rasp.toml", "preset = \"strict\"\n"),
         (".husky/pre-commit", "cargo test\n"),
-        (".husky/aaa", "a\n"),
-        (".husky/x", "x\n"),
+        (".husky/h", "a\n"),
     ]);
-    symlink("aaa", dir.path().join(".husky/zz")).unwrap();
-    symlink("x", dir.path().join(".husky/b")).unwrap();
+    symlink("h", dir.path().join(".husky/husky.sh")).unwrap();
+    symlink("h", dir.path().join(".husky/.gitignore")).unwrap();
     let output = pause::rasp(dir.path(), &["hooks", "migrate", "--remove-sources"], None);
     assert!(output.status.success(), "{}", said(&output));
     assert!(!dir.path().join(".husky").exists(), "{}", said(&output));

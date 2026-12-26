@@ -1274,13 +1274,18 @@ fn a_saved_file_that_is_not_the_open_text_is_never_clean() {
 
 #[test]
 fn every_file_without_its_tool_says_so() {
-    let dir = project(&[("a.kt", "val a = 1\n"), ("b.kt", "val a = 1\n")]);
+    let rules = "<module name=\"Checker\"><module name=\"TreeWalker\"><module name=\"org.example.OwnCheck\"/></module></module>\n";
+    let dir = project(&[
+        ("checkstyle.xml", rules),
+        ("A.java", "class A {}\n"),
+        ("B.java", "class A {}\n"),
+    ]);
     let nowhere = dir.path().join("nowhere");
     let environment = ["PATH", "JAVA_HOME", "RASP_JAVA"].map(|name| (name, nowhere.as_path()));
     let mut client = Client::start_with(dir.path(), &json!({}), &environment);
-    for name in ["a.kt", "b.kt"] {
+    for name in ["A.java", "B.java"] {
         let path = dir.path().join(name);
-        client.open(&path, "val a = 1\n");
+        client.open(&path, "class A {}\n");
         client.save(&path);
         let found = client.wait(|message| {
             message["method"] == "textDocument/publishDiagnostics"
@@ -1874,15 +1879,47 @@ fn python_in_markdown_is_formatted_like_the_command_line_does() {
 #[test]
 fn a_formatter_that_is_not_installed_is_named_as_missing() {
     let dir = project(&[]);
+    let nowhere = dir.path().join("nowhere");
+    let environment = [
+        ("PATH", nowhere.as_path()),
+        ("RASP_TOOLS_DIR", &nowhere),
+        ("RASP_OFFLINE", Path::new("1")),
+    ];
+    let mut client = Client::start_with(dir.path(), &json!({}), &environment);
+    let path = dir.path().join("a.sh");
+    client.open(&path, "echo  1\n");
+    let refused = client.format(&path).unwrap_err();
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains("a.sh"), "{refused}");
+    assert!(message.contains("shfmt"), "{refused}");
+}
+
+#[test]
+fn kotlin_and_java_are_checked_and_formatted_without_java() {
+    let dir = project(&[("A.kt", "val a = 1\n"), ("A.java", "class A {}\n")]);
     let environment = ["PATH", "JAVA_HOME", "RASP_JAVA"].map(|name| (name, Path::new("")));
     let mut client = Client::start_with(dir.path(), &json!({}), &environment);
-    let path = dir.path().join("a.kt");
-    client.open(&path, "val a=1\n");
-    let refused = client.format(&path).unwrap_err();
-    assert!(
-        refused["message"].as_str().unwrap().contains("a.kt"),
-        "{refused}"
-    );
+    for (name, text, wanted, rule) in [
+        (
+            "A.kt",
+            "val a=1\n",
+            "val a = 1\n",
+            "ktlint/standard/op-spacing",
+        ),
+        (
+            "A.java",
+            "class A{}\n",
+            "class A {}\n",
+            "checkstyle/WhitespaceBeforeEmptyBody",
+        ),
+    ] {
+        let path = dir.path().join(name);
+        client.open(&path, text);
+        let published = client.published(&path, 1);
+        assert!(rules(&published).contains(&rule), "{name}: {published:?}");
+        let edits = client.format(&path).unwrap();
+        assert_eq!(apply_lines(text, &edits), wanted, "{name}");
+    }
 }
 
 #[test]

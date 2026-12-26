@@ -1,0 +1,58 @@
+use rasp_java::lint::checkstyle::project::{Config, Module};
+
+fn module(rules: &str, before: &str) -> Option<Module> {
+    Module::parse(&format!(
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\"{before}>\n<module name=\"Checker\">{rules}</module>"
+    ))
+}
+
+fn todo(format: &str) -> String {
+    format!(
+        "<module name=\"TreeWalker\"><module name=\"TodoComment\"><property name=\"format\" value=\"{format}\"/></module></module>"
+    )
+}
+
+#[test]
+fn a_pattern_that_nests_without_an_end_is_refused() {
+    for (open, close) in [("(", ")"), ("[a", "]"), ("(?:", ")")] {
+        let nested = |depth: usize| format!("{}a{}", open.repeat(depth), close.repeat(depth));
+        let build = |depth| Config::new(&module(&todo(&nested(depth)), "").expect("the rules"));
+        assert!(build(20).is_ok(), "{open}");
+        assert!(build(20_000).is_err(), "{open}");
+    }
+}
+
+#[test]
+fn a_pattern_that_takes_too_long_is_an_error_and_no_silence() {
+    let config = Config::new(&module(&todo("(a|aa)+b(?!x)|TODO"), "").expect("the rules"));
+    let config = config.expect("every rule is supported");
+    let source = format!("class A {{\n  // {} TODO\n}}\n", "a".repeat(60));
+    let error = config.check("A.java", &source).expect_err("no answer");
+    assert!(error.message.contains("too long"), "{}", error.message);
+    let found = config.check("A.java", "class A {\n  // TODO\n}\n");
+    assert_eq!(found.expect("an answer").len(), 1);
+}
+
+#[test]
+fn an_entity_between_the_rules_is_not_dropped() {
+    let entity = " [<!ENTITY more SYSTEM \"more.xml\">]";
+    assert!(module("<module name=\"TreeWalker\">&more;</module>", entity).is_none());
+}
+
+#[test]
+fn a_comment_that_turns_rules_off_counts_for_its_own_tree() {
+    let rules = "<module name=\"TreeWalker\"><module name=\"SuppressionCommentFilter\"/><module name=\"ParenPad\"/></module><module name=\"TreeWalker\"><module name=\"NoWhitespaceBefore\"/></module>";
+    let config = Config::new(&module(rules, "").expect("the rules"));
+    assert_eq!(config.err(), Some(vec!["TreeWalker".to_owned()]));
+}
+
+#[test]
+fn a_message_loses_the_quotes_that_java_takes_away() {
+    let rules = "<module name=\"TreeWalker\"><module name=\"TodoComment\"><message key=\"todo.match\" value=\"It''s 'open'\"/></module></module>";
+    let config = Config::new(&module(rules, "").expect("the rules"));
+    let found = config.expect("every rule is supported");
+    let found = found.check("A.java", "class A {\n  // TODO: a\n}\n");
+    let found = found.expect("the case parses");
+    let messages: Vec<&str> = found.iter().map(|found| found.message.as_str()).collect();
+    assert_eq!(messages, ["It's open"]);
+}

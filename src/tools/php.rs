@@ -10,7 +10,7 @@ use serde::Deserialize;
 use super::batches;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{Corrected, Crashed, FileFailure, Fixed, Found, run_tool};
+use super::{Corrected, Crashed, Fixed, Found, Ran, run_tool};
 use crate::diagnostic::Severity;
 use crate::fmt::LeftAlone;
 use crate::lang::Lang;
@@ -168,6 +168,11 @@ fn workspace(root: &Path, folder: &Path) -> PathBuf {
         .to_path_buf()
 }
 
+pub(crate) fn format_identity(files: &[PathBuf]) -> String {
+    super::project_formatter::identity(files, |path| {
+        format!("{:?}", super::other_setups::php_by_mago(path))
+    })
+}
 #[derive(Deserialize)]
 struct Report {
     issues: Vec<Issue>,
@@ -223,21 +228,15 @@ struct Position {
     column: usize,
 }
 
-fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<String>> {
-    let mut groups: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    let mut groups: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
     let mut workspaces: HashMap<&Path, PathBuf> = HashMap::new();
     for file in files {
         let folder = file.parent().unwrap_or(root);
         let dir = workspaces
             .entry(folder)
             .or_insert_with(|| workspace(root, folder));
-        let rel = crate::engine::relative(dir, file);
-        let rel = if rel.starts_with('-') {
-            format!("./{rel}")
-        } else {
-            rel
-        };
-        groups.entry(dir.clone()).or_default().push(rel);
+        groups.entry(dir.clone()).or_default().push(file.clone());
     }
     groups
 }
@@ -292,8 +291,8 @@ fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed = Fixed::default();
-    for (dir, paths) in grouped(root, files) {
-        if let Err(error) = fix_group(&dir, &paths, &mut fixed) {
+    for (dir, files) in grouped(root, files) {
+        if let Err(error) = fix_group(root, &dir, &files, &mut fixed) {
             fixed.fail(error);
         }
     }
@@ -310,7 +309,7 @@ fn reads_short_arrays(dir: &Path) -> bool {
     })
 }
 
-fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
+fn fix_group(root: &Path, dir: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
     let place = std::path::absolute(dir)?;
     let version = version_args(&place, Some(OLDEST_PHP));
     let mut rules = fixed_rules(dir, &version)?;
@@ -320,47 +319,66 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
     if rules.is_empty() {
         return Ok(());
     }
-    for chunk in paths.chunks(256) {
-        let mut args = version.clone();
-        args.extend([
-            "lint".to_owned(),
-            "--reporting-format".to_owned(),
-            "json".to_owned(),
-            "--only".to_owned(),
-            rules.join(","),
-        ]);
-        args.extend(chunk.iter().cloned());
-        let texts: Texts = chunk
-            .iter()
-            .filter_map(|file| {
-                let path = dir.join(file);
-                let text = rasp_write::own_file(&path)?;
-                Some((std::fs::canonicalize(&path).ok()?, (path, text)))
-            })
-            .collect();
-        let limits = crate::child::Limits::per_file(chunk.len());
-        let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
-        if output.status.success() && output.stdout.trim_ascii().is_empty() {
-            continue;
-        }
-        let Ok(offered) = serde_json::from_slice(&output.stdout) else {
-            bail!("mago lint failed: {}", super::reason(&output));
-        };
-        let offers = corrected(offered, texts);
-        let broken = unparsed(&offers)?;
-        let mut sound = Vec::with_capacity(offers.len());
-        for (index, fix) in offers.into_iter().enumerate() {
-            if broken.contains(&index) {
-                let path = crate::engine::relative(dir, &fix.path);
-                fixed.fail(anyhow::anyhow!(
-                    "the fixes of mago would break {path}, so it was left alone"
-                ));
-            } else {
-                sound.push(fix);
-            }
-        }
-        fixed.save(sound);
+    for chunk in files.chunks(256) {
+        super::fix_or_split(
+            chunk,
+            &|file| crate::engine::relative(root, file),
+            &|files, fixed| fix_files(dir, &version, &rules, files, fixed),
+            fixed,
+        );
     }
+    Ok(())
+}
+
+fn fix_files(
+    dir: &Path,
+    version: &[String],
+    rules: &[String],
+    files: &[PathBuf],
+    fixed: &mut Fixed,
+) -> Result<()> {
+    let mut args = version.to_vec();
+    args.extend([
+        "lint".to_owned(),
+        "--reporting-format".to_owned(),
+        "json".to_owned(),
+        "--only".to_owned(),
+        rules.join(","),
+    ]);
+    args.extend(
+        files
+            .iter()
+            .map(|file| super::argument(&crate::engine::relative(dir, file))),
+    );
+    let texts: Texts = files
+        .iter()
+        .filter_map(|file| {
+            let text = rasp_write::own_file(file)?;
+            Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
+        })
+        .collect();
+    let limits = crate::child::Limits::per_file(files.len());
+    let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+    if output.status.success() && output.stdout.trim_ascii().is_empty() {
+        return Ok(());
+    }
+    let Ok(offered) = serde_json::from_slice(&output.stdout) else {
+        bail!("mago lint failed: {}", super::reason(&output));
+    };
+    let offers = corrected(offered, texts);
+    let broken = unparsed(&offers)?;
+    let mut sound = Vec::with_capacity(offers.len());
+    for (index, fix) in offers.into_iter().enumerate() {
+        if broken.contains(&index) {
+            let path = crate::engine::relative(dir, &fix.path);
+            fixed.fail(anyhow::anyhow!(
+                "the fixes of mago would break {path}, so it was left alone"
+            ));
+        } else {
+            sound.push(fix);
+        }
+    }
+    fixed.save(sound);
     Ok(())
 }
 
@@ -368,7 +386,7 @@ fn unparsed(offers: &[Corrected]) -> Result<BTreeSet<usize>> {
     if offers.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let dir = crate::child::private_temp_folder()?;
+    let dir = crate::crash::folder()?;
     for (index, fix) in offers.iter().enumerate() {
         std::fs::write(dir.path().join(format!("{index}.php")), &fix.after)?;
     }
@@ -543,47 +561,33 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     for file in files.iter().filter(|file| starts_wide(file)) {
         crate::skipped::unchecked(file, &"PHP cannot run UTF-16 text");
     }
-    let runs: Vec<(PathBuf, Result<Linted>)> = grouped(root, files)
+    let runs: Vec<Ran> = grouped(root, files)
         .into_par_iter()
-        .map(|(dir, names)| {
-            let linted = lint_folder(root, &dir, names);
-            (dir, linted)
+        .map(|(dir, files)| Ran {
+            name: crate::engine::relative(root, &dir),
+            rels: files
+                .iter()
+                .map(|file| crate::engine::relative(root, file))
+                .collect(),
+            linted: lint_folder(root, &dir, &files),
         })
         .collect();
-    let is_only_one = runs.len() == 1;
-    let mut linted = Linted::default();
-    for (dir, run) in runs {
-        match run {
-            Ok(run) => {
-                linted.found.extend(run.found);
-                linted.failed.extend(run.failed);
-            }
-            Err(error) if is_only_one => return Err(error),
-            Err(error) => {
-                let folder = crate::engine::relative(root, &dir);
-                linted.failed.push(FileFailure {
-                    tool: MAGO.name,
-                    path: if folder.is_empty() {
-                        "the project".to_owned()
-                    } else {
-                        folder
-                    },
-                    reason: error.to_string(),
-                });
-            }
-        }
-    }
-    Ok(linted)
+    super::gather(MAGO.name, runs)
 }
 
-fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
+fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let names = files
+        .iter()
+        .map(|file| crate::engine::relative(dir, file))
+        .collect();
     let version = version_args(&std::path::absolute(dir)?, None);
     let chunks = batches::within_args(names, MOST_LINTED);
     let mut linted = super::lint_chunks(MAGO.name, 1, chunks, |names| {
         check(root, dir, &version, names)
     })?;
-    for failed in &mut linted.failed {
-        failed.path = crate::engine::relative(root, &dir.join(&failed.path));
+    let paths = linted.failed.iter_mut().map(|failed| &mut failed.path);
+    for path in paths.chain(&mut linted.unlinted) {
+        *path = crate::engine::relative(root, &dir.join(&*path));
     }
     Ok(linted)
 }
@@ -591,7 +595,7 @@ fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
 fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
-    args.extend(names.iter().cloned());
+    args.extend(names.iter().map(|name| super::argument(name)));
     let limits = crate::child::Limits::per_batch(names.len());
     let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
     if output.status.code().is_none() {
@@ -622,7 +626,12 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             } else {
                 Severity::Warn
             },
-            path: crate::engine::relative(root, &dir.join(&span.file_id.path)),
+            path: crate::engine::relative(
+                root,
+                &crate::engine::without_parents(&dir.join(&span.file_id.path))
+                    .components()
+                    .collect::<PathBuf>(),
+            ),
             line: span.start.line,
             column: span.start.column,
             end_line: span.end.line,

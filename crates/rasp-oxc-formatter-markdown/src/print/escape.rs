@@ -2,8 +2,8 @@
 
 use std::borrow::Cow;
 
+use crate::parser::{attention, unicode};
 use oxc_formatter_core::spec::cjk;
-use oxc_markdown_parser::{attention, unicode};
 
 /// An odd run of `\` ends the word.
 pub fn ends_with_unescaped_backslash(word: &str) -> bool {

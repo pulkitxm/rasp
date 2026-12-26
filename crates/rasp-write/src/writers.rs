@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
 use crate::free::let_the_waiting_go_first;
-use crate::names::{Fix, put_unless_linked, together};
+use crate::names::{Fix, together};
 use crate::room::Rooms;
-use crate::{EVERY_NAME, put};
+use crate::{Manner, Names, Put, put_now, undivided};
 
 const THREADS: usize = 64;
 const OPEN_FILES_FOR_EACH: usize = 8;
@@ -18,17 +18,22 @@ pub struct Unsaved {
     pub error: io::Error,
 }
 
+struct Job {
+    fix: Fix,
+    written: Box<dyn FnMut() + Send>,
+}
 struct Desk {
-    waiting: Mutex<Receiver<Fix>>,
+    waiting: Mutex<Receiver<Job>>,
     unsaved: Mutex<Vec<Unsaved>>,
-    crowded: Mutex<Vec<Fix>>,
-    linked: Mutex<Vec<Fix>>,
+    crowded: Mutex<Vec<Job>>,
+    linked: Mutex<Vec<Job>>,
     rooms: Rooms,
     merges: bool,
+    names: Names,
 }
 
 pub struct Writers {
-    jobs: Option<SyncSender<Fix>>,
+    jobs: Option<SyncSender<Job>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
     most: usize,
     desk: Arc<Desk>,
@@ -40,16 +45,20 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Default for Writers {
     fn default() -> Self {
-        Self::new(true)
+        Self::new(true, Names::KeepTheirFile)
     }
 }
 
 impl Writers {
     pub fn of_whole_texts() -> Self {
-        Self::new(false)
+        Self::new(false, Names::Leave)
     }
 
-    fn new(merges: bool) -> Self {
+    pub fn that_settle_names() -> Self {
+        Self::new(true, Names::Leave)
+    }
+
+    fn new(merges: bool, names: Names) -> Self {
         let (jobs, waiting) = sync_channel(THREADS);
         Self {
             jobs: Some(jobs),
@@ -62,15 +71,34 @@ impl Writers {
                 linked: Mutex::default(),
                 rooms: Rooms::default(),
                 merges,
+                names,
             }),
         }
     }
 
     pub fn update(&self, path: &Path, read: impl Into<Vec<u8>>, contents: impl Into<Vec<u8>>) {
-        let job = Fix {
-            path: path.to_path_buf(),
-            read: read.into(),
-            contents: contents.into(),
+        self.update_and(path, read, contents, || {});
+    }
+
+    pub fn update_and(
+        &self,
+        path: &Path,
+        read: impl Into<Vec<u8>>,
+        contents: impl Into<Vec<u8>>,
+        written: impl FnOnce() + Send + 'static,
+    ) {
+        let mut written = Some(written);
+        let job = Job {
+            fix: Fix {
+                path: path.to_path_buf(),
+                read: read.into(),
+                contents: contents.into(),
+            },
+            written: Box::new(move || {
+                if let Some(written) = written.take() {
+                    written();
+                }
+            }),
         };
         let mut threads = lock(&self.threads);
         if threads.len() < self.most {
@@ -110,8 +138,8 @@ impl Writers {
             }
         }
         let crowded = std::mem::take(&mut *lock(&self.desk.crowded));
-        for job in crowded {
-            if let Err(error) = self.desk.put(&job) {
+        for mut job in crowded {
+            if let Err(error) = self.desk.put(&mut job) {
                 self.desk.fail(job, error);
             }
         }
@@ -124,8 +152,8 @@ impl Drop for Writers {
         if !std::thread::panicking() {
             self.close();
             let unwritten = std::mem::take(&mut *lock(&self.desk.linked));
-            for fix in unwritten {
-                crate::note_unsaved(&fix.path);
+            for job in unwritten {
+                crate::note_unsaved(&job.fix.path);
             }
         }
     }
@@ -143,8 +171,8 @@ impl Desk {
         }
     }
 
-    fn save(&self, job: Fix) {
-        let Err(error) = self.put(&job) else {
+    fn save(&self, mut job: Job) {
+        let Err(error) = self.put(&mut job) else {
             return;
         };
         let mut crowded = lock(&self.crowded);
@@ -156,36 +184,48 @@ impl Desk {
         }
     }
 
-    fn put(&self, job: &Fix) -> io::Result<()> {
+    fn put(&self, job: &mut Job) -> io::Result<()> {
         let Fix {
             path,
             read,
             contents,
-        } = job;
-        if self.merges {
-            return put(&self.rooms, path, Some(read), contents, EVERY_NAME).map(drop);
-        }
-        if !put_unless_linked(&self.rooms, path, read, contents, false)? {
-            lock(&self.linked).push(job.clone());
+        } = &job.fix;
+        let manner = Manner {
+            merges: self.merges,
+            names: self.names,
+        };
+        let put = undivided(|| {
+            let put = put_now(&self.rooms, path, Some(read), contents, manner)?;
+            if put == Put::Done {
+                (job.written)();
+            }
+            io::Result::Ok(put)
+        })?;
+        if put == Put::Left {
+            lock(&self.linked).push(Job {
+                fix: job.fix.clone(),
+                written: std::mem::replace(&mut job.written, Box::new(|| {})),
+            });
         }
         Ok(())
     }
 
     fn save_linked<'a>(&self, checked: impl IntoIterator<Item = &'a Path>) {
         let linked = std::mem::take(&mut *lock(&self.linked));
-        let waiting: Vec<&Fix> = linked.iter().collect();
-        let written = together(&self.rooms, &waiting, checked, false);
-        for (fix, written) in linked.into_iter().zip(written) {
-            if let Err(error) = written {
-                self.fail(fix, error);
+        let waiting: Vec<&Fix> = linked.iter().map(|job| &job.fix).collect();
+        let written = together(&self.rooms, &waiting, checked, self.merges);
+        for (mut job, written) in linked.into_iter().zip(written) {
+            match written {
+                Ok(()) => (job.written)(),
+                Err(error) => self.fail(job, error),
             }
         }
     }
 
-    fn fail(&self, job: Fix, error: io::Error) {
-        crate::note_unsaved(&job.path);
+    fn fail(&self, job: Job, error: io::Error) {
+        crate::note_unsaved(&job.fix.path);
         lock(&self.unsaved).push(Unsaved {
-            path: job.path,
+            path: job.fix.path,
             error,
         });
     }

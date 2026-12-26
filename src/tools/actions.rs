@@ -9,7 +9,7 @@ use regex::Regex;
 
 use super::lint_cache::{Dependency, Linted};
 use super::shell_scripts::{Embedded, Shellcheck};
-use super::{FileFailure, Found, Linter};
+use super::{FileFailure, Found, Linter, begin};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_workflow(path: &Path) -> bool {
@@ -20,7 +20,8 @@ pub(crate) fn is_workflow(path: &Path) -> bool {
             .is_some_and(|dir| dir.ends_with(".github/workflows"))
 }
 
-struct Workflow {
+struct Workflow<'a> {
+    file: &'a Path,
     path: String,
     source: Vec<u8>,
     is_without_shellcheck: bool,
@@ -40,11 +41,19 @@ pub(crate) fn lint(
     let mut workflows = Vec::new();
     let mut seen = HashMap::new();
     for file in files {
+        let _working = match begin(Linter::Actionlint.tool(), root, file) {
+            Ok(working) => working,
+            Err(failure) => {
+                failed.push(failure);
+                continue;
+            }
+        };
         let path = crate::engine::relative(root, file);
         let checked = project_of(&mut projects, file).and_then(|project| {
             let source = rasp_write::read(file).map_err(|error| error.to_string())?;
             let analysis = analyze(&source, file, &path, project);
             Ok(Workflow {
+                file,
                 deps: dependencies(&mut seen, file, project, &analysis),
                 analysis,
                 path: path.clone(),
@@ -135,20 +144,17 @@ fn sources_files(scripts: &[Script]) -> bool {
 }
 
 fn check_python(
-    workflows: &[Workflow],
+    workflows: &[Workflow<'_>],
     failed: &mut Vec<FileFailure>,
 ) -> Vec<Vec<Vec<PythonIssue>>> {
-    let scripts: Vec<_> = workflows
-        .iter()
-        .flat_map(|workflow| workflow.analysis.python_scripts())
-        .collect();
-    let mut results = super::python_steps::check(&scripts).into_iter();
     workflows
         .iter()
         .map(|workflow| {
+            let _working = rasp_crash::working(Linter::Actionlint.tool(), workflow.file);
+            let scripts: Vec<_> = workflow.analysis.python_scripts().iter().collect();
             let lines = workflow.analysis.python_script_lines();
             lines
-                .zip(results.by_ref())
+                .zip(super::python_steps::check(&scripts))
                 .map(|(line, result)| {
                     result.unwrap_or_else(|reason| {
                         failed.push(FileFailure {
@@ -216,11 +222,12 @@ fn end_of_local_use(line: &str, column: usize) -> Option<usize> {
 }
 
 fn found(
-    workflow: Workflow,
+    workflow: Workflow<'_>,
     issues: &[Vec<Issue>],
     python: &[Vec<PythonIssue>],
     failed: &mut Vec<FileFailure>,
 ) -> Vec<Found> {
+    let _working = rasp_crash::working(Linter::Actionlint.tool(), workflow.file);
     let Workflow {
         path,
         source,

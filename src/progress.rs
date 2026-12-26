@@ -1,4 +1,5 @@
 use std::io::IsTerminal;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use indicatif::{ProgressBar, ProgressStyle};
@@ -6,6 +7,16 @@ use indicatif::{ProgressBar, ProgressStyle};
 use crate::style::{in_ci, thousands};
 
 const FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "✓"];
+
+static TURNING: Mutex<Option<ProgressBar>> = Mutex::new(None);
+
+pub(crate) fn stop() {
+    if let Ok(mut turning) = TURNING.try_lock()
+        && let Some(bar) = turning.take()
+    {
+        bar.finish_and_clear();
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct Spinner {
@@ -30,6 +41,9 @@ impl Spinner {
         bar.set_style(style);
         bar.set_message(message.to_owned());
         bar.enable_steady_tick(Duration::from_millis(60));
+        if let Ok(mut turning) = TURNING.lock() {
+            *turning = Some(bar.clone());
+        }
         Self { bar: Some(bar) }
     }
 

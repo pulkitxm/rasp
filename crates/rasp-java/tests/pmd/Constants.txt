@@ -1,0 +1,32 @@
+10 15 10 21 FinalFieldCouldBeStatic 3 The final field number could be made static
+11 18 11 22 FinalFieldCouldBeStatic 3 The final field text could be made static
+12 20 12 24 FinalFieldCouldBeStatic 3 The final field type could be made static
+13 18 13 25 FinalFieldCouldBeStatic 3 The final field nothing could be made static
+15 15 15 22 FinalFieldCouldBeStatic 3 The final field negated could be made static
+16 18 16 24 FinalFieldCouldBeStatic 3 The final field shared could be made static
+17 18 17 27 FinalFieldCouldBeStatic 3 The final field qualified could be made static
+17 30 17 39 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Constants': 'SHARED' is already in scope because it is declared in an enclosing type
+18 15 18 21 FinalFieldCouldBeStatic 3 The final field length could be made static
+19 15 19 21 FinalFieldCouldBeStatic 3 The final field filled could be made static
+20 15 20 20 FinalFieldCouldBeStatic 3 The final field field could be made static
+21 15 21 20 FinalFieldCouldBeStatic 3 The final field added could be made static
+22 15 22 22 FinalFieldCouldBeStatic 3 The final field maximum could be made static
+23 17 23 22 FinalFieldCouldBeStatic 3 The final field empty could be made static
+24 17 24 21 FinalFieldCouldBeStatic 3 The final field also could be made static
+26 17 26 22 FinalFieldCouldBeStatic 3 The final field typed could be made static
+28 19 28 25 FinalFieldCouldBeStatic 3 The final field nested could be made static
+29 15 29 20 FinalFieldCouldBeStatic 3 The final field first could be made static
+29 15 29 20 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+31 19 31 25 FinalFieldCouldBeStatic 3 The final field tested could be made static
+32 24 32 29 FinalFieldCouldBeStatic 3 The final field state could be made static
+34 18 34 22 FinalFieldCouldBeStatic 3 The final field used could be made static
+35 15 35 21 FinalFieldCouldBeStatic 3 The final field chosen could be made static
+35 24 35 36 SimplifiedTernary 3 This conditional expression can be simplified with || or &&
+36 16 36 20 FinalFieldCouldBeStatic 3 The final field cast could be made static
+37 15 37 28 FinalFieldCouldBeStatic 3 The final field parenthesized could be made static
+37 31 37 34 UselessParentheses 4 Useless parentheses around `1`.
+38 15 38 24 FinalFieldCouldBeStatic 3 The final field inherited could be made static
+44 5 46 6 NonStaticInitializer 3 Non-static initializers are confusing
+64 13 64 17 ConstantsInInterface 3 Using constants in interfaces is a bad practice.
+65 16 65 20 ConstantsInInterface 3 Using constants in interfaces is a bad practice.
+78 19 78 25 FinalFieldCouldBeStatic 3 The final field inside could be made static

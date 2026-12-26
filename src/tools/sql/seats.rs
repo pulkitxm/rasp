@@ -16,11 +16,11 @@ impl Seat {
     fn take_free() -> Option<Self> {
         let taken = TAKEN.fetch_add(1, Ordering::Relaxed);
         let seat = Self;
-        (taken < crate::fmt::worker_threads()).then_some(seat)
+        (taken < crate::fmt::thread_count()).then_some(seat)
     }
 
     fn is_needed() -> bool {
-        TAKEN.load(Ordering::Relaxed) > crate::fmt::worker_threads()
+        TAKEN.load(Ordering::Relaxed) > crate::fmt::thread_count()
     }
 }
 
@@ -64,7 +64,7 @@ pub(super) fn each<T: Send>(
                 let Some(seat) = Seat::take_free() else {
                     break;
                 };
-                let thread = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
+                let thread = std::thread::Builder::new().stack_size(rasp_write::stack::SMALLEST);
                 if thread.spawn_scoped(scope, move || help(seat)).is_err() {
                     break;
                 }

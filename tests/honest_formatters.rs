@@ -6,14 +6,8 @@ use std::sync::Mutex;
 
 type Files = &'static [(&'static str, &'static str)];
 
-const FORMATTERS: [(&str, &str, Files); 4] = [
+const FORMATTERS: [(&str, &str, Files); 2] = [
     ("SHFMT", "shfmt", &[("a.sh", "#!/bin/sh\necho   hi\n")]),
-    ("JAVA", "ktlint", &[("a.kt", "val  a = 1\n")]),
-    (
-        "GOOGLE_JAVA_FORMAT",
-        "google-java-format",
-        &[("A.java", "class  A {}\n")],
-    ),
     ("RUBOCOP", "rubocop", &[("a.rb", "puts   1\n")]),
 ];
 
@@ -27,17 +21,11 @@ const FAILURES: [(&str, &str); 7] = [
     ("no end", "exec sleep 60"),
 ];
 
-const EDITS_IN_PLACE: [&str; 1] = ["google-java-format"];
 const LIMIT: &str = "[limits]\ntimeout = 1\n";
-const JAVA_VERSION: &str =
-    "case \" $* \" in *\" -version \"*) echo 'openjdk version \"21.0.1\"' >&2; exit 0;; esac\n";
 
 fn wrong_answers(variable: &str, name: &str, files: Files) -> Vec<String> {
     let mut wrong = Vec::new();
     for (what, body) in FAILURES {
-        if what == "nothing at all" && EDITS_IN_PLACE.contains(&name) {
-            continue;
-        }
         let dir = tempfile::tempdir().unwrap();
         let cache = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
@@ -49,8 +37,7 @@ fn wrong_answers(variable: &str, name: &str, files: Files) -> Vec<String> {
             std::fs::write(root.join("rasp.toml"), LIMIT).unwrap();
         }
         let tool = cache.path().join("fake");
-        let version = if variable == "JAVA" { JAVA_VERSION } else { "" };
-        std::fs::write(&tool, format!("#!/bin/sh\n{version}{body}\n")).unwrap();
+        std::fs::write(&tool, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "--check"]] {
             let output = Command::new(env!("CARGO_BIN_EXE_rasp"))

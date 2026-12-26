@@ -6,7 +6,7 @@ import cacheClean from "../../../../tests/fixtures/docs/cache-clean/output.txt?r
 
 const guide: CommandGuide = {
   group: "Performance",
-  lead: "`rasp cache` shows and clears the two caches rasp keeps: the task cache that `rasp run` stores under `.rasp/cache` in your project, and the per-file result cache that lets `rasp check`, `rasp spell`, `rasp fmt`, the external linters of `rasp lint` and the i18n usage scan skip files that have not changed. `rasp cache stats` reports how big the result cache is, and `rasp cache clean` deletes both.",
+  lead: "`rasp cache` shows and clears the two caches rasp keeps: the task cache that `rasp run` stores under `.rasp/cache` in your project, and the per-file result cache that lets `rasp check`, `rasp spell`, `rasp fmt`, nine linters of `rasp lint` and the i18n usage scan skip files that have not changed. `rasp cache stats` reports how big the result cache is, and `rasp cache clean` deletes both.",
   sections: [
     {
       title: "The two caches",
@@ -18,7 +18,7 @@ const guide: CommandGuide = {
               [
                 "Filled by",
                 "`rasp run`, for every task that passes",
-                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and eight linters of `rasp lint`, per file",
+                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and nine linters of `rasp lint`, per file",
               ],
               [
                 "Location",
@@ -46,13 +46,13 @@ const guide: CommandGuide = {
     {
       title: "What rasp lint caches",
       blocks: [
-        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, Checkstyle, PMD, clang-tidy, actionlint and lychee per file, so a repeat run checks only files that changed. A stored result is used only while nothing it depends on has changed:",
+        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, clang-tidy, actionlint, lychee and sqruff per file, and those of Checkstyle and PMD when the official tools run, so a repeat run checks only files that changed. A stored result is used only while nothing it depends on has changed:",
         {
           list: [
-            "the tool itself: its path, size and modification time, for ktlint, Checkstyle and PMD the Java it runs on, and for hadolint and actionlint, which are compiled into rasp, the ShellCheck that checks the scripts in their files, so an upgrade starts over;",
+            "the tool itself: its path, size and modification time, for Checkstyle and PMD the Java they run on, and for hadolint and actionlint, which are compiled into rasp, the ShellCheck that checks the scripts in their files, so an upgrade starts over;",
             "the `[lint]` settings and `[rules]` levels rasp passes to the tool;",
-            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.editorconfig` for ktlint and shellcheck, `lychee.toml` and `.lycheeignore`, plus the hadolint config file in use and `.github/actionlint.yaml` for actionlint;",
-            "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_`, `KTLINT_` and `LYCHEE_`;",
+            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.editorconfig` for Kotlin and shellcheck, `lychee.toml` and `.lycheeignore`, plus the hadolint config file in use and `.github/actionlint.yaml` for actionlint;",
+            "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_` and `LYCHEE_`;",
             "for Checkstyle and PMD, the config rasp picked and each file it names, such as suppressions, headers and import control;",
             "for Checkstyle and PMD, the options in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS` and `OPENJ9_JAVA_OPTIONS`, and the language, from `LANG` and `LC_` variables or on macOS and Windows from what Java says it uses;",
             "for clang-tidy, `.clang-tidy`, `compile_flags.txt` and `compile_commands.json`, every file that the source includes, and variables that name include folders, such as `CPATH`;",
@@ -73,7 +73,7 @@ const guide: CommandGuide = {
             "any linter's findings for a file that changed while it ran.",
           ],
         },
-        "ruff keeps the findings of Python files that did not change in its own cache, and a run where nothing changed at all is repeated from memory, as described below. The other linters run every time: oxlint and SwiftLint are compiled into rasp and fast enough on their own, and clippy, go vet and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
+        "ruff keeps the findings of Python files that did not change in its own cache, and a run where nothing changed at all is repeated from memory, as described below. Findings in SQL files are kept for each file together with every sqruff setting that applies to it. The other linters run every time: oxlint and SwiftLint are compiled into rasp and fast enough on their own, and clippy, go vet and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
         {
           code: "$ rasp cache stats\ncache           /home/you/.cache/rasp/results/5a32721a2fe03969\nlint-hadolint   1 file, 829 B\nlint-shellcheck 2 files, 791 B\ntotal           3 files, 1.6 KiB\nlimit           1.0 GiB, all projects use 1.6 KiB; set RASP_CACHE_MAX_SIZE to change it\nMeasured the cache in 1ms",
         },
@@ -94,7 +94,7 @@ const guide: CommandGuide = {
         {
           code: cacheStats,
         },
-        "The `fmt` line counts files that a formatter built into rasp checked. For one that would change, rasp keeps only the number of lines, so `rasp fmt --check` does not format it again, while `rasp fmt` and `--diff` do. Files an external formatter handles, such as shfmt, and C, C++, PHP, Rust and Swift files get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. Dart files are stored the same way under `fmt-dart`, with the options that `analysis_options.yaml`, the package configuration and `pubspec.yaml` give each file as part of the key. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
+        "The `fmt` line counts files that a formatter built into rasp checked. For a file that needs formatting rasp keeps the number of added and removed lines, so the next `rasp fmt --check` reports it without formatting it again. `rasp fmt` and `rasp fmt --diff` need the new text and do format it. Files that could not be formatted are not kept, except SQL files that sqruff cannot parse, which are reported again on every run. Go and SQL files get their own lines, `fmt-gofmt` and `fmt-sqruff`. Files an external formatter handles, such as shfmt, and C, C++, Java, Kotlin, PHP, Rust and Swift files get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. Dart files are stored the same way under `fmt-dart`, with the options that `analysis_options.yaml`, the package configuration and `pubspec.yaml` give each file as part of the key. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
         {
           code: cacheStale,
         },

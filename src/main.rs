@@ -27,6 +27,7 @@ mod config;
 mod confined;
 #[cfg(windows)]
 mod cradle;
+mod crash;
 mod daemon;
 mod deadcode;
 mod diagnostic;
@@ -38,6 +39,8 @@ mod first_look;
 mod fmt;
 mod fmt_output;
 mod footer;
+#[cfg(test)]
+mod generate;
 mod github;
 mod glance;
 mod grammars;
@@ -50,12 +53,14 @@ mod keep;
 mod kept_spaces;
 mod lang;
 mod left_out;
+mod lenient_json;
 mod lint_formats;
 mod loc;
 mod lsp;
 mod markup;
 mod memory;
 mod migrate;
+mod nesting;
 mod output;
 #[cfg(feature = "js")]
 mod oxlint;
@@ -112,6 +117,16 @@ fn main() -> ExitCode {
         return code;
     }
     child::reserve_no_space();
+    crash::watch();
+    #[cfg(feature = "python")]
+    ruff::listen_for_panics();
+    #[cfg(feature = "js")]
+    fmt::listen_for_panics();
+    crash::settle(run())
+}
+
+fn run() -> ExitCode {
+    rasp_write::stack::prepare_for_a_memory_limit();
     child::end_with_parent();
     if std::process::id() == 1 {
         child::watch_signals();
@@ -154,7 +169,16 @@ fn main() -> ExitCode {
     match ran {
         Ok(finished) => {
             footer::finish();
-            with_unread(finished.code, finished.gate)
+            let code = if nesting::refused_under_a_memory_limit() {
+                drop(writeln!(
+                    rasp_write::stderr().lock(),
+                    "rasp: not every file could be checked under this memory limit"
+                ));
+                ExitCode::from(2)
+            } else {
+                finished.code
+            };
+            with_unread(code, finished.gate)
         }
         Err(error) if closed_stdout(&error) => {
             let code = write::name_unsaved();

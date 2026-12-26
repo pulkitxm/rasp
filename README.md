@@ -11,7 +11,7 @@ rasp fmt is a median 62.3x faster than prettier and 40.2x faster than Black. ras
 rasp walks your repository in parallel and checks, formats, lints and spell checks every language in it. It also runs your git hooks and your CI pipeline, so one tool replaces a pile of linters, formatters and hook managers.
 
 - Native checks for secrets, conflict markers, invisible Unicode, debug leftovers, whitespace, file budgets and broken JSON or TOML
-- `rasp fmt` and `rasp lint` with Prettier, Biome, gofmt and RuboCop compatible formatting, ruff, oxlint and RuboCop's cops built in, the formatting of Rust, Swift, Dart, Go, C and C++ and the linting of Dockerfiles, GitHub Actions and Terraform without their toolchains, pinned official tools for shell, Java, Kotlin and more, and your own toolchain for `cargo clippy`, `go vet` and `dart analyze`
+- `rasp fmt` and `rasp lint` with Prettier, Biome, gofmt and RuboCop compatible formatting, ruff, oxlint, RuboCop's cops and formatters and linters for Java and Kotlin built in, the formatting of Rust, Swift, Dart, Go, C and C++ and the linting of Dockerfiles, GitHub Actions and Terraform without their toolchains, pinned official tools for shell and more, and your own toolchain for `cargo clippy`, `go vet` and `dart analyze`
 - `rasp watch` checks again what changed, and what depends on it, after every save
 - `rasp grep`, `rasp files`, `rasp loc` and `rasp spell` with ripgrep, fd, tokei and typos behavior
 - Git hooks, monorepo workspaces and cached, parallel pipelines from one `rasp.toml`
@@ -133,4 +133,4 @@ Steps that need secrets, services or a deploy target stay on hosted CI, and the 
 
 ## License
 
-rasp is available under the [MIT License](LICENSE). The licenses of the software inside it are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), and `rasp licenses` prints them.
+rasp is available under the [MIT License](LICENSE). The licenses of the software inside it are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), and `rasp licenses` prints them. This product includes software developed in part by support from the Defense Advanced Research Project Agency (DARPA).

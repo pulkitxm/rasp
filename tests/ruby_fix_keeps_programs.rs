@@ -99,13 +99,25 @@ fn a_fix_keeps_the_text_of_a_heredoc() {
     );
 }
 
+fn is_version_1_90() -> bool {
+    rubocop().is_some_and(|rubocop| {
+        let output = Command::new(rubocop).arg("--version").output().unwrap();
+        String::from_utf8_lossy(&output.stdout).starts_with("1.90.")
+    })
+}
+
 #[test]
 fn a_new_cop_keeps_the_text_of_a_heredoc() {
+    let nested = if is_version_1_90() {
+        "<<~A\n    in #{<<~'N'}\n  N \n    N\n    b\nA\n"
+    } else {
+        ""
+    };
     let head = "# frozen_string_literal: true\n\n";
     for (before, after) in [
         ("<<\" A\"\ntext\n A\n", ""),
         ("<<\" A\"\n A\n", ""),
-        ("<<~A\n  in #{<<'N'}\nN \nN\n  b\nA\n", ""),
+        ("<<~A\n  in #{<<'N'}\nN \nN\n  b\nA\n", nested),
         ("<<\"A\"\ntext\nA\n", "<<~A\n  text\nA\n"),
         ("<<~A\nA\n", "''\n"),
     ] {

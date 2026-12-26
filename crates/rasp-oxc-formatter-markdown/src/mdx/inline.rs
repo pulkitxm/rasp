@@ -413,7 +413,7 @@ fn deletion(value: &str) -> Option<usize> {
     while let Some(found) = value.get(from..).and_then(|rest| rest.find("~~")) {
         let close = from + found;
         let preceding = value[2..close].chars().next_back();
-        if preceding.is_none_or(|c| !oxc_markdown_parser::unicode::is_whitespace(c)) {
+        if preceding.is_none_or(|c| !crate::parser::unicode::is_whitespace(c)) {
             return Some(close);
         }
         from = close + 1;

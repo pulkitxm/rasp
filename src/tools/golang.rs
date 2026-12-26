@@ -171,12 +171,8 @@ fn platform(go: Option<&Path>, root: &Path) -> rasp_go::Platform {
             let mut command = Command::new(go);
             stay_offline(&mut command);
             stay_with_this_go(&mut command);
-            command
-                .arg("env")
-                .args(NAMES)
-                .current_dir(root)
-                .output()
-                .ok()
+            _ = command.arg("env").args(NAMES).current_dir(root);
+            crate::child::unlimited(&mut command).ok()
         })
         .filter(|output| output.status.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
@@ -215,6 +211,9 @@ fn vet_package(
     dir: &Path,
     files: &[&PathBuf],
 ) -> Vec<Found> {
+    let Some(_working) = rasp_crash::working(VET, dir) else {
+        return Vec::new();
+    };
     let Ok(texts) = go_sources(dir) else {
         return Vec::new();
     };
@@ -264,6 +263,7 @@ fn module_of(folder: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+const VET: &str = "go vet";
 pub(super) const COMPILE: &str = "govet/compile";
 const COMMENTS: [&str; 2] = ["govet/buildtag", "govet/directive"];
 
@@ -396,6 +396,18 @@ fn skip(root: &Path, file: &Path, reason: &str) -> Skipped {
     Skipped::new(&crate::engine::relative(root, file), reason)
 }
 
+fn left_out(root: &Path, dir: &Path) -> Option<FileFailure> {
+    let reason = rasp_crash::left_out(VET, dir)?;
+    rasp_crash::tell(VET, dir);
+    Some(FileFailure {
+        tool: VET,
+        path: Some(crate::engine::relative(root, dir))
+            .filter(|path| !path.is_empty())
+            .unwrap_or_else(|| ".".to_owned()),
+        reason,
+    })
+}
+
 fn vet_without_types(
     platform: &Platform<'_>,
     root: &Path,
@@ -410,6 +422,15 @@ fn vet_without_types(
     for file in sources {
         if let Some(dir) = file.parent() {
             dirs.entry(dir).or_default().push(file);
+        }
+    }
+    for (dir, files) in &dirs {
+        if let Some(failure) = left_out(root, dir) {
+            linted.failed.push(failure);
+            let files = files.iter();
+            linted
+                .unlinted
+                .extend(files.map(|file| crate::engine::relative(root, file)));
         }
     }
     let broken: HashSet<(String, usize)> = linted
@@ -500,9 +521,7 @@ fn lint_module(
     let mut vetted = match vetted {
         Ok(vetted) => vetted,
         Err(error) => {
-            linted
-                .failed
-                .push(failure(root, module.dir, "go vet", &error));
+            linted.failed.push(failure(root, module.dir, VET, &error));
             linted
                 .unlinted
                 .extend(sources.iter().map(|file| skip(root, file, "").path));

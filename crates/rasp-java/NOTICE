@@ -1,0 +1,89 @@
+rasp-java
+https://github.com/pulkitxm/rasp
+
+The code of rasp-java that is not listed below is available under the MIT
+license in LICENSE-MIT. The components below keep their own licenses.
+
+
+google-java-format 2.0.0
+------------------------
+
+https://github.com/google/google-java-format
+
+Copyright 2014-2021, 2026 Google Inc.
+
+Licensed under the Apache License, Version 2.0. The full text is in
+LICENSE-google-java-format.
+
+The Java formatter in src is a port of google-java-format. It was modified:
+it is rewritten in Rust, with its own parser. Each ported file says so at the
+top. The upstream release has no NOTICE file.
+
+
+PMD 7.30.0
+----------
+
+https://github.com/pmd/pmd
+
+Copyright (c) 2003-2009, InfoEther, LLC
+All rights reserved.
+
+The full text of PMD's license is in LICENSE-pmd. It is the license that the
+expression "LicenseRef-PMD" in Cargo.toml stands for.
+
+The PMD rules in src/lint/pmd are ported from PMD and rewritten in Rust,
+together with the parts of PMD that resolve names and types and the rule
+messages and properties.
+
+This product includes software developed in part by support from
+the Defense Advanced Research Project Agency (DARPA)
+
+Neither the name of InfoEther, LLC nor the names of the contributors of PMD
+endorse this product.
+
+
+commonmark-java 0.29.0 and its GFM tables extension
+---------------------------------------------------
+
+https://github.com/commonmark/commonmark-java
+
+Copyright (c) 2015, Atlassian Pty Ltd
+Copyright (c) 2015, Robin Stocker
+All rights reserved.
+
+The release jar names the first holder in META-INF/LICENSE.txt, the source
+repository names the second in LICENSE.txt. Both texts are otherwise the BSD
+2-Clause License in LICENSE-commonmark-java.
+
+The files in src/javadoc/markdown that say so at the top are ported from
+commonmark-java and rewritten in Rust.
+
+
+Unicode character data
+----------------------
+
+Copyright (c) 1991-2023 Unicode, Inc.
+
+The tables in src/javadoc/unicode_tables.rs hold code point ranges of Unicode
+general categories, under the Unicode License V3 in LICENSE-UNICODE.
+
+
+Data files
+----------
+
+data/classes.bin is written by data/Classes.java. It holds names, modifiers,
+type signatures, annotation names and constant values of classes, fields and
+methods, which linting needs to resolve types. It holds no code of method
+bodies and no documentation. The classes come from the JDK (OpenJDK) and from
+the libraries named in data/libraries.txt, each under the license of its own
+project: Guava, Apache Commons Lang, Apache Commons IO, Gson, jsoup, SLF4J,
+the JSR 250 API, Error Prone annotations, Checker Framework qualifiers,
+JSpecify, J2ObjC annotations and the ANTLR 4 runtime.
+
+data/internal.txt lists names of classes and members of Guava that are not
+public API, for the InternalApiUsage rule. data/modules.txt lists names of
+Checkstyle modules, their properties and their tokens. All three files hold
+names and other facts about interfaces.
+
+Checkstyle is not part of rasp-java. ORIGIN.md says where the behaviour of
+each module comes from.

@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use super::SQRUFF;
+use super::ENGINE;
 use super::apart::{Answer, Asked, HELPER, READY, Reply, Request, Work, read_answer, why_silent};
 use super::dialect::Learned;
 use crate::child::{Limits, Question, Served, Stopped};
@@ -19,7 +19,7 @@ pub(super) struct Helper {
 }
 
 enum Told {
-    Reply(Reply, Learned),
+    Reply(Box<(Reply, Learned)>),
     Panicked(String),
     Ended,
 }
@@ -128,7 +128,7 @@ impl Helper {
         let command = command
             .arg(HELPER)
             .env("RAYON_NUM_THREADS", threads.to_string());
-        let mut start = || Served::start(command, SQRUFF);
+        let mut start = || Served::start(command, ENGINE);
         let started = if waits {
             rasp_write::once_a_program_can_start(start)
         } else {
@@ -186,7 +186,10 @@ impl Helper {
             return Outcome::Ended;
         }
         match (answer.recv(), question.finish()) {
-            (Ok(Told::Reply(reply, learned)), _) => Outcome::Answered(reply, learned),
+            (Ok(Told::Reply(told)), _) => {
+                let (reply, learned) = *told;
+                Outcome::Answered(reply, learned)
+            }
             (_, Err(stopped)) => Outcome::Stopped(stopped),
             (Ok(Told::Panicked(reason)), _) => Outcome::Panicked(reason),
             (Ok(Told::Ended), _) => Outcome::Ended,
@@ -247,7 +250,7 @@ fn tell_answers(replies: &mut BufReader<impl Read>, open: &Mutex<Open>) -> Optio
                 let asker = open.running.remove(&id)?;
                 open.start_the_next();
                 drop(open);
-                drop(asker.tell.send(Told::Reply(reply, learned)));
+                drop(asker.tell.send(Told::Reply(Box::new((reply, learned)))));
             }
         }
     }
@@ -275,7 +278,7 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared::None);
 
 fn most_at_once() -> usize {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    crate::fmt::worker_threads().min(cores)
+    crate::fmt::thread_count().min(cores)
 }
 
 pub(super) fn shared() -> Result<Arc<Helper>, String> {
@@ -420,8 +423,10 @@ mod tests {
         answers
             .iter()
             .map(|answer| match answer.recv() {
-                Ok(Told::Reply(Reply::Text(text), _)) => text,
-                Ok(Told::Reply(other, _)) => panic!("{other:?}"),
+                Ok(Told::Reply(told)) => match *told {
+                    (Reply::Text(text), _) => text,
+                    (other, _) => panic!("{other:?}"),
+                },
                 Ok(Told::Panicked(reason)) => format!("panicked: {reason}"),
                 Ok(Told::Ended) => "ended".to_owned(),
                 Err(_) => "never started".to_owned(),

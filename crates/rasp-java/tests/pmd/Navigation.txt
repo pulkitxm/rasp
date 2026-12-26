@@ -1,0 +1,70 @@
+8 20 8 31 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+8 20 8 31 UselessParentheses 4 Useless parentheses around `rs.last()`.
+9 50 9 59 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+9 63 9 72 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+10 12 10 21 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+11 3 11 40 NonStaticInitializer 3 Non-static initializers are confusing
+11 28 11 38 EmptyControlStatement 3 Empty if statement
+14 5 14 14 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+15 5 15 18 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+16 5 16 15 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+17 5 17 14 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+20 5 20 19 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+21 5 21 32 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+22 5 22 16 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+27 5 27 44 EmptyControlStatement 3 Empty if statement
+28 5 28 45 UnconditionalIfStatement 3 Do not use if statements that are always true or always false
+28 17 28 26 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+28 35 28 44 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+28 35 28 45 ControlStatementBraces 3 This statement should have braces
+30 20 30 29 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+31 10 31 19 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+31 30 31 39 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+32 12 32 21 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+32 23 32 32 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+32 36 32 45 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+35 5 35 15 EmptyControlStatement 3 Empty if statement
+36 13 36 14 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+36 17 36 26 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+38 13 38 14 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+38 17 38 26 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+40 13 40 14 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+40 17 40 26 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+41 9 41 17 AssignmentInOperand 3 Avoid assignment to e in operand
+47 9 47 18 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+48 5 48 15 EmptyControlStatement 3 Empty if statement
+49 13 49 14 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+49 18 49 27 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+50 9 50 18 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+52 9 52 20 UselessParentheses 4 Useless parentheses around `rs.next()`.
+53 22 53 31 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+54 9 54 10 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+55 9 55 10 UnusedLocalVariable 3 Avoid unused local variables such as 'k'.
+55 13 55 43 SimplifiedTernary 3 This conditional expression can be simplified with || or &&
+56 43 56 52 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+57 14 57 15 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+57 18 57 33 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `rs::next`
+57 24 57 33 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+58 14 58 15 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+59 27 59 36 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+61 22 61 31 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+61 36 61 45 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+62 39 62 48 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+62 63 62 72 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+64 12 64 21 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+65 14 65 15 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+67 5 67 44 EmptyControlStatement 3 Empty try-with-resources statement. Rename the resource to `ignored`, `unused` or `_` (Java 22+).
+67 20 67 21 UnusedLocalVariable 3 Avoid unused local variables such as 't'.
+67 29 67 38 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+68 5 68 54 EmptyControlStatement 3 Empty for statement
+68 40 68 49 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+69 26 69 35 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+70 13 70 14 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+71 12 71 29 ControlStatementBraces 3 This statement should have braces
+72 27 72 36 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+73 21 73 30 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+73 38 73 47 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+74 33 74 42 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+76 14 76 23 CheckResultSet 3 Always check the return of one of the navigation method (next,previous,first,last) of a ResultSet.
+76 36 76 37 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'b'.
+77 73 77 78 MissingOverride 3 The method 'first()' is missing an @Override annotation.

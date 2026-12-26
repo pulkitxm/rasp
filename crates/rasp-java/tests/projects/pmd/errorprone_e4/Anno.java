@@ -1,0 +1,3 @@
+package p;
+import org.junit.*; import org.testng.annotations.BeforeClass;
+@Ignore class Anno { @Test void a() {} @Before void b() {} @org.junit.jupiter.api.Test void c() {} @BeforeClass void d() {} @org.testng.annotations.Test void e() {} @org.junit.BeforeClass void f() {} @org.junit.jupiter.params.ParameterizedTest void g() {} @org.testng.annotations.Factory void h() {} @org.junit.experimental.theories.Theory void i() {} @Deprecated void j() {} @org.junit.jupiter.api.BeforeEach void k() {} void l(@Test int a) { @After int b; } @org.testng.annotations.AfterSuite(alwaysRun = true) void m() {} @org.junit.contrib.theories.Theory void n() {} @Test(expected = Exception.class) void o() {} }

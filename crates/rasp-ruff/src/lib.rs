@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use clap::CommandFactory;
-use colored::Colorize;
 use log::error;
 
 use args::GlobalConfigArgs;
@@ -33,6 +32,8 @@ use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;
 pub use crate::session::{DepthLimit, Formatted, Found, Project};
 
+pub use crate::diagnostics::refuse_sources_with;
+
 pub mod args;
 mod cache;
 mod commands;
@@ -49,6 +50,7 @@ mod printer;
 mod reach;
 mod recall;
 pub mod removed;
+mod render;
 pub mod resolve;
 mod session;
 mod spread;
@@ -118,6 +120,10 @@ pub fn warm_up() {
     std::sync::LazyLock::force(&ruff_linter::rules::flake8_copyright::settings::COPYRIGHT);
 }
 
+pub fn listen_for_panics() {
+    drop(ruff_db::panic::catch_unwind(|| {}));
+}
+
 pub fn run(args: Args) -> Result<ExitStatus> {
     set_up(&args)?;
     run_command(args)
@@ -146,26 +152,7 @@ pub fn set_up(args: &Args) -> Result<()> {
         return Ok(());
     }
 
-    {
-        ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
-        let default_panic_hook = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            writeln!(
-                rasp_write::stderr().lock(),
-                r#"
-{}{} {} If you could open an issue at:
-
-    https://github.com/astral-sh/ruff/issues/new?title=%5BPanic%5D
-
-...quoting the executed command, along with the relevant file contents and `pyproject.toml` settings, we'd be very appreciative!
-"#,
-                "error".red().bold(),
-                ":".bold(),
-                "Ruff crashed.".bold(),
-            ).ok();
-            default_panic_hook(info);
-        }));
-    }
+    ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
 
     set_up_logging(args.global_options.log_level())?;
     Ok(())
@@ -369,6 +356,7 @@ fn check_with(
             reason_opt,
             suppression_kind,
         )?;
+        let is_too_deep = diagnostics::report_too_deep();
         if modifications > 0
             && config_arguments.log_level >= LogLevel::Default
             && !linked::is_rehearsing()
@@ -398,7 +386,11 @@ fn check_with(
         if diagnostics::has_refused() {
             return Ok(ExitStatus::Failure);
         }
-        return Ok(ExitStatus::Success);
+        return Ok(if is_too_deep {
+            ExitStatus::Failure
+        } else {
+            ExitStatus::Success
+        });
     }
 
     let printer = Printer::new(
@@ -541,6 +533,7 @@ fn check_with(
             }
         }
     }
+    let is_too_deep = is_unreported && diagnostics::report_too_deep();
     if diagnostics::has_unread() {
         return Ok(ExitStatus::Error);
     }
@@ -570,10 +563,10 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             // If we're printing a diff, we always want to exit non-zero if there are
             // any fixable violations (since we've printed the diff, but not applied the
             // fixes).
-            if !diagnostics.fixed.is_empty() || diagnostics::has_refused() {
+            if !diagnostics.fixed.is_empty() || is_too_deep || diagnostics::has_refused() {
                 return Ok(ExitStatus::Failure);
             }
-        } else if fix_only && diagnostics::has_refused() {
+        } else if is_too_deep || fix_only && diagnostics::has_refused() {
             return Ok(ExitStatus::Failure);
         } else if fix_only {
             // If we're only fixing, we want to exit zero (since we've fixed all fixable

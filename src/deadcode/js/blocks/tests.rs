@@ -202,7 +202,10 @@ fn marks_that_never_close_take_little_work() {
             drop(read(name, &mark.repeat(30_000)));
             drop(read(name, &format!("<script {}", mark.repeat(30_000))));
         }
-        drop(super::super::html::page(&mark.repeat(30_000)));
+        drop(super::super::html::page(
+            Path::new("a.html"),
+            &mark.repeat(30_000),
+        ));
     }
     let prose = "import it (see below) in the entry file.\n\n".repeat(20_000);
     assert_eq!(read("a.mdx", &prose).broken, None);

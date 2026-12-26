@@ -36,10 +36,14 @@ pub(crate) struct Reply {
 }
 
 pub(crate) fn run(agent: Agent, event: Event) -> Result<ExitCode> {
-    let mut input = String::new();
-    _ = std::io::stdin()
-        .read_to_string(&mut input)
-        .context("cannot read hook payload from stdin")?;
+    let input = crate::crash::once("hook payload", || {
+        let mut input = String::new();
+        _ = std::io::stdin()
+            .read_to_string(&mut input)
+            .context("cannot read hook payload from stdin")?;
+        Ok(input)
+    })?;
+    crate::crash::may_restart(true);
     let payload: Value = if input.trim().is_empty() {
         json!({})
     } else {
@@ -56,7 +60,16 @@ pub(crate) fn run(agent: Agent, event: Event) -> Result<ExitCode> {
         Event::Stop => stop(&cwd)?,
         Event::SessionStart => Some(session_start(&cwd)?),
     };
-    let reply = respond(agent, event, findings.as_deref());
+    let crashes = crate::crash::tell_in_answer();
+    let findings = match (findings, &crashes) {
+        (Some(found), Some(crashes)) => Some(format!("{}\n{crashes}\n", found.trim_end())),
+        (found, _) => found,
+    };
+    let mut reply = respond(agent, event, findings.as_deref());
+    if let Some(crashes) = crashes.filter(|_| findings.is_none()) {
+        reply.stderr = format!("rasp: {crashes}\n");
+        reply.code = 1;
+    }
     std::io::stdout()
         .lock()
         .write_all(reply.stdout.as_bytes())?;

@@ -1,0 +1,1 @@
+class Z { int a = -012, b = - 012, c = -0L; long d = -05l; int q = 1 + -012; boolean r = c == -012; void m(int c) { x(-012, -5l); if (c == -5l) {} if (c == -012) {} if (c == - 7) {} if (-3l < c) {} if (x(-4l)) {} c += -011; return -013; } }

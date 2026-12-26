@@ -1,0 +1,69 @@
+6 34 6 58 LooseCoupling 3 Avoid using implementation types like 'HashMap'; use the interface instead
+6 81 6 99 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+7 5 7 22 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+8 10 8 26 LooseCoupling 3 Avoid using implementation types like 'HashSet'; use the interface instead
+8 49 8 65 LooseCoupling 3 Avoid using implementation types like 'HashSet'; use the interface instead
+9 5 9 12 LooseCoupling 3 Avoid using implementation types like 'HashMap'; use the interface instead
+10 5 10 22 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+11 5 11 38 LooseCoupling 3 Avoid using implementation types like 'TreeMap'; use the interface instead
+11 5 11 38 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'TreeMap' is already in scope because it is imported in this file
+15 5 15 38 LooseCoupling 3 Avoid using implementation types like 'ConcurrentHashMap'; use the interface instead
+16 17 16 46 LooseCoupling 3 Avoid using implementation types like 'LinkedHashMap'; use the interface instead
+17 5 17 42 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+17 5 17 42 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'ArrayList' is already in scope because it is imported in this file
+18 5 18 25 LooseCoupling 3 Avoid using implementation types like 'AbstractList'; use the interface instead
+19 17 19 35 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+20 5 20 8 LooseCoupling 3 Avoid using implementation types like 'Own'; use the interface instead
+22 14 22 29 LooseCoupling 3 Avoid using implementation types like 'HashSet'; use the interface instead
+23 5 23 22 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+23 25 23 42 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+23 46 23 63 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+24 9 24 26 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+24 27 24 32 UnusedLocalVariable 3 Avoid unused local variables such as 'local'.
+27 9 27 40 EmptyControlStatement 3 Empty if statement
+28 9 28 45 EmptyControlStatement 3 Empty if statement
+28 26 28 38 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+28 39 28 40 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+29 9 29 54 EmptyControlStatement 3 Empty if statement
+29 26 29 39 LooseCoupling 3 Avoid using implementation types like 'HashMap'; use the interface instead
+29 40 29 41 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+30 16 30 17 UnusedLocalVariable 3 Avoid unused local variables such as 'c'.
+31 16 31 17 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+31 20 31 29 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+32 18 32 19 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+33 16 33 17 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+33 49 33 66 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+34 9 34 75 EmptyControlStatement 3 Empty foreach statement
+34 14 34 31 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+34 32 34 33 UnusedLocalVariable 3 Avoid unused local variables such as 'l'.
+34 50 34 68 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+35 22 35 40 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+36 30 36 47 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+37 9 37 18 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+37 21 37 24 UnusedLocalVariable 3 Avoid unused local variables such as 'arr'.
+38 9 38 18 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+38 23 38 27 UnusedLocalVariable 3 Avoid unused local variables such as 'arr2'.
+39 27 39 39 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+39 40 39 41 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+40 45 40 46 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+40 45 40 46 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+40 68 40 69 UnusedLocalVariable 3 Avoid unused local variables such as 'g'.
+41 37 41 55 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+41 56 41 57 UnusedLocalVariable 3 Avoid unused local variables such as 'h'.
+41 61 41 78 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+42 9 42 52 EmptyControlStatement 3 Empty try-with-resources statement. Rename the resource to `ignored`, `unused` or `_` (Java 22+).
+42 18 42 36 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+42 37 42 40 UnusedLocalVariable 3 Avoid unused local variables such as 'res'.
+43 9 43 79 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+45 16 45 25 MissingOverride 3 The method 'compareTo(ArrayList<String>)' is missing an @Override annotation.
+45 16 45 25 OverrideBothEqualsAndHashCodeOnComparable 3 When implementing Comparable, both equals() and hashCode() should be overridden
+45 49 45 66 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+45 67 45 68 UnusedLocalVariable 3 Avoid unused local variables such as 'i'.
+46 16 46 34 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+46 62 46 69 LooseCoupling 3 Avoid using implementation types like 'HashMap'; use the interface instead
+46 87 46 103 LooseCoupling 3 Avoid using implementation types like 'TreeSet'; use the interface instead
+48 32 48 50 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+48 53 48 70 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+49 16 49 33 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+50 40 50 57 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+50 58 50 59 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'l'.

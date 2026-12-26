@@ -248,7 +248,8 @@ fn spread_over<'a, T: Sync, R: Send>(
     let mut shares = std::thread::scope(|scope| {
         let hire = |_| {
             let builder = std::thread::Builder::new();
-            builder.spawn_scoped(scope, || spread.share()).ok()
+            let share = rasp_crash::carried(|| spread.share());
+            builder.spawn_scoped(scope, share).ok()
         };
         let threads: Vec<_> = (0..helpers).filter_map(hire).collect();
         let mut shares = vec![spread.share()];

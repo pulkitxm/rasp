@@ -1,0 +1,10 @@
+Q.java 1 34 1 35 NPathComplexity 3
+Q.java 1 84 1 85 NPathComplexity 3
+Q.java 2 7 2 9 NPathComplexity 3
+Q.java 3 6 3 8 NPathComplexity 3
+Q.java 4 7 4 9 NPathComplexity 3
+Q.java 5 7 5 9 NPathComplexity 3
+Q.java 6 7 6 9 NPathComplexity 3
+Q.java 7 10 7 12 NPathComplexity 3
+Q.java 8 7 8 9 NPathComplexity 3
+Q.java 9 7 9 9 NPathComplexity 3

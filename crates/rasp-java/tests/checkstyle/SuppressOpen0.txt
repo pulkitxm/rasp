@@ -1,0 +1,14 @@
+1 1 PackageDeclaration
+2 1 Indentation
+2 6 GoogleNonConstantFieldName
+2 10 UpperEll
+3 1 EmptyLineSeparator
+3 1 Indentation
+3 6 GoogleMethodName
+3 46 LeftCurlyEol
+3 56 GoogleRightCurly
+4 1 EmptyLineSeparator
+4 1 Indentation
+4 6 GoogleNonConstantFieldName
+5 1 Indentation
+5 6 GoogleNonConstantFieldName

@@ -6,3 +6,4 @@ mod scanner;
 
 pub use parser::Parser;
 pub use pos::Span;
+pub use scanner::{Scanner, leading_spaces};

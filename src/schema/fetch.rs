@@ -94,13 +94,13 @@ fn roots() -> ureq::tls::RootCerts {
         .into()
 }
 
-pub(crate) fn root_file() -> Result<Option<tempfile::NamedTempFile>> {
+pub(crate) fn root_file(folder: &Path) -> Result<Option<PathBuf>> {
     let missing = missing_roots();
     if missing.is_empty() {
         return Ok(None);
     }
-    let mut file = tempfile::NamedTempFile::new()?;
-    file.write_all(pem(missing).as_bytes())?;
+    let file = folder.join("roots.pem");
+    std::fs::write(&file, pem(missing))?;
     Ok(Some(file))
 }
 

@@ -4,11 +4,12 @@ use oxc_ast::{AstKind, ast::*};
 use oxc_ecmascript::BoundNames;
 use oxc_semantic::{NodeId, Semantic};
 
-use super::{NoUnusedVars, Symbol, options::ArgsOption};
+use super::{DeclarationAnswers, NoUnusedVars, Symbol, options::ArgsOption};
 use crate::{
-    LintContext, ModuleRecord,
+    LintContext,
     ast_util::variable_declaration_kind,
     rules::eslint::no_unused_vars::binding_pattern::{BindingContext, HasAnyUsedBinding},
+    utils::position_containing,
 };
 
 impl Symbol<'_, '_> {
@@ -235,9 +236,9 @@ impl NoUnusedVars {
     pub(super) fn is_allowed_argument<'a>(
         &self,
         semantic: &Semantic<'a>,
-        module_record: &ModuleRecord,
         symbol: &Symbol<'_, 'a>,
         argument: &FunctionParameterKind<'a>,
+        answers: &DeclarationAnswers<'_>,
     ) -> bool {
         // early short-circuit when no argument checking should be performed
         if self.args.is_none() {
@@ -288,8 +289,9 @@ impl NoUnusedVars {
 
         // find the index of the parameter in the parameters list. We want to
         // check all parameters after this one for usages.
-        let position =
-            params.items.iter().enumerate().find(|(_, p)| p.span == param.span).map(|(i, _)| i);
+        let position = position_containing(&params.items, param.span)
+            .filter(|&position| params.items[position].span == param.span)
+            .or_else(|| params.items.iter().position(|p| p.span == param.span));
         debug_assert!(
             position.is_some(),
             "could not find FormalParameter in a FormalParameters node that is its parent."
@@ -298,34 +300,38 @@ impl NoUnusedVars {
             return false;
         };
 
-        // If this is the last parameter in `items` and there is no rest
-        // parameter, there are no following parameters to check, so this
-        // parameter is not allowed (it will be reported).
-        if position == params.items.len() - 1 && params.rest.is_none() {
-            return false;
-        }
+        answers
+            .last_used_parameter(params.node_id(), || self.last_used_parameter(semantic, params))
+            .is_some_and(|last_used| last_used > position)
+    }
 
-        let ctx = BindingContext { options: self, semantic, module_record };
-        params
-            .items
-            .iter()
-            .skip(position + 1)
-            // has_modifier() to handle:
-            // constructor(unused: number, public property: string) {}
-            // no need to check if param is in a constructor, because if it's
-            // not that's a parse error.
-            .any(|p| p.has_modifier() || p.pattern.has_any_used_binding(ctx))
-            // A rest parameter, if present, is always the last parameter.
-            // If it has a used binding, parameters before it are allowed under
-            // `after-used` (they occur before the last used argument).
-            || params.rest.as_ref().is_some_and(|rest| {
-                let mut used = false;
-                rest.rest.argument.bound_names(&mut |ident| {
-                    // Ignored destructured bindings alone do not make a rest parameter used.
-                    used = used || ctx.has_usages(ident.symbol_id(), module_record);
-                });
-                used
-            })
+    /// The position of the last used parameter. A used rest parameter comes
+    /// after every position.
+    fn last_used_parameter<'a>(
+        &self,
+        semantic: &Semantic<'a>,
+        params: &FormalParameters<'a>,
+    ) -> Option<usize> {
+        let ctx = BindingContext { options: self, semantic };
+        // A rest parameter, if present, is always the last parameter.
+        // If it has a used binding, parameters before it are allowed under
+        // `after-used` (they occur before the last used argument).
+        let is_rest_used = params.rest.as_ref().is_some_and(|rest| {
+            let mut used = false;
+            rest.rest.argument.bound_names(&mut |ident| {
+                // Ignored destructured bindings alone do not make a rest parameter used.
+                used = used || ctx.has_usages(ident.symbol_id());
+            });
+            used
+        });
+        if is_rest_used {
+            return Some(params.items.len());
+        }
+        // has_modifier() to handle:
+        // constructor(unused: number, public property: string) {}
+        // no need to check if param is in a constructor, because if it's
+        // not that's a parse error.
+        params.items.iter().rposition(|p| p.has_modifier() || p.pattern.has_any_used_binding(ctx))
     }
 
     /// The following allowed conditions are handled:

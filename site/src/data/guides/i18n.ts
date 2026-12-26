@@ -441,6 +441,7 @@ const guide: CommandGuide = {
             "A key built at run time, such as a template literal, is reported as dynamic and marks every key under its static prefix as used. Fully dynamic keys cannot be checked.",
             "Unused keys are reported only once at least one key in code resolves, so a project whose calls rasp cannot read does not report every key as unused. Add custom function names to `[i18n.usage] functions`.",
             "`split` and `merge` work on JSON catalogs only.",
+            "A script nested more than 20,000 levels deep is searched for keys as plain text, like a file with a syntax error, and `check` names it on standard error. `extract` skips it and names it.",
             "`extract` does not add imports or translation hooks. Add `useTranslations` or your framework's equivalent to each component it rewrites.",
           ],
         },

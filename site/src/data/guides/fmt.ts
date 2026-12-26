@@ -32,7 +32,7 @@ const biomeParity = (
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, Rust, Swift, Dart, Go, Ruby, Terraform, C and C++ through ports of their official formatters, SQL through sqruff and PHP through mago, all compiled into rasp, and shell, Java and Kotlin through their official formatter. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
+  lead: "`rasp fmt` formats every supported file in your project in place. Python goes through ruff format, web languages through Prettier-compatible engines compiled into rasp, Rust, Swift, Dart, Go, Ruby, Terraform, C, C++, Java and Kotlin through ports of their official formatters, SQL through sqruff and PHP through mago, all compiled into rasp, and shell through the official shfmt. It reads the Prettier, Biome, EditorConfig and ruff settings you already have, so the style of your project does not change when you switch.",
   sections: [
     {
       title: "How it works",
@@ -57,6 +57,7 @@ const guide: CommandGuide = {
         "Ruby is compiled in as well: Ruby files get the corrections of RuboCop's layout cops from a port of RuboCop 1.93.0, with the project's own `.rubocop.yml` or `.standard.yml`, so neither Ruby nor RuboCop is needed. When a Ruby setup needs more than rasp has built in and no RuboCop is installed, the files stay as they are, rasp names what it did not follow and `rasp fmt` ends with exit code 2; [`[ruby]`](/docs/configuration/#ruby) can accept the gap. The same happens when the RuboCop setup can load code of the project, such as `require: ./lib/cops`, a plugin given by its path or `<%` in `.rubocop.yml`: `rasp fmt` runs no code of a project, unless a task or a hook of rasp.toml starts it.",
         "Rust is compiled in too: `.rs` files go through a port of rustfmt 1.11.0, the version in Rust 1.100, with your `rustfmt.toml` and the edition from `Cargo.toml`. No Rust toolchain is needed. A `Cargo.toml` that was only reformatted, with the same values, does not format the files again. [Languages](/docs/languages/) lists the few cases where rasp leaves a file alone that rustfmt would damage.",
         "Swift is compiled in too: `.swift` files get the output of swift-format 6.4.4, with your `.swift-format`, and no Swift toolchain is needed.",
+        "Java and Kotlin are compiled in as well, so neither needs Java or a download. `.java` files are formatted by a port of google-java-format 2.0.0, and `.kt` and `.kts` files get the output of `ktlint --format` from ktlint 2.0.0, with your `.editorconfig`. [Languages](/docs/languages/) lists where rasp differs on purpose and which settings of a Maven or Gradle build it follows.",
         { h3: "Official tools" },
         'For the languages below, rasp runs the official formatter so the bytes match that tool. Tools marked managed are downloaded the first time a matching file is formatted, checked against a SHA-256 built into rasp and cached under your user cache directory, in `~/.cache/rasp/tools` on macOS and Linux. Tools marked toolchain come from your own install. When one is not found, rasp names it, fails the files of that language and exits `2`. To leave a language alone, name its formatter under `[fmt]`, as in `off = ["rubocop", "ktlint"]`: `buf`, `clang-format`, `dart`, `gofmt`, `google-java-format`, `ktlint`, `mago`, `rubocop`, `rustfmt`, `shfmt`, `sqruff`, `swift-format` or `terraform`. rasp then does not run it and counts the files as left out on purpose. Each file\'s result is kept in rasp\'s [result cache](/docs/commands/cache/), so a repeat run skips the tool for files that have not changed, until the tool\'s version, a config file it reads, such as `.editorconfig`, an environment variable it reads or, for RuboCop, an installed gem changes. `RASP_NO_CACHE=1` runs every tool again.',
         {
@@ -68,18 +69,6 @@ const guide: CommandGuide = {
                 "`.sh`, `.bash`, `.ksh`, `.mksh`, `.bats`",
                 "shfmt 3.15.0",
                 "managed",
-              ],
-              [
-                "Java",
-                "`.java`",
-                "google-java-format 2.0.0",
-                "managed native build, or the jar on your JDK",
-              ],
-              [
-                "Kotlin",
-                "`.kt`, `.kts`",
-                "ktlint 2.0.0",
-                "managed jar, runs on your Java",
               ],
             ],
           },
@@ -244,7 +233,7 @@ const guide: CommandGuide = {
             ["`[fmt.go]`", "`simplify = true` runs `gofmt -s`."],
             [
               "`[fmt.java]`",
-              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` default to `true`; set one to `false` to skip that step. `runtime = "jvm"` runs the jar on your JDK instead of the native build.',
+              "`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` follow the Spotless setup of the build too and are `true` otherwise; set one to `false` to skip that step.",
             ],
           ],
         },
@@ -264,7 +253,7 @@ const guide: CommandGuide = {
           code: fmtParser,
         },
         { h3: "Biome formatter options" },
-        "In a project with a `biome.json` or `biome.jsonc`, also with a dot in front of the name, rasp formats JavaScript, TypeScript, JSON, CSS and GraphQL with Biome's own formatter crates. A file Biome does not format, such as SCSS, Vue, Markdown or a file the Biome config ignores, takes the nearest Prettier config instead, as a project that runs both tools does. Without a Prettier config, rasp formats SCSS and Less with Biome's settings, the first script of a Vue, Svelte or Astro file as Biome does, and HTML when `html.formatter.enabled` is true. It leaves the rest alone. `.editorconfig` counts only with `useEditorconfig: true`, as in Biome.",
+        "In a project with a `biome.json` or `biome.jsonc`, also with a dot in front of the name, rasp formats JavaScript, TypeScript, JSON, CSS and GraphQL with Biome's own formatter crates. A file Biome does not format, such as SCSS, Vue, Markdown or a file the Biome config ignores, takes the nearest Prettier config instead, as a project that runs both tools does. `extends` may name a file or a package in `node_modules`; a warning names one that is not there. Without a Prettier config, rasp formats SCSS and Less with Biome's settings, the first script of a Vue, Svelte or Astro file as Biome does, and HTML when `html.formatter.enabled` is true. It leaves the rest alone. `.editorconfig` counts only with `useEditorconfig: true`, as in Biome.",
         {
           table: {
             head: ["Option", "Handling"],
@@ -308,6 +297,7 @@ const guide: CommandGuide = {
           },
         },
         "The exit code is the same when a program stops reading the output early, as in `| head` or `2>&1 | head`.",
+        "A crash does not stop a run. When a tool inside rasp panics on a file, rasp starts again without that one file for that one tool, formats everything else, names the tool and the file, and exits `2`. A tool that crashes on ten files, or on one more file after twenty crashes in the same run, is stopped for the rest of the run, and the files it did not get to are named too. Set `RASP_CRASH_DETAILS=1` to see where it crashed.",
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and `rasp fmt` still ends with exit code 0 unless the run is strict. `rasp fmt --check` fails with exit code 2, since the file was not checked. Text on stdin that is not UTF-8 or holds a NUL byte is printed as it came, and makes `--check`, `--diff` and `-l` exit with `2`.",
         "`.mdx` files are formatted as Prettier formats them, unless that would change what MDX reads. Then the JSX blocks that cause it stay as written, or the whole file is left untouched with one line like `warning: page.mdx is not safe to format: formatting it would change what MDX reads, so it was left unformatted`. That does not change the exit code when rasp writes files, unless the run is strict, and `--check` fails for it.",
         "A GraphQL file that holds only comments, such as a query that is switched off, is left untouched with one line like `warning: seed.gql holds only comments, so it was left unformatted`. `rasp fmt` still exits `0`; `rasp fmt --check` and a strict run exit `2`, because the layout of the comments was not checked. Prettier stops with a syntax error on such a file. In a project that uses Biome it is formatted, as Biome does.",
@@ -429,9 +419,9 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 and mago 1.66.3 are compiled in, and the managed tools are the official release binaries. Go, Dart and Ruby files are formatted by ports of gofmt, dart_style and RuboCop. The Terraform and Protocol Buffers formatters are rasp's own and are compared with the official binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 and mago 1.66.3 are compiled in, and the managed tools are the official release binaries. Go, Dart and Ruby files are formatted by ports of gofmt, dart_style and RuboCop and Java files by a port of google-java-format 2.0.0, all compiled in. The Terraform and Protocol Buffers formatters are rasp's own and are compared with the official binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
         "C, C++, CUDA and Objective-C++ go through a Rust port of clang-format 23.1.8 compiled into rasp. It reads `.clang-format`, `_clang-format` and `.clang-format-ignore` and supports every predefined style and option. Its output is compared byte for byte with clang-format on files of well-known projects, listed in the [parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-cfamily/PARITY.md).",
-        "Rust is a port of rustfmt 1.11.0. CI formats 2,650 files from published crates with rasp and with the official rustfmt under several `rustfmt.toml` files. With stable options every file has to be byte for byte the same, except where rustfmt changes the text of a string, a line break in a doc comment or the case of a hexadecimal number in a macro that sees it, such as `quote!`. With nightly options, a few more files differ, because rasp keeps a comment, a blank `///` line or an attribute that rustfmt loses, keeps a comment behind its import, or formats code that rustfmt gives up on.",
+        "Rust is a port of rustfmt 1.11.0. CI formats 2,650 files from published crates with rasp and with the official rustfmt under several `rustfmt.toml` files. With stable options every file has to be byte for byte the same, except where rustfmt changes the text of a string, a line break in a doc comment or the case of a hexadecimal number in a macro that sees it, such as `quote!`, or deletes an empty comment in a chain of calls. With nightly options, a few more files differ, because rasp keeps a comment, a blank `///` line or an attribute that rustfmt loses, keeps a comment behind its import, or formats code that rustfmt gives up on.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {
@@ -461,6 +451,8 @@ const guide: CommandGuide = {
             "When a formatter alternates between several texts, rasp always writes the same one, the shortest. A file that still changes after 16 passes, or 128 for the C family, or whose formatted text its own formatter rejects, is left as it was and reported.",
             "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds of processor time or 4096 MiB per file by default, is stopped. Its file is left as it was and reported as `failed`, the other files are formatted, and the run exits `2`, with `--check` too. Every other file that should have been checked and was not makes `rasp fmt --check` fail with exit code 2 and is named: a formatter that never settles, a parser rasp does not have, a page with template code that rasp leaves as written, a Svelte component with code that does not parse, or a file that is not UTF-8 text, is over 10 MiB or cannot be read. Leave a file out with `[files] exclude` if it should not be checked. Vendored folders (`vendor`, `Vendor`, `external`, and every spelling of `third_party` and `3rdparty`) are not formatted unless you name them, `[files] vendored = true` is set or they are a Java or Kotlin package.",
             "C family files are formatted until the layout settles, so a second run changes nothing, also where clang-format needs several runs: about 1 file in 140 of the projects in the parity report. rasp runs up to 128 passes on them. A comment after the closing brace of a namespace is only corrected when it names a namespace, where clang-format also replaces a `TODO` or a link. Braces around the call of a macro and the text that a macro of the file quotes stay as they are. Before a file is written, rasp compares its code before and after. In the rare case that clang-format's layout would change the code, such as `a <<< b` becoming `a < < < b` or a `__LINE__` moving to another line, the file is reported with `formatting would change the code, the file is left as it is` and the run exits `2`.",
+            "A file whose brackets, blocks or tags are nested more than 1,000 levels deep stays as written and is reported as failed. So does a JavaScript or TypeScript file whose syntax tree is more than 10,000 levels deep.",
+            "Under a memory limit (`ulimit -v`, `ulimit -d` or strict overcommit on Linux), rasp starts fewer threads. When not even one 64 MiB stack fits, it uses a smaller stack and lowers the nesting limits to match. A file past a lowered limit is named as nested too deep `under this memory limit`, rasp exits 2, and no result of that run is cached. A file that nests in a way the limit does not count, such as a very long chain of conditional expressions, can still stop rasp there with a stack overflow and a non-zero exit code.",
             "Django and Jinja tags and the expressions of TYPO3 Fluid templates in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",
             "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning, and `--check` exits `2` for it.",
             "An HTML page with server code, such as `<% %>` in ERB and EJS or the `% if` lines of Mako, stays as written, and so does one with FreeMarker or Velocity directives. The same goes for a page of October CMS or Winter CMS, whose settings above the `==` line are no HTML. A warning names the page. `--check` and a strict run fail on it as not checked; list it in `.prettierignore` to skip it.",

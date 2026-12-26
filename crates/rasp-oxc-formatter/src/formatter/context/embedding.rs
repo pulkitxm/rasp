@@ -1,5 +1,7 @@
 //! What an embedded part's host reads of it ([`crate::format_to_ir`]), for the context: a file sets none of it.
 
+use std::cell::Cell;
+
 use oxc_formatter_core::{FormatElement, Preformatted, SourceRun};
 use oxc_span::Span;
 
@@ -17,6 +19,8 @@ pub(super) struct Embedding<'ast> {
     separator_end: Option<u32>,
     /// The part is an expression ([`crate::JsRoot::Expression`]).
     expression_root: Option<ExpressionRoot>,
+    /// The `|` asked last whether it is a Vue filter, and the answer: a chain asks for every part, from the inside out.
+    vue_filter: Cell<Option<(Span, bool)>>,
     /// See [`HostText`].
     host_text: Option<HostText<'ast>>,
     /// What its host does with the code ([`crate::format_to_ir`]'s `embedded_in`).
@@ -278,6 +282,10 @@ impl<'ast> JsFormatContext<'ast> {
             && self
                 .expression_root()
                 .is_some_and(|root| matches!(root.layout, ExpressionLayout::JsxSpread))
+    }
+
+    pub(crate) fn vue_filter(&self) -> &Cell<Option<(Span, bool)>> {
+        &self.embedding.vue_filter
     }
 
     pub(crate) fn is_inline_root(&self, node: &AstNodes<'_, '_>) -> bool {

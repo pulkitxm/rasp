@@ -3,12 +3,14 @@ mod commit_msg;
 pub(crate) mod config;
 pub(crate) mod git;
 pub(crate) mod install;
+mod lint_staged;
 mod migrate;
 pub(crate) mod run;
 mod unstaged;
 
 pub(crate) use git::toplevel;
 
+pub(crate) use migrate::ESLINT_CONFIGS;
 use std::path::Path;
 use std::process::ExitCode;
 

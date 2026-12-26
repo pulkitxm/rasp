@@ -485,12 +485,12 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         that time emptied a <code>.proto</code> file that buf could not read,
         and changed the value of a YAML list; rasp {release.rasp} leaves the
         first alone and writes the second correctly. Other cases are still in{" "}
-        {release.rasp}. When a comment stands between the head of a Kotlin
-        function and its body on the next line, ktlint moves the body into the
-        comment, and rasp writes that; <a href={lostKotlin}>this case</a> is not
-        fixed yet. Markdown front matter without its closing line is formatted
-        as text, and a few literal stars in Markdown become bold italic; both
-        are fixed since, but not released. The README of each sweep lists all
+        {release.rasp}, and all of them are fixed since, but not released. When a
+        comment stands between the head of a Kotlin function and its body on the
+        next line, ktlint moves the body into the comment, and that version
+        writes it, as in <a href={lostKotlin}>this case</a>. Markdown front
+        matter without its closing line is formatted as text, and a few literal
+        stars in Markdown become bold italic. The README of each sweep lists all
         cases and the state of their fixes.
       </li>
       <li>
