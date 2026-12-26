@@ -483,6 +483,9 @@ class ManifestTest(unittest.TestCase):
         for entry in known:
             self.assertIn(entry.get("repo"), {None, *names})
             self.assertIsInstance(entry["issue"], int)
+            self.assertTrue(entry["reason"])
+            if entry["class"] == "lost finding":
+                self.assertGreater(entry["count"], 0)
 
 
 class CompareTest(unittest.TestCase):
