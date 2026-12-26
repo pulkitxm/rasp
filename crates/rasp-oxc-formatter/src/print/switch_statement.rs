@@ -1,5 +1,6 @@
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
+use oxc_span::GetSpan;
 
 use crate::{
     Format,
@@ -10,6 +11,7 @@ use crate::{
         trivia::{DanglingIndentMode, FormatDanglingComments, FormatTrailingComments},
     },
     utils::{
+        format_node_without_trailing_comments::format_suppressed_content,
         is_dropped_statement,
         statement_body::{FormatStatementBody, write_node_with_terminator},
     },
@@ -21,6 +23,18 @@ use super::FormatWrite;
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchStatement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let discriminant = self.discriminant();
+        let format_discriminant = format_with(|f| {
+            let end = discriminant.span().end;
+            let comments = f.context().comments().comments_before_character(end, b'{');
+            let on_line = comments.iter().take_while(|comment| !comment.preceded_by_newline());
+            let comments = &comments[..on_line.count()];
+            if f.comments().has_suppression_in(comments) {
+                format_suppressed_content(&discriminant, discriminant.span(), f);
+                write!(f, FormatTrailingComments::Comments(comments));
+            } else {
+                write!(f, discriminant);
+            }
+        });
         let cases = self.cases();
         let format_cases = format_with(|f| {
             if cases.is_empty() {
@@ -41,7 +55,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchStatement<'a>> {
                 "switch",
                 space(),
                 "(",
-                group(&soft_block_indent(&discriminant)),
+                group(&soft_block_indent(&format_discriminant)),
                 ")",
                 space(),
                 "{",
@@ -129,11 +143,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchCase<'a>> {
         if is_default {
             // No test node to carry a trailing comment,
             // so synthesize the head's end from the keyword (escapes are illegal in keywords).
-            // NOTE: relies on `:` being in `end_of_line_comments_after`'s trivia allowlist.
             #[expect(clippy::cast_possible_truncation)]
             const DEFAULT_LEN: u32 = "default".len() as u32;
-            let comments =
-                f.context().comments().end_of_line_comments_after(self.span.start + DEFAULT_LEN);
+            let keyword_end = self.span.start + DEFAULT_LEN;
+            let comments = f.context().comments();
+            let head_end = if comments.comments_before_character(keyword_end, b':').is_empty() {
+                comments.position_after_character(keyword_end, b':')
+            } else {
+                keyword_end
+            };
+            let comments = comments.end_of_line_comments_after(head_end);
             if !comments.is_empty() {
                 write!(
                     f,

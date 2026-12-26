@@ -102,6 +102,9 @@ pub struct JsFormatContext<'ast> {
     /// - `None` hides the context below it, inside a nested non-Tailwind call
     tailwind_context_stack: Vec<Option<TailwindContextEntry>>,
 
+    /// Inside the table of a `test.each` template, whose arrays of objects stay on their line.
+    in_each_table: bool,
+
     embedding: embedding::Embedding<'ast>,
 
     /// The first type of a template literal type that has no braces of its own: the parser accepts `${A B}`.
@@ -150,6 +153,7 @@ impl<'ast> JsFormatContext<'ast> {
             arrow_assignment_layout: None,
             quote_needed_stack: Vec::new(),
             tailwind_context_stack: Vec::new(),
+            in_each_table: false,
             embedding: embedding::Embedding::default(),
             type_outside_braces: None,
         }
@@ -163,6 +167,14 @@ impl<'ast> JsFormatContext<'ast> {
     /// The syntax error that the parser missed. The caller must not use the output then.
     pub(crate) fn syntax_error(&self) -> Option<OxcDiagnostic> {
         self.type_outside_braces.map(|span| OxcDiagnostic::error("Expected `}`").with_label(span))
+    }
+
+    pub(crate) fn is_in_each_table(&self) -> bool {
+        self.in_each_table
+    }
+
+    pub(crate) fn set_in_each_table(&mut self, in_each_table: bool) {
+        self.in_each_table = in_each_table;
     }
 
     /// Returns a reference to the program's comments.

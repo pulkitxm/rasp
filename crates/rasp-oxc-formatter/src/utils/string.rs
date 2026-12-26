@@ -144,6 +144,19 @@ impl<'a> Format<'a, JsFormatContext<'a>> for CleanedStringLiteralText<'a> {
     }
 }
 
+/// Whether a quoted key means the same as a number, without its quotes.
+/// In TypeScript a number is another kind of member name than a string.
+pub fn is_simple_number_key(key: &str, source_type: SourceType) -> bool {
+    !source_type.is_typescript()
+        && key.bytes().next().is_some_and(|b| b.is_ascii_digit())
+        && key.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        // JavaScript names a number outside of this range with an exponent;
+        // printing it again rules out inexact floats and octal literals
+        && key.parse::<f64>().is_ok_and(|number| {
+            (number == 0.0 || (1e-6..1e21).contains(&number)) && number.to_string() == key
+        })
+}
+
 /// Data structure of convenience to store some information about the
 /// string that has been processed
 #[derive(Clone, Copy)]

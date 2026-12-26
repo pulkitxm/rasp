@@ -178,7 +178,7 @@ pub fn dispatch_attribute_value<'a>(
         if !text.contains('"') {
             return false;
         }
-        out.push(FormatElement::text(quoted_piece(text, f), indent_width));
+        out.push(FormatElement::text(quoted_piece(text, f)));
         true
     }))
 }
@@ -282,7 +282,7 @@ fn escape_script_end<'a>(
             run_start = i + 2;
         }
         escaped.push_str(&text[run_start..]);
-        out.push(FormatElement::text(escaped.into_str(), indent_width));
+        out.push(FormatElement::text(escaped.into_str()));
         true
     })
 }

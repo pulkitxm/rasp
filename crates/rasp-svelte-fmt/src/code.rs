@@ -35,7 +35,7 @@ pub(crate) fn escape_script_ends<'a>(
         for at in ends.into_iter().rev() {
             escaped.insert(at + 1, '\\');
         }
-        out.push(FormatElement::text(allocator.alloc_str(&escaped), width));
+        out.push(FormatElement::text(allocator.alloc_str(&escaped)));
         true
     })
     .into_iter()

@@ -121,6 +121,9 @@ impl FormatJsxChildList {
 
         while let Some(child) = children_iter.next() {
             let mut child_breaks = false;
+            if matches!(child, JsxChild::Word(_) | JsxChild::Whitespace(_)) {
+                is_next_child_suppressed = false;
+            }
 
             match &child {
                 // A single word: Both `a` and `b` are a word in `a b` because they're separated by JSX Whitespace.
@@ -307,7 +310,6 @@ impl FormatJsxChildList {
 
                 // Any child that isn't text
                 JsxChild::NonText(non_text) => {
-                    let mut is_non_text_node_next = false;
                     let separator = match children_iter.peek() {
                         Some(JsxChild::Word(word)) if whitespace_sensitive || word.is_glued(f) => {
                             Some(ChildSeparator::Glued)
@@ -329,7 +331,6 @@ impl FormatJsxChildList {
 
                         // Add a hard line break if what comes after the element is not a text or is all whitespace
                         Some(JsxChild::NonText(_)) => {
-                            is_non_text_node_next = true;
                             Some(ChildSeparator::EndOfText { is_soft_line_break: false })
                         }
 
@@ -346,7 +347,11 @@ impl FormatJsxChildList {
 
                     child_breaks = separator.is_some_and(ChildSeparator::will_break);
 
-                    let child_should_be_suppressed = is_next_child_suppressed;
+                    let child_should_be_suppressed = is_next_child_suppressed
+                        && matches!(
+                            non_text.as_ref(),
+                            JSXChild::Element(_) | JSXChild::Fragment(_)
+                        );
                     let format_child = format_with(|f| {
                         if child_should_be_suppressed {
                             FormatSuppressedNode(non_text.span()).fmt(f);
@@ -370,12 +375,10 @@ impl FormatJsxChildList {
                     //   </div>
                     // ```
                     //
-                    is_next_child_suppressed = child_breaks
-                        && is_non_text_node_next
-                        && matches!(non_text.as_ref(), JSXChild::ExpressionContainer(element) if
-                            matches!(&element.expression, JSXExpression::EmptyExpression(_) if
-                            f.context().comments().is_suppressed(element.span.end)
-                        ));
+                    is_next_child_suppressed = matches!(non_text.as_ref(), JSXChild::ExpressionContainer(element) if
+                        matches!(&element.expression, JSXExpression::EmptyExpression(_) if
+                        f.context().comments().is_suppressed(element.span.end)
+                    ));
 
                     if force_multiline {
                         if let Some(format_separator) = separator {

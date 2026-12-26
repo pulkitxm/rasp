@@ -235,7 +235,7 @@ fn holds_ignore_comment(start: u32, span: Span, f: &JsFormatter<'_, '_>) -> bool
     comments
         .all_comments_in_range(start, span.end)
         .any(|comment| comments.is_suppression_comment(comment))
-        || comments.has_any_trailing_suppression_comment(span.end)
+        || comments.has_trailing_suppression_comment(span.end)
 }
 
 fn reads_bare_conditional(ty: &TSType<'_>, is_verbatim: bool) -> bool {

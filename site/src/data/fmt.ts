@@ -105,14 +105,11 @@ export const prettierOptions: { option: string; support: string }[] = [
     support: "JSX, HTML, Vue, Astro, Svelte",
   },
   { option: "experimentalOperatorPosition", support: "JS, TS" },
+  { option: "experimentalTernaries", support: "JS, TS, JSX" },
   {
     option: "requirePragma",
     support:
       "all engines except plain JSON, which Prettier formats regardless (JSONC, JSON5 and package.json still need the pragma)",
-  },
-  {
-    option: "experimentalTernaries",
-    support: "not supported, reported and ignored",
   },
   { option: "insertPragma", support: "not supported, reported and ignored" },
   {

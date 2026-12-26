@@ -58,6 +58,9 @@ pub struct JsFormatOptions {
     /// - `"end"`: Places the operator at the end of the current line (default).
     pub operator_position: OperatorPosition,
 
+    /// Print a ternary with the `?` at the end of its line. Defaults to `false`.
+    pub experimental_ternaries: bool,
+
     /// Sort import statements. By default disabled.
     pub sort_imports: Option<SortImportsOptions>,
     /// Enable Tailwind CSS class sorting in JSX class/className attributes.

@@ -79,7 +79,7 @@ impl<'a> Doc<'a> {
         match self {
             Self::Text(text) => {
                 if !text.is_empty() {
-                    out.push(FormatElement::text(text, width));
+                    out.push(FormatElement::text(text));
                     if text.contains('\n') && text_width(text, width) as usize > limit {
                         out.push(FormatElement::ExpandParent);
                     }

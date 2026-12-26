@@ -7,7 +7,7 @@
 
 use oxc_ast::Comment;
 use oxc_formatter_core::{Format, Formatter, GroupId, SourceText};
-use oxc_span::{GetSpan, Span};
+use oxc_span::GetSpan;
 
 use crate::source_text::SourceTextExt as _;
 
@@ -28,7 +28,6 @@ pub type JsFormatter<'buf, 'ast> = Formatter<'buf, 'ast, JsFormatContext<'ast>>;
 pub trait JsFormatterExt<'buf, 'ast> {
     fn source_text(&self) -> SourceText<'ast>;
     fn comments(&self) -> &Comments<'_>;
-    fn lines_before(&self, span: Span) -> usize;
     fn lines_before_comment(&self, comment: &Comment) -> usize;
     fn group_id(&self, debug_name: &'static str) -> GroupId;
     fn join_nodes_with_soft_line<'fmt>(&'fmt mut self) -> JoinNodesBuilder<'fmt, 'buf, 'ast, Line>;
@@ -53,13 +52,6 @@ impl<'buf, 'ast> JsFormatterExt<'buf, 'ast> for Formatter<'buf, 'ast, JsFormatCo
         self.context().comments()
     }
 
-    /// Returns the number of line breaks before `span`, counting the leading trivia
-    /// of the first not-yet-printed comment. See [`SourceText::get_lines_before`].
-    #[inline]
-    fn lines_before(&self, span: Span) -> usize {
-        self.source_text().get_lines_before(span, self.comments().first_unprinted_span())
-    }
-
     /// See [`SourceTextExt::lines_before_comment`].
     #[inline]
     fn lines_before_comment(&self, comment: &Comment) -> usize {
@@ -77,7 +69,7 @@ impl<'buf, 'ast> JsFormatterExt<'buf, 'ast> for Formatter<'buf, 'ast, JsFormatCo
     }
 
     fn join_nodes_with_hardline<'fmt>(&'fmt mut self) -> JoinNodesBuilder<'fmt, 'buf, 'ast, Line> {
-        JoinNodesBuilder::new(hard_line_break(), self)
+        JoinNodesBuilder::new(hard_line_break(), self).hard()
     }
 
     fn join_nodes_with_space<'fmt>(&'fmt mut self) -> JoinNodesBuilder<'fmt, 'buf, 'ast, Space> {

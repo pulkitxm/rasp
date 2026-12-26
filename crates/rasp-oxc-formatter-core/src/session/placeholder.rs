@@ -119,7 +119,7 @@ mod tests {
     use oxc_allocator::{Allocator, ArenaVec};
 
     use super::{Placeholder, PlaceholderPiece::*};
-    use crate::{BestFittingElement, FormatElement, IndentWidth};
+    use crate::{BestFittingElement, FormatElement};
 
     const PH: Placeholder<'static> = Placeholder { prefix: "ph_", suffix: "_" };
 
@@ -129,8 +129,8 @@ mod tests {
         second: &'a str,
     ) -> FormatElement<'a> {
         let variant = |text| {
-            ArenaVec::from_array_in([FormatElement::text(text, IndentWidth::default())], &allocator)
-                .into_arena_slice() as &[_]
+            ArenaVec::from_array_in([FormatElement::text(text)], &allocator).into_arena_slice()
+                as &[_]
         };
         let variants = ArenaVec::from_array_in([variant(first), variant(second)], &allocator);
         // SAFETY: Two variants

@@ -101,7 +101,13 @@ impl<'a> Printer<'a> {
             }
         }
 
-        Ok(Printed::new(self.state.buffer.into_string()))
+        let printed = self.state.buffer.into_string();
+        let ends_line =
+            |&end: &usize| matches!(printed.as_bytes().get(end), None | Some(b'\n' | b'\r'));
+        if !self.state.line_comment_ends.iter().all(ends_line) {
+            return Err(PrintError::CodeBehindLineComment);
+        }
+        Ok(Printed::new(printed))
     }
 
     /// Prints a single element and push the following elements to queue
@@ -145,11 +151,15 @@ impl<'a> Printer<'a> {
                     return Ok(());
                 }
 
-                if let LineMode::ExactLineBreaks(count) = line_mode {
+                let exact_count = match line_mode {
+                    LineMode::ExactLineBreaks(count) => Some(count.get()),
+                    LineMode::ExactSoft => Some(1),
+                    _ => None,
+                };
+                if let Some(count) = exact_count {
                     // Exactly `count` breaks, exempt from the collapsing and capping below (see `exact_line_breaks`).
                     // From mid-line the first break ends the current line;
                     // the rest (all of them from the start of a line) are blank lines, which carry no indention of their own.
-                    let count = count.get();
                     // A blank line is left behind from the start of a line always,
                     // mid-line only when a break remains after the line-ending one.
                     let leaves_blank = count > 1 || self.line_is_empty();
@@ -193,8 +203,13 @@ impl<'a> Printer<'a> {
             }
 
             FormatElement::LineSuffixBoundary => {
-                const HARD_BREAK: &FormatElement = &FormatElement::Line(LineMode::Hard);
-                self.flush_line_suffixes(queue, stack, indent_stack, Some(HARD_BREAK));
+                if self.state.line_suffixes.has_pending() {
+                    self.break_behind_line_suffixes(queue, stack, indent_stack);
+                }
+            }
+
+            FormatElement::LineCommentEnd => {
+                self.state.line_comment_ends.push(self.state.buffer.len());
             }
 
             FormatElement::BestFitting(best_fitting) => {
@@ -398,7 +413,7 @@ impl<'a> Printer<'a> {
                     self.state.sorted_tailwind_classes.len(),
                 );
                 if let Some(text) = text {
-                    let width = TextWidth::from_text(text, self.options.indent_width);
+                    let width = TextWidth::from_text(text);
                     self.print_text(Text::Text { text, width });
                 }
             }
@@ -422,6 +437,22 @@ impl<'a> Printer<'a> {
         let result = measure.fits(&mut AllPredicate);
         measure.finish();
         result
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn break_behind_line_suffixes(
+        &mut self,
+        queue: &mut PrintQueue<'a>,
+        stack: &mut PrintCallStack,
+        indent_stack: &mut PrintIndentStack,
+    ) {
+        const HARD_BREAK: &FormatElement = &FormatElement::Line(LineMode::Hard);
+        // The space in front of the boundary stays: `a =  // c⏎`
+        if self.state.pending_space {
+            self.flush_pending_indention_and_space();
+        }
+        self.flush_line_suffixes(queue, stack, indent_stack, Some(HARD_BREAK));
     }
 
     fn flush_line_suffixes(
@@ -883,7 +914,7 @@ impl<'a> Printer<'a> {
             FormatElement::Text { text, width } => {
                 // A flat group was measured up to the first newline only (`fits_text`),
                 // what follows is measured again, as after a hard line
-                if mode.is_flat() && width.is_multiline() {
+                if mode.is_flat() && width.ends_at_first_line() {
                     self.state.measured_group_fits = false;
                 }
                 self.print_text(Text::Text { text, width: *width });
@@ -893,7 +924,7 @@ impl<'a> Printer<'a> {
                     self.state.pending_space = true;
                 }
             }
-            FormatElement::Line(LineMode::Soft) if mode.is_flat() => {}
+            FormatElement::Line(LineMode::Soft | LineMode::ExactSoft) if mode.is_flat() => {}
             _ => return false,
         }
         true
@@ -927,6 +958,7 @@ impl<'a> Printer<'a> {
             }
             Text::Text { text, width } => {
                 if width.is_multiline() {
+                    let start = self.state.line_width;
                     let line_break_position = text.find('\n').unwrap_or(text.len());
                     let (first_line, remaining) = text.split_at(line_break_position);
                     self.state.buffer.print_str_short(first_line);
@@ -947,6 +979,9 @@ impl<'a> Printer<'a> {
                             self.print_line_of_text(line);
                         }
                     }
+                    if !width.ends_at_first_line() {
+                        self.state.line_width = start + width.value() as usize;
+                    }
                 } else {
                     self.state.buffer.print_str_short(text);
                     self.state.line_width += width.value() as usize;
@@ -959,8 +994,7 @@ impl<'a> Printer<'a> {
 
     fn print_line_of_text(&mut self, line: &str) {
         self.state.buffer.print_str(line);
-        self.state.line_width +=
-            TextWidth::from_text(line, self.options.indent_width()).value() as usize;
+        self.state.line_width += TextWidth::from_text(line).value() as usize;
     }
 
     fn print_line_ending(&mut self) {
@@ -1027,6 +1061,8 @@ struct PrinterState<'a> {
     host_frames: Vec<HostFrame>,
     /// Per open `host_part`: the buffer's length at its start
     host_part_starts: Vec<usize>,
+    /// The buffer's length behind every [FormatElement::LineCommentEnd]
+    line_comment_ends: Vec<usize>,
 }
 
 /// The roots where a host writes a child's IR, which the host's parts in it resolve against.
@@ -1371,7 +1407,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.state.pending_line_space = true;
                 Some(Fits::Maybe)
             }
-            FormatElement::Line(LineMode::Soft) if mode.is_flat() => Some(Fits::Maybe),
+            FormatElement::Line(LineMode::Soft | LineMode::ExactSoft) if mode.is_flat() => {
+                Some(Fits::Maybe)
+            }
             _ => None,
         }
     }
@@ -1580,12 +1618,12 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             }
             FormatElement::TailwindClass(index) => {
                 if let Some(text) = self.state.sorted_tailwind_classes.get(*index) {
-                    let width = TextWidth::from_text(text, self.options().indent_width);
+                    let width = TextWidth::from_text(text);
                     return Ok(self.fits_text(Text::Text { text, width }));
                 }
             }
             // Consumed by the host before printing; contributes no width here.
-            FormatElement::EmbedPlaceholder(_) => {}
+            FormatElement::EmbedPlaceholder(_) | FormatElement::LineCommentEnd => {}
         }
 
         Ok(Fits::Maybe)
@@ -1610,7 +1648,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.state.line_width += width.value() as usize;
 
                 // The width is checked at the `Fits::Yes` exit, see `overflows`
-                if width.is_multiline() {
+                if width.ends_at_first_line() {
                     return Fits::from(!self.must_be_flat);
                 }
             }
@@ -1718,8 +1756,8 @@ mod tests {
     use oxc_allocator::Allocator;
 
     use crate::{
-        Document, Format, FormatElement, FormatState, IndentStyle, LineEnding, Printed, Printer,
-        PrinterOptions, SimpleFormatContext, Tag, best_fitting,
+        Document, Format, FormatElement, FormatState, IndentStyle, LineEnding, LineMode,
+        PrintError, Printed, Printer, PrinterOptions, SimpleFormatContext, Tag, best_fitting,
         builders::{
             align, block_indent, dedent_to_root, embedded_root, empty_line, exact_line_breaks,
             group, hard_line_break, host_frame, host_part, if_group_breaks, if_group_fits_on_line,
@@ -1765,6 +1803,23 @@ mod tests {
 
         let elements = buffer.into_vec();
         Document::new(elements, Vec::default()).print(0, options).expect("Document to be valid")
+    }
+
+    #[test]
+    fn code_on_the_line_of_a_line_comment_fails_to_print() {
+        let print = |separator: FormatElement<'static>| {
+            let allocator = Allocator::default();
+            let mut state = FormatState::new(SimpleFormatContext::default(), &allocator);
+            let mut f = crate::Formatter::new(&mut state);
+            write!(f, token("//"));
+            f.write_elements([FormatElement::LineCommentEnd, separator]);
+            write!(f, token("a"));
+            Document::new(f.into_vec(), Vec::default())
+                .print(0, PrinterOptions::default())
+                .map(Printed::into_code)
+        };
+        assert_eq!(print(FormatElement::Space), Err(PrintError::CodeBehindLineComment));
+        assert_eq!(print(FormatElement::Line(LineMode::Hard)), Ok("//\na".to_owned()));
     }
 
     #[test]

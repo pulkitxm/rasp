@@ -1,5 +1,5 @@
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format,
@@ -9,9 +9,12 @@ use crate::{
         prelude::*,
         trivia::{DanglingIndentMode, FormatDanglingComments},
     },
-    print::semicolon::{OptionalSemicolon, assignment_chain_leaf_end},
+    print::{
+        comments_leading_member,
+        semicolon::{OptionalSemicolon, assignment_chain_leaf_end},
+    },
     utils::{
-        expression::LeftSide,
+        experimental_conditional::has_nested_conditional, expression::LeftSide,
         format_node_without_trailing_comments::format_content_without_comments_after,
         typecast::is_cast_target,
     },
@@ -146,9 +149,27 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let argument = self.0;
 
-        if !argument.is_jsx() && has_argument_leading_comments(argument, f) {
+        // JSX brings its own parentheses, ignored code does not
+        let needs_parentheses = if argument.is_jsx() {
+            let comments = f.comments();
+            let Span { start, end, .. } = argument.span();
+            comments.is_span_suppressed(argument.span())
+                && (comments.has_comment_before(start)
+                    || comments.has_comment_in_range(
+                        end,
+                        comments.end_including_source_parens(end, argument.parent().span().end),
+                    ))
+        } else {
+            has_argument_leading_comments(argument, f)
+        };
+        if needs_parentheses {
             write!(f, [token("("), &block_indent(&argument), token(")")]);
-        } else if argument.is_binaryish() && !is_cast_target(argument.span(), f) {
+        } else if is_cast_target(argument.span(), f) {
+            write!(f, argument);
+        } else if argument.is_binaryish()
+            || matches!(argument.as_ref(), Expression::PrivateInExpression(_))
+            || is_nested_experimental_ternary(argument, f)
+        {
             write!(
                 f,
                 [group(&format_args!(
@@ -167,13 +188,24 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
     }
 }
 
+fn is_nested_experimental_ternary(argument: &Expression<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    f.options().experimental_ternaries
+        && matches!(
+            argument,
+            Expression::ConditionalExpression(conditional) if has_nested_conditional(conditional, f)
+        )
+}
+
 /// Tests if the passed in argument has any leading comments. This is the case if
 /// * the argument has any leading comment
 /// * the argument's left side has any leading comment.
 ///
 /// Traversing the left nodes is necessary in case the first node is parenthesized because
 /// parentheses will be removed (and be re-added by the return statement, but only if the argument breaks)
-fn has_argument_leading_comments(argument: &AstNode<Expression>, f: &JsFormatter<'_, '_>) -> bool {
+pub fn has_argument_leading_comments(
+    argument: &AstNode<Expression>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
     let comments = f.context().comments();
 
     // Comments inside type cast parens (e.g., `/** @type {X} */ (/* here */ expr)`) are handled
@@ -193,37 +225,24 @@ fn has_argument_leading_comments(argument: &AstNode<Expression>, f: &JsFormatter
             return true;
         }
 
-        let is_own_line_comment_or_multi_line_comment = |leading_comments: &[Comment]| {
-            leading_comments.iter().any(|comment| {
-                (comment.is_multiline_block() || comment.preceded_by_newline())
-                    && type_cast_comment_end.is_none_or(|end| comment.span.start < end)
-            })
-        };
-
-        // Only for Prettier compatibility, the syntax does not need these parens:
-        // the argument still starts on the line of `return`, `throw` or `yield`.
+        // Prettier attaches an own-line comment behind a member's object to the whole member,
+        // so it prints in front of the argument and would end the statement without the parentheses:
         // ```js
         // return (
-        //   a
-        //     // c
-        //     .b()
+        //   // c
+        //   a.b++
         // );
         // ```
-        // Prettier attaches an own-line comment after a member's object as the member's leading comment,
-        // so the argument has a leading comment and gets wrapped.
-        if let LeftSide::Expression(left_side) = left_side {
-            let member = match left_side {
-                Expression::ChainExpression(chain) => chain.expression.as_member_expression(),
-                _ => left_side.as_member_expression(),
-            };
-            // `a.b` and `a.#b`, the comments after the object
-            let has_leading_own_line_comment = member.is_some_and(|member| {
-                !member.is_computed()
-                    && is_own_line_comment_or_multi_line_comment(
-                        f.comments()
-                            .comments_in_range(member.object().span().end, member.span().end),
-                    )
-            });
+        if let Some(member) = left_side.as_member_expression() {
+            let has_leading_own_line_comment = !comments_leading_member(member, f).is_empty()
+                || !member.is_computed()
+                    && comments
+                        .comments_in_range(member.object().span().end, member.span().end)
+                        .iter()
+                        .any(|comment| {
+                            comment.preceded_by_newline()
+                                && type_cast_comment_end.is_none_or(|end| comment.span.start < end)
+                        });
 
             if has_leading_own_line_comment {
                 return true;

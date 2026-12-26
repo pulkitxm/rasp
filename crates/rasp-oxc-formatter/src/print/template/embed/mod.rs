@@ -98,9 +98,7 @@ fn template_comment_language(
     let comment = f.comments().all_comments_before(start).last()?;
     let source_text = f.source_text();
     // Nothing but whitespace in between, unlike `const html /* HTML */ = \`...\``
-    if !comment.is_block()
-        || !source_text.all_bytes_match(comment.span.end, start, |b| b.is_ascii_whitespace())
-    {
+    if !comment.is_block() || !source_text.is_blank_between(comment.span.end, start, "") {
         return None;
     }
     match source_text.text_for(&comment.content_span()) {
@@ -344,10 +342,9 @@ fn escape_text_in_ir<'a>(
     escape: impl Fn(&'a str, NextText<'_, 'a>, &'a Allocator) -> Option<&'a str>,
 ) -> ArenaVec<'a, FormatElement<'a>> {
     let allocator = f.allocator();
-    let indent_width = f.options().indent_width;
     map_text_in_ir(ir, allocator, &mut |text, next, out| {
         let Some(text) = escape(text, next, allocator) else { return false };
-        out.push(FormatElement::text(text, indent_width));
+        out.push(FormatElement::text(text));
         true
     })
 }

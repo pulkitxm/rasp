@@ -1,8 +1,7 @@
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
 
 use crate::{
-    ast_nodes::{AstNode, AstNodes},
+    ast_nodes::AstNode,
     format_args,
     formatter::prelude::*,
     print::function::should_group_function_parameters,
@@ -13,7 +12,10 @@ use crate::{
     write,
 };
 
-use super::{FormatWrite, write_optional_marker};
+use super::{
+    FormatReturnType, FormatTypeAnnotation, FormatWrite,
+    parameters::{write_comments_behind_empty_parameters, write_comments_in_front_of_parameters},
+};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSFunctionType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
@@ -79,19 +81,26 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSMethodSignature<'a>> {
                 }
             }
             format_property_key(&self.key(), f);
+            write_comments_behind_empty_parameters(
+                &self.params,
+                self.return_type.as_deref(),
+                false,
+                f,
+            );
             if self.optional() {
-                let is_generic = self.type_parameters.is_some();
-                let end = if is_generic { self.key.span().end } else { self.params.span.start };
-                write_optional_marker(end, f);
+                write!(f, "?");
             }
 
-            let format_type_parameters = self.type_parameters().memoized();
             let format_parameters = self.params().memoized();
+            let format_type_parameters = format_with(|f| {
+                write!(f, self.type_parameters());
+                write_comments_in_front_of_parameters(&self.params, self.this_param.as_deref(), f);
+            })
+            .memoized();
             format_type_parameters.inspect(f);
             format_parameters.inspect(f);
 
-            let return_type = self.return_type();
-            let format_return_type = return_type.as_ref().map(FormatReturnType).memoized();
+            let format_return_type = FormatTypeAnnotation(self.return_type()).memoized();
 
             let should_group_parameters = should_group_function_parameters(
                 self.type_parameters.as_deref(),
@@ -136,23 +145,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSConstructSignatureDeclaration<'a>
     }
 }
 
-pub struct FormatReturnType<'b, 'a>(pub &'b AstNode<'b, 'a, TSTypeAnnotation<'a>>);
-
-impl<'a> Format<'a, JsFormatContext<'a>> for FormatReturnType<'_, 'a> {
-    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        let is_behind_comment = !matches!(
-            self.0.parent(),
-            AstNodes::TSFunctionType(_) | AstNodes::TSConstructorType(_)
-        ) && f.comments().has_comment_before(self.0.span.start);
-        write!(f, [maybe_space(is_behind_comment)]);
-        if matches!(self.0.parent(), AstNodes::TSMethodSignature(_)) {
-            write!(f, [self.0]);
-        } else {
-            write!(f, [FormatNodeWithoutTrailingComments(self.0)]);
-        }
-    }
-}
-
 /// Based on <https://github.com/prettier/prettier/blob/7584432401a47a26943dd7a9ca9a8e032ead7285/src/language-js/print/type-annotation.js#L274-L331>
 pub fn format_grouped_parameters_with_return_type<'a>(
     type_parameters: Option<AstNode<'_, 'a, TSTypeParameterDeclaration<'a>>>,
@@ -163,9 +155,22 @@ pub fn format_grouped_parameters_with_return_type<'a>(
     f: &mut JsFormatter<'_, 'a>,
 ) {
     group(&format_with(|f| {
-        let format_type_parameters = type_parameters.memoized();
+        let format_type_parameters = format_with(|f| {
+            if type_parameters.is_some() {
+                write!(f, type_parameters);
+                write_comments_in_front_of_parameters(params, this_param, f);
+            }
+        })
+        .memoized();
         let format_parameters = params.memoized();
-        let format_return_type = return_type.as_ref().map(FormatReturnType).memoized();
+        let format_return_type = format_with(|f| {
+            if is_function_or_constructor_type {
+                return_type.as_ref().map(FormatNodeWithoutTrailingComments).fmt(f);
+            } else {
+                FormatReturnType(&return_type).fmt(f);
+            }
+        })
+        .memoized();
 
         // Inspect early, in case the `return_type` is formatted before `parameters`
         // in `should_group_function_parameters`.

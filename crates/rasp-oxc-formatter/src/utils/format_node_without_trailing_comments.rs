@@ -1,5 +1,5 @@
 use oxc_ast::{Comment, ast::TSType};
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Format, format_args,
@@ -27,11 +27,8 @@ where
             .filter(|end| !f.comments().has_trailing_suppression_comment(*end))
             .unwrap_or(self.0.span().end);
 
-        if f.comments().has_trailing_suppression_comment(node_end) {
-            f.context_mut().comments_mut().mark_suppressed(self.0.span().start);
-            let previous_limit = f.context_mut().comments_mut().limit_comments_up_to(node_end);
-            self.0.fmt(f);
-            f.context_mut().comments_mut().restore_view_limit(previous_limit);
+        if f.comments().has_suppression_comment_behind(Span::new(self.0.span().start, node_end)) {
+            format_suppressed_content(self.0, Span::new(self.0.span().start, node_end), f);
             return;
         }
 
@@ -174,7 +171,7 @@ pub fn write_type_behind_line_comments<'a, T>(
 
     let comments = f.context().comments().comments_before(left.next_start);
     if comments.iter().any(|comment| f.comments().is_suppression_comment(comment)) {
-        f.context_mut().comments_mut().mark_suppressed(left.next_start);
+        f.context_mut().comments_mut().mark_suppressed(Some(left.next_start));
     }
     write!(
         f,
@@ -202,10 +199,6 @@ pub fn format_content_without_comments_after<'a, T>(
 ) where
     T: Format<'a, JsFormatContext<'a>>,
 {
-    // Hiding a trailing suppression comment would silently reformat the suppressed content;
-    // every caller must check (or route through `FormatNodeWithoutTrailingComments`, which does) before hiding.
-    debug_assert!(!f.comments().has_trailing_suppression_comment(end));
-
     // Save the current comment view limit and temporarily restrict it
     // to hide comments that start at or after the end position.
     let previous_limit = f.context_mut().comments_mut().limit_comments_up_to(end);
@@ -217,4 +210,19 @@ pub fn format_content_without_comments_after<'a, T>(
 
     // Restore the previous comment view limit
     f.context_mut().comments_mut().restore_view_limit(previous_limit);
+}
+
+/// Prints the node at `span` as it stands in the source, for an ignore comment behind it that only the caller sees.
+/// The comments behind it are left to the caller.
+pub fn format_suppressed_content<'a, T>(content: &T, span: Span, f: &mut JsFormatter<'_, 'a>)
+where
+    T: Format<'a, JsFormatContext<'a>>,
+{
+    let comments = f.context_mut().comments_mut();
+    let previous_mark = comments.mark_suppressed(Some(span.start));
+    let previous_limit = comments.limit_comments_up_to(span.end);
+    content.fmt(f);
+    let comments = f.context_mut().comments_mut();
+    comments.restore_view_limit(previous_limit);
+    comments.mark_suppressed(previous_mark);
 }

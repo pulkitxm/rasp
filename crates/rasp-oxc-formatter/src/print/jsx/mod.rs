@@ -16,9 +16,10 @@ use crate::{
     format_args,
     formatter::{
         prelude::*,
-        trivia::{DanglingIndentMode, FormatDanglingComments},
+        trivia::{DanglingIndentMode, FormatDanglingComments, FormatTrailingComments},
     },
     utils::{
+        experimental_conditional::has_comment_that_breaks,
         expression::as_call_expression_without_chain_wrappers, suppressed::FormatSuppressedNode,
         tailwindcss::tailwind_context_for_jsx_attribute,
     },
@@ -193,9 +194,19 @@ pub fn write_empty_container(span: Span, f: &mut JsFormatter<'_, '_>) {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXExpressionContainer<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        // A comment behind the braces of a child would become text
+        let expression = format_with(|f| {
+            write!(f, self.expression());
+            let comments = f.context().comments().comments_before(self.span.end);
+            write!(f, FormatTrailingComments::Comments(comments));
+        });
         // Expression child
         if matches!(self.parent(), AstNodes::JSXElement(_) | AstNodes::JSXFragment(_)) {
             if let JSXExpression::EmptyExpression(_) = self.expression {
+                if f.comments().has_suppression_in(f.comments().comments_before(self.span.end)) {
+                    write!(f, FormatSuppressedNode(self.span));
+                    return;
+                }
                 let format_comments = format_with(|f| write_empty_container(self.span, f));
                 write!(f, [group(&format_args!("{", format_comments, "}"))]);
             } else {
@@ -205,9 +216,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXExpressionContainer<'a>> {
 
                 let format_expression = format_with(|f| {
                     if should_inline {
-                        write!(f, self.expression());
+                        write!(f, expression);
                     } else {
-                        write!(f, soft_block_indent(&self.expression()));
+                        write!(f, soft_block_indent(&expression));
                     }
                 });
 
@@ -224,13 +235,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXExpressionContainer<'a>> {
                 .is_some_and(|expression| container_inlines(expression, false, self.span.end, f));
 
             if should_inline {
-                write!(f, ["{", self.expression(), line_suffix_boundary(), "}"]);
+                write!(f, ["{", expression, line_suffix_boundary(), "}"]);
             } else {
                 write!(
                     f,
                     [group(&format_args!(
                         "{",
-                        soft_block_indent(&self.expression()),
+                        soft_block_indent(&expression),
                         line_suffix_boundary(),
                         "}"
                     ))]
@@ -258,6 +269,7 @@ pub fn container_inlines(
                 Expression::ConditionalExpression(_)
                     | Expression::LogicalExpression(_)
                     | Expression::BinaryExpression(_)
+                    | Expression::PrivateInExpression(_)
             ));
     let span = expression.span();
     inlines
@@ -288,6 +300,9 @@ fn holds_dangling_comment(expression: &Expression<'_>, f: &JsFormatter<'_, '_>) 
             arrow.params.items.is_empty()
                 && arrow.params.rest.is_none()
                 && comments.has_comment_in_span(arrow.params.span)
+        }
+        Expression::ConditionalExpression(conditional) => {
+            f.options().experimental_ternaries && has_comment_that_breaks(conditional, f)
         }
         _ => false,
     }

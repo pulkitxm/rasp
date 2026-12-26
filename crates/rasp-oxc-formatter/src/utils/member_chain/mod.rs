@@ -83,12 +83,16 @@ impl<'a, 'b> MemberChain<'a, 'b> {
             return false;
         };
 
-        // The comment behind the first member stands in front of the `!` that follows
-        let has_comment =
-            first_group.members().iter().enumerate().take(2).any(|(index, member)| {
-                (index == 0 || matches!(member, ChainMember::TSNonNullExpression(_)))
-                    && Self::has_comment_in_member(member, f.comments())
-            });
+        let has_comment = first_group.members().first().is_some_and(|member| {
+            // One in front of `[` belongs to the object, which only counts when it is alone
+            let belongs_to_head = member.is_computed_expression() && self.head.members().len() > 1;
+            Self::has_comment_before_call(member, first_group.members().get(1), f)
+                || !belongs_to_head && Self::has_comment_in_member(member, f)
+        }) || first_group.members().get(1).is_some_and(|member| {
+            // The comment behind the first member stands in front of the `!` that follows
+            matches!(member, ChainMember::TSNonNullExpression(_))
+                && Self::has_comment_in_member(member, f)
+        });
 
         if has_comment {
             return false;
@@ -151,7 +155,7 @@ impl<'a, 'b> MemberChain<'a, 'b> {
                     has_function_like_argument || has_arrow_or_function_expression_arg(call);
             }
 
-            has_complex_args = has_complex_args || !has_simple_arguments(call);
+            has_complex_args = has_complex_args || !has_simple_arguments(call, f);
 
             if calls_count > 2 && has_complex_args {
                 return true;
@@ -186,9 +190,30 @@ impl<'a, 'b> MemberChain<'a, 'b> {
         self.head.members().iter().chain(self.tail.members())
     }
 
-    /// Check if a member has comments between object and property or end-of-line comments after it,
-    /// or in front of its `!`
-    fn has_comment_in_member(member: &ChainMember, comments: &Comments) -> bool {
+    fn has_comment_before_call(
+        member: &ChainMember<'a, '_>,
+        next: Option<&ChainMember<'a, '_>>,
+        f: &JsFormatter<'_, 'a>,
+    ) -> bool {
+        matches!(next, Some(ChainMember::CallExpression { expression, .. })
+            if !member.is_call_expression() && comments_kept_by_callee(expression, f)
+                .iter()
+                .any(|comment| !f.comments().is_type_cast_comment(comment)))
+    }
+
+    /// Check if a member has comments between object and property or end-of-line comments after it.
+    /// One between the dot and the property on their line belongs to the property: `a./* c */ b`
+    fn has_comment_in_member(member: &ChainMember<'a, '_>, f: &JsFormatter<'_, 'a>) -> bool {
+        let comments = f.comments();
+        if let ChainMember::ComputedMember(member) = member {
+            let object_end = member.object.span().end;
+            return comments.all_comments_in_range(object_end, member.expression.span().start).any(
+                |comment| {
+                    comment.span.start < comments.position_after_character(object_end, b'[')
+                        || trails_in_front_of_bracket(object_end, comment, f)
+                },
+            );
+        }
         if let ChainMember::TSNonNullExpression(non_null) = member {
             // `(a?.b) /* c */!.d()`: the parentheses hold a chain of its own, the comment does not break this one
             return !matches!(non_null.expression, Expression::ChainExpression(_))
@@ -196,20 +221,35 @@ impl<'a, 'b> MemberChain<'a, 'b> {
                     .has_comment_in_range(non_null.expression.span().end, non_null.span().end);
         }
         member.as_non_computed_member().is_some_and(|(object, property_span, _)| {
-            comments.has_comment_in_range(object.span().end, property_span.start)
-                || comments.has_end_of_line_comment_after(member.span().end)
+            let object_end = object.span().end;
+            comments.all_comments_in_range(object_end, property_span.start).any(|comment| {
+                comment.preceded_by_newline()
+                    || comment.followed_by_newline()
+                    || comment.span.start < comments.position_after_character(object_end, b'.')
+            }) || comments.has_end_of_line_comment_after(member.span().end)
         })
     }
 
     fn has_comment(&self, f: &JsFormatter<'_, 'a>) -> bool {
-        let comments = f.comments();
+        // Most chains have no comment in or directly behind them
+        let (Some(first), Some(last)) = (self.members().next(), self.members().last()) else {
+            return false;
+        };
+        let end = last.span().end;
+        if f.comments().first_comment_after(first.span().end).is_none_or(|comment| {
+            comment.span.start >= end && !f.comments().has_end_of_line_comment_after(end)
+        }) {
+            return false;
+        }
 
-        for member in self.members() {
-            if Self::has_comment_in_member(member, comments) {
+        let mut members = self.members().peekable();
+        while let Some(member) = members.next() {
+            if Self::has_comment_in_member(member, f)
+                || Self::has_comment_before_call(member, members.peek().copied(), f)
+            {
                 return true;
             }
         }
-
         false
     }
 }
@@ -352,11 +392,12 @@ fn compute_remaining_groups<'a, 'b>(
         let has_trailing_comment =
             f.comments().comments_after(span.end).first().is_some_and(|comment| {
                 f.source_text().bytes_range(span.end, comment.span.start).trim_ascii().is_empty()
+                    || trails_in_front_of_bracket(span.end, comment, f)
             }) && members.peek().is_none_or(|next| match next {
                 ChainMember::CallExpression { expression, .. } => {
                     !comments_kept_by_callee(expression, f).is_empty()
                 }
-                // No line break may stand in front of the `!`
+                // A `!` on a line of its own would start a statement
                 ChainMember::TSNonNullExpression(_) => false,
                 _ => true,
             });
@@ -407,6 +448,16 @@ fn compute_remaining_groups<'a, 'b>(
     groups_builder.finish()
 }
 
+/// `a[ // c⏎ b]` prints as `a // c⏎ [b]`
+fn trails_in_front_of_bracket(object_end: u32, comment: &Comment, f: &JsFormatter<'_, '_>) -> bool {
+    comment.followed_by_newline()
+        && !comment.preceded_by_newline()
+        && matches!(
+            f.source_text().bytes_range(object_end, comment.span.start).trim_ascii(),
+            b"[" | b"?.["
+        )
+}
+
 fn is_computed_array_member_access(member: &ChainMember<'_, '_>) -> bool {
     matches!(member, ChainMember::ComputedMember(expression)
         if matches!(&expression.expression, Expression::NumericLiteral(_))
@@ -419,8 +470,13 @@ fn has_arrow_or_function_expression_arg(call: &AstNode<'_, '_, CallExpression<'_
     })
 }
 
-fn has_simple_arguments<'a>(call: &AstNode<'_, 'a, CallExpression<'a>>) -> bool {
+/// The parentheses of a type cast are a node of their own for Prettier, and never simple.
+fn has_simple_arguments<'a>(
+    call: &AstNode<'_, 'a, CallExpression<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
     call.arguments().iter().all(|argument| SimpleArgument::new(&argument).is_simple())
+        && !f.comments().has_type_cast_in_arguments(call.callee.span().end, call.span.end)
 }
 
 /// In order to detect those cases, we use an heuristic: if the first
@@ -445,7 +501,8 @@ pub fn is_member_call_chain<'a>(
     expression: &AstNode<'_, 'a, CallExpression<'a>>,
     f: &JsFormatter<'_, 'a>,
 ) -> bool {
-    MemberChain::from_call_expression(expression, f).tail.is_member_call_chain()
+    let chain = MemberChain::from_call_expression(expression, f);
+    chain.tail.is_member_call_chain() || !chain.tail.is_empty() && chain.has_comment(f)
 }
 
 fn has_short_name(name: &str, tab_width: u8) -> bool {

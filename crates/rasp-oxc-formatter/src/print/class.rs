@@ -2,7 +2,7 @@ use std::ops::Deref;
 
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
+use oxc_span::{GetSpan, Span};
 
 use crate::{
     Semicolons, TrailingSeparator,
@@ -22,10 +22,9 @@ use crate::{
         function::{
             function_content_end, function_signature_end, should_group_function_parameters,
         },
-        function_type::FormatReturnType,
         semicolon::{
-            OptionalSemicolon, assignment_chain_leaf_end,
-            trailing_comments_to_move_behind_semicolon, write_unprinted_trailing_comments,
+            OptionalSemicolon, semicolon_terminated_expression_content_end,
+            trailing_comments_to_move_behind_semicolon, write_comments_behind_semicolon,
         },
     },
     utils::{
@@ -39,7 +38,7 @@ use crate::{
         object::{format_property_key, should_preserve_quote},
         statement_body::{
             has_body_first_comments, is_own_line_or_end_of_line_comment, write_body_first_comments,
-            write_head_body_separator_moving_into_body,
+            write_body_with_members,
         },
         suppressed::write_suppressed_content,
         typecast::is_cast_target,
@@ -48,7 +47,11 @@ use crate::{
 };
 
 use super::{
-    FormatTypeAnnotation, FormatWrite, function, parameters,
+    FormatReturnType, FormatTypeAnnotation, FormatWrite,
+    parameters::{
+        block_comments_in_front_of_body, write_comments_behind_empty_parameters,
+        write_comments_in_front_of_parameters,
+    },
     type_parameters::{FormatTSTypeParameters, FormatTSTypeParametersOptions},
     write_optional_marker,
 };
@@ -63,7 +66,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ClassBody<'a>> {
         }
 
         let body_start = self.span.start;
-        let first_comments = format_with(|f| write_body_first_comments(body_start, f));
+        let first_member_start = self.body.first().map(|member| member.span().start);
+        let first_comments =
+            format_with(|f| write_body_first_comments(body_start, first_member_start, f));
         write!(f, ["{", block_indent(&format_args!(first_comments, self.body())), "}"]);
 
         if f.options().quote_properties.is_consistent() {
@@ -164,16 +169,41 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
             write_optional_marker(end, f);
         }
 
-        format_grouped_parameters_with_return_type_for_method(
-            value.type_parameters(),
-            value.this_param.as_deref(),
-            &value.params(),
-            value.return_type(),
-            f,
-        );
+        let parameters = value.params();
+        let signature = format_with(|f| {
+            format_grouped_parameters_with_return_type_for_method(
+                value.type_parameters(),
+                value.this_param.as_deref(),
+                &parameters,
+                value.return_type(),
+                f,
+            );
+        });
+        let last_parameter_end = parameters
+            .rest
+            .as_ref()
+            .map(|rest| rest.span.end)
+            .or_else(|| parameters.items.last().map(|parameter| parameter.span.end));
+        // Without a body and a type behind it, a comment on the line of the last parameter trails the method
+        if value.body.is_none()
+            && value.return_type.is_none()
+            && let Some(end) = last_parameter_end
+            && let comments = f.comments().comments_in_range(end, parameters.span.end)
+            && !comments.is_empty()
+            && !comments.iter().any(|comment| {
+                comment.preceded_by_newline()
+                    || comment.followed_by_newline()
+                    || f.comments().is_suppression_comment(comment)
+            })
+            && !f.comments().has_comment_in_range(parameters.span.end, self.span.end)
+        {
+            format_content_without_comments_after(&signature, end, f);
+        } else {
+            write!(f, signature);
+        }
 
         if let Some(body) = &value.body() {
-            function::write_function_body(body, f);
+            write!(f, [space(), body]);
             return;
         }
 
@@ -181,8 +211,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
         // (`FunctionType::TSEmptyBodyFunctionExpression` or an abstract method)
         // and always takes its semicolon.
         // Same-line comments between the signature and the source `;` move behind it
-        // like Prettier (`m(): void /* c */;` -> `m(): void; /* c */`);
-        // own-line ones defer to the next element's leading pass, like every other semicolon-terminated site.
+        // like Prettier (`m(): void /* c */;` -> `m(): void; /* c */`), own-line ones follow.
         let node_end = self.span.end;
         let comments = f.context().comments().comments_before(node_end);
         if !comments.is_empty() {
@@ -191,10 +220,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDefinition<'a>> {
                 trailing_comments_to_move_behind_semicolon(f, content_end, node_end)
             {
                 write!(f, [OptionalSemicolon, FormatTrailingComments::Comments(trailing_comments)]);
+                let comments = f.context().comments().comments_before(node_end);
+                write!(f, FormatTrailingComments::Comments(comments));
                 return;
             }
         }
-        write!(f, [FormatTrailingComments::Comments(comments), OptionalSemicolon]);
+        if comments.iter().any(Comment::is_line) {
+            write!(f, [OptionalSemicolon, FormatTrailingComments::Comments(comments)]);
+        } else {
+            write!(f, [FormatTrailingComments::Comments(comments), OptionalSemicolon]);
+        }
     }
 }
 
@@ -387,13 +422,18 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                 .map(|super_class| super_class.span().start)
                 .or_else(|| implements.first().map(|implements| implements.span().start));
             if let Some(first_heritage) = first_heritage {
-                let comments = f.context().comments();
-                let (comments, _) = if self.id.is_some() {
-                    comments.split_around_heritage_keyword(first_heritage, super_class.is_some())
+                let comments = if self.id.is_some() || type_parameters.is_some() {
+                    f.context().comments().comments_trailing_name_before_heritage(
+                        first_heritage,
+                        super_class.is_some(),
+                    )
                 } else {
-                    comments.split_at_token_before(first_heritage)
+                    f.context().comments().split_at_token_before(first_heritage).0
                 };
-                if comments.iter().any(Comment::preceded_by_newline) {
+                if comments
+                    .iter()
+                    .any(|comment| comment.preceded_by_newline() || comment.is_multiline_block())
+                {
                     indent(&FormatTrailingComments::Comments(comments)).fmt(f);
                 } else {
                     FormatTrailingComments::Comments(comments).fmt(f);
@@ -447,10 +487,21 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
                     } else {
                         format_extends.fmt(f);
                     }
+                    // In the parentheses of the superclass, an ignore comment does not ignore the body
+                    if f.comments().has_suppressions()
+                        && let Some(comments) =
+                            f.context().comments().comments_before_closing_paren(extends.span().end)
+                        && !comments.iter().any(is_own_line_or_end_of_line_comment)
+                    {
+                        write!(f, FormatTrailingComments::Comments(comments));
+                    }
 
                     // After the superclass and its own parens: `extends (B<T>)` would make `B<T>` the superclass
                     if let Some(type_arguments) = type_arguments {
                         if implements.is_empty() {
+                            let start = type_arguments.span.start;
+                            let comments = f.context().comments().comments_before(start);
+                            write!(f, FormatLeadingComments::Comments(comments));
                             type_arguments.write(f);
                         } else {
                             type_arguments.fmt(f);
@@ -542,24 +593,21 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
             write!(f, [head, format_heritage_clauses, space()]);
         }
 
-        write_head_body_separator_moving_into_body(
-            self.body.span.start,
-            is_own_line_or_end_of_line_comment,
-            f,
-        );
-
-        if body.body.is_empty() && !has_body_first_comments(self.body.span.start, f) {
-            write!(f, ["{", format_dangling_comments(self.span).with_block_indent(), "}"]);
-        } else if body.body.is_empty() {
-            let body_start = self.body.span.start;
-            let comments = format_with(|f| {
-                write_body_first_comments(body_start, f);
-                format_dangling_comments(self.span).fmt(f);
-            });
-            write!(f, ["{", block_indent(&comments), "}"]);
-        } else {
-            body.fmt(f);
-        }
+        let format_body = format_with(|f| {
+            if !body.body.is_empty() {
+                body.fmt(f);
+            } else if has_body_first_comments(self.body.span.start, f) {
+                let body_start = self.body.span.start;
+                let comments = format_with(|f| {
+                    write_body_first_comments(body_start, None, f);
+                    format_dangling_comments(self.span).fmt(f);
+                });
+                write!(f, ["{", block_indent(&comments), "}"]);
+            } else {
+                write!(f, ["{", format_dangling_comments(self.span).with_block_indent(), "}"]);
+            }
+        });
+        write_body_with_members(self.body.span, &format_body, f);
     }
 }
 
@@ -611,9 +659,9 @@ fn should_group<'a>(class: &AstNode<'_, 'a, Class<'a>>, f: &JsFormatter<'_, 'a>)
         && let Some(id) = &class.id
         && let Some(implements) = class.implements.first()
     {
-        let (before_keyword, _) =
-            comments.split_around_heritage_keyword(implements.span().start, false);
-        return before_keyword.iter().any(|comment| {
+        let trailing =
+            comments.comments_trailing_name_before_heritage(implements.span().start, false);
+        return trailing.iter().any(|comment| {
             comment.span.start >= id.span.end
                 && !class.type_parameters.as_ref().is_some_and(|type_parameters| {
                     type_parameters.span.contains_inclusive(comment.span)
@@ -733,7 +781,7 @@ fn is_binary_keyword_key(key: &PropertyKey<'_>) -> bool {
 
 impl FormatClassElementWithSemicolon<'_, '_> {
     /// Where the element's content ends and its `;` takes over, for the kinds that take one:
-    /// a property's value (the chain leaf, like an expression statement), type annotation or key,
+    /// a property's value (like an expression statement), type annotation or key,
     /// a bodyless method's signature, an index signature's type.
     /// A definite/optional marker may sit between it and the `;` (`z? /* e */;`);
     /// a comment there still ends up behind the semicolon like Prettier.
@@ -745,32 +793,48 @@ impl FormatClassElementWithSemicolon<'_, '_> {
             ClassElement::TSIndexSignature(def) => return Some(def.type_annotation.span.end),
             ClassElement::StaticBlock(_) => return None,
         };
-        if let Some(value) = value {
-            return Some(assignment_chain_leaf_end(value, f));
-        }
-        if let Some(type_annotation) = type_annotation {
-            return Some(type_annotation.span.end);
-        }
-        Some(key.span().end)
-    }
-
-    /// [`Self::content_end`] with the `]` and the `?` behind the key, which an ignored element prints as well.
-    fn suppressed_content_end(&self, f: &JsFormatter<'_, '_>) -> Option<u32> {
-        let mut end = self.content_end(f)?;
-        let (key, optional) = match self.element.as_ref() {
-            ClassElement::PropertyDefinition(def) => (&def.key, def.optional),
-            ClassElement::AccessorProperty(def) => (&def.key, false),
-            _ => return Some(end),
-        };
-        if end == key.span().end {
-            let is_computed = self.element.as_ref().computed();
-            for (is_present, character) in [(is_computed, b']'), (optional, b'?')] {
-                if is_present {
-                    end = f.comments().position_after_character(end, character);
-                }
-            }
-        }
-        Some(end)
+        Some(
+            value
+                .as_ref()
+                .map(|value| {
+                    // Behind JSX, only a comment next to a line break stays in the parentheses
+                    if matches!(value, Expression::JSXElement(_) | Expression::JSXFragment(_))
+                        && !f
+                            .comments()
+                            .comments_before_closing_paren(value.span().end)
+                            .is_some_and(|comments| {
+                                comments.iter().any(|comment| {
+                                    comment.preceded_by_newline() || comment.followed_by_newline()
+                                })
+                            })
+                    {
+                        return value.span().end;
+                    }
+                    semicolon_terminated_expression_content_end(
+                        f,
+                        value,
+                        value.span().end,
+                        self.element.span().end,
+                        false,
+                    )
+                })
+                .or_else(|| type_annotation.as_ref().map(|ta| ta.span.end))
+                .unwrap_or_else(|| {
+                    // `[a]`, `a?`
+                    let source = f.source_text();
+                    let mut end = key.span().end;
+                    loop {
+                        let next = f.comments().start_of_code_behind(end);
+                        if !matches!(
+                            source.as_bytes().get(next as usize),
+                            Some(b')' | b']' | b'?' | b'!')
+                        ) {
+                            return end;
+                        }
+                        end = next + 1;
+                    }
+                }),
+        )
     }
 }
 
@@ -790,25 +854,30 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
 
         // A suppressed element prints its content verbatim and its terminator stays the formatter's,
         // like a statement (`write_suppressed_statement`); the element's own `fmt` would print the `;` as content.
-        let suppressed = f.comments().is_node_suppressed(span, || self.suppressed_content_end(f));
-        if !suppressed && !needs_semi {
+        // The `;` is a part of a signature: a comment that breaks the line in front of it trails the type.
+        let suppressed = f.comments().is_node_suppressed(span, || {
+            self.content_end(f).filter(|end| {
+                is_property
+                    || !f
+                        .comments()
+                        .all_comments_in_range(*end, span.end)
+                        .any(|comment| comment.is_line() || comment.preceded_by_newline())
+            })
+        });
+        if !suppressed && !is_property {
             return write!(f, element);
         }
 
+        let semicolon = needs_semi.then_some(";");
         if suppressed {
             format_leading_comments(span).fmt(f);
             // The verbatim range keeps the source parens the reprint would drop (`p = (q = 1)`),
             // which the comment-move boundary `content_end` stops short of.
             let verbatim_end = self
-                .suppressed_content_end(f)
+                .content_end(f)
                 .filter(|_| is_property)
                 .map(|end| f.comments().end_including_source_parens(end, span.end));
-            let terminator = format_with(|f| {
-                if needs_semi {
-                    write!(f, ";");
-                }
-            });
-            write_suppressed_content(span, verbatim_end, terminator, f);
+            write_suppressed_content(span, verbatim_end, semicolon, f);
         } else {
             // Same-line comments between the content end and the source semicolon
             // move behind it like Prettier: `x = 1 /* c */;` -> `x = 1; /* c */`
@@ -825,12 +894,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
                 trailing_comments_to_move_behind_semicolon(f, content_end, node_end)
             {
                 format_content_without_comments_after(element, content_end, f);
-                write!(f, ";");
-                write_unprinted_trailing_comments(trailing_comments, f);
+                write!(f, semicolon);
+                write_comments_behind_semicolon(trailing_comments, content_end, node_end, f);
             } else {
-                write!(f, [FormatNodeWithoutTrailingComments(element), ";"]);
+                write!(f, [FormatNodeWithoutTrailingComments(element), semicolon]);
             }
         }
+        let span = Span::new(span.start, f.comments().end_of_printed_comments_behind(span.end));
         format_trailing_comments(element.parent().span(), span, element.following_span_start())
             .fmt(f);
     }
@@ -845,11 +915,56 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
     f: &mut JsFormatter<'_, 'a>,
 ) {
     write!(f, type_parameters);
+    // Behind a computed name, Prettier prints the comment into the brackets.
+    // The value of an object method starts at the `(` in TypeScript, so the comment stays there.
+    if this_param.is_none()
+        && return_type.is_none()
+        && matches!(
+            params.parent(),
+            AstNodes::Function(function) if function.body.is_some() && match function.parent() {
+                AstNodes::MethodDefinition(method) => {
+                    !method.key.is_expression() && !method.optional
+                }
+                AstNodes::ObjectMethodProperty(method) => {
+                    !method.key.is_expression() && !f.context().source_type().is_typescript()
+                }
+                _ => false,
+            }
+        )
+    {
+        write_comments_behind_empty_parameters(params, None, true, f);
+    }
+    // Behind a private name a comment only moves if a line comment breaks the parameters: `#a(/* b */⏎ c) {}`
+    let stays_behind_parenthesis =
+        matches!(
+            params.parent(),
+            AstNodes::Function(function) if matches!(
+                function.parent(),
+                AstNodes::MethodDefinition(method) if method.key.is_private_identifier()
+            )
+        ) && !f.comments().comments_before(params.span.end).iter().any(Comment::is_line);
+    // The value of a method with a body starts at the `(` in TypeScript, so a comment behind it leads the first parameter
+    if !stays_behind_parenthesis
+        && (type_parameters.is_some()
+            || !f.context().source_type().is_typescript()
+            || matches!(params.parent(), AstNodes::Function(function) if function.body.is_none()))
+    {
+        write_comments_in_front_of_parameters(params, this_param, f);
+    }
+
+    let comments = f.context().comments().comments_before(params.span.start);
+    let is_multiline = comments.iter().any(Comment::is_multiline_block)
+        && !comments
+            .iter()
+            .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline());
+    if is_multiline {
+        // Inside the group they would break the parameters
+        write!(f, FormatTrailingComments::Comments(comments));
+    }
 
     group(&format_with(|f| {
-        let format_parameters =
-            format_with(|f| parameters::write_function_parameters(params, f)).memoized();
-        let format_return_type = return_type.as_ref().map(FormatReturnType).memoized();
+        let format_parameters = params.memoized();
+        let format_return_type = FormatReturnType(&return_type).memoized();
 
         // Inspect early, in case the `return_type` is formatted before `parameters`
         // in `should_group_function_parameters`.
@@ -872,6 +987,12 @@ pub fn format_grouped_parameters_with_return_type_for_method<'a>(
         }
 
         write!(f, [format_return_type]);
+        if let Some(return_type) = &return_type
+            && matches!(params.parent(), AstNodes::Function(function) if function.body.is_some())
+        {
+            let comments = block_comments_in_front_of_body(return_type.span.end, f);
+            write!(f, FormatTrailingComments::Comments(comments));
+        }
     }))
     .fmt(f);
 }

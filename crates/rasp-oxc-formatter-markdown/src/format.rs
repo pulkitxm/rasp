@@ -182,7 +182,7 @@ fn shown_tags<'a>(
         let has_mark = text.contains(mark);
         if has_mark {
             let shown = allocator.alloc_str(&text.split(mark).collect::<Vec<_>>().join("<"));
-            out.push(FormatElement::text(shown, indent_width));
+            out.push(FormatElement::text(shown));
         }
         has_mark
     })

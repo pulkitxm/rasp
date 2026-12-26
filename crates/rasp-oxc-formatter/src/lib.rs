@@ -370,8 +370,10 @@ pub fn parse_for_format(mut source: Source<'_>) -> ParserReturn<'_> {
 fn parse(mut source: Source<'_>) -> (&str, Result<&Program<'_>, OxcDiagnostic>) {
     let allocator = source.allocator();
     let source_type = source.source_type();
-    let module_first =
-        source_type.is_unambiguous() && source.as_str().is_ok_and(|text| text.contains("await"));
+    let module_first = source_type.is_unambiguous()
+        && source
+            .as_str()
+            .is_ok_and(|text| memchr::memmem::find(text.as_bytes(), b"await").is_some());
     if module_first {
         source.set_source_type(source_type.with_module(true));
     }
