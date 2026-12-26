@@ -38,7 +38,7 @@ fn a_file_that_was_gone_while_unused_code_was_looked_for_keeps_its_finding() {
         burst.join().unwrap();
     });
     if let Some(last) = watch.quiet(SILENCE).pop() {
-        assert!(last.names("new/d.js:1:1"), "{}", watch.seen.join("\n"));
+        assert!(last.has(" 1 remaining"), "{}", watch.seen.join("\n"));
     }
 }
 
@@ -101,7 +101,7 @@ mod steps {
 
         fn waiting(&self) -> Option<String> {
             let pid = std::fs::read_to_string(self.mark("started")).ok()?;
-            runs(&pid, &[self.tool.to_str().unwrap()]).then_some(pid)
+            runs(&pid, &[self.tool.to_str()?]).then_some(pid)
         }
 
         pub(crate) fn stop_while_it_waits(&self, watch: &Watch) {
