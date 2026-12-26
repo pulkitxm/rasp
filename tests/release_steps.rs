@@ -274,6 +274,18 @@ fn the_images_are_reported_after_they_ran() {
     assert!(steps[push..].iter().any(says));
 }
 
+#[test]
+fn the_repositories_of_the_site_are_never_skipped() {
+    let workflow = workflow("published.yml");
+    let routes = workflow["jobs"]["linux"]["strategy"]["matrix"]["include"]
+        .as_sequence()
+        .unwrap();
+    for route in routes {
+        let probe = route["probe"].as_str().unwrap_or_default();
+        assert!(!probe.contains("rasp.pulkit.page"), "{route:?}");
+    }
+}
+
 const PUKBOT: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
 command="$1 $2"
