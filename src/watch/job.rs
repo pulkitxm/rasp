@@ -11,7 +11,7 @@ use super::gate::{Gate, Untouched};
 use super::own::{Own, Text, Texts, until_settled};
 use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
-use super::tree::{self, Delta, Tree};
+use super::tree::{self, Delta, Identity, Tree};
 use super::{Message, WatchArgs, depends, is_inside};
 use crate::config;
 use crate::engine;
@@ -135,6 +135,14 @@ impl Job {
         depends::fixed_later(&self.foreign)
     }
 
+    pub(super) fn add_unseen(&mut self, unseen: BTreeSet<PathBuf>) {
+        let delta = Delta {
+            unseen,
+            ..Delta::default()
+        };
+        self.add(delta, BTreeSet::new(), BTreeSet::new());
+    }
+
     pub(super) fn follow(&mut self, later: Self) {
         self.whole = self.whole.or(later.whole);
         self.is_awaited |= later.is_awaited;
@@ -147,6 +155,8 @@ pub(super) struct Outcome {
     pub(super) answers: Vec<Answer>,
     pub(super) failed: Vec<Failure>,
     pub(super) units: Option<BTreeSet<String>>,
+    pub(super) listed: Vec<PathBuf>,
+    pub(super) named: BTreeSet<String>,
     pub(super) what: String,
     pub(super) took: Duration,
 }
@@ -176,6 +186,7 @@ struct Work {
     cancelled: Arc<AtomicBool>,
     gives_way: Arc<AtomicBool>,
     fixing: BTreeSet<PathBuf>,
+    others: BTreeSet<Identity>,
 }
 
 impl Running {
@@ -215,6 +226,11 @@ impl Running {
             gate: known.gate,
             cancelled: Arc::clone(&cancelled),
             gives_way: Arc::clone(&gives_way),
+            others: if fixing.is_empty() {
+                BTreeSet::new()
+            } else {
+                watched.all_but(&fixing)
+            },
             fixing: fixing.clone(),
         };
         let (give, given) = channel::<(Work, Sender<Message>)>();
@@ -295,15 +311,17 @@ fn side_by_side(
 pub(super) struct Writer<'a> {
     runner: Runner<'a>,
     gate: &'a Gate,
+    others: &'a BTreeSet<Identity>,
     pub(super) failed: Vec<Failure>,
     pub(super) untouched: Untouched,
 }
 
 impl<'a> Writer<'a> {
-    pub(super) fn new(runner: Runner<'a>, gate: &'a Gate) -> Self {
+    pub(super) fn new(runner: Runner<'a>, gate: &'a Gate, others: &'a BTreeSet<Identity>) -> Self {
         Self {
             runner,
             gate,
+            others,
             failed: Vec::new(),
             untouched: Untouched::default(),
         }
@@ -319,6 +337,10 @@ impl<'a> Writer<'a> {
             .filter(|file| !self.untouched.holds(file) && is_for(file))
             .cloned()
             .collect();
+        let (moved_here, files): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = files
+            .into_iter()
+            .partition(|file| tree::is_one_of(file, self.others));
+        self.untouched.moved_here.extend(moved_here);
         if files.is_empty() {
             return None;
         }
@@ -438,6 +460,8 @@ impl Work {
         } else {
             self.dependents(&files)?
         };
+        outcome.listed = files;
+        outcome.listed.sort_unstable();
         outcome.took = started.elapsed();
         Some(outcome)
     }
@@ -462,7 +486,7 @@ impl Work {
         let (check, (lint, unused)) = rasp_write::both(check, || {
             rasp_write::both(lint, || self.deadcode(files, None))
         });
-        let (mut answers, units) = unused?;
+        let mut outcome = unused?;
         if let Some(lint) = lint? {
             let mut lint = lint?;
             lint.found.retain(|found| {
@@ -470,31 +494,28 @@ impl Work {
                     || !depends::is_script(Path::new(&found.path))
                     || self.root.join(&found.path).is_symlink()
             });
-            answers.push(lint);
+            outcome.answers.push(lint);
         }
         if let Some(check) = check? {
-            answers.push(check?);
+            outcome.answers.push(check?);
         }
         Some(Outcome {
             what: "checked the whole project".to_owned(),
-            answers,
-            units,
-            ..Outcome::default()
+            ..outcome
         })
     }
 
-    fn deadcode(
-        &self,
-        files: &[PathBuf],
-        only: Option<&Delta>,
-    ) -> Option<(Vec<Answer>, Option<BTreeSet<String>>)> {
+    fn deadcode(&self, files: &[PathBuf], only: Option<&Delta>) -> Option<Outcome> {
         if !self.runs(Engine::Deadcode) {
-            return Some((Vec::new(), None));
+            return Some(Outcome::default());
         }
         let units = crate::deadcode::units(&self.root);
         let names = units.iter().map(|unit| unit.name.clone()).collect();
         let known = self.names(files);
-        let mut answers = Vec::new();
+        let mut outcome = Outcome {
+            units: Some(names),
+            ..Outcome::default()
+        };
         for unit in units.iter().filter(|unit| {
             only.is_none_or(|delta| {
                 !self.analyzed.contains(&unit.name)
@@ -504,15 +525,19 @@ impl Work {
             })
         }) {
             let mut answer = self.runner().deadcode(unit)?;
+            let found = answer.found.iter().map(|found| &found.path);
+            outcome
+                .named
+                .extend(found.filter(|name| !known.contains(*name)).cloned());
             answer.found.retain(|found| {
                 is_inside(&self.named, &self.root, &found.path)
                     && (known.contains(&found.path)
                         || !self.root.join(&found.path).is_file()
                         || self.root.join(&found.path).is_symlink())
             });
-            answers.push(answer);
+            outcome.answers.push(answer);
         }
-        Some((answers, Some(names)))
+        Some(outcome)
     }
 
     fn not_own(&self, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
@@ -535,7 +560,7 @@ impl Work {
             &self.fixing,
             |(), files| texts(files),
             |(), files| {
-                let mut writer = Writer::new(self.writer(), &self.gate);
+                let mut writer = Writer::new(self.writer(), &self.gate, &self.others);
                 if self.runs(Engine::Check) {
                     writer.fix(Engine::Check, &self.not_own(files), |_| true)?;
                 }
@@ -595,9 +620,10 @@ impl Work {
         let found = || side_by_side(&check, &lint, runner);
         let (unused, answers) = rasp_write::both(unused, found);
         let mut answers = answers?;
-        let (unused, units) = unused.flatten()?;
-        answers.extend(unused);
-        outcome.units = units;
+        let unused = unused.flatten()?;
+        answers.extend(unused.answers);
+        outcome.units = unused.units;
+        outcome.named = unused.named;
         for answer in &mut answers {
             if answer.source.engine == Engine::Lint {
                 answer
@@ -631,4 +657,31 @@ pub(super) fn texts(files: &BTreeSet<PathBuf>) -> Texts {
             Some((path.clone(), Text { content, stamp }))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_came_and_went_during_a_run_is_still_looked_at() {
+        let file = BTreeSet::from([PathBuf::from("a")]);
+        let created = Delta {
+            created: file.clone(),
+            ..Delta::default()
+        };
+        let mut job = Job::default();
+        job.add(created, BTreeSet::new(), BTreeSet::new());
+        let removed = Delta {
+            removed: file.clone(),
+            ..Delta::default()
+        };
+        job.add(removed, BTreeSet::new(), BTreeSet::new());
+        assert!(job.delta.is_only_unseen());
+        assert_eq!(job.delta.unseen, file);
+        let mut job = Job::default();
+        job.add_unseen(file.clone());
+        assert_eq!(job.delta.unseen, file);
+        assert!(job.delta.may_have_come_or_gone(Path::new("a")));
+    }
 }

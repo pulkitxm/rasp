@@ -379,10 +379,15 @@ enum Step {
     LookAgain,
     Meanwhile,
     LookAtTheGate,
+    LookOnceMore,
+    HearOfWhatWaits,
 }
 
 impl Explorer {
     fn steps(&self) -> Vec<Step> {
+        if !self.session.waiting.is_empty() {
+            return vec![Step::HearOfWhatWaits];
+        }
         let events = self.world.events();
         let has_a_job = self.session.running.is_some() && self.told.is_empty();
         [
@@ -393,6 +398,7 @@ impl Explorer {
             (!self.session.again.is_empty(), Step::LookAgain),
             (!events.acts.is_empty(), Step::Meanwhile),
             (!self.session.unwritten.is_empty(), Step::LookAtTheGate),
+            (self.session.looks.last_at.is_some(), Step::LookOnceMore),
         ]
         .into_iter()
         .filter_map(|(is_possible, step)| is_possible.then_some(step))
@@ -445,6 +451,18 @@ impl Explorer {
                 self.session.unwritten_at = Instant::now();
                 false
             }
+            Step::LookOnceMore => {
+                self.session.looks.last_at = Some(Instant::now());
+                false
+            }
+            Step::HearOfWhatWaits => match self.session.waiting.pop_front() {
+                Some(Message::Disk(event)) => {
+                    let mut batch = Batch::default();
+                    batch.take(event);
+                    self.session.follow_batch(batch).unwrap()
+                }
+                _ => false,
+            },
             Step::Meanwhile => {
                 let mut events = self.world.events();
                 if let Some(act) = events.acts.pop_front() {
@@ -460,6 +478,9 @@ impl Explorer {
     fn wait(&mut self) {
         self.session.again_at = Instant::now() + FAR_AWAY;
         self.session.unwritten_at = Instant::now() + FAR_AWAY;
+        if let Some(at) = &mut self.session.looks.last_at {
+            *at = Instant::now() + FAR_AWAY;
+        }
     }
 
     fn problem(&self) -> Option<&'static str> {
@@ -468,7 +489,8 @@ impl Explorer {
             return Some("nothing wakes the loop for files that did not settle");
         }
         let events = self.world.events();
-        let is_awake = !events.changed.is_empty() || !self.told.is_empty();
+        let is_awake =
+            !events.changed.is_empty() || !self.told.is_empty() || !self.session.waiting.is_empty();
         let texts = events.texts.clone();
         let excused = events.excused.clone();
         drop(events);

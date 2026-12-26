@@ -3,6 +3,9 @@ mod findings;
 mod gate;
 mod handover;
 mod job;
+#[cfg(test)]
+#[cfg(all(unix, feature = "js", feature = "python"))]
+mod late;
 mod open_files;
 mod own;
 mod python_files;
@@ -25,7 +28,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Args;
-use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
+use notify_debouncer_mini::{
+    DebounceEventResult, DebouncedEvent, DebouncedEventBatch, DebouncedEventKind,
+};
 
 pub(crate) use self::handover::{expand, read};
 #[cfg(unix)]
@@ -51,6 +56,8 @@ const LAST_LOOK_AT_THE_GATE: Duration = Duration::from_secs(1);
 const MOST_ECHOES: usize = 20;
 const LONGEST_ECHO: Duration = Duration::from_secs(1);
 const MOST_LOOKS_AGAIN: usize = 3;
+const LAST_LOOK_AFTER: Duration = Duration::from_secs(1);
+const MOST_LOOKS_THAT_CHANGE_SOMETHING: usize = 20;
 const FORGOTTEN_EACH_SECOND: usize = 2;
 const A_FEW: usize = 3;
 
@@ -160,6 +167,55 @@ impl Echo {
     }
 }
 
+#[derive(Debug, Default)]
+struct Looks {
+    again: BTreeMap<PathBuf, usize>,
+    that_changed_something: usize,
+    last: BTreeSet<PathBuf>,
+    last_at: Option<Instant>,
+}
+
+impl Looks {
+    fn start_again(&mut self) {
+        self.again.clear();
+        self.that_changed_something = 0;
+    }
+
+    fn found_something(&mut self) {
+        if self.that_changed_something < MOST_LOOKS_THAT_CHANGE_SOMETHING {
+            self.that_changed_something += 1;
+            self.again.clear();
+        }
+    }
+
+    fn may_be_at(&mut self, path: &Path) -> bool {
+        let looks = self.again.entry(path.to_path_buf()).or_default();
+        *looks += 1;
+        if *looks == MOST_LOOKS_AGAIN + 1 {
+            _ = self.last.insert(path.to_path_buf());
+        }
+        if self.last.contains(path) {
+            self.last_at = Some(Instant::now() + LAST_LOOK_AFTER);
+        }
+        *looks <= MOST_LOOKS_AGAIN
+    }
+
+    fn limit(&mut self, unseen: &mut BTreeSet<PathBuf>) {
+        unseen.retain(|path| {
+            let is_there = path.symlink_metadata().is_ok();
+            self.may_be_at(path.parent().filter(|_| !is_there).unwrap_or(path))
+        });
+    }
+
+    fn take_last(&mut self) -> BTreeSet<PathBuf> {
+        if self.last_at.is_none_or(|at| Instant::now() < at) {
+            return BTreeSet::new();
+        }
+        self.last_at = None;
+        std::mem::take(&mut self.last)
+    }
+}
+
 struct Session<'a> {
     args: &'a WatchArgs,
     cwd: PathBuf,
@@ -174,7 +230,9 @@ struct Session<'a> {
     waiting: VecDeque<Message>,
     held: Batch,
     dead_links: BTreeSet<PathBuf>,
-    looks_again: BTreeMap<PathBuf, usize>,
+    looks: Looks,
+    last_looks: BTreeSet<PathBuf>,
+    found_early: BTreeSet<PathBuf>,
     unwritten: BTreeSet<PathBuf>,
     unwritten_at: Instant,
     unwritten_pause: Duration,
@@ -186,6 +244,7 @@ struct Session<'a> {
     gate: Arc<Gate>,
     last_run: Option<Instant>,
     screen: Screen,
+    shown: (usize, usize),
 }
 
 pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
@@ -275,7 +334,9 @@ impl<'a> Session<'a> {
             waiting: VecDeque::new(),
             held: Batch::default(),
             dead_links: BTreeSet::new(),
-            looks_again: BTreeMap::new(),
+            looks: Looks::default(),
+            last_looks: BTreeSet::new(),
+            found_early: BTreeSet::new(),
             unwritten: BTreeSet::new(),
             unwritten_at: Instant::now(),
             unwritten_pause: FIRST_LOOK_AT_THE_GATE,
@@ -287,6 +348,7 @@ impl<'a> Session<'a> {
             gate: Arc::default(),
             last_run: None,
             screen: Screen::new(),
+            shown: (0, 0),
         })
     }
 
@@ -297,33 +359,37 @@ impl<'a> Session<'a> {
         ))?;
         self.first_run()?;
         loop {
-            if stop::requested() {
-                return Ok(End::Stopped);
-            }
-            if self.before_waiting()? {
-                return Ok(End::Moved);
-            }
-            let Some(message) = self.next(receive)? else {
-                continue;
-            };
-            let has_moved = match message {
-                Message::Stop => return Ok(End::Stopped),
-                Message::Fixed(failed) => self.hear_of_fixes(failed)?,
-                Message::Done(outcome) => {
-                    self.finish_job(outcome)?;
-                    self.release_held()?
-                }
-                Message::Disk(event) => {
-                    let mut batch = Batch::default();
-                    batch.take(event);
-                    self.settle(&mut batch, receive);
-                    self.follow_batch(batch)?
-                }
-            };
-            if has_moved {
-                return Ok(End::Moved);
+            if let Some(end) = self.turn(receive)? {
+                return Ok(end);
             }
         }
+    }
+
+    fn turn(&mut self, receive: &Receiver<Message>) -> Result<Option<End>> {
+        if stop::requested() {
+            return Ok(Some(End::Stopped));
+        }
+        if self.before_waiting()? {
+            return Ok(Some(End::Moved));
+        }
+        let Some(message) = self.next(receive)? else {
+            return Ok(None);
+        };
+        let has_moved = match message {
+            Message::Stop => return Ok(Some(End::Stopped)),
+            Message::Fixed(failed) => self.hear_of_fixes(failed)?,
+            Message::Done(outcome) => {
+                self.finish_job(outcome)?;
+                self.release_held()?
+            }
+            Message::Disk(event) => {
+                let mut batch = Batch::default();
+                batch.take(event);
+                self.settle(&mut batch, receive);
+                self.follow_batch(batch)?
+            }
+        };
+        Ok(has_moved.then_some(End::Moved))
     }
 
     fn before_waiting(&mut self) -> Result<bool> {
@@ -353,6 +419,7 @@ impl<'a> Session<'a> {
         let wait = [
             (!self.unwritten.is_empty()).then_some(self.unwritten_at),
             (!self.again.is_empty()).then_some(self.again_at),
+            self.looks.last_at,
         ];
         wait.into_iter().flatten().min()
     }
@@ -406,6 +473,9 @@ impl<'a> Session<'a> {
         } else {
             Batch::default()
         };
+        let last = self.looks.take_last();
+        batch.paths.extend(last.iter().cloned());
+        self.last_looks.extend(last);
         if !self.unwritten.is_empty() && Instant::now() >= self.unwritten_at {
             let ready = Gate::ready(&self.unwritten);
             for path in &ready {
@@ -601,7 +671,7 @@ impl<'a> Session<'a> {
         let nothing = BTreeSet::new();
         for mut answer in answers {
             if !answer.failed.is_empty() {
-                answer.narrow_failures(&self.tree.root, &self.tree.names());
+                answer.narrow_failures(&self.tree.root, &(&self.tree.names() | skip));
             }
             let skip = if answer.source.engine == Engine::Deadcode {
                 &nothing
@@ -619,6 +689,9 @@ impl<'a> Session<'a> {
                 .filter(|path| !self.tree.is_watched(path) && !path.exists());
             self.dead_links.extend(dead_links);
             self.findings.replace(answer, skip, to);
+        }
+        if !to.changes_nothing() {
+            self.looks.found_something();
         }
     }
 
@@ -655,6 +728,13 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    fn counts(&self) -> (usize, usize) {
+        (
+            self.findings.remaining().len(),
+            self.findings.unchecked().len(),
+        )
+    }
+
     fn show_first(&mut self, difference: Difference, what: String, took: Duration) -> Result<()> {
         let summary = Summary {
             failures: difference.failures,
@@ -665,6 +745,7 @@ impl<'a> Session<'a> {
         };
         let line = self.screen.show(&summary, &self.findings)?;
         self.tree.has_printed(line);
+        self.shown = self.counts();
         Ok(())
     }
 
@@ -687,6 +768,7 @@ impl<'a> Session<'a> {
         };
         let line = self.screen.show(&summary, &self.findings)?;
         self.tree.has_printed(line);
+        self.shown = self.counts();
         Ok(())
     }
 
@@ -694,19 +776,10 @@ impl<'a> Session<'a> {
         let started = Instant::now();
         let arrived = self.arrived(batch);
         let mut delta = self.tree.update(&batch.paths, batch.lost)?;
-        for path in self.tree.just_left_out() {
-            self.screen.say(&format!(
-                "{} holds what rasp watch prints, so it is not watched",
-                self.tree.relative(&path)
-            ))?;
-        }
-        let gone: Vec<String> = batch
-            .paths
-            .iter()
-            .filter(|path| !self.tree.is_watched(path) && !path.exists())
-            .map(|path| self.tree.relative(path))
-            .filter(|name| self.findings.has_any_in(name))
-            .collect();
+        let old_names = self.tree.old_names();
+        self.tell_of(old_names);
+        self.name_left_out()?;
+        let gone = self.gone_with_findings(&batch.paths);
         if self.args.runs(Engine::Lint)
             && arrived
                 .iter()
@@ -718,6 +791,7 @@ impl<'a> Session<'a> {
         if is_revived {
             self.dead_links.clear();
         }
+        self.greet_early_files(&mut delta, &arrived, batch.lost);
         let is_awaited = !delta.is_only_unseen() || !gone.is_empty() || is_revived;
         let doubts_everything = self.limit_looks_again(&mut delta, is_awaited, batch.lost);
         if !is_awaited && delta.is_empty() && !doubts_everything {
@@ -728,6 +802,7 @@ impl<'a> Session<'a> {
         }
         if doubts_everything
             || is_revived
+            || delta.every().any(|path| tree::ignores(path))
             || (self.findings.has_unchecked_projects()
                 && delta
                     .every()
@@ -832,7 +907,8 @@ impl<'a> Session<'a> {
         let mut batch = std::mem::take(&mut self.held);
         batch.add(std::mem::take(&mut self.again));
         let arrived = self.arrived(&batch);
-        if let Ok(delta) = self.tree.update(&batch.paths, batch.lost) {
+        if let Ok(mut delta) = self.tree.update(&batch.paths, batch.lost) {
+            self.greet_early_files(&mut delta, &arrived, batch.lost);
             owed.extend(self.foreign(&delta.present(), &delta, &arrived, batch.lost));
         }
         owed
@@ -853,28 +929,49 @@ impl<'a> Session<'a> {
         lost: bool,
     ) -> bool {
         if something_changed {
-            self.looks_again.clear();
+            self.looks.start_again();
         }
-        delta.unseen.retain(|path| {
-            let at = if path.symlink_metadata().is_ok() {
-                path
-            } else {
-                path.parent().unwrap_or(path)
-            };
-            self.may_look_again_at(at.to_path_buf())
-        });
+        self.looks.limit(&mut delta.unseen);
+        let last = std::mem::take(&mut self.last_looks);
+        for path in &last {
+            delta.unseen.extend(self.tree.within(path).cloned());
+        }
         let passed_folders = self.tree.take_passed_folders();
+        let may_have_missed_some = self.tree.was_elsewhere() || lost;
         !passed_folders.is_disjoint(&delta.unseen)
-            || (lost
+            || last.contains(&self.tree.root)
+            || (may_have_missed_some
                 && (something_changed
                     || !delta.unseen.is_empty()
-                    || self.may_look_again_at(self.tree.root.clone())))
+                    || self.looks.may_be_at(&self.tree.root)))
     }
 
-    fn may_look_again_at(&mut self, path: PathBuf) -> bool {
-        let looks = self.looks_again.entry(path).or_default();
-        *looks += 1;
-        *looks <= MOST_LOOKS_AGAIN
+    fn gone_with_findings(&self, paths: &BTreeSet<PathBuf>) -> Vec<String> {
+        paths
+            .iter()
+            .filter(|path| !self.tree.is_watched(path) && !path.exists())
+            .map(|path| self.tree.relative(path))
+            .filter(|name| self.findings.has_any_in(name))
+            .collect()
+    }
+
+    fn name_left_out(&mut self) -> Result<()> {
+        for path in self.tree.just_left_out() {
+            self.screen.say(&format!(
+                "{} holds what rasp watch prints, so it is not watched",
+                self.tree.relative(&path)
+            ))?;
+        }
+        Ok(())
+    }
+
+    fn tell_of(&mut self, gone: impl IntoIterator<Item = PathBuf>) {
+        let event = |path| DebouncedEvent::new(path, DebouncedEventKind::Any);
+        let events: Vec<DebouncedEvent> = gone.into_iter().map(event).collect();
+        if !events.is_empty() {
+            self.waiting
+                .push_front(Message::Disk(Ok(DebouncedEventBatch::Events(events))));
+        }
     }
 
     fn foreign(
@@ -888,19 +985,57 @@ impl<'a> Session<'a> {
         present
             .iter()
             .filter(|path| {
-                delta.changed.contains(*path)
+                (delta.changed.contains(*path) && !self.tree.is_moved(path))
                     || (delta.created.contains(*path)
                         && self.tree.is_recent(path)
-                        && (self.is_saved(path, arrived)
-                            || (has_lost_some && self.tree.is_new(path))))
+                        && self.is_told_as_saved(path, arrived, has_lost_some))
             })
             .filter(|path| {
                 let content = self.tree.content(path);
                 content.is_some() && !own.holds(path, content)
             })
-            .chain(delta.unseen.iter().filter(|path| own.owes(path)))
+            .chain(
+                delta
+                    .unseen
+                    .iter()
+                    .filter(|path| own.owes(path) && !self.tree.is_moved(path)),
+            )
             .cloned()
             .collect()
+    }
+
+    fn greet_early_files(
+        &mut self,
+        delta: &mut Delta,
+        arrived: &BTreeSet<&Path>,
+        has_lost_some: bool,
+    ) {
+        if !self.args.writes() {
+            return;
+        }
+        let told = self
+            .found_early
+            .extract_if(.., |path| arrived.contains(path.as_path()));
+        let told: Vec<PathBuf> = told
+            .filter(|path| self.tree.is_watched(path) && self.tree.is_recent(path))
+            .collect();
+        delta.changed.extend(told);
+        let early = delta.created.iter().filter(|path| {
+            self.tree.is_recent(path) && !self.is_told_as_saved(path, arrived, has_lost_some)
+        });
+        let early: Vec<PathBuf> = early.cloned().collect();
+        self.found_early.extend(early);
+        self.found_early
+            .retain(|path| !delta.removed.contains(path));
+    }
+
+    fn is_told_as_saved(
+        &self,
+        path: &Path,
+        arrived: &BTreeSet<&Path>,
+        has_lost_some: bool,
+    ) -> bool {
+        self.is_saved(path, arrived) || (has_lost_some && self.tree.is_new(path))
     }
 
     fn is_saved(&self, path: &Path, arrived: &BTreeSet<&Path>) -> bool {
@@ -913,18 +1048,13 @@ impl<'a> Session<'a> {
         self.unwritten.retain(|path| !files.contains(path));
         let mut failed: Vec<Failure> = Vec::new();
         let args = self.args;
+        let others = self.tree.all_but(files);
         let settled = until_settled(
             self,
             files,
+            |session, files| session.tree.reread(files),
             |session, files| {
-                session.tree.reread(files);
-                files
-                    .iter()
-                    .filter_map(|path| Some((path.clone(), session.tree.text(path)?)))
-                    .collect()
-            },
-            |session, files| {
-                let mut writer = Writer::new(session.runner(), &session.gate);
+                let mut writer = Writer::new(session.runner(), &session.gate, &others);
                 if args.fix && args.runs(Engine::Check) {
                     writer.fix(Engine::Check, files, |_| true)?;
                 }
@@ -985,7 +1115,7 @@ impl<'a> Session<'a> {
         let Some(running) = self.running.take() else {
             return Ok(());
         };
-        let touched = running.touched.clone();
+        let mut touched = running.touched.clone();
         let Some(outcome) = outcome else {
             let later = std::mem::take(&mut self.pending);
             self.pending = running.join();
@@ -994,6 +1124,18 @@ impl<'a> Session<'a> {
             return Ok(());
         };
         let job = running.join();
+        let compared = self.tree.compare(outcome.listed);
+        self.tell_of(compared.unlisted);
+        let named = outcome
+            .named
+            .iter()
+            .filter(|name| !self.findings.has_any_in(name))
+            .map(|name| self.tree.root.join(name));
+        let seen: Vec<PathBuf> = compared.unknown.into_iter().chain(named).collect();
+        let mut passed = self.tree.never_known(seen);
+        touched.extend(passed.iter().map(|path| self.tree.relative(path)));
+        self.looks.limit(&mut passed);
+        self.pending.add_unseen(passed);
         let nothing = outcome.answers.is_empty() && outcome.failed.is_empty();
         let mut difference = Difference::default();
         difference.failures.append(&mut self.untold);
@@ -1009,7 +1151,7 @@ impl<'a> Session<'a> {
         } else {
             difference.changes_nothing()
         };
-        if says_nothing && !first {
+        if says_nothing && !first && self.shown == self.counts() {
             return Ok(());
         }
         if first {
@@ -1047,7 +1189,12 @@ impl<'a> Session<'a> {
             && self.held.is_empty()
             && self.unwritten.is_empty()
             && self.again.is_empty()
+            && self.looks.last_at.is_none()
             && self.own().is_settled()
+            && !self
+                .waiting
+                .iter()
+                .any(|message| matches!(message, Message::Disk(_)))
     }
 
     fn exit_code(&self, finished: bool) -> ExitCode {

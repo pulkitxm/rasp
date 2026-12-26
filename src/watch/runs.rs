@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use anyhow::Result;
 use serde::Deserialize;
@@ -11,7 +12,7 @@ use super::depends;
 use super::findings::{Covered, Engine, Failure, Source};
 use super::handover;
 use super::python_files::{PythonFiles, Selection};
-use super::scratch;
+use super::{scratch, tree};
 use crate::child::{self, Finished};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::ToolFailure;
@@ -21,6 +22,8 @@ use crate::style::plural;
 
 const MOST_LINES_OF_AN_ERROR: usize = 3;
 const MOST_FILES_OF_A_NOTE: usize = 5;
+pub(super) const MOST_TRIES: usize = 4;
+const NO_SUCH_PATH: &[u8] = b"rasp: no such path ";
 const GO_SCRATCH: &str = "GOTMPDIR";
 
 #[derive(Debug, Clone, Copy)]
@@ -152,6 +155,10 @@ impl Runner<'_> {
         if let Some(world) = super::wake_ups::world_at(self.root) {
             return Ok(world.run(args, more, self.cancelled));
         }
+        #[cfg(all(test, unix, feature = "js", feature = "python"))]
+        if let Some(world) = super::late::world(self.root) {
+            return Ok(world.run(args, more, self.cancelled));
+        }
         let mut command = child::rasp()?;
         _ = command
             .args(args)
@@ -196,19 +203,24 @@ impl Runner<'_> {
                 self.start(args, &paths)
             }
             Target::Files(files) => {
-                let finished = self.on_files(args, files)?;
-                let failed = finished
-                    .as_ref()
-                    .is_some_and(|finished| finished.status.code() == Some(2));
-                if !failed {
-                    return Ok(finished);
+                let mut files = files.clone();
+                let mut tries = 0;
+                loop {
+                    let finished = self.on_files(args, &files)?;
+                    tries += 1;
+                    let Some(failed) = finished
+                        .as_ref()
+                        .filter(|finished| finished.status.code() == Some(2) && tries < MOST_TRIES)
+                    else {
+                        return Ok(finished);
+                    };
+                    let known = files.len();
+                    files.retain(|file| file.exists());
+                    let was_gone = memchr::memmem::find(&failed.stderr, NO_SUCH_PATH).is_some();
+                    if files.is_empty() || (files.len() == known && !was_gone) {
+                        return Ok(finished);
+                    }
                 }
-                let left: BTreeSet<PathBuf> =
-                    files.iter().filter(|file| file.exists()).cloned().collect();
-                if left.is_empty() || left.len() == files.len() {
-                    return Ok(finished);
-                }
-                self.on_files(args, &left)
             }
         }
     }
@@ -217,11 +229,25 @@ impl Runner<'_> {
         if !files.iter().any(|file| python::is_python(file)) {
             return Some(files.clone());
         }
-        let selected = match self.python.selection() {
+        let is_selected = |selected: &BTreeSet<PathBuf>, file: &Path| {
+            selected.contains(dunce::simplified(file)) || file.to_str().is_none()
+        };
+        let mut selection = self.python.selection();
+        if let Selection::Only(selected, Some(asked)) = &selection
+            && files.iter().any(|file| {
+                python::is_python(file)
+                    && !is_selected(selected, file)
+                    && tree::has_changed_since(file, *asked)
+            })
+        {
+            selection = self.python.ask_again();
+        }
+        let selected = match selection {
             Selection::All => return Some(files.clone()),
-            Selection::Only(selected) => selected,
+            Selection::Only(selected, _) => selected,
             Selection::Unknown(generation) => {
                 let whole = Target::Everything(self.named);
+                let asked = SystemTime::now();
                 let Ok(finished) = self.on(&["lint", "--show-files"], whole) else {
                     return Some(files.clone());
                 };
@@ -233,16 +259,14 @@ impl Runner<'_> {
                     .lines()
                     .map(|line| dunce::simplified(Path::new(line)).to_path_buf())
                     .collect();
-                self.python.learn(generation, &selected);
+                self.python.learn(generation, &selected, asked);
                 selected
             }
         };
-        let is_selected =
-            |file: &Path| selected.contains(dunce::simplified(file)) || file.to_str().is_none();
         Some(
             files
                 .iter()
-                .filter(|file| !python::is_python(file) || is_selected(file))
+                .filter(|file| !python::is_python(file) || is_selected(&selected, file))
                 .cloned()
                 .collect(),
         )

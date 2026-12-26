@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use super::depends;
 use super::tree::{Delta, shapes_the_walk};
@@ -20,13 +21,14 @@ struct State {
     generation: u64,
     needed: bool,
     selected: Option<BTreeSet<PathBuf>>,
+    asked: Option<SystemTime>,
 }
 
 #[derive(Debug)]
 pub(super) enum Selection {
     All,
     Unknown(u64),
-    Only(BTreeSet<PathBuf>),
+    Only(BTreeSet<PathBuf>, Option<SystemTime>),
 }
 
 fn is_config(path: &Path) -> bool {
@@ -92,13 +94,23 @@ impl PythonFiles {
         state
             .selected
             .clone()
-            .map_or(Selection::Unknown(state.generation), Selection::Only)
+            .map_or(Selection::Unknown(state.generation), |selected| {
+                Selection::Only(selected, state.asked)
+            })
     }
 
-    pub(super) fn learn(&self, generation: u64, selected: &BTreeSet<PathBuf>) {
+    pub(super) fn ask_again(&self) -> Selection {
+        let mut state = self.state();
+        state.selected = None;
+        state.generation += 1;
+        Selection::Unknown(state.generation)
+    }
+
+    pub(super) fn learn(&self, generation: u64, selected: &BTreeSet<PathBuf>, asked: SystemTime) {
         let mut state = self.state();
         if state.generation == generation {
             state.selected = Some(selected.clone());
+            state.asked = Some(asked);
         }
     }
 }
@@ -150,20 +162,20 @@ mod tests {
         let Selection::Unknown(first) = python.selection() else {
             panic!("a nested config needs a selection");
         };
-        python.learn(first, &paths(&["a.py"]));
+        python.learn(first, &paths(&["a.py"]), SystemTime::now());
         let edited = Delta {
             changed: paths(&["a.py"]),
             ..Delta::default()
         };
         python.follow(root, &edited, files.iter());
-        assert!(matches!(python.selection(), Selection::Only(_)));
+        assert!(matches!(python.selection(), Selection::Only(..)));
         let added = Delta {
             created: paths(&["b.py"]),
             ..Delta::default()
         };
         python.follow(root, &added, files.iter());
         assert!(matches!(python.selection(), Selection::Unknown(_)));
-        python.learn(first, &paths(&["a.py"]));
+        python.learn(first, &paths(&["a.py"]), SystemTime::now());
         assert!(matches!(python.selection(), Selection::Unknown(_)));
     }
 }

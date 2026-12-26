@@ -12,7 +12,7 @@ use notify_debouncer_mini::{
 use rayon::prelude::*;
 
 use super::depends;
-use super::own::Text;
+use super::own::{Text, Texts};
 use super::python_files::PythonFiles;
 use super::writers::{self, Listening};
 use crate::config;
@@ -20,8 +20,12 @@ use crate::engine;
 
 const DEBOUNCE: Duration = Duration::from_millis(15);
 const RECENT_FOR: Duration = Duration::from_secs(60);
+const ONE_TICK: Duration = Duration::from_millis(20);
 const UNSURE_FOR: Duration = Duration::from_secs(2);
-const EACH_FOLDER: bool = cfg!(any(target_os = "linux", target_os = "android"));
+const EACH_FOLDER: bool = cfg!(all(
+    any(target_os = "linux", target_os = "android"),
+    not(test)
+));
 const MOST_HOPS: usize = 40;
 const MOST_PRINTED: usize = 4;
 const END_OF_AN_OUTPUT: u64 = 64 * 1024;
@@ -41,6 +45,7 @@ pub(super) struct Stamp {
 struct Known {
     stamp: Option<Stamp>,
     content: Option<u128>,
+    is_from_before: bool,
 }
 
 #[cfg(not(windows))]
@@ -110,16 +115,51 @@ impl Known {
             (one, two) => one == two,
         }
     }
+
+    fn file(&self) -> Option<(u64, u64)> {
+        self.stamp?.file
+    }
+
+    fn departs(&self) -> Option<Identity> {
+        self.stamp
+            .filter(|stamp| self.is_from_before || stamp.settled())
+            .map(|stamp| stamp.identity())
+    }
 }
 
 type Folder = (Option<(u64, u64)>, Option<SystemTime>);
 
 fn folder_at(path: &Path) -> Folder {
     let created = std::fs::metadata(path).and_then(|meta| meta.created());
-    (stamp(path).and_then(|stamp| stamp.file), created.ok())
+    (file_at(path), created.ok())
 }
 
-type Identity = (Option<(u64, u64)>, u64, Option<SystemTime>);
+pub(super) type Identity = (Option<(u64, u64)>, u64, Option<SystemTime>);
+
+pub(super) fn has_changed_since(path: &Path, time: SystemTime) -> bool {
+    let time = time.checked_sub(ONE_TICK).unwrap_or(time);
+    stamp(path).is_some_and(|stamp| {
+        stamp.modified.is_none_or(|at| at >= time) || stamp.changed_after(time)
+    })
+}
+
+fn has_moved_here(folder: &Path) -> bool {
+    folder.is_dir()
+        && stamp(folder)
+            .is_some_and(|stamp| stamp.modified.is_some_and(|at| stamp.changed_after(at)))
+}
+
+pub(super) fn is_one_of(path: &Path, files: &BTreeSet<Identity>) -> bool {
+    stamp(path).is_some_and(|stamp| stamp.file.is_some() && files.contains(&stamp.identity()))
+}
+
+fn is_same(one: &Path, two: &Path) -> bool {
+    one.as_os_str() == two.as_os_str()
+}
+
+fn file_at(path: &Path) -> Option<(u64, u64)> {
+    stamp(path)?.file
+}
 
 impl Stamp {
     const fn identity(&self) -> Identity {
@@ -133,17 +173,18 @@ impl Stamp {
                 .is_some_and(|(one, two)| one.is_same_file(&two))
     }
 
-    fn is_same_file(&self, other: &Self) -> bool {
-        self.len == other.len && self.modified == other.modified && self.file == other.file
+    fn changed_at(&self) -> Option<SystemTime> {
+        let (seconds, nanos) = self.changed?;
+        let since = Duration::new(seconds.try_into().ok()?, nanos.try_into().ok()?);
+        SystemTime::UNIX_EPOCH.checked_add(since)
     }
 
-    fn touched(&self) -> Option<SystemTime> {
-        self.changed
-            .and_then(|(seconds, nanos)| {
-                let since = Duration::new(seconds.try_into().ok()?, nanos.try_into().ok()?);
-                SystemTime::UNIX_EPOCH.checked_add(since)
-            })
-            .or(self.modified)
+    fn changed_after(&self, time: SystemTime) -> bool {
+        self.changed_at().is_some_and(|at| at > time)
+    }
+
+    fn is_same_file(&self, other: &Self) -> bool {
+        self.len == other.len && self.modified == other.modified && self.file == other.file
     }
 
     fn settled(&self) -> bool {
@@ -224,6 +265,12 @@ impl Delta {
     }
 }
 
+#[derive(Debug, Default)]
+pub(super) struct Compared {
+    pub(super) unlisted: Vec<PathBuf>,
+    pub(super) unknown: Vec<PathBuf>,
+}
+
 pub(super) struct Tree {
     pub(super) root: PathBuf,
     pub(super) starts: Vec<PathBuf>,
@@ -234,11 +281,15 @@ pub(super) struct Tree {
     ignored: BTreeMap<PathBuf, Known>,
     linked: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
     departed: BTreeSet<Identity>,
+    opened: Option<SystemTime>,
     last_lines: VecDeque<String>,
     output_files: BTreeSet<PathBuf>,
     standard_output: Vec<Stamp>,
     just_left_out: Vec<PathBuf>,
     passed_folders: BTreeSet<PathBuf>,
+    old_names: BTreeSet<PathBuf>,
+    glimpsed: BTreeSet<PathBuf>,
+    was_elsewhere: bool,
     folders: BTreeMap<PathBuf, Folder>,
     looks: [SystemTime; 2],
     debouncer: Debouncer<Listening>,
@@ -336,6 +387,14 @@ pub(super) fn shapes_the_walk(path: &Path) -> bool {
         || is_exclude(path)
 }
 
+pub(super) fn ignores(path: &Path) -> bool {
+    is_exclude(path)
+        || path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| IGNORE_FILES.contains(&name) || super::is_rasp_config(name))
+}
+
 pub(super) fn is_exclude(path: &Path) -> bool {
     path.ends_with(".git/info/exclude")
 }
@@ -397,11 +456,15 @@ impl Tree {
             ignored: BTreeMap::new(),
             linked: BTreeMap::new(),
             departed: BTreeSet::new(),
+            opened: None,
             last_lines: VecDeque::new(),
             output_files: BTreeSet::new(),
             standard_output: standard_output(),
             just_left_out: Vec::new(),
             passed_folders: BTreeSet::new(),
+            old_names: BTreeSet::new(),
+            glimpsed: BTreeSet::new(),
+            was_elsewhere: false,
             folders: BTreeMap::new(),
             looks: [SystemTime::now(); 2],
             debouncer,
@@ -415,16 +478,13 @@ impl Tree {
                 tree.watch(&start, RecursiveMode::Recursive)?;
             }
         }
+        let opened = SystemTime::now();
         drop(tree.update(&BTreeSet::new(), true)?);
+        tree.opened = Some(opened);
         Ok(tree)
     }
 
     fn watch(&mut self, folder: &Path, mode: RecursiveMode) -> Result<()> {
-        #[cfg(test)]
-        #[cfg(target_os = "linux")]
-        if super::wake_ups::world_at(&self.root).is_some() {
-            return Ok(());
-        }
         match self.debouncer.watcher().watch(folder, mode) {
             Err(error) if !folder.exists() || is_denied(&error) => Ok(()),
             result => result.map_err(|error| explain(error, folder)),
@@ -447,7 +507,7 @@ impl Tree {
         self.files.get(path).and_then(|known| known.content)
     }
 
-    pub(super) fn text(&self, path: &Path) -> Option<Text> {
+    fn text(&self, path: &Path) -> Option<Text> {
         let known = self.files.get(path)?;
         Some(Text {
             content: known.content?,
@@ -455,14 +515,34 @@ impl Tree {
         })
     }
 
+    pub(super) fn all_but(&self, paths: &BTreeSet<PathBuf>) -> BTreeSet<Identity> {
+        self.files
+            .iter()
+            .filter(|(path, _)| !paths.contains(*path))
+            .filter_map(|(_, known)| known.stamp.map(|stamp| stamp.identity()))
+            .collect()
+    }
+
+    pub(super) fn is_moved(&self, path: &Path) -> bool {
+        let stamp = self.files.get(path).and_then(|known| known.stamp);
+        stamp.is_some_and(|stamp| self.departed.contains(&stamp.identity()))
+    }
+
     pub(super) fn is_recent(&self, path: &Path) -> bool {
         let stamp = self.files.get(path).and_then(|known| known.stamp);
-        let is_moved =
-            stamp.is_some_and(|stamp| stamp.settled() && self.departed.contains(&stamp.identity()));
-        !is_moved
-            && stamp.and_then(|stamp| stamp.modified).is_none_or(|at| {
+        let modified = stamp.and_then(|stamp| stamp.modified);
+        !self.is_moved(path)
+            && !self.is_older_than_the_watch(stamp)
+            && modified.is_none_or(|at| {
                 self.is_after_the_last_look(at) || at.elapsed().unwrap_or_default() < RECENT_FOR
             })
+    }
+
+    fn is_older_than_the_watch(&self, stamp: Option<Stamp>) -> bool {
+        let modified = stamp.and_then(|stamp| stamp.modified);
+        modified
+            .zip(self.opened)
+            .is_some_and(|(at, opened)| at + ONE_TICK < opened)
     }
 
     fn is_after_the_last_look(&self, at: SystemTime) -> bool {
@@ -472,17 +552,22 @@ impl Tree {
     pub(super) fn is_new(&self, path: &Path) -> bool {
         let stamp = self.files.get(path).and_then(|known| known.stamp);
         stamp
-            .and_then(|stamp| stamp.touched())
+            .and_then(|stamp| stamp.changed_at().or(stamp.modified))
             .is_none_or(|at| self.is_after_the_last_look(at))
     }
 
-    pub(super) fn reread(&mut self, paths: &BTreeSet<PathBuf>) {
+    pub(super) fn reread(&mut self, paths: &BTreeSet<PathBuf>) -> Texts {
+        let mut texts = Texts::new();
         for path in paths {
-            if let Some(known) = self.files.get_mut(path) {
-                known.stamp = stamp(path);
+            if let Some(known) = self.files.get_mut(path)
+                && let Some(stamp) = stamp(path)
+            {
+                known.stamp = Some(stamp);
                 known.content = content(path);
+                texts.extend(self.text(path).map(|text| (path.clone(), text)));
             }
         }
+        texts
     }
 
     fn list(&mut self, within: &[PathBuf]) -> Result<Vec<PathBuf>> {
@@ -532,12 +617,7 @@ impl Tree {
     }
 
     fn drop_folders(&mut self, path: &Path) {
-        let gone: Vec<PathBuf> = self
-            .folders
-            .range(path.to_path_buf()..)
-            .map(|(folder, _)| folder.clone())
-            .take_while(|folder| folder.starts_with(path))
-            .collect();
+        let gone: Vec<PathBuf> = beneath(&self.folders, path).cloned().collect();
         for folder in gone {
             self.unwatch(&folder);
             _ = self.folders.remove(&folder);
@@ -620,12 +700,7 @@ impl Tree {
         } else {
             paths
                 .iter()
-                .flat_map(|path| {
-                    self.files
-                        .range(path.clone()..)
-                        .map(|(file, _)| file)
-                        .take_while(move |file| file.starts_with(path))
-                })
+                .flat_map(|path| beneath(&self.files, path))
                 .filter(|file| !present.contains(*file))
                 .cloned()
                 .collect()
@@ -635,11 +710,9 @@ impl Tree {
             ..Delta::default()
         };
         for file in &delta.removed {
-            if let Some(stamp) = self.files.remove(file).and_then(|known| known.stamp)
-                && stamp.settled()
-            {
-                _ = self.departed.insert(stamp.identity());
-            }
+            let known = self.files.remove(file);
+            self.departed
+                .extend(known.and_then(|known| known.departs()));
         }
         let named: BTreeSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
         let looked: Vec<(PathBuf, Known)> = present
@@ -652,7 +725,8 @@ impl Tree {
                 }
             })
             .collect();
-        for (file, now) in looked {
+        self.find_old_names(&paths, &looked);
+        for (file, mut now) in looked {
             if self.holds_what_was_printed(&file) {
                 if self.files.remove(&file).is_some() {
                     _ = delta.removed.insert(file.clone());
@@ -661,7 +735,19 @@ impl Tree {
                 self.just_left_out.push(file);
                 continue;
             }
-            let known = self.files.insert(file.clone(), now);
+            let known = self.files.get(&file).copied();
+            now.is_from_before = match known {
+                Some(known) => known.is_from_before && known.holds_the_same(&now),
+                None => self.opened.is_none(),
+            };
+            _ = self.files.insert(file.clone(), now);
+            if let Some(known) = known.filter(|known| known.file() != now.file()) {
+                self.departed.extend(known.departs());
+                if self.is_older_than_the_watch(now.stamp) {
+                    self.departed
+                        .extend(now.stamp.map(|stamp| stamp.identity()));
+                }
+            }
             match known {
                 None => _ = delta.created.insert(file),
                 Some(known) if known.holds_the_same(&now) => {
@@ -683,6 +769,7 @@ impl Tree {
         }
         self.look_at_ignored_configs(&paths, &mut delta);
         self.doubt_what_moved(&moved, &moved_folders, &mut delta);
+        self.doubt_what_was_glimpsed(&paths, everything, &mut delta);
         self.python.follow(
             &self.root,
             &delta,
@@ -698,9 +785,7 @@ impl Tree {
         delta: &mut Delta,
     ) {
         for folder in folders {
-            let inside = self.files.range((*folder).clone()..).map(|(file, _)| file);
-            let inside = inside.take_while(|file| file.starts_with(folder));
-            let same = inside
+            let same = beneath(&self.files, folder)
                 .filter(|file| !delta.created.contains(*file) && !delta.changed.contains(*file));
             let same: Vec<PathBuf> = same.cloned().collect();
             delta.unseen.extend(same);
@@ -722,11 +807,60 @@ impl Tree {
             {
                 continue;
             }
-            if has_plain_extension(path) {
+            if has_plain_extension(path) || depends::is_linted(path) {
                 _ = delta.unseen.insert(path.clone());
             } else if *may_be_folder {
                 _ = delta.unseen.insert(path.clone());
                 _ = self.passed_folders.insert(path.clone());
+            }
+        }
+    }
+
+    fn doubt_what_was_glimpsed(&mut self, named: &[PathBuf], everything: bool, delta: &mut Delta) {
+        self.was_elsewhere = named.iter().any(|path| {
+            let folder = path.parent();
+            !self.folders.contains_key(path)
+                && folder.is_some_and(|folder| self.folders.contains_key(folder))
+                && has_moved_here(path)
+        });
+        let named: BTreeSet<&Path> = named.iter().map(PathBuf::as_path).collect();
+        let told = |path: &PathBuf| everything || path.ancestors().any(|at| named.contains(at));
+        let glimpsed = self.glimpsed.extract_if(.., |path| told(path));
+        let unknown: Vec<PathBuf> = glimpsed
+            .filter(|path| !self.files.contains_key(path) && !delta.names(path))
+            .collect();
+        delta.unseen.extend(unknown);
+    }
+
+    fn find_old_names(&mut self, named: &[PathBuf], looked: &[(PathBuf, Known)]) {
+        if self.opened.is_none() {
+            return;
+        }
+        let elsewhere = named
+            .iter()
+            .filter(|path| !self.files.contains_key(*path))
+            .filter_map(|path| file_at(path));
+        let new: BTreeSet<(u64, u64)> = looked
+            .iter()
+            .filter(|(file, now)| self.files.get(file).and_then(Known::file) != now.file())
+            .filter_map(|(_, now)| now.file())
+            .chain(elsewhere)
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        for (path, known) in &self.files {
+            let has_moved = known
+                .file()
+                .is_some_and(|file| new.contains(&file) && file_at(path) != Some(file));
+            if has_moved {
+                _ = self.old_names.insert(path.clone());
+                self.departed.extend(known.departs());
+            }
+        }
+        for (path, (folder, _)) in &self.folders {
+            if folder.is_some_and(|folder| new.contains(&folder) && file_at(path) != Some(folder)) {
+                _ = self.old_names.insert(path.clone());
             }
         }
     }
@@ -740,6 +874,54 @@ impl Tree {
 
     pub(super) fn take_passed_folders(&mut self) -> BTreeSet<PathBuf> {
         std::mem::take(&mut self.passed_folders)
+    }
+
+    pub(super) const fn was_elsewhere(&mut self) -> bool {
+        std::mem::replace(&mut self.was_elsewhere, false)
+    }
+
+    pub(super) fn within<'a>(&'a self, path: &'a Path) -> impl Iterator<Item = &'a PathBuf> {
+        beneath(&self.files, path)
+    }
+
+    pub(super) fn compare(&self, listed: Vec<PathBuf>) -> Compared {
+        let mut compared = Compared::default();
+        let mut known = self.files.keys().peekable();
+        for path in listed {
+            while let Some(missing) =
+                known.next_if(|known| !is_same(known, &path) && **known < path)
+            {
+                compared.unlisted.push(missing.clone());
+            }
+            if known.next_if(|known| is_same(known, &path)).is_none()
+                && !self.output_files.contains(&path)
+            {
+                compared.unknown.push(path);
+            }
+        }
+        compared.unlisted.extend(known.cloned());
+        compared
+            .unlisted
+            .retain(|path| path.symlink_metadata().is_err());
+        compared
+    }
+
+    pub(super) fn never_known(
+        &mut self,
+        seen: impl IntoIterator<Item = PathBuf>,
+    ) -> BTreeSet<PathBuf> {
+        let is_unknown =
+            |path: &PathBuf| depends::is_linted(path) && !self.files.contains_key(path);
+        let (gone, there): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = seen
+            .into_iter()
+            .filter(is_unknown)
+            .partition(|path| path.symlink_metadata().is_err());
+        self.glimpsed.extend(there);
+        gone
+    }
+
+    pub(super) fn old_names(&mut self) -> BTreeSet<PathBuf> {
+        std::mem::take(&mut self.old_names)
     }
 
     pub(super) fn has_printed(&mut self, line: String) {
@@ -900,6 +1082,15 @@ fn has_plain_extension(path: &Path) -> bool {
     })
 }
 
+fn beneath<'a, Any>(
+    map: &'a BTreeMap<PathBuf, Any>,
+    path: &'a Path,
+) -> impl Iterator<Item = &'a PathBuf> {
+    map.range(path.to_path_buf()..)
+        .map(|(inner, _)| inner)
+        .take_while(move |inner| inner.starts_with(path))
+}
+
 enum Look {
     Same,
     Gone,
@@ -919,6 +1110,7 @@ fn look(path: &Path, known: Option<Known>, named: bool) -> Look {
         Look::Now(Known {
             stamp: Some(now),
             content: (!large).then(|| content(path)).flatten(),
+            is_from_before: false,
         })
     })
 }
@@ -977,6 +1169,7 @@ mod tests {
         let ago = |seconds| SystemTime::now() - Duration::from_secs(seconds);
         for (name, age, is_recent) in [("a.js", 100, true), ("b.js", 300, false)] {
             tree.looks = [ago(200); 2];
+            tree.opened = Some(ago(400));
             let path = tree.root.join(name);
             std::fs::write(&path, "let a;").unwrap();
             let file = std::fs::File::options().write(true).open(&path).unwrap();

@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod late_events;
 mod random;
 #[cfg(unix)]
 #[path = "../support/running.rs"]
