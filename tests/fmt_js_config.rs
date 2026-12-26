@@ -14,11 +14,20 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn rasp(root: &Path, args: &[&str], path: Option<&Path>) -> Output {
+    run(root, args, path, "")
+}
+
+fn rasp_in_a_task(root: &Path, args: &[&str], path: Option<&Path>) -> Output {
+    run(root, args, path, "a task\n")
+}
+
+fn run(root: &Path, args: &[&str], path: Option<&Path>, running: &str) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(args)
         .current_dir(root)
         .env_remove("GITHUB_ACTIONS")
+        .env("RASP_RUNNING", running)
         .env("NO_COLOR", "1");
     if let Some(path) = path {
         _ = command.env("PATH", path);
@@ -58,13 +67,13 @@ fn node_evaluates_a_config_that_cannot_be_read_statically() {
         ("src/clean.js", "let a = 'x'\n"),
         ("src/messy.js", "let b = \"y\";\n"),
     ]);
-    let output = rasp(&root, &["fmt", "--check", "src"], None);
+    let output = rasp_in_a_task(&root, &["fmt", "--check", "src"], None);
     let text = printed(&output);
     assert!(text.contains("would reformat src/messy.js"), "{text}");
     assert!(!text.contains("src/clean.js"), "{text}");
     assert!(!text.contains("failed"), "{text}");
     assert_eq!(output.status.code(), Some(1), "{text}");
-    let fixed = rasp(&root, &["fmt", "src"], None);
+    let fixed = rasp_in_a_task(&root, &["fmt", "src"], None);
     assert!(fixed.status.success(), "{}", printed(&fixed));
     assert_eq!(
         std::fs::read_to_string(root.join("src/messy.js")).unwrap(),
@@ -85,7 +94,7 @@ fn without_node_a_dynamic_config_is_reported_once() {
         ("pkg/e.js", "let e = 5\n"),
     ]);
     let empty = tempfile::tempdir().unwrap();
-    let output = rasp(&root, &["fmt", "--check", "."], Some(empty.path()));
+    let output = rasp_in_a_task(&root, &["fmt", "--check", "."], Some(empty.path()));
     let text = printed(&output);
     let failed: Vec<&str> = text.lines().filter(|l| l.starts_with("failed")).collect();
     assert_eq!(failed.len(), 2, "{text}");
@@ -231,7 +240,7 @@ fn an_infinite_print_width_keeps_long_lines_on_one_line() {
         "module.exports = (() => ({ printWidth: Infinity }))();\n",
     ] {
         let (_dir, root) = project(&[(".prettierrc.js", config), ("a.js", &source)]);
-        let output = rasp(&root, &["fmt", "--check", "a.js"], None);
+        let output = rasp_in_a_task(&root, &["fmt", "--check", "a.js"], None);
         assert!(output.status.success(), "{config}{}", printed(&output));
     }
 }

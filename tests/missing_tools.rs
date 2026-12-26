@@ -1215,7 +1215,11 @@ fn a_script_config_that_needs_node_makes_its_run_incomplete() {
         ),
         ("a.js", "a()\n"),
     ]);
-    let ran = project.rasp(&["fmt", "--check"]);
+    let ran = project
+        .command(&["fmt", "--check"])
+        .env("RASP_RUNNING", "a task\n")
+        .output();
+    let ran = Ran::new(&ran.unwrap());
     assert_eq!(ran.code, Some(2), "{}", ran.both());
     assert!(ran.both().contains("install Node.js"), "{}", ran.both());
 }

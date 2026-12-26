@@ -168,3 +168,37 @@ fn a_git_setting_that_cannot_be_turned_off_is_named() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(said(&output).contains("filter.a=b.clean"), "{output:?}");
 }
+
+#[test]
+fn fmt_runs_no_script_that_computes_the_options_of_prettier() {
+    let project = Project::new(&[("a.ts", "const a = 1\n")]);
+    let node = project.outside.join("bin/node");
+    fs::create_dir(node.parent().unwrap()).unwrap();
+    let script = format!("#!/bin/sh\necho node >> '{}'\n", project.mark().display());
+    fs::write(&node, script).unwrap();
+    fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+    let computed = "module.exports = (() => ({ semi: false }))();\n";
+    for (config, package) in [
+        ("prettier.config.cjs", ""),
+        ("prettier.config.mjs", ""),
+        (".prettierrc.ts", ""),
+        ("node_modules/shared/index.js", "\"shared\""),
+    ] {
+        let config = project.write(config, &computed.replace("module.exports =", "export default"));
+        if !package.is_empty() {
+            drop(project.write(".prettierrc.json", package));
+        }
+        for args in [&["fmt", "--check"][..], &["fmt"], &["fmt", "a.ts"]] {
+            let output = project
+                .command(args)
+                .env("PATH", node.parent().unwrap())
+                .output()
+                .unwrap();
+            let text = said(&output);
+            project.assert_nothing_ran(&args.join(" "), &output);
+            assert_eq!(output.status.code(), Some(2), "{text}");
+            assert!(text.contains("runs no code of a project"), "{text}");
+        }
+        fs::remove_file(config).unwrap();
+    }
+}

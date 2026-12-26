@@ -65,6 +65,7 @@ mod pipeline;
 mod plain;
 mod process_tree;
 mod progress;
+mod project_code;
 mod prose;
 #[cfg(feature = "python")]
 mod python;

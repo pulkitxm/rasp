@@ -1048,6 +1048,12 @@ fn external_value(config: &Path, spec: &str) -> Result<Value> {
 }
 
 fn node_value(config: &Path, spec: Option<&str>, reason: &str) -> Result<Value> {
+    if crate::project_code::is_refused() {
+        bail!(
+            "{reason}, and `rasp fmt` runs no code of a project to find the options; write the config as a plain object or, {}",
+            crate::project_code::WAY_OUT
+        );
+    }
     super::node_config::evaluate(config, spec).map_err(|error| match error {
         NodeError::Missing => anyhow!(
             "{reason}, and node is not on PATH to evaluate it the way prettier does; install Node.js or write the config as a plain object"

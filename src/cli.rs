@@ -366,6 +366,9 @@ pub(crate) fn run() -> Result<Finished> {
         command: Some(command),
         check: CheckArgs::default(),
     });
+    if matches!(cli.command, Some(Command::Fmt { .. })) {
+        crate::project_code::refuse();
+    }
     let gate = cli.command.as_ref().is_none_or(Command::is_gate);
     dispatch(cli).map(|code| Finished { code, gate })
 }
