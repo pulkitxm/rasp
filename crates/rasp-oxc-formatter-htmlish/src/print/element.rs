@@ -158,8 +158,18 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
         } else if t[first].has_leading_spaces && t[first].leading_sensitive {
             write!(f, soft_line_break_or_space());
         } else if t.is_text(first) && item.pre_like {
-            if !opening_end_borrowed(t, id) {
-                write!(f, dedent_to_root(&soft_line_break()));
+            let content = &t.source()[t.content_start(id) as usize..];
+            let after_line_break =
+                content.strip_prefix("\r\n").or_else(|| content.strip_prefix(['\n', '\r']));
+            let holds_reference = t.element(id).is_some_and(|el| el.ignores_first_lf)
+                && is_line_break_reference(after_line_break.unwrap_or(content));
+            let keeps_glued = holds_reference && after_line_break.is_none();
+            if !keeps_glued && !opening_end_borrowed(t, id) {
+                if holds_reference {
+                    write!(f, dedent_to_root(&hard_line_break()));
+                } else {
+                    write!(f, dedent_to_root(&soft_line_break()));
+                }
             }
         } else {
             write!(f, soft_line_break());
@@ -284,6 +294,18 @@ fn trim_line_end(line: &str) -> &str {
     let slashes = trimmed.len() - trimmed.trim_end_matches('\\').len();
     let kept = usize::from(slashes % 2 == 1 && line[trimmed.len()..].starts_with([' ', '\t']));
     &line[..trimmed.len() + kept]
+}
+
+fn is_line_break_reference(content: &str) -> bool {
+    let Some(digits) = content.strip_prefix("&#") else {
+        return content.starts_with("&NewLine;");
+    };
+    let (digits, radix) = match digits.strip_prefix(['x', 'X']) {
+        Some(digits) => (digits, 16),
+        None => (digits, 10),
+    };
+    let end = digits.find(|c: char| !c.is_digit(radix)).unwrap_or(digits.len());
+    u32::from_str_radix(&digits[..end], radix) == Ok(10)
 }
 
 fn should_preserve_content(t: &Tree<'_>, id: NodeId) -> bool {

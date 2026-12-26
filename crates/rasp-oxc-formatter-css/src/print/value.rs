@@ -940,6 +940,12 @@ fn ends_in_word(value: &ComponentValue<'_>) -> bool {
 }
 
 /// A paren glued to a name that a number starts (`1-fn(2)`, `1-var(--x)`) or to a variable is its call's.
+fn starts_with_a_name(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    let text = source.text_for(&to_span(value.span()));
+    let is_word = matches!(value, ComponentValue::InterpolableIdent(_)) && text != "null";
+    !is_word && text.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '\\'))
+}
+
 fn is_glued_call(
     prev: &ComponentValue<'_>,
     curr: &ComponentValue<'_>,
@@ -3004,7 +3010,8 @@ pub(super) fn write_component_value<'a>(
             let expr_start = unary.expr.span().start;
             let gap = f.context().source_text().slice_range(unary.op.span.end, expr_start);
             if !keyword_not
-                && (is_func_like(&unary.expr) || sign_needs_its_space(unary, f.context()))
+                && (starts_with_a_name(&unary.expr, source)
+                    || sign_needs_its_space(unary, f.context()))
                 && !gap.is_empty()
                 && gap.trim_ascii().is_empty()
             {

@@ -107,11 +107,22 @@ impl Builder<'_> {
     }
 
     pub(super) fn styled_white_space(&self, id: NodeId, el: &Element<'_>) -> bool {
+        const KEEPS_WHITE_SPACE: [&str; 7] = [
+            "pre",
+            "pre-wrap",
+            "pre-line",
+            "break-spaces",
+            "preserve",
+            "preserve-breaks",
+            "preserve-spaces",
+        ];
         el.namespace == Namespace::Html
-            && self.style_value(id, "white-space").is_some_and(|value| {
-                ["pre", "pre-wrap", "pre-line", "break-spaces"]
-                    .iter()
-                    .any(|keyword| value.eq_ignore_ascii_case(keyword))
+            && ["white-space", "white-space-collapse"].iter().any(|property| {
+                self.style_value(id, property).is_some_and(|value| {
+                    value.split_ascii_whitespace().any(|word| {
+                        KEEPS_WHITE_SPACE.iter().any(|keyword| word.eq_ignore_ascii_case(keyword))
+                    })
+                })
             })
     }
 
@@ -251,7 +262,8 @@ impl Builder<'_> {
             // An HTML `pre`'s own edges, not those of all pre-like content.
             // An Astro expression's markup chunk renders where the expression is, inline: its edges are an inline element's
             !(parent_id == NodeId::DOCUMENT
-                || t.element(id).is_some_and(is_pre_like)
+                // A `textarea` is a box in the line, not a block
+                || t.element(id).is_some_and(|el| is_pre_like(el) && el.key != "textarea")
                 || parent.script_like
                 || !(parent.display.edges_sensitive()
                     // Unless whitespace is ignored (comments are blocks then)

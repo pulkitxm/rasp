@@ -202,6 +202,28 @@ pub fn format_to_ir<'a>(
         oxc_formatter_core::Arguments::new(&[oxc_formatter_core::Argument::new(&content)]),
     );
 
+    let may_end_early = source_text.contains("${")
+        && matches!(root, JsRoot::Expression(root) if root.ends_at_double_brace);
+    let may_take_in =
+        embedded_in.joins_last_line && !needs_own_lines && source_text.contains("//");
+    if may_end_early || may_take_in {
+        let printed = print_copy(&ir, js_context.options(), allocator)?;
+        if may_end_early && printed.contains("}}") {
+            return Err(
+                OxcDiagnostic::error("The host would end the code at its first `}}`").into()
+            );
+        }
+        let last = printed.trim_end();
+        let is_last = |comment: &&Comment| {
+            comment.is_line() && last.ends_with(comment.span.source_text(program.source_text).trim_end())
+        };
+        if may_take_in && program.comments.iter().any(|comment| is_last(&comment)) {
+            return Err(
+                OxcDiagnostic::error("A line comment would take in the host's text").into()
+            );
+        }
+    }
+
     if let Some(comment) = js_context.comments().comment_that_can_split_code() {
         if js_context.host_text().is_some()
             || embedded_in.jsx_markup.is_some_and(|markup| markup.in_markdown)
