@@ -161,3 +161,32 @@ fn a_hook_finds_rasp_in_a_folder_that_is_not_text() {
     let said = run(hook.as_os_str(), &[]);
     assert!(said.contains("ran the hook"), "{said}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn flags_take_a_path_that_is_not_text() {
+    use std::io::Write as _;
+    use std::process::Stdio;
+
+    let dir = tempfile::tempdir().unwrap();
+    let folder = unreadable_folder(dir.path());
+    project(&folder, "ignored", "");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--ignore-path"])
+        .arg(folder.join("ignored"))
+        .arg("--stdin-filepath")
+        .arg(folder.join("a.py"))
+        .current_dir(&folder)
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_NO_DAEMON", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"x=1\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{said}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "x = 1\n", "{said}");
+}

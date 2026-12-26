@@ -3095,13 +3095,17 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             }
             _ => (text.clone(), None),
         };
-        let mut value = |flag: &str| -> Result<String> {
-            if let Some(value) = inline.clone() {
-                return Ok(value);
-            }
-            args.next()
-                .and_then(|value| value.into_string().ok())
+        let mut path = |flag: &str| -> Result<PathBuf> {
+            inline
+                .clone()
+                .map(OsString::from)
+                .or_else(|| args.next())
+                .map(PathBuf::from)
                 .with_context(|| format!("{flag} needs a value"))
+        };
+        let mut value = |flag: &str| -> Result<String> {
+            let value = path(flag)?.into_os_string().into_string();
+            value.map_err(|value| anyhow::anyhow!("{flag} cannot take {}", value.display()))
         };
         match name.as_str() {
             "-l" | "--list-different" => flags.list_different = true,
@@ -3109,11 +3113,11 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             "--strict" => flags.strict = true,
             "-u" | "--ignore-unknown" => flags.ignore_unknown = true,
             "--stdin-filepath" | "--stdin-filename" => {
-                flags.stdin_filepath = Some(PathBuf::from(value(&name)?));
+                flags.stdin_filepath = Some(path(&name)?);
             }
             "--range-start" => flags.range_start = Some(parse_offset(&name, &value(&name)?)?),
             "--range-end" => flags.range_end = Some(parse_offset(&name, &value(&name)?)?),
-            "--ignore-path" => flags.ignore_path.push(PathBuf::from(value(&name)?)),
+            "--ignore-path" => flags.ignore_path.push(path(&name)?),
             "--log-level" => flags.log_level = Some(parse_log_level(&value(&name)?)?),
             "--range" => {
                 let range = value(&name)?;
