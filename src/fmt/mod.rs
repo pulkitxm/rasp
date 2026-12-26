@@ -1372,7 +1372,7 @@ pub(crate) fn run(
             .collect();
         (outcomes, batched)
     });
-    caches.keep();
+    on_large_stacks(|| caches.keep())?;
     let mut outcomes = outcomes?;
     if files.iter().any(|file| settings_last::is_last(view, file)) {
         outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);

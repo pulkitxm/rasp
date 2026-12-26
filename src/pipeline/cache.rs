@@ -308,8 +308,10 @@ pub(crate) struct Content {
 impl Content {
     pub(crate) fn unread(dir: &Path) -> Self {
         let Walked { files, folders } = all_inputs(dir);
+        let seen = |(_, path): &(String, PathBuf)| look(path);
+        let looks = crate::fmt::on_large_stacks(|| files.par_iter().map(seen).collect());
         Self {
-            looks: files.par_iter().map(|(_, path)| look(path)).collect(),
+            looks: looks.unwrap_or_else(|_| files.iter().map(seen).collect()),
             files: files.into_iter().map(|(relative, _)| relative).collect(),
             folders,
             ..Self::default()

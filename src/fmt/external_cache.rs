@@ -212,7 +212,11 @@ impl Caches {
     }
 
     pub(super) fn keep(&self) {
-        self.open.par_iter().for_each(Group::keep);
+        if rayon::current_thread_index().is_some() {
+            self.open.par_iter().for_each(Group::keep);
+        } else {
+            self.open.iter().for_each(Group::keep);
+        }
     }
 
     pub(super) fn begin(&self, tool: Formatter, path: &Path) {
