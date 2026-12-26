@@ -806,11 +806,10 @@ fn staged_on_disk(
     }
     let entries = hooks::git::index(&top)?;
     if hooks::git::is_elsewhere(&top, &entries) {
-        writeln!(
-            rasp_write::stderr().lock(),
+        crash::say_once(&format!(
             "warning: {}: files that git lists are not here, so GIT_DIR belongs to another folder and staged files may be unchecked",
             crate::skipped::shown(&top)
-        )?;
+        ));
         return Ok(());
     }
     let mut missed = None;

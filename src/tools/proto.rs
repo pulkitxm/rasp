@@ -24,7 +24,7 @@ pub(crate) struct ProtobufLint {
 }
 
 const NAME: &str = "buf";
-const LINTER: &str = "buf lint";
+pub(super) const LINTER: &str = "buf lint";
 const BUF: Official = Official {
     name: NAME,
     env: "RASP_BUF",
