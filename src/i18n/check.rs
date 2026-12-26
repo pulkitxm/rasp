@@ -602,11 +602,19 @@ impl Checker<'_> {
 }
 
 fn union(message: &Message, syntax: Syntax) -> (Analysis, Vec<String>) {
+    union_of(
+        &message.texts(),
+        matches!(message, Message::Plural(_)),
+        syntax,
+    )
+}
+
+fn union_of(texts: &[&str], is_plural: bool, syntax: Syntax) -> (Analysis, Vec<String>) {
     let mut merged = Analysis::default();
     let mut errors = Vec::new();
-    let mut texts = message.texts();
-    let has_forms = matches!(message, Message::Plural(_))
-        || syntax == Syntax::Vue && texts.iter().any(|text| text.contains('|'));
+    let mut texts = texts.to_vec();
+    let has_forms =
+        is_plural || syntax == Syntax::Vue && texts.iter().any(|text| text.contains('|'));
     if has_forms && syntax == Syntax::Vue {
         texts = texts.iter().flat_map(|text| text.split('|')).collect();
     }
@@ -624,6 +632,7 @@ fn union(message: &Message, syntax: Syntax) -> (Analysis, Vec<String>) {
             *slot = (*slot).max(v);
         }
         merged.branchings.extend(a.branchings);
+        merged.optional.extend(a.optional);
     }
     if has_forms {
         for (k, v) in &mut merged.placeholders {
@@ -739,8 +748,8 @@ pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>)
         }
         (Message::Text(_), Message::Text(_)) => {}
     }
-    let (src, _) = union(source, reading.syntax);
-    let (tgt, errors) = union(target, reading.syntax);
+    let (mut src, _) = union(source, reading.syntax);
+    let (mut tgt, errors) = union(target, reading.syntax);
     if let Some(error) = errors.first() {
         out.push(Finding {
             rule: "invalid-message",
@@ -748,7 +757,25 @@ pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>)
         });
         return out;
     }
-    let (missing, extra) = diff(&src.placeholders, &tgt.placeholders);
+    let mut needed = (src.placeholders.clone(), src.tags.clone());
+    if !src.optional.is_empty() || !tgt.optional.is_empty() {
+        let texts = source.texts();
+        let kept = texts
+            .iter()
+            .map(|text| message::without_optional(text, reading.syntax));
+        let kept: Vec<String> = kept.collect();
+        let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
+        let (always, _) = union_of(&kept, matches!(source, Message::Plural(_)), reading.syntax);
+        needed = (always.placeholders, always.tags);
+        let counts = [&mut src.placeholders, &mut src.tags, &mut tgt.placeholders]
+            .into_iter()
+            .chain([&mut tgt.tags, &mut needed.0, &mut needed.1]);
+        for count in counts.flat_map(BTreeMap::values_mut) {
+            *count = 1;
+        }
+    }
+    let (missing, _) = diff(&needed.0, &tgt.placeholders);
+    let (_, extra) = diff(&src.placeholders, &tgt.placeholders);
     if !missing.is_empty() || !extra.is_empty() {
         let mut parts = Vec::new();
         if !missing.is_empty() {
@@ -831,7 +858,8 @@ pub(crate) fn compare(source: &Message, target: &Message, reading: &Reading<'_>)
             _ => {}
         }
     }
-    let (missing, extra) = diff(&src.tags, &tgt.tags);
+    let (missing, _) = diff(&needed.1, &tgt.tags);
+    let (_, extra) = diff(&src.tags, &tgt.tags);
     if !missing.is_empty() || !extra.is_empty() {
         let mut parts = Vec::new();
         if !missing.is_empty() {

@@ -16,6 +16,16 @@ pub(crate) struct Analysis {
     pub(crate) branchings: Vec<Branching>,
     pub(crate) tags: BTreeMap<String, usize>,
     pub(crate) error: Option<String>,
+    pub(crate) optional: Vec<std::ops::Range<usize>>,
+}
+
+pub(crate) fn without_optional(text: &str, syntax: Syntax) -> String {
+    let optional = analyze(text, syntax).optional;
+    text.chars()
+        .enumerate()
+        .filter(|(at, _)| !optional.iter().any(|branch| branch.contains(at)))
+        .map(|(_, c)| c)
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -317,7 +327,11 @@ impl Icu<'_> {
                 ));
             }
             self.at += 1;
+            let start = self.at;
             self.message(depth + 1, kind != "select")?;
+            if kind != "select" && selector != "other" {
+                self.analysis.optional.push(start..self.at);
+            }
             if self.peek() != Some('}') {
                 return Err(format!("branch `{selector}` of `{name}` is not closed"));
             }

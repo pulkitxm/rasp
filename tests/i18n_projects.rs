@@ -230,6 +230,42 @@ fn a_rails_file_belongs_to_the_locale_it_names() {
 }
 
 #[test]
+fn a_placeholder_in_a_plural_branch_is_counted_once() {
+    let folder = project(&[
+        ("package.json", NEXT),
+        (
+            "messages/en.json",
+            "{\"a\": \"{n, plural, one {<b>1</b> in {place}} other {<i>#</i> in {town}}} for {who}\", \"c\": \"\"}",
+        ),
+        (
+            "messages/ja.json",
+            "{\"a\": \"{who} {n, plural, other {{town} <i>#</i>}}\", \"c\": \"{x}\"}",
+        ),
+        (
+            "messages/pl.json",
+            "{\"a\": \"{n, plural, one {<b>1</b> {place}} few {<i>#</i> {town}} many {<i>#</i> {town}} other {<i>#</i> {town}}} {who}\", \"c\": \"\"}",
+        ),
+        (
+            "messages/ko.json",
+            "{\"a\": \"{n, plural, other {{city} <i>#</i>}}\", \"c\": \"\"}",
+        ),
+    ]);
+    let found = check(folder.path());
+    let mismatches = of(&found, "placeholder-mismatch");
+    assert_eq!(mismatches.len(), 1, "{found:?}");
+    assert!(
+        mismatches[0].contains("ko.json")
+            && mismatches[0].contains("missing `{town}`, `{who}`; unexpected `{city}`"),
+        "{found:?}"
+    );
+    assert_eq!(
+        of(&found, "markup-mismatch"),
+        Vec::<String>::new(),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn the_last_of_two_equal_keys_counts() {
     let folder = project(&[
         ("package.json", I18NEXT),
