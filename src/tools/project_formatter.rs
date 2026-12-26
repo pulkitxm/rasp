@@ -400,7 +400,12 @@ fn spotless_formatter(text: &str) -> Option<Java> {
 
 fn extension(texts: &[&str]) -> (Option<Java>, Settings) {
     let text = texts.join("\n");
-    (spotless_formatter(&text), in_extension(&text))
+    let formatter = spotless_formatter(&text);
+    let mut settings = in_extension(&text);
+    if formatter.is_none() && IMPORT_ORDER.is_match(&without_strings(&text)) {
+        _ = settings.unread.insert("importOrder".to_owned());
+    }
+    (formatter, settings)
 }
 
 fn in_spotless_block(block: &Block) -> (Option<Java>, Settings) {
@@ -507,7 +512,11 @@ fn changes_in(path: &Path, text: &str) -> Vec<Change> {
         };
         let mut settings = in_pom(text);
         settings.unread.extend(unread_by_the_plugin(text));
-        return vec![change(java_formatter(&part), settings, Scope::All)];
+        let formatter = java_formatter(&part);
+        if formatter.is_none() && part.contains("<importOrder") {
+            _ = settings.unread.insert("importOrder".to_owned());
+        }
+        return vec![change(formatter, settings, Scope::All)];
     }
     let (blocks, outside) = blocks_where(&part, |header| SPOTLESS_BLOCK.is_match(header));
     let elsewhere = java_formatter(&outside);
@@ -876,7 +885,9 @@ pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<S
             });
             for ((build, tool), names) in &setup.unread {
                 let mut names = names.clone();
-                names.retain(|name| matters(name, || *has_crlf));
+                names.retain(|name| {
+                    matters(name, || *has_crlf) && !(sorts && name == "importOrder")
+                });
                 if names.is_empty() {
                     continue;
                 }

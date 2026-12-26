@@ -156,6 +156,39 @@ fn java_is_left_alone_when_the_build_names_another_formatter() {
 }
 
 #[test]
+fn an_import_order_without_a_formatter_is_named() {
+    let pom = |step: &str| {
+        format!(
+            "<project><plugin><artifactId>spotless-maven-plugin</artifactId><configuration><java>{step}</java></configuration></plugin></project>\n"
+        )
+    };
+    let named = "did not follow `importOrder` that";
+    let sorted = "[fmt.java]\nsort_imports = true\n";
+    for (rel, build, settings, is_named) in [
+        ("build.gradle", spotless("importOrder('org')"), "", true),
+        (
+            "build.gradle",
+            spotless("importOrder('org')"),
+            sorted,
+            false,
+        ),
+        ("build.gradle", spotless("// importOrder('org')"), "", false),
+        ("pom.xml", pom("<importOrder/>"), "", true),
+        ("pom.xml", pom("<importOrder/>"), sorted, false),
+        ("pom.xml", pom("<removeUnusedImports/>"), "", false),
+    ] {
+        let files = [(rel, build.as_str()), ("rasp.toml", settings)];
+        let mut files = files.to_vec();
+        files.push(("src/App.java", OWN_ORDER));
+        let (_dir, root) = project(&files);
+        for _ in 0..2 {
+            assert_eq!(fmt(&root, "src").contains(named), is_named, "{build}");
+        }
+        assert_eq!(read(&root, "src/App.java"), GOOGLE_ORDER, "{build}");
+    }
+}
+
+#[test]
 fn the_options_of_a_custom_step_hold_for_doc_comments_too() {
     let options = |javadoc: &str| {
         format!(
