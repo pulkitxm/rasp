@@ -110,6 +110,18 @@ pub(crate) fn validate(config: &Config) -> Result<()> {
         if !(task.creates.is_empty() || task.setup && task.inputs.is_some()) {
             bail!("task `{name}` sets `creates`, which needs `setup = true` and `inputs`");
         }
+        if let Some(Workspaces::Only(only)) = &task.workspaces {
+            for pattern in only {
+                if pattern.starts_with('!') {
+                    bail!(
+                        "`{pattern}` in `workspaces` of task `{name}` leaves out nothing; list the packages to run in instead"
+                    );
+                }
+                drop(Glob::new(pattern).with_context(|| {
+                    format!("bad glob `{pattern}` in `workspaces` of task `{name}`")
+                })?);
+            }
+        }
         if task.setup && !task.outputs.is_empty() {
             bail!(
                 "task `{name}` sets both `setup` and `outputs`; a setup task is never restored from the cache"
@@ -262,6 +274,17 @@ impl Builder<'_> {
         let spec = self.spec(name)?;
         if spec.per_package() {
             let packages = self.packages_for(&spec)?;
+            if let Some(Workspaces::Only(only)) = &spec.workspaces
+                && packages.is_empty()
+            {
+                bail!(
+                    "no workspace package is named or placed like {} in `workspaces` of task `{name}`; `rasp workspaces` lists them",
+                    only.iter()
+                        .map(|pattern| format!("`{pattern}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
             let selected = self.selected.clone().filter(|_| top_level);
             packages
                 .iter()

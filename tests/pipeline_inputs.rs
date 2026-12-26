@@ -462,3 +462,19 @@ fn a_pipe_among_the_files_does_not_stop_a_run() {
     let again = run(root, &["run", "show"]);
     assert!(is_cached(&again, "show"), "{again}");
 }
+
+#[test]
+fn a_list_of_packages_that_picks_nothing_is_an_error() {
+    for (workspaces, said) in [
+        ("[\"app/*\"]", "`app/*`"),
+        ("[\"apps/[web\"]", "bad glob `apps/[web`"),
+        ("[\"*\", \"!web\"]", "`!web` in `workspaces`"),
+    ] {
+        let dir = workspace(&format!(
+            "[tasks.build]\nrun = \"exit 1\"\nworkspaces = {workspaces}\n"
+        ));
+        let shown = run(dir.path(), &["run", "build"]);
+        assert!(shown.contains(said), "{shown}");
+        assert!(!shown.contains("passed"), "{shown}");
+    }
+}
