@@ -262,7 +262,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: an invalid `rasp.toml`, a path that does not exist, `--changed` or `--staged` outside git, a staged file that is missing from the disk, `--affected` outside a workspace, or a file or folder that cannot be read. The reason is printed on stderr after `rasp:`.",
+                "rasp could not run: an invalid `rasp.toml`, a path that does not exist, `--changed` or `--staged` outside git, a staged file that is missing from the disk, `--affected` outside a workspace, a file or folder that cannot be read, or a system that refuses the threads rasp needs. The reason is printed on stderr after `rasp:`.",
               ],
             ],
           },
