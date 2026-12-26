@@ -55,6 +55,8 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
         "loc --format json",
         "check --quiet",
         "lint --quiet",
+        "lint --quiet . d0",
+        "fmt --check --quiet . d0",
         "spell --quiet",
     ] {
         let expected = limited(dir.path(), 256, args).output().unwrap();
