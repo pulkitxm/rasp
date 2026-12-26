@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ impl Content {
         }
     }
 
-    fn is_but_for_ids(&self, staged: &[u8], top: &Path, file: &str) -> bool {
+    fn is_but_for_ids(&self, staged: &[u8], top: &Path, file: &Path) -> bool {
         self.is_but_for(staged, without_ids) && has_ident(top, file)
     }
 
@@ -73,11 +74,11 @@ fn without_ids(text: &[u8]) -> Vec<u8> {
     plain
 }
 
-type Known = BTreeMap<String, Content>;
+type Known = BTreeMap<PathBuf, Content>;
 
 #[derive(Debug)]
 struct Kept {
-    file: String,
+    file: PathBuf,
     at: Option<PathBuf>,
     staged: Option<Content>,
 }
@@ -101,9 +102,8 @@ pub(crate) fn dir(top: &Path) -> Result<PathBuf> {
     git::git_path(top, "rasp-unstaged")
 }
 
-fn in_the_way(top: &Path, file: &str) -> Option<PathBuf> {
-    Path::new(file)
-        .ancestors()
+fn in_the_way(top: &Path, file: &Path) -> Option<PathBuf> {
+    file.ancestors()
         .skip(1)
         .filter(|folder| !folder.as_os_str().is_empty())
         .find(|folder| {
@@ -114,17 +114,18 @@ fn in_the_way(top: &Path, file: &str) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-fn has_its_folders(top: &Path, file: &str) -> Result<()> {
+fn has_its_folders(top: &Path, file: &Path) -> Result<()> {
+    let name = file.display();
     if let Some(path) = in_the_way(top, file) {
         bail!(
-            "{} is no folder any more, but {file} in it is staged; move {0} away or unstage {file}",
+            "{} is no folder any more, but {name} in it is staged; move {0} away or unstage {name}",
             path.display()
         );
     }
     Ok(())
 }
 
-pub(crate) fn set_aside(top: &Path, files: &[String]) -> Result<Unstaged> {
+pub(crate) fn set_aside(top: &Path, files: &[PathBuf]) -> Result<Unstaged> {
     files
         .iter()
         .try_for_each(|file| has_its_folders(top, file))?;
@@ -167,7 +168,7 @@ impl Back {
 }
 
 impl Unstaged {
-    fn swap(&mut self, files: &[String]) -> Result<()> {
+    fn swap(&mut self, files: &[PathBuf]) -> Result<()> {
         for file in files {
             let from = self.top.join(file);
             let at = self.dir.join(file);
@@ -188,17 +189,17 @@ impl Unstaged {
                 staged: None,
             });
         }
-        let saved: Vec<&str> = files
+        let saved: Vec<String> = files
             .iter()
-            .map(String::as_str)
             .filter(|file| self.top.join(file).symlink_metadata().is_ok())
+            .map(|file| file.display().to_string())
             .collect();
         if !saved.is_empty() {
             bail!(saved_told(&saved.join(", ")));
         }
-        let mut args = vec!["checkout-index", "--"];
-        args.extend(files.iter().map(String::as_str));
-        drop(git::output(&self.top, &args)?);
+        let names: Vec<&OsStr> = files.iter().map(|file| file.as_os_str()).collect();
+        let args = ["checkout-index", "--"].map(OsStr::new);
+        drop(git::output(&self.top, &[&args[..], &names].concat())?);
         for kept in &mut self.kept {
             kept.staged = Content::of(&self.top.join(&kept.file));
         }
@@ -219,7 +220,7 @@ impl Unstaged {
                 })
             });
             if !is_staged && !is_unsteady(&self.top, &kept.file, staged.as_deref()) {
-                saved.push(kept.file.clone());
+                saved.push(kept.file.display().to_string());
                 kept.staged = staged.map(Content::Text);
             }
         }
@@ -308,7 +309,7 @@ impl Unstaged {
             .iter()
             .filter(|kept| known.contains_key(&kept.file) && kept.is_text())
             .filter(|kept| !joined_aside.contains(&kept.file))
-            .map(|kept| kept.file.clone())
+            .map(|kept| kept.file.display().to_string())
             .collect();
         Back {
             apart,
@@ -376,7 +377,7 @@ impl Kept {
             earlier(rooms, other, &now)
         });
         if !is_known && before.is_none() {
-            others.push(format!("{} is in {}", self.file, other.display()));
+            others.push(format!("{} is in {}", self.file.display(), other.display()));
             return Ok(());
         }
         remove(fs::remove_file(other), other)?;
@@ -384,7 +385,11 @@ impl Kept {
             drop(fs::remove_dir(folder));
         }
         if let Some(before) = before {
-            others.push(format!("{} is in {}", self.file, before.display()));
+            others.push(format!(
+                "{} is in {}",
+                self.file.display(),
+                before.display()
+            ));
         }
         Ok(())
     }
@@ -413,21 +418,25 @@ impl Kept {
     }
 }
 
-fn is_unsteady(top: &Path, file: &str, before: Option<&[u8]>) -> bool {
+fn is_unsteady(top: &Path, file: &Path, before: Option<&[u8]>) -> bool {
+    let args = ["diff", "--name-only", "-z", "--"].map(OsStr::new);
     before.is_some()
         && staged(top, file).as_deref() != before
-        && git::paths(top, &["diff", "--name-only", "-z", "--", file])
+        && git::output(top, &[&args[..], &[file.as_os_str()]].concat())
             .is_ok_and(|differing| differing.is_empty())
 }
 
-fn has_ident(top: &Path, file: &str) -> bool {
-    git::output(top, &["check-attr", "-z", "ident", "--", file])
+fn has_ident(top: &Path, file: &Path) -> bool {
+    let args = ["check-attr", "-z", "ident", "--"].map(OsStr::new);
+    git::output(top, &[&args[..], &[file.as_os_str()]].concat())
         .is_ok_and(|told| told.split(|byte| *byte == 0).nth(2) == Some(b"set"))
 }
 
-fn staged(top: &Path, file: &str) -> Option<Vec<u8>> {
-    let object = format!(":0:{file}");
-    git::output(top, &["cat-file", "--filters", &object]).ok()
+fn staged(top: &Path, file: &Path) -> Option<Vec<u8>> {
+    let mut object = OsString::from(":0:");
+    object.push(file);
+    let args = ["cat-file", "--filters"].map(OsStr::new);
+    git::output(top, &[&args[..], &[&object]].concat()).ok()
 }
 
 fn saved_told(files: &str) -> String {
