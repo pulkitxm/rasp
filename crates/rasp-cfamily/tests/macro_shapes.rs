@@ -1,10 +1,12 @@
 mod common;
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
 
 use common::formatted;
 use rasp_cfamily::budget::Limits;
 use rasp_cfamily::verify::first_difference;
 use std::fmt::Write;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const INSERT: &str = "InsertBraces: true\n";
 const REMOVE: &str = "RemoveBracesLLVM: true\n";
@@ -545,33 +547,27 @@ fn a_loop_whose_condition_is_a_macro_call_keeps_its_block() {
 
 #[test]
 fn many_macros_that_quote_are_read_once() {
-    let count = 1500;
-    let mut code = String::new();
-    for index in 0..count {
-        let _ = writeln!(code, "#define Q{index}(x) #x");
-    }
-    for index in 0..count {
-        let _ = writeln!(code, "#define A{index}(a, b) a##_mid{index}_##b(a)");
-        let _ = writeln!(code, "#define q_mid{index}_r(x) #x");
-    }
-    code.push_str("#define ALL(p)");
-    for index in 0..count {
-        let _ = write!(code, " Q{index}(p)");
-    }
-    code.push('\n');
-    let started = Instant::now();
-    assert_eq!(
-        first_difference(
-            &rasp_cfamily::presets::predefined_style(
-                "LLVM",
-                rasp_cfamily::style::LanguageKind::Cpp
-            )
-            .unwrap(),
-            &code,
-            &code.replace("(p)", "( p )")
-        )
-        .map(|_| ()),
-        None
-    );
-    assert!(started.elapsed() < Duration::from_secs(20));
+    let macros = |count: usize| {
+        let mut code = String::new();
+        for index in 0..count {
+            let _ = writeln!(code, "#define Q{index}(x) #x");
+        }
+        for index in 0..count {
+            let _ = writeln!(code, "#define A{index}(a, b) a##_mid{index}_##b(a)");
+            let _ = writeln!(code, "#define q_mid{index}_r(x) #x");
+        }
+        code.push_str("#define ALL(p)");
+        for index in 0..count {
+            let _ = write!(code, " Q{index}(p)");
+        }
+        code.push('\n');
+        code
+    };
+    let style =
+        rasp_cfamily::presets::predefined_style("LLVM", rasp_cfamily::style::LanguageKind::Cpp)
+            .unwrap();
+    growth::in_a_straight_line("macros", 1500, macros, |code| {
+        let difference = first_difference(&style, code, &code.replace("(p)", "( p )"));
+        assert_eq!(difference.map(|_| ()), None);
+    });
 }

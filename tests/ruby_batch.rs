@@ -297,25 +297,27 @@ fn a_file_that_waits_is_stopped_and_named() {
     let Some(rubocop) = official() else {
         return;
     };
-    let (_dir, root) = project(&[
-        ("rasp.toml", "[limits]\ntimeout = 4\n"),
-        (".rubocop.yml", "require: ./wait.rb\n"),
-        (
-            "wait.rb",
-            "module Wait\n  def run(paths)\n    sleep if paths.first.end_with?('m.rb')\n    super\n  end\nend\nRuboCop::Runner.prepend(Wait)\n",
-        ),
-        ("a.rb", UGLY),
-        ("m.rb", UGLY),
-        ("z.rb", UGLY),
-    ]);
-    let text = rasp(&root, &rubocop, &["fmt"]);
-    assert!(
-        text.contains("failed m.rb  rubocop timed out after 4s"),
-        "{text}"
-    );
-    assert_eq!(read(&root, "a.rb"), NEAT, "{text}");
-    assert_eq!(read(&root, "m.rb"), UGLY, "{text}");
-    assert_eq!(read(&root, "z.rb"), NEAT, "{text}");
+    let run = |limit| {
+        let limits = format!("[limits]\ntimeout = {limit}\n");
+        let (_dir, root) = project(&[
+            ("rasp.toml", &limits),
+            (".rubocop.yml", "require: ./wait.rb\n"),
+            (
+                "wait.rb",
+                "module Wait\n  def run(paths)\n    sleep if paths.first.end_with?('m.rb')\n    super\n  end\nend\nRuboCop::Runner.prepend(Wait)\n",
+            ),
+            ("a.rb", UGLY),
+            ("m.rb", UGLY),
+            ("z.rb", UGLY),
+        ]);
+        let text = rasp(&root, &rubocop, &["fmt"]);
+        (text, ["a.rb", "m.rb", "z.rb"].map(|name| read(&root, name)))
+    };
+    let (limit, (text, files)) =
+        time_limit::enough(6, run, |(_, files), _| files[0] != NEAT || files[2] != NEAT);
+    let failed = format!("failed m.rb  rubocop timed out after {limit}s");
+    assert!(text.contains(&failed), "{text}");
+    assert_eq!(files, [NEAT, UGLY, NEAT], "{text}");
 }
 
 #[test]

@@ -1,9 +1,12 @@
 #![cfg(feature = "js")]
 
 use std::path::Path;
+use std::process::Command;
 
 #[path = "support/prettier_options.rs"]
 mod prettier_options;
+#[path = "support/work.rs"]
+mod work;
 
 use prettier_options::{assert_formats_to, assert_matches_prettier, format_stdin, prettier, run};
 
@@ -473,20 +476,18 @@ fn a_blank_line_after_the_last_directive_needs_a_statement() {
 #[test]
 fn many_short_arrays_without_a_trailing_comma_take_linear_time() {
     let text = "x[i] = [a];\ntype T = [a];\n".repeat(20_000);
-    let start = std::time::Instant::now();
-    let output = format_stdin(
-        Path::new(env!("CARGO_BIN_EXE_rasp")),
-        &["fmt"],
-        "{}",
-        "arrays.ts",
-        &text,
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join(".git")).unwrap();
+    let path = project.path().join("arrays.ts");
+    std::fs::write(&path, &text).unwrap();
+    let output = work::output(
+        20,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--no-cache", "arrays.ts"])
+            .current_dir(project.path()),
     );
-    assert_eq!(output, text);
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(20),
-        "{:?}",
-        start.elapsed()
-    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
 }
 
 #[test]

@@ -3,6 +3,10 @@ use std::process::Command;
 
 use serde_json::Value;
 
+#[cfg(unix)]
+#[path = "support/time_limit.rs"]
+mod time_limit;
+
 struct Project {
     _dir: tempfile::TempDir,
     root: PathBuf,
@@ -188,16 +192,19 @@ fn every_folder_can_have_its_own_script_of_the_same_name() {
 #[cfg(unix)]
 #[test]
 fn a_slow_script_that_shellcheck_is_off_for_stops_no_other() {
-    let fake = "#!/bin/sh\ncase \"$*\" in\n*slow.sh*) exec sleep 60 ;;\nesac\necho '{\"comments\":[{\"file\":\"a.sh\",\"line\":2,\"endLine\":2,\"column\":6,\"endColumn\":8,\"level\":\"info\",\"code\":2086,\"message\":\"quote it\"}]}'\n";
-    let config = format!("[limits]\ntimeout = 5\n\n{LIB_IS_OFF}");
-    let project = Project::new(&[
-        ("lib/slow.sh", "#!/bin/sh\necho hi\n"),
-        ("a.sh", "#!/bin/sh\necho $1\n"),
-        ("fake", fake),
-        ("rasp.toml", &config),
-    ]);
-    let program = project.runnable("fake");
-    let (code, report) = project.lint_with(&[], &[("RASP_SHELLCHECK", &program)]);
+    let fake = "#!/bin/sh\ncase \"$*\" in\n*slow.sh*) exec sleep 600 ;;\nesac\necho '{\"comments\":[{\"file\":\"a.sh\",\"line\":2,\"endLine\":2,\"column\":6,\"endColumn\":8,\"level\":\"info\",\"code\":2086,\"message\":\"quote it\"}]}'\n";
+    let run = |limit| {
+        let config = format!("[limits]\ntimeout = {limit}\n\n{LIB_IS_OFF}");
+        let project = Project::new(&[
+            ("lib/slow.sh", "#!/bin/sh\necho hi\n"),
+            ("a.sh", "#!/bin/sh\necho $1\n"),
+            ("fake", fake),
+            ("rasp.toml", &config),
+        ]);
+        let program = project.runnable("fake");
+        project.lint_with(&[], &[("RASP_SHELLCHECK", &program)])
+    };
+    let (_, (code, report)) = time_limit::enough(1, run, |(code, _), _| *code != Some(0));
     assert_eq!(code, Some(0), "{report}");
     assert_eq!(found(&report), [("a.sh", "shellcheck/SC2086")], "{report}");
     assert!(report["failed"].as_array().unwrap().is_empty(), "{report}");

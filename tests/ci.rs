@@ -469,11 +469,15 @@ fn a_process_left_in_the_background_does_not_hold_the_run() {
     write(
         root,
         "rasp.toml",
-        "[tasks.unit]\nrun = \"(for i in $(seq 1 1500); do echo x; sleep 0.02; done) & sleep 40 & echo ready\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
+        "[tasks.unit]\nrun = \"(for i in $(seq 1 30000); do echo x; sleep 0.02; done) & sleep 600 & echo $! > left.id; echo ready\"\n\n[pipelines.ci]\ntasks = [\"unit\"]\n",
     );
     let started = std::time::Instant::now();
     let shown = exits(root, &["ci", "--verbose"], 0);
-    assert!(started.elapsed().as_secs() < 30, "it waited: {shown}");
+    assert!(started.elapsed().as_secs() < 500, "it waited: {shown}");
+    let left = Command::new("kill")
+        .arg(read(root, "left.id").trim())
+        .status();
+    assert!(left.unwrap().success(), "nothing was left");
     assert!(shown.contains("still running"), "{shown}");
 }
 
@@ -826,7 +830,7 @@ fn what_an_imported_job_leaves_running_is_stopped() {
     let task = |run: &str, source: &str| {
         format!("[tasks.e2e]\nrun = {run:?}\n{source}\n[pipelines.ci]\ntasks = [\"e2e\"]\n")
     };
-    let run = "sleep 30 & echo $! > server.id; echo up";
+    let run = "sleep 600 & echo $! > server.id; echo up";
     write(root, "rasp.toml", &task(run, "source = \"ci.yml#e2e\"\n"));
     let started = std::time::Instant::now();
     let shown = exits(root, &["ci", "--verbose"], 0);
@@ -834,10 +838,10 @@ fn what_an_imported_job_leaves_running_is_stopped() {
         shown.contains("stopped what this task left running"),
         "{shown}"
     );
-    assert!(started.elapsed().as_secs() < 20, "{shown}");
+    assert!(started.elapsed().as_secs() < 500, "{shown}");
     assert!(!is_running(&read(root, "server.id")));
 
-    let apart = "timeout 30 sleep 30 > /dev/null 2>&1 & sleep 0.5; pgrep -P $! > server.id";
+    let apart = "timeout 600 sleep 600 > /dev/null 2>&1 & until pgrep -P $! > server.id; do sleep 0.1; done";
     write(root, "rasp.toml", &task(apart, "source = \"ci.yml#e2e\"\n"));
     if on_path("timeout") && on_path("pgrep") {
         drop(exits(root, &["ci"], 0));

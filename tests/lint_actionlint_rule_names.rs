@@ -2,6 +2,11 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::process::Command;
 
+#[path = "support/work.rs"]
+mod work;
+
+const MOST_SECONDS: u64 = 20;
+
 type Place = (u64, u64, u64, String);
 
 fn runs(workflow: &str) -> BTreeSet<Vec<Place>> {
@@ -25,18 +30,19 @@ fn repeated(workflow: &str, times: usize) -> BTreeSet<Vec<Place>> {
     assert!(git.success());
     (0..times)
         .map(|_| {
-            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-                .args([
-                    "lint",
-                    "--output-format",
-                    "json",
-                    ".github/workflows/main.yml",
-                ])
-                .current_dir(project.path())
-                .env("RASP_NO_CACHE", "1")
-                .env_remove("GITHUB_ACTIONS")
-                .output()
-                .unwrap();
+            let output = work::output(
+                MOST_SECONDS,
+                Command::new(env!("CARGO_BIN_EXE_rasp"))
+                    .args([
+                        "lint",
+                        "--output-format",
+                        "json",
+                        ".github/workflows/main.yml",
+                    ])
+                    .current_dir(project.path())
+                    .env("RASP_NO_CACHE", "1")
+                    .env_remove("GITHUB_ACTIONS"),
+            );
             let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
             let mut found: Vec<Place> = report["diagnostics"]
                 .as_array()
@@ -163,10 +169,8 @@ fn hundreds_of_old_actions_are_quick() {
     for _ in 0..1500 {
         text.push_str("      - uses: actions/checkout@v2\n");
     }
-    let start = std::time::Instant::now();
     let found = repeated(&text, 1);
     assert_eq!(found.first().unwrap().len(), 1500);
-    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
 
 #[test]
@@ -201,8 +205,6 @@ fn many_different_missing_workflows_are_quick() {
         )
         .unwrap();
     }
-    let start = std::time::Instant::now();
     let found = repeated(&text, 1);
     assert_eq!(found.first().unwrap().len(), 1500);
-    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }

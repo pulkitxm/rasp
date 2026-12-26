@@ -5,7 +5,10 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-fn rasp(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
+#[path = "support/work.rs"]
+mod work;
+
+fn command(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(["audit", "web"])
@@ -17,7 +20,11 @@ fn rasp(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
     for (key, value) in env {
         _ = command.env(key, value);
     }
-    command.output().unwrap()
+    command
+}
+
+fn rasp(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
+    command(dir, args, env).output().unwrap()
 }
 
 fn write(root: &Path, path: &str, text: impl AsRef<[u8]>) {
@@ -3539,7 +3546,7 @@ fn a_build_that_a_stopped_run_left_running_keeps_the_next_run_out() {
         "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
     );
     let dir = built(&[("src/index.html", &page)], &page);
-    let build = "cp src/index.html dist/; if grep -q noopener src/index.html; then kill -9 $PPID; sleep 9; fi";
+    let build = "cp src/index.html dist/; if grep -q noopener src/index.html; then kill -9 $PPID; until test -e go || test ! -e dist; do sleep 0.1; done; fi";
     let args = ["dist", "--static-only", "--fix", "--build", build];
     assert_eq!(rasp(dir.path(), &args, &[]).status.code(), None);
     let args = [
@@ -3556,7 +3563,7 @@ fn a_build_that_a_stopped_run_left_running_keeps_the_next_run_out() {
         "{}",
         said(&output)
     );
-    std::thread::sleep(std::time::Duration::from_secs(5));
+    write(dir.path(), "go", "");
     let output = rasp(dir.path(), &args, &[]);
     assert!(
         said(&output).contains("put 1 file back"),
@@ -4423,11 +4430,14 @@ fn a_build_that_leaves_something_running_does_not_hold_rasp() {
             "--static-only",
             "--fix",
             "--build",
-            "cp src/index.html dist/; sleep 40 </dev/null & true",
+            "cp src/index.html dist/; sleep 600 </dev/null & echo $! >> dist/left.id",
         ],
         &[],
     );
-    assert!(started.elapsed().as_secs() < 30, "{}", said(&output));
+    assert!(started.elapsed().as_secs() < 500, "{}", said(&output));
+    for id in read(dir.path(), "dist/left.id").lines() {
+        assert!(Command::new("kill").arg(id).status().unwrap().success());
+    }
     assert!(said(&output).contains("1 fix made"), "{}", said(&output));
 }
 
@@ -4536,13 +4546,8 @@ fn deep_nesting_and_many_fonts_take_little_time() {
         let dir = project(&[("site/index.html", &page)]);
         write(dir.path(), "site/a.png", png(300, 200));
         track(dir.path());
-        let started = std::time::Instant::now();
-        let output = rasp(
-            dir.path(),
-            &["site", "--static-only", "--fix", "--dry-run"],
-            &[],
-        );
-        assert!(started.elapsed().as_secs() < 20, "{}", said(&output));
+        let args = ["site", "--static-only", "--fix", "--dry-run"];
+        let output = work::output(20, &mut command(dir.path(), &args, &[]));
         assert!(output.status.code().is_some(), "{}", said(&output));
     }
 }

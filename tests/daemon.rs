@@ -695,33 +695,49 @@ fn stop_says_when_a_daemon_does_not_react() {
     assert!(stopped.stdout.contains("stops soon"), "{stopped:?}");
 }
 
+fn frozen_run_of(daemon: &str) -> Option<nix::unistd::Pid> {
+    use nix::sys::signal::{Signal, kill};
+
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(20) {
+        let children = Command::new("pgrep").args(["-P", daemon]).output().unwrap();
+        let children = String::from_utf8(children.stdout).unwrap();
+        let child = children.lines().next().and_then(|id| id.parse().ok());
+        if let Some(child) = child.map(nix::unistd::Pid::from_raw)
+            && kill(child, Signal::SIGSTOP).is_ok()
+        {
+            return Some(child);
+        }
+    }
+    None
+}
+
 #[test]
 fn stop_does_not_wait_for_a_run_in_the_background() {
     let project = Project::new();
-    for name in 0..40 {
-        project.write(
-            &format!("big{name}.ts"),
-            &"export const a = 1;\n".repeat(45_000),
-        );
-    }
-    let slow = ["check", "--rule", "no-comments", "--rule", "secrets"];
-    let begun = Instant::now();
-    drop(project.cold(&slow));
-    let whole = begun.elapsed();
-    project.warm_up(&["check"]);
-    let mut client = project.command(&slow).spawn().unwrap();
-    std::thread::sleep(whole / 8);
-    client.kill().unwrap();
-    _ = client.wait().unwrap();
-    std::thread::sleep(whole / 8);
-    let begun = Instant::now();
-    let stopped = project.warm(&["daemon", "stop"]);
-    assert_eq!(
-        stopped.stdout,
-        "stopped the daemon of this project\nAsked the daemon in TIME\n"
-    );
-    assert!(begun.elapsed() < whole / 2, "{:?}", begun.elapsed());
-    assert!(project.status().is_null());
+    let mut answers = Vec::new();
+    let is_stopped = (0..4).any(|round| {
+        for name in 0..40 {
+            project.write(
+                &format!("big{name}.ts"),
+                &format!("export const a = {round};\n").repeat(45_000),
+            );
+        }
+        project.warm_up(&["check"]);
+        let daemon = project.status()["pid"].to_string();
+        drop(project.warm(&["check", "--rule", "no-comments", "--rule", "secrets"]));
+        let Some(run) = frozen_run_of(&daemon) else {
+            answers.push("no run in the background".to_owned());
+            return false;
+        };
+        let stopped = project.warm(&["daemon", "stop"]).stdout;
+        _ = nix::sys::signal::kill(run, nix::sys::signal::Signal::SIGCONT);
+        let is_stopped =
+            stopped == "stopped the daemon of this project\nAsked the daemon in TIME\n";
+        answers.push(stopped);
+        is_stopped && project.status().is_null()
+    });
+    assert!(is_stopped, "{answers:?}");
 }
 
 #[cfg(target_os = "linux")]

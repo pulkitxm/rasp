@@ -1,6 +1,8 @@
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+
+#[path = "support/work.rs"]
+mod work;
 
 fn check(dir: &Path, format: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -1514,23 +1516,13 @@ fn a_file_full_of_key_starts_is_checked_in_time() {
         format!("{}\n{}", header(""), (lines.join("\n") + "\n").repeat(500)),
     )
     .unwrap();
-    let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["check", "--rule", "secrets", "--quiet"])
-        .current_dir(dir.path())
-        .env("RASP_NO_CACHE", "1")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let start = Instant::now();
-    while run.try_wait().unwrap().is_none() {
-        if start.elapsed() > Duration::from_secs(40) {
-            run.kill().unwrap();
-            assert!(!run.wait().unwrap().success());
-            panic!("the check did not end in 40 seconds");
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    drop(work::output(
+        40,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["check", "--rule", "secrets", "--quiet"])
+            .current_dir(dir.path())
+            .env("RASP_NO_CACHE", "1"),
+    ));
 }
 
 #[test]

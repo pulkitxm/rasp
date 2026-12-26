@@ -1,6 +1,9 @@
 use std::fmt;
 
 pub mod buf;
+#[cfg(test)]
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
 pub mod hcl;
 pub mod limit;
 pub mod proto;

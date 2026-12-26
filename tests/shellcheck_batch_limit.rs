@@ -3,7 +3,6 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 #[path = "support/time_limit.rs"]
 mod time_limit;
@@ -127,7 +126,7 @@ const EMBEDDED: &str = r#"#!/bin/sh
 found=
 for file in "$@"; do
   case "$file" in -*|json) continue ;; esac
-  if grep -q SLOW "$file"; then sleep 30; fi
+  if grep -q SLOW "$file"; then sleep 600; fi
   if grep -q UNQUOTED "$file"; then
     found="$found,{\"file\":\"$file\",\"line\":2,\"column\":6,\"level\":\"info\",\"code\":2086,\"message\":\"quote it\"}"
   fi
@@ -136,14 +135,14 @@ echo "[${found#,}]"
 exit 1
 "#;
 
-#[test]
-fn a_stopped_embedded_script_keeps_the_findings_of_the_others() {
+fn lint_embedded(limit: u64) -> serde_json::Value {
+    let limits = format!("[limits]\ntimeout = {limit}\n");
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     let workflow = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo SLOW\n      - run: echo UNQUOTED\n";
     for (rel, text) in [
         (".git/HEAD", ""),
-        ("rasp.toml", "[limits]\ntimeout = 1\n"),
+        ("rasp.toml", limits.as_str()),
         (
             "Dockerfile",
             "FROM alpine:3.20\nRUN echo SLOW\nWORKDIR /app\nRUN echo UNQUOTED\n",
@@ -160,7 +159,14 @@ fn a_stopped_embedded_script_keeps_the_findings_of_the_others() {
     std::fs::write(&shellcheck, EMBEDDED).unwrap_or_else(|error| panic!("{error}"));
     std::fs::set_permissions(&shellcheck, std::fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|error| panic!("{error}"));
-    let value = lint(root, &shellcheck, &tools.path().join("cache"));
+    lint(root, &shellcheck, &tools.path().join("cache"))
+}
+
+#[test]
+fn a_stopped_embedded_script_keeps_the_findings_of_the_others() {
+    let (limit, value) = time_limit::enough(4, lint_embedded, |value, _| {
+        value["diagnostics"].as_array().map_or(0, Vec::len) < 2
+    });
     let mut found: Vec<(&str, &str)> =
         value["diagnostics"]
             .as_array()
@@ -194,7 +200,7 @@ fn a_stopped_embedded_script_keeps_the_findings_of_the_others() {
     assert_eq!(
         failed,
         [(".github/workflows/ci.yml", 6), ("Dockerfile", 2)].map(|(file, line)| format!(
-            "shellcheck could not lint {file}: shellcheck timed out after 1s on the script at line {line}"
+            "shellcheck could not lint {file}: shellcheck timed out after {limit}s on the script at line {line}"
         )),
         "{value}"
     );
@@ -233,12 +239,15 @@ fn lint_steps(count: usize, script: &str) -> serde_json::Value {
 #[test]
 fn a_shellcheck_that_always_hangs_or_fails_is_given_up_soon() {
     for (script, reason) in [
-        ("#!/bin/sh\nsleep 30\n", "timed out"),
-        ("#!/bin/sh\necho broken >&2\nexit 127\n", "broken"),
+        ("sleep 600", "timed out"),
+        ("echo broken >&2\nexit 127", "broken"),
     ] {
-        let started = Instant::now();
-        let value = lint_steps(200, script);
-        assert!(started.elapsed() < Duration::from_secs(25), "{value}");
+        let calls = tempfile::NamedTempFile::new().unwrap_or_else(|error| panic!("{error}"));
+        let path = calls.path().display();
+        let value = lint_steps(200, &format!("#!/bin/sh\necho >> '{path}'\n{script}\n"));
+        let calls = std::fs::read_to_string(calls.path()).unwrap_or_else(|error| panic!("{error}"));
+        let calls = calls.lines().count();
+        assert!((1..=16).contains(&calls), "{calls} calls: {value}");
         assert_eq!(value["summary"]["complete"], false, "{value}");
         let failed = value["failed"].as_array().map_or(0, Vec::len);
         assert!((1..=16).contains(&failed), "{failed}: {value}");

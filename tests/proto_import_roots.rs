@@ -1,6 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "support/work.rs"]
+mod work;
+
+const MOST_SECONDS: u64 = 60;
+
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap().join("a project");
@@ -14,14 +19,15 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn lint(root: &Path, args: &[&str]) -> (Option<i32>, Vec<String>, Vec<String>) {
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--output-format", "json"])
-        .args(args)
-        .env("RASP_NO_CACHE", "1")
-        .env_remove("GITHUB_ACTIONS")
-        .current_dir(root)
-        .output()
-        .unwrap();
+    let output = work::output(
+        MOST_SECONDS,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "json"])
+            .args(args)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .current_dir(root),
+    );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)));
     let mut found: Vec<String> = report["diagnostics"]
@@ -1479,9 +1485,7 @@ fn a_circle_beside_many_errors_is_settled_quickly() {
         files.push((format!("u{at}.proto"), part("p", &imports, &message)));
     }
     let (_dir, root) = written(&files);
-    let started = std::time::Instant::now();
     let (_, found, failed) = lint(&root, &["."]);
-    assert!(started.elapsed().as_secs() < 60);
     assert_eq!(named(&found, "COMPILE").len(), 150 * 40 + 1);
     assert_eq!(failed, Vec::<String>::new());
 }

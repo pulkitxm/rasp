@@ -2,11 +2,13 @@
 
 use std::fmt::Write as _;
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use rasp_ci::Checked;
 use rasp_ci::actions::lint;
 use rasp_ci::shell::NoShellLinter;
+
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
 
 const STACK: usize = 2 * 1024 * 1024;
 
@@ -51,14 +53,6 @@ fn condition(expression: &str) -> String {
     format!(
         "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n        if: {expression}\n"
     )
-}
-
-fn within(limit: Duration, source: &str) -> Vec<String> {
-    let started = Instant::now();
-    let found = messages(source);
-    let taken = started.elapsed();
-    assert!(taken < limit, "took {taken:?}");
-    found
 }
 
 #[test]
@@ -154,50 +148,60 @@ fn a_flat_condition_is_not_nested() {
 
 #[test]
 fn a_list_shared_by_many_rows_is_not_copied() {
-    let list: Vec<String> = (0..50_000).map(|n| n.to_string()).collect();
-    let mut rows = format!("        r0: &list [{}]\n", list.join(","));
-    for row in 1..10_000 {
-        writeln!(rows, "        r{row}: *list").unwrap();
-    }
-    let found = within(Duration::from_secs(20), &matrix(&rows));
-    assert_eq!(found, Vec::<String>::new());
+    let source = |count: usize| {
+        let list: Vec<String> = (0..5 * count).map(|n| n.to_string()).collect();
+        let mut rows = format!("        r0: &list [{}]\n", list.join(","));
+        for row in 1..count {
+            writeln!(rows, "        r{row}: *list").unwrap();
+        }
+        matrix(&rows)
+    };
+    growth::in_a_straight_line("a shared list", 10_000, source, |source| {
+        assert_eq!(messages(source), Vec::<String>::new());
+    });
 }
 
 #[test]
 fn a_long_row_is_checked_in_linear_time() {
-    let values: Vec<String> = (0..60_000).map(|n| format!("v{n}")).collect();
-    let list = values.join(",");
-    let excluded: Vec<String> = values
-        .iter()
-        .map(|value| format!("{{v: {value}}}"))
-        .collect();
-    let rows = format!(
-        "        v: [{list},v7]\n        exclude: [{}]\n",
-        excluded.join(",")
-    );
-    let found = within(Duration::from_secs(20), &matrix(&rows));
-    assert_eq!(found.len(), 1);
-    assert!(
-        found
+    let source = |count| {
+        let values: Vec<String> = (0..count).map(|n| format!("v{n}")).collect();
+        let excluded: Vec<String> = values
             .iter()
-            .all(|m| m.starts_with("duplicate value \"v7\""))
-    );
+            .map(|value| format!("{{v: {value}}}"))
+            .collect();
+        matrix(&format!(
+            "        v: [{},v7]\n        exclude: [{}]\n",
+            values.join(","),
+            excluded.join(",")
+        ))
+    };
+    growth::in_a_straight_line("a long row", 60_000, source, |source| {
+        let found = messages(source);
+        assert_eq!(found.len(), 1);
+        assert!(
+            found
+                .iter()
+                .all(|m| m.starts_with("duplicate value \"v7\""))
+        );
+    });
 }
 
 #[test]
 fn a_long_text_used_many_times_is_not_copied() {
-    let mut env = format!("env:\n  A: &text \"{}\"\n", "x".repeat(500_000));
-    for name in 0..30_000 {
-        writeln!(env, "  V{name}: *text").unwrap();
-    }
-    let found = within(
-        Duration::from_secs(20),
-        &format!("{env}{}", condition("true || github.ref")),
-    );
-    assert!(
-        found.len() <= 1 && found.iter().all(|m| m.contains("too large")),
-        "{found:?}"
-    );
+    let source = |count: usize| {
+        let mut env = format!("env:\n  A: &text \"{}\"\n", "x".repeat(16 * count));
+        for name in 0..count {
+            writeln!(env, "  V{name}: *text").unwrap();
+        }
+        format!("{env}{}", condition("true || github.ref"))
+    };
+    growth::in_a_straight_line("a shared text", 30_000, source, |source| {
+        let found = messages(source);
+        assert!(
+            found.len() <= 1 && found.iter().all(|m| m.contains("too large")),
+            "{found:?}"
+        );
+    });
 }
 
 fn names(count: usize) -> String {
@@ -250,30 +254,41 @@ fn a_wrong_output_used_many_times_is_reported_every_time() {
 
 #[test]
 fn long_lists_on_one_line_are_checked_in_linear_time() {
-    let limit = Duration::from_secs(20);
     let steps = "    steps:\n      - run: make\n";
     let job = format!("jobs:\n  a:\n    runs-on: ubuntu-latest\n{steps}");
-    let list = names(20_000);
-    let found = within(limit, &format!("on: [{list}]\n{job}"));
-    assert_eq!(found.len(), 20_000);
-    let found = within(
-        limit,
-        &format!("on: push\njobs:\n  a:\n    needs: [{list}]\n    runs-on: ubuntu-latest\n{steps}"),
-    );
-    assert_eq!(found.len(), 20_000);
-    let row = format!("        v: [{}]\n", vec!["1"; 20_000].join(","));
-    let found = within(limit, &matrix(&row));
-    assert_eq!(found.len(), 19_999);
-    assert_complete(&found);
+    let events = |count| format!("on: [{}]\n{job}", names(count));
+    let needs = |count| {
+        format!(
+            "on: push\njobs:\n  a:\n    needs: [{}]\n    runs-on: ubuntu-latest\n{steps}",
+            names(count)
+        )
+    };
+    let row = |count| matrix(&format!("        v: [{}]\n", vec!["1"; count].join(",")));
+    for (name, source, few) in [
+        ("events", &events as &dyn Fn(usize) -> String, 0),
+        ("needs", &needs, 0),
+        ("a row", &row, 1),
+    ] {
+        let source = |count| (count, source(count));
+        growth::in_a_straight_line(name, 20_000, source, |(count, source)| {
+            let found = messages(source);
+            assert_eq!(found.len(), count - few);
+            assert_complete(&found);
+        });
+    }
 }
 
 #[test]
 fn json_with_many_different_objects_is_typed_in_linear_time() {
-    let objects: Vec<String> = (0..10_000)
-        .map(|index| format!("{{\"a{index}\":1}}"))
-        .collect();
-    let source = condition(&format!("${{{{ fromJSON('[{}]').x }}}}", objects.join(",")));
-    assert_complete(&within(Duration::from_secs(20), &source));
+    let source = |count| {
+        let objects: Vec<String> = (0..count)
+            .map(|index| format!("{{\"a{index}\":1}}"))
+            .collect();
+        condition(&format!("${{{{ fromJSON('[{}]').x }}}}", objects.join(",")))
+    };
+    growth::in_a_straight_line("objects", 10_000, source, |source| {
+        assert_complete(&messages(source));
+    });
 }
 
 #[test]

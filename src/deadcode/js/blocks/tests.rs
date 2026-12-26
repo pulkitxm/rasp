@@ -180,7 +180,13 @@ fn a_script_in_a_comment_is_not_read() {
 
 #[test]
 fn marks_that_never_close_take_little_work() {
-    let started = std::time::Instant::now();
+    let line = |name: &str, mark: &str, count: usize, run: &dyn Fn(&str)| {
+        run(&mark.repeat(30_000));
+        let text = |count| mark.repeat(count);
+        crate::growth::in_a_straight_line(&format!("{name} {mark:?}"), count, text, |text| {
+            run(text);
+        });
+    };
     for mark in [
         "<script ",
         "<script a=\"",
@@ -199,20 +205,22 @@ fn marks_that_never_close_take_little_work() {
         "\n<a",
     ] {
         for name in ["a.vue", "a.astro"] {
-            drop(read(name, &mark.repeat(30_000)));
-            drop(read(name, &format!("<script {}", mark.repeat(30_000))));
+            line(name, mark, 10_000, &|text| drop(read(name, text)));
+            line(name, mark, 10_000, &|text| {
+                drop(read(name, &format!("<script {text}")));
+            });
         }
-        drop(super::super::html::page(&mark.repeat(30_000)));
+        line("a page", mark, 10_000, &|text| {
+            drop(super::super::html::page(text));
+        });
     }
-    let prose = "import it (see below) in the entry file.\n\n".repeat(20_000);
-    assert_eq!(read("a.mdx", &prose).broken, None);
-    let open = "export const a = (\n\n".repeat(20_000);
-    assert!(read("a.mdx", &open).broken.is_some());
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(60),
-        "{:?}",
-        started.elapsed()
-    );
+    let prose = "import it (see below) in the entry file.\n\n";
+    line("a.mdx", prose, 20_000, &|text| {
+        assert_eq!(read("a.mdx", text).broken, None);
+    });
+    line("a.mdx", "export const a = (\n\n", 20_000, &|text| {
+        assert!(read("a.mdx", text).broken.is_some());
+    });
 }
 
 #[test]

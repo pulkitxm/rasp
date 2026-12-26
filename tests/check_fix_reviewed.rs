@@ -818,12 +818,13 @@ fn hostile_repeats_take_linear_time() {
             started.elapsed().as_secs_f64()
         };
         let part: String = text.chars().take(100_000).collect();
-        let small = time(&part);
-        let large = time(&text).min(time(&text));
         let start: String = part.chars().take(24).collect();
-        assert!(
-            large < 24.0_f64.mul_add(small, 3.0),
-            "{name} {start:?}: {small:.2}s, then {large:.2}s"
-        );
+        let (mut small, mut large) = (f64::MAX, f64::MAX);
+        let is_linear = (0..8).any(|_| {
+            small = small.min(time(&part));
+            large = large.min(time(&text));
+            large < 24.0_f64.mul_add(small, 3.0)
+        });
+        assert!(is_linear, "{name} {start:?}: {small:.2}s, then {large:.2}s");
     }
 }

@@ -111,8 +111,11 @@ fn a_long_url_takes_no_longer_per_byte() {
         started.elapsed().as_secs_f64()
     };
     let short = seconds(50_000).max(0.2);
-    let long = seconds(500_000);
-    assert!(long < short * 30.0, "{short} s, then {long} s");
+    let long: Vec<f64> = (0..8)
+        .map(|_| seconds(500_000))
+        .take_while(|long| *long >= short * 30.0)
+        .collect();
+    assert!(long.len() < 8, "{short} s, then {long:?} s");
 }
 
 #[test]

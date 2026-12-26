@@ -5,6 +5,9 @@ use std::time::Instant;
 
 use rasp_infra::tflint::{Report, lint};
 
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
+
 type Outcome = Result<(), Box<dyn Error>>;
 
 const VERSION: &str = "terraform {\n  required_version = \">= 1\"\n}\n";
@@ -608,28 +611,34 @@ fn circles_after_a_long_chain_are_found_where_tflint_finds_them() -> Outcome {
 }
 
 #[test]
-fn many_calls_that_need_a_wrong_local_are_quick() -> Outcome {
-    let mut text = String::from("locals {\n");
-    for at in 0..4000 {
-        _ = writeln!(text, "  c{at} = local.c{}", at + 1);
-    }
-    text.push_str("  c4000 = var.gone\n}\n");
-    for at in 0..2000 {
-        _ = writeln!(
-            text,
-            "module \"m{at}\" {{\n  source = \"./child\"\n  x = local.c{at}\n}}"
+fn many_calls_that_need_a_wrong_local_are_quick() {
+    let input = |count: usize| {
+        let mut text = String::from("locals {\n");
+        for at in 0..2 * count {
+            _ = writeln!(text, "  c{at} = local.c{}", at + 1);
+        }
+        _ = writeln!(text, "  c{} = var.gone\n}}", 2 * count);
+        for at in 0..count {
+            _ = writeln!(
+                text,
+                "module \"m{at}\" {{\n  source = \"./child\"\n  x = local.c{at}\n}}"
+            );
+        }
+        let files: [(&str, &[u8]); 2] = [
+            ("main.tf", text.as_bytes()),
+            ("child/main.tf", b"variable \"x\" {}\n"),
+        ];
+        let root = directory(&format!("wrong_locals_{count}"), &files);
+        (count, root.map_err(|error| error.to_string()))
+    };
+    growth::in_a_straight_line("calls", 2000, input, |(count, root)| {
+        let found = root.as_ref().map(|root| errors(root, ".").ok());
+        let line = 2 * count + 2;
+        let start = format!("main.tf:{line}:");
+        let end = " the variable `gone` is not declared";
+        assert!(
+            matches!(&found, Ok(Some(found)) if matches!(found.as_slice(), [one] if one.starts_with(&start) && one.ends_with(end))),
+            "{found:?}"
         );
-    }
-    let files: [(&str, &[u8]); 2] = [
-        ("main.tf", text.as_bytes()),
-        ("child/main.tf", b"variable \"x\" {}\n"),
-    ];
-    let start = Instant::now();
-    let found = errors(&directory("wrong_locals", &files)?, ".")?;
-    assert_eq!(
-        found,
-        ["main.tf:4002:11 the variable `gone` is not declared"]
-    );
-    assert!(start.elapsed().as_secs() < 15, "{:?}", start.elapsed());
-    Ok(())
+    });
 }

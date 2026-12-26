@@ -1,10 +1,12 @@
+use std::collections::HashSet;
+
 use super::super::ast::{Image, Kind};
 use super::{Reports, Sources, unquoted};
 
 const TARGET_PLATFORMS: [&str; 2] = ["$TARGETPLATFORM", "${TARGETPLATFORM}"];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
-    let mut aliases: Vec<&str> = Vec::new();
+    let mut aliases = HashSet::new();
     for stage in sources.stages {
         let image = stage.image;
         for rule in image_rules(image, &aliases, &sources.config.trusted_registries) {
@@ -23,10 +25,10 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
     }
 }
 
-fn image_rules(image: &Image, aliases: &[&str], trusted: &[String]) -> Vec<&'static str> {
+fn image_rules(image: &Image, aliases: &HashSet<&str>, trusted: &[String]) -> Vec<&'static str> {
     let mut rules = Vec::new();
     let name = unquoted(&image.name);
-    let earlier = aliases.contains(&image.name.as_str());
+    let earlier = aliases.contains(image.name.as_str());
     let scratch = image.name == "scratch";
     if image.tag.is_none()
         && image.digest.is_none()
@@ -40,7 +42,7 @@ fn image_rules(image: &Image, aliases: &[&str], trusted: &[String]) -> Vec<&'sta
         rules.push("DL3007");
     }
     if let Some(alias) = image.alias.as_deref() {
-        if aliases.contains(&alias) {
+        if aliases.contains(alias) {
             rules.push("DL3024");
         }
         if matches!(alias, "context" | "scratch") {
@@ -65,8 +67,8 @@ fn image_rules(image: &Image, aliases: &[&str], trusted: &[String]) -> Vec<&'sta
     rules
 }
 
-fn names_earlier(name: &str, aliases: &[&str]) -> bool {
-    if aliases.contains(&name) {
+fn names_earlier(name: &str, aliases: &HashSet<&str>) -> bool {
+    if aliases.contains(name) {
         return true;
     }
     if !name.contains('$') {

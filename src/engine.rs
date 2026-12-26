@@ -2798,24 +2798,20 @@ mod tests {
 
     #[test]
     fn many_findings_on_one_long_line_take_little_time() {
-        let text = "let word = 1; ".repeat(60_000);
-        let found = (0..50_000)
-            .map(|at| {
-                (
-                    "typos".to_owned(),
-                    Severity::Error,
-                    Finding::new(16 * at, 16 * at + 3, String::new()),
-                )
-            })
-            .collect();
-        let started = std::time::Instant::now();
-        let diagnostics = super::to_diagnostics("a.js", &text, found);
-        assert_eq!(diagnostics.len(), 50_000);
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(10),
-            "{:?}",
-            started.elapsed()
-        );
+        let text = |count: usize| (count, "let word = 1; ".repeat(2 * count));
+        crate::growth::in_a_straight_line("findings", 50_000, text, |(count, text)| {
+            let found = (0..*count)
+                .map(|at| {
+                    (
+                        "typos".to_owned(),
+                        Severity::Error,
+                        Finding::new(16 * at, 16 * at + 3, String::new()),
+                    )
+                })
+                .collect();
+            let diagnostics = super::to_diagnostics("a.js", text, found);
+            assert_eq!(diagnostics.len(), *count);
+        });
     }
 
     #[test]

@@ -3,6 +3,9 @@
 use rasp_rustfmt::{Channel, Config, format};
 use std::collections::BTreeSet;
 
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
+
 fn formatted(text: &str) -> String {
     format(text, &Config::default()).unwrap()
 }
@@ -460,18 +463,22 @@ fn an_index_after_a_dot_is_not_a_float() {
 
 #[test]
 fn many_commas_and_semicolons_end_soon() {
-    let commas = format!(
-        "fn f() {{\n    m! {{ return < {} }}\n}}\n",
-        "A, ".repeat(20_000)
-    );
-    let semicolons = format!(
-        "fn f() {{\n    for a in b {{}}\n{}}}\n",
-        "    if c {d()};\n".repeat(20_000)
-    );
-    let start = std::time::Instant::now();
-    drop(format(&commas, &Config::default()));
-    drop(format(&semicolons, &Config::default()));
-    assert!(start.elapsed().as_secs() < 15);
+    let commas = |count| {
+        let commas = "A, ".repeat(count);
+        format!("fn f() {{\n    m! {{ return < {commas} }}\n}}\n")
+    };
+    let semicolons = |count| {
+        let semicolons = "    if c {d()};\n".repeat(count);
+        format!("fn f() {{\n    for a in b {{}}\n{semicolons}}}\n")
+    };
+    for (name, text) in [
+        ("commas", &commas as &dyn Fn(usize) -> String),
+        ("semicolons", &semicolons),
+    ] {
+        growth::in_a_straight_line(name, 20_000, text, |text| {
+            drop(format(text, &Config::default()));
+        });
+    }
 }
 
 fn nightly(options: &str) -> Config {

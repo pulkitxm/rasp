@@ -8,6 +8,9 @@ use rasp_ruby::parse::{Parsed, parse};
 use rasp_ruby::runner::{Error, Outcome, Request, run};
 use rasp_ruby::source::Source;
 
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
+
 fn try_correct(config: &str, text: &str) -> Result<Outcome, Error> {
     let options = ConfigOptions {
         config: Some(
@@ -357,11 +360,13 @@ fn rejected_constructs_around_1000_levels_are_all_listed() {
 
 #[test]
 fn a_long_list_of_data_takes_no_square_time() {
-    let pairs: String = (0..40_000).map(|key| format!("  a{key}: 1,\n")).collect();
-    let source = Source::new("a.rb", format!("x = {{\n{pairs}}}\n"));
-    let begin = Instant::now();
-    assert!(parse(&source, 34).is_valid());
-    assert!(begin.elapsed() < Duration::from_secs(10));
+    let source = |count: usize| {
+        let pairs: String = (0..count).map(|key| format!("  a{key}: 1,\n")).collect();
+        Source::new("a.rb", format!("x = {{\n{pairs}}}\n"))
+    };
+    growth::in_a_straight_line("pairs", 40_000, source, |source| {
+        assert!(parse(source, 34).is_valid());
+    });
 }
 
 #[test]

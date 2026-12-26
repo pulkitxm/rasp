@@ -1,6 +1,10 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
+#[path = "support/work.rs"]
+mod work;
+
+const MOST_SECONDS: u64 = 10;
 const WIDE: &str = "void main() {\n  callOfSomeFunction(argumentNumberOne, argumentNumberTwo, argumentNumberThree);\n}\n";
 const WITHOUT_SDK: i32 = 2;
 const PACKAGES: &str = ".dart_tool/package_config.json";
@@ -14,14 +18,15 @@ fn write(root: &Path, files: &[(&str, &str)]) {
 }
 
 fn rasp(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(args)
-        .current_dir(root)
-        .env("RASP_CACHE_DIR", root.join("../cache"))
-        .env("PATH", "")
-        .env_remove("RASP_DART")
-        .output()
-        .unwrap()
+    work::output(
+        MOST_SECONDS,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(root)
+            .env("RASP_CACHE_DIR", root.join("../cache"))
+            .env("PATH", "")
+            .env_remove("RASP_DART"),
+    )
 }
 
 fn said(output: &Output) -> String {
@@ -117,12 +122,10 @@ fn deeply_nested_types_take_no_time() {
         ("lib/a.dart", &source),
     ]);
     let root = dir.path().join("my app");
-    let start = std::time::Instant::now();
     for (args, code) in [(["fmt"], 0), (["lint"], WITHOUT_SDK)] {
         let output = rasp(&root, &args);
         assert_eq!(output.status.code(), Some(code), "{}", said(&output));
     }
-    assert!(start.elapsed().as_secs() < 20);
     let formatted = std::fs::read_to_string(root.join("lib/a.dart")).unwrap();
     assert_ne!(formatted, source);
     let plain = |text: &str| text.split_whitespace().collect::<String>();
@@ -155,12 +158,10 @@ fn types_that_repeat_themselves_take_no_time() {
         ),
         ("lib/a.dart", &source),
     ]);
-    let start = std::time::Instant::now();
     let output = rasp(&dir.path().join("my app"), &["lint", "--no-cache"]);
     let text = said(&output);
     assert_eq!(output.status.code(), Some(WITHOUT_SDK), "{text}");
     assert!(text.contains("`type_init_formals`"), "{text}");
-    assert!(start.elapsed().as_secs() < 10);
 }
 
 #[test]

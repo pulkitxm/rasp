@@ -1,5 +1,6 @@
 use super::{Definition, Source};
 use rustc_hash::FxHashSet;
+use std::collections::VecDeque;
 use std::ops::Range;
 
 #[derive(Debug, Default)]
@@ -20,14 +21,26 @@ impl<'a> Source<'a> {
     pub(super) fn lists(&self) -> Lists<'a> {
         let users = self.users();
         let mut lists = Lists::default();
-        let mut queue: Vec<usize> = (0..self.definitions.len()).collect();
-        while let Some(definition) = queue.pop().and_then(|index| self.definitions.get(index)) {
+        let mut queue: VecDeque<usize> = (0..self.definitions.len()).collect();
+        let mut is_waiting = vec![true; self.definitions.len()];
+        while let Some(index) = queue.pop_front() {
+            let Some(definition) = self.definitions.get(index) else {
+                continue;
+            };
+            if let Some(waits) = is_waiting.get_mut(index) {
+                *waits = false;
+            }
             let found = self.search(definition.body.clone(), Some(definition), &lists);
             let is_new = (found.a_comma || found.a_list) && lists.names.insert(definition.name)
                 || found.a_parameter && lists.showing_arguments.insert(definition.name);
             if is_new {
-                queue.extend(users.get(definition.name).into_iter().flatten());
-                queue.extend(self.named(definition.name).map(|(index, _)| index));
+                let users = users.get(definition.name).into_iter().flatten().copied();
+                let same = self.named(definition.name).map(|(index, _)| index);
+                queue.extend(users.chain(same).filter(|&index| {
+                    is_waiting
+                        .get_mut(index)
+                        .is_some_and(|waits| !std::mem::replace(waits, true))
+                }));
             }
         }
         lists.is_one_passed = !lists.names.is_empty() && self.passes_a_list(&lists);

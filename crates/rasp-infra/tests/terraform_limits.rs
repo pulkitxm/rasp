@@ -1,3 +1,5 @@
+#[path = "../../../tests/support/growth.rs"]
+mod growth;
 mod terraform_inputs;
 
 use std::error::Error;
@@ -12,6 +14,7 @@ type Outcome = Result<(), Box<dyn Error>>;
 
 const STACK: usize = 1 << 20;
 const SLACK: Duration = Duration::from_millis(1500);
+const TRIES: usize = 8;
 
 fn small<T: Send>(work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
     std::thread::scope(|scope| {
@@ -239,6 +242,21 @@ fn plugin() -> &'static str {
     "plugin \"terraform\" {\n  enabled = true\n  preset = \"all\"\n}\n"
 }
 
+#[cfg(test)]
+fn in_time(name: &str, limit: Duration, slow: &[&str], work: impl Fn()) {
+    let mut tries = Vec::new();
+    for _ in 0..TRIES {
+        let start = Instant::now();
+        let over = within(Some(limit), &work).err().map(|over| over.path);
+        let time = start.elapsed();
+        if time < limit + SLACK && over.as_deref().is_none_or(|path| slow.contains(&path)) {
+            return;
+        }
+        tries.push((time, over));
+    }
+    panic!("{name} with a limit of {limit:?}: {tries:?}");
+}
+
 #[test]
 fn every_input_ends_soon_after_the_limit() -> Outcome {
     let time = Duration::from_millis(30);
@@ -247,44 +265,37 @@ fn every_input_ends_soon_after_the_limit() -> Outcome {
             &format!("clock {name}"),
             &[(path, &text), ("m/a.tf", "variable \"x\" {}\n")],
         )?;
-        let start = Instant::now();
-        _ = within(Some(time), || format(&text));
-        let formatted = start.elapsed();
-        let start = Instant::now();
+        in_time(name, time, &[""], || drop(format(&text)));
         let config = Some((Path::new("c.hcl"), plugin()));
-        let result = within(Some(time), || lint(&root, &[PathBuf::new()], config));
-        let linted = start.elapsed();
-        assert!(formatted < time + SLACK, "{name}: {formatted:?}");
-        assert!(linted < time + SLACK, "{name}: {linted:?}");
-        if let Err(exceeded) = result {
-            assert!(
-                [path, "c.hcl"].contains(&exceeded.path.as_str()),
-                "{name}: {exceeded}"
-            );
-        }
+        in_time(name, time, &[path, "c.hcl"], || {
+            drop(lint(&root, &[PathBuf::new()], config));
+        });
     }
     Ok(())
 }
 
 #[test]
 fn long_files_take_linear_time() -> Outcome {
-    for (name, path, text) in terraform_inputs::hostile(400_000) {
+    for (at, (name, path, _)) in terraform_inputs::hostile(1).into_iter().enumerate() {
         if matches!(name, "nested loops" | "faulty module calls") {
             continue;
         }
-        let root = directory(
-            &format!("long {name}"),
-            &[(path, &text), ("m/a.tf", "variable \"x\" {}\n")],
-        )?;
-        let start = Instant::now();
-        _ = format(&text);
-        let config = Some((Path::new("c.hcl"), plugin()));
-        _ = lint(&root, &[PathBuf::new()], config)?;
-        assert!(
-            start.elapsed().as_secs() < 60,
-            "{name}: {:?}",
-            start.elapsed()
-        );
+        let input = |size| {
+            let (_, _, text) = terraform_inputs::hostile(size).swap_remove(at);
+            let files = [(path, text.as_str()), ("m/a.tf", "variable \"x\" {}\n")];
+            directory(&format!("long {name} {size}"), &files).map(|root| (text, root))
+        };
+        let read = |input: &std::io::Result<(String, PathBuf)>| -> Outcome {
+            let (text, root) = input.as_ref().map_err(ToString::to_string)?;
+            _ = format(text);
+            let config = Some((Path::new("c.hcl"), plugin()));
+            _ = lint(root, &[PathBuf::new()], config)?;
+            Ok(())
+        };
+        read(&input(400_000))?;
+        growth::in_a_straight_line(name, 100_000, input, |input| {
+            assert!(read(input).is_ok(), "{name}");
+        });
     }
     Ok(())
 }

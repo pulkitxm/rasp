@@ -2,9 +2,11 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 #[cfg(unix)]
-use std::process::Stdio;
+#[path = "support/time_limit.rs"]
+mod time_limit;
 #[cfg(unix)]
-use std::time::{Duration, Instant};
+#[path = "support/work.rs"]
+mod work;
 
 const QUIET: &str = if cfg!(windows) {
     "echo []\r\n"
@@ -346,25 +348,30 @@ fn many_runs(count: usize) -> String {
 #[test]
 fn the_scripts_of_one_file_share_a_time_limit() {
     let small = many_runs(100).replace("make", "echo");
-    let project = Project::new(&[
-        ("rasp.toml", "[limits]\ntimeout = 1\n"),
-        ("Dockerfile", &many_runs(5100)),
-        ("b/Dockerfile", &small),
-        ("c/Dockerfile", "FROM debian:12\nRUN make 1\n"),
-    ]);
-    let started = Instant::now();
-    let busy =
-        "exec perl -e '1 while do { my @t = times; $t[0] + $t[1] } < 0.4; print qq([]\\n)'\n";
-    let run = project.lint(busy, &[]);
-    let shown = format!("{:?} {}{}", started.elapsed(), run.stdout, run.stderr);
-    assert!(started.elapsed() < Duration::from_secs(20), "{shown}");
+    let run = |limit: u64| {
+        let project = Project::new(&[
+            ("rasp.toml", &format!("[limits]\ntimeout = {limit}\n")),
+            ("Dockerfile", &many_runs(5100)),
+            ("b/Dockerfile", &small),
+            ("c/Dockerfile", "FROM debian:12\nRUN make 1\n"),
+        ]);
+        let busy = format!(
+            "exec perl -e '1 while do {{ my @t = times; $t[0] + $t[1] }} < 0.4 * {limit}; print qq([]\\n)'\n"
+        );
+        project.lint(&busy, &[])
+    };
+    let (limit, run) = time_limit::enough(8, run, |run, _| {
+        ["b/Dockerfile", "c/Dockerfile", "timed out"]
+            .iter()
+            .any(|word| run.stderr.contains(word))
+    });
+    let shown = format!("{}{}", run.stdout, run.stderr);
     assert_eq!(run.code, Some(2), "{shown}");
-    assert!(
-        run.stderr.contains(
-            "rasp: shellcheck could not lint Dockerfile: its scripts together take more than 4s, so "
-        ),
-        "{shown}"
+    let together = format!(
+        "rasp: shellcheck could not lint Dockerfile: its scripts together take more than {}s, so ",
+        4 * limit
     );
+    assert!(run.stderr.contains(&together), "{shown}");
     for other in ["b/Dockerfile", "c/Dockerfile"] {
         assert!(!run.stderr.contains(other), "{shown}");
     }
@@ -374,11 +381,15 @@ fn the_scripts_of_one_file_share_a_time_limit() {
 #[cfg(unix)]
 #[test]
 fn a_file_within_the_shared_time_limit_passes() {
-    let project = Project::new(&[
-        ("rasp.toml", "[limits]\ntimeout = 2\n"),
-        ("Dockerfile", &many_runs(64 * 10)),
-    ]);
-    let run = project.lint("sleep 0.1\necho '[]'\n", &[]);
+    let run = |half: u64| {
+        let project = Project::new(&[
+            ("rasp.toml", &format!("[limits]\ntimeout = {}\n", 2 * half)),
+            ("Dockerfile", &many_runs(64 * 10)),
+        ]);
+        let slow = format!("sleep $(({half} / 10)).$(({half} % 10))\necho '[]'\n");
+        project.lint(&slow, &[])
+    };
+    let (_, run) = time_limit::enough(8, run, |run, _| run.code != Some(0));
     assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
     let project = Project::new(&[
         ("rasp.toml", "[limits]\ntimeout = 0\n"),
@@ -400,21 +411,9 @@ fn a_pipe_that_is_named_like_a_dockerfile_is_not_read() {
             .unwrap()
             .success()
     );
-    let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .arg("lint")
-        .current_dir(&project.root)
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
-    let started = Instant::now();
-    while run.try_wait().unwrap().is_none() {
-        if started.elapsed() > Duration::from_secs(20) {
-            run.kill().unwrap();
-            panic!("rasp reads the pipe");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(run.wait().unwrap().code(), Some(0));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+    let output = work::output(20, command.arg("lint").current_dir(&project.root));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 #[cfg(unix)]
@@ -439,15 +438,18 @@ fn a_file_does_not_pay_for_the_scripts_of_another() {
         (&hanging, 60, "sleep 0.2"),
         (&shared, 200, "sleep 0.1"),
     ] {
-        let project = Project::new(&[
-            ("rasp.toml", "[limits]\ntimeout = 2\n"),
-            ("a/Dockerfile", first),
-            ("b/Dockerfile", &runs(&mut (0..quick), "quick")),
-        ]);
-        let shellcheck = format!(
-            "{start}\nfor file; do\n  [ -f \"$file\" ] || continue\n  while read -r line || [ -n \"$line\" ]; do\n    case $line in *slow*) sh -c 'ulimit -t 1; while :; do :; done' 2> /dev/null ;; *hang*) sleep 30 ;; esac\n  done < \"$file\"\ndone\necho '[]'\n"
-        );
-        let run = project.lint(&shellcheck, &[]);
+        let run = |half: u64| {
+            let project = Project::new(&[
+                ("rasp.toml", &format!("[limits]\ntimeout = {}\n", 2 * half)),
+                ("a/Dockerfile", first),
+                ("b/Dockerfile", &runs(&mut (0..quick), "quick")),
+            ]);
+            let shellcheck = format!(
+                "{start}\nfor file; do\n  [ -f \"$file\" ] || continue\n  while read -r line || [ -n \"$line\" ]; do\n    case $line in *slow*) sh -c 'ulimit -t {half}; while :; do :; done' 2> /dev/null ;; *hang*) sleep 600 ;; esac\n  done < \"$file\"\ndone\necho '[]'\n"
+            );
+            project.lint(&shellcheck, &[])
+        };
+        let (_, run) = time_limit::enough(8, run, |run, _| run.stderr.contains("b/Dockerfile"));
         assert_eq!(run.code, Some(2), "{}", run.stderr);
         assert!(run.stderr.contains("a/Dockerfile"), "{}", run.stderr);
         assert!(!run.stderr.contains("b/Dockerfile"), "{}", run.stderr);

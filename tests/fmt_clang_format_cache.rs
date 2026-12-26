@@ -1,6 +1,11 @@
 use std::path::Path;
 use std::process::Command;
 
+#[path = "support/work.rs"]
+mod work;
+
+const MOST_SECONDS: u64 = 30;
+
 fn write(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -22,7 +27,7 @@ fn passes(root: &Path, cache: Option<&Path>, home: &Path) -> (Option<i32>, Strin
             .env_remove("RASP_NO_CACHE"),
         None => command.env("RASP_NO_CACHE", "1"),
     };
-    let output = command.output().unwrap();
+    let output = work::output(MOST_SECONDS, &mut command);
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stderr).into_owned()
@@ -134,8 +139,6 @@ fn folders_that_link_to_themselves_do_not_hang_the_cache() {
     write(&base, ".clang-format", &config);
     write(&base, "a.cpp", TWO);
     let cache = tempfile::tempdir().unwrap();
-    let started = std::time::Instant::now();
     let (code, _) = passes(&base, Some(cache.path()), &base);
     assert_eq!(code, Some(2));
-    assert!(started.elapsed().as_secs() < 30);
 }

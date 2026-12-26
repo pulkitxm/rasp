@@ -4,11 +4,14 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "support/time_limit.rs"]
+mod time_limit;
+
 const FAKE: &str = r#"#!/bin/sh
 echo "$PWD" >> "$FAKE_LOG"
 case "$PWD/" in
   */broken/) echo boom >&2; exit 137 ;;
-  */hangs*) exec sleep 60 ;;
+  */hangs*) exec sleep 600 ;;
 esac
 printf '{"issues":[{"rule":{"name":"fake","severity":"warning"},"message":"seen","range":{"filename":"main.tf","start":{"line":1,"column":1},"end":{"line":1,"column":2}}}],"errors":[]}'
 "#;
@@ -204,15 +207,20 @@ fn a_tflint_that_hangs_is_waited_for_once() {
 
 #[test]
 fn one_folder_that_hangs_does_not_stop_the_others() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    let project = project(&root, &["a/", "hangs/", "x/", "y/"]);
-    for name in ["b.tf", "c.tf", "d.tf"] {
-        write(&project, &format!("a/{name}"), "locals {}\n");
-    }
-    write(&project, ".tflint.hcl", PLUGIN);
-    write(&project, "rasp.toml", "[limits]\ntimeout = 5\n");
-    let (report, calls) = lint(&root, &project, &[]);
+    let run = |limit| {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let project = project(&root, &["a/", "hangs/", "x/", "y/"]);
+        for name in ["b.tf", "c.tf", "d.tf"] {
+            write(&project, &format!("a/{name}"), "locals {}\n");
+        }
+        write(&project, ".tflint.hcl", PLUGIN);
+        let limits = format!("[limits]\ntimeout = {limit}\n");
+        write(&project, "rasp.toml", &limits);
+        lint(&root, &project, &[])
+    };
+    let (limit, (report, calls)) =
+        time_limit::enough(1, run, |(report, _), _| failures(report).len() > 1);
     assert_eq!(calls, ["a", "hangs", "x", "y"]);
     assert_eq!(
         paths(&report, "tflint/fake"),
@@ -223,7 +231,7 @@ fn one_folder_that_hangs_does_not_stop_the_others() {
     assert_eq!(failed.len(), 1, "{report}");
     assert!(
         failed[0].starts_with("tflint could not lint hangs/main.tf: ")
-            && failed[0].contains("after 5s"),
+            && failed[0].contains(&format!("after {limit}s")),
         "{report}"
     );
 }
