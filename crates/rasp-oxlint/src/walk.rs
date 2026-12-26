@@ -49,11 +49,6 @@ impl Default for Extensions {
     }
 }
 
-enum Walker {
-    Files(Box<ignore::Walk>),
-    Folders(ignore::WalkParallel, usize),
-}
-
 pub struct Walk {
     inner: ignore::WalkBuilder,
     names_only_files: bool,
@@ -62,7 +57,23 @@ pub struct Walk {
     skip_folder: Option<SkipFolder>,
 }
 
-type Collected = (Vec<Arc<OsStr>>, Option<std::io::Error>);
+type Refused = Vec<(PathBuf, std::io::Error)>;
+
+type Collected = (Vec<Arc<OsStr>>, Refused);
+
+fn path_of(error: &ignore::Error) -> Option<&Path> {
+    match error {
+        ignore::Error::Partial(errors) => errors
+            .iter()
+            .filter(|error| rasp_write::refusal_in_walk(error).is_some())
+            .find_map(path_of),
+        ignore::Error::WithPath { path, .. } => Some(path),
+        ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
+            path_of(err)
+        }
+        _ => None,
+    }
+}
 
 struct WalkBuilder {
     sender: mpsc::Sender<Collected>,
@@ -74,7 +85,7 @@ impl<'s> ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
     fn build(&mut self) -> Box<dyn ignore::ParallelVisitor + 's> {
         Box::new(WalkCollector {
             paths: vec![],
-            refused: None,
+            refused: vec![],
             sender: self.sender.clone(),
             extensions: self.extensions.clone(),
             skip_folder: self.skip_folder,
@@ -84,16 +95,24 @@ impl<'s> ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
 
 struct WalkCollector {
     paths: Vec<Arc<OsStr>>,
-    refused: Option<std::io::Error>,
+    refused: Refused,
     sender: mpsc::Sender<Collected>,
     extensions: Extensions,
     skip_folder: Option<SkipFolder>,
 }
 
+impl WalkCollector {
+    fn note_refusal(&mut self, error: &ignore::Error, near: &Path) {
+        if let Some(refused) = rasp_write::refusal_in_walk(error) {
+            self.refused.push((path_of(error).unwrap_or(near).to_path_buf(), refused));
+        }
+    }
+}
+
 impl Drop for WalkCollector {
     fn drop(&mut self) {
         let paths = std::mem::take(&mut self.paths);
-        self.sender.send((paths, self.refused.take())).unwrap();
+        self.sender.send((paths, std::mem::take(&mut self.refused))).unwrap();
     }
 }
 
@@ -101,8 +120,8 @@ impl ignore::ParallelVisitor for WalkCollector {
     fn visit(&mut self, entry: Result<ignore::DirEntry, ignore::Error>) -> ignore::WalkState {
         match entry {
             Ok(entry) => {
-                if let Some(refused) = entry.error().and_then(rasp_write::refusal_in_walk) {
-                    self.refused = Some(refused);
+                if let Some(error) = entry.error() {
+                    self.note_refusal(error, entry.path());
                 }
                 // Skip VCS metadata directories because they are not special cases for `.hidden(false)`.
                 // <https://github.com/BurntSushi/ripgrep/issues/3099#issuecomment-3052460027>
@@ -123,9 +142,7 @@ impl ignore::ParallelVisitor for WalkCollector {
                 ignore::WalkState::Continue
             }
             Err(error) => {
-                if let Some(refused) = rasp_write::refusal_in_walk(&error) {
-                    self.refused = Some(refused);
-                }
+                self.note_refusal(&error, Path::new("."));
                 ignore::WalkState::Skip
             }
         }
@@ -179,15 +196,19 @@ impl Walk {
             rasp_write::can_start(threads)?;
         }
         let mut paths = Vec::new();
+        let mut left_out = Vec::new();
         drop(rasp_write::once_a_file_is_free(|| {
-            let refused = self.collect(threads, &mut paths);
+            left_out = self.collect(threads, &mut paths);
             threads = 1;
-            refused.map_or(Ok(()), Err)
+            left_out.iter().find_map(|(_, error)| rasp_write::refusal(error)).map_or(Ok(()), Err)
         }));
+        for (path, error) in &left_out {
+            oxc_linter::tell_of_unread_file(path, &error.to_string());
+        }
         Ok(paths)
     }
 
-    fn collect(&mut self, threads: usize, paths: &mut Vec<Arc<OsStr>>) -> Option<std::io::Error> {
+    fn collect(&mut self, threads: usize, paths: &mut Vec<Arc<OsStr>>) -> Refused {
         let (sender, receiver) = mpsc::channel::<Collected>();
         let extensions = self.extensions.clone();
         let mut builder = WalkBuilder { sender, extensions, skip_folder: self.skip_folder };
@@ -201,10 +222,10 @@ impl Walk {
         }
         drop(builder);
         paths.clear();
-        let mut refused = None;
-        for (found, error) in receiver {
+        let mut refused = Vec::new();
+        for (found, errors) in receiver {
             paths.extend(found);
-            refused = refused.or(error);
+            refused.extend(errors);
         }
         refused
     }
