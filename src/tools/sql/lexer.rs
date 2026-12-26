@@ -479,8 +479,9 @@ pub(super) fn has_a_quote_in_a_name(text: &str, syntax: Syntax) -> bool {
     let mut tokens = Lexer::new(text, syntax);
     memchr::memmem::find(text.as_bytes(), doubled.as_bytes()).is_some()
         && tokens.any(|token| {
-            let name = token.text.strip_prefix(&doubled[..1]);
-            let name = name.and_then(|name| name.strip_suffix(&doubled[..1]));
+            let is_quote = |letter: char| doubled.starts_with(letter);
+            let name = token.text.strip_prefix(is_quote);
+            let name = name.and_then(|name| name.strip_suffix(is_quote));
             token.kind == Kind::Quoted && name.is_some_and(|name| name.contains(doubled))
         })
 }
