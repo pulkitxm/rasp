@@ -64,3 +64,11 @@ fn a_decorator_in_parentheses_starts_at_its_expression() {
         ["a.py:5 unused function 'idle'"]
     );
 }
+
+#[test]
+fn carriage_returns_alone_end_lines() {
+    assert_eq!(
+        findings(&[PROJECT, ("a.py", "x = 1\rprint(x)\rimport os\r")], &[]),
+        ["a.py:3 unused import 'os'"]
+    );
+}

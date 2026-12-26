@@ -960,8 +960,18 @@ fn decode(bytes: &[u8]) -> Result<String> {
         .flatten()
         .map(|encoding| encoding.decode(bytes))
         .find(|(_, _, invalid)| !invalid)
-        .map(|(text, _, _)| text.into_owned())
+        .map(|(text, _, _)| universal_newlines(&text))
         .with_context(|| format!("it is not valid {name}"))
+}
+
+fn universal_newlines(text: &str) -> String {
+    let has_old_ends = memchr::memchr_iter(b'\r', text.as_bytes())
+        .any(|at| text.as_bytes().get(at + 1) != Some(&b'\n'));
+    if has_old_ends {
+        text.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        text.to_owned()
+    }
 }
 
 fn is_test_file(path: &Path) -> bool {
