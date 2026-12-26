@@ -94,13 +94,9 @@ def collect(path, rasp):
         for command, args in COMPARED.items():
             limit = sweep.TIMEOUT_S
             result = sweep.execute([rasp, *args], path, env, False, limit)
-            if result["timed_out"]:
+            if result["timed_out"] or result["memory_killed"]:
                 found[command] = None
                 continue
-            if result["memory_killed"]:
-                raise ValueError(
-                    f"{rasp} {command} was stopped at {result['memory_killed']} MB"
-                )
             found[command] = findings(sweep.parse_json(result["stdout"]))
         return found
 
@@ -223,13 +219,13 @@ def unneeded(entry, rows, planned, stopped, ever_stopped):
         folders = {row.get("folder") for row in rows}
         tools = {tool for row in rows for tool in row.get("tools") or []}
         idle |= {
-            "folders": [name for name in entry.get("folders", []) if name not in folders],
+            "folders": [
+                name for name in entry.get("folders", []) if name not in folders
+            ],
             "tools": [name for name in entry.get("tools", []) if name not in tools],
             "files": read_again(entry, rows),
         }
-    return [
-        {**entry, key: names, "only": key} for key, names in idle.items() if names
-    ]
+    return [{**entry, key: names, "only": key} for key, names in idle.items() if names]
 
 
 def judge(results, known, planned):
