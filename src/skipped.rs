@@ -271,6 +271,18 @@ pub(crate) fn is_needed(path: &Path) -> bool {
     is_in(&NEEDED, path)
 }
 
+pub(crate) fn needed_above(folder: &Path, decides: impl Fn(&str) -> bool) -> Option<PathBuf> {
+    if !any() {
+        return None;
+    }
+    let needed = NEEDED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut above = needed.keys().filter(|path| {
+        let name = path.file_name().and_then(|name| name.to_str());
+        name.is_some_and(&decides) && path.parent().is_some_and(|above| folder.starts_with(above))
+    });
+    above.next().cloned()
+}
+
 pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
     _ = enter(&UNSAVED, path, error);
 }

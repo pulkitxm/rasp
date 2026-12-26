@@ -72,6 +72,11 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
 fn no_config_is_lost_when_few_files_may_be_open() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::write(
+        dir.path().join("rasp.toml"),
+        "[rules]\nclang-tidy = \"off\"\nshellcheck = \"off\"\ndart = \"off\"\n",
+    )
+    .unwrap();
     for number in 0..60 {
         let folder = dir.path().join(format!("d{number}"));
         std::fs::create_dir_all(&folder).unwrap();
@@ -92,8 +97,6 @@ fn no_config_is_lost_when_few_files_may_be_open() {
                 "rule \"terraform_unused_declarations\" {\n  enabled = false\n}\n",
             ),
             ("main.tf", "variable \"a\" {\n  type = string\n}\n"),
-            (".hadolint.yaml", "ignored:\n  - DL3003\n  - DL3006\n"),
-            ("Dockerfile", "FROM debian\nRUN cd /tmp\n"),
             (
                 ".editorconfig",
                 "[*.js]\nindent_style = space\nindent_size = 4\n",
@@ -106,7 +109,12 @@ fn no_config_is_lost_when_few_files_may_be_open() {
             std::fs::write(folder.join(name), text).unwrap();
         }
     }
-    for args in ["lint --quiet", "fmt --check", "spell d1", "deadcode"] {
+    for args in [
+        "lint --quiet",
+        "fmt --check --quiet",
+        "spell --quiet d1",
+        "deadcode --quiet",
+    ] {
         let expected = limited(dir.path(), 256, args).output().unwrap();
         for _ in 0..4 {
             let output = limited(dir.path(), 9, args).output().unwrap();

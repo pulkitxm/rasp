@@ -731,6 +731,7 @@ impl Resolver {
         #[cfg(feature = "js")]
         if path.extension().is_some_and(|ext| ext == "astro") {
             options.astro_compress_html = self.astro_compress_html(dir);
+            unless_unread(dir, super::astro::decides)?;
         }
         let external = match &self.discovery {
             Discovery::Off => None,
@@ -768,12 +769,7 @@ impl Resolver {
                 Origin::Oxfmt => above.find_map(read).into_iter().collect(),
                 Origin::Defaults | Origin::Prettier => self.editorconfigs(dir),
             };
-            let mut files = dir.ancestors().map(|dir| dir.join(".editorconfig"));
-            if crate::skipped::any()
-                && let Some(unread) = files.find(|file| crate::skipped::is_needed(file))
-            {
-                bail!("cannot read {}", unread.display());
-            }
+            unless_unread(dir, |name| name == ".editorconfig")?;
             options.layer(&editorconfig_options(path, &configs, unlimited));
         }
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
@@ -806,6 +802,9 @@ impl Resolver {
                 .python_site_pages(dir)
                 .iter()
                 .any(|pages| path.starts_with(pages));
+        if group == Group::Markdown {
+            unless_unread(dir, names_a_site)?;
+        }
         Ok(Resolved {
             options,
             skip,
@@ -833,23 +832,29 @@ fn ignores(ignore: &Gitignore, path: &Path, is_dir: bool) -> bool {
     false
 }
 
+fn unless_unread(dir: &Path, decides: impl Fn(&str) -> bool) -> Result<()> {
+    if let Some(unread) = crate::skipped::needed_above(dir, decides) {
+        bail!("cannot read {}", unread.display());
+    }
+    Ok(())
+}
+
+fn names_a_site(name: &str) -> bool {
+    name.starts_with("mkdocs") || name.starts_with("zensical")
+}
+
 fn site_pages(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    entries
+    rasp_write::folder_if_allowed(dir)
+        .into_iter()
         .filter_map(|entry| {
-            let name = entry.ok()?.file_name();
-            let name = name.to_str()?;
-            if !name.starts_with("mkdocs") && !name.starts_with("zensical") {
-                return None;
-            }
+            let name = entry.file_name();
+            let name = name.to_str().filter(|name| names_a_site(name))?;
             let docs_dir = match super::extension(name).as_str() {
                 "yml" | "yaml" => yaml_docs_dir,
                 "toml" => toml_docs_dir,
                 _ => return None,
             };
-            let config = std::fs::read_to_string(dir.join(name)).ok()?;
+            let config = rasp_write::own_utf8(&dir.join(name))?;
             Some(dir.join(docs_dir(&config).unwrap_or_else(|| PathBuf::from("docs"))))
         })
         .collect()

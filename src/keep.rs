@@ -367,10 +367,9 @@ fn other_names(path: &Path) -> Vec<PathBuf> {
     if !rasp_write::is_linked(path) {
         return Vec::new();
     }
-    let beside = path.parent().and_then(|dir| std::fs::read_dir(dir).ok());
+    let beside = path.parent().map(rasp_write::own_folder);
     let beside: Vec<PathBuf> = beside
         .into_iter()
-        .flatten()
         .flatten()
         .map(|entry| entry.path())
         .collect();

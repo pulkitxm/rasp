@@ -934,7 +934,7 @@ fn holds_source(dir: &Path) -> bool {
         return true;
     }
     let mut loose = Vec::new();
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    for entry in rasp_write::folder_if_allowed(dir) {
         let name = entry.file_name().into_encoded_bytes();
         if entry.file_type().is_ok_and(|kind| kind.is_dir())
             && entry.path().join("Cargo.toml").is_file()

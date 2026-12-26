@@ -55,7 +55,7 @@ pub(crate) fn index_file(top: &Path) -> Option<PathBuf> {
     if git.is_dir() {
         return Some(git.join("index"));
     }
-    let link = std::fs::read_to_string(git).ok()?;
+    let link = rasp_write::own_utf8(&git)?;
     let target = link.strip_prefix("gitdir:")?.trim();
     Some(top.join(target).join("index"))
 }
@@ -74,7 +74,7 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
     if let Some((_, _, paths)) = last.filter(|(known, at, _)| known == path && *at == changed) {
         return Some(paths);
     }
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = rasp_write::own_file(path)?;
     let mut paths = None;
     for index in output_paths(&bytes) {
         let Some(shared) = index.shared else {
@@ -87,8 +87,7 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let file = path.with_file_name(format!("sharedindex.{}", name.concat()));
-        let base = std::fs::read(file)
-            .ok()
+        let base = rasp_write::own_file(&file)
             .and_then(|bytes| paths_with(&bytes, shared.hash.len(), &shared.deleted));
         if let Some(base) = base {
             paths = Some(index.paths.into_iter().chain(base.paths).collect());
@@ -103,7 +102,7 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
 }
 
 pub(crate) fn tracked<T>(top: &Path, pick: impl Fn(&[u8]) -> Option<T>) -> Option<Vec<T>> {
-    let index = std::fs::read(index_file(top)?).ok()?;
+    let index = rasp_write::own_file(&index_file(top)?)?;
     HASHES.into_iter().find_map(|hash| {
         let mut found = Vec::new();
         let end = names(&index, hash, |_, name| found.extend(pick(name)))?;

@@ -22,6 +22,10 @@ const CONFIG_FILES: &[&str] = &[
 
 const DEPENDENCY_TABLES: &[&str] = &["dependencies", "devDependencies", "peerDependencies"];
 
+pub(super) fn decides(name: &str) -> bool {
+    CONFIG_FILES.contains(&name) || ["package.json", "pnpm-workspace.yaml"].contains(&name)
+}
+
 pub(super) fn compress_html(dir: &Path) -> Option<AstroCompressHtml> {
     CONFIG_FILES
         .iter()
@@ -30,7 +34,7 @@ pub(super) fn compress_html(dir: &Path) -> Option<AstroCompressHtml> {
 }
 
 fn configured(path: &Path) -> Option<AstroCompressHtml> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = rasp_write::own_utf8(path)?;
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(path).ok()?;
     let program = Parser::new(&allocator, &text, source_type).parse().program;
@@ -157,11 +161,11 @@ fn catalog_entry(root: &Path, catalog: &str) -> Option<String> {
 }
 
 fn read_json(path: &PathBuf) -> Option<Value> {
-    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+    serde_json::from_str(&rasp_write::own_utf8(path)?).ok()
 }
 
 fn read_yaml(path: &PathBuf) -> Option<Value> {
-    serde_yaml_ng::from_str(&std::fs::read_to_string(path).ok()?).ok()
+    serde_yaml_ng::from_str(&rasp_write::own_utf8(path)?).ok()
 }
 
 fn default_of_version(requirement: &str) -> AstroCompressHtml {

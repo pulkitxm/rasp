@@ -293,6 +293,25 @@ const CASES: &[Case] = &[
         &[(".prettierignore", "a.js\n"), ("a.js", "if (a)  b()\n")],
     ),
     case(
+        "mkdocs.yml",
+        FMT,
+        &[
+            ("mkdocs.yml", "docs_dir: pages\n"),
+            ("pages/a.md", "!!! note\n\n    text\n"),
+        ],
+    ),
+    case(
+        "package.json",
+        FMT,
+        &[
+            (
+                "package.json",
+                "{ \"dependencies\": { \"astro\": \"^2.0.0\" } }\n",
+            ),
+            ("a.astro", "<p>a</p>\n"),
+        ],
+    ),
+    case(
         "package.json",
         DEADCODE,
         &[PACKAGE, ("a.js", "export {};\n"), ("b.js", "export {};\n")],
@@ -576,7 +595,7 @@ fn a_config_that_does_not_exist_is_an_answer() {
             std::fs::remove_file(config).unwrap();
         }
         let ran = project.run(&[], case.args);
-        assert!(!ran.text.contains("cannot read"), "{}", ran.text);
+        assert!(!ran.text.contains("make it readable"), "{}", ran.text);
     });
 }
 

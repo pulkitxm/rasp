@@ -283,7 +283,7 @@ struct Visitor<'w, 'a> {
 
 impl Visitor<'_, '_> {
     fn enter(&mut self, entry: &DirEntry) -> WalkState {
-        match self.walk.project_of(entry.path()) {
+        match once_a_file_is_free(|| self.walk.project_of(entry.path())) {
             Ok(Some(project)) => {
                 unpoisoned(self.walk.resolver.write()).add(entry.path(), project);
             }
