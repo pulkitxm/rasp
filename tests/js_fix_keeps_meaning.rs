@@ -290,3 +290,19 @@ fn calls_of_push_on_a_part_of_an_array_stay_apart() {
         source
     );
 }
+
+#[test]
+fn a_private_field_and_a_public_one_of_the_same_name_are_two() {
+    let rule = "unicorn/prefer-class-fields";
+    assert_eq!(
+        fixed_by(
+            rule,
+            "a.js",
+            "export class A {\n  bar;\n  #bar;\n  constructor() {\n    this.#bar = 1;\n  }\n}\n"
+        ),
+        "export class A {\n  bar;\n  #bar = 1;\n  constructor() {\n    \n  }\n}\n"
+    );
+    let source =
+        "export class A {\n  accessor bar;\n  constructor() {\n    this.bar = 1;\n  }\n}\n";
+    assert_eq!(fixed_by(rule, "a.ts", source), source);
+}

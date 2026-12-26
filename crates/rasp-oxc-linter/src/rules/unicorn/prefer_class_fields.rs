@@ -2,7 +2,7 @@ use oxc_ast::{
     AstKind,
     ast::{
         AssignmentExpression, AssignmentOperator, ClassElement, Expression, MemberExpression,
-        Statement,
+        PropertyKey, Statement,
     },
 };
 use oxc_diagnostics::OxcDiagnostic;
@@ -147,7 +147,10 @@ impl Rule for PreferClassFields {
                 }
 
                 if !prop.r#type.is_abstract() {
-                    return prop.key.name().is_some_and(|name| name == property_name);
+                    let is_private = matches!(prop.key, PropertyKey::PrivateIdentifier(_));
+                    return is_private
+                        == matches!(member, MemberExpression::PrivateFieldExpression(_))
+                        && prop.key.name().is_some_and(|name| name == property_name);
                 }
             }
             false
@@ -183,6 +186,9 @@ impl Rule for PreferClassFields {
             }
             ClassElement::MethodDefinition(method) => {
                 !method.r#static && method.key.name().is_some_and(|name| name == property_name)
+            }
+            ClassElement::AccessorProperty(prop) => {
+                !prop.r#static && prop.key.name().is_some_and(|name| name == property_name)
             }
             _ => false,
         }) {
@@ -431,6 +437,16 @@ fn test() {
         (
             "class Foo { set bar(a) {} constructor() { this.bar = 1; } }",
             "class Foo { set bar(a) {} constructor() { this.bar = 1; } }",
+            None,
+        ),
+        (
+            "class Foo { accessor bar; constructor() { this.bar = 1; } }",
+            "class Foo { accessor bar; constructor() { this.bar = 1; } }",
+            None,
+        ),
+        (
+            "class Foo { bar; #bar; constructor() { this.#bar = 1; } }",
+            "class Foo { bar; #bar = 1; constructor() {  } }",
             None,
         ),
     ];
