@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 use anyhow::Result;
@@ -473,13 +473,35 @@ fn from_root(root: &Path, value: &str) -> PathBuf {
 }
 
 fn checks(root: &Path, value: &str) -> Option<String> {
-    existing(root, value).map_or_else(
-        || {
-            let name = value.strip_prefix('/').unwrap_or(value);
-            BUILT_IN.contains(&name).then(|| format!("/{name}"))
-        },
-        |path| Some(path.to_string_lossy().into_owned()),
-    )
+    let name = value.strip_prefix('/').unwrap_or(value);
+    existing(root, value)
+        .or_else(|| (!BUILT_IN.contains(&name)).then(|| of_a_module(root, name))?)
+        .map_or_else(
+            || BUILT_IN.contains(&name).then(|| format!("/{name}")),
+            |path| Some(path.to_string_lossy().into_owned()),
+        )
+}
+
+fn of_a_module(root: &Path, name: &str) -> Option<PathBuf> {
+    static MODULE: LazyLock<Regex> =
+        LazyLock::new(|| compile(r"<module>\s*([^<>$]+?)\s*</module>"));
+    if name.is_empty() || Path::new(name).components().any(|part| !is_plain(part)) {
+        return None;
+    }
+    let pom = text_of(&root.join("pom.xml")).ok()?;
+    let mut files = MODULE.captures_iter(&pom).filter_map(|found| {
+        let module = Path::new(found.get(1)?.as_str());
+        let resources = module.join("src/main/resources");
+        let is_inside = module.components().all(is_plain);
+        let path = root.join(resources).join(name);
+        (is_inside && path.is_file()).then_some(path)
+    });
+    let file = files.next()?;
+    files.next().is_none().then_some(file)
+}
+
+const fn is_plain(part: Component<'_>) -> bool {
+    matches!(part, Component::Normal(_) | Component::CurDir)
 }
 
 fn gradle(root: &Path) -> Option<Declared> {

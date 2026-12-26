@@ -23,7 +23,7 @@ pub use pattern::Pattern;
 use source::{Found, Source};
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 pub use suppressions::Suppressions;
 pub use xml::expanded;
 pub(in crate::lint) use xpath::{Word, regular, words};
@@ -86,6 +86,7 @@ pub struct Config {
     trees: usize,
     has_comments: bool,
     is_latin: bool,
+    base: Option<PathBuf>,
 }
 
 struct Shared<'m> {
@@ -102,6 +103,35 @@ pub fn short_name(name: &str) -> &str {
         None => name,
     };
     name.strip_suffix("Check").unwrap_or(name)
+}
+
+fn normal(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => _ = plain.pop(),
+            part => plain.push(part),
+        }
+    }
+    plain
+}
+
+fn relative<'p>(base: &Path, path: &'p str) -> Cow<'p, str> {
+    let mut outside = PathBuf::new();
+    for folder in base.ancestors() {
+        if let Ok(rest) = Path::new(path).strip_prefix(folder)
+            && let Some(rest) = rest.to_str()
+        {
+            return if outside.as_os_str().is_empty() {
+                Cow::Borrowed(rest)
+            } else {
+                Cow::Owned(outside.join(rest).to_string_lossy().into_owned())
+            };
+        }
+        outside.push("..");
+    }
+    Cow::Borrowed(path)
 }
 
 fn builder(name: &str) -> Option<Build> {
@@ -125,6 +155,7 @@ impl Config {
             trees: 0,
             has_comments: false,
             is_latin: false,
+            base: None,
         };
         let mut missing = Vec::new();
         let shared = Shared {
@@ -140,6 +171,9 @@ impl Config {
         config.group(root, &shared, &mut missing);
         if !config.has_clear_filters() {
             missing.push("SuppressionXpathSingleFilter.message".to_owned());
+        }
+        if config.base.is_some() && config.filters.iter().any(Filter::opens_the_file) {
+            missing.push("Checker.basedir".to_owned());
         }
         if config.trees > 1 && config.filters.iter().any(Filter::is_for_tree) {
             missing.push("TreeWalker".to_owned());
@@ -179,6 +213,9 @@ impl Config {
                 }
                 "charset" if value.eq_ignore_ascii_case("utf-8") => {}
                 "charset" if value.eq_ignore_ascii_case("iso-8859-1") => self.is_latin = true,
+                "basedir" if !shared.is_tree && Path::new(value).is_absolute() => {
+                    self.base = Some(normal(Path::new(value)));
+                }
                 "localeLanguage" | "localeCountry" | "cacheFile" | "haltOnException" => {}
                 _ => missing.push(format!("{}.{name}", short_name(&group.name))),
             }
@@ -267,10 +304,20 @@ impl Config {
         let mut folders = HashSet::new();
         let mut is_first = |path: &'p str| {
             let is_module = path.rsplit(['/', '\\']).next() == Some("module-info.java");
-            let is_read = !is_module && !self.filters.iter().any(|filter| filter.excludes(path));
+            let is_read = !is_module && !self.excludes(path);
             is_read && folders.insert(Path::new(path).parent())
         };
         paths.into_iter().map(&mut is_first).collect()
+    }
+
+    fn excludes(&self, path: &str) -> bool {
+        let shown = self.shown(path);
+        self.filters.iter().any(|filter| filter.excludes(&shown))
+    }
+
+    fn shown<'p>(&self, path: &'p str) -> Cow<'p, str> {
+        let base = self.base.as_deref();
+        base.map_or(Cow::Borrowed(path), |base| relative(base, path))
     }
 
     pub fn text<'b>(&self, bytes: &'b [u8]) -> Cow<'b, str> {
@@ -295,7 +342,7 @@ impl Config {
         text: &str,
         is_first: bool,
     ) -> Result<Vec<Reported>, SyntaxError> {
-        if self.filters.iter().any(|filter| filter.excludes(path)) {
+        if self.excludes(path) {
             return Ok(Vec::new());
         }
         let mut widths: Vec<usize> = self.rules.iter().map(|rule| rule.tab_width).collect();
@@ -328,7 +375,7 @@ impl Config {
         let has_code = file.next(0).is_some();
         let mut source = Source::new(file, &self.readers, self.has_comments);
         source.is_first = is_first;
-        let filters = Active::new(&self.filters, &source)?;
+        let filters = Active::new(&self.filters, &source, self.shown(file.path))?;
         let rules = self.rules.iter();
         let rules = rules.filter(|rule| rule.tab_width == file.tab_width);
         for rule in rules.filter(|rule| has_code || !rule.is_tree || rule.reads_text) {

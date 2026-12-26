@@ -138,7 +138,11 @@ pub fn descriptions(options: &mut Options<'_>) -> Check {
     ];
     let mut tags = Vec::new();
     for word in options.words("javadocTokens", "") {
-        match tokens.iter().find(|(token, _)| *token == word) {
+        let old = word.strip_suffix("_LITERAL");
+        let is_named = |token: &str| {
+            token == word || old.is_some_and(|old| token.strip_suffix("_BLOCK_TAG") == Some(old))
+        };
+        match tokens.iter().find(|(token, _)| is_named(token)) {
             Some((_, tag)) => tags.push(*tag),
             None => options.refuse("javadocTokens"),
         }
@@ -167,7 +171,9 @@ pub fn single(options: &mut Options<'_>) -> Check {
 }
 
 pub fn summary(options: &mut Options<'_>) -> Check {
-    if options.text("period", ".") != "." {
+    let period = options.text("period", ".");
+    let ends_with_period = !period.is_empty();
+    if ends_with_period && period != "." {
         options.refuse("period");
     }
     let pattern = options.pattern("forbiddenSummaryFragments", "^$");
@@ -176,6 +182,7 @@ pub fn summary(options: &mut Options<'_>) -> Check {
             is_forbidden: &|text| pattern.finds(text),
             longest: LONGEST,
             reads_sentence: true,
+            ends_with_period,
         };
         summaries::check(file, doc, &forbidden, found);
     })

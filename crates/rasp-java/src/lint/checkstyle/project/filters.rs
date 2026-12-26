@@ -1,5 +1,6 @@
 mod queries;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use quick_xml::events::Event;
@@ -439,6 +440,10 @@ impl Filter {
         matches!(self, Self::Excluded(pattern) if finds_path(pattern, path))
     }
 
+    pub(super) const fn opens_the_file(&self) -> bool {
+        matches!(self, Self::Marks(marks) if matches!(marks.within, Within::Lines))
+    }
+
     pub(super) const fn is_for_tree(&self) -> bool {
         matches!(
             self,
@@ -526,6 +531,7 @@ struct Marked {
 
 pub(super) struct Active<'c> {
     path: &'c str,
+    shown: Cow<'c, str>,
     filters: &'c [Filter],
     ranges: Vec<Annotated>,
     aliases: Vec<&'c (String, String)>,
@@ -607,9 +613,14 @@ fn constant(source: &Source<'_, '_>, value: Ref) -> Option<String> {
 }
 
 impl<'c> Active<'c> {
-    pub(super) fn new(filters: &'c [Filter], source: &Source<'c, 'c>) -> Result<Self, SyntaxError> {
+    pub(super) fn new(
+        filters: &'c [Filter],
+        source: &Source<'c, 'c>,
+        shown: Cow<'c, str>,
+    ) -> Result<Self, SyntaxError> {
         let mut active = Self {
             path: source.file.path,
+            shown,
             filters,
             ranges: Vec::new(),
             aliases: Vec::new(),
@@ -651,8 +662,9 @@ impl<'c> Active<'c> {
                     hidden.everything |= (Some(subject.severity) == *severity) != *accepts;
                 }
                 Filter::Entries { entries, only_tree } if subject.is_tree || !only_tree => {
+                    let path = if *only_tree { self.path } else { &self.shown };
                     for (entry, cached) in entries.iter().zip(queried) {
-                        if !entry.covers(self.path, subject) {
+                        if !entry.covers(path, subject) {
                             continue;
                         }
                         if let Some(query) = &entry.query {

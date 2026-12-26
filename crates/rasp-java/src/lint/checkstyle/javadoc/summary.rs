@@ -8,6 +8,7 @@ pub struct Forbidden<'t> {
     pub is_forbidden: &'t dyn Fn(&str) -> bool,
     pub longest: usize,
     pub reads_sentence: bool,
+    pub ends_with_period: bool,
 }
 
 impl Forbidden<'_> {
@@ -34,6 +35,7 @@ pub const GOOGLE: Forbidden<'static> = Forbidden {
     is_forbidden: &is_forbidden,
     longest: 2000,
     reads_sentence: false,
+    ends_with_period: true,
 };
 
 pub fn check(file: &File<'_>, doc: &Doc<'_>, forbidden: &Forbidden<'_>, found: &mut Vec<Finding>) {
@@ -53,7 +55,11 @@ pub fn check(file: &File<'_>, doc: &Doc<'_>, forbidden: &Forbidden<'_>, found: &
         .iter()
         .filter(|index| !is_good_summary(doc, **index, forbidden))
     {
-        let message = "Write a full sentence that ends with a period in `{@summary}`";
+        let message = if forbidden.ends_with_period {
+            "Write a full sentence that ends with a period in `{@summary}`"
+        } else {
+            "Write a summary in `{@summary}`"
+        };
         report(doc.nodes[*index].start, message);
     }
     let returns = returns(doc);
@@ -68,7 +74,11 @@ pub fn check(file: &File<'_>, doc: &Doc<'_>, forbidden: &Forbidden<'_>, found: &
     if !summaries.is_empty() || !returns.is_empty() || is_inherited(doc) {
         return;
     }
-    if !has_sentence(doc) {
+    if !forbidden.ends_with_period {
+        if !has_text(doc) {
+            report(start, "Start the comment with a summary");
+        }
+    } else if !has_sentence(doc) {
         let message = "Start the comment with a summary sentence that ends with a period";
         report(start, message);
     } else if forbidden.has_first(doc) {
@@ -142,17 +152,23 @@ fn is_good_summary(doc: &Doc<'_>, summary: usize, forbidden: &Forbidden<'_>) -> 
     let end = doc.nodes[summary].last;
     let mut index = summary + 1;
     let mut good = false;
+    let mut has_any = false;
     while index < end {
         let node = &doc.nodes[index];
         if node.kind == Kind::Inline {
             good = false;
+            has_any = true;
             index = node.last;
             continue;
         }
         if !is_layout(doc, node) {
             good = doc.text(node).trim_end().ends_with('.');
+            has_any = true;
         }
         index += 1;
+    }
+    if !forbidden.ends_with_period {
+        return has_any;
     }
     good && !forbidden.has(doc, summary + 1, end)
 }
@@ -224,6 +240,23 @@ fn has_sentence(doc: &Doc<'_>) -> bool {
         }
     }
     false
+}
+
+fn has_text(doc: &Doc<'_>) -> bool {
+    let is_text =
+        |node: &Node| node.kind == Kind::Text && !node.in_inline && !is_blank(doc.text(node));
+    let description = doc
+        .children(0)
+        .take_while(|(_, node)| node.kind != Kind::Block);
+    description
+        .into_iter()
+        .any(|(index, node)| match node.kind {
+            Kind::Text => is_text(node),
+            Kind::Element(Shape::Closed | Shape::Unclosed) => {
+                doc.nodes[index..node.last].iter().any(is_text)
+            }
+            _ => false,
+        })
 }
 
 fn has_any_sentence(doc: &Doc<'_>) -> bool {

@@ -619,6 +619,26 @@ fn lint_finds_a_checkstyle_config_by_its_name_in_the_folder_that_the_build_sets(
 }
 
 #[test]
+fn lint_finds_a_checkstyle_config_among_the_resources_of_a_module() {
+    let java = Path::new("no-java-here");
+    let pom = |modules: &str| {
+        format!(
+            "<project><modules>{modules}</modules><build><plugins><plugin><artifactId>maven-checkstyle-plugin</artifactId><configuration><configLocation>style/rules.xml</configLocation></configuration></plugin></plugins></build></project>"
+        )
+    };
+    let [first, second] =
+        ["tools/a", "tools/b"].map(|module| format!("{module}/src/main/resources/style/rules.xml"));
+    let modules = "<module>core</module><module> tools/a </module><module>tools/b</module>";
+    let (_dir, root) = demo(None);
+    write(&root, &[("pom.xml", &pom(modules)), (&first, NAMED_RULES)]);
+    assert_eq!(checkstyle_rules(&root, java), all_named());
+    write(&root, &[(&second, NAMED_RULES)]);
+    assert_ne!(checkstyle_rules(&root, java), all_named());
+    write(&root, &[("pom.xml", &pom("<module>tools/b</module>"))]);
+    assert_eq!(checkstyle_rules(&root, java), all_named());
+}
+
+#[test]
 fn a_checkstyle_config_in_rasp_toml_wins_over_the_build_file() {
     let java = Path::new("no-java-here");
     let (_dir, root) = demo(Some("[lint.java]\nconfig = \"own.xml\"\n"));

@@ -2,6 +2,7 @@ use super::filters::{Active, Files, Subject};
 use super::{Config, Module, Severity, Source, classes};
 use crate::lint::{File, Finding};
 use crate::token::SyntaxError;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
@@ -48,7 +49,7 @@ impl Suppressions {
     ) -> Result<Vec<Finding>, SyntaxError> {
         let file = File::new(path, text)?;
         let source = Source::new(&file, &[], true);
-        let filters = Active::new(&self.0.filters, &source)?;
+        let filters = Active::new(&self.0.filters, &source, Cow::Borrowed(source.file.path))?;
         let mut hidden = BTreeMap::new();
         let mut kept = Vec::new();
         for finding in findings {

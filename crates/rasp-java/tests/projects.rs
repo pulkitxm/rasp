@@ -109,3 +109,43 @@ fn categories_that_a_build_names_keep_their_deprecated_rules() {
         "{referenced:?}"
     );
 }
+
+fn below_a_base(base: &str, filter: &str, inside: &str) -> Option<usize> {
+    let root = if cfg!(windows) { "C:/p" } else { "/p" };
+    let rules = format!(
+        "<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\"><module name=\"Checker\"><property name=\"basedir\" value=\"{root}{base}\"/><module name=\"{filter}\"><property name=\"{}\" value=\"^(\\.\\.[/\\\\])?src\"/>{}</module><module name=\"TreeWalker\">{inside}<module name=\"EmptyStatement\"/></module></module>",
+        if filter == "BeforeExecutionExclusionFileFilter" {
+            "fileNamePattern"
+        } else {
+            "files"
+        },
+        if filter == "SuppressionSingleFilter" {
+            "<property name=\"checks\" value=\".*\"/>"
+        } else {
+            ""
+        },
+    );
+    let rules = checkstyle::project::Module::parse(&rules).expect("the rules parse");
+    let config = checkstyle::project::Config::new(&rules).ok()?;
+    let path = format!("{root}/src/A.java");
+    let found = config.check(&path, "class A {\n  int a;;\n}\n");
+    Some(found.expect("Java").len())
+}
+
+#[test]
+fn a_checkstyle_file_with_a_base_folder_filters_by_the_path_below_it() {
+    for filter in [
+        "SuppressionSingleFilter",
+        "BeforeExecutionExclusionFileFilter",
+    ] {
+        for base in ["", "/", "/lib", "/lib/../lib"] {
+            assert_eq!(below_a_base(base, filter, ""), Some(0), "{filter} {base}");
+        }
+        assert_eq!(below_a_base("/src", filter, ""), Some(1), "{filter}");
+        assert_eq!(below_a_base("/lib/x", filter, ""), Some(1), "{filter}");
+        let tree = "<module name=\"SuppressionXpathSingleFilter\"><property name=\"files\" value=\"^src\"/><property name=\"checks\" value=\".*\"/></module>";
+        assert_eq!(below_a_base("/src", filter, tree), Some(1), "{filter}");
+    }
+    let filter = "SuppressWithPlainTextCommentFilter";
+    assert_eq!(below_a_base("", filter, ""), None);
+}
