@@ -319,10 +319,17 @@ impl Builder<'_> {
                 .into_iter()
                 .map(|(name, _)| name)
                 .collect();
-            for dependency in self.package_dependencies(package)? {
+            let mut seen = BTreeSet::from([package.to_owned()]);
+            let mut queue = self.package_dependencies(package)?;
+            while let Some(dependency) = queue.pop() {
+                if !seen.insert(dependency.clone()) {
+                    continue;
+                }
                 if allowed.contains(&dependency) {
                     let dir = self.package_dir(&dependency)?;
                     found.push(self.instance(upstream, Some((dependency, dir)))?);
+                } else {
+                    queue.extend(self.package_dependencies(&dependency)?);
                 }
             }
             return Ok(found);

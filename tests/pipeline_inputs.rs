@@ -416,3 +416,16 @@ fn the_audit_step_looks_at_the_built_site_every_time() {
     let second = run(root, &["run", "site"]);
     assert!(second.contains("1 static error(s)"), "{second}");
 }
+
+#[test]
+fn an_upstream_task_is_found_behind_a_package_without_it() {
+    let dir = workspace(
+        "[tasks.build]\nrun = \"cat src/a.js\"\ndeps = [\"^build\"]\nworkspaces = [\"web\", \"utils\"]\ninputs = [\"src/**\"]\n",
+    );
+    let root = dir.path();
+    let plan = run(root, &["plan", "build"]);
+    assert!(plan.contains("<- build#utils"), "{plan}");
+    runs_again(root, "build#web", || {
+        write(root, "packages/utils/src/a.js", "export const a = 2;\n");
+    });
+}
