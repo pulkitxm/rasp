@@ -607,7 +607,7 @@ fn a_cancelled_go_tool_leaves_nothing_in_the_temp_folder() {
     let go = fake(
         &project,
         "go",
-        "mkdir \"$GOTMPDIR/build\" && echo \"$TMPDIR\" > \"$0.ran\"\nsleep 60",
+        "mkdir \"$GOTMPDIR/build\" && echo \"$TMPDIR\" > \"$0.part\" && mv \"$0.part\" \"$0.ran\"\nsleep 60",
     );
     let mut watch = project.watch_with(
         &["--only", "lint"],
