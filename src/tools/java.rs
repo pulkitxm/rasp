@@ -638,7 +638,7 @@ fn choose(root: &Path, engine: Engine, prepared: &Prepared) -> Choice {
     let lacks = |missing: Vec<String>| super::java_rules::lacks(&missing);
     let rules = match (engine, prepared.config.as_str()) {
         (Engine::Checkstyle, GOOGLE) => {
-            let read = |name: &str| rasp_write::read_to_string(&root.join(name)).ok();
+            let read = |name: &str| rasp_write::read_to_string(&root.join(name));
             let [plain, xpath] = GOOGLE_SUPPRESSIONS;
             sets_for(prepared, "org.checkstyle.google.")
                 .map_or(Ok(()), Err)
@@ -697,7 +697,10 @@ fn checkstyle_rules(
         let places = checkstyle_config::places(root, folder, &name);
         places.into_iter().find(|place| place.is_file())
     };
-    let read = |name: &str| rasp_write::read_to_string(&place(name)?).ok();
+    let read = |name: &str| {
+        let place = place(name).ok_or(std::io::ErrorKind::NotFound)?;
+        rasp_write::read_to_string(&place)
+    };
     if prepared.config == SUN {
         let rules = checkstyle::project::Module::sun();
         return Ok((

@@ -35,6 +35,25 @@ fn a_text_for_one_fault_of_a_module_is_not_shown_for_another() {
 }
 
 #[test]
+fn an_optional_suppression_file_is_ignored_only_when_it_is_missing() {
+    let rules = |optional: bool| {
+        module(&format!(
+            "<module name=\"SuppressionFilter\"><property name=\"file\" value=\"hide.xml\"/><property name=\"optional\" value=\"{optional}\"/></module>"
+        ))
+    };
+    for (kind, optional, is_fine) in [
+        (ErrorKind::NotFound, true, true),
+        (ErrorKind::NotFound, false, false),
+        (ErrorKind::InvalidData, true, false),
+        (ErrorKind::PermissionDenied, true, false),
+    ] {
+        let files = |_: &str| Err(Error::from(kind));
+        let config = Config::with_files(&rules(optional), &files);
+        assert_eq!(config.is_ok(), is_fine, "{kind} {optional}");
+    }
+}
+
+#[test]
 fn a_number_that_java_cannot_hold_is_refused() {
     let property = |value: &str| format!("<property name=\"max\" value=\"{value}\"/>");
     for (value, is_fine) in [("2147483647", true), ("2147483648", false)] {
