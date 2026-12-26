@@ -604,7 +604,7 @@ impl Checker<'_, '_> {
     pub fn switch(&mut self, id: Id, selector: Id, cases: &[Id], levels: &Levels) {
         let start = self.start(id);
         self.condition(start, selector, levels, Condition::Flat);
-        let close = self.right_brace(id).filter(|_| !self.is_called(id));
+        let close = self.right_brace(id);
         let inner = levels.plus(self.by.case);
         if let Some(open) = self.file.next(self.end(selector))
             && open.kind == TokenKind::LeftBrace

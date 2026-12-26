@@ -453,7 +453,9 @@ impl Checker<'_, '_> {
             (Data::Parenthesized { .. }, Some((_, select, _))) => {
                 let at = self.call_name(*select);
                 let levels = Levels::one(self.line_column(at));
-                let place = if self.is_handled(self.unwrapped(id)) {
+                let inner = self.unwrapped(id);
+                let is_switch = matches!(self.file.data(inner), Data::SwitchExpression { .. });
+                let place = if self.is_handled(inner) && !is_switch {
                     place
                 } else {
                     Place::Plain
@@ -504,18 +506,6 @@ impl Checker<'_, '_> {
         id
     }
 
-    pub fn is_called(&self, id: Id) -> bool {
-        let after = |at: u32, kind: TokenKind| {
-            self.file
-                .next(at)
-                .filter(|token| token.kind == kind)
-                .map(|token| token.end)
-        };
-        after(self.end(id), TokenKind::RightParen)
-            .and_then(|at| after(at, TokenKind::Dot))
-            .is_some()
-    }
-
     fn receiver_levels(&self, root: Id, select: Id, parent: &Parent, place: Place) -> Levels {
         let pick = |line: usize| {
             if line == parent.line || !parent.is_call {
@@ -530,9 +520,8 @@ impl Checker<'_, '_> {
                 let parent = parent.shifted(place.receiver().step(false, self.by.wrap));
                 self.placed(start, &parent).plus(self.by.wrap)
             }
-            Data::ArrayAccess { .. } | Data::SwitchExpression { .. } => {
-                pick(self.line(self.start(root))).plus(self.by.basic)
-            }
+            Data::ArrayAccess { .. } => pick(self.line(self.start(root))).plus(self.by.basic),
+            Data::SwitchExpression { .. } => pick(self.line(self.start(root))),
             _ => pick(self.line(self.call_name(select))),
         }
     }
