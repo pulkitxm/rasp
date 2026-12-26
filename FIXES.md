@@ -1,6 +1,6 @@
 # Windows without a Windows machine (WIN)
 
-Branch `windows-here`, rebased onto `train-ci-parts` at 4773365a8 (the base named in the task, c1f7ce4, is part of it).
+Branch `windows-here`, on top of `main` at 2a970346e, which holds #982 (its files are the same as `train-ci-parts` at 4773365a8, where the tests ran).
 
 rasp and its test programs were built for `x86_64-pc-windows-msvc` with the free SDK files and run under Wine 12.0-rc3, with the official tools as Windows builds. Everything that hurt a user on Windows and was found this way is fixed below. Nothing here was run on a real Windows; that is left to CI.
 
@@ -13,6 +13,8 @@ rasp and its test programs were built for `x86_64-pc-windows-msvc` with the free
 5. **A hook with too many files for one command line** (32,767 characters on Windows) failed with a bare system error. Now the message says what to do. Test: `a_list_of_files_that_fits_on_no_command_line_is_named_as_the_reason` in `tests/hooks.rs`.
 6. **A tool cannot start in a folder deeper than 258 characters**, and the message for shfmt, ktlint and google-java-format was `Invalid name (os error 123)`. Now it says why. The formatters and linters inside rasp work there.
 7. **Fault of tests:** five test files wrote `nul.ts` or `nul.js`, a name that Windows 10 keeps for a device (Windows 11 does not). They use `null.ts` and `null.js` now.
+
+8. **Fault of tests:** `go_unchecked` depended on time. Go reads files that changed in the last two seconds in another way than older ones, so two tests failed under Wine every time, and on Linux too when rasp starts 3 seconds after the files are written. The tests now set `GODEBUG=goindex=0`. With a pause of 3 seconds in every test all 43 pass, without the line these two fail.
 
 Fault 2 could not be shown under Wine with the final code: Wine gives back the name as it was typed where Windows gives the name on the disk. It was checked with a build that looked the names up in the folders; with it the new test passes, without it the same test fails.
 
@@ -27,7 +29,7 @@ Test programs under Wine (user without administrator rights, 4 cores):
 | 95 programs `fmt_css*`, `fmt_scss*`, `fmt_less*` against prettier for Windows | 211 passed | not repeated |
 | 333 programs: `fmt_*`, `*_parity` and the tests of the crates (limit 420 s) | not run | 3443 passed, 4 failed, 8 over the limit without a failure |
 
-Of the 37 failures 16 were the setup of git (see below), the others are in this table. The 15 failures that remain, each looked at by hand:
+Of the 37 failures 16 were the setup of git (see below), the others are in this table. The failures that remain, each looked at by hand:
 
 | Test | Sorted as |
 | --- | --- |
@@ -37,8 +39,8 @@ Of the 37 failures 16 were the setup of git (see below), the others are in this 
 | `hooks::skip_env_and_skip_option` | Wine: a warning of MSYS on stderr |
 | `agents::cline_script_for_windows_passes_the_edit_to_rasp`, `honest_acl` | Wine: PowerShell and icacls are empty shells |
 | `ci::an_imported_job_never_writes_after_it_ended_and_keeps_its_last_words`, `proto_import_roots::a_circle_beside_many_errors_is_settled_quickly` | Wine: too slow for the time limit of the test |
-| `go_unchecked`: `a_c_error_in_another_module...`, `a_go_file_beside_a_c_file...`, `a_file_that_is_not_built_here...` | setup: no gcc for Windows. The last one passes alone |
-| `go_unchecked::a_left_out_go_file_stays_named_when_its_comment_is_fixed` | not Windows, see "For others" |
+| `go_unchecked`: `a_c_error_in_another_module...`, `a_go_file_beside_a_c_file...` | setup: no gcc for Windows |
+| `go_unchecked`: `a_file_that_is_not_built_here...`, `a_left_out_go_file...` | fault of the test, fixed after this run (8) |
 | `rustfmt_parity::rust_files_match_rustfmt` and `unstable_options_match_nightly_rustfmt` | cross build: they start the `cargo` of the build machine |
 | `grep_parity::errors_and_special_modes` | cross build: the help text has LF where the official Windows build has CRLF |
 
@@ -76,6 +78,8 @@ By hand, all as on Linux or as they should be:
 ## For others
 
 All of these are the same on Linux.
+
+- `go vet` itself, and so `rasp lint`, gives two answers for a file with `//go:build ignore` that is no valid Go (a template with `package {{.Name}}`): no error while the file is younger than two seconds, afterwards `expected 'IDENT', found '{'` and "in a package that go could not load" for the whole folder. Go 1.27.5; `GODEBUG=goindex=0 go vet ./...` gives the first answer always.
 
 - `rasp lint` reads TypeScript and JavaScript that `.raspignore` leaves out: `Src/Legacy/` in `.raspignore`, then `rasp lint` reports `Src/Legacy/l.ts` (and with `files.exclude` too). The page of the language server says that `.raspignore` counts for `rasp lint`, and the skill `rasp-config` calls it "files no command should read".
 - `rasp fmt Src/Generated/g.ts Src/Generated/g.py` with `files.exclude = ["Src/Generated/**"]` leaves `g.ts` alone and formats `g.py`.
