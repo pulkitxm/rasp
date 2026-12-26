@@ -688,6 +688,62 @@ fn a_file_is_not_rewritten_while_its_config_cannot_be_read() {
 }
 
 #[test]
+fn a_file_is_not_changed_while_a_list_that_may_name_it_cannot_be_read() {
+    let files = [
+        ("b.py", "import os\nx   =  1\n"),
+        ("b.js", "debugger;\nvar x   =  1\n"),
+        ("b.yaml", "a:   1\n"),
+        ("b.md", "*  teh\n"),
+        ("b.rb", "x=1\n"),
+        ("b.sh", "echo   $1\n"),
+        ("b.go", "package a\nfunc  a(){}\n"),
+    ];
+    let commands: [&[&str]; 4] = [
+        &["fmt"],
+        &["lint", "--fix"],
+        &["check", "--fix"],
+        &["spell", "--fix"],
+    ];
+    for list in [
+        ".gitignore",
+        ".ignore",
+        ".raspignore",
+        "a/.gitignore",
+        ".git/info/exclude",
+    ] {
+        for args in commands {
+            let project = Project::new(&[PACKAGE]);
+            let folder = project.root().join("a");
+            for inside in [&folder, &project.root().join(".git/info")] {
+                std::fs::create_dir_all(inside).unwrap();
+            }
+            let path = project.root().join(list);
+            std::fs::write(&path, "b.*\n").unwrap();
+            for (name, text) in files {
+                std::fs::write(folder.join(name), text).unwrap();
+            }
+            let other = project.root().join("other");
+            std::fs::create_dir_all(&other).unwrap();
+            std::fs::write(other.join("c.py"), "x   =  1\n").unwrap();
+            if !close(&path) {
+                return;
+            }
+            let ran = project.run(&[], args);
+            open(&path);
+            assert_eq!(ran.code, Some(2), "{list} {args:?}: {}", ran.text);
+            for (name, text) in files {
+                let left = std::fs::read_to_string(folder.join(name)).unwrap();
+                assert_eq!(left, text, "{list} {args:?}: {name}: {}", ran.text);
+            }
+            if list == "a/.gitignore" && args == ["fmt"] {
+                let formatted = std::fs::read_to_string(other.join("c.py")).unwrap();
+                assert_eq!(formatted, "x = 1\n", "{}", ran.text);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_closed_folder_on_the_path_holds_no_program() {
     let project = Project::new(&[
         ("go.mod", "module a\n\ngo 1.21\n"),
