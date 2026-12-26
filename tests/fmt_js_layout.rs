@@ -788,3 +788,8 @@ fn a_curried_template_starts_behind_the_last_arrow() {
 fn declarations_that_are_the_body_of_a_loop_break_as_elsewhere() {
     matches_prettier("declarations-in-loop-body.js");
 }
+
+#[test]
+fn a_comment_alone_in_the_dependencies_of_a_hook_breaks_the_call() {
+    matches_prettier("hook-comment-in-empty-dependencies.js");
+}
