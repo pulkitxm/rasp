@@ -732,6 +732,7 @@ oxlint 1.98.0 answers `--format nope` with ``Error: couldn't parse `nope`: 'nope
 | `unicorn/prefer-query-selector`         | `getElementById('a.b')`               | `querySelector('#a.b')`, another element                                                                                                                 |
 | `unicorn/prefer-single-call`            | `router.push(a); router.push(b);`     | `router.push(a, b);`. rasp joins the calls on a variable that starts as an array                                                                         |
 | `unicorn/prefer-dom-node-dataset`       | `x.getAttribute('data-a')`            | `x.dataset.a`, `undefined` in place of `null`                                                                                                            |
+| `unicorn/prefer-dom-node-dataset`       | `x.setAttribute('data-a-1', b)`       | `x.dataset.a1`, another attribute. rasp writes `x.dataset["a-1"]`                                                                                        |
 | `unicorn/prefer-dom-node-text-content`  | `x.innerText`                         | `x.textContent`, which has the hidden text as well                                                                                                       |
 | `vitest/prefer-expect-resolves`         | `expect(await x, 'reason')`           | drops the reason                                                                                                                                         |
 
