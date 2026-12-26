@@ -59,7 +59,7 @@ fn are_plain_words(words: &[&str]) -> bool {
             {
                 return false;
             }
-            if word.starts_with('=') || word.starts_with('~') {
+            if word.starts_with(['=', '~']) || word.ends_with('=') {
                 return false;
             }
             continue;
@@ -123,8 +123,9 @@ mod tests {
             assert!(is_plain(text), "{text}");
         }
         for text in [
-            "", " tsc", "cd a", "tsc $x", "tsc *.ts", "A=1 tsc", "a = b", "a; b", "a  b", "a | b",
-            "a \"b", "a \"b\"c", "a ''", "a then", "a ~/b", "a\nb", "a &&", "/a/rm b", "-a", "a.",
+            "", " tsc", "cd a", "tsc $x", "tsc *.ts", "A=1 tsc", "a = b", "a += b", "a; b", "a  b",
+            "a | b", "a \"b", "a \"b\"c", "a ''", "a then", "a ~/b", "a\nb", "a &&", "/a/rm b",
+            "-a", "a.",
         ] {
             assert!(!is_plain(text), "{text}");
         }

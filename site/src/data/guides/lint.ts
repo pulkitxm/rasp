@@ -33,6 +33,12 @@ const guide: CommandGuide = {
               ["SQL", "sqruff 0.44.0", "compiled in", "`sqruff/LT01`"],
               ["Shell", "ShellCheck 0.12.0", "managed", "`shellcheck/SC2086`"],
               [
+                "Scripts in makefiles, `package.json`, GitLab and CircleCI configs, composite actions and Markdown blocks with a `#!` line",
+                "ShellCheck 0.12.0",
+                "managed",
+                "`shellcheck/SC2086`",
+              ],
+              [
                 "Dockerfile, Containerfile",
                 "hadolint 2.16.1 rules, with ShellCheck for `RUN` scripts",
                 "compiled in, ShellCheck managed",
@@ -316,7 +322,7 @@ const guide: CommandGuide = {
           code: "Dockerfile:1:1: error [hadolint/DL3006] the base image has no tag\nREADME.md:3:5: error [links/missing-file] File not found. Check if file exists and path is correct: setup.md\nREADME.md:3:27: error [links/missing-fragment] Cannot find fragment: README.md#intro",
         },
         "ruff's and oxlint's findings join the same report, with one summary and one timing line for every linter, even when one of them has all the files. To get ruff's or oxlint's own output, exactly as the standalone tool prints it, pass one of its display formats, such as `--output-format full` for ruff or `--format default` for oxlint, in a project where it is the only linter with files. The machine-readable formats, `json`, `sarif`, `junit`, `gitlab`, `github`, `concise`, `unix` and `pylint`, always print rasp's report.",
-        "Each finding keeps its tool's severity: the tool's errors are rasp errors and its lower levels are rasp warnings. ShellCheck, hadolint, mago and RuboCop also count their `warning` level as an error, PMD counts priorities 1 and 2 as errors, and actionlint, go vet, ktlint, buf and lychee findings are always errors.",
+        "Each finding keeps its tool's severity: the tool's errors are rasp errors and its lower levels are rasp warnings. ShellCheck, hadolint, mago and RuboCop also count their `warning` level as an error, but in a script inside of another file, such as a makefile, ShellCheck's warnings stay warnings, PMD counts priorities 1 and 2 as errors, and actionlint, go vet, ktlint, buf and lychee findings are always errors.",
         {
           table: {
             head: ["Exit code", "Meaning"],

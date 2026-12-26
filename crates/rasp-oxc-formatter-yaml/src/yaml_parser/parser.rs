@@ -22,11 +22,24 @@ pub struct Parser<'a> {
     scanner: Scanner<'a>,
     peeked: Option<Token>,
     depth: usize,
+    max_depth: usize,
 }
 
 impl<'a> Parser<'a> {
     pub fn new(allocator: &'a Allocator, source: &'a str) -> Self {
-        Self { allocator, source, scanner: Scanner::new(allocator, source), peeked: None, depth: 0 }
+        Self {
+            allocator,
+            source,
+            scanner: Scanner::new(allocator, source),
+            peeked: None,
+            depth: 0,
+            max_depth: MAX_DEPTH,
+        }
+    }
+
+    #[must_use]
+    pub fn with_max_depth(self, max_depth: usize) -> Self {
+        Self { max_depth, ..self }
     }
 
     /// Parse the source into a [`Root`].
@@ -204,7 +217,7 @@ impl<'a> Parser<'a> {
     /// Parse a full node: properties, then the content they apply to.
     /// The node span covers both, so child spans always nest inside it.
     fn parse_node(&mut self, allow_indentless: bool) -> ParseResult<Node<'a>> {
-        if self.depth == MAX_DEPTH {
+        if self.depth == self.max_depth {
             let span = self.peek()?.span;
             return Err(Error::new(ErrorKind::TooDeep, span));
         }

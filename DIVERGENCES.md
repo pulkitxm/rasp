@@ -3203,6 +3203,51 @@ npm takes the part behind `#` as the commit, tag or branch. hadolint 2.16.1 acce
 
 hadolint 2.16.1 gives a `RUN` heredoc to shellcheck when it has no `#!` line or names one of a few interpreters, such as `#!/bin/bash`. rasp also checks a script whose `#!` line is only the path of ash, bash, dash, ksh or sh in any folder, such as `#!/bin/ash`, `#!/bin/dash` or `#!/usr/bin/bash`.
 
+## Shell: the scripts inside of other files are checked
+
+ShellCheck 0.12.0 reads shell files only. `rasp lint` also takes the scripts out of the files below, gives them to ShellCheck and reports each finding on the line and column of the file:
+
+| File | What is one script | Shell |
+| --- | --- | --- |
+| `Makefile`, `makefile`, `GNUmakefile`, `*.mk` | one line of a recipe, or the whole recipe with `.ONESHELL` | `SHELL`, else `sh` |
+| `.gitlab-ci.yml`, `*.gitlab-ci.yml`, YAML files in `.gitlab-ci`, `.gitlab-ci.d` or `.gitlab/ci` | `before_script` and `script` of a job together, `after_script` on its own, with `extends`, `default`, `inherit`, anchors and `!reference` | `bash -e` |
+| YAML files in `.circleci` | each `run` step | `shell` of the step, job or executor, else `bash -e` |
+| `action.yml`, `action.yaml` | each `run` step of a composite action | `shell` of the step |
+| `package.json` | each entry of `scripts` | `script-shell` in `.npmrc` or `scriptShell` in `pnpm-workspace.yaml`, else `sh` |
+| Markdown | each fenced block that starts with a `#!` line | the shell in that line |
+
+Text that another program fills in first is unknown: `$(NAME)` in make, `${{ }}`, `$[[ ]]`, `<< parameters.name >>` and the tags of templates (`{{ }}`, `{% %}`, `<% %>`). A finding that touches such text is dropped, and so is one that such text could make wrong. rasp leaves a script alone when it cannot take it out safely:
+
+- scripts for PowerShell, cmd or another program than ash, bash, dash, ksh and sh, and jobs that run on Windows;
+- a recipe with `.ONESHELL` that has a conditional inside, a makefile with `.RECIPEPREFIX` or for nmake, and the lines of a `define`;
+- a Markdown block, or a script with unknown text, that ShellCheck cannot read as a whole;
+- entries of `scripts` that are notes, such as `"//": "..."`;
+- a YAML file that is not valid or nested more than 100 levels deep. The run counts it as skipped. An invalid `package.json` or `action.yml` is passed over.
+
+These findings make no sense for a part of a script and are never reported in these files:
+
+- SC1090, SC1091: a file named by `source` is searched from the folder of the script, and the folder that a CI job or make uses is not known.
+- SC1128: a `#!` line that is not the first line. rasp puts a line with the shell in front of a script.
+- SC2153, SC2154: a variable that nothing sets. Make, the CI service, npm or an earlier step sets it.
+- SC2034, SC2317, SC2329 in GitLab and CircleCI files: a variable or function that nothing uses. A later step, `after_script` or an included file can use it.
+- SC2164 for a `cd` at the end of a script: nothing runs after it.
+- SC2016 in a CircleCI step that writes to `BASH_ENV`, where the variable belongs to a later step, and behind unknown text, which may be the name of a program such as awk.
+- SC2034, SC2043, SC2050, SC2078, SC2157, SC2162, SC2170, SC2193, SC2194 and SC2195 in a script with unknown text: they compare or count values that are not known yet.
+
+A recipe in a `.mk` file, or in a makefile with `include`, runs in the shell that the other makefile sets. Without a `SHELL` of its own it is checked as `bash -e`, so nothing is reported that only another shell forbids.
+
+Only what ShellCheck calls an error is an error in these files. Its warnings are warnings of rasp and do not fail the run, although they do for a shell file, because most of them name a risk, such as a file name with a space in `go vet $(go list ./...)`. SC1035, SC2045 and SC2068 are warnings too: `!(cmd)`, `for f in $(ls)` and `$@` without quotes do what was meant for most values. To make a rule fail the run, set it: `"shellcheck/SC2046" = "error"` in `[rules]`.
+
+`lint --fix` never changes these files. `# shellcheck disable=` works inside of a script, and `.shellcheckrc` and the `shellcheck` settings in `.editorconfig` count from the folder of the file; a mistake in them is reported for shell files only. When ShellCheck is missing, crashes or runs into a time limit, rasp prints a warning for these files and the exit code stays as it is.
+
+To leave out a kind of file or a folder:
+
+```toml
+[[overrides]]
+files = ["**/Makefile", "vendor/**"]
+rules = { shellcheck = "off" }
+```
+
 ## `RASP_ACTIONLINT` and `RASP_HADOLINT` have no effect
 
 These variables named the programs that rasp ran before it had these rules itself. When one of them is set and the project has files it was for, `rasp lint` says once that the variable has no effect.

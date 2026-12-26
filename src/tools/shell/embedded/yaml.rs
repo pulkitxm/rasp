@@ -8,8 +8,8 @@ use oxc_formatter_yaml::yaml_parser::ast::{
 use oxc_formatter_yaml::yaml_parser::{ErrorKind, Parser, Span};
 
 use super::text::Text;
-use crate::fmt::depth::{MAX_NESTING, Syntax, is_too_deep};
 
+const DEEPEST: usize = 100;
 const MOST_COPIED: usize = 32 << 20;
 const MERGED_ENTRY: usize = 16;
 pub(super) const TOO_REPEATED: &str = "repeats too much text to check all of it";
@@ -72,18 +72,16 @@ impl From<Refused> for String {
     fn from(refused: Refused) -> Self {
         match refused {
             Refused::Invalid(error) => format!("is not valid YAML: {error}"),
-            Refused::TooDeep => format!("is nested more than {MAX_NESTING} levels deep"),
+            Refused::TooDeep => format!("is nested more than {DEEPEST} levels deep"),
             Refused::TooRepeated => TOO_REPEATED.to_owned(),
         }
     }
 }
 
 pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, Refused> {
-    if is_too_deep(source, Syntax::Yaml) {
-        return Err(Refused::TooDeep);
-    }
     let allocator = Allocator::new();
     let root = Parser::new(&allocator, source)
+        .with_max_depth(DEEPEST)
         .parse()
         .map_err(|error| match error.kind {
             ErrorKind::TooDeep => Refused::TooDeep,
@@ -101,7 +99,7 @@ pub(super) fn read(source: &str) -> Result<Vec<Rc<Value>>, Refused> {
     let read = |node| {
         reader.anchors.clear();
         let value = reader.value(node);
-        if reader.deepest > MAX_NESTING {
+        if reader.deepest > DEEPEST {
             return Err(Refused::TooDeep);
         }
         if reader.copied > MOST_COPIED {
@@ -226,8 +224,7 @@ impl Reader<'_> {
             Content::Alias(alias) => {
                 let name = alias.span.slice(source).trim_start_matches('*');
                 let known = self.anchors.get(name);
-                let Some((value, height)) = known.filter(|(_, height)| *height <= MAX_NESTING)
-                else {
+                let Some((value, height)) = known.filter(|(_, height)| *height <= DEEPEST) else {
                     return Rc::new(Value::Other);
                 };
                 self.deepest = self.deepest.max(self.level - 1 + height);

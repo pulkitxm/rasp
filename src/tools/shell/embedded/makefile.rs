@@ -62,6 +62,7 @@ impl Reader {
             return;
         };
         let word = first.split_ascii_whitespace().next().unwrap_or_default();
+        let is_windows = first.to_ascii_lowercase().contains("windows");
         if self.defines > 0 {
             self.defines += usize::from(word == "define");
             self.defines -= usize::from(word == "endef");
@@ -73,23 +74,30 @@ impl Reader {
             }
         } else if starts_define(first) {
             self.defines = 1;
+            self.in_rule = false;
         } else if CONDITIONS.contains(&word) {
-            self.conditions
-                .push(first.to_ascii_lowercase().contains("windows"));
+            self.conditions.push(is_windows);
             if let Some(recipe) = self.recipes.last_mut().filter(|_| self.in_rule) {
                 recipe.is_conditional = true;
             }
         } else if word == "endif" {
             _ = self.conditions.pop();
+        } else if word == "else" {
+            if let Some(last) = self.conditions.last_mut() {
+                *last |= is_windows;
+            }
         } else if !word.is_empty()
             && !word.starts_with(['#', '.'])
-            && !matches!(word, "else" | "include" | "-include" | "sinclude")
+            && !matches!(word, "include" | "-include" | "sinclude")
         {
             self.statement(lines);
         } else if word.starts_with('.') && !is_bsd_directive(first) {
             self.special(lines);
         }
-        self.is_included |= matches!(word, "include" | "-include" | "sinclude");
+        if matches!(word, "include" | "-include" | "sinclude") && !first.starts_with('\t') {
+            self.is_included = true;
+            self.in_rule = false;
+        }
         self.is_foreign |= first.starts_with('!') && self.defines == 0;
     }
 
@@ -124,7 +132,10 @@ impl Reader {
                     return;
                 }
             }
-            None => return,
+            None => {
+                self.in_rule = false;
+                return;
+            }
         };
         self.in_rule = false;
         let name = name.trim_end_matches([':', '?', '+', '!']);
@@ -478,6 +489,8 @@ $(T): %.o: %.c
         let branches = "a:\nifdef B\n\tc\nelse\n\td\nendif\ne:\n\tf\n";
         assert_eq!(count(branches), 3);
         assert_eq!(count(&format!(".ONESHELL:\n{branches}")), 1);
+        let system = branches.replace("else", "else ifeq ($(OS),Windows_NT)");
+        assert_eq!(count(&system), 2);
         assert_eq!(
             count("a\\#b: c\nexport A = to define b\nd:\n\te\n.if x == y\n\tf\n"),
             2
@@ -492,6 +505,15 @@ $(T): %.o: %.c
             ),
             3
         );
+        for line in [
+            "include b",
+            "export B",
+            "$(info b)",
+            "B = c",
+            "define B\nendef",
+        ] {
+            assert_eq!(count(&format!("a: ; b\n{line}\n\tC += d\n")), 1, "{line}");
+        }
         assert_eq!(count("\u{feff}.ONESHELL:\na:\n\tb\n\tc\n"), 1);
     }
 
