@@ -606,6 +606,32 @@ impl Libraries {
             .is_some_and(|unit| unit.is_meta)
     }
 
+    pub(super) fn reaches_flutter(&self, path: &Path, settings: &Settings) -> bool {
+        let Some(root) = self.root_of(path, settings) else {
+            return false;
+        };
+        let mut visited = HashSet::new();
+        let mut open = vec![root.clone()];
+        while let Some(path) = open.pop() {
+            if !visited.insert(path.clone()) {
+                continue;
+            }
+            let Some(unit) = self.unit(&path) else {
+                continue;
+            };
+            let imports = unit.imports.values().flatten();
+            for link in imports.filter(|_| path == root).chain(&unit.exports) {
+                if link.uri.starts_with("package:flutter/") {
+                    return true;
+                }
+                if let Place::File(file) = settings.place(&link.uri, &path) {
+                    open.push(file);
+                }
+            }
+        }
+        false
+    }
+
     fn root_of(&self, path: &Path, settings: &Settings) -> Option<PathBuf> {
         let mut library = path.to_path_buf();
         let mut visited = HashSet::new();
@@ -1229,6 +1255,35 @@ mod tests {
             std::fs::write(&path, text).unwrap();
             let unit = super::read(&path).unwrap();
             assert_eq!(unit.declares.contains("print"), declares, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_library_gives_the_debug_mode_of_flutter_to_its_parts_and_importers() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let flutter = "'package:flutter/foundation.dart';\n";
+        let call = "f() {\n  if (kDebugMode) print(1);\n}\n";
+        write(
+            root,
+            &[
+                ("pubspec.yaml", "name: app\n"),
+                ("analysis_options.yaml", RULE),
+                ("a.dart", &format!("import {flutter}part 'b.dart';\n")),
+                ("b.dart", &format!("part of 'a.dart';\n{call}")),
+                ("all.dart", "export 'some.dart';\n"),
+                ("some.dart", &format!("export {flutter}")),
+                ("c.dart", &format!("import 'all.dart';\n{call}")),
+                (
+                    "own.dart",
+                    &format!("import {flutter}const kDebugMode = 1 > 0;\n"),
+                ),
+                ("d.dart", &format!("import 'own.dart';\n{call}")),
+            ],
+        );
+        for (file, count) in [("b.dart", 0), ("c.dart", 0), ("d.dart", 1)] {
+            let (found, _, _) = lint_and_fix(root, file);
+            assert_eq!(found.len(), count, "{file}: {found:?}");
         }
     }
 

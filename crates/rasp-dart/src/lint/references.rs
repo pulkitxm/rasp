@@ -444,7 +444,8 @@ impl<'a> Linter<'a> {
             match ast.node(parent) {
                 Node::IfStatement(statement) if statement.then_statement == inner => {
                     if self.is_core_name(statement.expression, "kDebugMode")
-                        && self.imports_flutter()
+                        && (self.imports_flutter()
+                            || self.libraries.reaches_flutter(self.path, self.settings))
                     {
                         return true;
                     }
