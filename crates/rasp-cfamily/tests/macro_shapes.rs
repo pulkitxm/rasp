@@ -575,3 +575,9 @@ fn many_macros_that_quote_are_read_once() {
     );
     assert!(started.elapsed() < Duration::from_secs(20));
 }
+
+#[test]
+fn the_first_line_of_a_kept_body_keeps_its_backslash_in_the_column_of_the_others() {
+    let code = "#define S(x) \"%\" #x\n#define PART(f, n) Part##f(S, n)\n#define TESTF(n, code) \\\n  void n() {           \\\n    use(code);         \\\n  }\n#define ONE(F) TESTF(F, PART(F, type))\nONE(Int)\n";
+    keeps("", code, code);
+}

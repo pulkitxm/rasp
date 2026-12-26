@@ -67,24 +67,23 @@ pub(crate) fn units(base: &Path) -> Vec<Unit> {
     if !here.is_empty() {
         return here.into_iter().filter(Unit::is_analyzable).collect();
     }
-    let nested = discover::nested(base, &EVERY);
-    let found: Vec<Unit> = nested
+    let mut nested = discover::nested(base, &EVERY);
+    let lang_is_found = nested.roots.is_empty();
+    let projects = nested.roots.entry(Lang::Python).or_default();
+    if discover::has_loose(&nested.python_files, projects) {
+        *projects = vec![base.to_path_buf()];
+    }
+    nested
         .roots
         .into_iter()
         .flat_map(|(lang, folders)| {
-            folders
-                .into_iter()
-                .map(move |folder| Unit::new(lang, base, Some(folder)))
+            folders.into_iter().map(move |folder| Unit {
+                lang_is_found,
+                ..Unit::new(lang, base, (folder != base).then_some(folder))
+            })
         })
         .filter(Unit::is_analyzable)
-        .collect();
-    if found.is_empty() && cfg!(feature = "python") && !nested.python_files.is_empty() {
-        return vec![Unit {
-            lang_is_found: true,
-            ..Unit::new(Lang::Python, base, None)
-        }];
-    }
-    found
+        .collect()
 }
 
 #[cfg(test)]
@@ -114,6 +113,8 @@ mod tests {
             ["js:web", "python:api", "rust:cli"]
         );
         assert_eq!(names(&["a.py"]), ["python:"]);
+        assert_eq!(names(&["a.py", "api/setup.py"]), ["python:"]);
+        assert_eq!(names(&["web/package.json", "a.py"]), ["js:web", "python:"]);
         assert_eq!(names(&["a.txt"]), [""; 0]);
     }
 

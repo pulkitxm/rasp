@@ -356,14 +356,12 @@ impl Ledger<'_> {
 
 pub(crate) fn build(command: &str, root: &Path, journal: Option<&Journal>) -> Result<()> {
     progress(&format!("rasp audit: running {command}"));
-    let finished = crate::child::run_build(
-        Command::new(crate::hooks::run::shell())
-            .arg("-c")
-            .arg(command)
-            .current_dir(root),
-        journal.map_or_else(Stdio::null, Journal::held),
-    )
-    .with_context(|| format!("cannot run {command}"))?;
+    let mut shell = Command::new(crate::hooks::run::shell());
+    _ = shell.arg("-c").current_dir(root);
+    crate::hooks::run::give_script(&mut shell, command);
+    let finished =
+        crate::child::run_build(&mut shell, journal.map_or_else(Stdio::null, Journal::held))
+            .with_context(|| format!("cannot run {command}"))?;
     if finished.status.success() {
         return Ok(());
     }
