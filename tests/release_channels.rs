@@ -124,3 +124,21 @@ fn a_push_that_chocolatey_refuses_fails_its_job() {
         assert_eq!(pushed.summary.contains("pushed"), passes, "{push}");
     }
 }
+
+#[test]
+fn scoop_looks_for_new_versions_in_the_repository() {
+    let manifest = read(&root().join("packaging/scoop/rasp.json"));
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    let repository = "https://github.com/pulkitxm/rasp";
+    let named = match manifest["checkver"].as_str() {
+        Some("github") => &manifest["homepage"],
+        _ => &manifest["checkver"]["github"],
+    };
+    assert_eq!(named, repository);
+    let update = &manifest["autoupdate"]["architecture"]["64bit"]["url"];
+    let current = &manifest["architecture"]["64bit"]["url"];
+    assert_eq!(
+        update.as_str().unwrap().replace("$version", "@VERSION@"),
+        current.as_str().unwrap()
+    );
+}
