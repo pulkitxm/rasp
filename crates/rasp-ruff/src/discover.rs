@@ -254,6 +254,28 @@ pub fn may_configure(folder: &Path) -> bool {
     names.any(|name| folder.join(name).is_file())
 }
 
+fn first_folders<'p>(paths: &'p [PathBuf], are_files: &[bool]) -> Vec<&'p Path> {
+    let first = |(path, is_file): (&'p PathBuf, &bool)| path.ancestors().nth((*is_file).into());
+    let mut folders: Vec<&Path> = paths.iter().zip(are_files).filter_map(first).collect();
+    folders.dedup_by(|a, b| a.as_os_str() == b.as_os_str());
+    folders
+}
+
+fn folders_without_config<'p>(starts: &[&'p Path], seen: &FxHashSet<&Path>) -> FxHashSet<&'p Path> {
+    if starts.len() < MANY {
+        return FxHashSet::default();
+    }
+    let mut met = seen.clone();
+    let mut folders = Vec::new();
+    for start in starts {
+        folders.extend(start.ancestors().take_while(|folder| met.insert(folder)));
+    }
+    let configured = of_each(&folders, |folder| may_configure(folder));
+    let plain = folders.into_iter().zip(configured);
+    let plain = plain.filter(|(_, is_configured)| !is_configured);
+    plain.map(|(folder, _)| folder).collect()
+}
+
 fn unpoisoned<T>(result: Result<T, PoisonError<T>>) -> T {
     result.unwrap_or_else(PoisonError::into_inner)
 }
@@ -416,21 +438,14 @@ fn files_below<'a>(
                 .is_some_and(|(cwd, folder)| cwd.starts_with(folder))
         }),
     };
-    let mut seen: FxHashSet<&Path> = config.and_then(Path::parent).into_iter().collect();
+    let is_file = |path: &PathBuf| path.symlink_metadata().is_ok_and(|found| found.is_file());
+    let are_files = of_each(&paths, is_file);
     if unpoisoned(walk.resolver.read()).is_hierarchical() {
-        let mut folders = Vec::new();
-        if paths.len() >= MANY {
-            let mut met = seen.clone();
-            for path in &paths {
-                folders.extend(path.ancestors().take_while(|folder| met.insert(folder)));
-            }
-        }
-        let configured = of_each(&folders, |folder| may_configure(folder));
-        let plain = folders.into_iter().zip(configured);
-        let plain = plain.filter(|(_, is_configured)| !is_configured);
-        let plain: FxHashSet<&Path> = plain.map(|(folder, _)| folder).collect();
-        for path in &paths {
-            for folder in path.ancestors() {
+        let mut seen: FxHashSet<&Path> = config.and_then(Path::parent).into_iter().collect();
+        let starts = first_folders(&paths, &are_files);
+        let plain = folders_without_config(&starts, &seen);
+        for start in starts {
+            for folder in start.ancestors() {
                 if !seen.insert(folder) {
                     break;
                 }
@@ -468,8 +483,7 @@ fn files_below<'a>(
         let resolver = unpoisoned(walk.resolver.into_inner());
         return Ok((without_repeats(files), resolver));
     }
-    let is_file = |path: &PathBuf| path.symlink_metadata().is_ok_and(|found| found.is_file());
-    if !paths.is_empty() && !of_each(&paths, is_file).contains(&false) {
+    if !paths.is_empty() && (!are_files.contains(&false) || paths.iter().all(is_file)) {
         let files = paths.into_iter().map(ResolvedFile::Root).map(Ok).collect();
         let resolver = unpoisoned(walk.resolver.into_inner());
         return Ok((without_repeats(files), resolver));

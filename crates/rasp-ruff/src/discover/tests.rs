@@ -10,7 +10,7 @@ use ruff_workspace::resolver::{
 };
 use tempfile::TempDir;
 
-use super::{Listing, files_below};
+use super::{Listing, files_below, first_folders};
 use crate::args::ConfigArguments;
 
 const ROOT: &str = "[tool.ruff]\nline-length = 90\nextend-exclude = [\"skipped\", \"*_pb2.py\"]\n";
@@ -410,4 +410,39 @@ fn random_trees_give_the_files_of_ruff_with_every_listing() {
         }
     }
     assert!((100..600).contains(&used), "{used}");
+}
+
+#[test]
+fn settings_are_looked_for_from_the_folder_of_a_named_file_on() {
+    let paths = ["a/b.py", "a/c.py", "d", "d/e.py", "a/f.py"].map(PathBuf::from);
+    let folders = first_folders(&paths, &[true, true, false, true, true]);
+    assert_eq!(folders, ["a", "d", "a"].map(Path::new));
+}
+
+#[test]
+fn many_named_files_get_the_settings_that_ruff_gives_them() {
+    let folder = nested();
+    let mut paths = vec!["sub".to_owned(), "top.py".to_owned()];
+    for at in 0..90 {
+        let below = if at % 3 == 0 { "sub/deeper/" } else { "" };
+        let name = format!("{below}many{at}/inner/a.py");
+        let path = folder.path().join(&name);
+        create_dir_all(path.parent().unwrap()).unwrap();
+        write(&path, "").unwrap();
+        if at % 7 == 0 {
+            let config = path.parent().unwrap().parent().unwrap().join("ruff.toml");
+            write(config, format!("line-length = {}\n", 60 + at)).unwrap();
+        }
+        paths.push(name);
+    }
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build();
+    let pool = pool.unwrap();
+    for paths in [&paths[..], &paths[1..]] {
+        let compared = || {
+            let strategy = PyprojectDiscoveryStrategy::Hierarchical;
+            compare(folder.path(), "", paths, strategy)
+        };
+        assert_eq!(pool.install(compared), compared());
+    }
 }
