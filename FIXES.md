@@ -102,9 +102,13 @@ A small monorepo with random tasks (run tasks with inputs, outputs, `^` dependen
 | | States | Different |
 |---|---|---|
 | before | 1300 | 37 |
-| after | 1822 | 0 |
+| after | 3897 | 0 |
 
-`rasp workspaces --affected` and `rasp plan --affected` against `pnpm ls --filter "...[HEAD]"` after random changes: 456 states, 0 different.
+`rasp workspaces --affected` and `rasp plan --affected` against `pnpm ls --filter "...[HEAD]"` after random changes: 798 states, 0 different.
+
+On 23 of the projects, a pipeline of the steps fmt, spell, lint, loc, schema, env and check and one task for each package was compared in the same way after random edits, removals and mode changes: 294 states, 0 different. The other projects were too large for the time, or a change did not end in it.
+
+Order: `rasp plan` over `build` with `^build` and `test` after it, on the 34 projects whose packages do not form a circle: no task stands before one it needs.
 
 ## Known differences
 
@@ -114,5 +118,12 @@ A small monorepo with random tasks (run tasks with inputs, outputs, `^` dependen
 - A variable that is read but not listed in `pass_env`, and the tools of a `run` task, are not in the key; the documentation says so.
 - The key of a step holds the size and the time of the installed tools it may start, so a cache carried to another machine can miss where it could hit.
 - `creates = ["node_modules"]` looks at the folder itself, not at the files deep inside.
-- `^build` over packages that need each other in a circle (15 of the 51 projects, mostly through dev dependencies: babel, jest, nest, tokio, axum) is an error that names the circle, as in turbo. `pnpm -r run` warns and goes on.
+- `^build` over packages that need each other in a circle (16 of the 51 projects, mostly through dev dependencies: babel, jest, nest, tokio, axum) is an error that names the circle, as in turbo. `pnpm -r run` warns and goes on.
 - The members of `pnpm-workspace.yaml` that lie outside the root (`../x`) are not listed.
+- The step `lint`, `check` or `schema` of a package looks at the whole project, so a change in any package runs it again. rasp cannot tell which other files a linter opens (a crate beside it, an import, a link).
+- Two Go modules where one imports the other without a `require` (grafana) have no edge.
+
+## For others
+
+- `bench.py count` does not count `rasp run`, `rasp plan`, `rasp tasks` and `rasp workspaces`, so a slower pipeline goes unseen: `rasp plan` was quadratic in the packages.
+- The test `cargo_ends_with_rasp_and_leaves_no_lockfile` (tests/file_changed_while_running.rs) waits 300 s and fails when the tests run under `nohup`, because rasp then ignores SIGHUP as it was told to.
