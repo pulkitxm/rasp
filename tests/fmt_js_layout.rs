@@ -743,3 +743,8 @@ fn an_ignore_comment_before_the_brackets_of_a_type_keeps_its_node() {
 fn a_block_comment_behind_a_lone_type_argument_does_not_break_the_brackets() {
     matches_prettier("hugged-type-argument-comment.ts");
 }
+
+#[test]
+fn a_call_with_only_a_comment_between_its_parentheses_stays_whole() {
+    matches_prettier("lone-comment-arguments.ts");
+}
