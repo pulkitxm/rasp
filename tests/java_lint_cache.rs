@@ -63,6 +63,7 @@ const CONFIG: &str = r#"<?xml version="1.0"?>
   </module>
   <module name="MultiFileRegexpHeader"><property name="headerFiles" value="one.txt, two.txt"/></module>
   <module name="LineLength"><property name="ignorePattern" value="https://"/></module>
+  <module name="org.example.OwnCheck"/>
   EXTRA
 </module>
 "#;
@@ -71,7 +72,16 @@ struct Project {
     dir: tempfile::TempDir,
 }
 
+const OWN_CONFIG: &str = r#"<module name="Checker"><module name="org.example.OwnCheck"/></module>
+"#;
+
 impl Project {
+    fn with_own_check(files: &[(&str, &str)]) -> Self {
+        let project = Self::new(files);
+        project.write("project/checkstyle.xml", OWN_CONFIG);
+        project
+    }
+
     fn new(files: &[(&str, &str)]) -> Self {
         let project = Self {
             dir: tempfile::tempdir().unwrap(),
@@ -175,7 +185,7 @@ const BOTH: [&str; 2] = ["src/A.java", "src/B.java"];
 
 #[test]
 fn an_unchanged_java_file_is_not_checked_again() {
-    let project = Project::new(&[]);
+    let project = Project::with_own_check(&[]);
     assert_eq!(project.checked(&[]), BOTH);
     assert_eq!(project.checked(&[]), [""; 0]);
     project.write("project/src/B.java", "class B { }\n");
@@ -278,10 +288,15 @@ fn a_rule_that_looks_at_a_whole_folder_checks_every_file_again() {
     assert_eq!(checked, ["src/A.java", "src/B.java", "src/more/C.java"]);
     std::fs::remove_file(project.root().join("src/more/C.java")).unwrap();
     assert!(is_kept(&project, &[]));
-    std::fs::remove_file(project.root().join("checkstyle.xml")).unwrap();
+    project.write("project/checkstyle.xml", OWN_CONFIG);
     assert!(is_kept(&project, &[]));
-    let sun = "[lint.java]\nconfig = \"/sun_checks.xml\"\n";
-    project.write("project/rasp.toml", sun);
+    let folders = OWN_CONFIG.replace(
+        "</module>\n",
+        "<module name=\"JavadocPackage\"/></module>\n",
+    );
+    project.write("project/folders.xml", &folders);
+    let config = "[lint.java]\nconfig = \"folders.xml\"\n";
+    project.write("project/rasp.toml", config);
     assert!(is_kept(&project, &[]));
     project.write("project/src/A.java", "class A { }\n");
     assert!(is_kept(&project, &[]));
@@ -289,7 +304,7 @@ fn a_rule_that_looks_at_a_whole_folder_checks_every_file_again() {
 
 #[test]
 fn a_variable_java_reads_turns_the_cache_off_and_an_odd_one_does_no_harm() {
-    let project = Project::new(&[]);
+    let project = Project::with_own_check(&[]);
     assert!(is_kept(&project, &[]));
     let plain = "-Dhttps.proxyHost=127.0.0.1 -Djdk.http.auth.tunneling.disabledSchemes= -Xmx2g -XX:+UseSerialGC -XX:MaxRAMPercentage=50.0";
     for name in ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"] {
@@ -343,9 +358,10 @@ fn files_a_build_script_names_are_part_of_the_key() {
 #[test]
 fn pmd_is_kept_only_while_its_whole_ruleset_is_known() {
     let engine = "[lint.java]\nengine = \"pmd\"\n";
-    let ruleset = |rule: &str| format!("<ruleset name=\"r\">{rule}</ruleset>");
+    let own = r#"<rule name="Own" language="java" message="Own" class="org.example.OwnRule"/>"#;
+    let ruleset = |rule: &str| format!("<ruleset name=\"r\">{rule}{own}</ruleset>");
     let known = ruleset(r#"<rule ref="category/java/bestpractices.xml/UnusedPrivateField"/>"#);
-    let project = Project::new(&[("rasp.toml", engine)]);
+    let project = Project::new(&[("rasp.toml", engine), ("pmd.xml", &ruleset(""))]);
     assert!(is_kept(&project, &[]));
     project.write("project/pmd.xml", &known);
     assert!(is_kept(&project, &[]));
@@ -472,7 +488,7 @@ fn a_config_chosen_while_the_run_was_going_on_is_not_mixed_up_with_the_first() {
 
 #[test]
 fn a_java_that_ends_too_early_leaves_no_file_clean() {
-    let project = Project::new(&[("src/A.java", "kill")]);
+    let project = Project::with_own_check(&[("src/A.java", "kill")]);
     for _ in 0..2 {
         let (report, checked) = project.lint(&[]);
         let failed = report["failed"].to_string();
@@ -494,7 +510,7 @@ fn a_java_that_ends_too_early_leaves_no_file_clean() {
 
 #[test]
 fn a_java_that_never_starts_leaves_no_file_clean() {
-    let project = Project::new(&[]);
+    let project = Project::with_own_check(&[]);
     for _ in 0..2 {
         let (report, _) =
             project.lint(&["JAVA_IS_SHORT".as_ref()].map(|name| (name, "1".as_ref())));
@@ -509,7 +525,7 @@ fn a_java_that_never_starts_leaves_no_file_clean() {
 
 #[test]
 fn another_java_behind_the_same_launcher_checks_again() {
-    let project = Project::new(&[]);
+    let project = Project::with_own_check(&[]);
     project.write("version", "21\n");
     assert!(is_kept(&project, &[]));
     project.write("version", "25\n");
@@ -520,6 +536,10 @@ fn another_java_behind_the_same_launcher_checks_again() {
 fn a_file_pmd_could_not_check_is_named_on_every_run() {
     let project = Project::new(&[
         ("rasp.toml", "[lint.java]\nengine = \"pmd\"\n"),
+        (
+            "pmd.xml",
+            r#"<ruleset name="r"><rule name="Own" language="java" message="Own" class="org.example.OwnRule"/></ruleset>"#,
+        ),
         ("src/C.java", "unread\n"),
         ("src/D.java", "deep\n"),
     ]);

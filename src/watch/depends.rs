@@ -62,18 +62,18 @@ const fn answers_at_once(language: Language) -> bool {
     is_built_in(language)
         || matches!(
             language,
-            Language::Other(Linter::Shellcheck | Linter::Hadolint | Linter::Mago)
+            Language::Other(Linter::Shellcheck | Linter::Hadolint | Linter::Mago | Linter::Java)
         )
 }
 
 #[cfg(feature = "sql")]
 const fn is_compiled_in(linter: Linter) -> bool {
-    matches!(linter, Linter::Sqruff)
+    matches!(linter, Linter::Sqruff | Linter::Ktlint)
 }
 
 #[cfg(not(feature = "sql"))]
-const fn is_compiled_in(_: Linter) -> bool {
-    false
+const fn is_compiled_in(linter: Linter) -> bool {
+    matches!(linter, Linter::Ktlint)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +82,7 @@ enum Governs {
     Lints,
     Only(Language),
     Shell,
+    Jvm,
 }
 
 impl Governs {
@@ -93,6 +94,7 @@ impl Governs {
                 language,
                 Language::Other(Linter::Shellcheck | Linter::Actionlint)
             ),
+            Self::Jvm => matches!(language, Language::Other(Linter::Java | Linter::Ktlint)),
         }
     }
 }
@@ -138,7 +140,11 @@ fn governs(path: &Path) -> Option<Governs> {
         ".clang-tidy" | "compile_commands.json" | "compile_flags.txt" | "CMakeLists.txt" => {
             return other(Linter::ClangTidy);
         }
-        "pom.xml" | "build.gradle" | "build.gradle.kts" => return other(Linter::Java),
+        "pom.xml"
+        | "build.gradle"
+        | "build.gradle.kts"
+        | "settings.gradle"
+        | "settings.gradle.kts" => return Some(Governs::Jvm),
         ".tflint.hcl" | ".terraform.lock.hcl" => return other(Linter::Tflint),
         "lychee.toml" | ".lycheeignore" => return other(Linter::Lychee),
         #[cfg(feature = "sql")]
@@ -810,6 +816,29 @@ mod tests {
         fn lint(&self, changed: &[&str], removed: &[&str]) -> Vec<String> {
             self.shown(&self.after(changed, removed).lint)
         }
+    }
+
+    #[test]
+    fn a_build_file_reaches_java_and_kotlin() {
+        let project = project(&[
+            ("app/build.gradle.kts", ""),
+            ("app/A.java", ""),
+            ("app/a.kt", ""),
+            ("app/a.sh", ""),
+            ("b.kt", ""),
+        ]);
+        let found = project.lint(&["app/build.gradle.kts"], &[]);
+        assert_eq!(found, ["app/A.java", "app/a.kt", "app/build.gradle.kts"]);
+        let files = project.files.iter().cloned().collect();
+        let shown = |files| project.shown(&files);
+        let kotlin = ["app/a.kt", "app/build.gradle.kts", "b.kt"];
+        assert_eq!(shown(fixed_later(&files)), ["app/A.java", "app/a.sh"]);
+        assert_eq!(shown(linted_later(&files)), Vec::<String>::new());
+        assert!(
+            kotlin
+                .iter()
+                .all(|name| is_fixed_at_once(&project.root.join(name)))
+        );
     }
 
     #[test]

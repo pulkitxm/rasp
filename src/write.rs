@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 pub(crate) use rasp_write::{Fix, Writers, changed, replace_without_gap};
 
+use crate::child::{Blocked, held_within};
+
 const MARK: &str = "\u{feff}";
 
 pub(crate) const NOT_TAKEN_BACK: &str = "its fix could not be taken out";
@@ -23,7 +25,12 @@ pub(crate) struct Trial {
 }
 
 fn trials() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
-    TRIALS.lock().unwrap_or_else(PoisonError::into_inner)
+    let trials = TRIALS.lock().unwrap_or_else(PoisonError::into_inner);
+    if crate::child::rasp_ends() {
+        drop(trials);
+        crate::crash::stay_here();
+    }
+    trials
 }
 
 pub(crate) fn try_out(path: &Path, before: &str, after: &str) -> io::Result<()> {
@@ -48,7 +55,9 @@ pub(crate) fn take_back(path: &Path) -> io::Result<()> {
     let started = Instant::now();
     loop {
         let mut trials = trials();
-        let undone = trials.get(path).map_or(Ok(()), |trial| undo(path, trial));
+        let undone = trials
+            .get(path)
+            .map_or(Ok(()), |trial| undo(path, trial, None));
         let is_held = undone
             .as_ref()
             .is_err_and(|error| error.to_string() == rasp_write::HELD);
@@ -62,8 +71,12 @@ pub(crate) fn take_back(path: &Path) -> io::Result<()> {
     }
 }
 
-fn undo(path: &Path, trial: &Trial) -> io::Result<()> {
-    rasp_write::update(path, &trial.after, &trial.before).or_else(|error| {
+fn undo(path: &Path, trial: &Trial, written: Option<&Blocked>) -> io::Result<()> {
+    let undone = written.map_or_else(
+        || rasp_write::update(path, &trial.after, &trial.before),
+        |written| rasp_write::update_while_blocked(written, path, &trial.after, &trial.before),
+    );
+    undone.or_else(|error| {
         let is_back = std::fs::read(path).map_or_else(
             |error| error.kind() == io::ErrorKind::NotFound,
             |now| now == trial.before.as_bytes(),
@@ -72,25 +85,23 @@ fn undo(path: &Path, trial: &Trial) -> io::Result<()> {
     })
 }
 
-pub(crate) fn no_more_trials() -> impl FnOnce() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
-    let trials = trials();
-    move || {
-        let started = Instant::now();
-        for (path, trial) in trials.iter() {
-            let mut undone = undo(path, trial);
-            while undone
-                .as_ref()
-                .is_err_and(|error| error.to_string() == rasp_write::HELD)
-                && started.elapsed() < PATIENCE_AT_THE_END
-            {
-                std::thread::sleep(BETWEEN_TRIES);
-                undone = undo(path, trial);
-            }
-            if let Err(error) = undone {
-                tell(path, &error);
-            }
+pub(crate) fn end_trials(stop_the_tools: impl FnOnce(), written: Option<&Blocked>) {
+    let trials = held_within(&TRIALS, PATIENCE);
+    stop_the_tools();
+    let started = Instant::now();
+    for (path, trial) in trials.iter().flat_map(|trials| trials.iter()) {
+        let mut undone = undo(path, trial, written);
+        while undone
+            .as_ref()
+            .is_err_and(|error| error.to_string() == rasp_write::HELD)
+            && started.elapsed() < PATIENCE_AT_THE_END
+        {
+            std::thread::sleep(BETWEEN_TRIES);
+            undone = undo(path, trial, written);
         }
-        trials
+        if let Err(error) = undone {
+            tell(path, &error);
+        }
     }
 }
 
@@ -114,8 +125,16 @@ fn tell(path: &Path, error: &io::Error) {
 }
 
 pub(crate) fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    replace_and(path, contents, || {})
+}
+
+pub(crate) fn replace_and(
+    path: &Path,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
     crate::child::watch_signals();
-    rasp_write::replace(path, contents)
+    rasp_write::replace_and(path, contents, written)
 }
 
 pub(crate) fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -123,9 +142,14 @@ pub(crate) fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::
     rasp_write::replace_this_name(path, contents)
 }
 
-pub(crate) fn update_unless_linked(path: &Path, read: &str, contents: &str) -> io::Result<bool> {
+pub(crate) fn update_unless_linked(
+    path: &Path,
+    read: &str,
+    contents: &str,
+    written: impl FnOnce(),
+) -> io::Result<bool> {
     crate::child::watch_signals();
-    rasp_write::update_unless_linked(path, read, contents)
+    rasp_write::update_unless_linked_and(path, read, contents, written)
 }
 
 pub(crate) struct Linked<T> {
@@ -161,8 +185,17 @@ pub(crate) fn update(
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
 ) -> io::Result<()> {
+    update_and(path, read, contents, || {})
+}
+
+pub(crate) fn update_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
     crate::child::watch_signals();
-    rasp_write::update(path, read, contents)
+    rasp_write::update_and(path, read, contents, written)
 }
 
 pub(crate) fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
@@ -284,6 +317,11 @@ fn marked(path: &Path, read: &str) -> io::Result<Option<Vec<u8>>> {
 pub(crate) fn writers() -> Writers {
     crate::child::watch_signals();
     Writers::default()
+}
+
+pub(crate) fn settling_names() -> Writers {
+    crate::child::watch_signals();
+    Writers::that_settle_names()
 }
 
 pub(crate) fn formatted() -> Writers {

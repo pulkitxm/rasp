@@ -1,8 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::{Formatter, Linter, dart, golang, kotlin, managed, needed, rust};
+use super::{Formatter, Linter, dart, golang, jvm, managed, rust};
 use crate::engine::KeptOn;
-use crate::fmt::LeftAlone;
 use crate::style::plural;
 
 pub(super) struct Program {
@@ -14,7 +13,7 @@ pub(super) struct Program {
 const JAVA: Program = Program {
     name: "Java",
     install: "install a JDK or set JAVA_HOME or RASP_JAVA",
-    available: kotlin::available,
+    available: jvm::available,
 };
 
 const DART: Program = Program {
@@ -37,76 +36,11 @@ const CARGO: Program = Program {
 
 pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
     let needed = match linter {
-        Linter::Ktlint | Linter::Java => &JAVA,
+        Linter::Java => &JAVA,
         Linter::Clippy => &CARGO,
         _ => return None,
     };
     (!(needed.available)()).then_some(needed)
-}
-
-#[derive(Debug)]
-pub(crate) struct MissingFormatter {
-    pub(crate) formatter: Formatter,
-    pub(crate) program: &'static str,
-    install: &'static str,
-}
-
-impl std::fmt::Display for MissingFormatter {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self {
-            formatter,
-            program,
-            install,
-        } = self;
-        if matches!(formatter, Formatter::Ktlint | Formatter::GoogleJavaFormat) {
-            let tool = name(*formatter);
-            write!(f, "{tool} needs {program}, which is not installed")?;
-        } else {
-            write!(f, "{program} is not installed")?;
-        }
-        write!(f, "; {install}, or {}", off(*formatter))
-    }
-}
-
-impl std::error::Error for MissingFormatter {}
-
-pub(super) const fn java_for_google_java_format() -> MissingFormatter {
-    MissingFormatter {
-        formatter: Formatter::GoogleJavaFormat,
-        program: JAVA.name,
-        install: JAVA.install,
-    }
-}
-
-pub(crate) enum Unavailable {
-    Missing(MissingFormatter),
-    Owned(Formatter, LeftAlone),
-    LeftAlone,
-}
-
-pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
-    let name = path.file_name()?.to_string_lossy();
-    let name = name.as_ref();
-    let (formatter, program) = if kotlin::is_kotlin(name) {
-        (Formatter::Ktlint, &JAVA)
-    } else {
-        return None;
-    };
-    if (program.available)() {
-        return None;
-    }
-    if let Err(owner) = needed::formatted_here(formatter, path) {
-        return Some(Unavailable::Owned(formatter, owner));
-    }
-    Some(if needed::is_left_alone(formatter, path) {
-        Unavailable::LeftAlone
-    } else {
-        Unavailable::Missing(MissingFormatter {
-            formatter,
-            program: program.name,
-            install: program.install,
-        })
-    })
 }
 
 pub(super) fn skipped_as(program: &str) -> String {
@@ -116,7 +50,7 @@ pub(super) fn skipped_as(program: &str) -> String {
 pub(super) fn for_ecosystem(name: &str) -> Option<&'static Program> {
     let needed = match name {
         "go" => &GO,
-        "kotlin" | "java" => &JAVA,
+        "java" => &JAVA,
         "dart" => &DART,
         "rust" => &CARGO,
         _ => return None,

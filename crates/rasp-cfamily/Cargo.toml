@@ -16,6 +16,7 @@ doctest = false
 
 [dependencies]
 regex = "1.13"
+rasp-crash = { version = "=0.1.6", path = "../rasp-crash" }
 rustc-hash = "2.1"
 typed-arena = "2.0"
 

@@ -1,8 +1,11 @@
+use std::hash::{Hash, Hasher};
+
+use rustc_hash::{FxHashMap, FxHasher};
 use smallvec::{SmallVec, smallvec};
 
 use oxc_ast::{
     AstKind,
-    ast::{Expression, Statement},
+    ast::{Expression, IfStatement, Statement},
 };
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_macros::declare_oxc_lint;
@@ -130,54 +133,159 @@ impl Rule for NoDupeElseIf {
             return;
         }
 
-        let mut conditions_to_check: SmallVec<[_; 2]> = smallvec![&if_stmt.test];
+        let host = ctx.host();
+        let diagnostics =
+            host.take_chain_diagnostics(RULE, if_stmt.node_id()).unwrap_or_else(|| {
+                // The first `else if` of a chain is visited first and answers for the later ones.
+                for (link, diagnostics) in check_chain(parent_if_stmt) {
+                    host.set_chain_diagnostics(RULE, link.node_id(), diagnostics);
+                }
+                host.take_chain_diagnostics(RULE, if_stmt.node_id()).unwrap_or_default()
+            });
+        for diagnostic in diagnostics {
+            ctx.diagnostic(diagnostic);
+        }
+    }
+}
 
+const RULE: &str = "no-dupe-else-if";
+
+/// Every `else if` of the chain that starts at `head`, with what to report for it.
+fn check_chain<'a, 'b>(
+    head: &'a IfStatement<'b>,
+) -> Vec<(&'a IfStatement<'b>, Vec<OxcDiagnostic>)> {
+    let mut chain = vec![head];
+    let mut earlier = EarlierConditions::default();
+    let mut checked = Vec::new();
+    let mut current = head;
+    while let Some(Statement::IfStatement(if_stmt)) = &current.alternate {
+        earlier.add(chain.len() - 1, &current.test);
+
+        let mut conditions_to_check: SmallVec<[_; 2]> = smallvec![&if_stmt.test];
         if let Expression::LogicalExpression(expr) = &if_stmt.test
             && expr.operator == LogicalOperator::And
         {
             conditions_to_check.extend(split_by_and(&if_stmt.test));
         }
 
-        let mut list_to_check: SmallVec<[Alternatives<'_, '_>; 1]> = conditions_to_check
+        // A condition is a duplicate when earlier conditions cover each of its
+        // alternatives. Going up from here, that is known at the furthest of
+        // them. Report the condition that is known to be a duplicate first.
+        let duplicate = conditions_to_check
             .iter()
-            .map(|expr| split_by_or(expr).into_iter().map(split_by_and).collect())
+            .filter_map(|condition| {
+                split_by_or(condition)
+                    .into_iter()
+                    .map(|alternative| earlier.nearest_cover(&split_by_and(alternative)))
+                    .min()
+                    .flatten()
+            })
+            .max();
+        let diagnostics = duplicate
+            .map(|index| no_dupe_else_if_diagnostic(chain[index].test.span(), if_stmt.test.span()))
+            .into_iter()
             .collect();
+        checked.push((&**if_stmt, diagnostics));
 
-        let mut current_node = node;
-        loop {
-            let parent_node = ctx.nodes().parent_node(current_node.id());
-            let AstKind::IfStatement(stmt) = parent_node.kind() else {
-                break;
-            };
+        chain.push(if_stmt);
+        current = if_stmt;
+    }
+    checked
+}
 
-            if stmt.alternate.as_ref().is_none_or(|stmt| stmt.span() != current_node.kind().span())
-            {
-                break;
-            }
+/// The alternatives of the conditions seen so far in a chain.
+///
+/// Each one is filed under the hash of one of its operands. A condition that it
+/// covers has an equal operand, so only alternatives with a hash in common are compared.
+#[derive(Default)]
+struct EarlierConditions<'a, 'b> {
+    alternatives: FxHashMap<u64, Vec<(usize, Operands<'a, 'b>)>>,
+}
 
-            current_node = parent_node;
-
-            let current_or_operands: Alternatives<'_, '_> =
-                split_by_or(&stmt.test).into_iter().map(split_by_and).collect();
-
-            for or_operands in &mut list_to_check {
-                or_operands.retain(|or_operand| {
-                    !current_or_operands
-                        .iter()
-                        .any(|current_or_operand| is_subset(current_or_operand, or_operand))
-                });
-            }
-
-            if list_to_check.iter().any(SmallVec::is_empty) {
-                ctx.diagnostic(no_dupe_else_if_diagnostic(stmt.test.span(), if_stmt.test.span()));
-                break;
+impl<'a, 'b> EarlierConditions<'a, 'b> {
+    fn add(&mut self, index: usize, condition: &'a Expression<'b>) {
+        for alternative in split_by_or(condition) {
+            let operands = split_by_and(alternative);
+            let rarest = operands
+                .iter()
+                .map(|operand| hash_expression(operand))
+                .min_by_key(|hash| self.alternatives.get(hash).map_or(0, Vec::len));
+            if let Some(hash) = rarest {
+                self.alternatives.entry(hash).or_default().push((index, operands));
             }
         }
     }
+
+    /// The index of the last condition with an alternative that covers `operands`.
+    fn nearest_cover(&self, operands: &[&'a Expression<'b>]) -> Option<usize> {
+        let mut nearest = None;
+        for operand in operands {
+            let Some(alternatives) = self.alternatives.get(&hash_expression(operand)) else {
+                continue;
+            };
+            let cover = alternatives
+                .iter()
+                .rev()
+                .take_while(|(index, _)| nearest.is_none_or(|nearest| *index > nearest))
+                .find(|(_, alternative)| is_subset(alternative, operands));
+            if let Some((index, _)) = cover {
+                nearest = Some(*index);
+            }
+        }
+        nearest
+    }
+}
+
+/// Expressions that [`is_equal`] accepts have the same hash.
+fn hash_expression(expr: &Expression<'_>) -> u64 {
+    let mut hasher = FxHasher::default();
+    std::mem::discriminant(expr).hash(&mut hasher);
+    match expr {
+        Expression::Identifier(ident) => ident.name.as_str().hash(&mut hasher),
+        Expression::StringLiteral(literal) => literal.value.as_str().hash(&mut hasher),
+        Expression::NumericLiteral(literal) => (literal.value + 0.0).to_bits().hash(&mut hasher),
+        Expression::BooleanLiteral(literal) => literal.value.hash(&mut hasher),
+        Expression::ParenthesizedExpression(expr) => {
+            hash_expression(&expr.expression).hash(&mut hasher);
+        }
+        Expression::UnaryExpression(expr) => {
+            expr.operator.as_str().hash(&mut hasher);
+            hash_expression(&expr.argument).hash(&mut hasher);
+        }
+        Expression::BinaryExpression(expr) => {
+            expr.operator.as_str().hash(&mut hasher);
+            hash_expression(&expr.left).hash(&mut hasher);
+            hash_expression(&expr.right).hash(&mut hasher);
+        }
+        Expression::LogicalExpression(expr) => {
+            expr.operator.as_str().hash(&mut hasher);
+            // The operands can be swapped.
+            hash_expression(&expr.left)
+                .wrapping_add(hash_expression(&expr.right))
+                .hash(&mut hasher);
+        }
+        Expression::StaticMemberExpression(expr) => {
+            hash_expression(&expr.object).hash(&mut hasher);
+            expr.property.name.as_str().hash(&mut hasher);
+        }
+        Expression::ComputedMemberExpression(expr) => {
+            hash_expression(&expr.object).hash(&mut hasher);
+            hash_expression(&expr.expression).hash(&mut hasher);
+        }
+        Expression::CallExpression(expr) => {
+            hash_expression(&expr.callee).hash(&mut hasher);
+            for argument in &expr.arguments {
+                if let Some(argument) = argument.as_expression() {
+                    hash_expression(argument).hash(&mut hasher);
+                }
+            }
+        }
+        _ => {}
+    }
+    hasher.finish()
 }
 
 type Operands<'a, 'b> = SmallVec<[&'a Expression<'b>; 2]>;
-type Alternatives<'a, 'b> = SmallVec<[Operands<'a, 'b>; 1]>;
 
 fn split_by_or<'a, 'b>(expr: &'a Expression<'b>) -> Operands<'a, 'b> {
     split_by_logical_operator(expr, LogicalOperator::Or)

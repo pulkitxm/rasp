@@ -142,7 +142,7 @@ fn state(kind: Kind, job: &Job, was_external: bool) -> State {
     if kinds.iter().all(|kind| is_outside(*kind, job)) {
         return State::Outside;
     }
-    let external = kind == Kind::Lint && (was_external || is_external(&job.file));
+    let external = kind == Kind::Lint && (was_external || is_external(job));
     match job.source {
         Source::Buffer if external && job.fix.is_empty() => State::External,
         Source::Disk if !external => State::NotExternal,
@@ -150,8 +150,8 @@ fn state(kind: Kind, job: &Job, was_external: bool) -> State {
     }
 }
 
-fn is_external(file: &Path) -> bool {
-    crate::tools::linter(file).is_some_and(|linter| !linter.runs_in_process())
+fn is_external(job: &Job) -> bool {
+    crate::tools::lints_with_a_program(&crate::config::root_of(&job.folder), &job.file)
 }
 
 pub(super) const MARK_BYTES: &[u8] = "\u{feff}".as_bytes();
@@ -198,7 +198,7 @@ fn compare(saved: &[u8], text: &str) -> Saved {
 
 fn perform(kind: Kind, job: &Job) -> Trailer {
     let marked = is_marked(&job.file) || job.source == Source::Buffer && job.marked;
-    let was_external = is_external(&job.file);
+    let was_external = is_external(job);
     if job.source == Source::Buffer {
         let mut text = if marked {
             MARK_BYTES.to_vec()
@@ -268,7 +268,7 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
     let refused = job
         .fix
         .iter()
-        .filter(|kind| **kind != Kind::Lint || !is_external(&job.file))
+        .filter(|kind| **kind != Kind::Lint || !is_external(job))
         .filter(|kind| !is_outside(**kind, job))
         .filter_map(|kind| command(*kind, &job.file, true))
         .fold(None, |first: Option<String>, next| first.or(Some(next)));

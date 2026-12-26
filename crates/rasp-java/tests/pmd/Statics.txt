@@ -1,0 +1,47 @@
+4 1 4 39 UnnecessaryImport 4 Unused import 'org.apache.commons.logging.Log'
+5 1 5 46 UnnecessaryImport 4 Unused import 'org.apache.commons.logging.LogFactory'
+17 3 17 17 NonStaticInitializer 3 Non-static initializers are confusing
+20 5 20 10 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+21 5 21 10 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+22 7 22 12 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+23 5 23 10 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+24 5 24 12 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+24 5 24 12 UselessParentheses 4 Useless parentheses around `count`.
+25 5 25 19 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+25 5 25 13 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Assigned': 'count' is already in scope because it is declared in an enclosing type
+26 5 26 15 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+27 5 27 15 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+28 5 28 11 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'shared' in a constructor.
+30 5 30 22 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+33 5 33 14 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'inherited' in a constructor.
+34 5 34 19 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'inherited' in a constructor.
+34 5 34 9 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Base': 'inherited' is already in scope because it is inherited by an enclosing type
+35 5 35 20 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'inherited' in a constructor.
+36 5 36 16 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'value' in a constructor.
+40 9 40 14 UnusedLocalVariable 3 Avoid unused local variables such as 'local'.
+41 14 41 15 UnusedLocalVariable 3 Avoid unused local variables such as 'r'.
+41 24 41 29 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+42 14 42 15 UnusedLocalVariable 3 Avoid unused local variables such as 'q'.
+42 26 42 31 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+43 31 43 36 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+43 53 43 60 AssignmentInOperand 3 Avoid assignment to count in operand
+43 53 43 58 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+44 30 44 35 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+45 9 45 20 AssignmentInOperand 3 Avoid assignment to count in operand
+45 10 45 15 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+45 26 45 33 ControlStatementBraces 3 This statement should have braces
+46 13 46 14 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+46 18 46 31 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+46 19 46 26 AssignmentInOperand 3 Avoid assignment to count in operand
+46 19 46 24 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+47 5 47 21 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+47 5 47 15 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 't.Assigned': 'count' is already in scope because it is declared in an enclosing type
+50 36 50 46 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'count' in a constructor.
+52 35 52 36 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'n' in a constructor.
+54 46 54 47 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'n' in a constructor.
+55 21 55 22 ConstantsInInterface 3 Using constants in interfaces is a bad practice.
+58 7 58 11 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+59 7 59 12 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+59 58 59 63 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'value' in a constructor.
+59 69 59 80 AssignmentToNonFinalStatic 3 Possible unsafe assignment to non-final static field 'value' in a constructor.
+59 69 59 74 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Outer': 'value' is already in scope because it is declared in an enclosing type

@@ -225,7 +225,7 @@ mod checker {
                     )
                 })
                 .collect();
-            engine::grouped(request, entries, &layout)
+            engine::grouped(request, entries, layout.is_nested())
         }
 
         fn policy(&self, path: &Path) -> Option<Resolved<'_>> {
@@ -417,13 +417,23 @@ mod checker {
         if !resolved.policy.check_filenames {
             return Vec::new();
         }
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        let Some(name) = path.file_name() else {
             return Vec::new();
         };
-        find(&Scope::default(), "", name, resolved)
+        find(&Scope::default(), "", &name.to_string_lossy(), resolved)
             .into_iter()
             .map(|finding| format!("file name {}", finding.message))
             .collect()
+    }
+
+    const ENGINE: &str = "spell";
+
+    fn fixed_before(path: &Path) -> Option<usize> {
+        rasp_crash::kept(ENGINE, path)?.parse().ok()
+    }
+
+    fn keep(path: &Path, fixes: usize) {
+        rasp_crash::keep(ENGINE, path, fixes.to_string());
     }
 
     #[expect(
@@ -450,8 +460,10 @@ mod checker {
             let error = engine::Unsaved::new(path, error).into();
             push(&unsaved, engine::ToolFailure::new("spell", &error));
         };
-        let settle = |count| {
-            _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+        let settle = |before: Option<usize>, count| {
+            if before.is_none() {
+                _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+            }
             _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
         };
         let mut diagnostics: Vec<Diagnostic> = files
@@ -461,6 +473,14 @@ mod checker {
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
+                let before = fixed_before(path);
+                if let Some(before) = before {
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                    _ = fixes_applied.fetch_add(before, Ordering::Relaxed);
+                }
+                let Some(_working) = rasp_crash::working(ENGINE, path) else {
+                    return Vec::new();
+                };
                 let home = &scope.group.home;
                 let rel = home.rel(path);
                 let level = scope.plan.engine_level(RULE, &rel);
@@ -480,14 +500,9 @@ mod checker {
                         return Vec::new();
                     };
                     let policy = &resolved.policy;
-                    let size = std::fs::metadata(path).map(|meta| meta.len());
-                    if size.as_ref().is_err_and(is_gone) {
-                        leave_out(crate::skipped::REMOVED);
-                        return Vec::new();
-                    }
-                    if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
-                        push(&too_big, too_large(&home.shown(request.root, &rel), size));
-                        leave_out("over the size limit");
+                    let shown = || home.shown(request.root, &rel);
+                    if let Some(reason) = gone_or_too_large(path, shown, &too_big) {
+                        leave_out(reason);
                         return Vec::new();
                     }
                     if let Some(reason) = unread_kind(&rel, policy) {
@@ -515,11 +530,13 @@ mod checker {
                     let Some((count, text, updated)) = fixed(keeps, path, &rel, &resolved) else {
                         return cached;
                     };
+                    let all = before.unwrap_or(0) + count;
                     let is_written = match engine::overwrite_unless_linked(
                         path,
                         &text,
                         &updated,
                         crate::keep::Change::Content,
+                        || keep(path, all),
                     ) {
                         Ok(is_written) => is_written,
                         Err(error) => {
@@ -542,10 +559,10 @@ mod checker {
                         }),
                     );
                     let Some(fix) = fix else {
-                        settle(count);
+                        settle(before, count);
                         return left;
                     };
-                    let held = (count, from_root(left), from_root(cached));
+                    let held = (before, count, from_root(left), from_root(cached));
                     push(&linked, Linked { fix, held });
                     Vec::new()
                 })())
@@ -560,10 +577,11 @@ mod checker {
                 resolved.is_some_and(|resolved| resolved.policy.check_files)
             })
             .map(|(_, path)| path.as_path());
-        for ((count, fixed, left), path, written) in update_linked(linked, examined) {
+        for ((before, count, fixed, left), path, written) in update_linked(linked, examined) {
             diagnostics.extend(match written {
                 Ok(()) => {
-                    settle(count);
+                    settle(before, count);
+                    keep(&path, before.unwrap_or(0) + count);
                     fixed
                 }
                 Err(error) => {
@@ -577,7 +595,8 @@ mod checker {
         let mut notes = unlocked(too_big);
         notes.sort();
         let mut skipped = unlocked(left_out);
-        let files_checked = files.len() - skipped.len() - unread.into_inner();
+        let files_checked =
+            engine::looked_at(ENGINE, &groups).saturating_sub(skipped.len() + unread.into_inner());
         let mut failed = crate::skipped::failures("spell");
         failed.extend(unlocked(unsaved));
         skipped.extend(crate::skipped::reported(request.root));
@@ -636,6 +655,20 @@ mod checker {
         let Source { text, .. } = source.filter(|source| source.lossless)?;
         let (updated, count) = corrected(keeps, rel, &text, resolved);
         Some((count, text, updated?))
+    }
+
+    fn gone_or_too_large(
+        path: &Path,
+        shown: impl FnOnce() -> String,
+        too_big: &std::sync::Mutex<Vec<String>>,
+    ) -> Option<&'static str> {
+        let size = std::fs::metadata(path).map(|meta| meta.len());
+        if size.as_ref().is_err_and(is_gone) {
+            return Some(crate::skipped::REMOVED);
+        }
+        let size = size.ok().filter(|size| *size > super::MAX_BYTES)?;
+        push(too_big, too_large(&shown(), size));
+        Some("over the size limit")
     }
 
     fn too_large(rel: &str, size: u64) -> String {

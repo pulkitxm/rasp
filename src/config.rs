@@ -463,7 +463,6 @@ fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
     merged
 }
 
-#[cfg(feature = "sql")]
 pub(crate) fn root_of(start: &Path) -> PathBuf {
     layers(start, None).map_or_else(|_| start.to_path_buf(), |layers| layers.root)
 }

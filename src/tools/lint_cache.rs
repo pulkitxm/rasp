@@ -7,14 +7,14 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
+use super::SettingsKeys;
 use super::managed::Tool;
 use super::tool_key::{Key, contents};
-use super::{Found, Linter, docker, java_inputs, kotlin, links, shell, shell_links};
+use super::{Found, Linter, docker, java_inputs, links, shell, shell_links};
 use crate::cache::{Lookup, Mark, Pending, ResultCache, changed_since, mark};
 
 struct Policy {
     tools: Vec<&'static Tool>,
-    java: bool,
     configs: &'static [&'static str],
     home_configs: &'static [&'static str],
     env_prefixes: &'static [&'static str],
@@ -25,7 +25,6 @@ fn policy(linter: Linter) -> Option<Policy> {
     match linter {
         Linter::Shellcheck => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
-            java: false,
             configs: &[".shellcheckrc", "shellcheckrc", ".editorconfig"],
             home_configs: &[
                 ".shellcheckrc",
@@ -37,23 +36,20 @@ fn policy(linter: Linter) -> Option<Policy> {
         }),
         Linter::Hadolint => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
-            java: false,
             configs: &[],
             home_configs: &[],
             env_prefixes: &["HADOLINT_", "SHELLCHECK_"],
             whole_run: false,
         }),
         Linter::Ktlint => Some(Policy {
-            tools: vec![&kotlin::KTLINT],
-            java: true,
+            tools: Vec::new(),
             configs: &[".editorconfig"],
             home_configs: &[],
-            env_prefixes: &["KTLINT_"],
+            env_prefixes: &[],
             whole_run: false,
         }),
         Linter::Java => Some(Policy {
             tools: Vec::new(),
-            java: true,
             configs: &[],
             home_configs: &[],
             env_prefixes: &["LANG", "LC_"],
@@ -61,7 +57,6 @@ fn policy(linter: Linter) -> Option<Policy> {
         }),
         Linter::Actionlint => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
-            java: false,
             configs: &[".github/actionlint.yaml", ".github/actionlint.yml"],
             home_configs: &[],
             env_prefixes: &["SHELLCHECK_"],
@@ -69,10 +64,17 @@ fn policy(linter: Linter) -> Option<Policy> {
         }),
         Linter::Lychee => Some(Policy {
             tools: vec![&links::LYCHEE],
-            java: false,
             configs: &["lychee.toml", ".lycheeignore"],
             home_configs: &[],
             env_prefixes: &["LYCHEE_"],
+            whole_run: false,
+        }),
+        #[cfg(feature = "sql")]
+        Linter::Sqruff => Some(Policy {
+            tools: Vec::new(),
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &[],
             whole_run: false,
         }),
         _ => None,
@@ -209,9 +211,38 @@ pub(crate) struct Linted {
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
     pub(crate) behind: Vec<super::Behind>,
+    pub(crate) settings: BTreeMap<String, u128>,
     pub(crate) refused: Vec<crate::fmt::discover::ConfigError>,
     pub(crate) uncacheable: BTreeSet<String>,
     pub(crate) unchecked: Option<anyhow::Error>,
+}
+
+impl Linted {
+    pub(crate) fn append(&mut self, other: Self) {
+        self.found.extend(other.found);
+        self.deps.extend(other.deps);
+        self.failed.extend(other.failed);
+        self.skipped.extend(other.skipped);
+        self.unlinted.extend(other.unlinted);
+        self.absent.extend(other.absent);
+        self.unusable.extend(other.unusable);
+        self.lasting.extend(other.lasting);
+        self.settings.extend(other.settings);
+        self.uncacheable.extend(other.uncacheable);
+        self.refused.extend(other.refused);
+        self.unchecked = self.unchecked.take().or(other.unchecked);
+    }
+
+    pub(crate) fn fail(
+        &mut self,
+        tool: &'static str,
+        name: &str,
+        rels: &[String],
+        error: &anyhow::Error,
+    ) {
+        self.failed.push(super::FileFailure::new(tool, name, error));
+        self.unlinted.extend_from_slice(rels);
+    }
 }
 
 impl From<Vec<Found>> for Linted {
@@ -246,6 +277,7 @@ pub(crate) struct Prepared {
     pending: Vec<(String, PathBuf, Pending)>,
     known: BTreeSet<String>,
     results: Option<ResultCache>,
+    settings: SettingsKeys,
     inputs: Option<Inputs>,
 }
 
@@ -279,7 +311,7 @@ impl Inputs {
 }
 
 impl Prepared {
-    pub(crate) const fn uncached(files: Vec<PathBuf>) -> Self {
+    pub(crate) fn uncached(files: Vec<PathBuf>) -> Self {
         Self {
             hits: Vec::new(),
             failed: Vec::new(),
@@ -288,6 +320,7 @@ impl Prepared {
             known: BTreeSet::new(),
             results: None,
             inputs: None,
+            settings: SettingsKeys::default(),
         }
     }
 
@@ -296,16 +329,20 @@ impl Prepared {
     }
 
     pub(crate) fn finish(self, fresh: &Linted) {
-        let (Some(results), Some(inputs)) = (self.results, self.inputs) else {
+        let Some(results) = self.results else {
             return;
         };
-        if !inputs.unchanged() {
+        if self.inputs.is_some_and(|inputs| !inputs.unchanged()) {
+            return;
+        }
+        let is_of_one_file = |failure: &super::FileFailure| self.known.contains(&failure.path);
+        if !fresh.failed.iter().all(is_of_one_file) {
             return;
         }
         let mut by_path: BTreeMap<String, Vec<&Found>> = self
             .pending
             .iter()
-            .map(|(rel, _, _)| (rel.clone(), Vec::new()))
+            .map(|(rel, ..)| (rel.clone(), Vec::new()))
             .collect();
         for item in &fresh.found {
             if !self.known.contains(&item.path) {
@@ -315,13 +352,18 @@ impl Prepared {
                 slot.push(item);
             }
         }
-        for (rel, path, pending) in self.pending {
-            let failure = fresh.failed.iter().find(|failure| failure.path == rel);
-            let is_lasting = failure.is_none() || fresh.lasting.contains(&rel);
-            if !is_lasting
-                || fresh.uncacheable.contains(&rel)
-                || fresh.skipped.iter().any(|file| file.path == rel)
-                || !pending.still_holds(&path)
+        let is_left_out = |rel: &String| {
+            fresh.unlinted.contains(rel)
+                || fresh.uncacheable.contains(rel)
+                || fresh.skipped.iter().any(|file| file.path == *rel)
+        };
+        for (rel, file, pending) in self.pending {
+            let failure = fresh
+                .failed
+                .iter()
+                .find(|failure| Path::new(&rel).starts_with(&failure.path));
+            if failure.is_some_and(|failure| failure.path != rel || !fresh.lasting.contains(&rel))
+                || is_left_out(&rel)
             {
                 continue;
             }
@@ -331,14 +373,18 @@ impl Prepared {
             if deps.iter().any(|target| target.state == State::Unsure) {
                 continue;
             }
-            results.store(
-                pending,
-                &CachedRef {
-                    found,
-                    deps,
-                    failed,
-                },
-            );
+            let used = fresh.settings.get(&rel).copied().unwrap_or(0);
+            if self.settings.of(&file) == Some(used) {
+                results.store_unchanged(
+                    &file,
+                    pending,
+                    &CachedRef {
+                        found,
+                        deps,
+                        failed,
+                    },
+                );
+            }
         }
         drop(results.save());
     }
@@ -357,12 +403,33 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key:
     if !results.enabled() {
         return Prepared::uncached(files);
     }
+    let whole_run = key.is_whole_run();
+    let mut ready = look_up(root, linter.tool(), files, results, whole_run);
+    ready.inputs =
+        (!ready.pending.is_empty()).then(|| Inputs::of(key, linter, namespace, &ready.misses));
+    ready
+}
+
+fn look_up(
+    root: &Path,
+    tool: &'static str,
+    files: Vec<PathBuf>,
+    results: ResultCache,
+    whole_run: bool,
+) -> Prepared {
     let observed = Observed::default();
+    let keys = SettingsKeys::default();
     let looked: Vec<(String, Lookup<Cached>)> = files
         .par_iter()
         .map(|file| {
             let rel = crate::engine::relative(root, file);
-            let mut found = results.lookup(file, &rel, |cached: &Cached| {
+            let settings = keys
+                .of(file)
+                .filter(|_| !rel.contains(char::REPLACEMENT_CHARACTER));
+            let Some(settings) = settings else {
+                return (rel, Lookup::Miss(None));
+            };
+            let mut found = results.lookup(file, (&rel, settings), |cached: &Cached| {
                 cached
                     .deps
                     .iter()
@@ -385,7 +452,7 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key:
             Lookup::Hit(cached) => {
                 hits.extend(cached.found);
                 failed.extend(cached.failed.map(|reason| super::FileFailure {
-                    tool: linter.tool(),
+                    tool,
                     path: rel,
                     reason,
                 }));
@@ -397,19 +464,20 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>, mut key:
             Lookup::Miss(None) => misses.push(file.clone()),
         }
     }
-    if key.is_whole_run() && !misses.is_empty() {
+    if whole_run && !misses.is_empty() {
         hits.clear();
         failed.clear();
         misses = files;
     }
     Prepared {
-        inputs: (!pending.is_empty()).then(|| Inputs::of(key, linter, namespace, &misses)),
+        inputs: None,
         hits,
         failed,
         misses,
         pending,
         known,
         results: Some(results),
+        settings: keys,
     }
 }
 
@@ -438,7 +506,7 @@ fn add_inputs(
     for tool in &policy.tools {
         key.tool(tool)?;
     }
-    if policy.java {
+    if linter == Linter::Java {
         key.java()?;
     }
     key.ancestors(files, policy.configs)?;
@@ -474,4 +542,43 @@ fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
         && String::from_utf8_lossy(bytes)
             .to_lowercase()
             .contains("external-sources")
+}
+
+#[cfg(all(test, feature = "sql"))]
+mod tests {
+    use std::path::Path;
+
+    use super::{Prepared, ResultCache, look_up};
+    use crate::tools::Linter;
+
+    fn prepared(root: &Path) -> Prepared {
+        let results = ResultCache::at(root.join("cache"), 1);
+        look_up(
+            root,
+            Linter::Sqruff.tool(),
+            vec![root.join("a.sql")],
+            results,
+            false,
+        )
+    }
+
+    #[test]
+    fn findings_under_settings_that_were_there_for_a_moment_are_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let settings = root.join(".sqruff");
+        let own = "[sqruff]\nmax_line_length = 80\n";
+        let other = "[sqruff]\nmax_line_length = 90\n";
+        std::fs::write(root.join("a.sql"), "SELECT a FROM b;\n").unwrap();
+        for (used, unknown) in [(other, 1), (own, 0)] {
+            std::fs::write(&settings, own).unwrap();
+            let run = prepared(root);
+            assert_eq!(run.misses.len(), 1);
+            std::fs::write(&settings, used).unwrap();
+            let fresh = crate::tools::sql::lint(root, &run.misses);
+            std::fs::write(&settings, own).unwrap();
+            run.finish(&fresh);
+            assert_eq!(prepared(root).misses.len(), unknown);
+        }
+    }
 }

@@ -14,7 +14,7 @@ use ruff_db::diagnostic::{
 };
 use ruff_linter::fs::relativize_path;
 use ruff_linter::logging::LogLevel;
-use ruff_linter::message::{RenderContext, render_diagnostics};
+use ruff_linter::message::RenderContext;
 use ruff_linter::notify_user;
 use ruff_linter::preview::is_human_readable_names_enabled;
 use ruff_linter::settings::flags::{self};
@@ -250,7 +250,7 @@ impl Printer {
             .with_show_fix_status(show_fix_status(self.fix_mode, fixables.as_ref()))
             .with_fix_applicability(self.unsafe_fixes.required_applicability());
 
-        render_diagnostics(writer, self.format, &config, &context, &diagnostics.inner)?;
+        crate::render::render(writer, self.format, &config, &context, &diagnostics.inner)?;
 
         if matches!(
             self.format,
@@ -432,7 +432,7 @@ impl Printer {
                 .color(!cfg!(test) && colored::control::SHOULD_COLORIZE.should_colorize())
                 .with_show_fix_status(show_fix_status(self.fix_mode, fixables.as_ref()))
                 .with_fix_applicability(self.unsafe_fixes.required_applicability());
-            render_diagnostics(writer, self.format, &config, &context, &diagnostics.inner)?;
+            crate::render::render(writer, self.format, &config, &context, &diagnostics.inner)?;
         }
         writer.flush()?;
 

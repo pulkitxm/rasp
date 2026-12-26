@@ -463,6 +463,38 @@ fn prettier_overrides_match_files_like_prettier() {
 
 #[test]
 #[cfg(feature = "js")]
+fn an_editorconfig_is_read_once_for_all_files() {
+    let source = "function f(){return 1}\n";
+    let tabs = Some("function f() {\n\treturn 1;\n}\n");
+    for (name, config) in [
+        ("biome.json", "{\"formatter\":{\"useEditorconfig\":true}}"),
+        (".oxfmtrc.json", "{}"),
+        (".prettierrc.json", "{}"),
+        ("other.json", "{}"),
+    ] {
+        let project = Project::new(&[
+            (name, config),
+            (".editorconfig", "root = true\n[*]\nindent_style = tab\n"),
+        ]);
+        let resolver = project.resolver("");
+        let first = project.format(&resolver, "a.js", source);
+        assert_eq!(first.as_deref(), tabs, "{name}");
+        std::fs::write(
+            project.root().join(".editorconfig"),
+            "root = true\n[*]\nindent_style = space\nindent_size = 8\n",
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        for path in ["b.js", "sub/c.js"] {
+            let next = project.format(&resolver, path, source);
+            assert_eq!(next.as_deref(), tabs, "{name} {path}");
+        }
+        let again = project.format(&project.resolver(""), "a.js", source);
+        assert_ne!(again.as_deref(), tabs, "{name}");
+    }
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn editorconfig_applies_and_prettierrc_wins() {
     let project = Project::new(&[
         (
@@ -762,36 +794,6 @@ fn require_pragma_does_not_apply_to_plain_json() {
     for name in ["package.json", "a.jsonc", "a.json5"] {
         let left = format(name, "{\"a\" : 1}\n");
         assert_eq!(left, Err(NO_PRAGMA.to_owned()), "{name}");
-    }
-}
-
-#[test]
-fn diff_summary_counts_lines() {
-    assert_eq!(super::line_changes("a\nb\n", "a\nc\nd\n"), (2, 1), "counts");
-}
-
-#[test]
-fn the_diff_summary_of_a_short_text_counts_what_the_whole_diff_shows() {
-    let mut seed = 7_u64;
-    let mut next = |most: usize| {
-        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-        usize::try_from(seed >> 33).unwrap() % most
-    };
-    for round in 0..3000 {
-        let mut text = || {
-            let lines = (0..next(14)).map(|_| {
-                let end = ["\n", "\n", "\r\n", "\r", "\n\n"][next(5)];
-                format!("{}{end}", ["a", "b", "c", " d", "\u{e9}", ""][next(6)])
-            });
-            let text: String = lines.collect();
-            text + ["", "", "z"][next(3)]
-        };
-        let (before, after) = (text(), text());
-        assert_eq!(
-            super::line_changes(&before, &after),
-            super::shown_changes(&before, &after),
-            "{round}: {before:?} {after:?}"
-        );
     }
 }
 
@@ -1361,5 +1363,28 @@ fn an_editorconfig_is_read_once_for_every_kind_of_config() {
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(width("b.js"), Some(7), "{config}");
         assert_eq!(width("deep/er/c.js"), Some(7), "{config}");
+    }
+}
+
+#[test]
+fn formatter_threads_follow_the_flag_then_the_environment_up_to_64() {
+    let cores = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(64);
+    for (flag, environment, threads) in [
+        (Some(2), Some("3"), 2),
+        (None, Some("3"), 3),
+        (Some(1000), None, 64),
+        (None, Some("1000"), 64),
+        (None, Some("0"), cores),
+        (None, Some("many"), cores),
+        (None, None, cores),
+    ] {
+        let environment = environment.map(str::to_owned);
+        assert_eq!(
+            super::worker_threads(flag, environment),
+            threads,
+            "{flag:?}"
+        );
     }
 }

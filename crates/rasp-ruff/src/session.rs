@@ -48,12 +48,12 @@ impl Formatted {
 }
 
 pub struct DepthLimit {
-    exceeded: fn(&Path, &str) -> bool,
+    exceeded: fn(&str) -> bool,
     by: Mutex<Vec<PathBuf>>,
 }
 
 impl DepthLimit {
-    pub fn new(exceeded: fn(&Path, &str) -> bool) -> Self {
+    pub fn new(exceeded: fn(&str) -> bool) -> Self {
         Self {
             exceeded,
             by: Mutex::default(),
@@ -61,11 +61,11 @@ impl DepthLimit {
     }
 
     pub(crate) fn none() -> Self {
-        Self::new(|_, _| false)
+        Self::new(|_| false)
     }
 
     pub(crate) fn refuses(&self, path: &Path, text: &str) -> bool {
-        let refused = (self.exceeded)(path, text);
+        let refused = (self.exceeded)(text);
         if refused {
             self.by.lock().unwrap().push(path.to_path_buf());
         }
@@ -96,6 +96,12 @@ impl Project {
         };
         let root = resolve::resolve(&config, None)?;
         Ok(Self::new(cli, config, root))
+    }
+
+    #[must_use]
+    pub fn only(mut self, files: Vec<PathBuf>) -> Self {
+        self.cli.files = files;
+        self
     }
 
     pub fn find(&self) -> Result<Found<'_>> {
@@ -177,9 +183,13 @@ impl Found<'_> {
             .collect()
     }
 
-    pub fn retain(&mut self, keep: impl Fn(&Path) -> bool) {
-        self.paths
-            .retain(|file| file.as_ref().map_or(true, |file| keep(file.path())));
+    pub fn retain(&mut self, keep: impl Fn(&Path, &FormatterSettings) -> bool) {
+        let resolver = &self.resolver;
+        self.paths.retain(|file| {
+            file.as_ref().map_or(true, |file| {
+                keep(file.path(), &resolver.resolve(file.path()).formatter)
+            })
+        });
     }
 
     pub fn format(self, limit: &DepthLimit, out: &mut (dyn Write + Send)) -> Result<Formatted> {

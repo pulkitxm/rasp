@@ -1,0 +1,63 @@
+6 73 6 84 LooseCoupling 3 Avoid using implementation types like 'Missing'; use the interface instead
+7 17 7 20 MissingOverride 3 The method 'run()' is missing an @Override annotation.
+7 23 7 26 UncommentedEmptyMethodBody 3 Document empty method body
+8 16 8 25 MissingOverride 3 The method 'compareTo(Missing<T>)' is missing an @Override annotation.
+10 14 10 17 MissingOverride 3 The method 'get(int)' is missing an @Override annotation.
+12 16 12 20 MissingOverride 3 The method 'size()' is missing an @Override annotation.
+13 19 13 27 MissingOverride 3 The method 'toString()' is missing an @Override annotation.
+14 20 14 26 SuspiciousEqualsMethodName 2 The method name and parameter number are suspiciously close to equals(Object)
+14 27 14 34 LooseCoupling 3 Avoid using implementation types like 'Missing'; use the interface instead
+15 20 15 26 MissingOverride 3 The method 'equals(Object)' is missing an @Override annotation.
+16 22 16 27 CloneMethodMustBePublic 3 clone() method must be public if the class implements Cloneable
+16 22 16 27 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+16 22 16 27 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+16 22 16 27 MissingOverride 3 The method 'clone()' is missing an @Override annotation.
+17 18 17 24 UnusedPrivateMethod 3 Avoid unused private methods such as 'clear2()'.
+17 27 17 30 UncommentedEmptyMethodBody 3 Document empty method body
+18 29 18 32 UncommentedEmptyMethodBody 3 Document empty method body
+20 29 20 32 MissingOverride 3 The method 'add(T)' is missing an @Override annotation.
+21 20 21 27 MissingOverride 3 The method 'toArray(E[])' is missing an @Override annotation.
+21 37 21 49 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+22 20 22 26 MissingOverride 3 The method 'remove(Object)' is missing an @Override annotation.
+24 47 24 50 MissingOverride 3 The method 'run()' is missing an @Override annotation.
+24 53 24 56 UncommentedEmptyMethodBody 3 Document empty method body
+24 77 24 80 UncommentedEmptyMethodBody 3 Document empty method body
+25 50 25 53 UncommentedEmptyMethodBody 3 Document empty method body
+25 68 25 76 MissingOverride 3 The method 'toString()' is missing an @Override annotation.
+26 23 26 24 MissingOverride 3 The method 'm()' is missing an @Override annotation.
+26 27 26 30 UncommentedEmptyMethodBody 3 Document empty method body
+26 45 26 53 MissingOverride 3 The method 'toString()' is missing an @Override annotation.
+26 86 26 89 UncommentedEmptyMethodBody 3 Document empty method body
+26 104 26 112 MissingOverride 3 The method 'toString()' is missing an @Override annotation.
+27 136 27 139 MissingOverride 3 The method 'get()' is missing an @Override annotation.
+27 167 27 175 MissingOverride 3 The method 'hashCode()' is missing an @Override annotation.
+27 167 27 175 OverrideBothEqualsAndHashcode 3 Ensure you override both equals() and hashCode()
+28 50 28 57 MissingOverride 3 The method 'compare(String, String)' is missing an @Override annotation.
+28 87 28 93 MissingOverride 3 The method 'equals(Object)' is missing an @Override annotation.
+28 109 28 117 MissingOverride 3 The method 'hashCode()' is missing an @Override annotation.
+28 148 28 156 MissingOverride 3 The method 'reversed()' is missing an @Override annotation.
+28 183 28 191 MissingOverride 3 The method 'toString()' is missing an @Override annotation.
+28 202 28 207 CloneMethodMustImplementCloneable 3 clone() method should be implemented only if implementing Cloneable interface
+28 202 28 207 CloneMethodReturnTypeMustMatchClassName 3 The return type of the clone() method must be the class name when implements Cloneable
+30 50 30 53 UncommentedEmptyMethodBody 3 Document empty method body
+31 27 31 30 UncommentedEmptyMethodBody 3 Document empty method body
+31 44 31 48 UnusedPrivateMethod 3 Avoid unused private methods such as 'priv()'.
+31 51 31 54 UncommentedEmptyMethodBody 3 Document empty method body
+31 72 31 75 UncommentedEmptyMethodBody 3 Document empty method body
+31 98 31 101 UncommentedEmptyMethodBody 3 Document empty method body
+32 30 32 34 MissingOverride 3 The method 'pack()' is missing an @Override annotation.
+32 37 32 40 UncommentedEmptyMethodBody 3 Document empty method body
+32 53 32 56 UncommentedEmptyMethodBody 3 Document empty method body
+32 74 32 77 UncommentedEmptyMethodBody 3 Document empty method body
+32 90 32 94 MissingOverride 3 The method 'prot()' is missing an @Override annotation.
+32 97 32 100 UncommentedEmptyMethodBody 3 Document empty method body
+33 45 33 48 UncommentedEmptyMethodBody 3 Document empty method body
+34 39 34 40 MissingOverride 3 The method 'f(Integer)' is missing an @Override annotation.
+34 52 34 55 UncommentedEmptyMethodBody 3 Document empty method body
+34 73 34 76 UncommentedEmptyMethodBody 3 Document empty method body
+35 42 35 45 UncommentedEmptyMethodBody 3 Document empty method body
+36 25 36 33 MissingOverride 3 The method 'hashCode()' is missing an @Override annotation.
+37 58 37 65 MissingOverride 3 The method 'hasNext()' is missing an @Override annotation.
+37 100 37 104 MissingOverride 3 The method 'next()' is missing an @Override annotation.
+37 136 37 142 MissingOverride 3 The method 'remove()' is missing an @Override annotation.
+37 145 37 148 UncommentedEmptyMethodBody 3 Document empty method body

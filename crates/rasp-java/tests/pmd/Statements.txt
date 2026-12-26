@@ -1,0 +1,52 @@
+6 5 7 6 EmptyControlStatement 3 Empty initializer statement
+9 5 10 6 EmptyControlStatement 3 Empty initializer statement
+9 5 10 6 NonStaticInitializer 3 Non-static initializers are confusing
+13 16 13 20 ControlStatementBraces 3 This statement should have braces
+16 16 16 20 ControlStatementBraces 3 This statement should have braces
+18 13 18 17 ControlStatementBraces 3 This statement should have braces
+20 13 20 17 ControlStatementBraces 3 This statement should have braces
+22 13 22 19 ControlStatementBraces 3 This statement should have braces
+28 16 28 28 ControlStatementBraces 3 This statement should have braces
+31 9 31 23 ControlStatementBraces 3 This statement should have braces
+32 9 32 19 EmptyControlStatement 3 Empty while statement
+32 9 32 19 ControlStatementBraces 3 This statement should have braces
+33 9 33 27 ControlStatementBraces 3 This statement should have braces
+35 9 35 22 ControlStatementBraces 3 This statement should have braces
+36 9 36 35 ControlStatementBraces 3 This statement should have braces
+36 21 36 22 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+37 9 37 31 EmptyControlStatement 3 Empty foreach statement
+37 9 37 31 ControlStatementBraces 3 This statement should have braces
+37 21 37 22 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+38 9 38 37 EmptyControlStatement 3 Empty for statement
+38 9 38 37 ControlStatementBraces 3 This statement should have braces
+39 9 41 10 ForLoopShouldBeWhileLoop 3 This for loop could be simplified to a while loop
+51 9 52 10 EmptyControlStatement 3 Empty if statement
+53 9 56 10 EmptyControlStatement 3 Empty if statement
+55 16 56 10 EmptyControlStatement 3 Empty else statement
+57 9 58 14 EmptyControlStatement 3 Empty if statement
+57 15 57 16 ControlStatementBraces 3 This statement should have braces
+58 13 58 14 EmptyControlStatement 3 Empty else statement
+58 13 58 14 ControlStatementBraces 3 This statement should have braces
+61 16 62 10 EmptyControlStatement 3 Empty if statement
+63 9 64 10 EmptyControlStatement 3 Empty while statement
+65 9 66 21 EmptyControlStatement 3 Empty do..while statement
+67 9 68 10 EmptyControlStatement 3 Empty for statement
+69 9 70 10 EmptyControlStatement 3 Empty foreach statement
+69 21 69 22 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+77 9 77 15 EmptyControlStatement 3 Empty switch statement
+79 9 79 21 EmptyControlStatement 3 Empty synchronized statement
+81 9 82 10 EmptyControlStatement 3 Empty block
+84 13 85 14 EmptyControlStatement 3 Empty block
+87 9 89 10 EmptyControlStatement 3 Empty try body
+88 11 89 10 EmptyControlStatement 3 Empty finally clause
+92 11 94 10 EmptyControlStatement 3 Empty finally clause
+95 9 98 10 EmptyControlStatement 3 Empty try body
+99 9 100 10 EmptyControlStatement 3 Empty try-with-resources statement. Rename the resource to `ignored`, `unused` or `_` (Java 22+).
+99 32 99 33 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.
+103 57 103 58 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+105 9 106 10 EmptyControlStatement 3 Empty try-with-resources statement. Rename the resource to `ignored`, `unused` or `_` (Java 22+).
+105 63 105 64 UnusedLocalVariable 3 Avoid unused local variables such as 'e'.
+107 9 108 10 EmptyControlStatement 3 Empty try-with-resources statement. Should be written c.close()
+109 9 110 10 EmptyControlStatement 3 Empty try-with-resources statement. Should be written this.field.close()
+116 13 116 20 ImplicitSwitchFallThrough 3 This switch case may be reached by fallthrough from the previous case
+119 9 120 10 UnusedLabel 3 Avoid unused labels such as 'label'.

@@ -14,6 +14,8 @@ encoding_rs = "0.8"
 fancy-regex = "0.21.0"
 indexmap = "2.15.0"
 lib_ruby_parser = { package = "rasp-ruby-parser", version = "=0.1.6", path = "../rasp-ruby-parser" }
+rasp-crash = { version = "=0.1.6", path = "../rasp-crash" }
+rasp-write = { version = "=0.1.6", path = "../rasp-write" }
 regex = "1.13"
 saphyr-parser = "0.4.1"
 

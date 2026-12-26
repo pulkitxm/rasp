@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use crate::platform::{Identity, Seen};
 use crate::room::Rooms;
 use crate::writers::{lock, most_threads};
-use crate::{EVERY_NAME, Manner, Names, Put, changed, note_unsaved, put};
+use crate::{EVERY_NAME, Manner, Names, Put, changed, note_unsaved, put, put_now, undivided};
 
 #[derive(Debug, Clone)]
 pub struct Fix {
@@ -48,17 +48,31 @@ pub fn update_unless_linked(
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
 ) -> io::Result<bool> {
-    put_unless_linked(
-        &Rooms::default(),
-        path,
-        read.as_ref(),
-        contents.as_ref(),
-        true,
-    )
+    update_unless_linked_and(path, read, contents, || {})
+}
+
+pub fn update_unless_linked_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<bool> {
+    let manner = Manner {
+        names: Names::Leave,
+        ..EVERY_NAME
+    };
+    undivided(|| {
+        let (read, contents) = (Some(read.as_ref()), contents.as_ref());
+        let put = put_now(&Rooms::default(), path, read, contents, manner)?;
+        if put == Put::Done {
+            written();
+        }
+        Ok(put == Put::Done)
+    })
     .inspect_err(|_| note_unsaved(path))
 }
 
-pub(crate) fn put_unless_linked(
+fn put_unless_linked(
     rooms: &Rooms,
     path: &Path,
     read: &[u8],

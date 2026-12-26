@@ -8,8 +8,8 @@ use quick_xml::reader::Reader;
 use regex::bytes::Regex;
 
 use super::checkstyle_config::Prepared;
-use super::java::{CHECKSTYLE, Engine, JavaLint, PMD_RULES, pmd_tool};
-use super::kotlin::{JVM_OPTIONS, java_locale};
+use super::java::{CHECKSTYLE, Engine, Group, JavaLint, QUICKSTART, pmd_tool};
+use super::jvm::{JVM_OPTIONS, java_locale};
 use super::managed::Tool;
 use super::tool_key::{Key, stamp};
 
@@ -70,8 +70,9 @@ static PLAIN_FLAG: LazyLock<regex::Regex> = LazyLock::new(|| {
     .expect("the pattern of Java flags that name no input compiles")
 });
 
-pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<Key> {
-    if std::env::var_os("CLASSPATH").is_some() {
+pub(super) fn key(root: &Path, options: &JavaLint, groups: &[Group]) -> Option<Key> {
+    let is_official = !groups.is_empty() && groups.iter().all(Group::is_official);
+    if !is_official || std::env::var_os("CLASSPATH").is_some() {
         return None;
     }
     let mut key = Key::new(format!("{options:?}"));
@@ -90,11 +91,22 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
     if !cfg!(target_os = "linux") {
         key.part(java_locale())?;
     }
+    for group in groups {
+        key.part(Some(format!("{:?} {:?}", group.build, group.chosen.lowest)))?;
+        if groups.len() > 1 {
+            key.part(Some(format!("{:?}", group.files)))?;
+        }
+        add_rules(&mut key, root, options.engine, &group.chosen.prepared)?;
+    }
+    Some(key)
+}
+
+fn add_rules(key: &mut Key, root: &Path, engine: Engine, rules: &Prepared) -> Option<()> {
     key.part(Some(rules.source.display().to_string()))?;
     if Path::new(&rules.config) != rules.source {
         key.part(std::fs::read_to_string(&rules.config).ok())?;
     }
-    match options.engine {
+    match engine {
         Engine::Checkstyle => {
             key.tool(&CHECKSTYLE)?;
             let reads = checkstyle_reads(root, rules)?;
@@ -104,7 +116,7 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
             }
         }
         Engine::Pmd => {
-            let tool = pmd_tool(rules);
+            let tool = pmd_tool(root, rules);
             key.tool(tool)?;
             key.part(Some(pmd_libraries(tool)?))?;
             for name in PMD_FOLDERS {
@@ -117,7 +129,7 @@ pub(super) fn key(root: &Path, options: &JavaLint, rules: &Prepared) -> Option<K
         key.part(Some(property.clone()))?;
         key.files(property.split_once('=').map(|(_, path)| path.into()));
     }
-    Some(key)
+    Some(())
 }
 
 pub(super) fn reads_more(path: &Path, bytes: &[u8]) -> bool {
@@ -270,7 +282,7 @@ fn pmd_reads(root: &Path, source: &Path) -> Option<Vec<PathBuf>> {
     if PMD_FOLDERS.iter().any(|name| root.join(name).exists()) {
         return None;
     }
-    if source == Path::new(PMD_RULES) {
+    if source == Path::new(QUICKSTART) {
         return Some(Vec::new());
     }
     let text = std::fs::read_to_string(source).ok()?;

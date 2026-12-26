@@ -1,0 +1,64 @@
+20 13 20 45 UselessParentheses 4 Useless parentheses around `Arrays.asList(value)`.
+20 47 20 75 UselessParentheses 4 Useless parentheses around `Entry.comparingByKey()`.
+20 77 20 115 UselessParentheses 4 Useless parentheses around `Entry.comparingByKey()`.
+20 78 20 91 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'Map' is already in scope because it is imported in this file
+21 13 21 54 UselessParentheses 4 Useless parentheses around `org.missing.other.Converter.from(value)`.
+21 56 21 89 UselessParentheses 4 Useless parentheses around `org.missing.other.Converter.ONE`.
+21 91 21 120 UselessParentheses 4 Useless parentheses around `org.missing.other.CONVERTER`.
+22 13 22 31 UselessParentheses 4 Useless parentheses around `Outer.Type.FLOAT`.
+22 33 22 52 UselessParentheses 4 Useless parentheses around `Known.FLOAT`.
+22 54 22 67 UselessParentheses 4 Useless parentheses around `Outer.FLOAT`.
+22 69 22 93 UselessParentheses 4 Useless parentheses around `Outer.Type.from(value)`.
+22 95 22 120 UselessParentheses 4 Useless parentheses around `Known.from(value)`.
+23 13 23 33 UselessParentheses 4 Useless parentheses around `Unknown.Type.FLOAT`.
+23 35 23 50 UselessParentheses 4 Useless parentheses around `Unknown.FLOAT`.
+23 52 23 73 UselessParentheses 4 Useless parentheses around `Unknown.from(value)`.
+23 75 23 96 UselessParentheses 4 Useless parentheses around `unknown.from(value)`.
+23 98 23 112 UselessParentheses 4 Useless parentheses around `unknown.size`.
+24 13 24 24 UselessParentheses 4 Useless parentheses around `Names.ONE`.
+24 14 24 19 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Names': 'ONE' is already in scope because it is declared in an enclosing type
+24 26 24 43 UselessParentheses 4 Useless parentheses around `Names.ONE`.
+24 27 24 38 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'names.Names': 'ONE' is already in scope because it is declared in an enclosing type
+24 45 24 62 UselessParentheses 4 Useless parentheses around `Inner.TWO`.
+24 64 24 81 UselessParentheses 4 Useless parentheses around `Inner.made.size`.
+24 83 24 112 UselessParentheses 4 Useless parentheses around `Inner.made.size`.
+24 84 24 101 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'names.Names': 'Inner' is already in scope because it is declared in an enclosing type
+25 13 25 30 UselessParentheses 4 Useless parentheses around `other.next.size`.
+25 32 25 48 UselessParentheses 4 Useless parentheses around `this.next.size`.
+25 50 25 72 UselessParentheses 4 Useless parentheses around `Names.this.next.size`.
+25 51 25 56 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+25 74 25 92 UselessParentheses 4 Useless parentheses around `other.next.names`.
+25 94 25 123 UselessParentheses 4 Useless parentheses around `Integer.MAX_VALUE`.
+25 95 25 112 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Integer' is already in scope because it is declared in java.lang
+26 13 26 32 UselessParentheses 4 Useless parentheses around `Integer.MAX_VALUE`.
+26 34 26 52 UselessParentheses 4 Useless parentheses around `Integer::valueOf`.
+26 54 26 82 UselessParentheses 4 Useless parentheses around `Integer::valueOf`.
+26 55 26 72 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Integer' is already in scope because it is declared in java.lang
+26 84 26 107 UselessParentheses 4 Useless parentheses around `org.missing.Any::from`.
+26 109 26 128 UselessParentheses 4 Useless parentheses around `Entry::getKey`.
+27 13 27 38 UselessParentheses 4 Useless parentheses around `other.next.unknown.deep`.
+27 40 27 70 UselessParentheses 4 Useless parentheses around `java.missing.Any.from(value)`.
+28 13 28 58 UselessParentheses 4 Useless parentheses around `new ArrayList<String>()`.
+28 38 28 54 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'String' is already in scope because it is declared in java.lang
+28 60 28 89 UselessParentheses 4 Useless parentheses around `Entry[].class`.
+28 61 28 74 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'Map' is already in scope because it is imported in this file
+28 91 28 103 UselessParentheses 4 Useless parentheses around `int[]::new`.
+28 107 28 147 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'Map' is already in scope because it is imported in this file
+32 16 32 21 UnusedLocalVariable 3 Avoid unused local variables such as 'block'.
+32 24 34 23 UselessParentheses 4 Useless parentheses around `none ? """\n            text\ttab\n            """...`.
+35 13 35 17 UnusedLocalVariable 3 Avoid unused local variables such as 'lone'.
+35 20 35 34 UselessParentheses 4 Useless parentheses around `'?' - 1`.
+36 16 36 20 UnusedLocalVariable 3 Avoid unused local variables such as 'pair'.
+36 23 36 57 UselessParentheses 4 Useless parentheses around `"😀" + "😀" + "?"`.
+37 16 37 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut43'.
+37 24 37 85 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀a...`.
+38 16 38 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut44'.
+38 24 38 86 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀...`.
+39 16 39 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut45'.
+39 24 39 87 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?...`.
+40 16 40 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut46'.
+40 24 40 88 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...`.
+41 16 41 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut47'.
+41 24 41 89 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...`.
+42 16 42 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut48'.
+42 24 42 90 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...`.

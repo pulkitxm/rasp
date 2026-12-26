@@ -23,19 +23,19 @@ use oxc_diagnostics::{DiagnosticSender, DiagnosticService, Error, OxcDiagnostic}
 use oxc_parser::{ParseOptions, Source, Token, config::RuntimeParserConfig};
 use oxc_resolver::Resolver;
 use oxc_semantic::{Semantic, SemanticBuilder};
-use oxc_span::{SourceType, VALID_EXTENSIONS};
+use oxc_span::{SourceType, Span, VALID_EXTENSIONS};
 use oxc_str::CompactStr;
 
 use crate::{
-    DirectivesStore, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
+    DirectivesStore, ENGINE, Fixer, Linter, Message, PossibleFixes, RuleTimingStore,
     context::{ContextSubHost, ContextSubHostOptions},
-    loader::{JavaScriptSource, LINT_PARTIAL_LOADER_EXTENSIONS, PartialLoader},
+    loader::{JavaScriptSource, LINT_PARTIAL_LOADER_EXTENSIONS, PartialLoader, source_type},
     module_graph_scc::{ImportGraphGroup, ImportGraphRun, cyclic_components},
     module_record::ModuleRecord,
     suppression::DiffManager,
 };
 
-use super::LintServiceOptions;
+use super::{LintServiceOptions, switches::too_many_cases};
 
 static ON_UNREAD_FILE: OnceLock<fn(&Path, &str)> = OnceLock::new();
 
@@ -283,8 +283,11 @@ fn link_group(
             let mut loaded_modules = record.write_loaded_modules();
             for request in requests {
                 // TODO: revise how to store multiple sections in loaded_modules
-                let Some(target) = modules.get(&request.resolved_requested_path).unwrap().last()
-                else {
+                let path = &request.resolved_requested_path;
+                let Some(target) = modules.get(path).unwrap().last() else {
+                    if rasp_crash::left_out(ENGINE, Path::new(path)).is_some() {
+                        record.leave_out(request.specifier);
+                    }
                     continue;
                 };
                 if let Some(edges) = &mut edges
@@ -406,6 +409,14 @@ impl<'alloc_pool> ModuleToLint<'alloc_pool> {
             content,
         })
     }
+}
+
+pub type RefuseScript = fn(&[u8], bool) -> Option<String>;
+
+static REFUSE_SCRIPT: OnceLock<RefuseScript> = OnceLock::new();
+
+pub fn refuse_scripts_with(refuse: RefuseScript) {
+    _ = REFUSE_SCRIPT.set(refuse);
 }
 
 /// A simple trait for the `Runtime` to load and save file from a filesystem
@@ -540,7 +551,7 @@ impl Runtime {
         // `build_global` will return `Err` in that case, but we can ignore it.
         // That just means the config (and so number of threads) is already locked.
         // https://docs.rs/rayon/1.11.0/rayon/struct.ThreadPoolBuilder.html#method.build_global
-        let _ = rayon::ThreadPoolBuilder::new().build_global();
+        let _ = rayon::ThreadPoolBuilder::new().stack_size(crate::stack::size(0)).build_global();
 
         let thread_count = rayon::current_num_threads();
 
@@ -641,7 +652,7 @@ impl Runtime {
         ext: &str,
         allocator: &'a Allocator,
     ) -> Option<Result<Source<'a>, Error>> {
-        let source_type = SourceType::from_path(path);
+        let source_type = source_type(path);
         let not_supported_yet =
             source_type.as_ref().is_err_and(|_| !LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext));
         if not_supported_yet {
@@ -1029,6 +1040,7 @@ impl Runtime {
                         let mut new_source_text = Cow::from(dep.source_text);
 
                         let path = Path::new(&module_to_lint.path);
+                        let _working = rasp_crash::working(ENGINE, path);
 
                         assert_eq!(
                             module_to_lint.section_module_records.len(),
@@ -1100,7 +1112,7 @@ impl Runtime {
                             let fix_result = Fixer::new(
                                 dep.source_text,
                                 messages,
-                                SourceType::from_path(path).ok().map(|st| {
+                                source_type(path).ok().map(|st| {
                                     if st.is_javascript() { st.with_jsx(true) } else { st }
                                 }),
                             )
@@ -1402,13 +1414,14 @@ impl Runtime {
     ) -> Option<ProcessedModule<'a>> {
         let ext = Path::new(path).extension().and_then(OsStr::to_str)?;
 
-        if SourceType::from_path(Path::new(path))
+        if source_type(Path::new(path))
             .as_ref()
             .is_err_and(|_| !LINT_PARTIAL_LOADER_EXTENSIONS.contains(&ext))
         {
             return None;
         }
 
+        let _working = rasp_crash::working(ENGINE, Path::new(path))?;
         let allocator_guard = self.allocator_pool.get();
 
         if paths.contains(path) {
@@ -1582,6 +1595,14 @@ impl Runtime {
         check_syntax_errors: bool,
     ) -> Result<(ResolvedModuleRecord, Semantic<'a>, ArenaBox<'a, [Token]>), Vec<OxcDiagnostic>>
     {
+        let section = section_source.start as usize..section_source.end as usize;
+        if let Some(refuse) = REFUSE_SCRIPT.get()
+            && let Some(reason) =
+                refuse(&source.as_bytes()[section.clone()], section_source.source_type.is_jsx())
+        {
+            return Err(vec![OxcDiagnostic::error(reason).with_label(Span::empty(0))]);
+        }
+
         let collect_tokens = self.linter.has_external_linter();
         let ret = source.parse_section_with_config(
             section_source.source_type,
@@ -1597,6 +1618,10 @@ impl Runtime {
 
         if !ret.diagnostics.is_empty() {
             return Err(if ret.is_flow_language { vec![] } else { ret.diagnostics.into() });
+        }
+
+        if let Some(diagnostic) = too_many_cases(&source.as_bytes()[section], &ret.program) {
+            return Err(vec![diagnostic]);
         }
 
         let semantic_ret = SemanticBuilder::new_linter()

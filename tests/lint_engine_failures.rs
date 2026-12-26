@@ -391,6 +391,39 @@ fn go_that_needs_a_download_says_how_to_fix_it() {
     assert!(stderr.contains("module lookup disabled by GOPROXY=off; rasp lint runs Go offline, so run `go mod download` first or pass --online"), "{stderr}");
 }
 
+#[test]
+fn a_go_module_that_vet_cannot_load_gets_the_built_in_checks() {
+    let (_dir, root) = project(&[
+        ("a/go.mod", "module example.com/a\n\ngo 1.24\n"),
+        (
+            "a/main.go",
+            "package main\n\nfunc main() {\n\tx := 1\n\tx = x\n\t_ = x\n}\n",
+        ),
+        ("b/go.mod", "module example.com/b\n\ngo 1.24\n"),
+        (
+            "b/main.go",
+            "package main\n\nfunc main() {\n\tx := 1\n\tx = x\n\t_ = x\n}\n",
+        ),
+    ]);
+    let go = script(
+        &root,
+        "offline-go",
+        "case \"$PWD\" in */b) exit 0;; esac\necho 'go: example.com/dep@v1.0.0: module lookup disabled by GOPROXY=off' >&2\nexit 1\n",
+    );
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert_eq!(stdout.matches("govet/assign").count(), 2, "{stdout}");
+    for line in [
+        "warning: go vet could not load the modules that a/go.mod needs",
+        "rasp: go vet could not lint b/go.mod: it printed no report",
+    ] {
+        assert!(stderr.contains(line), "{stderr}");
+    }
+    let (code, stdout, stderr) = lint(&root, &["a/main.go"], &[("RASP_GO", &go)]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("govet/assign"), "{stdout}{stderr}");
+}
+
 #[cfg(feature = "sql")]
 #[test]
 fn a_sql_file_that_is_not_utf8_leaves_the_other_sql_files_linted() {
@@ -452,7 +485,7 @@ fn a_tool_that_lints_but_cannot_fix_is_named() {
     let broken = script(
         &root,
         "broken-rubocop",
-        "case \"$*\" in *--autocorrect*) echo 'no space left' >&2; exit 2;; esac\nfor arg; do case \"$arg\" in --out=*) echo '{\"files\":[]}' > \"${arg#--out=}\";; esac; done\n",
+        "case \"$*\" in *--autocorrect*) echo 'no space left' >&2; exit 2;; esac\nfor arg; do case \"$arg\" in --out=*) echo '{\"files\":[]}' > \"${arg#--out=}\";; esac; done\nexit 40\n",
     );
     let (code, stdout, stderr) = lint(&root, &["--fix", "."], &[("RASP_RUBOCOP", &broken)]);
     assert_eq!(code, Some(2), "{stdout}{stderr}");

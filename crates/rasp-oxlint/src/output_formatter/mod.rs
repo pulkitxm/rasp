@@ -11,6 +11,8 @@ mod stylish;
 mod unix;
 mod xml_utils;
 
+pub use json::format_json;
+
 use std::str::FromStr;
 use std::time::Duration;
 

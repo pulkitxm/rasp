@@ -27,6 +27,7 @@ impl fmt::Display for Failure {
 
 pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failure> {
     on_a_large_stack(limits.stack.unwrap_or(budget::STACK), || {
+        rasp_crash::rehearse("inside clang-format", path);
         budget::start(limits);
         let result = settle(path, code);
         budget::spent().map_or_else(
@@ -43,7 +44,7 @@ fn on_a_large_stack<T: Send>(
     thread::scope(|scope| {
         thread::Builder::new()
             .stack_size(stack)
-            .spawn_scoped(scope, work)
+            .spawn_scoped(scope, rasp_crash::carried(work))
             .map_err(|error| Failure::Refused(error.to_string()))?
             .join()
             .unwrap_or_else(|crash| resume_unwind(crash))

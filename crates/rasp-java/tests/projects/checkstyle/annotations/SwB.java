@@ -1,0 +1,1 @@
+@SuppressWarnings("a") package a;

@@ -243,6 +243,15 @@ impl Project<'_> {
             run.linted.failed.push(failure.clone());
             return run;
         }
+        let place = self.root.join(folder);
+        let Some(_working) = rasp_crash::working(NAME, &place) else {
+            rasp_crash::tell(NAME, &place);
+            run.broken = true;
+            run.linted.unlinted = self.files_in(folder);
+            let reason = rasp_crash::left_out(NAME, &place).unwrap_or_default();
+            run.linted.failed.push(lost(self.name_of(folder), reason));
+            return run;
+        };
         let config = self.config.as_ref().filter(|_| shared);
         let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let report = within(NAME, Limits::per_file(1), || {

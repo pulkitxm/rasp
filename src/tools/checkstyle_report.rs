@@ -11,12 +11,19 @@ pub(crate) struct Report {
     pub(crate) finished: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reported {
+    Error,
+    Warning,
+    Info,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Violation {
     pub(crate) file: String,
     pub(crate) line: usize,
     pub(crate) column: usize,
-    pub(crate) error: bool,
+    pub(crate) level: Reported,
     pub(crate) message: String,
     pub(crate) rule: String,
     pub(crate) unfinished: bool,
@@ -43,7 +50,7 @@ fn violation(file: &str, element: &str) -> Violation {
         file: file.to_owned(),
         line: 1,
         column: 1,
-        error: false,
+        level: Reported::Warning,
         message: String::new(),
         rule: String::new(),
         unfinished: false,
@@ -53,7 +60,13 @@ fn violation(file: &str, element: &str) -> Violation {
         match name {
             "line" => found.line = value.parse().unwrap_or(1),
             "column" => found.column = value.parse().unwrap_or(1),
-            "severity" => found.error = value == "error",
+            "severity" => {
+                found.level = match value {
+                    "error" => Reported::Error,
+                    "info" => Reported::Info,
+                    _ => Reported::Warning,
+                };
+            }
             "message" => text = plain(value),
             "source" => {
                 let source = plain(value);
@@ -153,7 +166,7 @@ static CONTROL: LazyLock<Regex> =
 
 #[cfg(test)]
 mod tests {
-    use super::{Report, Violation, read};
+    use super::{Report, Reported, Violation, read};
 
     fn message(text: &str) -> String {
         let xml = format!(
@@ -174,7 +187,7 @@ mod tests {
                     file: file.clone(),
                     line: 1,
                     column: 1,
-                    error: true,
+                    level: Reported::Error,
                     message: "Do <b>".to_owned(),
                     rule: "no-to.do #1".to_owned(),
                     unfinished: false,
@@ -183,7 +196,7 @@ mod tests {
                     file,
                     line: 2,
                     column: 17,
-                    error: false,
+                    level: Reported::Info,
                     message: String::new(),
                     rule: "EmptyStatement".to_owned(),
                     unfinished: false,

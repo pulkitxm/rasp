@@ -203,7 +203,7 @@ fn sysroot() -> Option<&'static str> {
         if !cfg!(target_os = "macos") {
             return None;
         }
-        let output = Command::new("xcrun").arg("--show-sdk-path").output().ok()?;
+        let output = crate::child::unlimited(Command::new("xcrun").arg("--show-sdk-path")).ok()?;
         let path = String::from_utf8(output.stdout).ok()?.trim().to_owned();
         (output.status.success() && !path.is_empty()).then_some(path)
     })
@@ -475,7 +475,7 @@ fn lint_cached(
         } else {
             format!("{rel}:unsearched")
         };
-        match results.lookup(file, &name, |cached: &Cached| {
+        match results.lookup(file, (&name, 0), |cached: &Cached| {
             stamps.digest(&cached.watched) == cached.digest
                 && twin(file) == cached.twin
                 && tidy.has_the_same_includes(&rel, cached)
@@ -524,7 +524,7 @@ fn lint_cached(
                     twin: twin(&root.join(&rel)),
                     incomplete: run.failure,
                 };
-                results.store(pending, &cached);
+                results.store_unchanged(&root.join(&rel), pending, &cached);
                 cached.found
             }
             _ => run.found,
@@ -1284,7 +1284,7 @@ impl Tidy<'_> {
     }
 
     fn config_of(&self, rel: &str) -> Result<tempfile::NamedTempFile> {
-        let file = tempfile::NamedTempFile::new()?;
+        let file = crate::crash::file()?;
         let folder = self.root.join(rel).parent().map(Path::to_path_buf);
         let Some(folder) = folder.as_deref().and_then(config_folder) else {
             std::fs::write(file.path(), format!("Checks: '{DEFAULT_CHECKS}'\n"))?;
@@ -1292,7 +1292,7 @@ impl Tidy<'_> {
         };
         let mut args = vec!["--dump-config".to_owned()];
         args.extend(config_without_removed_key(folder).map(|config| format!("--config={config}")));
-        args.extend([rel.to_owned(), "--".to_owned()]);
+        args.extend([super::argument(rel), "--".to_owned()]);
         let limits = crate::child::Limits::per_file(1);
         let output = run_tool(&CLANG_TIDY, &args, None, Some(self.root), limits)?;
         std::fs::write(file.path(), &output.stdout)?;
@@ -1373,10 +1373,10 @@ impl Tidy<'_> {
                 args.extend(OUTSIDE_HEADER.map(|flag| format!("--extra-arg={flag}")));
             }
             args.extend(["-p".to_owned(), dir.to_string_lossy().into_owned()]);
-            args.push(rel.to_owned());
+            args.push(super::argument(rel));
             return args;
         }
-        args.extend([rel.to_owned(), "--".to_owned()]);
+        args.extend([super::argument(rel), "--".to_owned()]);
         if let Some(sdk) = sysroot() {
             args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
         }
@@ -1703,7 +1703,7 @@ fn found_folders(reach: &Reach) -> Result<tempfile::NamedTempFile> {
         .names
         .iter()
         .map(|name| quoted(&format!("--no-system-header-prefix={name}")));
-    let file = tempfile::NamedTempFile::new()?;
+    let file = crate::crash::file()?;
     std::fs::write(file.path(), folders.chain(names).collect::<String>())?;
     Ok(file)
 }

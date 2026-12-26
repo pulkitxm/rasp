@@ -152,6 +152,39 @@ token: |
 
 and no line break after `abc`, the token is `abc`. Prettier 3.10.3 ends every file with a line break, which makes the token `abc` and a line break. rasp leaves the end of such a file as it is. Every other YAML file ends with a line break.
 
+## YAML: an ignored block text keeps the blank lines at its end
+
+A `|+` or `>+` block keeps the blank lines after its text as part of the value. With the source:
+
+```text
+a:
+  # prettier-ignore
+  b: |+
+    x
+
+
+c: 1
+```
+
+the value of `b` is `x` and three line breaks. Prettier 3.10.3 drops the blank lines, which leaves one line break. rasp writes the ignored entry with them. The same holds for spaces at the end of the last line and for a block at the end of the file.
+
+## YAML: a question mark without a key stays
+
+An entry can have a question mark and no key. With the source:
+
+```text
+? |
+  text
+?
+b: 1
+```
+
+Prettier 3.10.3 writes the third line as `:`, which makes it the value of the entry above, so one entry is gone. rasp keeps the `?`. It also keeps the `:` below a `|+` or `>+` key, because the blank lines after it would become part of the key.
+
+## YAML: an entry of a flow list that ends in two colons stays
+
+In `[fe80::, b]` the first entry is the key `fe80:` without a value. Prettier 3.10.3 writes `[? fe80:, b]`, which is the key `fe80` for a YAML parser. rasp leaves the two colons as they are.
+
 ## Helm: chart templates are left alone
 
 Files in the `templates` folder of a chart, next to its `Chart.yaml`, are Go templates that become YAML when Helm renders them. Prettier 3.10.3 formats the ones that happen to parse as YAML and reports the others as syntax errors. Its changes reach the rendered chart. With the source:
@@ -795,6 +828,55 @@ $a = (new Foo())->bar();
 The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
 
 When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. mago indents the end of a heredoc whatever the version is, which PHP 7.2 and older refuse, and so does rasp. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
+
+## Java: a doc comment that never settles stays as written
+
+google-java-format 2.0.0 adds one more `<p>` on every run to a doc comment that has a paragraph before a `<pre>` inside `{@code}`. rasp leaves the doc comments of such a file as they are and formats the rest.
+
+With the source:
+
+```java
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {   int x;}
+```
+
+google-java-format prints this on its third run, and a longer comment on the next one:
+
+```java
+/**
+ * {@code a
+ *
+ * <p><p><p>b <pre>c</pre> }
+ */
+class A {
+  int x;
+}
+```
+
+rasp prints:
+
+```java
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {
+  int x;
+}
+```
+
+A file whose long strings never settle keeps those strings as they are in the same way.
 
 ## HTML: pages with FreeMarker or Velocity code stay as written
 
@@ -1622,6 +1704,49 @@ Prettier prints the following, and rasp prints the source:
   % endif % endfor
 </ul>
 ```
+
+## Java: the output is settled in one run
+
+google-java-format 2.0.0 changes its own output when run again on some files. It re-indents the continuation of a long string it split, and it re-wraps some comments and doc comments. rasp repeats the formatting in memory until nothing changes and writes that result, so `rasp fmt` then `rasp fmt --check` passes.
+
+With `style = "aosp"`, a long string argument is first split like this:
+
+```java
+        call(
+                "the first part of a string that is too long for one line and the rest of it, which"
+                    + " goes on",
+                1);
+```
+
+and the second run of google-java-format, like the first run of rasp, gives:
+
+```java
+        call(
+                "the first part of a string that is too long for one line and the rest of it, which"
+                        + " goes on",
+                1);
+```
+
+When the result never settles, rasp leaves the doc comments, then the long strings, of that file as they are, and formats the rest.
+
+google-java-format also wraps a comment after an import that is too long for the line, and then refuses its own output, because it does not accept a comment between two imports:
+
+```java
+import org.acme.zoo.Reader; // NOPMD this comment goes on past the end of the line and is therefore wrapped by the tool
+import org.acme.zoo.Writer;
+```
+
+rasp keeps such a comment on its line and formats the rest of the file.
+
+## Java: findings where Checkstyle or PMD stop
+
+The built-in Java rules report the same rule, line and column as Checkstyle 14.5.0 with its Google style and PMD 7.30.0 with its quickstart rules. The text of the Checkstyle findings is rasp's own. rasp differs in these places:
+
+- PMD stops with an error on some files that compile, such as one that writes `Record<K, V>` for a class `Record` of its own package, which PMD takes for `java.lang.Record`, and reports nothing for them. rasp checks them like any other file.
+- Checkstyle stops with an exception on a doc comment that holds `{@snippet}` or `<!---->`. rasp goes on.
+- Checkstyle also reads `@SuppressWarnings` on the use of a type, as in `new @SuppressWarnings("all") A()`, where Java does not allow it, and then drops every finding up to the end of the file. rasp ignores it.
+- With a `checkstyle.xml` of your own, Checkstyle looks for a relative suppression file, header or import control file in the folder it was started in. rasp also looks next to the `checkstyle.xml`. So an optional suppression file that Checkstyle would pass over in silence counts in rasp.
+- Checkstyle refuses a whole `checkstyle.xml` when it has a rule, a property or a token that Checkstyle 14.5.0 no longer has, a rule in the wrong place, a file that is missing, or a `${name}` that nothing sets. rasp moves a rule from the wrong place to the right one, leaves out only the other parts, names each of them in a `checkstyle/config` warning, and runs every other rule.
 
 ## HTML: pages of October CMS and Winter CMS stay as written
 

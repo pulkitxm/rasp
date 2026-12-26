@@ -263,8 +263,16 @@ fn an_option_that_asks_for_corrections_never_makes_lint_write() {
     }
 }
 
+fn is_version_1_90() -> bool {
+    official().is_some_and(|rubocop| {
+        let output = Command::new(rubocop).arg("--version").output().unwrap();
+        String::from_utf8_lossy(&output.stdout).starts_with("1.90.")
+    })
+}
+
 #[test]
 fn an_option_that_changes_what_rubocop_does_is_named_and_leaves_fmt_and_fix_as_they_are() {
+    let knows_diff = !is_version_1_90();
     for option in [
         "-A",
         "--diff",
@@ -275,10 +283,16 @@ fn an_option_that_changes_what_rubocop_does_is_named_and_leaves_fmt_and_fix_as_t
     ] {
         for command in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
             let is_named = option != "--diff";
-            let refused = if is_named { (2, UGLY) } else { (0, NEAT) };
-            for (settings, code, text) in [
-                ("", refused.0, refused.1),
-                ("[ruby]\nallow_unfollowed_settings = true\n", 0, NEAT),
+            let is_known = is_named || knows_diff;
+            let refused = if is_named || !is_known {
+                (2, UGLY)
+            } else {
+                (0, NEAT)
+            };
+            let allowed = if is_known { (0, NEAT) } else { (2, UGLY) };
+            for (settings, (code, text)) in [
+                ("", refused),
+                ("[ruby]\nallow_unfollowed_settings = true\n", allowed),
             ] {
                 let Some(project) = Project::new(&[&[
                     (".rubocop.yml", QUIET),
@@ -293,6 +307,8 @@ fn an_option_that_changes_what_rubocop_does_is_named_and_leaves_fmt_and_fix_as_t
                 assert_eq!(project.read("a.rb"), text, "{option} {command:?}");
                 let named = shown.text.contains("does not run with -");
                 assert_eq!(named, is_named, "{option} {command:?}{}", shown.text);
+                let unknown = shown.text.contains("invalid option: --diff");
+                assert_eq!(unknown, !is_known, "{option} {command:?}{}", shown.text);
             }
         }
     }

@@ -174,10 +174,9 @@ fn holds_a_dollar_mark(text: &str) -> bool {
     })
 }
 
-fn sealed(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+fn sealed(text: &str, has_a_mark: bool) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let mut found = Vec::new();
     let mut signed = Vec::new();
-    let has_a_mark = marks::may_be_in(text);
     if has_a_mark && holds!(text, "BEGIN ") {
         armour(text, &mut found, &mut signed);
     }
@@ -245,8 +244,13 @@ fn looks_random(token: &[u8]) -> bool {
 }
 
 impl Spans {
-    pub(crate) fn find(text: &str) -> Self {
-        let (sealed, signed) = sealed(text);
+    #[cfg(test)]
+    pub(super) fn find(text: &str) -> Self {
+        Self::among_marks(text, marks::may_be_in(text))
+    }
+
+    pub(super) fn among_marks(text: &str, has_a_mark: bool) -> Self {
+        let (sealed, signed) = sealed(text, has_a_mark);
         Self {
             signed,
             sealed,
@@ -356,7 +360,7 @@ fn next_line_start(bytes: &[u8], at: usize) -> Option<usize> {
 }
 
 fn packed(text: &str) -> (Vec<String>, Vec<&str>) {
-    let (sealed, signed) = sealed(text);
+    let (sealed, signed) = sealed(text, marks::may_be_in(text));
     let sealed = sealed.into_iter().filter_map(|span| text.get(span));
     let mut sealed: Vec<String> = sealed
         .map(|span| {
@@ -401,7 +405,8 @@ fn joined(text: &str) -> String {
 }
 
 pub(super) fn holds_signed(text: &str) -> Option<Keep> {
-    (holds!(text, SIGNED) && !sealed(text).1.is_empty()).then_some(Keep::Signed)
+    (holds!(text, SIGNED) && !sealed(text, marks::may_be_in(text)).1.is_empty())
+        .then_some(Keep::Signed)
 }
 
 #[cfg(test)]

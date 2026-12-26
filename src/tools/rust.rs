@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
@@ -171,6 +171,10 @@ impl Dependency {
 
 fn from_toolchain(program: &Path, online: bool) -> Command {
     let mut command = Command::new(program);
+    _ = command
+        .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_TERM_PROGRESS_WHEN", "never")
+        .env("CARGO_TERM_VERBOSE", "false");
     if !online {
         _ = command.env("RUSTUP_AUTO_INSTALL", "0");
     }
@@ -204,10 +208,9 @@ impl Platform {
     fn told(root: &Path, online: bool, target: Option<&str>, flags: &[String]) -> Option<Self> {
         let rustc = program("RUSTC", "rustc")?;
         let run = |args: &[&str]| {
-            let output = from_toolchain(&rustc, online)
-                .args(args)
-                .current_dir(root)
-                .output();
+            let mut command = from_toolchain(&rustc, online);
+            _ = command.args(args).current_dir(root);
+            let output = crate::child::unlimited(&mut command);
             let output = output.ok().filter(|output| output.status.success())?;
             String::from_utf8(output.stdout).ok()
         };
@@ -333,9 +336,49 @@ impl Target {
 struct Refused {
     said: String,
     reason: String,
+    manifest: PathBuf,
+    told: Option<String>,
 }
 
 impl Refused {
+    fn new(output: &Output, asked: &Path) -> Self {
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        let dir = asked.parent().unwrap_or(asked);
+        let manifest = |path: &str| {
+            Some(crate::engine::without_parents(&dir.join(path)))
+                .filter(|path| path.ends_with("Cargo.toml") && path.is_file())
+        };
+        let placed = said
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("--> ")?.rsplitn(3, ':').nth(2))
+            .find_map(|told| Some((manifest(told)?, Some(told.to_owned()))));
+        let own = canonical(asked);
+        let quoted = || {
+            said.lines()
+                .flat_map(|line| line.split('`').skip(1).step_by(2))
+                .filter_map(manifest)
+                .find(|path| canonical(path) != own)
+        };
+        let (manifest, told) = placed
+            .or_else(|| Some((quoted()?, None)))
+            .unwrap_or_else(|| (asked.to_path_buf(), None));
+        Self {
+            manifest,
+            told,
+            reason: super::reason(output),
+            said,
+        }
+    }
+
+    fn shown(&self, root: &Path) -> String {
+        let Some(told) = &self.told else {
+            return self.reason.clone();
+        };
+        let shown = crate::engine::relative(root, &self.manifest);
+        self.reason
+            .replace(&format!(" at {told}:"), &format!(" at {shown}:"))
+    }
+
     fn workspace(&self) -> Option<PathBuf> {
         let mut lines = self.said.lines();
         lines
@@ -388,15 +431,11 @@ fn told_by_cargo(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspac
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .arg("--manifest-path")
         .arg(manifest)
-        .env("CARGO_TERM_COLOR", "never")
         .current_dir(manifest.parent().unwrap_or(manifest));
     let output = crate::child::output(&mut command, None, Limits::per_file(1))
         .map_err(|error| crate::child::blame(error, "cargo", cargo))?;
     if !output.status.success() {
-        return Err(anyhow::Error::new(Refused {
-            said: String::from_utf8_lossy(&output.stderr).into_owned(),
-            reason: super::reason(&output),
-        }));
+        return Err(anyhow::Error::new(Refused::new(&output, manifest)));
     }
     serde_json::from_slice(&output.stdout).context("cargo metadata printed invalid JSON")
 }
@@ -1186,15 +1225,12 @@ impl Span {
 }
 
 fn ignored(root: &Path, path: &Path) -> bool {
-    Command::new("git")
-        .arg("check-ignore")
-        .arg("-q")
+    let mut command = Command::new("git");
+    _ = command
+        .args(["check-ignore", "-q"])
         .arg(path)
-        .current_dir(root)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .current_dir(root);
+    crate::child::unlimited(&mut command).is_ok_and(|output| output.status.success())
 }
 
 fn private_target(root: &Path, workspace: &Path, target: &Path) -> Option<PathBuf> {
@@ -1271,6 +1307,8 @@ fn compile_error(code: &str) -> bool {
         .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+const NO_LOCK: &str = "no Cargo.lock";
+
 fn may_write_lock(workspace: &Path) -> Result<()> {
     if crate::child::stops_whole_projects() {
         bail!(
@@ -1283,7 +1321,7 @@ fn may_write_lock(workspace: &Path) -> Result<()> {
 
 fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Result<Run> {
     let lock = workspace.root.join("Cargo.lock");
-    let had_lock = lock.is_file();
+    let had_lock = lock.is_file() && rasp_crash::kept(NO_LOCK, &lock).is_none();
     let is_kept = !ignored(root, &lock);
     let made_by_cargo = (!had_lock && is_kept)
         .then(|| {
@@ -1291,6 +1329,9 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
             Ok::<_, anyhow::Error>(crate::child::Leftover::of_a_child(&lock))
         })
         .transpose()?;
+    if !had_lock {
+        rasp_crash::keep(NO_LOCK, &lock, String::new());
+    }
     let locked = had_lock && is_kept;
     let target = private_target(root, &workspace.root, &workspace.target);
     let command = |selection: &[&str]| {
@@ -1299,9 +1340,6 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
             .arg("clippy")
             .args(selection)
             .arg("--message-format=json")
-            .env("CARGO_TERM_COLOR", "never")
-            .env("CARGO_TERM_PROGRESS_WHEN", "never")
-            .env("CARGO_TERM_VERBOSE", "false")
             .current_dir(&workspace.root);
         if locked {
             _ = command.arg("--locked");
@@ -1837,22 +1875,24 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linte
     }
     let (workspaces, broken) = workspaces(&cargo, files, online);
     let mut told: Vec<(String, PathBuf)> = Vec::new();
+    let mut seen = HashSet::new();
     for (manifest, error) in broken {
         let sources = packages.remove(&canonical(&manifest)).unwrap_or_default();
         let path = crate::engine::relative(root, &manifest);
         let folder = manifest.parent().map_or_default(Path::to_path_buf);
-        let reason = format!("{error:#}");
-        let said = error
-            .downcast_ref::<Refused>()
-            .map_or(&reason, |refused| &refused.said);
+        let refused = error.downcast_ref::<Refused>();
+        let reason = refused.map_or_else(|| format!("{error:#}"), |refused| refused.shown(root));
+        let said = refused.map_or(&reason, |refused| &refused.said);
+        let blamed = refused.map_or_else(|| manifest.clone(), |refused| refused.manifest.clone());
         let trouble = trouble::of_manifest(said, &reason, manifest, online);
         if let Trouble::Failed(reason) = trouble {
             linted.unlinted.extend(paths(root, &sources));
             let is_told = told
                 .iter()
                 .any(|(said, above)| *said == reason && folder.starts_with(above));
-            if !is_told {
+            if !is_told && seen.insert(canonical(&blamed)) {
                 told.push((reason.clone(), folder));
+                let path = crate::engine::relative(root, &blamed);
                 linted.failed.push(clippy_failure(path, reason));
             }
         } else {
@@ -2359,9 +2399,10 @@ fn crashed_package<'a>(workspace: &'a Workspace, run: &Run) -> Option<&'a Packag
         .into_iter()
         .filter(|section| trouble::is_no_lint(section))
         .collect();
-    workspace.packages.iter().find(|package| {
+    let mut named = workspace.packages.iter().filter(|package| {
         trouble::first_about(&crashed, std::iter::once(package.name.as_str())).is_some()
-    })
+    });
+    named.next().filter(|_| named.next().is_none())
 }
 
 fn tell_the_rest(

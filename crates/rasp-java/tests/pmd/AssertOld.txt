@@ -1,0 +1,118 @@
+9 37 9 40 UncommentedEmptyMethodBody 3 Document empty method body
+10 47 10 50 UncommentedEmptyMethodBody 3 Document empty method body
+11 47 11 50 UncommentedEmptyMethodBody 3 Document empty method body
+12 45 12 48 UncommentedEmptyMethodBody 3 Document empty method body
+13 38 13 41 UncommentedEmptyMethodBody 3 Document empty method body
+14 48 14 51 UncommentedEmptyMethodBody 3 Document empty method body
+15 48 15 51 UncommentedEmptyMethodBody 3 Document empty method body
+16 50 16 53 UncommentedEmptyMethodBody 3 Document empty method body
+17 58 17 61 UncommentedEmptyMethodBody 3 Document empty method body
+18 58 18 61 UncommentedEmptyMethodBody 3 Document empty method body
+19 42 19 45 UncommentedEmptyMethodBody 3 Document empty method body
+20 48 20 51 UncommentedEmptyMethodBody 3 Document empty method body
+21 58 21 61 UncommentedEmptyMethodBody 3 Document empty method body
+22 68 22 71 UncommentedEmptyMethodBody 3 Document empty method body
+23 51 23 54 UncommentedEmptyMethodBody 3 Document empty method body
+24 61 24 64 UncommentedEmptyMethodBody 3 Document empty method body
+25 53 25 56 UncommentedEmptyMethodBody 3 Document empty method body
+26 38 26 41 UncommentedEmptyMethodBody 3 Document empty method body
+30 5 30 23 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+30 16 30 22 CompareObjectsWithEquals 3 Use equals() to compare object references.
+31 5 31 23 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotSame
+31 16 31 22 CompareObjectsWithEquals 3 Use equals() to compare object references.
+32 5 32 24 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotSame
+32 17 32 23 CompareObjectsWithEquals 3 Use equals() to compare object references.
+33 5 33 24 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+33 17 33 23 CompareObjectsWithEquals 3 Use equals() to compare object references.
+34 5 34 26 SimplifiableTestAssertion 3 Assertion may be simplified using assertNull
+35 5 35 26 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotNull
+36 5 36 27 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotNull
+37 5 37 27 SimplifiableTestAssertion 3 Assertion may be simplified using assertNull
+38 5 38 23 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+39 5 39 23 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotEquals
+40 5 40 23 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+41 5 41 24 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotEquals
+42 5 42 24 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+43 5 43 23 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+43 16 43 22 CompareObjectsWithEquals 3 Use equals() to compare object references.
+44 5 44 25 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+44 16 44 24 CompareObjectsWithEquals 3 Use equals() to compare object references.
+44 16 44 24 UselessParentheses 4 Useless parentheses around `o == p`.
+45 5 45 26 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+45 17 45 25 CompareObjectsWithEquals 3 Use equals() to compare object references.
+45 17 45 25 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+46 5 46 29 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+46 16 46 28 AvoidMultipleUnaryOperators 2 Using multiple unary operators may be a bug, and/or is confusing.
+46 17 46 28 UselessParentheses 4 Useless parentheses around `!(o == p)`.
+46 19 46 27 CompareObjectsWithEquals 3 Use equals() to compare object references.
+46 19 46 27 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+47 5 47 19 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+48 5 48 20 SimplifiableTestAssertion 3 Assertion may be simplified using assertTrue
+49 5 49 29 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotEquals
+50 5 50 30 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+51 5 51 31 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotEquals
+51 17 51 30 UselessParentheses 4 Useless parentheses around `o.equals(p)`.
+52 5 52 28 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+53 5 53 29 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotEquals
+54 5 54 30 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+54 16 54 29 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+55 16 55 39 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+56 5 56 28 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+57 5 57 26 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+58 5 58 32 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+61 36 61 37 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+62 16 62 37 UselessParentheses 4 Useless parentheses around `o instanceof String`.
+63 5 63 39 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+68 5 68 28 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+68 21 68 27 CompareObjectsWithEquals 3 Use equals() to compare object references.
+69 5 69 31 SimplifiableTestAssertion 3 Assertion may be simplified using assertNull
+70 5 70 33 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+71 5 71 24 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+73 5 73 28 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+73 16 73 22 CompareObjectsWithEquals 3 Use equals() to compare object references.
+74 5 74 24 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+75 22 75 28 CompareObjectsWithEquals 3 Use equals() to compare object references.
+77 21 77 27 CompareObjectsWithEquals 3 Use equals() to compare object references.
+78 5 78 23 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+79 5 79 26 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+80 5 80 29 SimplifiableTestAssertion 3 Assertion may be simplified using assertEquals
+81 5 81 23 SimplifiableTestAssertion 3 Assertion may be simplified using fail
+83 5 83 27 SimplifiableTestAssertion 3 Assertion may be simplified using fail
+90 5 90 30 SimplifiableTestAssertion 3 Assertion may be simplified using fail
+92 5 92 29 SimplifiableTestAssertion 3 Assertion may be simplified using fail
+93 5 93 26 SimplifiableTestAssertion 3 Assertion may be simplified using assertTrue
+94 5 94 26 SimplifiableTestAssertion 3 Assertion may be simplified using assertTrue
+95 5 95 27 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+96 5 96 27 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+97 5 97 28 SimplifiableTestAssertion 3 Assertion may be simplified using assertTrue
+97 18 97 24 UselessParentheses 4 Useless parentheses around `true`.
+100 5 100 31 SimplifiableTestAssertion 3 Assertion may be simplified using assertTrue
+101 5 101 32 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+102 5 102 31 SimplifiableTestAssertion 3 Assertion may be simplified using assertTrue
+103 5 103 26 SimplifiableTestAssertion 3 Assertion may be simplified using assertNull
+104 5 104 26 SimplifiableTestAssertion 3 Assertion may be simplified using assertNull
+106 5 106 31 SimplifiableTestAssertion 3 Assertion may be simplified using assertNull
+110 5 110 31 SimplifiableTestAssertion 3 Assertion may be simplified using assertNull
+111 5 111 29 SimplifiableTestAssertion 3 Assertion may be simplified using assertNull
+114 5 114 29 SimplifiableTestAssertion 3 Assertion may be simplified using assertFalse
+115 5 115 30 SimplifiableTestAssertion 3 Assertion may be simplified using assertTrue
+116 5 116 29 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotNull
+117 5 117 34 SimplifiableTestAssertion 3 Assertion may be simplified using assertNotNull
+122 5 122 30 SimplifiableTestAssertion 3 Assertion may be simplified using assertTrue
+124 5 124 27 SimplifiableTestAssertion 3 Assertion may be simplified using fail
+125 5 125 30 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+125 5 125 11 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Assert': 'assertTrue' is already in scope
+125 23 125 29 CompareObjectsWithEquals 3 Use equals() to compare object references.
+126 5 126 28 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+126 21 126 27 CompareObjectsWithEquals 3 Use equals() to compare object references.
+127 5 127 36 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+127 29 127 35 CompareObjectsWithEquals 3 Use equals() to compare object references.
+128 5 128 33 SimplifiableTestAssertion 3 Assertion may be simplified using assertSame
+128 26 128 32 CompareObjectsWithEquals 3 Use equals() to compare object references.
+129 22 129 28 CompareObjectsWithEquals 3 Use equals() to compare object references.
+130 29 130 35 CompareObjectsWithEquals 3 Use equals() to compare object references.
+132 24 132 30 CompareObjectsWithEquals 3 Use equals() to compare object references.
+137 74 137 77 UncommentedEmptyMethodBody 3 Document empty method body
+137 117 137 120 UncommentedEmptyMethodBody 3 Document empty method body
+138 16 138 21 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+138 58 138 61 UncommentedEmptyMethodBody 3 Document empty method body

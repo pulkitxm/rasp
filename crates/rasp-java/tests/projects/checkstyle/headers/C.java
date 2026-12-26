@@ -1,0 +1,1 @@
+class C {    int a; // foo/* a  b */ int b;}

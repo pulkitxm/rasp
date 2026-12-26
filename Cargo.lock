@@ -1159,7 +1159,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.1.14",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]
@@ -3668,15 +3668,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxc-css-parser"
-version = "0.0.29"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31355068b867702f0f8bc5c376fd54fc40daa8ea0cd4b349eb400ba274837e18"
-dependencies = [
- "oxc_allocator",
-]
-
-[[package]]
 name = "oxc-graphql-parser"
 version = "0.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4730,6 +4721,7 @@ dependencies = [
 name = "rasp-cfamily"
 version = "0.1.6"
 dependencies = [
+ "rasp-crash",
  "regex",
  "rustc-hash",
  "tempfile",
@@ -4743,6 +4735,7 @@ dependencies = [
  "dunce",
  "globset",
  "indexmap",
+ "rasp-crash",
  "regex",
  "serde",
  "serde_json",
@@ -4834,10 +4827,14 @@ dependencies = [
  "quick-xml",
  "rasp-cfamily",
  "rasp-ci",
+ "rasp-crash",
  "rasp-dart",
+ "rasp-diff",
  "rasp-go",
  "rasp-grep",
  "rasp-infra",
+ "rasp-java",
+ "rasp-kotlin",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",
  "rasp-oxc-formatter-css",
@@ -4882,6 +4879,7 @@ dependencies = [
  "serde_yaml_ng",
  "sha1",
  "sha2",
+ "shell-words",
  "signal-hook",
  "similar 3.3.0",
  "sqruff-lib",
@@ -4911,6 +4909,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-crash"
+version = "0.1.6"
+dependencies = [
+ "rasp-write",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "rasp-dart"
 version = "0.1.6"
 dependencies = [
@@ -4924,11 +4931,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-diff"
+version = "0.1.6"
+dependencies = [
+ "memchr",
+ "rustc-hash",
+ "similar 3.3.0",
+]
+
+[[package]]
 name = "rasp-go"
 version = "0.1.6"
 dependencies = [
  "bumpalo",
  "memchr",
+ "rasp-crash",
  "unicode-general-category",
 ]
 
@@ -4959,12 +4976,34 @@ dependencies = [
 name = "rasp-infra"
 version = "0.1.6"
 dependencies = [
+ "rasp-crash",
  "regex",
  "serde_json",
  "serde_yaml_ng",
  "unicode-ident",
  "unicode-segmentation",
  "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "rasp-java"
+version = "0.1.6"
+dependencies = [
+ "fancy-regex 0.21.0",
+ "flate2",
+ "quick-xml",
+ "unicode-ident",
+]
+
+[[package]]
+name = "rasp-kotlin"
+version = "0.1.6"
+dependencies = [
+ "rasp-crash",
+ "rasp-write",
+ "regex",
+ "sha1",
+ "tempfile",
 ]
 
 [[package]]
@@ -4976,6 +5015,15 @@ dependencies = [
  "ignore",
  "oxc-schemars",
  "oxc_diagnostics",
+ "rustc-hash",
+ "serde",
+]
+
+[[package]]
+name = "rasp-oxc-css-parser"
+version = "0.1.6"
+dependencies = [
+ "oxc_allocator",
  "rustc-hash",
  "serde",
 ]
@@ -5027,11 +5075,11 @@ version = "0.1.6"
 dependencies = [
  "cow-utils",
  "memchr",
- "oxc-css-parser",
  "oxc_allocator",
  "oxc_diagnostics",
  "oxc_span",
  "phf 0.14.0",
+ "rasp-oxc-css-parser",
  "rasp-oxc-formatter-core",
  "smallvec",
 ]
@@ -5172,6 +5220,7 @@ dependencies = [
  "oxc_syntax",
  "papaya",
  "phf 0.14.0",
+ "rasp-crash",
  "rasp-oxc-config",
  "rasp-oxc-macros",
  "rasp-write",
@@ -5205,6 +5254,7 @@ dependencies = [
  "bpaf",
  "cow-utils",
  "ignore",
+ "memchr",
  "oxc-schemars",
  "oxc_allocator",
  "oxc_ast",
@@ -5236,7 +5286,9 @@ dependencies = [
  "encoding_rs",
  "fancy-regex 0.21.0",
  "indexmap",
+ "rasp-crash",
  "rasp-ruby-parser",
+ "rasp-write",
  "regex",
  "rustix",
  "saphyr-parser",
@@ -5271,6 +5323,7 @@ dependencies = [
  "jiff",
  "log",
  "path-absolutize 4.0.1",
+ "rasp-crash",
  "rasp-write",
  "rayon",
  "regex",
@@ -5314,6 +5367,8 @@ dependencies = [
  "bitflags 2.13.2",
  "itertools 0.15.0",
  "memchr",
+ "rasp-crash",
+ "rasp-write",
  "regex",
  "rustc-hash",
  "rustc-literal-escaper",

@@ -259,7 +259,7 @@ impl Shellcheck<'_> {
                 .or_default()
                 .push((index, file));
         }
-        let dir = tempfile::tempdir().context("cannot create a directory for the scripts")?;
+        let dir = crate::crash::folder().context("cannot create a directory for the scripts")?;
         let write = |name: String, task: Task<'_>| {
             let path = dir.path().join(name);
             std::fs::write(&path, task.text)

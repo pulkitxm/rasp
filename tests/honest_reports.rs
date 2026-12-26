@@ -445,15 +445,19 @@ fn a_java_that_hangs_is_not_called_missing() {
 
     let project = Project::new(&[
         ("rasp.toml", "[limits]\ntimeout = 1\n"),
-        ("a.kt", "val a = 1\n"),
+        ("A.java", "class A {}\n"),
+        (
+            "checkstyle.xml",
+            "<module name=\"Checker\"><module name=\"TreeWalker\"><module name=\"org.example.OwnCheck\"/></module></module>\n",
+        ),
         ("bin/java", "#!/bin/sh\nexec /bin/sleep 30\n"),
     ]);
     let java = project.root.join("bin/java");
     std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
     let ran = ran(project
-        .command(&["fmt", "--check"])
+        .command(&["lint"])
         .env("RASP_JAVA", &java)
-        .env("RASP_KTLINT", &java)
+        .env("RASP_CHECKSTYLE", &java)
         .env("PATH", "/nowhere")
         .env_remove("JAVA_HOME"));
     let said = format!("{}{}", ran.err, ran.out);

@@ -16,13 +16,18 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "editors/", "packag
 [workspace]
 members = [
   "crates/rasp-cfamily",
+  "crates/rasp-crash",
   "crates/rasp-dart",
+  "crates/rasp-diff",
   "crates/rasp-ci",
   "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-infra",
+  "crates/rasp-java",
+  "crates/rasp-kotlin",
   "crates/rasp-svelte-fmt",
   "crates/rasp-oxc-config",
+  "crates/rasp-oxc-css-parser",
   "crates/rasp-oxc-formatter",
   "crates/rasp-oxc-formatter-core",
   "crates/rasp-oxc-formatter-css",
@@ -73,8 +78,12 @@ rasp-cfamily = { version = "=0.1.6", path = "crates/rasp-cfamily" }
 rasp-dart = { version = "=0.1.6", path = "crates/rasp-dart" }
 rasp-ci = { version = "=0.1.6", path = "crates/rasp-ci" }
 rasp-go = { version = "=0.1.6", path = "crates/rasp-go" }
+rasp-diff = { version = "=0.1.6", path = "crates/rasp-diff" }
 rasp-grep = { version = "=0.1.6", path = "crates/rasp-grep" }
 rasp-infra = { version = "=0.1.6", path = "crates/rasp-infra" }
+rasp-java = { version = "=0.1.6", path = "crates/rasp-java" }
+rasp-crash = { version = "=0.1.6", path = "crates/rasp-crash" }
+rasp-kotlin = { version = "=0.1.6", path = "crates/rasp-kotlin" }
 rasp-ruby = { version = "=0.1.6", path = "crates/rasp-ruby" }
 rasp-swift = { version = "=0.1.6", path = "crates/rasp-swift" }
 rasp-write = { version = "=0.1.6", path = "crates/rasp-write" }
@@ -109,6 +118,7 @@ rustfix = "0.9.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
 serde_yaml_ng = "0.10"
+shell-words = "1"
 schemars = "1.2"
 json5 = "1.3"
 jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
@@ -210,7 +220,7 @@ sql = ["dep:sqruff-lib", "dep:sqruff-lib-core", "dep:hashbrown", "dep:log"]
 php = ["dep:blake3", "dep:mago-allocator", "dep:mago-database", "dep:mago-formatter", "dep:mago-php-version", "dep:mago-span", "dep:mago-syntax", "dep:mago-syntax-core"]
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "fs", "resource", "socket"] }
+nix = { version = "0.32", default-features = false, features = ["user", "hostname", "signal", "process", "pthread", "fs", "resource", "socket"] }
 signal-hook = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]

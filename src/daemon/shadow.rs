@@ -24,6 +24,7 @@ pub(super) fn run() -> Result<ExitCode> {
         only: None,
         fix: false,
         rule_filter: job.rules,
+        walked: None,
     };
     let key = Job::of(&request)?.key;
     let nothing = |key: String| -> Result<Shadow<Box<RawValue>>> {
@@ -55,7 +56,7 @@ pub(super) fn run() -> Result<ExitCode> {
         .map(|entry| entry.path.clone())
         .chain([request.root.to_path_buf()])
         .collect();
-    let groups = engine::grouped(&request, entries, &layout)?;
+    let groups = engine::grouped(&request, entries, layout.is_nested())?;
     let shared = ResultCache::open(request.root, "check", 0).by_content();
     let scopes = engine::scopes(&request, &groups, "check", &shared)?;
     let mut outcome = engine::check_scopes(&request, &scopes, &|_| {});

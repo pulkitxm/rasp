@@ -42,6 +42,7 @@ pub(crate) fn check(
         only,
         fix,
         rule_filter: Vec::new(),
+        walked: None,
     };
     crate::daemon::check(&request, &|_| {})
 }

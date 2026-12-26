@@ -20,7 +20,7 @@ mod spans;
 mod work;
 
 use std::borrow::Cow;
-use std::cell::LazyCell;
+use std::cell::{LazyCell, OnceCell};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -187,13 +187,26 @@ fn above(root: &Path) -> String {
     top.map_or_default(|top| relative(top, root))
 }
 
-type Finds = fn(&Scope, &str, &str) -> Option<Keep>;
+type Finds = fn(&Scope, &str, &str, &OnceCell<bool>) -> Option<Keep>;
 
 fn by_itself(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
+    by_itself_or_marks(scope, rel, text, &OnceCell::new())
+}
+
+fn by_itself_or_marks(
+    scope: &Scope,
+    rel: &str,
+    text: &str,
+    has_a_mark: &OnceCell<bool>,
+) -> Option<Keep> {
     let mut weak = None;
-    let finds: [Finds; 3] = [named, marked, |scope, rel, _| placed(scope, rel)];
+    let finds: [Finds; 3] = [
+        |scope, rel, text, _| named(scope, rel, text),
+        marked,
+        |scope, rel, _, _| placed(scope, rel),
+    ];
     for find in finds {
-        match find(scope, rel, text) {
+        match find(scope, rel, text, has_a_mark) {
             Some(keep) if !keep.allows_layout() => return Some(keep),
             found => weak = weak.or(found),
         }
@@ -220,8 +233,11 @@ pub(crate) fn guard(scope: &Scope, rel: &str, text: &str, found: &mut [&mut Find
     {
         return;
     }
-    let whole = by_itself(scope, rel, text).map(Keep::note);
-    let spans = LazyCell::new(|| Spans::find(text));
+    let has_a_mark = OnceCell::new();
+    let whole = by_itself_or_marks(scope, rel, text, &has_a_mark).map(Keep::note);
+    let spans = LazyCell::new(|| {
+        Spans::among_marks(text, *has_a_mark.get_or_init(|| marks::may_be_in(text)))
+    });
     for finding in found {
         let Some(fix) = &finding.fix else {
             if let Some(note) = whole.filter(|_| is_doubtful(finding)) {
@@ -421,6 +437,29 @@ fn note(keep: Keep, rel: String) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert((keep, rel));
+}
+
+pub(crate) type Noted = (bool, Vec<(String, String)>);
+
+pub(crate) fn noted() -> Noted {
+    let left = LEFT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|(keep, rel)| (keep.note().to_owned(), rel.clone()))
+        .collect();
+    (has_left(), left)
+}
+
+pub(crate) fn note_again((left_some, left): Noted) {
+    if left_some {
+        HAS_LEFT.store(true, Ordering::Relaxed);
+    }
+    for (reason, rel) in left {
+        if let Some(keep) = Keep::ALL.into_iter().find(|keep| keep.note() == reason) {
+            note(keep, rel);
+        }
+    }
 }
 
 pub(crate) fn note_left(path: &Path, keep: Keep) {
@@ -942,7 +981,7 @@ fn ends_with_a_signature(text: &str) -> bool {
     lines.all(|line| line.trim().is_empty() || line.starts_with(mark))
 }
 
-fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
+fn marked(scope: &Scope, rel: &str, text: &str, has_a_mark: &OnceCell<bool>) -> Option<Keep> {
     let start = text.trim_start_matches(['\u{feff}', '\n', '\r', ' ']);
     let first = start
         .lines()
@@ -960,7 +999,7 @@ fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     }
     let lang = Lang::detect(rel);
     let may_be_signed = matches!(lang, Lang::PowerShell | Lang::JavaScript) || !lang.is_code();
-    let has_a_mark = marks::may_be_in(text);
+    let has_a_mark = *has_a_mark.get_or_init(|| marks::may_be_in(text));
     if start.starts_with("-----BEGIN PGP SIGNED MESSAGE-----")
         || has_a_mark
             && may_be_signed

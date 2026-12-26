@@ -8,6 +8,7 @@ use oxc_parser::{ParseOptions, Parser};
 use oxc_span::{GetSpan as _, SourceType, Span};
 
 use crate::fmt::depth::{Syntax, is_too_deep};
+use crate::nesting::fmt_levels;
 
 use super::tags::{Attr, Tag, Text, Value, decode, literal};
 
@@ -86,7 +87,7 @@ pub(crate) fn with_program<T: Send>(
     source: &str,
     read: impl FnOnce(&Program<'_>) -> T + Send,
 ) -> Option<T> {
-    if is_too_deep(source, Syntax::Script { jsx: true }) {
+    if is_too_deep(source, Syntax::Script { jsx: true }, fmt_levels()) {
         return None;
     }
     crate::fmt::on_large_stack(|| {

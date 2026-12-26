@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
@@ -303,6 +304,7 @@ fn save(job: &Job, store: Option<&Store>, record: &Record) {
 }
 
 fn perform(job: &Job, settings: &Settings<'_>, worker: &mut Option<Worker>) -> Result<Done> {
+    let _reading = rasp_crash::reading("the page audit", Path::new(&job.target));
     let store =
         (job.folder.is_some() || settings.lighthouse.headers.is_empty()).then_some(settings.store);
     let saved = store

@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<ruleset name="own" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Own rules</description>
+  <rule ref="category/java/codestyle.xml/LocalVariableNamingConventions">
+    <properties>
+      <property name="violationSuppressRegex" value=".*'(_id|serial_[A-Z]+)'.*"/>
+    </properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/ShortVariable">
+    <properties>
+      <property name="violationSuppressRegex" value="like id"/>
+    </properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/LongVariable" message="Too long">
+    <properties>
+      <property name="violationSuppressRegex" value="Too long"/>
+    </properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/LinguisticNaming">
+    <properties>
+      <property name="checkTransformMethods" value="true"/>
+    </properties>
+  </rule>
+</ruleset>

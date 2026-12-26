@@ -27,10 +27,14 @@ use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::time::Duration;
+use std::sync::{
+    Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError,
+};
+use std::time::{Duration, Instant};
 
 use tempfile::{NamedTempFile, TempPath};
+
+pub mod stack;
 
 pub use crate::address_space::{claim_stack, has_space_for};
 pub use crate::free::{once_a_file_is_free, once_a_program_can_start};
@@ -39,7 +43,7 @@ pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
 pub use crate::names::{
     Fix, disputes, is_linked, names_of_linked, refuse, update_all, update_linked,
-    update_unless_linked,
+    update_unless_linked, update_unless_linked_and,
 };
 pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
@@ -182,8 +186,43 @@ enum Put {
     Left,
 }
 
+pub fn block_within(patience: Duration) -> Option<RwLockWriteGuard<'static, ()>> {
+    let blocked = lock_within(&WRITING, patience)?;
+    room::abandon();
+    Some(blocked)
+}
+
+pub fn lock_within(lock: &RwLock<()>, patience: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
+    let asked = Instant::now();
+    loop {
+        match lock.try_write() {
+            Ok(locked) => return Some(locked),
+            Err(TryLockError::Poisoned(locked)) => return Some(locked.into_inner()),
+            Err(TryLockError::WouldBlock) if asked.elapsed() >= patience => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
+pub fn undivided<T>(work: impl FnOnce() -> T) -> T {
+    let _writing = writing();
+    work()
+}
+
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
-    put(&Rooms::default(), path, None, contents.as_ref(), EVERY_NAME).map(drop)
+    replace_and(path, contents, || {})
+}
+
+pub fn replace_and(
+    path: &Path,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
+    undivided(|| {
+        _ = put_now(&Rooms::default(), path, None, contents.as_ref(), EVERY_NAME)?;
+        written();
+        Ok(())
+    })
 }
 
 pub fn put_while_blocked(
@@ -212,6 +251,18 @@ pub fn replace_without_gap(path: &Path, contents: impl AsRef<[u8]>) -> io::Resul
     })
 }
 
+pub fn update_while_blocked(
+    _blocked: &RwLockWriteGuard<'static, ()>,
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+) -> io::Result<()> {
+    let read = Some(read.as_ref());
+    put_now(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)
+        .map(drop)
+        .inspect_err(|_| note_unsaved(path))
+}
+
 pub fn replace_this_name(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let manner = Manner {
         names: Names::LoseTheirFile,
@@ -238,10 +289,22 @@ pub fn create_new(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
 }
 
 pub fn update(path: &Path, read: impl AsRef<[u8]>, contents: impl AsRef<[u8]>) -> io::Result<()> {
+    update_and(path, read, contents, || {})
+}
+
+pub fn update_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<()> {
     let read = Some(read.as_ref());
-    put(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)
-        .map(drop)
-        .inspect_err(|_| note_unsaved(path))
+    undivided(|| {
+        _ = put_now(&Rooms::default(), path, read, contents.as_ref(), EVERY_NAME)?;
+        written();
+        Ok(())
+    })
+    .inspect_err(|_| note_unsaved(path))
 }
 
 static UNSAVED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());

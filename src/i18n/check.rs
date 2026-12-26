@@ -10,6 +10,7 @@ use serde::Serialize;
 use super::config::I18nConfig;
 use super::discover::{self, Bundle, Project, SOURCE_MARKER, TEMPLATE_MARKER};
 use super::formats::{self, Catalog, Entry, Kind, Message};
+use super::locate::Line;
 use super::message::{self, Analysis};
 use super::plural;
 use super::usage;
@@ -192,39 +193,6 @@ struct Sink<'a> {
     levels: &'a HashMap<&'static str, Severity>,
 }
 
-fn locate(line: &str, key: &str, separator: &str) -> Option<(usize, usize)> {
-    if key.is_empty() {
-        return None;
-    }
-    let leaf = key.rsplit(separator).next().unwrap_or(key);
-    let leaf = leaf.rsplit(':').next().unwrap_or(leaf);
-    for needle in [key, leaf] {
-        if needle.is_empty() {
-            continue;
-        }
-        for quote in ['"', '\'', '`'] {
-            let quoted = format!("{quote}{needle}{quote}");
-            if let Some(at) = line.find(&quoted) {
-                return Some((at + 1, needle.chars().count()));
-            }
-        }
-    }
-    for needle in [key, leaf] {
-        let mut from = 0;
-        while let Some(found) = line.get(from..).and_then(|r| r.find(needle)) {
-            let at = from + found;
-            let before = line.get(..at).and_then(|p| p.chars().next_back());
-            let after = line.get(at + needle.len()..).and_then(|r| r.chars().next());
-            let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
-            if !word(before) && !word(after) {
-                return Some((at, needle.chars().count()));
-            }
-            from = at + needle.len().max(1);
-        }
-    }
-    None
-}
-
 impl<'a> Sink<'a> {
     const fn new(levels: &'a HashMap<&'static str, Severity>) -> Self {
         Self {
@@ -273,17 +241,33 @@ impl<'a> Sink<'a> {
     }
 
     fn finish(self, root_files: &HashMap<String, String>, separator: &str) -> Vec<Diagnostic> {
-        let indexes: HashMap<&str, crate::diagnostic::LineIndex> = self
+        let files: HashMap<&str, (&str, crate::diagnostic::LineIndex)> = self
             .pending
             .iter()
             .map(|p| p.rel.as_str())
             .collect::<HashSet<_>>()
             .into_par_iter()
             .filter_map(|rel| {
-                root_files
-                    .get_key_value(rel)
-                    .map(|(rel, text)| (rel.as_str(), crate::diagnostic::LineIndex::new(text)))
+                let (rel, text) = root_files.get_key_value(rel)?;
+                let index = crate::diagnostic::LineIndex::new(text);
+                Some((rel.as_str(), (text.as_str(), index)))
             })
+            .collect();
+        let place = |pending: &Pending| {
+            let (rel, (text, index)) = files.get_key_value(pending.rel.as_str())?;
+            let line = pending.line.max(1);
+            let text = index.line_text(text, line);
+            (!text.is_empty()).then_some(((*rel, line), text))
+        };
+        let long: HashMap<(&str, usize), &str> = self
+            .pending
+            .iter()
+            .filter_map(place)
+            .filter(|(_, text)| Line::is_long(text))
+            .collect();
+        let long: HashMap<(&str, usize), Line<'_>> = long
+            .into_par_iter()
+            .map(|(place, text)| (place, Line::new(text)))
             .collect();
         let levels = self.levels;
         self.pending
@@ -291,24 +275,19 @@ impl<'a> Sink<'a> {
             .filter_map(|pending| {
                 let severity = levels.get(pending.rule).copied()?;
                 let line = pending.line.max(1);
-                let text = root_files.get(&pending.rel);
-                let source = text
-                    .zip(indexes.get(pending.rel.as_str()))
-                    .map(|(text, index)| index.line_text(text, line))
-                    .filter(|s| !s.is_empty());
+                let place = place(&pending);
+                let short = place
+                    .filter(|(_, text)| !Line::is_long(text))
+                    .map(|(_, text)| Line::new(text));
+                let source = short
+                    .as_ref()
+                    .or_else(|| long.get(&place.map(|(place, _)| place)?));
                 let (column, end_column) = pending.columns.unwrap_or_else(|| {
                     source
-                        .and_then(|source| {
-                            let (byte, width) =
-                                locate(source, &pending.key, separator).or_else(|| {
-                                    let indent = source.len() - source.trim_start().len();
-                                    (indent < source.len()).then_some((indent, 0))
-                                })?;
-                            let column = source.get(..byte).map_or(0, |p| p.chars().count()) + 1;
-                            Some((column, column + width))
-                        })
+                        .and_then(|source| source.columns(&pending.key, separator))
                         .unwrap_or((1, 1))
                 });
+                let source = source.map(Line::shown);
                 Some(Diagnostic {
                     rule: format!("i18n/{}", pending.rule),
                     severity,
@@ -318,7 +297,7 @@ impl<'a> Sink<'a> {
                     end_line: line,
                     end_column: end_column.max(column.max(1)),
                     message: pending.message,
-                    source: source.map(str::to_owned),
+                    source,
                     fixable: false,
                 })
             })
@@ -367,6 +346,7 @@ pub(crate) fn load(
             .files
             .par_iter()
             .map(|file| {
+                let _reading = rasp_crash::reading(super::ENGINE, &file.path);
                 let hint = file
                     .locale
                     .as_deref()

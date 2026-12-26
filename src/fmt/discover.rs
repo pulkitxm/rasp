@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -71,7 +72,8 @@ const OXFMT_FILES: &[&str] = &[
     "oxfmt.config.mts",
 ];
 
-const BIOME_FILES: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
+pub(crate) const BIOME_FILES: &[&str] =
+    &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
 pub(crate) fn is_formatter_config(path: &Path) -> bool {
     path.file_name()
@@ -541,7 +543,8 @@ impl Resolver {
         let mut notes = Vec::new();
         let mut found = Ok(None);
         let biome_files: &[&str] = if with_biome { BIOME_FILES } else { &[] };
-        for name in OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files) {
+        let names = OXFMT_FILES.iter().chain(PRETTIER_FILES).chain(biome_files);
+        for name in present(dir, names.copied().collect()) {
             let candidate = dir.join(name);
             if !candidate.is_file() {
                 continue;
@@ -804,6 +807,22 @@ impl Resolver {
     }
 }
 
+const LISTED_AT_MOST: usize = 1_000;
+
+fn present(dir: &Path, names: Vec<&'static str>) -> Vec<&'static str> {
+    let listed: Result<Vec<OsString>, _> = std::fs::read_dir(dir).and_then(|entries| {
+        let entries = entries.take(LISTED_AT_MOST);
+        entries.map(|entry| Ok(entry?.file_name())).collect()
+    });
+    let Some(listed) = listed.ok().filter(|listed| listed.len() < LISTED_AT_MOST) else {
+        return names;
+    };
+    names
+        .into_iter()
+        .filter(|name| listed.iter().any(|entry| entry.eq_ignore_ascii_case(name)))
+        .collect()
+}
+
 fn ignores(ignore: &Gitignore, path: &Path, is_dir: bool) -> bool {
     let Some(rel) = crate::engine::below(ignore.path(), path) else {
         return false;
@@ -958,7 +977,7 @@ fn load(path: &Path, notes: &mut Vec<String>) -> Result<Option<External>> {
         .unwrap_or_default();
     let dir = path.parent().unwrap_or(path);
     if BIOME_FILES.contains(&name) {
-        let value = read_biome(path, &mut Vec::new())?;
+        let value = read_biome(path, &mut Read::new(), notes)?;
         return biome(path, dir, &value, notes).map(Some);
     }
     if OXFMT_FILES.contains(&name) {
@@ -1281,13 +1300,27 @@ fn nested_notes(section: &str, value: &Value, known: &str, notes: &mut Vec<Strin
     );
 }
 
-fn read_biome(path: &Path, seen: &mut Vec<PathBuf>) -> Result<Value> {
-    if seen.contains(&path.to_path_buf()) {
-        bail!("biome config {} extends itself", path.display());
+pub(crate) fn biome_settings(path: &Path) -> Option<Value> {
+    read_biome(path, &mut Read::new(), &mut Vec::new()).ok()
+}
+
+type Read = HashMap<PathBuf, Option<Value>>;
+
+fn read_biome(path: &Path, read: &mut Read, notes: &mut Vec<String>) -> Result<Value> {
+    let folder = path.parent().and_then(|dir| dunce::canonicalize(dir).ok());
+    let key = folder
+        .zip(path.file_name())
+        .map_or_else(|| path.to_path_buf(), |(dir, name)| dir.join(name));
+    match read.get(&key) {
+        Some(Some(known)) => return Ok(known.clone()),
+        Some(None) => bail!("biome config {} extends itself", path.display()),
+        None => drop(read.insert(key.clone(), None)),
     }
-    seen.push(path.to_path_buf());
     let text = crate::engine::read_text(path)
         .with_context(|| format!("cannot read {}", path.display()))?;
+    if crate::lenient_json::is_too_deep(&text) {
+        bail!("invalid {}: nested too deeply", path.display());
+    }
     let mut value: Value =
         json5::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
     let dir = path.parent().unwrap_or(path);
@@ -1299,16 +1332,21 @@ fn read_biome(path: &Path, seen: &mut Vec<PathBuf>) -> Result<Value> {
                 .flat_map(|d| BIOME_FILES.iter().map(move |n| d.join(n)))
                 .find(|p| p.is_file())
         } else {
-            Some(dir.join(&parent)).filter(|p| p.is_file())
+            super::biome_extends::resolve(dir, &parent)
         };
         if let Some(parent_path) = parent_path {
-            deep_merge(&mut merged, read_biome(&parent_path, seen)?);
+            deep_merge(&mut merged, read_biome(&parent_path, read, notes)?);
+        } else {
+            notes.push(format!(
+                "biome config extends `{parent}`, which was not found; its settings are not followed"
+            ));
         }
     }
     if let Some(object) = value.as_object_mut() {
         drop(object.remove("extends"));
     }
     deep_merge(&mut merged, value);
+    drop(read.insert(key, Some(merged.clone())));
     Ok(merged)
 }
 
@@ -1552,4 +1590,27 @@ fn biome(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Res
         ignores: None,
         editorconfig,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LISTED_AT_MOST, present};
+
+    #[test]
+    fn a_folder_is_asked_only_for_the_names_it_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [".prettierrc", "Package.JSON", "other.json"] {
+            std::fs::write(dir.path().join(name), "{}").unwrap();
+        }
+        let names = || vec!["package.json", ".prettierrc", "biome.json"];
+        assert_eq!(
+            present(dir.path(), names()),
+            ["package.json", ".prettierrc"]
+        );
+        assert_eq!(present(&dir.path().join("gone"), names()), names());
+        for index in 0..LISTED_AT_MOST {
+            std::fs::write(dir.path().join(index.to_string()), "").unwrap();
+        }
+        assert_eq!(present(dir.path(), names()), names());
+    }
 }

@@ -120,7 +120,7 @@ const guide: CommandGuide = {
         "Path aliases come from `tsconfig.json`, from the `alias` setting of a bundler config, from `moduleNameMapper` in a Jest config, and from `paths` in the knip config. rasp also reads them from the files those configs import.",
         "rasp needs no `node_modules`. Without it, the lockfile and a built-in list say which package a command comes from. `--fix` then keeps a dependency that the lockfile does not describe, and says so.",
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
-        "Build tools name entry files too. rasp reads the first argument of a `src(...)` call in a `gulpfile.js` and of a `mix` call in the `webpack.mix.js` of Laravel Mix, and the `src` and `files` settings of a `Gruntfile.js`. It also reads the files that a `package.json` script passes to a bundler, and `entry`, `input` or `entryPoints` in a script that `package.json` runs and that imports a bundler such as esbuild. The names must be written out there: a glob behind a variable is not followed, and a glob that starts with a wildcard names no entry file. A task that only lints, watches or cleans names none either. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.",
+        'A script file that the config of a build tool names is an entry file, for example `laravel({ input: ["resources/js/app.js"] })` in `vite.config.js` or `mix.js(...)` in the `webpack.mix.js` of Laravel Mix. The same goes for a `gulpfile.js`, a `Gruntfile.js`, a file that a `package.json` script passes to a bundler, and a script that `package.json` starts with node and that imports a bundler, such as esbuild. A file that such a config only leaves out, renames, watches or checks is not an entry file: names under `exclude`, `external`, `alias`, `output`, `watch` or `jshint`, for example, and a gulp pipeline that only runs linters and writes nothing, or writes back to the folder it read. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.',
         { h3: "Python" },
         "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in.",
         {
@@ -313,7 +313,8 @@ const guide: CommandGuide = {
       blocks: [
         "`rasp deadcode` has no table in `rasp.toml`. It reads the config files of the tools it follows, so an existing setup keeps working and you can switch back and forth.",
         { h3: "knip config for JavaScript and TypeScript" },
-        "rasp reads the first of `knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts` and `knip.config.js` in the project root, or the `knip` key in `package.json`. TypeScript and JavaScript configs are read statically from the exported object, so they must be a plain object literal.",
+        "rasp reads the first of `knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts` and `knip.config.js` in the project root, or the `knip` key in `package.json`. TypeScript and JavaScript configs are read statically from the exported object, so they must be a plain object literal; rasp says so when one is not. A key that rasp does not read, such as `tags`, `compilers` or `cycles`, is named in a warning.",
+        "Without a knip config, rasp follows `ignores` and `skip-missing` from a depcheck config: the `depcheck` key in `package.json`, or `.depcheckrc` with the ending `.json`, `.yaml`, `.yml` or none. Every other depcheck key that changes the result, such as `ignore-patterns` or `specials`, is named in a warning.",
         {
           title: "knip.json",
           code: '{\n  "entry": ["src/index.ts", "scripts/*.ts"],\n  "project": ["src/**/*.ts", "scripts/**/*.ts"],\n  "ignore": ["src/legacy.ts"],\n  "ignoreDependencies": ["chalk"],\n  "rules": { "types": "warn", "enumMembers": "off" }\n}',
@@ -327,12 +328,16 @@ const guide: CommandGuide = {
             ],
             ["`ignore`", "Files to leave out of every report."],
             [
+              "`ignoreFiles`",
+              "Files to leave out of the unused files; their exports are still checked.",
+            ],
+            [
               "`ignoreDependencies`, `ignoreBinaries`, `ignoreUnresolved`, `ignoreMembers`",
               "Names to leave out of those issue types.",
             ],
             [
               "`ignoreExportsUsedInFile`",
-              "Do not report an export that its own file uses.",
+              'Do not report an export that its own file uses: `true`, or an object of kinds such as `{ "interface": true }`.',
             ],
             ["`includeEntryExports`", "The same as `--include-entry-exports`."],
             ["`paths`", "Import aliases, like tsconfig `paths`."],
@@ -469,7 +474,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file or folder, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. JavaScript and TypeScript that nothing imports is listed as unused and not read. `--fix` then removes nothing that the file may use. Only a Rust crate that was read in full before it still loses its unused dependencies, because no other project uses those. `--no-exit-code` does not change this exit code.",
+                "rasp could not run: a path that does not exist, or a config it cannot parse. Also when it could not read a file or folder, for example one without read permission, a script that is not UTF-8 text, or a script, a Python file, a module in an HTML page, a manifest or a `tsconfig.json` with a syntax error, or one of those that is not UTF-8 text; the run names it, and `--reporter json` lists it under `failed`. Also when it crashed on a file: dead code needs the whole project, so the run stops and names that file. JavaScript and TypeScript that nothing imports is listed as unused and not read. `--fix` then removes nothing that the file may use. Only a Rust crate that was read in full before it still loses its unused dependencies, because no other project uses those. `--no-exit-code` does not change this exit code.",
               ],
             ],
           },
@@ -604,6 +609,10 @@ const guide: CommandGuide = {
       blocks: [
         {
           defs: [
+            [
+              "The run stops because a file is too deep to analyze",
+              "A script nested more than 20,000 levels deep, or a Python file nested more than 10,000 levels deep, stops the run with exit code `2`, because the uses inside it are unknown and a report without them could be wrong. `--fix` removes nothing in its project, though projects before it may already be done. Split the file: ignoring it does not help when another file imports it.",
+            ],
             [
               "Every binary in a script is reported as unlisted",
               "rasp finds the binaries a package provides in `node_modules`. Install dependencies before you run it, as you would for knip.",

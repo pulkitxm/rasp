@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -158,6 +158,17 @@ pub(crate) struct Collected {
 }
 
 impl Collected {
+    fn record_ruff(&mut self, linted: Result<Linted>) {
+        match linted {
+            Ok(Linted { found, failed }) if !failed.is_empty() => {
+                self.diagnostics.extend(found);
+                let error = anyhow!("ruff failed: {}", failed.join("; "));
+                self.engines.push(EngineRun::failed("ruff", &error));
+            }
+            linted => self.record("ruff", None, linted.map(|linted| linted.found)),
+        }
+    }
+
     fn record(
         &mut self,
         name: &'static str,
@@ -200,7 +211,7 @@ pub(crate) fn run(
         Some(_) if files.python.is_empty() => collected
             .engines
             .push(EngineRun::skipped("ruff", "no Python files")),
-        Some(_) => collected.record("ruff", None, ruff(root, &files.python, effective)),
+        Some(_) => collected.record_ruff(ruff(root, &files.python, effective)),
         None => {}
     }
     match &effective.swiftlint {
@@ -295,6 +306,7 @@ fn native(
             only: Some(files.all.iter().cloned().collect()),
             fix: false,
             rule_filter: Vec::new(),
+            walked: None,
         },
         &|_| {},
     )?;
@@ -331,7 +343,7 @@ fn oxlint(
     ignored: &[String],
     config: &Map<String, Value>,
 ) -> Result<Vec<Diagnostic>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let file = dir.path().join("oxlintrc.json");
     std::fs::write(&file, serde_json::to_vec(config)?)?;
     let mut args: Vec<OsString> = vec![
@@ -388,10 +400,16 @@ fn ruff_config(effective: &Effective) -> Result<String> {
     Ok(toml::to_string(&table)?)
 }
 
-fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Diagnostic>> {
-    let dir = tempfile::tempdir()?;
+struct Linted {
+    found: Vec<Diagnostic>,
+    failed: Vec<String>,
+}
+
+fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Linted> {
+    let dir = crate::crash::folder()?;
     let config = dir.path().join("ruff.toml");
     std::fs::write(&config, ruff_config(effective)?)?;
+    let mut failed = Vec::new();
     let mut found = Vec::new();
     for chunk in files.chunks(256) {
         let output = crate::child::rasp()?
@@ -399,7 +417,11 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             .arg("--config")
             .arg(&config)
             .args(["--output-format", "json", "--exit-zero", "--no-cache"])
-            .args(chunk.iter().map(|path| crate::engine::relative(root, path)))
+            .args(
+                chunk
+                    .iter()
+                    .map(|path| path.strip_prefix(root).unwrap_or(path)),
+            )
             .current_dir(root)
             .stdin(std::process::Stdio::null())
             .output()?;
@@ -411,8 +433,9 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             }
             write!(rasp_write::stderr().lock(), "{reason}")?;
         }
-        let (diagnostics, _) = crate::pipeline::parse_lint(&text, root, root)
+        let (diagnostics, failures) = crate::pipeline::parse_lint(&text, root, root)
             .context("ruff printed output rasp cannot read")?;
+        failed.extend(failures.into_iter().map(|failure| failure.message));
         found.extend(diagnostics.into_iter().map(|mut diagnostic| {
             let code = diagnostic.rule.trim_start_matches("ruff/");
             diagnostic.severity = effective.ruff_level(code);
@@ -420,7 +443,7 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             diagnostic
         }));
     }
-    Ok(found)
+    Ok(Linted { found, failed })
 }
 
 fn swiftlint_yaml(config: &Map<String, Value>) -> Result<String> {

@@ -1,6 +1,10 @@
 //! Code blocks: fences are recomputed (the shortest backtick or tilde run the content permits, at least 3),
 //! indented blocks stay indented.
 
+use crate::parser::{
+    ast::{CodeBlock, CodeBlockKind},
+    decode,
+};
 use oxc_allocator::ArenaVec;
 use oxc_formatter_core::{
     DispatchRequest, Document, FormatElement, FormatOptions, InputKind, PrintWidth, any_text_in_ir,
@@ -9,10 +13,6 @@ use oxc_formatter_core::{
         FormatOnce, embedded_root, exact_line_breaks, hard_line_break, space_align, text, token,
     },
     dispatch_ir, write,
-};
-use oxc_markdown_parser::{
-    ast::{CodeBlock, CodeBlockKind},
-    decode,
 };
 
 use super::{MarkdownFormatter, fence_run, format_with, join_pieces, max_run, write_code_lines};

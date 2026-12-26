@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
@@ -23,6 +24,8 @@ use self::report::{Report, Reporter};
 pub(crate) use self::units::{Unit, units};
 use crate::style::plural;
 use crate::write::Fix;
+
+const ENGINE: &str = "deadcode";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Lang {
@@ -151,6 +154,24 @@ pub(crate) struct DeadcodeArgs {
     no_deps: bool,
     #[arg(long, help = "Print timing and counts to stderr")]
     stats: bool,
+}
+
+static TOO_DEEP: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn too_deep(path: &Path, reason: &str) {
+    let file = crate::skipped::shown(path);
+    _ = TOO_DEEP
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(format!("{file} is {reason}"));
+}
+
+fn refuse_too_deep() -> Result<()> {
+    let files = std::mem::take(&mut *TOO_DEEP.lock().unwrap_or_else(PoisonError::into_inner));
+    if let Some(file) = files.first() {
+        anyhow::bail!("{file}, too deep to analyze");
+    }
+    Ok(())
 }
 
 struct Target {
@@ -387,6 +408,10 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 #[cfg(feature = "js")]
                 {
                     let (root, analysis) = analyze_js(args, &target)?;
+                    refuse_too_deep()?;
+                    for note in &analysis.unread {
+                        writeln!(err, "warning: {note}")?;
+                    }
                     let mut issues = analysis.issues;
                     for issue in &mut issues {
                         if let Ok(rel) = root.join(&issue.file).strip_prefix(&cwd) {
@@ -420,6 +445,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 #[cfg(feature = "python")]
                 {
                     let findings = analyze_python(args, &target, &paths, &cwd);
+                    refuse_too_deep()?;
                     if args.stats {
                         writeln!(
                             err,

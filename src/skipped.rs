@@ -101,6 +101,8 @@ pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
 
 pub(crate) const OWNED: &str = "belongs to ";
 pub(crate) const STAGED: &str = "it is staged ";
+pub(crate) const SPOTLESS_EXCLUDES: &str = "is under the Spotless `targetExclude` of ";
+pub(crate) const SPOTLESS_LACKS: &str = "is outside the Spotless `target` of ";
 
 pub(crate) const NO_PRAGMA: &str = "has no `@format` comment, which `requirePragma` asks for";
 pub(crate) const XML: &str = "holds XML, not TypeScript";
@@ -159,7 +161,9 @@ impl Skipped {
     }
 
     pub(crate) fn passes_a_check(&self) -> bool {
-        self.reason.starts_with(OWNED) || self.reason.starts_with(STAGED)
+        [OWNED, STAGED, SPOTLESS_EXCLUDES, SPOTLESS_LACKS]
+            .iter()
+            .any(|start| self.reason.starts_with(start))
     }
 
     pub(crate) fn by_design(path: &str, reason: impl Into<String>) -> Self {
@@ -252,6 +256,27 @@ pub(crate) fn unread(path: &Path, error: &std::io::Error) {
 
 pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
     _ = enter(&UNSAVED, path, error);
+}
+
+pub(crate) type Noted = [Vec<(String, String)>; 6];
+
+const NOTED: [&Ledger; 6] = [&REPORTED, &LEFT_OUT, &UNREAD, &UNCHECKED, &UNSAVED, &ASKED];
+
+pub(crate) fn noted() -> Noted {
+    NOTED.map(|ledger| {
+        entries(ledger)
+            .into_iter()
+            .map(|(path, reason)| (path.to_string_lossy().into_owned(), reason))
+            .collect()
+    })
+}
+
+pub(crate) fn note_again(noted: Noted) {
+    for (ledger, noted) in NOTED.into_iter().zip(noted) {
+        for (path, reason) in noted {
+            _ = enter(ledger, Path::new(&path), &reason);
+        }
+    }
 }
 
 pub(crate) fn is_closed(path: &Path, error: &std::io::Error) -> bool {
@@ -514,7 +539,8 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
 }
 
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
-    if enter(&REPORTED, path, reason) {
+    rasp_crash::wait_if_stopped();
+    if enter(&REPORTED, path, reason) && crate::crash::first_time("skipped", path) {
         let note = format!("skipped {}: {reason}", shown(path));
         drop(writeln!(rasp_write::stderr().lock(), "warning: {note}"));
         crate::lsp::details::unchecked(note, true);
@@ -523,6 +549,12 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
 
 pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
     entry.map_err(|error| walk_error(&error)).ok()
+}
+
+pub(crate) fn warn(path: &Path, text: &str) {
+    if enter(&WALK, path, &text) {
+        drop(writeln!(rasp_write::stderr().lock(), "warning: {text}"));
+    }
 }
 
 pub(crate) fn walk_error(error: &ignore::Error) {
@@ -537,12 +569,15 @@ pub(crate) fn walk_error(error: &ignore::Error) {
         }
         ignore::Error::Partial(errors) => errors.iter().for_each(walk_error),
         ignore::Error::Loop { child, .. } => walk_warning(child, &"it is a symlink loop"),
-        other => drop(writeln!(rasp_write::stderr().lock(), "warning: {other}")),
+        other => {
+            rasp_crash::wait_if_stopped();
+            crate::crash::say_once(&format!("warning: {other}"));
+        }
     }
 }
 
 fn walk_warning(path: &Path, reason: &dyn std::fmt::Display) {
-    if enter(&WALK, path, reason) {
+    if enter(&WALK, path, reason) && crate::crash::first_time("not walked", path) {
         drop(writeln!(
             rasp_write::stderr().lock(),
             "warning: {}: {reason}",

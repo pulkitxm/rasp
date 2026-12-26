@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      kotlin_fuzz_minutes:
+        description: Whole minutes, up to 90, for each of the eight shards that fuzz Kotlin, 0 for none
+        type: number
+        default: 0
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
@@ -35,6 +40,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint -- -D warnings
       - run: cargo clippy --locked -p 'rasp-oxc-*' -p rasp-oxlint -- -D warnings
       - run: cargo test --locked --no-default-features --bin rasp
+      - run: cargo test --locked -p rasp-oxc-css-parser --lib
       - run: python3 -m unittest discover -s eval -p 'test_*.py'
       - run: python3 scripts/test_test_parts.py
 
@@ -82,6 +88,16 @@ jobs:
         if: matrix.part == 1
         shell: bash
         run: node --test .github/actions/app-token/*.test.cjs
+      - name: Test the vendored Markdown parser
+        run: cargo test --locked -p rasp-oxc-formatter-markdown --lib
+      - name: The Ruby suites pass with the older RuboCop too
+        shell: bash
+        run: |
+          export GEM_HOME="$RASP_OLDER_RUBOCOP_HOME" GEM_PATH="$RASP_OLDER_RUBOCOP_HOME"
+          export RASP_PARITY_RUBOCOP="$RASP_OLDER_RUBOCOP" RASP_RUBOCOP="$RASP_OLDER_RUBOCOP"
+          "$RASP_RUBOCOP" --version | tr -d '\r' | grep -x 1.90.0
+          cargo test --locked --test 'ruby_*' --test whole_files --test jvm_project_formatter --no-fail-fast -- --skip offenses_match_rubocop
+          cargo test --locked --bin rasp ruby
       - name: Fuzz the formatters
         if: matrix.part == 1 && runner.os == 'Linux'
         env:
@@ -209,6 +225,32 @@ jobs:
       SYSTEM: Windows
       RESULT: ${{ needs.tests-windows.result }}
     steps: *whole
+
+  crashes:
+    name: Crash recovery (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: No file stops a run of a binary that aborts on a panic, as a release does
+        shell: bash
+        run: |
+          CARGO_PROFILE_DEV_PANIC=abort cargo build --locked --bin rasp --target-dir target/aborts
+          RASP_CRASH_BINARY="$PWD/target/aborts/debug/rasp${{ runner.os == 'Windows' && '.exe' || '' }}" cargo test --locked --test crash_proof
 
   coverage:
     name: Coverage (end to end)
@@ -372,18 +414,23 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y valgrind
       - name: Build rasp before and after this change, with every literal aligned
         env:
-          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || github.event_name == 'workflow_dispatch' && 'main' || 'HEAD^1' }}
           ALIGNED: "SECTIONS { .literals : SUBALIGN(64) { *(.rodata..L* .rodata.str*) } } INSERT BEFORE .eh_frame_hdr;"
         run: |
           echo "$ALIGNED" > "$RUNNER_TEMP/aligned.ld"
           build() { cargo rustc --release --locked --bin rasp --config "$ONE_UNIT" -- -C link-arg="-Wl,-T,$RUNNER_TEMP/aligned.ld"; }
           after=$(git rev-parse HEAD)
-          if [ "$BEFORE" != "HEAD^1" ]; then git fetch --depth=1 origin "$BEFORE"; fi
-          git checkout "$BEFORE"
+          if [ "$BEFORE" = "HEAD^1" ]; then
+            git checkout "$BEFORE"
+          else
+            git fetch --depth=1 origin "$BEFORE"
+            git checkout FETCH_HEAD
+          fi
           build
           cp target/release/rasp "$RUNNER_TEMP/rasp-base"
           git checkout "$after"
           build
+      - run: stat -c '%s bytes %n' "$RUNNER_TEMP/rasp-base" target/release/rasp
       - name: Compare instructions and size
         shell: bash
         run: |
@@ -392,6 +439,48 @@ jobs:
           cat "$RUNNER_TEMP/speed.txt"
           sed 's/^/    /' "$RUNNER_TEMP/speed.txt" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
+      - name: Hard inputs take instructions in proportion to their size
+        env:
+          RASP_LINEAR_TIME: ${{ github.workspace }}/target/release/rasp
+        run: cargo test --locked --test hard_inputs -- --ignored --skip every_case
+
+  release-limits:
+    name: Limits in a release build (${{ matrix.os }})
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-limits
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: >-
+          cargo test --release --locked --no-fail-fast
+          --test kotlin_one_bad_file --test kotlin_built_in --test kotlin_files --test kotlin_fix_broken_output
+          --test kotlin_comment_before_catch
+          --test child_limits --test batch_limits --test fmt_stuck_file --test helper_memory_limit
+          --test clang_tidy_timeout --test shellcheck_batch_limit
+      - run: cargo test --release --locked --no-fail-fast -p rasp-kotlin
+
+  kotlin-fuzz:
+    name: Kotlin
+    if: github.event_name == 'workflow_dispatch' && inputs.kotlin_fuzz_minutes > 0
+    uses: ./.github/workflows/kotlin-fuzz.yml
+    with:
+      minutes: ${{ inputs.kotlin_fuzz_minutes }}
 
   versions:
     name: Versions match
