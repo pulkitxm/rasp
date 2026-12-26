@@ -1458,9 +1458,10 @@ where
                 .push((index, result));
         }
     };
+    let may_start = rasp_write::other_threads_have_workers();
     let has_threads = std::thread::scope(|scope| {
         let start = |_| std::thread::Builder::new().spawn_scoped(scope, run).ok();
-        (0..workers).map_while(start).count() > 0
+        may_start && (0..workers).map_while(start).count() > 0
     });
     if !has_threads {
         run();

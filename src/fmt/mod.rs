@@ -1354,7 +1354,7 @@ pub(crate) fn run(
             })
             .map(|outcome| (usize::MAX, outcome))
     };
-    let has_workers = batched.is_empty() || rasp_write::has_workers();
+    let has_workers = batched.is_empty() || rasp_write::other_threads_have_workers();
     settings_last::read_before_writing(resolver, view, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(batched.len());

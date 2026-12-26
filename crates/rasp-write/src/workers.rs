@@ -10,6 +10,10 @@ pub fn start_workers(threads: Option<usize>) -> io::Result<()> {
     if rayon::current_thread_index().is_some() {
         return Ok(());
     }
+    start_shared(threads)
+}
+
+fn start_shared(threads: Option<usize>) -> io::Result<()> {
     let started = STARTED.get_or_init(|| {
         let most = threads
             .filter(|threads| *threads > 0)
@@ -38,6 +42,10 @@ pub fn start_workers(threads: Option<usize>) -> io::Result<()> {
 
 pub fn has_workers() -> bool {
     start_workers(None).is_ok()
+}
+
+pub fn other_threads_have_workers() -> bool {
+    start_shared(None).is_ok()
 }
 
 fn usual_threads() -> usize {

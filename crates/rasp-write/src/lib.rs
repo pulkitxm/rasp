@@ -60,7 +60,7 @@ pub use crate::unread::{
     folder_if_allowed, is_absent, is_closed, is_there, list, may_exist, name, named, on_unread,
     own_file, own_folder, own_text, own_utf8,
 };
-pub use crate::workers::{has_workers, start_workers};
+pub use crate::workers::{has_workers, other_threads_have_workers, start_workers};
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 
 pub const HELD: &str = "another program is still writing it, so it was left alone";
