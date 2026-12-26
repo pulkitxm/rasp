@@ -229,3 +229,16 @@ fn a_command_in_a_shell_template_runs_its_program() {
     ]);
     assert_eq!(found, ["devDependencies idle", "files tools/idle.js"]);
 }
+
+#[test]
+fn a_name_to_leave_out_can_be_a_regular_expression() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","devDependencies":{"@scope/one":"1","@scope/two":"1","other":"1"}}"#,
+        ),
+        ("knip.json", r#"{"ignoreDependencies":["@scope/.+"]}"#),
+        ("index.js", "console.log(1);\n"),
+    ]);
+    assert_eq!(found, ["devDependencies other"]);
+}
