@@ -12,6 +12,8 @@ use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use super::findings::Engine;
+use super::gate::Untouched;
+use super::own::{Text, until_settled};
 use super::{Batch, Message, Session, WatchArgs, writers};
 use crate::child::Finished;
 
@@ -687,4 +689,47 @@ fn a_file_that_is_away_right_after_its_fix_is_checked_when_it_is_back() {
         world.act(&mut world.events(), Save(JS));
     };
     at_every_moment(prepare, Step::HearOfChanges, MoveAway(JS), MoveBack(JS));
+}
+
+#[test]
+fn a_new_wait_does_not_put_off_an_earlier_one() {
+    let mut explorer = Explorer::open(Events::default(), false);
+    let session = &mut explorer.session;
+    let [first, second] = [JS, RS].map(|name| BTreeSet::from([session.tree.root.join(name)]));
+    let soon = Instant::now();
+    session.unwritten = first.clone();
+    session.unwritten_at = soon;
+    session.again.paths = first;
+    session.again_at = soon;
+    for is_later in [true, false] {
+        let mut content = 0;
+        let settled = until_settled(
+            &mut content,
+            &second,
+            |content, files| {
+                *content += 1;
+                let text = Text {
+                    content: *content,
+                    stamp: None,
+                };
+                files.iter().map(|file| (file.clone(), text)).collect()
+            },
+            |_, files| {
+                let later = if is_later {
+                    files.clone()
+                } else {
+                    BTreeSet::new()
+                };
+                Some(Untouched {
+                    later,
+                    ..Untouched::default()
+                })
+            },
+        );
+        session.own().settle(settled.unwrap());
+    }
+    session.look_again_later().unwrap();
+    assert_eq!((session.unwritten.len(), session.again.paths.len()), (2, 2));
+    assert_eq!((session.unwritten_at, session.again_at), (soon, soon));
+    drop(explorer.close());
 }

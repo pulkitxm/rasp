@@ -367,7 +367,12 @@ impl<'a> Session<'a> {
         let unsettled = self.own().take_unsettled();
         if !unsettled.later.is_empty() {
             self.unwritten_pause = FIRST_LOOK_AT_THE_GATE;
-            self.unwritten_at = Instant::now() + self.unwritten_pause;
+            let at = Instant::now() + self.unwritten_pause;
+            self.unwritten_at = if self.unwritten.is_empty() {
+                at
+            } else {
+                at.min(self.unwritten_at)
+            };
             self.unwritten.extend(unsettled.later);
         }
         for path in &unsettled.given_up {
@@ -380,8 +385,8 @@ impl<'a> Session<'a> {
             for path in &unsettled.again {
                 self.tree.forget_content(path);
             }
+            self.look_again_in(unsettled.pause);
             self.again.paths.extend(unsettled.again);
-            self.again_at = Instant::now() + unsettled.pause;
         }
         Ok(())
     }
@@ -483,12 +488,21 @@ impl<'a> Session<'a> {
         if !self.echo.holds_back(only, idle.unwrap_or_default()) {
             return false;
         }
+        self.look_again_in(LONGEST_ECHO);
         self.again.add(Batch {
             lost: false,
             paths: batch.paths.clone(),
         });
-        self.again_at = Instant::now() + LONGEST_ECHO;
         true
+    }
+
+    fn look_again_in(&mut self, pause: Duration) {
+        let at = Instant::now() + pause;
+        self.again_at = if self.again.is_empty() {
+            at
+        } else {
+            at.min(self.again_at)
+        };
     }
 
     fn is_another_folder(&self) -> Result<bool> {
