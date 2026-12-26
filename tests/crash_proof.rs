@@ -1930,3 +1930,35 @@ fn a_fix_refused_for_another_name_counts_its_file_once() {
     assert_eq!(json(&output)["filesChecked"], 2, "{}", text(&output));
     assert_eq!(project.read("b.py"), "import os\n");
 }
+
+#[test]
+fn a_crash_in_the_dart_rules_leaves_the_other_files_checked_and_fixed() {
+    let before = "var a = \"b\";\n";
+    let options = "linter:\n  rules:\n    - prefer_single_quotes\n";
+    let project = Project::new(&[
+        ("analysis_options.yaml", options),
+        ("bad.dart", before),
+        ("good.dart", before),
+    ]);
+    let run = |arguments: &[&str]| {
+        project
+            .command(arguments)
+            .env("RASP_CRASH_ON", "the Dart rules=bad.dart")
+            .env("PATH", "")
+            .env_remove("RASP_DART")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let output = run(&["lint", "--output-format", "json", "."]);
+    assert_left_out(&output, "the Dart rules", "bad.dart");
+    let quotes = (
+        "good.dart".to_owned(),
+        "dart/prefer_single_quotes".to_owned(),
+    );
+    assert_eq!(findings(&json(&output)), [quotes]);
+    let output = run(&["lint", "--fix", "."]);
+    assert_left_out(&output, "the Dart rules", "bad.dart");
+    assert_eq!(project.read("bad.dart"), before);
+    assert_eq!(project.read("good.dart"), "var a = 'b';\n");
+}
