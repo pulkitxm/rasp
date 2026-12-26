@@ -14,7 +14,9 @@ pub(crate) struct Untracked {
 }
 
 pub(crate) fn staged(top: &Path) -> Result<HashSet<PathBuf>> {
-    Ok(within_reach(staged_files(top)?))
+    let entries = git::staged_entries(top)?.into_iter();
+    let files = entries.filter(|entry| entry.kind == git::Kind::File);
+    Ok(within_reach(files.map(|entry| top.join(entry.path))))
 }
 
 pub(crate) fn staged_files(top: &Path) -> Result<Vec<PathBuf>> {
@@ -39,6 +41,7 @@ pub(crate) fn changed(top: &Path, base: &str) -> Result<HashSet<PathBuf>> {
     let new = untracked(top)?;
     files.extend(new.files);
     files.extend(new.unreadable);
+    files.retain(|file| !file.is_symlink());
     Ok(within_reach(files))
 }
 
