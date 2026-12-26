@@ -481,3 +481,21 @@ fn a_file_that_the_formatter_config_leaves_out_does_not_fail_the_check() {
         assert_eq!(code, Some(2), "{config}: {text}");
     }
 }
+
+#[test]
+fn a_check_that_could_not_read_a_file_tells_how_to_leave_it_out() {
+    let dir = project();
+    write(dir.path(), "latin.ts", b"const a = '\xe9';\n");
+    let advice = "to leave a file out, list it in `exclude` under [files] in rasp.toml";
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(2), "{text}");
+    assert_eq!(text.matches(advice).count(), 1, "{text}");
+    write(
+        dir.path(),
+        "rasp.toml",
+        b"[files]\nexclude = [\"latin.ts\"]\n",
+    );
+    let (code, text) = code_and_text(command(dir.path(), &["fmt", "--check"]));
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!text.contains(advice), "{text}");
+}
