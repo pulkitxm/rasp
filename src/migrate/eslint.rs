@@ -438,11 +438,28 @@ fn merge(existing: &mut Map<String, Json>, converted: Converted, source: &mut So
     }
 }
 
+fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
+    static PARTS: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#""(?:\\.|[^"\\])*"|//[^\n]*|(?s:/\*.*?\*/)"#).ok()
+    });
+    let Some(parts) = &*PARTS else {
+        return text.into();
+    };
+    parts.replace_all(text, |found: &regex::Captures<'_>| {
+        if found[0].starts_with('"') {
+            found[0].to_owned()
+        } else {
+            " ".to_owned()
+        }
+    })
+}
+
 fn parse_legacy(name: &str, text: &str) -> Result<Json> {
     let yaml = || serde_yaml_ng::from_str::<Json>(text).with_context(|| format!("invalid {name}"));
     match name {
         ".eslintrc.yaml" | ".eslintrc.yml" => yaml(),
-        ".eslintrc" => json5::from_str(text).or_else(|_| yaml()),
+        ".eslintrc" => json5::from_str(text)
+            .or_else(|_| serde_yaml_ng::from_str(&without_comments(text)).or_else(|_| yaml())),
         _ => json5::from_str(text).with_context(|| format!("invalid {name}")),
     }
 }
