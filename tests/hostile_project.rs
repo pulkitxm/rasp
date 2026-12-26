@@ -55,6 +55,7 @@ impl Project {
             .args(["-c", "commit.gpgsign=false"])
             .args(args)
             .current_dir(&self.root)
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .status()
             .unwrap();
@@ -150,6 +151,62 @@ fn the_git_settings_of_a_project_start_no_program() {
     }
     let output = project.rasp(&["check", "--changed", "--format", "compact"]);
     assert!(said(&output).contains("src/edited.ts:1:"), "{output:?}");
+}
+
+#[test]
+fn the_git_settings_of_a_submodule_start_no_program() {
+    let manifest = |name: &str| format!(r#"{{ "name": "{name}", "version": "1.0.0" }}"#);
+    let project = Project::new(&[
+        (
+            "package.json",
+            r#"{ "name": "top", "private": true, "workspaces": ["packages/*"] }"#,
+        ),
+        ("packages/one/package.json", &manifest("one")),
+        ("packages/two/package.json", &manifest("two")),
+        ("a.ts", "const needle = 1;\n"),
+        ("packages/one/sub/b.ts", "const needle = 1;\n"),
+        ("packages/one/sub/.gitattributes", "*.ts filter=evil\n"),
+        ("packages/one/sub/deep/c.ts", "const needle = 1;\n"),
+        (
+            "packages/one/sub/deep/.gitattributes",
+            "*.ts filter=worse\n",
+        ),
+    ]);
+    let evil = project.trojan("evil.sh", "cat");
+    fs::write(project.root.join(".git/info/exclude"), "evil.sh\n").unwrap();
+    for (folder, filter) in [
+        ("packages/one/sub/deep", "filter.worse.clean"),
+        ("packages/one/sub", "filter.evil.clean"),
+        (".", "core.pager"),
+    ] {
+        let folder = folder.to_owned();
+        if folder != "." {
+            project.git(&["init", "-q", &folder]);
+        }
+        project.git(&["-C", &folder, "add", "-A"]);
+        project.git(&["-C", &folder, "commit", "-qm", "one"]);
+        project.git(&["-C", &folder, "config", "core.fsmonitor", &evil]);
+        project.git(&["-C", &folder, "config", filter, &evil]);
+    }
+    let edited = "const needle = 2; \n";
+    age(&project.write("packages/one/sub/deep/c.ts", edited));
+    project.git(&["diff", "--name-only"]);
+    assert!(project.mark().exists(), "git runs them");
+    fs::remove_file(project.mark()).unwrap();
+
+    for args in [
+        &["check", "--changed"][..],
+        &["check", "--staged"],
+        &["fmt", "--check", "--changed"],
+        &["plan", "--affected", "HEAD"],
+        &["workspaces", "--affected"],
+    ] {
+        let output = project.rasp(args);
+        project.assert_nothing_ran(&args.join(" "), &output);
+    }
+    let listed = said(&project.rasp(&["workspaces", "--affected"]));
+    let [one, two] = ["packages/one", "packages/two"].map(|name| listed.contains(name));
+    assert!(one && !two, "{listed}");
 }
 
 #[test]
