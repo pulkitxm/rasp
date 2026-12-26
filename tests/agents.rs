@@ -1625,6 +1625,30 @@ fn a_tool_refuses_an_argument_it_does_not_know() {
 }
 
 #[test]
+fn a_prompt_refuses_an_argument_it_does_not_know() {
+    let dir = git_repo();
+    let mut replies = talk(
+        dir.path(),
+        &[json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list" })],
+    );
+    let listed = replies.remove(0)["result"]["prompts"].take();
+    let prompts = listed.as_array().unwrap();
+    assert!(!prompts.is_empty(), "{listed}");
+    for prompt in prompts {
+        let replies = talk(
+            dir.path(),
+            &[
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": {
+                "name": prompt["name"], "arguments": { "fix_it_all": "yes" }
+            } }),
+            ],
+        );
+        let told = replies[0]["error"]["message"].as_str().unwrap();
+        assert!(told.contains("fix_it_all"), "{prompt}: {told}");
+    }
+}
+
+#[test]
 fn mcp_ci_gives_the_findings_of_a_failed_built_in_task() {
     let dir = git_repo();
     write_files(
