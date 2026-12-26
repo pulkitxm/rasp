@@ -638,6 +638,23 @@ fn the_cops_of_rubocop_performance_are_built_in() {
 }
 
 #[test]
+fn the_department_of_a_plugin_that_is_not_installed_is_no_cop_without_a_department() {
+    let source = "# rubocop:disable Rails\nputs 1\n# rubocop:enable Rails\nputs 2 # rubocop:disable LineLength\n";
+    let project = Project::new(&[
+        (".rubocop.yml", "plugins: [rubocop-rails]\n"),
+        ("a.rb", source),
+    ]);
+    let output = project.rasp(&JSON);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_eq!(
+        count(&output, "rubocop/Migration/DepartmentName"),
+        1,
+        "{text}"
+    );
+}
+
+#[test]
 fn the_rails_preset_works_without_an_installed_gem() {
     let project = Project::new(&[
         (
