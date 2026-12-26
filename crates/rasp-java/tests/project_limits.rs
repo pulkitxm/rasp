@@ -47,6 +47,21 @@ fn a_pattern_of_pmd_that_takes_too_long_is_an_error_and_hides_nothing_later() {
 }
 
 #[test]
+fn a_value_of_pmd_in_another_case_is_refused() {
+    for (value, is_known) in [("firstOnly", true), ("ALLOW", false), ("firstonly", false)] {
+        let rules = format!(
+            "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>own</description><rule ref=\"category/java/bestpractices.xml/AvoidReassigningLoopVariables\"><properties><property name=\"foreachReassign\" value=\"{value}\"/></properties></rule></ruleset>"
+        );
+        let rules = pmd::project::Ruleset::parse(&rules).expect("the rules parse");
+        assert_eq!(
+            pmd::project::Config::new(&rules).is_ok(),
+            is_known,
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn an_entity_between_the_rules_is_not_dropped() {
     let entity = " [<!ENTITY more SYSTEM \"more.xml\">]";
     assert!(module("<module name=\"TreeWalker\">&more;</module>", entity).is_none());

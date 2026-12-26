@@ -66,13 +66,13 @@ pub fn loop_variables(options: &mut Options<'_>) -> Check {
         ("firstOnly", Allowed::Some),
         ("allow", Allowed::All),
     ];
-    let in_each = options.choice("foreachReassign", Allowed::Nothing, &choices);
+    let in_each = options.exact_choice("foreachReassign", Allowed::Nothing, &choices);
     let choices = [
         ("deny", Allowed::Nothing),
         ("skip", Allowed::Some),
         ("allow", Allowed::All),
     ];
-    let in_for = options.choice("forReassign", Allowed::Nothing, &choices);
+    let in_for = options.exact_choice("forReassign", Allowed::Nothing, &choices);
     Box::new(move |file, found| {
         for (id, node) in file.nodes() {
             match &node.data {
