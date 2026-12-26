@@ -2218,8 +2218,10 @@ pub(crate) fn paths(
     roots: &[PathBuf],
     configure: impl FnOnce(&mut ignore::WalkBuilder),
 ) -> impl Iterator<Item = PathBuf> {
-    let (files, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
-        roots.iter().cloned().partition(|root| root.is_file());
+    let (files, dirs): (Vec<PathBuf>, Vec<PathBuf>) = roots
+        .iter()
+        .cloned()
+        .partition(|root| crate::look::is_file(root));
     let walked = walk_builder(&dirs).map(|mut builder| {
         configure(&mut builder);
         builder.build()
