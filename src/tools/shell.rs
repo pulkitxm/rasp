@@ -453,7 +453,12 @@ impl Indexed {
 fn keeps_meaning(code: u32, text: &str) -> bool {
     match code {
         2250 => true,
-        2006 => !text.starts_with("`(") && !text.contains(['\\', '#']) && !text.contains("case"),
+        2006 => {
+            !text.starts_with("`(")
+                && !text.contains(['\\', '#'])
+                && !text.contains("case")
+                && !text.replace("<<<", "").contains("<<")
+        }
         _ => false,
     }
 }

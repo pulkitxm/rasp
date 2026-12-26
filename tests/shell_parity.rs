@@ -468,6 +468,24 @@ echo five
 }
 
 #[test]
+fn lint_fix_leaves_a_here_document_between_backticks() {
+    for script in [
+        "#!/bin/sh\nx=`cat <<EOF\nfoo\nEOF`\necho \"$x\"\n",
+        "#!/bin/sh\nx=`cat <<-'EOF'\n\tisn't )\n\tEOF\n`\necho \"$x\"\n",
+    ] {
+        let Some(fixed) = lint_fix(script) else {
+            return;
+        };
+        assert_eq!(fixed, script);
+    }
+    let fixed = lint_fix("#!/bin/bash\nx=`cat <<<\"$1\"`\necho \"$x\"\n");
+    assert_eq!(
+        fixed.as_deref(),
+        Some("#!/bin/bash\nx=$(cat <<<\"$1\")\necho \"$x\"\n")
+    );
+}
+
+#[test]
 fn a_script_named_like_a_flag_is_linted_with_the_rest() {
     if official("RASP_PARITY_SHELLCHECK", "shellcheck").is_none() {
         return;
