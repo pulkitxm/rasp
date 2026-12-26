@@ -258,6 +258,7 @@ fn new_commit_files(top: &Path, tip: &str) -> Result<Vec<PathBuf>> {
         top,
         &[
             "log",
+            "-c",
             "--name-only",
             "--format=",
             "-z",
