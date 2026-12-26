@@ -51,11 +51,11 @@ fn a_tool_that_cannot_start_does_not_stop_the_others() {
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert_eq!(said.matches(reason).count(), 1, "{said}");
 
-    for name in ["a.sh", "b.sh"] {
-        fs::write(project.join(name), "echo   1\n").unwrap();
+    for name in ["A.java", "B.java"] {
+        fs::write(project.join(name), "class  A {}\n").unwrap();
     }
-    script(&root.join("shfmt"), "#!/nonexistent/loader\n");
-    let env = [("RASP_SHFMT", root.join("shfmt"))];
+    script(&root.join("formatter"), "#!/nonexistent/loader\n");
+    let env = [("RASP_GOOGLE_JAVA_FORMAT", root.join("formatter"))];
     let (output, said) = rasp(root, &["fmt"], &env);
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(said.contains(reason), "{said}");
@@ -92,13 +92,14 @@ fn init_without_a_network_gives_a_short_list_of_what_is_missing() {
     fs::create_dir_all(project.join(".git")).unwrap();
     fs::write(project.join("a.sh"), "#!/bin/sh\necho 1\n").unwrap();
     fs::write(project.join("a.php"), "<?php\necho 1;\n").unwrap();
+    fs::write(project.join("a.cpp"), "int a;\n").unwrap();
     let env = [
         ("HTTPS_PROXY", PathBuf::from("http://127.0.0.1:9")),
         ("https_proxy", PathBuf::from("http://127.0.0.1:9")),
     ];
     let (output, said) = rasp(root, &["init"], &env);
     assert_eq!(output.status.code(), Some(2), "{said}");
-    for tool in ["shell: shfmt ", "shell: shellcheck ", "php: mago "] {
+    for tool in ["c-family: clang-tidy ", "shell: shellcheck ", "php: mago "] {
         assert_eq!(said.matches(tool).count(), 1, "{said}");
     }
     assert!(said.contains(" from github.com"), "{said}");

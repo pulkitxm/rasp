@@ -85,9 +85,9 @@ fn small_tool_children_run_side_by_side_within_the_budget() {
 
 #[cfg(target_os = "linux")]
 fn growing_formatter(dir: &Path, log: &Path, mib: u64) -> PathBuf {
-    let path = dir.join("shfmt");
+    let path = dir.join("formatter");
     let script = format!(
-        "#!/usr/bin/env python3\nimport os, sys, time\ntext = sys.stdin.read()\nheld = []\nfor _ in range({mib} // 20):\n    held.append(b'\\x01' * (20 * 1024 * 1024))\n    with open({log:?} + str(os.getpid()), 'w') as log:\n        log.write(str(len(held) * 20))\n    time.sleep(0.05)\nos.remove({log:?} + str(os.getpid()))\nprint(text.strip() + ' ', end='\\n')\n",
+        "#!/usr/bin/env python3\nimport os, sys, time\npath = sys.argv[-1]\nwith open(path) as file:\n    text = file.read()\nheld = []\nfor _ in range({mib} // 20):\n    held.append(b'\\x01' * (20 * 1024 * 1024))\n    with open({log:?} + str(os.getpid()), 'w') as log:\n        log.write(str(len(held) * 20))\n    time.sleep(0.05)\nos.remove({log:?} + str(os.getpid()))\nwith open(path, 'w') as file:\n    file.write(text.strip() + ' \\n')\n",
         log = log.display().to_string(),
     );
     std::fs::write(&path, script).unwrap();
@@ -103,7 +103,7 @@ fn held_mib(dir: &Path) -> u64 {
             let name = entry.ok()?.file_name();
             let pid = name.to_str()?.strip_prefix("held-")?.to_owned();
             let line = std::fs::read(Path::new("/proc").join(&pid).join("cmdline"));
-            let alive = String::from_utf8_lossy(&line.unwrap_or_default()).contains("shfmt");
+            let alive = String::from_utf8_lossy(&line.unwrap_or_default()).contains("formatter");
             let text = std::fs::read_to_string(dir.join(name)).ok()?;
             text.parse::<u64>().ok().filter(|_| alive)
         })
@@ -120,15 +120,16 @@ fn formatters_that_outgrow_the_budget_together_finish_one_after_another() {
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join("rasp.toml"), "[limits]\ntotal_memory = 1850\n").unwrap();
+    let source = "class A {}\n".repeat(20_000);
     for n in 0..3 {
-        std::fs::write(root.join(format!("unit{n}.sh")), "echo a\n").unwrap();
+        std::fs::write(root.join(format!("Unit{n}.java")), &source).unwrap();
     }
     let tools = tempfile::tempdir().unwrap();
     let formatter = growing_formatter(tools.path(), &tools.path().join("held-"), 1200);
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "."])
         .current_dir(root)
-        .env("RASP_SHFMT", &formatter)
+        .env("RASP_GOOGLE_JAVA_FORMAT", &formatter)
         .env("RASP_NO_CACHE", "1")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -145,8 +146,8 @@ fn formatters_that_outgrow_the_budget_together_finish_one_after_another() {
     assert!(status.success());
     for n in 0..3 {
         assert_eq!(
-            std::fs::read_to_string(root.join(format!("unit{n}.sh"))).unwrap(),
-            "echo a \n"
+            std::fs::read_to_string(root.join(format!("Unit{n}.java"))).unwrap(),
+            format!("{} \n", source.trim_end())
         );
     }
     assert!(most < 2300, "the formatters held {most} MiB together");

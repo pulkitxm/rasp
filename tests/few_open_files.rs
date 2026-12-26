@@ -1,6 +1,8 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt as _;
+#[path = "support/fake_formatter.rs"]
+mod fake_formatter;
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -72,14 +74,12 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
 fn every_program_starts_when_few_files_may_be_open() {
     let dir = tempfile::tempdir().unwrap();
     for number in 0..60 {
-        std::fs::write(dir.path().join(format!("{number}.sh")), "echo 1\n").unwrap();
+        std::fs::write(dir.path().join(format!("A{number}.java")), "class A {}\n").unwrap();
     }
     let tools = tempfile::tempdir().unwrap();
-    let shfmt = tools.path().join("shfmt");
-    std::fs::write(&shfmt, "#!/bin/sh\nexec cat\n").unwrap();
-    std::fs::set_permissions(&shfmt, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let formatter = fake_formatter::that_prints(tools.path(), "cat");
     let output = limited(dir.path(), 16, "fmt --check")
-        .env("RASP_SHFMT", &shfmt)
+        .env(fake_formatter::VARIABLE, &formatter)
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", said(&output));
@@ -108,9 +108,9 @@ fn an_interrupt_ends_the_wait_for_a_program_that_cannot_start() {
     use std::time::{Duration, Instant};
 
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.sh"), "echo 1\n").unwrap();
+    std::fs::write(dir.path().join("A.java"), "class A {}\n").unwrap();
     let mut run = limited(dir.path(), 8, "fmt --check")
-        .env("RASP_SHFMT", "/bin/cat")
+        .env(fake_formatter::VARIABLE, "/bin/cat")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

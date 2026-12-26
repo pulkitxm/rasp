@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/fake_formatter.rs"]
+mod fake_formatter;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -89,25 +93,20 @@ fn a_config_above_the_temporary_directory_is_not_applied() {
 #[cfg(unix)]
 #[test]
 fn a_file_edited_while_its_batch_runs_keeps_the_edit() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let before = "echo  a\n";
-    let (_dir, root) = project(&[("a.sh", before), ("b.sh", before)]);
+    let before = "class  A {}\n";
+    let (_dir, root) = project(&[("A.java", before), ("B.java", before)]);
     let tools = tempfile::tempdir().unwrap();
-    let fake = tools.path().join("shfmt");
-    std::fs::write(
-        &fake,
-        format!(
-            "#!/bin/sh\necho 'echo edited' > '{}'\nfor file; do case \"$file\" in *.sh) echo 'echo a' > \"$file\" ;; esac; done\n",
-            root.join("a.sh").display()
+    let fake = fake_formatter::that_prints(
+        tools.path(),
+        &format!(
+            "echo 'class Edited {{}}' > '{}'\necho 'class A {{}}'",
+            root.join("A.java").display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let printed = fmt(&root, &[("RASP_SHFMT", &fake)]);
+    );
+    let printed = fmt(&root, &[(fake_formatter::VARIABLE, &fake)]);
     let read = |name| std::fs::read_to_string(root.join(name)).unwrap();
-    assert_eq!(read("a.sh"), "echo edited\n", "{printed}");
-    assert_eq!(read("b.sh"), "echo a\n", "{printed}");
+    assert_eq!(read("A.java"), "class Edited {}\n", "{printed}");
+    assert_eq!(read("B.java"), "class A {}\n", "{printed}");
     assert!(
         printed.contains("the file changed while rasp was running"),
         "{printed}"

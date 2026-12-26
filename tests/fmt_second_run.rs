@@ -1,10 +1,12 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt as _;
+#[path = "support/fake_formatter.rs"]
+mod fake_formatter;
+
 use std::path::Path;
 use std::process::Command;
 
-const COUNTING: &str = "#!/bin/sh\necho run >> \"$STARTS\"\ncat\n";
+const COUNTING: &str = "echo run >> \"$STARTS\"\ncat";
 
 struct Project {
     dir: tempfile::TempDir,
@@ -19,9 +21,7 @@ impl Project {
         for (name, text) in files {
             std::fs::write(dir.path().join(name), text).unwrap();
         }
-        let tool = outside.path().join("shfmt");
-        std::fs::write(&tool, COUNTING).unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        _ = fake_formatter::that_prints(outside.path(), COUNTING);
         Self { dir, outside }
     }
 
@@ -36,7 +36,10 @@ impl Project {
             .args(["fmt", "."])
             .current_dir(self.root())
             .env("RASP_CACHE_DIR", self.outside.path().join("cache"))
-            .env("RASP_SHFMT", self.outside.path().join("shfmt"))
+            .env(
+                fake_formatter::VARIABLE,
+                self.outside.path().join("google-java-format"),
+            )
             .env("STARTS", &log)
             .env_remove("RASP_NO_CACHE")
             .output()
@@ -84,7 +87,7 @@ fn a_changed_value_in_a_config_formats_the_files_again() {
 
 #[test]
 fn a_comment_in_another_config_formats_the_files_again() {
-    let project = Project::new(&[("a.sh", "echo a\n"), (".editorconfig", "")]);
+    let project = Project::new(&[("A.java", "class A {}\n"), (".editorconfig", "")]);
     assert!(project.starts() > 0);
     assert_eq!(project.starts(), 0);
     let config = project.root().join(".editorconfig");
