@@ -584,7 +584,11 @@ fn fields(line: &str) -> Vec<String> {
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
         match c {
-            '\\' => field.extend(chars.next()),
+            '\\' => field.extend(chars.next().map(|escaped| match escaped {
+                'n' => '\n',
+                'r' => '\r',
+                other => other,
+            })),
             '|' => fields.push(std::mem::take(&mut field)),
             _ => field.push(c),
         }
@@ -628,7 +632,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         column,
         end_line: line_no,
         end_column: column,
-        message: message.clone(),
+        message: message.replace(['\n', '\r'], " "),
         has_fix: true,
         fixes: Vec::new(),
     })
