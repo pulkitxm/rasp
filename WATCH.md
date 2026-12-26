@@ -16,7 +16,7 @@ Steps: save (in place, replaced, or gone for a moment), save again with the same
 What must hold each time it is quiet:
 
 1. The findings of watch are the findings of fresh runs, and nothing is "not finished".
-2. The numbers that watch showed last are the numbers of those findings. This check came last and runs only in the final round.
+2. The numbers that watch showed last are the numbers of those findings. This check came last, so it is part of only the last two rounds below.
 3. No file that was not saved was rewritten.
 4. With `--fix`, a file that was saved with new text got its fixes. This is not part of the brief. It keeps rewrites from being "fixed" by never writing. It is not asked for after lost events or after a change of what is ignored, see the limits.
 5. Watch becomes quiet: at most 1,000 runs, and it never waits with work left.
@@ -101,7 +101,7 @@ On the pushed commit unless it says otherwise:
 - `cargo test --workspace --no-fail-fast`, with knip, vulture, prettier, ripgrep, ruff and oxlint in the versions of CI: 8,910 passed, 1 failed, 14 ignored. The one is `the_fast_commands_do_not_load_the_formatters_and_the_linters` in `tests/startup.rs`. It is not caused by this branch: it counts page faults, so it fails when the program is not in the file cache of the system. With a cold cache it failed 6 of 6 times on main 027838e and 6 of 6 on this branch, with a warm one it passed on both. It is not my area, so I left it.
 - `cargo test --no-default-features --bin rasp`: 1,092 passed.
 - The three tests of `tests/watch/late_events.rs`: 25 of 25 rounds under load. Two of them fail with the program of the base.
-- As a user that is not root, with a copy of the project that belongs to that user: `tests/honest_files.rs`, `tests/watch`, the unit tests, `rasp-write` and 22 other test files that take a permission away. All passed. This ran before fault 14 was fixed.
+- As a user that is not root, with a copy of the project that belongs to that user: `tests/honest_files.rs`, `tests/watch`, the unit tests, `rasp-write` and 23 other test files that take a permission away. All passed. This ran before fault 14 was fixed.
 - `scripts/bench.py count --limit 3`: the largest change is +1.3% (lint warm), the binary is 0.1% larger. This was measured before fault 14 was fixed. That fix is one condition that only `rasp watch` reaches.
 
 FIX READY 103d40e1ca30a5a2e066f95f3cc48560450a9d4f
