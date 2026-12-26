@@ -317,6 +317,17 @@ impl Outcome {
             .collect::<BTreeSet<_>>()
             .len()
     }
+
+    pub(crate) fn add_fixed(&mut self, files: usize, problems: &BTreeMap<PathBuf, usize>) {
+        let is_counted =
+            problems.len() >= files && (self.fixes_applied > 0 || self.files_fixed == 0);
+        self.files_fixed += files;
+        self.fixes_applied = if is_counted {
+            self.fixes_applied + problems.values().sum::<usize>()
+        } else {
+            0
+        };
+    }
 }
 
 #[derive(Debug)]
@@ -2622,10 +2633,38 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::path::Path;
 
-    use super::{FixFailure, apply_fixes, collect_files, settled};
+    use super::{FixFailure, Outcome, apply_fixes, collect_files, settled};
     use crate::diagnostic::{Finding, Severity};
+
+    #[test]
+    fn the_number_of_fixes_is_told_only_when_every_linter_said_it() {
+        let told = |files: &[(&str, usize)]| {
+            let files = files.iter().map(|(path, fixes)| ((*path).into(), *fixes));
+            files.collect::<BTreeMap<_, _>>()
+        };
+        let sum = |before: (usize, usize), files, problems: &[(&str, usize)]| {
+            let mut outcome = Outcome {
+                files_fixed: before.0,
+                fixes_applied: before.1,
+                ..Outcome::default()
+            };
+            outcome.add_fixed(files, &told(problems));
+            (outcome.files_fixed, outcome.fixes_applied)
+        };
+        assert_eq!(sum((0, 0), 0, &[]), (0, 0));
+        assert_eq!(sum((1, 2), 0, &[]), (1, 2));
+        assert_eq!(sum((1, 2), 2, &[("a", 3), ("b", 1)]), (3, 6));
+        assert_eq!(sum((0, 0), 1, &[("a", 1), ("twin", 1)]), (1, 2));
+        assert_eq!(sum((1, 2), 2, &[("a", 3)]), (3, 0), "one file unsaid");
+        assert_eq!(
+            sum((1, 0), 1, &[("a", 3)]),
+            (2, 0),
+            "the other tools unsaid"
+        );
+    }
 
     #[test]
     fn an_absolute_path_is_the_one_of_the_standard_library() {

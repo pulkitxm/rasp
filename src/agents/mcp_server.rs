@@ -3,6 +3,7 @@ use std::io::{BufRead, Write};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -22,6 +23,7 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 const UNSUPPORTED_VERSION: i64 = -32022;
 
+const LOOK_EVERY: Duration = Duration::from_millis(5);
 const TOOL_STACK: usize = 8 << 20;
 const LIST_LIFETIME_MS: u64 = 3_600_000;
 
@@ -74,19 +76,45 @@ pub(crate) fn serve() -> Result<ExitCode> {
                 }
             }
         }
+        while !lock(running).is_empty() {
+            if nobody_reads() {
+                lock(running).values().for_each(end);
+            }
+            std::thread::sleep(LOOK_EVERY);
+        }
         Ok(ExitCode::SUCCESS)
     })
+}
+
+#[cfg(unix)]
+fn nobody_reads() -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let out = std::io::stdout();
+    let mut looked = [PollFd::new(&out, PollFlags::empty())];
+    poll(&mut looked, Some(&Timespec::default())).is_ok()
+        && looked
+            .iter()
+            .any(|out| out.revents().intersects(PollFlags::HUP | PollFlags::ERR))
+}
+
+#[cfg(not(unix))]
+const fn nobody_reads() -> bool {
+    false
 }
 
 fn lock(running: &Running) -> MutexGuard<'_, HashMap<String, Arc<AtomicBool>>> {
     running.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn end(call: &Arc<AtomicBool>) {
+    call.store(true, Ordering::Release);
+}
+
 fn cancel(running: &Running, message: &Value) {
     if let Some(id) = message.pointer("/params/requestId")
-        && let Some(cancelled) = lock(running).get(&id.to_string())
+        && let Some(call) = lock(running).get(&id.to_string())
     {
-        cancelled.store(true, Ordering::Release);
+        end(call);
     }
 }
 

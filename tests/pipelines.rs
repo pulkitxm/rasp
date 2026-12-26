@@ -619,6 +619,43 @@ workspaces = ["ui", "core"]
 }
 
 #[test]
+fn an_unknown_base_is_refused_also_when_the_task_is_cached() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "src/app.py", "x = 1\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "one"]);
+    drop(ok(root, &["run", "check"]));
+    let again = ok(root, &["run", "check"]);
+    assert!(again.contains("cached"), "{again}");
+    for args in [
+        &["run", "check", "--affected=nope"][..],
+        &["run", "ci", "--affected=nope"],
+        &["ci", "--affected=nope"],
+        &["plan", "check", "--affected=nope"],
+        &["plan", "check", "--affected=nope", "--json"],
+    ] {
+        let out = rasp(root, args);
+        let told = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {told}");
+        assert!(told.contains("nope"), "{args:?}: {told}");
+    }
+    drop(ok(root, &["run", "check", "--affected=HEAD"]));
+}
+
+#[test]
+fn a_tool_that_could_not_run_is_in_the_gitlab_report() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, "web/app.js", "const a = 1;\nexport { a };\n");
+    write(root, ".oxlintrc.json", "{ \"rules\": \n");
+    let out = rasp(root, &["run", "lint", "--report", "gitlab=gl.json"]);
+    assert_ne!(out.status.code(), Some(0), "{}", text(&out.stdout));
+    let gitlab: Value = serde_json::from_str(&read(root, "gl.json")).unwrap();
+    assert!(!gitlab.as_array().unwrap().is_empty(), "{gitlab}");
+}
+
+#[test]
 fn init_writes_a_github_workflow() {
     let dir = repo();
     let root = dir.path();

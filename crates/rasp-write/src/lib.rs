@@ -6,9 +6,11 @@ mod linked;
 mod names;
 mod output;
 mod pause;
+mod preview;
 mod room;
 mod spare;
 mod swap;
+mod tally;
 mod turns;
 mod workers;
 mod writers;
@@ -44,9 +46,11 @@ pub use crate::names::{
 pub use crate::output::{Output, stderr, stdout};
 use crate::pause::Point;
 use crate::platform::Seen;
+pub use crate::preview::{Previewed, is_previewing, preview, previewed};
 use crate::room::Rooms;
 pub use crate::spare::can_start;
 use crate::swap::{CHANGED, Swap, Swapped};
+pub use crate::tally::{note_fixed, take_fixed};
 use crate::turns::Turn;
 pub use crate::turns::updated_files;
 pub use crate::workers::start_workers;
@@ -347,6 +351,9 @@ fn put_now(
     contents: &[u8],
     manner: Manner,
 ) -> io::Result<Put> {
+    if let Some(done) = preview::put(path, read, contents, manner)? {
+        return Ok(done);
+    }
     if is_holding() {
         return held::put(path, read, contents, manner.merges).map(|()| Put::Done);
     }

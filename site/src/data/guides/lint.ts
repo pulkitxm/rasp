@@ -180,13 +180,13 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--output-format <FORMAT>",
-              text: "The output format for every linter. ruff gets it as `--output-format` and oxlint as `--format`, with `concise` and `unix`, and `full` and `default`, translated between them. `json`, `github`, `sarif`, `junit` and `gitlab` print rasp's report in the format of the same name, and `concise`, `unix` and `pylint` rasp's compact format, whichever linters have files, with findings sorted by file and position. `full`, `grouped` and `json-lines` print ruff's own output when ruff is the only linter with files; when other linters also have files, it is one rasp report with every finding. ruff's `rdjson` and `azure` and oxlint's `agent` and `checkstyle` are for the files of that linter alone, as in `rasp lint --output-format azure app`.",
+              text: "The output format for every linter. ruff gets it as `--output-format` and oxlint as `--format`, with `concise` and `unix`, and `full` and `default`, translated between them. `json`, `github`, `sarif`, `junit` and `gitlab` print rasp's report in the format of the same name, and `concise`, `unix` and `pylint` rasp's compact format, whichever linters have files, with findings sorted by file and position. `full`, `grouped` and `json-lines` print ruff's own output when ruff is the only linter with files; when other linters also have files, it is one rasp report with every finding. ruff's `rdjson` and `azure` and oxlint's `agent` and `checkstyle` work the same way: the linter's own output when it is the only one with files, and otherwise one rasp report in that format with every finding. A name that is none of these is a usage error with exit code `2`.",
               default:
                 "rasp's pretty format for every linter, or `github` inside GitHub Actions",
             },
             {
               flag: "-f, --format <FORMAT>",
-              text: "The same as `--output-format`, spelled the way oxlint spells it, such as `github`, `json` or `unix`. `default` and `stylish` print oxlint's own output when oxlint is the only linter with files; when other linters also have files, it is one rasp report.",
+              text: "The same as `--output-format`, spelled the way oxlint spells it, such as `github`, `json` or `unix`. Both options take the formats of either linter. `default` and `stylish` print oxlint's own output when oxlint is the only linter with files; when other linters also have files, it is one rasp report.",
             },
             {
               flag: "-o, --output-file <FILE>",
@@ -315,7 +315,7 @@ const guide: CommandGuide = {
         {
           code: "Dockerfile:1:1: error [hadolint/DL3006] the base image has no tag\nREADME.md:3:5: error [links/missing-file] File not found. Check if file exists and path is correct: setup.md\nREADME.md:3:27: error [links/missing-fragment] Cannot find fragment: README.md#intro",
         },
-        "ruff's and oxlint's findings join the same report, with one summary and one timing line for every linter, even when one of them has all the files. To get ruff's or oxlint's own output, exactly as the standalone tool prints it, pass one of its display formats, such as `--output-format full` for ruff or `--format default` for oxlint, in a project where it is the only linter with files. The machine-readable formats, `json`, `sarif`, `junit`, `gitlab`, `github`, `concise`, `unix` and `pylint`, always print rasp's report.",
+        "With `--fix`, the summary says how many problems were fixed in how many files, and `--output-format json` has the number of problems as `fixesApplied` and the number of files as `filesFixed` in `summary`. A problem counts once, however many places of the file its fix changes. ruff's and oxlint's findings join the same report, with one summary and one timing line for every linter, even when one of them has all the files. To get ruff's or oxlint's own output, exactly as the standalone tool prints it, pass one of its display formats, such as `--output-format full` for ruff or `--format default` for oxlint, in a project where it is the only linter with files. The machine-readable formats, `json`, `sarif`, `junit`, `gitlab`, `github`, `concise`, `unix` and `pylint`, always print rasp's report.",
         "Each finding keeps its tool's severity: the tool's errors are rasp errors and its lower levels are rasp warnings. ShellCheck, hadolint, mago and RuboCop also count their `warning` level as an error, PMD counts priorities 1 and 2 as errors, and actionlint, go vet, ktlint, buf and lychee findings are always errors.",
         {
           table: {

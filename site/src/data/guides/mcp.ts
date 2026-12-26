@@ -9,7 +9,7 @@ const guide: CommandGuide = {
       blocks: [
         "The client starts `rasp mcp` as a child process and sends JSON-RPC messages, one per line, on stdin. rasp answers on stdout. The server speaks the MCP protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`, and `2026-07-28`, which has no handshake. It supports `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` and `prompts/get`. Notifications get no reply.",
         "Every call works on the project in the server's current directory. rasp finds the project root and `rasp.toml` the same way `rasp check` does, so the client should start the server in the repository. Paths in tool arguments are relative to the project root.",
-        "Tool results come back twice: as a JSON string in `content` for clients that only read text, and as `structuredContent` for clients that read structured output. Errors are returned as tool results with `isError: true` and a message that says how to fix the call, so the agent can retry.",
+        "Tool results come back twice: as a JSON string in `content` for clients that only read text, and as `structuredContent` for clients that read structured output. A tool refuses an argument that it does not know by its name, and does nothing then. Errors are returned as tool results with `isError: true` and a message that says how to fix the call, so the agent can retry.",
         "When it starts, the server tells the client: call `context` first for a repo summary, `format`, `check` and `lint` after editing files, `fix` to apply safe autofixes, `ci` before every commit, push and release, `spell`, `deadcode` and `audit` when they are needed, and `explain` for any rule id.",
       ],
     },
@@ -27,8 +27,8 @@ const guide: CommandGuide = {
               ],
               [
                 "`lint`",
-                "Runs the linters of every language, as [`rasp lint`](/docs/commands/lint/) does, and returns the diagnostics. With `fix` it writes the safe fixes first and returns what is left.",
-                "`paths` (array of strings), `changed` (boolean), `fix` (boolean, default `false`)",
+                "Runs the linters of every language, as [`rasp lint`](/docs/commands/lint/) does, and returns the diagnostics. With `fix` it writes the safe fixes first and returns what is left, `fixed` is the number of problems that are gone and `files_fixed` the number of files that changed. With `dry_run` it writes nothing and returns the diff of those fixes.",
+                "`paths` (array of strings), `changed` (boolean), `fix` (boolean, default `false`), `dry_run` (boolean, default `false`: return the diff of the fixes without writing, also when `fix` is set)",
               ],
               [
                 "`format`",
@@ -37,8 +37,8 @@ const guide: CommandGuide = {
               ],
               [
                 "`spell`",
-                "Finds misspelled words, as [`rasp spell`](/docs/commands/spell/) does. With `fix` it writes the corrections that are certain.",
-                "`paths` (array of strings), `changed` (boolean), `fix` (boolean, default `false`)",
+                "Finds misspelled words, as [`rasp spell`](/docs/commands/spell/) does. With `fix` it writes the corrections that are certain, and with `dry_run` it returns their diff instead.",
+                "`paths` (array of strings), `changed` (boolean), `fix` (boolean, default `false`), `dry_run` (boolean, default `false`)",
               ],
               [
                 "`deadcode`",
@@ -62,7 +62,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`ci`",
-                "Runs the project's CI on this machine, as [`rasp ci`](/docs/commands/ci/) does. Returns every task with its status and time, and the end of the output of those that failed. Tasks that passed on the same files come from the cache.",
+                "Runs the project's CI on this machine, as [`rasp ci`](/docs/commands/ci/) does. Returns every task with its status and time, and for those that failed the findings of the built-in checks, what could not be checked, and the end of the output. Tasks that passed on the same files come from the cache.",
                 "`jobs` (array of strings: only these tasks, by task name or by the name of the hosted CI job)",
               ],
               [
@@ -82,23 +82,23 @@ const guide: CommandGuide = {
               ],
               [
                 "`i18n_check`",
-                "Checks every locale against the source locale, as [`rasp i18n check`](/docs/commands/i18n/) does, and returns diagnostics plus completion per locale.",
+                "Checks every locale against the source locale, as [`rasp i18n check`](/docs/commands/i18n/) does, and returns diagnostics, how many were left out, and completion per locale.",
                 "`locales` (array), `usage` (boolean, default `true`: scan code for used and unused keys)",
               ],
               [
                 "`i18n_missing`",
                 "Lists messages that still need a translation, per locale, with the source text and the plural categories each locale needs.",
-                "`locales` (array), `include_untranslated` (boolean: also list values identical to the source), `limit` (integer, default 200)",
+                "`locales` (array), `include_untranslated` (boolean: also list values identical to the source), `limit` (integer from 1, default 200)",
               ],
               [
                 "`i18n_apply`",
-                "Validates translations against their source messages (placeholders, ICU plural and select branches, tags) and writes the valid ones into the locale files.",
+                "Validates translations against their source messages (placeholders, ICU plural and select branches, tags) and writes the valid ones into the locale files. Those it did not take are in `rejected`, with the reason.",
                 "`translations` (required, locale to item id to text; plural messages take an object of category to text), `dry_run` (boolean)",
               ],
             ],
           },
         },
-        "`fix` always writes when `dry_run` is not set. The `[agents] autofix` setting only affects hooks, not this tool. A file it cannot fix, such as one that still changes after 16 passes, is left as it was and listed in `failed` with the reason.",
+        "`fix` always writes when `dry_run` is not set. The `[agents] autofix` setting only affects hooks, not this tool. A file it cannot fix, such as one that still changes after 16 passes, is left as it was and listed in `failed` with the reason. For Rust, the diff of `lint` with `dry_run` shows the first round of clippy's fixes. A real run goes on until clippy offers nothing more, and takes back a fix that breaks the crate.",
       ],
     },
     {

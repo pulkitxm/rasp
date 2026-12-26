@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Outcome, ToolFailure};
+use crate::lint_formats;
 use crate::rules;
 use crate::skipped::Skipped;
 use crate::style::{Style, duration, plural, timing};
@@ -23,6 +24,16 @@ pub(crate) enum Format {
     Github,
     Junit,
     Gitlab,
+    #[value(skip)]
+    JsonLines,
+    #[value(skip)]
+    Rdjson,
+    #[value(skip)]
+    Azure,
+    #[value(skip)]
+    Agent,
+    #[value(skip)]
+    Checkstyle,
 }
 
 pub(crate) fn render(
@@ -51,7 +62,24 @@ pub(crate) fn render(
             gitlab(out, outcome)?;
             tell_left_out(root)
         }
+        Format::JsonLines => findings_only(out, outcome, root, lint_formats::json_lines),
+        Format::Rdjson => findings_only(out, outcome, root, lint_formats::rdjson),
+        Format::Azure => findings_only(out, outcome, root, lint_formats::azure),
+        Format::Agent => findings_only(out, outcome, root, lint_formats::agent),
+        Format::Checkstyle => findings_only(out, outcome, root, lint_formats::checkstyle),
     }
+}
+
+fn findings_only(
+    out: &mut dyn Write,
+    outcome: &Outcome,
+    root: &str,
+    write: fn(&mut dyn Write, &Outcome) -> Result<()>,
+) -> Result<()> {
+    write(out, outcome)?;
+    out.flush()?;
+    tell_skipped(&outcome.skipped)?;
+    tell_left_out(root)
 }
 
 pub(crate) fn render_quiet(
@@ -66,9 +94,15 @@ pub(crate) fn render_quiet(
             github(out, outcome, root)?;
             counts(out, outcome, Style { color: false })
         }
-        Format::Json | Format::Sarif | Format::Junit | Format::Gitlab => {
-            render(out, format, outcome, root)
-        }
+        Format::Json
+        | Format::Sarif
+        | Format::Junit
+        | Format::Gitlab
+        | Format::JsonLines
+        | Format::Rdjson
+        | Format::Azure
+        | Format::Agent
+        | Format::Checkstyle => render(out, format, outcome, root),
     }
 }
 
@@ -772,8 +806,12 @@ fn gitlab_failure(failure: &ToolFailure) -> serde_json::Value {
     })
 }
 
-pub(crate) fn gitlab_value(diagnostics: &[Diagnostic]) -> serde_json::Value {
-    serde_json::Value::Array(diagnostics.iter().map(gitlab_item).collect())
+pub(crate) fn gitlab_value(
+    diagnostics: &[Diagnostic],
+    failed: &[ToolFailure],
+) -> serde_json::Value {
+    let found = diagnostics.iter().map(gitlab_item);
+    found.chain(failed.iter().map(gitlab_failure)).collect()
 }
 
 struct Gitlab<'a>(&'a Outcome);
