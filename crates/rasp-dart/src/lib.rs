@@ -178,13 +178,17 @@ fn pass(source: &str, options: &Options) -> Result<String> {
     let output = write(&ast, ast.root, options, false)?;
     if output != source {
         check::same_code(source, &output)?;
-        let formatted = parse(&output, options).map_err(|error| match error {
-            Error::TimedOut | Error::TooLarge => error,
-            _ => Error::Unexpected(format!("the formatted code would be broken: {error}")),
-        })?;
-        check::same_meaning(&ast, &formatted)?;
+        verify(&ast, &output, options)?;
     }
     Ok(output)
+}
+
+fn verify(before: &Ast, output: &str, options: &Options) -> Result<()> {
+    let after = parse(output, options).map_err(|error| match error {
+        Error::TimedOut | Error::TooLarge => error,
+        _ => Error::Unexpected(format!("the formatted code would be broken: {error}")),
+    })?;
+    check::same_meaning(before, &after)
 }
 
 pub fn format_statement(source: &str, options: &Options) -> Result<String> {
@@ -193,7 +197,11 @@ pub fn format_statement(source: &str, options: &Options) -> Result<String> {
     let statement = only_statement(&ast)
         .ok_or_else(|| Error::unsupported(0, "expected exactly one statement"))?;
     let output = write(&ast, statement, options, true)?;
-    check::same_code(source, &output)?;
+    if output != source {
+        check::same_code(source, &output)?;
+        let wrap = |code: &str| format!("{STATEMENT_PREFIX}\n{code}\n }}");
+        verify(&parse(&wrap(source), options)?, &wrap(&output), options)?;
+    }
     Ok(output)
 }
 

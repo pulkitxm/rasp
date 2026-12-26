@@ -27,14 +27,16 @@ python3 crates/rasp-dart/compare/corpus.py crates/rasp-dart/compare/packages.tsv
 python3 crates/rasp-dart/compare/format.py /tmp/packages /tmp/compared --dart path/to/dart
 ```
 
+The `Dart corpus` workflow runs the same steps on request and puts the result in its job summary.
+
 | Files                             | After `pub get` | Before `pub get` |
 | --------------------------------- | --------------- | ---------------- |
 | Compared                          | 52,657          | 52,657           |
-| Identical, stable in a second run | 52,650          | 52,631           |
+| Identical, stable in a second run | 52,648          | 52,629           |
 | Syntax errors for both tools      | 6               | 6                |
-| Different                         | 1               | 20               |
+| Different                         | 3               | 22               |
 
-The one different file is the SDK bug below. "Before `pub get`" is a fresh clone: rasp formats it without `package_config.json` and is compared with `dart format` after `pub get`. The 19 other files are not errors of rasp. Their packages (`multi_dropdown`, `flutter_secure_storage`, `pub_updater`, `formz`) ask for `very_good_analysis` 10, and rasp takes its `trailing_commas` setting, while the comparison installs version 11.1 for every package.
+The three different files are the SDK bug and the two `// ignore:` comments below. "Before `pub get`" is a fresh clone: rasp formats it without `package_config.json` and is compared with `dart format` after `pub get`. The 19 other files are not errors of rasp. Their packages (`multi_dropdown`, `flutter_secure_storage`, `pub_updater`, `formz`) ask for `very_good_analysis` 10, and rasp takes its `trailing_commas` setting, while the comparison installs version 11.1 for every package.
 
 The 5,411 inputs of the dart_style test suite are compared as well, at five settings: language version 2.19 with width 40, 3.6 with width 80, 3.7 with width 40, 3.10 with width 60 and preserved trailing commas, and 3.14 with width 40. `tests/dart_parity.rs` runs this comparison.
 
@@ -43,10 +45,11 @@ The 5,411 inputs of the dart_style test suite are compared as well, at five sett
 | Files | Cause                                                                                                                                                                       |
 | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | The SDK binary indents a comment wrongly when it is before a cascade section that contains `!`. dart_style 3.1.14 from pub.dev gives the same output as rasp.               |
+| 2     | Tests of `dart_code_linter` where rasp refuses to move a trailing `// ignore:` comment to another line, see below.                                                          |
 | 7     | Syntax errors. Both tools report them and leave the file alone.                                                                                                             |
 | 15    | Templates in jaspr_cli whose `analysis_options.yaml` is not valid YAML. `dart format` stops with an exception. rasp names the invalid file and leaves the Dart files alone. |
 
-The different file is `test/sentry_client_test.dart` of sentry 10.9.0. An example of the input:
+The file of the SDK bug is `test/sentry_client_test.dart` of sentry 10.9.0. An example of the input:
 
 ```dart
 f() => event
@@ -60,6 +63,7 @@ f() => event
 
 - `dart format` is not stable on some of the dart_style test inputs: a second run changes its own output. rasp repeats the formatting until nothing changes and writes that result. The comparison on the test inputs repeats `dart format` in the same way.
 - In the short style (language version 3.6 and earlier) `dart format` moves code into a comment for `(int value, // comment` followed by a line break and `String label) x;`. The code is lost. rasp leaves the file as it was and reports it.
+- `dart format` moves a trailing comment after an opening bracket to the next line. For a `// ignore:` or `// coverage:ignore-line` comment, as in `class A { // ignore: y`, the comment is then about another line. rasp leaves the file as it was and reports it.
 - `dart format` can run for minutes on very deeply nested code. rasp stops at the time limit from `[limits]`, leaves the file as it was and reports it.
 - The search for the best line breaks of a file may hold at most 256 MB of memory. A file that needs more is left as it was and reported. Deep nesting can reach the limit, and so can one call with more than about 5,000 arguments in the short style.
 - `[limits] memory` applies to each file. rasp estimates what formatting needs from the number of bytes, tokens and comments and from how much indentation the output can get, and reports a file that needs more than the limit without formatting it.
@@ -69,13 +73,16 @@ f() => event
 - Code with more than 4,000 levels of nesting is left as it was and reported.
 - `dart format` writes `a as int? ..b()` as `a as int?..b()`, which is a different program. rasp leaves the file as it was and reports it.
 - A `// @dart=` comment with a version newer than 3.14 is reported. `dart format` uses the newest style for it.
+- Before rasp writes a file it compares every comment: its exact text and its place between the same tokens, and for a comment with `ignore:` or `coverage:ignore-` also its line.
+- `dart format` writes code that no longer compiles for a `// dart format off` comment before a trailing comma, and in some files with lone `\r` line endings it moves code into a comment. rasp leaves such a file as it was and reports it.
+- A language version above 3.14 in `package_config.json` or `pubspec.yaml` is read with the rules of 3.14, and rasp says so once in each run.
 - A folder given as a symbolic link into another package is formatted with the settings of the package that holds the files. `dart format` uses the settings of the package that holds the link.
 - A few programs that no compiler accepts are read differently: a label named `await`, a guard that is a function, `<operator>` as a type parameter, two `!` or `?` in a row after a dot shorthand, and `await` outside an `async` function behind `? [x] :`.
 - When `analysis_options.yaml` is not valid YAML, rasp reports that and leaves the Dart files alone. It does not guess the style.
 
 A byte order mark is handled as in `dart format`: a file that is already formatted keeps it, and a file that changes loses it. `// dart format off` and `// dart format on` work from language version 3.7 on, as in dart_style. Older packages use the short style, where dart_style treats them as ordinary comments.
 
-After each run rasp parses its output again and compares the tokens, the syntax tree and the comments with the input. If one of them differs, the file is left as it was.
+After each run rasp parses its output again and compares the tokens, the syntax tree and the comments with the input. For a comment it compares the text, the tokens around it without the commas and the other punctuation that formatting moves, and for a comment with `ignore:` or `coverage:ignore-` also its line. If one of them differs, the file is left as it was.
 
 ### Speed
 
