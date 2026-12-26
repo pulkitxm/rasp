@@ -188,8 +188,11 @@ fn an_import_that_is_nowhere_or_in_several_places_is_named() {
         ("java/src/main/proto/t/user.proto", user),
     ]);
     let (code, found, failed) = lint(&root, &["java"]);
-    assert_eq!(code, Some(0));
-    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        found,
+        ["java/src/main/proto/t/user.proto:2 buf/PACKAGE_VERSION_SUFFIX"]
+    );
     assert_eq!(failed, Vec::<String>::new());
     let left = skipped(&root, &["java"]);
     let [left] = &left[..] else {
@@ -236,7 +239,8 @@ fn every_build_that_can_add_an_import_makes_its_files_wait() {
     ] {
         let (_dir, root) = project(&[(build, ""), (file, &user)]);
         let (code, found, failed) = lint(&root, &["java"]);
-        assert_eq!((code, found, failed), (Some(0), vec![], vec![]), "{build}");
+        let certain = vec![format!("{file}:2 buf/PACKAGE_VERSION_SUFFIX")];
+        assert_eq!((code, found, failed), (Some(1), certain, vec![]), "{build}");
         let left = skipped(&root, &["java"]);
         assert!(
             matches!(&left[..], [left] if left.contains("line 3 imports lib/base.proto, which is not in the project")),
@@ -259,7 +263,14 @@ fn a_build_file_counts_for_the_files_below_it() {
     let near = part("x", &["a/y.proto"], "message X { y.Y y = 1; }");
     let (_dir, root) = project(&[("a/pom.xml", ""), ("a/y.proto", &far), ("b/x.proto", &near)]);
     let (code, found, failed) = lint(&root, &["."]);
-    assert_eq!((code, found, failed), (Some(0), vec![], vec![]));
+    let certain = [
+        "a/y.proto:2 buf/PACKAGE_DIRECTORY_MATCH",
+        "a/y.proto:2 buf/PACKAGE_VERSION_SUFFIX",
+        "b/x.proto:2 buf/PACKAGE_DIRECTORY_MATCH",
+        "b/x.proto:2 buf/PACKAGE_VERSION_SUFFIX",
+    ];
+    assert_eq!(found, certain);
+    assert_eq!((code, failed), (Some(1), vec![]));
     let left = skipped(&root, &["."]);
     let [first, second] = &left[..] else {
         panic!("{left:?}")

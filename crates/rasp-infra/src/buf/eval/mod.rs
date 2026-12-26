@@ -13,7 +13,7 @@ pub(super) use facts::{Aim, Facts, Life};
 
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind};
 use super::option::{OptionUse, Place};
-use super::unit::{Edition, Unit};
+use super::unit::{Edition, Unit, canonical};
 use super::verify::is_set;
 use crate::limit;
 use crate::proto::tree::{Expr, PathComponent};
@@ -206,6 +206,21 @@ impl<'v, 'a> Evaluator<'v, 'a> {
             .and_then(|linked| linked.members.get(member.at))
             .copied()
             .unwrap_or(Found::Unknown)
+    }
+
+    fn may_extend(&self, member: Symbol, ty: Symbol) -> bool {
+        let linked = self.links.get(member.unit).and_then(Option::as_ref);
+        let written = self.program.units.get(member.unit).and_then(|unit| {
+            let at = unit.members.get(member.at)?.extend?;
+            let is_unknown = linked?.extendees.get(at) == Some(&Found::Unknown);
+            let name = unit.extends.get(at)?.def.name.filter(|_| is_unknown)?;
+            Some(canonical(unit.tokens(), name))
+        });
+        written.is_some_and(|name| {
+            let name = name.trim_start_matches('.');
+            let before = self.program.full_name(ty).strip_suffix(name);
+            before.is_some_and(|before| before.is_empty() || before.ends_with('.'))
+        })
     }
 
     fn root(&self, place: Place) -> Option<Symbol> {
