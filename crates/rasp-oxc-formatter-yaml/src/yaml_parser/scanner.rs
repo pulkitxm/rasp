@@ -462,7 +462,7 @@ impl<'a> Scanner<'a> {
                 b'\t' => self.bump_blank(),
                 b'\n' | b'\r' => self.bump_break_in_stream(),
                 b'#' => self.eat_comment(),
-                0xEF if !self.in_document && self.next_is_bom() => self.bump_bom(),
+                0xEF if !self.in_document && self.col == 0 && self.next_is_bom() => self.bump_bom(),
                 _ => break,
             }
         }
@@ -951,6 +951,14 @@ impl<'a> Scanner<'a> {
         if self.pos == start + 1 {
             return Err(self.error(ErrorKind::EmptyAnchorName, start));
         }
+        if alias && self.src[self.pos - 1] == b':' && is_blank_or_breakz(self.peek()) {
+            let line = self.src[..start].rsplit(|&b| is_break(b)).next().unwrap_or_default();
+            let mut below =
+                self.src[self.pos..].iter().skip_while(|&&b| is_blank(b) || is_break(b));
+            if line.iter().all(|&b| is_blank(b)) || below.next() == Some(&b'#') {
+                return Err(self.error(ErrorKind::AliasEndsWithColon, start));
+            }
+        }
         let kind = if alias { TokenKind::Alias } else { TokenKind::Anchor };
         self.tokens.push_back(Token::new(kind, span(start, self.pos)));
         Ok(())
@@ -1382,12 +1390,16 @@ impl<'a> Scanner<'a> {
         let mut multiline = false;
         let mut consumed_content = false;
 
-        loop {
+        'scalar: loop {
             if (self.col == 0 && self.next_is_document_indicator()) || self.peek() == b'#' {
                 break;
             }
 
-            if self.flow_level > 0 && self.peek() == b'-' && is_flow(self.peek_nth(1)) {
+            if !consumed_content
+                && self.flow_level > 0
+                && self.peek() == b'-'
+                && is_flow(self.peek_nth(1))
+            {
                 return Err(self.error(ErrorKind::UnexpectedIndicator, self.pos));
             }
 
@@ -1430,9 +1442,13 @@ impl<'a> Scanner<'a> {
                     b'\t' if self.leading_whitespace && self.col.cast_signed() < indent => {
                         // Tabs in an indentation column are allowed if and
                         // only if the line is empty.
+                        let comments = self.comments.len();
                         self.skip_ws_to_eol(true)?;
                         if !is_breakz(self.peek()) {
                             return Err(self.error(ErrorKind::TabAsIndent, self.pos));
+                        }
+                        if self.comments.len() > comments {
+                            break 'scalar;
                         }
                     }
                     b'\t' => self.bump_blank(),

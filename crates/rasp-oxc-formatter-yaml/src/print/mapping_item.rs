@@ -1,4 +1,4 @@
-use crate::yaml_parser::ast::{Content, MappingItem, Node};
+use crate::yaml_parser::ast::{Chomping, Content, FlowSequenceEntry, MappingItem, Node};
 use oxc_formatter_core::{
     Format, GroupId, MemoizeFormat, best_fitting,
     builders::{
@@ -11,14 +11,15 @@ use oxc_formatter_core::{
 use crate::{
     comments::{
         FormatCommentBeforeContent, FormatLineCommentSuffix, Gap, classify_gap,
-        flush_leading_comments, has_container_end_comment, pending_same_line_comment,
-        write_leading_comments, write_trailing_same_line_comment,
+        flush_leading_comments, has_container_end_comment, is_followed_by_comment,
+        pending_same_line_comment, write_leading_comments, write_trailing_same_line_comment,
     },
     context::YamlFormatContext,
     options::ProseWrap,
     print::{
-        YamlFormatter, column_of, format_with, prints_as_written,
-        source_starts_with_document_marker, to_span, write_node, write_node_or_suppressed,
+        YamlFormatter, block::last_descendant_block_scalar, column_of, format_with,
+        prints_as_written, source_starts_with_document_marker, to_span, write_node,
+        write_node_or_suppressed,
     },
 };
 
@@ -46,18 +47,22 @@ pub fn write_mapping_item<'a>(
 
     let is_empty_key = key_content.is_none();
     let is_empty_value = value_content.is_none();
+    let follows_open_key = f.context().open_key().replace(false) && in_flow == FlowParent::No;
+    // Prettier drops the `?` of an empty key, but YAML 1.1 parsers (libyaml, PyYAML) reject a line that starts with `:`
+    let keeps_question_mark = follows_open_key || item.key.as_ref().is_some_and(|key| key.explicit);
 
     if is_empty_key && is_empty_value {
         // The `: `'s own space is the separation for what follows:
         // a same-line comment (`: # c`, Prettier suppresses the line-suffix space for an empty mappingValue)
         // or the rest of a flow collection (`{ : }`).
         // In a block mapping with no comment nothing follows, don't leave it at the line end.
-        let same_line_comment = pending_same_line_comment(item.span.end, f);
-        if in_flow != FlowParent::No || same_line_comment.is_some() {
-            write!(f, ": ");
-        } else {
-            write!(f, ":");
+        if in_flow != FlowParent::No {
+            write!(f, if keeps_question_mark { "? " } else { ": " });
+            return;
         }
+        let same_line_comment = pending_same_line_comment(item.span.end, f);
+        write!(f, if keeps_question_mark { "?" } else { ":" });
+        write!(f, same_line_comment.is_some().then_some(space()));
         if let Some(comment) = same_line_comment {
             f.context().comments().take_before(comment.span.end);
             write!(f, FormatLineCommentSuffix::new(comment.span).with_expand_parent());
@@ -72,6 +77,15 @@ pub fn write_mapping_item<'a>(
         && key_content.is_some_and(|k| source_starts_with_document_marker(k.span.start, f));
 
     if is_empty_value {
+        let ends_in_colon = |key: &Node<'_>| {
+            let text = f.context().source_text().text_for(&to_span(key.span));
+            matches!(key.content, Content::Plain(_)) && (text.ends_with(':') || text == "-")
+        };
+        if in_flow != FlowParent::No && key_content.is_some_and(ends_in_colon) {
+            write_key(item, f);
+            write!(f, ": ");
+            return;
+        }
         if in_flow == FlowParent::Mapping {
             // A lone key in a flow mapping prints as just the key
             write_key(item, f);
@@ -84,9 +98,22 @@ pub fn write_mapping_item<'a>(
         // After `key:` the gap contains the `:`, the comment belongs to the value side, and the implicit form stays
         // (the caller emits it as a line suffix).
         let key_content_trailing_comment = pending_same_line_comment(key_end, f).is_some();
+        let is_indicator = key_content.is_some_and(|key| {
+            let text = f.context().source_text().text_for(&to_span(key.content.span()));
+            matches!(key.content, Content::Plain(_))
+                && (matches!(text, "-" | "?") || text.ends_with(':'))
+        });
+        let comment_behind_props = key_content.is_some_and(|key| {
+            (key.props.tag.is_some() || key.props.anchor.is_some())
+                && f.context()
+                    .comments()
+                    .peek()
+                    .is_some_and(|comment| comment.span.end <= key.content.span().start)
+        });
         if in_flow == FlowParent::No
             && is_absolutely_single_line(key_content, f)
-            && !parent_tag_is_set
+            && (!parent_tag_is_set || is_indicator)
+            && !comment_behind_props
             && !key_content_trailing_comment
             && !key_starts_with_marker
         {
@@ -99,10 +126,37 @@ pub fn write_mapping_item<'a>(
         }
         write!(f, "? ");
         write!(f, align(2, &format_with(|f| write_key(item, f))));
+        if let Some(value) = item.value.as_ref()
+            && let Some(block) = key_content.and_then(last_descendant_block_scalar)
+            && (block.chomping == Chomping::Keep || is_followed_by_comment(value.span.end, f))
+        {
+            write!(f, hard_line_break());
+            let comments = f.context().comments().take_before(value.span.start);
+            write_leading_comments(comments, value.span.start, f);
+            write!(f, ":");
+            return;
+        }
+        f.context().open_key().set(in_flow == FlowParent::No);
         return;
     }
 
     if is_empty_key {
+        if keeps_question_mark && in_flow != FlowParent::No {
+            write!(f, "? ");
+        } else if keeps_question_mark {
+            write!(f, "?");
+            if let Some(comment) = pending_same_line_comment(item.span.start + 1, f)
+                && item.key.is_some()
+            {
+                f.context().comments().take_before(comment.span.end);
+                write!(f, [space(), FormatLineCommentSuffix::new(comment.span)]);
+            }
+            write!(f, hard_line_break());
+            if let Some(value) = item.value.as_ref() {
+                let comments = f.context().comments().take_before(value.span.start);
+                write_leading_comments(comments, value.span.start, f);
+            }
+        }
         write!(f, ": ");
         write!(f, align(2, &format_with(|f| write_value(item, f))));
         return;
@@ -138,9 +192,10 @@ pub fn write_mapping_item<'a>(
         let item_column = column_of(&f.context().source_text(), item.span.start);
         // The `:` position: the value span starts at its indicator
         let colon = value.span.start;
+        let ends_in_block = last_descendant_block_scalar(key_node).is_some();
         let key_and_comments = format_with(move |f: &mut YamlFormatter<'_, 'a>| {
             write_key(item, f);
-            while let Some(comment) = f.context().comments().peek() {
+            while !ends_in_block && let Some(comment) = f.context().comments().peek() {
                 let span = comment.span;
                 if span.end > colon
                     || comment.own_line_column.is_none_or(|column| column <= item_column)
@@ -208,6 +263,25 @@ pub fn write_mapping_item<'a>(
         return;
     }
 
+    if in_flow == FlowParent::Mapping && is_bound_to_its_lines(key_node, f) {
+        write_key(item, f);
+        write!(f, ":");
+        if has_pending_comment_before(value_body_start, f) {
+            write_trailing_same_line_comment(key_span_end, b":", f);
+            let value = format_with(|f| {
+                write_node_or_suppressed(value_node, f);
+            });
+            write!(
+                f,
+                align(f.options().indent_width.value(), &format_args!(hard_line_break(), value))
+            );
+        } else {
+            write!(f, space());
+            write_value(item, f);
+        }
+        return;
+    }
+
     // The general case.
     // Prettier decides implicit vs explicit (`? key`) with `conditionalGroup([[groupedKey, ifBreak(explicit, implicit, {groupId})]])`:
     // a key whose group breaks (multiline content or width overflow) flips the item to the explicit form.
@@ -236,6 +310,8 @@ pub fn write_mapping_item<'a>(
         return;
     }
 
+    let key_keeps_lines = !key_single_line && key_content.is_some_and(|key| keeps_lines(key, f));
+
     // Separator between `:` and the value.
     // A props-carrying block collection is NOT pinned:
     // like a block scalar it takes the width-based routing below
@@ -263,7 +339,13 @@ pub fn write_mapping_item<'a>(
             return;
         }
         // A key that may break must not stay implicit: a multi-line implicit key is invalid YAML
-        let group_id = write_grouped_key(&format_with(|f| write_key(item, f)), f);
+        let group_id = write_grouped_key(
+            &format_with(|f| {
+                write!(f, key_keeps_lines.then_some(expand_parent()));
+                write_key(item, f);
+            }),
+            f,
+        );
         // The key's same-line comment:
         // the line suffix lands at the end of whichever line the printer is on (`key: # c` flat, `? key # c` broken),
         // so one write serves both forms;
@@ -338,7 +420,13 @@ pub fn write_mapping_item<'a>(
         return;
     }
 
-    let group_id = write_grouped_key(&key, f);
+    let group_id = write_grouped_key(
+        &format_with(|f: &mut YamlFormatter<'_, 'a>| {
+            write!(f, key_keeps_lines.then_some(expand_parent()));
+            write!(f, key);
+        }),
+        f,
+    );
     write_explicit_value(group_id, &value_content_fmt, f);
     write!(
         f,
@@ -404,6 +492,37 @@ fn write_value<'a>(item: &'a MappingItem<'a>, f: &mut YamlFormatter<'_, 'a>) {
     if let Some(value) = item.value_content() {
         write_node(value, f);
     }
+}
+
+/// Whether the item can be printed as `? key`: written so, or with a key that can break.
+/// The indentation is not known here, so the width is the largest one the key can end at.
+pub fn may_print_explicit(item: &MappingItem<'_>, f: &YamlFormatter<'_, '_>) -> bool {
+    let Some(key) = item.key_content() else { return false };
+    if item.key.as_ref().is_some_and(|key| key.explicit) {
+        return true;
+    }
+    if is_absolutely_single_line(Some(key), f) {
+        return false;
+    }
+    let raw = f.context().source_text().text_for(&to_span(key.span));
+    // A flow collection gets a space beside each bracket and after each separator
+    let spaces = raw.matches(['{', '}', ',', ':']).count();
+    let indent = usize::from(f.options().indent_width.value()).max(2);
+    let depth = f.context().collection_depth().get() as usize;
+    raw.contains('\n')
+        || depth * indent + raw.len() + spaces + ": ".len()
+            >= usize::from(f.options().line_width.value())
+}
+
+/// Whether a plain key over several lines reads as something else in the explicit form:
+/// a `?` before it doubles the one it starts with for YAML 1.1 parsers, and a `:` at the end of a line starts the value.
+fn is_bound_to_its_lines(key: &Node<'_>, f: &YamlFormatter<'_, '_>) -> bool {
+    if !matches!(key.content, Content::Plain(_)) {
+        return false;
+    }
+    let text = f.context().source_text().text_for(&to_span(key.content.span()));
+    let Some((first, rest)) = text.split_once('\n') else { return false };
+    first.starts_with('?') || rest.lines().any(|line| line.trim_end().ends_with(':'))
 }
 
 /// The source text of `key: value` when both sides print as written
@@ -503,6 +622,27 @@ fn has_forced_break_when_folded(node: Option<&Node<'_>>, f: &YamlFormatter<'_, '
     // Defensive: non-scalars never re-fold
     let Some((raw, _)) = scalar_raw(node, f) else { return true };
     has_blank_line(raw) || has_backslash_continuation(raw)
+}
+
+fn keeps_lines(node: &Node<'_>, f: &YamlFormatter<'_, '_>) -> bool {
+    let item_keeps_lines = |item: &MappingItem<'_>| {
+        [item.key_content(), item.value_content()]
+            .into_iter()
+            .flatten()
+            .any(|node| keeps_lines(node, f))
+    };
+    match &node.content {
+        Content::FlowMapping(flow) => flow.children.iter().any(item_keeps_lines),
+        Content::FlowSequence(flow) => flow.children.iter().any(|entry| match entry {
+            FlowSequenceEntry::Item(node) => keeps_lines(node, f),
+            FlowSequenceEntry::Pair(item) => item_keeps_lines(item),
+        }),
+        _ => scalar_raw(node, f).is_some_and(|(_, multiline)| {
+            multiline
+                && (f.options().prose_wrap == ProseWrap::Preserve
+                    || has_forced_break_when_folded(Some(node), f))
+        }),
+    }
 }
 
 /// Is there a pending comment on the key's line, BEFORE the value starts?
