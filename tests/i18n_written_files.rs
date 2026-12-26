@@ -123,3 +123,41 @@ fn a_new_po_entry_has_the_ids_of_the_source() {
         "{found}"
     );
 }
+
+#[test]
+fn an_android_catalog_stays_valid_and_has_each_name_once() {
+    let en = "<resources>\n    <string name=\"a\">Less &lt; more <b>now</b></string>\n    <string name=\"at\">\\@home</string>\n    <plurals name=\"n\">\n        <item quantity=\"one\">%d song</item>\n        <item quantity=\"other\">%d songs</item>\n    </plurals>\n</resources>\n";
+    let de = "<resources>\n    <string formatted=\"true\" name=\"a\"></string>\n    <plurals name=\"n\">\n        <item quantity=\"other\">%d Lieder</item>\n    </plurals>\n</resources>\n";
+    let reply = "{\"de\": {\"strings:a\": \"C:\\\\ < mehr <b>jetzt</b>\", \"strings:at\": \"@heim\", \"strings:n\": {\"one\": \"%d Lied\", \"other\": \"%d Lieder\"}}}";
+    let found = written(
+        &[
+            ("res/values/strings.xml", en),
+            ("res/values-de/strings.xml", de),
+        ],
+        reply,
+        "res/values-de/strings.xml",
+    );
+    assert_eq!(
+        found,
+        "<resources>\n    <string formatted=\"true\" name=\"a\">C:\\\\ &lt; mehr <b>jetzt</b></string>\n    <plurals name=\"n\">\n        <item quantity=\"one\">%d Lied</item>\n        <item quantity=\"other\">%d Lieder</item>\n    </plurals>\n    <string name=\"at\">\\@heim</string>\n</resources>\n"
+    );
+}
+
+#[test]
+fn an_android_array_gets_its_items() {
+    let en = "<resources>\n    <string-array name=\"days\">\n        <item>Monday</item>\n        <item>Tuesday</item>\n        <item>Friday</item>\n    </string-array>\n    <string-array name=\"sizes\">\n        <item>Small</item>\n        <item>Large</item>\n    </string-array>\n</resources>\n";
+    let de = "<resources>\n    <string-array name=\"days\">\n        <item>Montag</item>\n        <item/>\n    </string-array>\n</resources>\n";
+    let reply = "{\"de\": {\"strings:days.1\": \"Dienstag\", \"strings:days.2\": \"Freitag\", \"strings:sizes.0\": \"Klein\", \"strings:sizes.1\": \"Groß\"}}";
+    let found = written(
+        &[
+            ("res/values/strings.xml", en),
+            ("res/values-de/strings.xml", de),
+        ],
+        reply,
+        "res/values-de/strings.xml",
+    );
+    assert_eq!(
+        found,
+        "<resources>\n    <string-array name=\"days\">\n        <item>Montag</item>\n        <item>Dienstag</item>\n        <item>Freitag</item>\n    </string-array>\n    <string-array name=\"sizes\">\n        <item>Klein</item>\n        <item>Groß</item>\n    </string-array>\n</resources>\n"
+    );
+}

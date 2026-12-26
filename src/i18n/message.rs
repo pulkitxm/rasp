@@ -62,7 +62,7 @@ static PRINTF: LazyLock<Regex> = LazyLock::new(|| {
         r"%(?:(\d+)\$)?[-+0#]*(?:\d+|\*)?(?:\.\d+)?(?:hh|h|ll|l|L|z|j|t|q)?([sdifuxXoeEgGcp@])|%\((\w+)\)[-+0#]*\d*(?:\.\d+)?[sdifr]|%%",
     )
 });
-static TAG: LazyLock<Regex> =
+pub(super) static TAG: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"<(/?)([A-Za-z0-9][\w.:-]*)((?:\s+[^<>]*?)?)\s*(/?)>"));
 
 #[expect(

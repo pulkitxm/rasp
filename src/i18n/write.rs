@@ -110,7 +110,7 @@ pub(crate) fn apply(
         Kind::Json | Kind::Arb => json(&existing, kind, locale, separator, additions, source)?,
         Kind::Yaml => yaml(&existing, locale, separator, additions, source)?,
         Kind::Po => po(&existing, locale, additions, source),
-        Kind::Android => android(&existing, additions),
+        Kind::Android => android(&existing, additions, source),
         Kind::Strings => strings(&existing, additions)?,
         Kind::Xcstrings => xcstrings(&existing, locale, additions)?,
         Kind::Xliff => xliff(&existing, additions, source)?,
@@ -433,18 +433,55 @@ fn po_msgstr(message: &Message) -> String {
 }
 
 fn android_escape(text: &str) -> String {
-    let escaped = quick_xml::escape::escape(text).into_owned();
+    let mut escaped = String::with_capacity(text.len());
+    let plain = |part: &str| {
+        quick_xml::escape::partial_escape(part)
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\'', "\\'")
+            .replace('\n', "\\n")
+    };
+    if text.starts_with(['@', '?']) {
+        escaped.push('\\');
+    }
+    let mut from = 0;
+    for tag in super::message::TAG.find_iter(text) {
+        escaped.push_str(&plain(text.get(from..tag.start()).unwrap_or_default()));
+        escaped.push_str(tag.as_str());
+        from = tag.end();
+    }
+    escaped.push_str(&plain(text.get(from..).unwrap_or_default()));
     escaped
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\\\"")
-        .replace("&apos;", "\\'")
-        .replace('\'', "\\'")
-        .replace("\\\\'", "\\'")
-        .replace('\n', "\\n")
 }
 
-fn android(existing: &str, additions: &[(String, Message)]) -> String {
+fn array_item(text: &mut String, name: &str, index: usize, value: &str) -> Option<()> {
+    let name = regex::escape(name);
+    let array =
+        format!(r#"(?s)<string-array(?:\s[^<>]*?)?\sname="{name}"[^<>]*?>(.*?)</string-array>"#);
+    let whole = regex::Regex::new(&array)
+        .ok()?
+        .captures(text)?
+        .get(1)?
+        .range();
+    let item = regex::Regex::new(r"(?s)<item(?:\s*/>|\s*>.*?</item>)").ok()?;
+    let inner = text.get(whole.clone())?;
+    let items: Vec<_> = item.find_iter(inner).map(|found| found.range()).collect();
+    let new = format!("<item>{value}</item>");
+    if let Some(old) = items.get(index) {
+        text.replace_range(whole.start + old.start..whole.start + old.end, &new);
+        return Some(());
+    }
+    let last = items.last().map_or(0, |last| last.end);
+    let mut added = "\n        <item></item>".repeat(index - items.len());
+    _ = write!(added, "\n        {new}");
+    if items.is_empty() {
+        added.push_str("\n    ");
+    }
+    text.insert_str(whole.start + last, &added);
+    Some(())
+}
+
+fn android(existing: &str, additions: &[(String, Message)], source: Option<&str>) -> String {
     let mut text = if existing.trim().is_empty() {
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n</resources>\n".to_owned()
     } else {
@@ -452,32 +489,65 @@ fn android(existing: &str, additions: &[(String, Message)]) -> String {
     };
     let mut block = String::new();
     for (key, message) in additions {
+        let item = key
+            .rsplit_once('.')
+            .and_then(|(name, index)| Some((name, index.parse::<usize>().ok()?)))
+            .filter(|(name, _)| {
+                let has = |name: &str| {
+                    let name = format!("name=\"{name}\"");
+                    source.is_some_and(|text| text.contains(&name)) || existing.contains(&name)
+                };
+                has(name) && !has(key)
+            });
+        if let (Some((name, index)), Message::Text(value)) = (item, message) {
+            let value = android_escape(value);
+            if array_item(&mut text, name, index, &value).is_none()
+                && array_item(&mut block, name, index, &value).is_none()
+            {
+                _ = writeln!(block, "    <string-array name=\"{name}\"></string-array>");
+                _ = array_item(&mut block, name, index, &value);
+            }
+            continue;
+        }
+        let element = match message {
+            Message::Text(_) => "string",
+            Message::Plural(_) => "plurals",
+        };
         let pattern = regex::Regex::new(&format!(
-            r#"(?s)<string\s+name="{}"[^>]*?(?:/>|>.*?</string>)"#,
+            r#"(?s)<({element})((?:\s[^<>]*?)?\sname="{}"[^<>]*?)(?:/>|>.*?</{element}>)"#,
             regex::escape(key)
         ))
         .ok();
+        let mut replaced = |inner: &str| {
+            let old = pattern.as_ref().and_then(|re| re.captures(&text))?;
+            let new = format!("<{element}{}>{inner}</{element}>", old.get(2)?.as_str());
+            let range = old.get(0)?.range();
+            text.replace_range(range, &new);
+            Some(())
+        };
         match message {
             Message::Text(value) => {
-                let element = format!("<string name=\"{key}\">{}</string>", android_escape(value));
-                if let Some(re) = pattern.as_ref().filter(|re| re.is_match(&text)) {
-                    text = re.replace(&text, regex::NoExpand(&element)).into_owned();
-                } else {
+                let value = android_escape(value);
+                if replaced(&value).is_none() {
+                    let element = format!("<string name=\"{key}\">{value}</string>");
                     _ = writeln!(block, "    {element}");
                 }
             }
             Message::Plural(forms) => {
-                _ = writeln!(block, "    <plurals name=\"{key}\">");
+                let mut items = "\n".to_owned();
                 for category in plural::CATEGORIES {
                     if let Some(value) = forms.get(category) {
                         _ = writeln!(
-                            block,
+                            items,
                             "        <item quantity=\"{category}\">{}</item>",
                             android_escape(value)
                         );
                     }
                 }
-                block.push_str("    </plurals>\n");
+                items.push_str("    ");
+                if replaced(&items).is_none() {
+                    _ = writeln!(block, "    <plurals name=\"{key}\">{items}</plurals>");
+                }
             }
         }
     }
@@ -821,6 +891,7 @@ mod tests {
                 ("b".into(), text("It's <b>x</b>")),
                 ("a".into(), text("AA")),
             ],
+            None,
         );
         assert!(
             out.contains("<string name=\"b\">It\\'s <b>x</b></string>"),

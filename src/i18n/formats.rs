@@ -1144,6 +1144,14 @@ fn android(text: &str) -> Catalog {
                 }
             }
             Event::Empty(start) if capture.is_none() => {
+                if start.local_name().as_ref() == "item"
+                    && let Some((_, name, _)) = current.as_ref().filter(|c| c.0 == "string-array")
+                {
+                    let key = format!("{name}.{array_index}");
+                    array_index += 1;
+                    let empty = Message::Text(String::new());
+                    add(&mut catalog, key, empty, line_at(text, before));
+                }
                 if start.local_name().as_ref() == "string"
                     && attr(&start, "translatable").is_none_or(|v| v != "false")
                 {
