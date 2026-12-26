@@ -113,6 +113,29 @@ fn findings_match_the_command_line() {
     assert_eq!(client.stop(), Some(0));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn files_below_a_folder_that_is_not_text_are_checked() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let dir = project(&[]);
+    let folder = dir
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"folder\xe9 \xff"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut client = Client::start(&folder, &modern());
+    for (name, text) in &SAMPLES[..4] {
+        let path = folder.join(name);
+        std::fs::write(&path, text).unwrap();
+        client.open(&path, text);
+        let found = from_server(&client.published(&path, 1));
+        assert!(!found.is_empty(), "{name}");
+        assert_eq!(found, from_cli(&folder, name), "{name}");
+    }
+    let edits = client.format(&folder.join("a.py")).unwrap();
+    assert!(!edits.as_array().unwrap().is_empty(), "{edits}");
+    assert_eq!(client.stop(), Some(0));
+}
+
 #[test]
 fn an_unsaved_buffer_is_what_gets_checked() {
     let dir = project(&[("a.py", "x = 1\n"), ("b.ts", "let a = 1;\nexport { a };\n")]);

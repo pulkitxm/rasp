@@ -1,7 +1,8 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use lsp_types::{DiagnosticSeverity, DiagnosticTag, NumberOrString};
 use serde::Deserialize;
@@ -64,6 +65,11 @@ impl Found {
             ..unchecked(reason)
         }
     }
+}
+
+fn is_shown(path: &Path, names: &[PathBuf]) -> bool {
+    let is_shown_as = |name: &PathBuf| matches!(name.to_string_lossy(), Cow::Owned(shown) if path == Path::new(&shown));
+    rasp_write::is_named(path, names) || names.iter().any(is_shown_as)
 }
 
 fn skipped(kind: Kind, state: State, names: &[PathBuf]) -> Vec<String> {
@@ -240,7 +246,7 @@ impl Analysis {
                 .unwrap_or_default();
             let is_here = match &last {
                 Some((path, is_here)) if *path == diagnostic.path => *is_here,
-                _ => rasp_write::is_named(&document.root.join(&diagnostic.path), names),
+                _ => is_shown(&document.root.join(&diagnostic.path), names),
             };
             last = Some((diagnostic.path.clone(), is_here));
             found.push(if is_here {
@@ -325,7 +331,7 @@ impl Page<'_> {
 
     fn locate(&self, diagnostic: Diagnostic, detail: Detail) -> Found {
         let severity = severity(&diagnostic);
-        let is_notebook = std::path::Path::new(&diagnostic.path)
+        let is_notebook = Path::new(&diagnostic.path)
             .extension()
             .is_some_and(|ext| ext == "ipynb");
         let is_python = diagnostic.rule.starts_with("ruff/");

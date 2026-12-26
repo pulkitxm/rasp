@@ -60,10 +60,29 @@ pub(crate) enum Source {
     Disk,
 }
 
+#[cfg(unix)]
+mod bytes {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+    use std::path::{Path, PathBuf};
+
+    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
+        path.as_os_str().as_bytes().serialize(to)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<PathBuf, D::Error> {
+        Ok(OsString::from_vec(Vec::deserialize(from)?).into())
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Job {
+    #[cfg_attr(unix, serde(with = "bytes"))]
     pub(crate) folder: PathBuf,
     pub(crate) inside: bool,
+    #[cfg_attr(unix, serde(with = "bytes"))]
     pub(crate) file: PathBuf,
     pub(crate) text: String,
     pub(crate) source: Source,

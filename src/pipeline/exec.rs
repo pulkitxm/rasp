@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read as _;
@@ -90,6 +91,7 @@ fn drain(receiver: &mpsc::Receiver<Vec<u8>>, bytes: &mut Vec<u8>, quiet: Duratio
 }
 
 fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Result<Captured> {
+    let program = command.get_program().to_owned();
     let own = ends_what_it_started
         .then(|| crate::child::in_own_session(&command))
         .flatten();
@@ -101,7 +103,8 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
         .stdin(std::process::Stdio::null())
         .stdout(writer.try_clone()?)
         .stderr(writer);
-    let mut child = Session::start(&mut command, is_own).context("cannot start the task")?;
+    let mut child = Session::start(&mut command, is_own)
+        .with_context(|| format!("cannot start the task with {}", program.display()))?;
     drop(command);
     let (sender, receiver) = mpsc::channel::<Vec<u8>>();
     drop(std::thread::spawn(move || {
@@ -493,10 +496,11 @@ impl Rebase {
         if let Some(relative) = crate::engine::plain_below(root, resolved) {
             return relative.replace('\\', "/");
         }
-        resolved.strip_prefix(root).map_or_else(
-            |_| path.replace('\\', "/"),
-            |relative| relative.to_string_lossy().replace('\\', "/"),
-        )
+        let relative = resolved.strip_prefix(&root).ok().map(Path::to_string_lossy);
+        relative
+            .or_else(|| crate::engine::below_shown(root, resolved))
+            .unwrap_or(Cow::Borrowed(path))
+            .replace('\\', "/")
     }
 }
 

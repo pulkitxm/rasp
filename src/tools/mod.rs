@@ -403,6 +403,7 @@ fn run_tool_with(
     crate::child::output(&mut command, stdin, limits)
         .map_err(|error| crate::child::blame(error, tool.name, &binary))
         .map_err(|error| tool.without_loader(&binary, error))
+        .and_then(|output| tool.started(output))
 }
 
 fn tool_command(

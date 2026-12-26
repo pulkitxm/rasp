@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use anyhow::{Result, bail};
 use rayon::prelude::*;
@@ -260,6 +261,38 @@ fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
         .collect())
 }
 
+fn run_mago(
+    mut args: Vec<String>,
+    names: &[String],
+    dir: &Path,
+    limits: crate::child::Limits,
+) -> Result<Output> {
+    args.extend(names.iter().cloned());
+    if dir.to_str().is_some() {
+        return run_tool(&MAGO, &args, None, Some(dir), limits);
+    }
+    let copy = crate::child::private_temp_folder()?;
+    let copied = std::fs::canonicalize(copy.path())?;
+    for name in names
+        .iter()
+        .map(String::as_str)
+        .chain(CONFIG_NAMES)
+        .chain(["composer.json"])
+    {
+        let source = dir.join(name);
+        if source.is_file() {
+            let target = copied.join(name);
+            std::fs::create_dir_all(target.parent().unwrap_or(&copied))?;
+            _ = std::fs::copy(source, target)?;
+        }
+    }
+    let mut output = run_tool(&MAGO, &args, None, Some(&copied), limits)?;
+    output.stdout = String::from_utf8_lossy(&output.stdout)
+        .replace(&format!("{}/", copied.display()), "")
+        .into_bytes();
+    Ok(output)
+}
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed = Fixed::default();
     for (dir, paths) in grouped(root, files) {
@@ -287,7 +320,6 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
             "--only".to_owned(),
             rules.join(","),
         ]);
-        args.extend(chunk.iter().cloned());
         let texts: Texts = chunk
             .iter()
             .filter_map(|file| {
@@ -297,14 +329,14 @@ fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
             })
             .collect();
         let limits = crate::child::Limits::per_file(chunk.len());
-        let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+        let output = run_mago(args, chunk, dir, limits)?;
         if output.status.success() && output.stdout.trim_ascii().is_empty() {
             continue;
         }
         let Ok(offered) = serde_json::from_slice(&output.stdout) else {
             bail!("mago lint failed: {}", super::reason(&output));
         };
-        let offers = corrected(offered, texts);
+        let offers = corrected(dir, offered, texts);
         let broken = unparsed(&offers)?;
         let mut sound = Vec::with_capacity(offers.len());
         for (index, fix) in offers.into_iter().enumerate() {
@@ -399,17 +431,17 @@ fn accept((problems, chosen): &mut (usize, Vec<Edit>), text: &[u8], offered: Vec
     }
 }
 
-fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
+fn corrected(dir: &Path, offered: Offered, texts: Texts) -> Vec<Corrected> {
     let unparsed: BTreeSet<PathBuf> = offered
         .issues
         .iter()
         .filter(|issue| UNREADABLE.contains(&issue.code.as_str()))
         .flat_map(|issue| &issue.annotations)
-        .filter_map(|found| std::fs::canonicalize(&found.span.file_id.path).ok())
+        .filter_map(|found| std::fs::canonicalize(dir.join(&found.span.file_id.path)).ok())
         .collect();
     let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
     for (source, edits) in offered.issues.into_iter().flat_map(|issue| issue.edits) {
-        let Ok(path) = std::fs::canonicalize(&source.path) else {
+        let Ok(path) = std::fs::canonicalize(dir.join(&source.path)) else {
             continue;
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
@@ -501,9 +533,8 @@ fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
 fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
-    args.extend(names.iter().cloned());
     let limits = crate::child::Limits::per_batch(names.len());
-    let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+    let output = run_mago(args, names, dir, limits)?;
     if output.status.code().is_none() {
         return Err(Crashed(super::reason(&output)).into());
     }

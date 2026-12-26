@@ -18,7 +18,7 @@ python3 "$root/scripts/check-package-licenses.py" "$work/aur/usr/share/licenses/
   cd "$work/src"
   PREFIX="$work/brew" ruby -r fileutils -e '
     class Formula
-      def self.method_missing(*, **) = nil
+      def self.method_missing(name, *given, **) = (@given ||= {})[name] = given
       def self.respond_to_missing?(*) = true
       def self.test(*) = nil
     end
@@ -30,6 +30,8 @@ python3 "$root/scripts/check-package-licenses.py" "$work/aur/usr/share/licenses/
       end
     end
     load ARGV.fetch(0)
+    given = Rasp.instance_variable_get(:@given)
+    abort "check-recipes: the formula has to name its version" unless given[:version] == ["@VERSION@"]
     formula = Rasp.new
     formula.define_singleton_method(:prefix) { Keg.new(ENV.fetch("PREFIX")) }
     formula.define_singleton_method(:bin) { Keg.new(File.join(ENV.fetch("PREFIX"), "bin")) }
