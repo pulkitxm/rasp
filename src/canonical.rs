@@ -1,5 +1,6 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::Context as _;
 
@@ -21,6 +22,36 @@ pub(crate) fn named(path: &Path) -> anyhow::Result<PathBuf> {
         Some(folder.canonicalize().ok()?.join(rest))
     });
     Ok(real.unwrap_or(full))
+}
+
+pub(crate) fn spelled(path: &Path) -> Cow<'_, Path> {
+    if cfg!(windows) {
+        spelled_like(path, |path| path.canonicalize().ok())
+    } else {
+        Cow::Borrowed(path)
+    }
+}
+
+fn spelled_like(path: &Path, real: impl Fn(&Path) -> Option<PathBuf>) -> Cow<'_, Path> {
+    if real(path).is_some_and(|real| real.ends_with(path)) {
+        return Cow::Borrowed(path);
+    }
+    let mut spelled = PathBuf::new();
+    for part in path.components() {
+        spelled.push(part);
+        let found = real(&spelled);
+        let found = found.as_deref().and_then(Path::file_name);
+        if let (Component::Normal(typed), Some(found)) = (part, found)
+            && typed.to_string_lossy().to_lowercase() == found.to_string_lossy().to_lowercase()
+        {
+            spelled.set_file_name(found);
+        }
+    }
+    if spelled.components().eq(path.components()) {
+        Cow::Borrowed(path)
+    } else {
+        Cow::Owned(spelled)
+    }
 }
 
 pub(crate) fn as_written(root: &Path, path: &Path) -> anyhow::Result<PathBuf> {
@@ -84,9 +115,39 @@ impl Canonical {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
-    use super::Canonical;
+    use super::{Canonical, spelled_like};
+
+    #[test]
+    fn a_path_in_another_case_gets_the_names_on_the_disk() {
+        let on_disk = |path: &Path| {
+            let typed = path.to_str()?.replace('\\', "/").to_lowercase();
+            let real = match typed.trim_start_matches("./").trim_end_matches('/') {
+                "src" => "/shop/Src",
+                "src/made" => "/shop/Src/Made",
+                "src/made/b.ts" => "/shop/Src/Made/B.ts",
+                "src/link" => "/shop/Other",
+                "src/link/a.ts" => "/shop/Other/a.ts",
+                "." | "" => "/shop",
+                _ => return None,
+            };
+            Some(PathBuf::from(real))
+        };
+        for (typed, wanted) in [
+            ("src", "Src"),
+            ("./SRC/", "./Src"),
+            ("src/made/b.ts", "Src/Made/B.ts"),
+            ("Src/Made/B.ts", "Src/Made/B.ts"),
+            ("src/link", "Src/link"),
+            ("src/Link/A.ts", "Src/Link/a.ts"),
+            ("src/new.ts", "Src/new.ts"),
+            ("-", "-"),
+            (".", "."),
+        ] {
+            assert_eq!(spelled_like(Path::new(typed), on_disk), Path::new(wanted));
+        }
+    }
 
     fn assert_matches(paths: &[PathBuf]) {
         let mut canonical = Canonical::default();

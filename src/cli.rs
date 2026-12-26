@@ -893,7 +893,7 @@ fn scope(
         .iter()
         .map(|p| {
             canonical
-                .path(&cwd.join(p))
+                .path(&cwd.join(crate::canonical::spelled(p)))
                 .with_context(|| format!("no such path {}", p.display()))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -1415,6 +1415,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     };
     oxlint::register_barrier_before_threads();
     refuse_names_like_options(&raw)?;
+    let raw = with_real_names(raw);
     let setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
@@ -1700,6 +1701,24 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
                 target
             } else {
                 target.components().collect()
+            }
+        })
+        .collect()
+}
+
+fn with_real_names(args: Vec<OsString>) -> Vec<OsString> {
+    if !cfg!(windows) {
+        return args;
+    }
+    let mut names = names_and_options(&args).0.into_iter().peekable();
+    args.iter()
+        .map(|arg| {
+            if names.next_if(|name| std::ptr::eq(*name, arg)).is_some() {
+                crate::canonical::spelled(Path::new(arg))
+                    .into_owned()
+                    .into()
+            } else {
+                arg.clone()
             }
         })
         .collect()
@@ -3428,6 +3447,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (flags, mut rest) = web_flags(raw)?;
     let has_dash = rest.iter().any(|arg| arg == "-");
     ruff_flags(&flags, &mut rest);
+    let rest = with_real_names(rest);
     refuse_special(&named(&rest, &crate::canonical::working_folder()?))?;
     let setup = match again::format(&command, rest.clone(), &flags)? {
         ControlFlow::Break(code) => return Ok(code),
