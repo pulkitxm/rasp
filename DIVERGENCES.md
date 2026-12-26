@@ -3044,6 +3044,10 @@ Prettier prints the following, rasp keeps the source:
 
 Prettier 3.10.3 writes a real line break in its place. Its next run reads the second line as a quote, and both definitions are lost. rasp keeps `&#10;`.
 
+## Java: a file that google-java-format never stops changing stays as written
+
+google-java-format 2.0.0 adds one more `<p>` to some Javadoc comments every time it runs. When its output still changes after 16 runs, rasp leaves the file as it was and names it in a warning.
+
 ## GraphQL: a text value keeps the spaces at its ends
 
 In a `"""` string, GraphQL drops the common indentation and the blank lines at both ends. Other spaces at the start and at the end of a line are part of the value. Prettier 3.10.3 removes them, which changes what a query or a default value sends.
