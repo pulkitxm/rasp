@@ -94,7 +94,8 @@ jobs:
   <p>
     This adds two hooks to <code>rasp.toml</code> and installs them. To import
     the CI and install the hooks in one go, run{" "}
-    <code>rasp init --local-ci</code>.
+    <code>rasp init --local-ci</code>. It does not work together with{" "}
+    <code>--ci</code>.
   </p>
   <ul>
     <li>
@@ -167,7 +168,8 @@ jobs:
     <a href="/docs/commands/mcp/">
       <code>rasp mcp</code>
     </a>
-    . See <a href="/docs/agents/#local-ci">Coding agents</a>.
+    . For a task that failed, the tool returns the findings and the end of the
+    output. See <a href="/docs/agents/#local-ci">Coding agents</a>.
   </p>
 
   <h2>What is imported</h2>
@@ -184,10 +186,10 @@ jobs:
           <code>.github/workflows/*.yml</code>
         </td>
         <td>
-          Each job of a workflow that runs on a push or a pull request, with its{" "}
-          <code>needs</code>, <code>env</code>, <code>working-directory</code>,{" "}
-          <code>shell</code> and <code>if</code>. Local composite actions and
-          local reusable workflows are read too.
+          Each job of a workflow that runs on a push, a pull request or a merge
+          queue, with its <code>if</code>, <code>needs</code>, <code>env</code>,{" "}
+          <code>working-directory</code> and <code>shell</code>. Local composite
+          actions and local reusable workflows are read too.
         </td>
       </tr>
       <tr>
@@ -212,6 +214,8 @@ jobs:
           <code>build</code>, <code>fmt-check</code> and names built from them.
           The task calls <code>make lint</code>, so the recipe stays where it
           is. Read only when there is no hosted CI, or with <code>--from</code>.
+          Without <code>--from</code>, only the first file in this order that
+          has such a target is imported.
         </td>
       </tr>
     </tbody>
@@ -230,7 +234,8 @@ jobs:
     </li>
     <li>
       A matrix becomes one task for each combination that runs something
-      different, up to 8. Combinations that differ only in the machine or the
+      different. With more than 8 of them only the first is imported, and the
+      import says so. Combinations that differ only in the machine or the
       installed version run once.
     </li>
     <li>
@@ -278,6 +283,7 @@ jobs:
       It uses an action rasp does not know, or a workflow from another
       repository.
     </li>
+    <li>It reports to a service, such as Codecov, SonarQube or Slack.</li>
   </ul>
   <p>
     A job is written as a task but kept out of the pipeline when it needs a
@@ -394,8 +400,9 @@ export GITHUB_TOKEN=...`}</code></pre>
       pre-push hook runs only what changed.
     </li>
     <li>
-      When the status cannot be read, anything in it does not fit, or{" "}
-      <code>args</code> names another <code>--config</code>, the action runs the
+      When the status cannot be read, anything in it does not fit,{" "}
+      <code>args</code> names another <code>--config</code> or{" "}
+      <code>pipeline</code> is not <code>ci</code>, the action runs the
       pipeline.
     </li>
   </ul>

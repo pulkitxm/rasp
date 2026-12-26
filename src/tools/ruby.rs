@@ -1136,7 +1136,10 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Correcte
     if output == text {
         return Ok(None);
     }
+    let made = outcome.offenses.iter();
+    let made = made.filter(|offense| offense.status == Status::Corrected);
     Ok(Some(Corrected {
+        problems: made.count(),
         path: file.to_path_buf(),
         before: text.into_bytes(),
         after: output.into_bytes(),

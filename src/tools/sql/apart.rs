@@ -144,6 +144,7 @@ pub(super) enum Reply {
     Fixed {
         text: String,
         later: Option<String>,
+        problems: usize,
     },
     Settled(Settled),
     Unparsed(String),

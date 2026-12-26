@@ -878,6 +878,17 @@ fn manual_run_with_all_files_and_skip_conditions() {
     assert!(none.stderr.is_empty(), "{}", text(&none.stderr));
 }
 
+#[test]
+fn a_name_that_is_no_git_hook_is_refused() {
+    let dir = repo("");
+    for name in ["foo", "precommit", "pre_commit"] {
+        let out = rasp(dir.path(), &["hooks", "run", name]);
+        let told = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{name}: {told}");
+        assert!(told.contains(name) && told.contains("pre-commit"), "{told}");
+    }
+}
+
 fn migrate(dir: &Path, extra: &[&str]) -> (String, String) {
     let mut args = vec!["hooks", "migrate"];
     args.extend(extra);

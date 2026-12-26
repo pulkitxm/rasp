@@ -203,17 +203,22 @@ impl RunOptions {
     }
 }
 
-fn resolve_base(root: &Path, base: &str) -> String {
-    std::process::Command::new("git")
-        .args(["rev-parse", "--verify", "-q", &format!("{base}^{{commit}}")])
-        .current_dir(git_toplevel(root).unwrap_or_else(|_| root.to_path_buf()))
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map_or_else(
-            || base.to_owned(),
-            |out| String::from_utf8_lossy(&out.stdout).trim().to_owned(),
-        )
+fn resolve_base(root: &Path, base: &str) -> Result<String> {
+    let top = git_toplevel(root).unwrap_or_else(|_| root.to_path_buf());
+    let revisions = |args: &[&str]| {
+        crate::hooks::git::output(&top, &[&["rev-parse"], args].concat())
+            .ok()
+            .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+            .filter(|found| !found.is_empty())
+    };
+    if let Some(commit) = revisions(&["--verify", "-q", &format!("{base}^{{commit}}")]) {
+        return Ok(commit);
+    }
+    drop(
+        crate::selection::touched(&top, base)
+            .with_context(|| format!("cannot tell what changed since `{base}`"))?,
+    );
+    Ok(revisions(&["--revs-only", base]).unwrap_or_else(|| base.to_owned()))
 }
 
 fn inputs_for(node: &Node) -> Option<Vec<String>> {
@@ -236,11 +241,12 @@ struct Keys {
     keys: Vec<Option<String>>,
 }
 
-fn affected_base(graph: &Graph, loaded: &Loaded) -> Option<String> {
+fn affected_base(graph: &Graph, loaded: &Loaded) -> Result<Option<String>> {
     graph
         .affected
         .as_ref()
         .map(|scope| resolve_base(&loaded.root, &scope.base))
+        .transpose()
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -350,7 +356,7 @@ fn without_unreadable(key: Result<Option<String>>) -> Result<(Option<String>, Op
 }
 
 fn compute_keys(graph: &Graph, loaded: &Loaded, cache: &Cache) -> Result<Keys> {
-    let base = affected_base(graph, loaded);
+    let base = affected_base(graph, loaded)?;
     let ring = Keyring {
         graph,
         loaded,
@@ -1274,7 +1280,7 @@ pub(crate) fn execute(
         graph,
         loaded,
         cache: Cache::new(&loaded.root),
-        base: affected_base(graph, loaded),
+        base: affected_base(graph, loaded)?,
         use_cache: !options.no_cache,
         force: options.force,
         printer: Printer {

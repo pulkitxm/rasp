@@ -65,7 +65,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "<HOOK>",
-              text: "The hook name, such as `pre-commit` or `commit-msg`.",
+              text: "The hook name, such as `pre-commit` or `commit-msg`. A name that git does not know is an error with exit code `2`. A hook that git knows and `rasp.toml` does not set up does nothing and exits `0`.",
             },
             {
               flag: "[ARGS]...",
@@ -83,7 +83,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--json",
-              text: "Print `hooks_dir` and a `hooks` array with `hook`, `installed`, `parallel`, `fail_fast` and each command's `name`, `run`, `glob`, `exclude` and `root`.",
+              text: "Print `hooks_dir` and a `hooks` array with `hook`, `installed`, `parallel`, `fail_fast` and each command's `name`, `run`, `glob`, `exclude`, `shebang` and `root`.",
             },
           ],
         },
@@ -119,7 +119,7 @@ const guide: CommandGuide = {
       blocks: [
         "`rasp hooks run` prints to stderr. Sequential commands print their own output as they run. Parallel commands print their output together after they finish. A summary follows with `pass`, `fail`, `skip` or `stop` per command, the number of files that were staged again, and the total time:",
         {
-          code: "rasp hooks pre-commit\n> format\nformatted src/math.ts  +3 -1\n✓ formatted 1 file\nScanned 2 files in 17ms\n> check\n✓ no problems\nChecked 3 files in 20ms\n  pass format 104ms\n  pass check 62ms\n  restaged 1 fixed file\n  196ms",
+          code: "rasp hooks pre-commit\n> format\nformatted src/math.ts  +3 -1\n✓ formatted 1 file\nScanned 3 files in 17ms\n> check\n✓ no problems\nChecked 3 files in 20ms\n  pass format 104ms\n  pass check 62ms\n  restaged 1 fixed file\nRan 2 commands in 196ms",
         },
         "When a command fails and `fail_fast` is on, the commands after it show as `stop ... (not run after a failure)`.",
         {
