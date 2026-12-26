@@ -1372,6 +1372,7 @@ fn reaching_out(
     names: &[String],
 ) -> BTreeSet<PathBuf> {
     let files: Vec<PathBuf> = files.into_iter().collect();
+    let names = aho_corasick::AhoCorasick::new(names).ok();
     files
         .into_par_iter()
         .filter(|file| {
@@ -1379,7 +1380,7 @@ fn reaching_out(
             let depth = dirs.take_while(|dir| !separate.contains(*dir)).count();
             let above = "../".repeat(depth + 1);
             crate::skipped::text(file).is_some_and(|text| {
-                text.contains(&above) || names.iter().any(|name| text.contains(name))
+                text.contains(&above) || names.as_ref().is_none_or(|names| names.is_match(&text))
             })
         })
         .collect()
