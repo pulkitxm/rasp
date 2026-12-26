@@ -41,6 +41,7 @@ pub(super) fn run() -> Result<ExitCode> {
     if key != job.key {
         return print(&nothing(key)?);
     }
+    rasp_write::start_workers(None)?;
     let vendored = tree.home(request.root)?.config.files.vendored;
     let (entries, layout) = engine::project_entries(request.root, vendored);
     if layout.is_nested() {
