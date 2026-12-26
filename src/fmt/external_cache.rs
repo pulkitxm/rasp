@@ -3,6 +3,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use rayon::prelude::*;
+
 use super::stable::Settled;
 use crate::cache::{Later, Lookup, Pending, Quiet, ResultCache};
 use crate::config::{FmtConfig, Home};
@@ -88,10 +90,12 @@ impl Group {
     }
 }
 
-impl Drop for Group {
-    fn drop(&mut self) {
-        let waiting = std::mem::take(&mut self.waiting);
-        let waiting = waiting.into_inner().unwrap_or_else(PoisonError::into_inner);
+impl Group {
+    fn keep(&self) {
+        let waiting = {
+            let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+            std::mem::take(&mut *waiting)
+        };
         if waiting.is_empty() || !self.is_unchanged() {
             return;
         }
@@ -193,6 +197,10 @@ impl Caches {
             return Cached::Miss(None);
         };
         group.found(group.results.lookup_text(&key, text, &Settled::covers))
+    }
+
+    pub(super) fn keep(&self) {
+        self.open.par_iter().for_each(Group::keep);
     }
 
     pub(super) fn begin(&self, tool: Formatter, path: &Path) {
@@ -404,6 +412,7 @@ mod tests {
         during(&root);
         let text = std::fs::read_to_string(&path).unwrap();
         caches.store(formatter, &path, pending, &text, &Settled::Clean);
+        caches.keep();
         drop(caches);
         std::fs::write(&path, TEXT).unwrap();
         matches!(open().lookup(formatter, &path, file), Cached::Known(_))

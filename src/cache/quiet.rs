@@ -143,7 +143,7 @@ impl Quiet {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Later {
     since: i64,
     known: HashMap<PathBuf, bool>,

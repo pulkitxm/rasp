@@ -1041,6 +1041,7 @@ fn settle_external(
     };
     let settled = stable::resume(text, first, format)?;
     caches.store(tool, path, pending, text, &settled);
+    caches.keep();
     Ok(settled)
 }
 
@@ -1371,6 +1372,7 @@ pub(crate) fn run(
             .collect();
         (outcomes, batched)
     });
+    caches.keep();
     let mut outcomes = outcomes?;
     if files.iter().any(|file| settings_last::is_last(view, file)) {
         outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);

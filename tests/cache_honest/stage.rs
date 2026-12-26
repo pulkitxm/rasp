@@ -6,9 +6,8 @@ use std::time::{Duration, Instant};
 
 const TOOL: &str = r#"#!/bin/sh
 stop() {
-  if [ -e "$LOG/$1" ]; then
-    : > "$LOG/$1.reached"
-    while [ -e "$LOG/$1" ]; do sleep 0.01; done
+  if mv "$LOG/$1" "$LOG/$1.reached" 2> /dev/null; then
+    while [ -e "$LOG/$1.reached" ]; do sleep 0.01; done
   fi
 }
 "#;
@@ -87,6 +86,7 @@ impl Stage {
             .env("NO_COLOR", "1")
             .env("RASP_NO_DAEMON", "1")
             .env("RASP_CACHE_DIR", self.outside("cache"))
+            .env("RASP_PAUSE_SAVES", self.outside("log"))
             .env("HOME", self.outside("home"))
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("GITHUB_ACTIONS")
@@ -110,26 +110,39 @@ impl Stage {
     }
 
     pub(crate) fn while_it_runs(&self, args: &[&str], change: &str, back: &str) -> String {
-        for stop in ["before", "after"] {
+        self.between(["before", "after"], args, change, back)
+    }
+
+    pub(crate) fn between(
+        &self,
+        stops: [&str; 2],
+        args: &[&str],
+        change: &str,
+        back: &str,
+    ) -> String {
+        for stop in stops {
             fs::write(self.mark(stop), "").unwrap();
         }
         let mut child = self.command(args).spawn().unwrap();
-        for (stop, script) in [("before", change), ("after", back)] {
-            self.reached(&mut child, stop);
+        for (stop, script) in stops.into_iter().zip([change, back]) {
+            child = self.reached(child, stop);
             self.sh(script);
             fs::remove_file(self.mark(&format!("{stop}.reached"))).unwrap();
-            fs::remove_file(self.mark(stop)).unwrap();
         }
         said(&child.wait_with_output().unwrap())
     }
 
-    fn reached(&self, child: &mut Child, stop: &str) {
+    fn reached(&self, mut child: Child, stop: &str) -> Child {
         let end = Instant::now() + Duration::from_mins(1);
         while !self.mark(&format!("{stop}.reached")).exists() {
             assert!(Instant::now() < end, "it never came to {stop}");
-            assert!(child.try_wait().unwrap().is_none(), "it ended before {stop}");
+            if child.try_wait().unwrap().is_some() {
+                let output = child.wait_with_output().unwrap();
+                panic!("it ended before {stop}: {}", said(&output));
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
+        child
     }
 
     fn mark(&self, name: &str) -> PathBuf {
@@ -141,4 +154,8 @@ pub(crate) fn said(output: &Output) -> String {
     [&output.stdout, &output.stderr]
         .map(|text| String::from_utf8_lossy(text).into_owned())
         .concat()
+}
+
+pub(crate) fn settled() {
+    std::thread::sleep(Duration::from_millis(2300));
 }
