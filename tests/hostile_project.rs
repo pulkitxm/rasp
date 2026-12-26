@@ -583,6 +583,47 @@ fn names_and_texts_of_a_project_send_nothing_to_the_terminal() {
 }
 
 #[test]
+fn a_project_of_scripts_alone_sends_nothing_to_the_terminal() {
+    let title = "\u{1b}]0;PWNED\u{7}\u{1b}[2J\u{1b}[8m\u{1b}]8;;file:///etc\u{1b}\\";
+    let script = format!("debugger; // {title}\r\n// {title}\r\n");
+    let project = Project::new(&[(&format!("a{}.ts", "\u{1b}[2J"), &script)]);
+    for format in [
+        "default",
+        "full",
+        "grouped",
+        "agent",
+        "stylish",
+        "checkstyle",
+        "junit",
+        "unix",
+        "azure",
+    ] {
+        for is_painted in [false, true] {
+            let mut command = project.command(&["lint", "--format", format]);
+            if is_painted {
+                _ = command.env("FORCE_COLOR", "1").env("FORCE_HYPERLINK", "1");
+            }
+            let output = command.output().unwrap();
+            let text = said(&output);
+            for part in [
+                "\u{7}",
+                "\u{1b}]0",
+                "\u{1b}[2J",
+                "\u{1b}[8m",
+                "\u{1b}]8;;file:",
+            ] {
+                assert!(!text.contains(part), "{format}: {text:?}");
+            }
+            assert!(!text.contains("\\x0D"), "{format}: {text:?}");
+            assert!(text.contains("no-debugger"), "{format}: {text:?}");
+        }
+    }
+    let mut painted = project.command(&["lint", "--format", "default"]);
+    let painted = painted.env("FORCE_COLOR", "1").output().unwrap();
+    assert!(said(&painted).contains("\u{1b}[0m"), "{painted:?}");
+}
+
+#[test]
 fn an_imported_workflow_sends_nothing_to_the_terminal() {
     let clear = "\\e[2J";
     let workflow = format!(

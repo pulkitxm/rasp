@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Style {
@@ -98,6 +98,64 @@ pub(crate) fn visible_but_painted(text: &str) -> String {
     }
     shown.push_str(&visible_lines(rest));
     shown
+}
+
+fn paint_length(after: &str) -> Option<usize> {
+    const LINK: &str = "\u{1b}]8;;";
+    const END: &str = "\u{1b}\\";
+    if let Some(link) = after.strip_prefix(LINK) {
+        let address = link.get(..link.find(char::is_control)?)?;
+        let is_known = address.is_empty()
+            || ["https://", "http://"]
+                .iter()
+                .any(|start| address.starts_with(start));
+        let is_whole = link.get(address.len()..)?.starts_with(END);
+        return (is_known && is_whole).then_some(LINK.len() + address.len() + END.len());
+    }
+    let numbers = after.strip_prefix("\u{1b}[")?;
+    let numbers = numbers.get(..numbers.find(|c: char| !c.is_ascii_digit() && c != ';')?)?;
+    let end = "\u{1b}[".len() + numbers.len() + 1;
+    let is_paint = after.get(..end)?.ends_with('m');
+    let mut each = numbers.split(';');
+    while let Some(number) = each.next() {
+        match number.parse::<u8>().ok()? {
+            38 if each.next() == Some("2") => _ = each.nth(2)?,
+            0..=4 | 22..=24 | 30..=37 | 39 | 90..=97 => {}
+            _ => return None,
+        }
+    }
+    is_paint.then_some(end)
+}
+
+pub(crate) struct Painted<W>(pub(crate) W);
+
+impl<W: Write> Write for Painted<W> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if is_plain(bytes) {
+            self.0.write_all(bytes)?;
+            return Ok(bytes.len());
+        }
+        let text = String::from_utf8_lossy(bytes);
+        let mut rest = &*text;
+        while let Some(at) = rest.find('\u{1b}') {
+            let (before, after) = rest.split_at(at);
+            self.0.write_all(visible_lines(before).as_bytes())?;
+            let paint = paint_length(after);
+            let (kept, left) = after.split_at(paint.unwrap_or(1));
+            if paint.is_some() {
+                self.0.write_all(kept.as_bytes())?;
+            } else {
+                self.0.write_all(visible_lines(kept).as_bytes())?;
+            }
+            rest = left;
+        }
+        self.0.write_all(visible_lines(rest).as_bytes())?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
 }
 
 const fn marks(word: [u8; 8]) -> u64 {
