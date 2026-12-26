@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use serde_json::Value as Json;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
@@ -100,14 +100,20 @@ pub(crate) fn matcher(patterns: &[String]) -> Result<(GlobSet, GlobSet)> {
         let (negated, body) = pattern
             .strip_prefix('!')
             .map_or((false, pattern.as_str()), |rest| (true, rest));
-        let glob = GlobBuilder::new(&normalize(body))
-            .literal_separator(true)
-            .build()
-            .with_context(|| format!("bad workspace pattern `{pattern}`"))?;
-        if negated {
-            _ = exclude.add(glob);
-        } else {
-            _ = include.add(glob);
+        let body = normalize(body);
+        for body in [Some(body.as_str()), body.strip_suffix("/**")]
+            .into_iter()
+            .flatten()
+        {
+            let glob = GlobBuilder::new(body)
+                .literal_separator(true)
+                .build()
+                .with_context(|| format!("bad workspace pattern `{pattern}`"))?;
+            if negated {
+                _ = exclude.add(glob);
+            } else {
+                _ = include.add(glob);
+            }
         }
     }
     Ok((include.build()?, exclude.build()?))
@@ -148,6 +154,37 @@ fn is_below_the_root(path: &str) -> bool {
         .all(|part| matches!(part, std::path::Component::Normal(_)))
 }
 
+fn hidden_starts(root: &Path, pattern: &str) -> Vec<String> {
+    let pattern = normalize(pattern);
+    let fixed: Vec<&str> = pattern
+        .split('/')
+        .take_while(|part| !part.contains(['*', '?', '[', '{', '!']))
+        .collect();
+    let is_hidden = fixed
+        .iter()
+        .any(|part| part.starts_with('.') && *part != "..");
+    let Some(next) = pattern.split('/').nth(fixed.len()) else {
+        return Vec::new();
+    };
+    if fixed.contains(&"..") {
+        return Vec::new();
+    }
+    if is_hidden {
+        return vec![fixed.join("/")];
+    }
+    let Some(names) = Glob::new(next).ok().filter(|_| next.starts_with('.')) else {
+        return Vec::new();
+    };
+    let names = names.compile_matcher();
+    std::fs::read_dir(root.join(fixed.join("/")))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| names.is_match(name) && name != ".git")
+        .map(|name| [&fixed[..], &[name.as_str()]].concat().join("/"))
+        .collect()
+}
+
 pub(crate) fn expand(root: &Path, patterns: &[String], manifest: &str) -> Result<Vec<String>> {
     let (include, exclude) = matcher(patterns)?;
     let mut found = Vec::new();
@@ -155,13 +192,19 @@ pub(crate) fn expand(root: &Path, patterns: &[String], manifest: &str) -> Result
         found.push(String::new());
     }
     let mut walker = ignore::WalkBuilder::new(root);
+    for folder in patterns.iter().flat_map(|p| hidden_starts(root, p)) {
+        _ = walker.add(root.join(folder));
+    }
     _ = walker
         .hidden(true)
         .parents(true)
         .max_depth(depth(patterns))
-        .filter_entry(|entry| entry.file_name() != "node_modules" && entry.file_name() != "target");
+        .filter_entry(|entry| {
+            entry.file_name() != "node_modules"
+                && !(entry.file_name() == "target" && entry.path().join("CACHEDIR.TAG").is_file())
+        });
     for entry in walker.build().filter_map(Result::ok) {
-        if !entry.file_type().is_some_and(|t| t.is_dir()) || entry.depth() == 0 {
+        if !entry.file_type().is_some_and(|t| t.is_dir()) || entry.path() == root {
             continue;
         }
         let rel = relative(root, entry.path());

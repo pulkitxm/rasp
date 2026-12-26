@@ -142,3 +142,34 @@ fn a_config_at_the_root_affects_every_package() {
         std::fs::remove_file(root.join(config)).unwrap();
     }
 }
+
+#[test]
+fn a_pattern_finds_what_the_package_managers_find() {
+    let dir = repo(&[
+        (
+            "pnpm-workspace.yaml",
+            "packages:\n  - 'play/**'\n  - '.github/actions/*'\n  - 'tools/*'\n  - 'samples/.*/*'\n  - '!play/old/**'\n",
+        ),
+        ("package.json", r#"{"name": "root"}"#),
+        ("play/package.json", r#"{"name": "play"}"#),
+        ("play/a/b/package.json", r#"{"name": "b"}"#),
+        ("play/.cache/package.json", r#"{"name": "hidden"}"#),
+        ("play/old/package.json", r#"{"name": "old"}"#),
+        ("play/old/c/package.json", r#"{"name": "c"}"#),
+        (".github/actions/look/package.json", r#"{"name": "look"}"#),
+        ("tools/target/package.json", r#"{"name": "target"}"#),
+        ("samples/.test/one/package.json", r#"{"name": "one"}"#),
+        ("samples/two/three/package.json", r#"{"name": "three"}"#),
+    ]);
+    let found = graph(dir.path(), &[]);
+    assert_eq!(
+        paths(&found),
+        [
+            ".github/actions/look",
+            "play",
+            "play/a/b",
+            "samples/.test/one",
+            "tools/target"
+        ]
+    );
+}
