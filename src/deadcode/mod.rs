@@ -260,9 +260,9 @@ fn read_all(args: &DeadcodeArgs, target: &Target, paths: &[PathBuf], cwd: &Path)
         Lang::Js => drop(analyze_js(args, target)?),
         #[cfg(feature = "python")]
         Lang::Python => drop(analyze_python(args, target, paths, cwd)),
-        Lang::Rust => drop(rust::analyze(&target.root, cwd)?),
+        Lang::Rust => {}
         #[cfg(not(all(feature = "js", feature = "python")))]
-        _ => _ = paths,
+        _ => _ = (args, paths, cwd),
     }
     Ok(())
 }
