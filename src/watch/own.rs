@@ -264,7 +264,11 @@ mod tests {
                     } else {
                         (BTreeSet::new(), files.clone())
                     };
-                    Some(Untouched { later, by_git })
+                    Some(Untouched {
+                        later,
+                        by_git,
+                        ..Untouched::default()
+                    })
                 },
             );
             let mut own = Own::default();
@@ -332,6 +336,7 @@ mod tests {
                     Some(Untouched {
                         later: left.clone(),
                         by_git: BTreeSet::new(),
+                        ..Untouched::default()
                     })
                 },
             );
