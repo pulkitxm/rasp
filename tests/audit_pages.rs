@@ -1124,7 +1124,7 @@ fn a_crash_handler_that_writes_after_chrome_leaves_no_folder() {
 
 #[test]
 fn a_temporary_folder_that_is_missing_does_not_stop_the_audit() {
-    let site = Site::new(ONE, &[]);
+    let site = Site::new(ONE, &["/about/"]);
     let missing = site.root().join("missing").display().to_string();
     let output = site.run_with(
         &["audit", "web", "--chrome", "fake-chrome", "--no-static"],
