@@ -91,6 +91,13 @@ fn dart_that_prints_no_report_is_told() {
 }
 
 #[test]
+fn google_java_format_that_prints_something_is_told() {
+    let project = project(&[("Main.java", b"class Main {}\n")]);
+    stand_in(&project, "google-java-format", "echo 'this is no result'");
+    assert_refused(&rasp(&project, &["fmt", "--check"]), "google-java-format");
+}
+
+#[test]
 fn a_source_with_a_zero_byte_is_named() {
     let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
     for command in ["check", "spell"] {

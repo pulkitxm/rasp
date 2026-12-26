@@ -583,7 +583,14 @@ fn format_chunk(
         crate::child::Limits::per_batch(relative.len()),
     )?;
     if output.status.success() {
-        return Ok(Some(HashMap::new()));
+        let printed = String::from_utf8_lossy(&output.stdout);
+        let Some(line) = printed.lines().find(|line| !line.trim().is_empty()) else {
+            return Ok(Some(HashMap::new()));
+        };
+        let told = format!("google-java-format printed something unexpected: {line}");
+        return Ok(Some(
+            (0..relative.len()).map(|at| (at, told.clone())).collect(),
+        ));
     }
     Ok(attribute(
         &String::from_utf8_lossy(&output.stderr),
