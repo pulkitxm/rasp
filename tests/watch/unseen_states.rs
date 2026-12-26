@@ -255,3 +255,11 @@ fn a_folder_that_was_only_there_while_a_linter_read_it() {
     let away = "mkdir late; echo found > late/lib.sh";
     while_nobody_looks(&[], 0, away, "rm -r late");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_that_was_away_while_events_were_lost() {
+    let files = [("sub/lib.sh", "found\n"), (".gitignore", "noise*\n")];
+    let away = "for i in $(seq 9000); do echo > noise1; echo > noise2; done; mv sub ../sub";
+    while_nobody_looks(&files, 1, away, "mv ../sub sub");
+}

@@ -664,15 +664,14 @@ impl<'a> Session<'a> {
             self.dead_links.clear();
         }
         let is_awaited = !delta.is_only_unseen() || !gone.is_empty() || is_revived;
-        let doubts_everything = self.limit_looks_again(&mut delta, is_awaited);
-        if !is_awaited && delta.is_empty() {
+        let doubts_everything = self.limit_looks_again(&mut delta, is_awaited, batch.lost);
+        if !is_awaited && delta.is_empty() && !doubts_everything {
             return Ok(());
         }
         if let Some(running) = &self.running {
             running.give_way();
         }
-        if batch.lost
-            || doubts_everything
+        if doubts_everything
             || is_revived
             || (self.findings.has_unchecked_projects()
                 && delta
@@ -760,7 +759,12 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn limit_looks_again(&mut self, delta: &mut Delta, something_changed: bool) -> bool {
+    fn limit_looks_again(
+        &mut self,
+        delta: &mut Delta,
+        something_changed: bool,
+        lost: bool,
+    ) -> bool {
         if something_changed {
             self.looks_again.clear();
         }
@@ -774,6 +778,10 @@ impl<'a> Session<'a> {
         });
         let passed_folders = self.tree.take_passed_folders();
         !passed_folders.is_disjoint(&delta.unseen)
+            || (lost
+                && (something_changed
+                    || !delta.unseen.is_empty()
+                    || self.may_look_again_at(self.tree.root.clone())))
     }
 
     fn may_look_again_at(&mut self, path: PathBuf) -> bool {
