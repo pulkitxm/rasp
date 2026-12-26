@@ -83,3 +83,11 @@ fn an_await_of_a_plain_value_still_waits() {
         "export const a = async (x) => { await x; };\n"
     );
 }
+
+#[test]
+fn a_single_promise_is_awaited_as_a_whole() {
+    assert_eq!(
+        fixed("export const a = async (c, p, q) => { await Promise.all([c ? p : q]); };\n"),
+        "export const a = async (c, p, q) => { await (c ? p : q); };\n"
+    );
+}
