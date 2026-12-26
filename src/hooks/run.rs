@@ -1455,8 +1455,7 @@ mod tests {
 
     #[test]
     fn a_long_list_is_split_and_what_the_shell_or_a_file_name_says_stays() {
-        let names: Vec<String> = (0..git::LONGEST_COMMAND)
-            .step_by(10)
+        let names: Vec<String> = (0..12_000)
             .map(|index| format!("'{{1}} {index:07}'"))
             .collect();
         let lists = BTreeMap::from([("staged_files", names.clone())]);
