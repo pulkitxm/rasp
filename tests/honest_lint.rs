@@ -203,6 +203,32 @@ fn a_go_module_without_its_downloads_is_skipped_and_named() {
 }
 
 #[test]
+fn a_go_file_that_waits_for_a_download_still_gets_the_checks_without_types() {
+    let project = modules(&["app", "away"]);
+    let text = "package away\n\nfunc F(x int) {\n\tx = x\n}\n";
+    std::fs::write(project.root.join("away/assign.go"), text).unwrap();
+    std::fs::write(
+        project.root.join("away/broken.go"),
+        "package away\n\nfunc {\n",
+    )
+    .unwrap();
+    let go = project.tool("go", FAKE_GO);
+    let ran = project.lint(Some(("RASP_GO", &go)));
+    assert_eq!(
+        ran.rules(),
+        ["govet/printf", "govet/assign", "govet/compile"],
+        "{}",
+        ran.text
+    );
+    let wait = "waiting for `go mod download`";
+    assert_eq!(
+        ran.skipped(),
+        ["away/assign.go", "away/broken.go", "away/main.go"].map(|name| (name, wait))
+    );
+    assert_eq!(ran.code, Some(1), "{}", ran.text);
+}
+
+#[test]
 fn a_go_mod_without_a_module_line_only_skips_its_files() {
     let project = modules(&["app", "fence"]);
     let go = project.tool("go", FAKE_GO);

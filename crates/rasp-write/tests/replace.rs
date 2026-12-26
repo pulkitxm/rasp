@@ -57,13 +57,15 @@ fn a_file_with_a_very_long_path_is_created_and_saved() {
 }
 
 #[test]
-fn a_second_hard_link_keeps_the_old_text() {
+fn only_a_name_that_gets_a_file_of_its_own_leaves_a_hard_link() {
     let (directory, path) = file("a.txt");
     let link = directory.path().join("b.txt");
     fs::hard_link(&path, &link).unwrap();
-    rasp_write::replace(&path, "new").unwrap();
+    rasp_write::replace(&path, "both").unwrap();
+    assert_eq!(fs::read_to_string(&link).unwrap(), "both");
+    rasp_write::replace_this_name(&path, "new").unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
-    assert_eq!(fs::read_to_string(&link).unwrap(), "a long original text");
+    assert_eq!(fs::read_to_string(&link).unwrap(), "both");
     assert_eq!(names(directory.path()), ["a.txt", "b.txt"]);
 }
 
@@ -420,6 +422,25 @@ fn a_file_moves_only_to_a_free_name() {
     assert_eq!(fs::read_to_string(&other).unwrap(), "taken");
     rasp_write::move_new(&path, &directory.path().join("c.txt")).unwrap();
     assert_eq!(names(directory.path()), ["b.txt", "c.txt"]);
+}
+
+#[test]
+fn a_file_that_already_holds_the_new_text_is_no_change() {
+    let (_directory, path) = file("a");
+    rasp_write::update(&path, "read before", fs::read(&path).unwrap()).unwrap();
+}
+
+#[test]
+fn a_file_that_changed_since_it_was_read_is_left_alone() {
+    let (directory, path) = file("a.txt");
+    let error = rasp_write::update(&path, "another text", "new").unwrap_err();
+    assert!(error.to_string().contains("changed while"), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "a long original text");
+    rasp_write::update(&path, "a long original text", "new").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    fs::remove_file(&path).unwrap();
+    drop(rasp_write::update(&path, "new", "newer").unwrap_err());
+    assert!(names(directory.path()).is_empty());
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]

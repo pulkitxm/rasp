@@ -90,6 +90,15 @@ pub(crate) struct CustomRule {
     pub(crate) replace: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CiConfig {
+    #[serde(default)]
+    pub(crate) allow: Vec<String>,
+    #[serde(default)]
+    pub(crate) record: bool,
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Agents {
@@ -184,6 +193,10 @@ pub(crate) struct Config {
     pub(crate) custom: Vec<CustomRule>,
     #[serde(default)]
     pub(crate) agents: Agents,
+    #[serde(default)]
+    pub(crate) ci: CiConfig,
+    #[serde(default)]
+    pub(crate) fix: crate::keep::FixConfig,
     #[serde(default)]
     pub(crate) fmt: FmtConfig,
     #[serde(default)]
@@ -450,15 +463,19 @@ fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
     merged
 }
 
+#[cfg(feature = "sql")]
+pub(crate) fn root_of(start: &Path) -> PathBuf {
+    layers(start, None).map_or_else(|_| start.to_path_buf(), |layers| layers.root)
+}
+
 pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
     let Layers { root, files } = layers(start, explicit)?;
     let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
+        let config = Config::default();
         crate::skipped::exclude(&root, &root, GlobSet::empty());
         crate::tools::configure_sql(&root, None);
-        return Ok(Loaded {
-            config: Config::default(),
-            root,
-        });
+        crate::keep::start(&root, None, false);
+        return Ok(Loaded { config, root });
     };
     let tables = files
         .into_iter()
@@ -470,6 +487,7 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         crate::skipped::exclude(&root, &root, globs);
     }
     crate::tools::configure_sql(&root, explicit.map(|_| &config.sql));
+    crate::keep::start(&root, explicit, true);
     Ok(Loaded { config, root })
 }
 
@@ -508,6 +526,10 @@ impl Home {
             Some(file) => in_file(error, &file),
             None => error,
         })
+    }
+
+    pub(crate) fn of(base: &Path, config: Config) -> Result<Self> {
+        Self::with(base.to_path_buf(), config, Vec::new())
     }
 
     fn with(base: PathBuf, config: Config, layers: Vec<Layer>) -> Result<Self> {
@@ -664,7 +686,8 @@ impl Tree {
     }
 
     fn inside(&self, dir: &Path) -> bool {
-        dir != self.root && dir.starts_with(&self.root)
+        crate::engine::plain_below(&self.root, dir).is_some()
+            || dir != self.root && dir.starts_with(&self.root)
     }
 
     fn skips(&self, dir: &Path, above: Option<&Home>) -> bool {
@@ -930,11 +953,6 @@ pub(crate) fn schema_settings(
 ) -> Result<(crate::schema::SchemaConfig, PathBuf)> {
     let Layers { root, files } = layers(start, explicit)?;
     Ok((section(files, "schema"), root))
-}
-
-#[cfg(feature = "sql")]
-pub(crate) fn root_of(start: &Path) -> PathBuf {
-    layers(start, None).map_or_else(|_| start.to_path_buf(), |layers| layers.root)
 }
 
 fn section<T: Default + serde::de::DeserializeOwned>(

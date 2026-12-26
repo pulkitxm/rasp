@@ -253,6 +253,25 @@ fn a_repeated_run_answers_from_memory() {
     assert_eq!(place.records(), records);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_run_whose_output_was_lost_is_not_remembered() {
+    let place = Place::new();
+    std::thread::sleep(SETTLED);
+    for args in COMMANDS {
+        let full = std::fs::File::options()
+            .write(true)
+            .open("/dev/full")
+            .unwrap();
+        let status = place.command(args).stdout(full).status().unwrap();
+        assert!(!status.success(), "{args:?}");
+        assert_eq!(place.records().len(), 0, "{args:?}");
+    }
+    let fresh = every_answer(&place, false);
+    assert_eq!(every_answer(&place, true), fresh);
+    assert_eq!(place.records().len(), COMMANDS.len());
+}
+
 fn remembers(change: fn(&Place), named: &str) {
     let place = Place::new();
     change(&place);

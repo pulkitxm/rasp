@@ -557,10 +557,15 @@ fn stamp(path: &Path) -> Option<u128> {
 
 fn folder_stamp(path: &Path) -> Option<u128> {
     let mut states = vec![format!("{:?}", stamp(path)?)];
+    let mut names = 0_u128;
     let links = std::fs::read_dir(path)
         .into_iter()
         .flatten()
         .flatten()
+        .inspect(|entry| {
+            let name = entry.file_name();
+            names = names.wrapping_add(XxHash3_128::oneshot(name.as_encoded_bytes()));
+        })
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_symlink()))
         .map(|entry| {
             let link = entry.path();
@@ -572,6 +577,7 @@ fn folder_stamp(path: &Path) -> Option<u128> {
             )
         });
     states.extend(links);
+    states.push(format!("{names}"));
     states.sort_unstable();
     Some(XxHash3_128::oneshot(states.concat().as_bytes()))
 }
@@ -665,7 +671,14 @@ struct Run {
     partial: bool,
     settled: bool,
     refused: bool,
+    ending: Ending,
     cuda: Cuda,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    Reached,
+    CutOff,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -691,6 +704,7 @@ impl Run {
             partial: false,
             settled: false,
             refused: false,
+            ending: Ending::Reached,
             cuda: Cuda::Found,
         }
     }
@@ -734,7 +748,20 @@ impl Run {
         });
     }
 
+    fn reads_an_import_as_a_type_library(&self) -> bool {
+        self.found
+            .iter()
+            .any(|item| item.rule == COMPILE_ERROR && item.message.starts_with(TYPE_LIBRARY))
+    }
+
     fn is_worse(&self, other: &Self, likely: bool) -> bool {
+        if self.ending != other.ending {
+            return self.ending == Ending::CutOff;
+        }
+        let (missing, other_missing) = (self.missing().is_some(), other.missing().is_some());
+        if missing != other_missing {
+            return missing;
+        }
         match self.errors().cmp(&other.errors()) {
             std::cmp::Ordering::Less => false,
             std::cmp::Ordering::Equal => !likely,
@@ -911,11 +938,13 @@ impl Tidy<'_> {
         } else {
             run.compile_error()
         };
-        if error.is_none() || included || self.database.lists(self.root, rel) {
+        let of_a_library = run.reads_an_import_as_a_type_library();
+        if error.is_none() || included && !of_a_library || self.database.lists(self.root, rel) {
             return Ok(run);
         }
         let mut alone = self.read_as(rel, Flags::Alone)?;
-        if alone.reads().is_ok() {
+        let only_alone_imports = of_a_library && !alone.reads_an_import_as_a_type_library();
+        if alone.reads().is_ok() || only_alone_imports && alone.stopped().is_none() {
             alone.includers = alone.includers.or_else(|| run.includers.take());
             alone.cpp = alone.cpp.or(run.cpp);
             return Ok(alone.after(run.consulted()));
@@ -1067,7 +1096,51 @@ impl Tidy<'_> {
         self.read_in_a_source(own, rel, flags).map(Run::or_first)
     }
 
+    fn objective(&self, request: Request<'_>) -> Option<&'static str> {
+        if request.flags == Flags::Listed || !is_header(request.rel) {
+            return None;
+        }
+        let names_cpp = |flag: &String| {
+            let language = flag.strip_prefix("-x").unwrap_or(flag);
+            matches!(language, "c++" | "c++-header")
+        };
+        let is_cpp = match request.language {
+            Some("c-header") => false,
+            Some("c++-header") => true,
+            Some(_) => return None,
+            None => {
+                Path::new(request.rel)
+                    .extension()
+                    .is_some_and(|ext| ext != "h")
+                    || self.flags.iter().any(names_cpp)
+            }
+        };
+        Some(if is_cpp {
+            "objective-c++-header"
+        } else {
+            "objective-c-header"
+        })
+    }
+
     fn reaching(&self, request: Request<'_>) -> Result<Run> {
+        let mut own = self.searched(request)?;
+        if !own.reads_an_import_as_a_type_library() {
+            return Ok(own);
+        }
+        let Some(language) = self.objective(request) else {
+            return Ok(own);
+        };
+        let mut run = self.searched(Request {
+            language: Some(language),
+            ..request
+        })?;
+        if run.refused || run.stopped().is_some() {
+            return Ok(own.after(run.consulted()));
+        }
+        Ok(run.after(own.consulted()))
+    }
+
+    fn searched(&self, request: Request<'_>) -> Result<Run> {
         let mut own = self.run(request)?;
         if request.flags == Flags::Listed || !self.searching {
             return Ok(own);
@@ -1132,7 +1205,10 @@ impl Tidy<'_> {
                     found.retain(|item| item.path == rel || fragments.contains(&item.path));
                     return Ok(Run {
                         found,
-                        failure: whole.failure.clone(),
+                        failure: own
+                            .failure
+                            .filter(|reason| reason.contains(UNREAD))
+                            .or_else(|| whole.failure.clone()),
                         partial: whole.partial,
                         error: None,
                         first: None,
@@ -1392,7 +1468,7 @@ impl Tidy<'_> {
                 && run
                     .failure
                     .as_deref()
-                    .is_some_and(|reason| reason.contains("too many errors emitted"))
+                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS))
             {
                 learned.many_errors = true;
                 continue;
@@ -1499,6 +1575,11 @@ impl Tidy<'_> {
             partial: failure.is_some() && !found.is_empty(),
             settled: false,
             refused: false,
+            ending: if stdout.contains(TOO_MANY_ERRORS) {
+                Ending::CutOff
+            } else {
+                Ending::Reached
+            },
             cuda: if learned.no_cuda {
                 Cuda::Missing
             } else {
@@ -1509,6 +1590,10 @@ impl Tidy<'_> {
         }
     }
 }
+
+const UNREAD: &str = "could not be read: ";
+
+const TOO_MANY_ERRORS: &str = "too many errors emitted";
 
 fn unread_config(root: &Path, stderr: &str) -> Option<String> {
     let line = stderr.lines().find_map(|line| {
@@ -1526,7 +1611,7 @@ fn unread_config(root: &Path, stderr: &str) -> Option<String> {
         });
     let shown = crate::engine::relative(root, path);
     (path.file_name()?.to_string_lossy().ends_with("clang-tidy"))
-        .then(|| format!("{shown} could not be read: {detail}"))
+        .then(|| format!("{shown} {UNREAD}{detail}"))
 }
 
 const STACK_DUMP: &str = "Stack dump:";
@@ -1564,6 +1649,8 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-once-outside-header",
     "-Wno-pragma-system-header-outside-header",
 ];
+
+const TYPE_LIBRARY: &str = "#import of type library";
 
 const REGISTER: [&str; 2] = [
     "clang-tidy/clang-diagnostic-register",
@@ -1674,6 +1761,7 @@ fn finding(root: &Path, folders: &Folders, line: &str) -> Option<Found> {
         end_line: line,
         end_column: column,
         message: text(5).to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     })
 }
@@ -1738,6 +1826,7 @@ impl Merged {
                 end_line: spot.line,
                 end_column: spot.column,
                 message: spot.message,
+                has_fix: false,
                 fixes: Vec::new(),
             })
             .collect()
@@ -1796,7 +1885,175 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Merged, Severity, is_c_family, is_include_fragment};
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+    use std::sync::PoisonError;
+
+    use super::{
+        Found, Merged, Severity, Stamps, Watched, is_c_family, is_include_fragment, shortened,
+    };
+
+    fn include_folders(
+        folders: usize,
+        headers: usize,
+    ) -> (tempfile::TempDir, Vec<PathBuf>, Watched) {
+        let dir = tempfile::tempdir().unwrap();
+        let bases: Vec<PathBuf> = (0..folders)
+            .map(|at| dir.path().join(format!("Include {at}")))
+            .collect();
+        for base in &bases {
+            std::fs::create_dir_all(base.join("sub")).unwrap();
+        }
+        let deps: BTreeSet<PathBuf> = (0..headers)
+            .map(|at| bases[at % folders].join(format!("sub/Header{at}.h")))
+            .collect();
+        for dep in &deps {
+            std::fs::write(dep, "").unwrap();
+        }
+        let watched = Watched {
+            deps,
+            inner: BTreeSet::from([PathBuf::from("sub")]),
+            bases: bases.iter().cloned().collect(),
+            ..Watched::default()
+        };
+        (dir, bases, watched)
+    }
+
+    fn digest(watched: &Watched) -> String {
+        Stamps::default().digest(watched)
+    }
+
+    fn places_held(stamps: Stamps) -> usize {
+        let held = stamps.0.into_inner();
+        held.unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    #[test]
+    fn headers_that_are_not_in_a_folder_take_no_memory() {
+        let (_dir, _, mut watched) = include_folders(40, 400);
+        watched.missing = BTreeSet::from(["gone.h".to_owned()]);
+        let stamps = Stamps::default();
+        drop(stamps.digest(&watched));
+        assert_eq!(places_held(stamps), 400 + 3 * 40);
+    }
+
+    #[test]
+    fn a_folder_under_many_names_is_held_once() {
+        let (_dir, bases, mut watched) = include_folders(4, 8);
+        let mut spelled = bases.clone();
+        for _ in 0..3 {
+            spelled = spelled
+                .iter()
+                .flat_map(|base| (0..4).map(move |at| base.join(format!("../Include {at}"))))
+                .collect();
+        }
+        let named = spelled.iter().map(|base| base.join("sub/Header1.h"));
+        watched.deps = shortened(named.collect());
+        watched.bases = shortened(spelled.into_iter().collect());
+        assert_eq!((watched.deps.len(), watched.bases.len()), (4, 4));
+        let before = digest(&watched);
+        assert_eq!(digest(&watched), before);
+        std::fs::remove_file(bases[1].join("sub/Header1.h")).unwrap();
+        assert_ne!(digest(&watched), before);
+    }
+
+    #[test]
+    fn a_header_map_that_changes_changes_the_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let map = dir.path().join("project.hmap");
+        let watched = Watched {
+            bases: BTreeSet::from([map.clone()]),
+            ..Watched::default()
+        };
+        let absent = digest(&watched);
+        std::fs::write(&map, "a").unwrap();
+        let first = digest(&watched);
+        assert_ne!(first, absent);
+        std::fs::write(&map, "ab").unwrap();
+        assert_ne!(digest(&watched), first);
+    }
+
+    #[test]
+    fn a_header_that_could_be_included_changes_the_digest() {
+        let (dir, _, mut watched) = include_folders(3, 5);
+        watched.missing = ["sub/gone.h", "sub/\u{dc}nder.h"]
+            .map(ToOwned::to_owned)
+            .into();
+        let mut before = digest(&watched);
+        for new in [
+            "Include 0/sub/Header1.h",
+            "Include 1/sub/gone.h",
+            "Include 2/sub/\u{dc}nder.h",
+        ] {
+            std::fs::write(dir.path().join(new), "int x;").unwrap();
+            let after = digest(&watched);
+            assert_ne!(after, before, "{new}");
+            before = after;
+        }
+    }
+
+    #[cfg(unix)]
+    fn link(from: &std::path::Path, to: &std::path::Path) {
+        std::os::unix::fs::symlink(from, to).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_makes_another_known_header_win_changes_the_digest() {
+        let (_dir, bases, mut watched) = include_folders(3, 0);
+        let folder = |at: usize| bases[at].join("sub/deep");
+        for at in [1, 2] {
+            std::fs::create_dir_all(folder(at)).unwrap();
+            std::fs::write(folder(at).join("near.h"), "").unwrap();
+        }
+        watched.deps = BTreeSet::from([folder(1).join("near.h")]);
+        watched.inner = BTreeSet::from([PathBuf::from("sub/deep")]);
+        let absent = digest(&watched);
+        link(&folder(2), &folder(0));
+        let to_third = digest(&watched);
+        std::fs::remove_file(folder(0)).unwrap();
+        link(&folder(1), &folder(0));
+        let to_second = digest(&watched);
+        assert_ne!(to_third, absent);
+        assert_ne!(to_second, absent);
+        assert_ne!(to_second, to_third);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_way_up_from_a_link_that_loops_leads_nowhere() {
+        let (dir, bases, _) = include_folders(1, 0);
+        std::fs::write(bases[0].join("near.h"), "").unwrap();
+        let door = dir.path().join("door");
+        std::fs::create_dir_all(&door).unwrap();
+        let watched = Watched {
+            bases: BTreeSet::from([door.join("../Include 0")]),
+            missing: BTreeSet::from(["near.h".to_owned()]),
+            ..Watched::default()
+        };
+        let before = digest(&watched);
+        std::fs::remove_dir(&door).unwrap();
+        link(&door, &door);
+        assert_ne!(digest(&watched), before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_way_up_from_a_linked_folder_leaves_its_target() {
+        let (dir, bases, _) = include_folders(1, 0);
+        let linked = dir.path().join("link");
+        link(&bases[0].join("sub"), &linked);
+        let watched = Watched {
+            bases: BTreeSet::from([linked]),
+            missing: BTreeSet::from(["../near.h".to_owned()]),
+            ..Watched::default()
+        };
+        let before = digest(&watched);
+        std::fs::write(dir.path().join("near.h"), "").unwrap();
+        assert_eq!(digest(&watched), before);
+        std::fs::write(bases[0].join("near.h"), "").unwrap();
+        assert_ne!(digest(&watched), before);
+    }
 
     #[test]
     fn the_largest_file_is_linted_first() {
@@ -1846,6 +2103,7 @@ mod tests {
             end_line: line,
             end_column: 1,
             message: "suspicious".to_owned(),
+            has_fix: false,
             fixes: Vec::new(),
         }
     }

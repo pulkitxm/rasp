@@ -105,19 +105,17 @@ pub(crate) fn apply(
             xliff(&existing, additions, source.as_deref())?
         }
     };
-    let mark = "\u{feff}";
-    let is_marked = read
-        .as_ref()
-        .is_some_and(|read| read.starts_with(mark.as_bytes()));
-    let updated = if is_marked && !updated.starts_with(mark) {
-        [mark, &updated].concat()
-    } else {
-        updated
-    };
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }
+    let updated = formats::encode_like(read.as_deref().unwrap_or_default(), &updated)
+        .with_context(|| {
+            format!(
+                "{} is not valid UTF-8 or UTF-16 text, so it was left alone",
+                path.display()
+            )
+        })?;
     match read {
         Some(read) => crate::write::update(path, read, updated),
         None => crate::write::create_new(path, updated),

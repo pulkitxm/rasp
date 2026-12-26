@@ -71,16 +71,25 @@ struct Folder {
 
 struct Listed {
     entries: Vec<WalkEntry>,
+    notable: Vec<String>,
     layer: Option<Arc<Layer>>,
 }
 
 pub(crate) type PassesBy<'a> = &'a (dyn Fn(&Path) -> bool + Sync);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Entries {
+    Folders,
+    Files,
+    ChosenFiles,
+}
+
 pub(super) struct Walk<'a> {
     pub(super) start: &'a Path,
     pub(super) rules: IgnoreRules,
+    pub(super) is_whole: bool,
+    pub(super) looks_at: Entries,
     pub(super) raspignore: bool,
-    pub(super) chooses_files: bool,
     pub(super) enters: &'a (dyn Fn(&Path) -> bool + Sync),
     pub(super) passes_by: PassesBy<'a>,
     pub(super) wants: &'a (dyn Fn(&Path) -> bool + Sync),
@@ -88,6 +97,16 @@ pub(super) struct Walk<'a> {
 }
 
 impl Walk<'_> {
+    fn is_quiet(&self) -> bool {
+        self.looks_at == Entries::Folders
+    }
+
+    fn report(&self, path: &Path, error: &std::io::Error) {
+        if !self.is_quiet() {
+            crate::skipped::read_error(path, error);
+        }
+    }
+
     pub(super) fn run(&self) -> Vec<WalkEntry> {
         rasp_write::sweep(self.start);
         let real = self.start.canonicalize().ok();
@@ -114,7 +133,7 @@ impl Walk<'_> {
         folders.reverse();
         folders.into_iter().fold(None, |up, folder| {
             let (layer, errors) = self.layer(folder, |_| true, up, true);
-            for error in &errors {
+            for error in errors.iter().filter(|_| !self.is_quiet()) {
                 crate::skipped::walk_error(error);
             }
             layer
@@ -164,7 +183,11 @@ impl Walk<'_> {
 
 fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignore {
     let mut builder = GitignoreBuilder::new(dir);
-    errors.extend(builder.add(file).filter(|error| !error.is_io()));
+    let added = rasp_write::once_a_file_is_free(|| match builder.add(file) {
+        Some(error) if error.is_io() => error.into_io_error().map_or(Ok(None), Err),
+        added => Ok(added),
+    });
+    errors.extend(added.ok().flatten());
     builder.build().unwrap_or_else(|error| {
         errors.push(error);
         Gitignore::empty()
@@ -172,7 +195,7 @@ fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignor
 }
 
 fn first_line(file: &Path) -> Result<Option<String>, ignore::Error> {
-    File::open(file)
+    rasp_write::once_a_file_is_free(|| File::open(file))
         .and_then(|open| BufReader::new(open).lines().next().transpose())
         .map_err(|error| ignore::Error::WithPath {
             path: file.to_path_buf(),
@@ -224,13 +247,24 @@ impl Inside<'_> {
         each: fn(&[Folder], List<'_>) -> Listing,
     ) -> Vec<WalkEntry> {
         let mut levels = Vec::new();
+        let mut walked = Vec::new();
         let mut folders = vec![Folder {
             path: self.walk.start.to_path_buf(),
             layer: above,
         }];
         while !folders.is_empty() {
             let is_start = levels.is_empty();
-            let listing = each(&folders, &|folder| self.list(folder, is_start));
+            let mut listing = each(&folders, &|folder| self.list(folder, is_start));
+            let notable = listing.iter_mut().map(|listed| {
+                let listed = listed.as_mut();
+                listed.map(|listed| std::mem::take(&mut listed.notable))
+            });
+            let paths = folders.into_iter().map(|folder| folder.path);
+            walked.extend(
+                paths
+                    .zip(notable)
+                    .filter_map(|(path, notable)| Some((path, notable?))),
+            );
             folders = listing
                 .iter()
                 .flatten()
@@ -244,6 +278,10 @@ impl Inside<'_> {
                 .collect();
             levels.push(listing.into_iter());
         }
+        crate::keep::walked(crate::keep::Walked {
+            folders: walked,
+            is_whole: self.walk.is_whole,
+        });
         in_order(levels)
     }
 
@@ -284,8 +322,9 @@ impl Inside<'_> {
                 self.leave_out(dir);
                 return None;
             }
+            Err(error) if !is_start && crate::skipped::was_removed(dir, &error) => return None,
             Err(error) => {
-                crate::skipped::read_error(dir, &error);
+                self.walk.report(dir, &error);
                 Vec::new()
             }
         };
@@ -314,7 +353,9 @@ impl Inside<'_> {
         };
         let entries = names
             .iter()
-            .filter(|found| found.kind.is_dir() || is_regular_file(found.kind))
+            .filter(|found| {
+                found.kind.is_dir() || !self.walk.is_quiet() && is_regular_file(found.kind)
+            })
             .map(|found| (dir.join(&found.name), found))
             .filter(|(path, found)| {
                 (self.walk.wants)(path)
@@ -326,7 +367,14 @@ impl Inside<'_> {
                 is_dir: found.kind.is_dir(),
             })
             .collect();
-        Some(Listed { entries, layer })
+        let notable = names.iter().map(|found| found.name.as_os_str());
+        let notable = notable.filter(|name| crate::keep::is_notable(name.as_encoded_bytes()));
+        let notable = notable.filter_map(OsStr::to_str);
+        Some(Listed {
+            entries,
+            notable: notable.map(str::to_owned).collect(),
+            layer,
+        })
     }
 
     fn enters(&self, folder: &Path) -> bool {
@@ -338,18 +386,18 @@ impl Inside<'_> {
     }
 
     fn leave_out(&self, folder: &Path) {
-        if self.walk.chooses_files {
+        if self.walk.looks_at == Entries::ChosenFiles {
             crate::left_out::add(folder);
         }
     }
 
     fn names(&self, dir: &Path) -> std::io::Result<Vec<Found>> {
         let mut names = Vec::new();
-        for entry in std::fs::read_dir(dir)? {
+        for entry in rasp_write::once_a_file_is_free(|| std::fs::read_dir(dir))? {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    crate::skipped::read_error(dir, &error);
+                    self.walk.report(dir, &error);
                     continue;
                 }
             };
@@ -367,10 +415,12 @@ impl Inside<'_> {
                     hidden: self.walk.rules.hidden && is_hidden(&entry),
                     name,
                 }),
-                Err(error) => crate::skipped::read_error(&entry.path(), &error),
+                Err(error) => self.walk.report(&entry.path(), &error),
             }
         }
-        names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));
+        if !self.walk.is_quiet() {
+            names.sort_unstable_by(|a, b| order(&a.name).cmp(order(&b.name)));
+        }
         Ok(names)
     }
 }
@@ -672,6 +722,39 @@ mod tests {
             inside.contains(&(dir.path().join("env/lib/a.py"), false)),
             "a virtual environment named on the command line is walked"
         );
+    }
+
+    #[test]
+    fn a_folder_removed_during_the_walk_is_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["gone", "kept"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+            std::fs::write(dir.path().join(folder).join("a.py"), "").unwrap();
+        }
+        let walk = Walk {
+            start: dir.path(),
+            rules: IgnoreRules {
+                hidden: false,
+                dot_ignore: true,
+                git: true,
+                parents: false,
+            },
+            is_whole: true,
+            looks_at: Entries::ChosenFiles,
+            raspignore: true,
+            enters: &|folder| {
+                if folder.ends_with("gone") {
+                    std::fs::remove_dir_all(folder).unwrap();
+                }
+                true
+            },
+            passes_by: &|_| false,
+            wants: &|_| true,
+            configured: &|_| {},
+        };
+        let found: Vec<PathBuf> = walk.run().into_iter().map(|entry| entry.path).collect();
+        let wanted = ["kept", "kept/a.py"].map(|path| dir.path().join(path));
+        assert_eq!(found, wanted);
     }
 
     #[test]

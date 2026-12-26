@@ -321,7 +321,7 @@ fn doc_examples() -> Vec<(String, String, String)> {
 
 const EXAMPLES_PER_PAGE: &[(&str, usize)] = &[
     ("site/src/data/guides/audit.ts", 1),
-    ("site/src/data/guides/check.ts", 2),
+    ("site/src/data/guides/check.ts", 3),
     ("site/src/data/guides/daemon.ts", 1),
     ("site/src/data/guides/deadcode.ts", 1),
     ("site/src/data/guides/env.ts", 3),
@@ -337,11 +337,12 @@ const EXAMPLES_PER_PAGE: &[(&str, usize)] = &[
     ("site/src/data/rules.ts", 4),
     ("site/src/pages/docs/agents.astro", 2),
     ("site/src/pages/docs/ci.astro", 1),
-    ("site/src/pages/docs/configuration.astro", 12),
+    ("site/src/pages/docs/configuration.astro", 13),
     ("site/src/pages/docs/env.astro", 3),
     ("site/src/pages/docs/hooks.astro", 6),
     ("site/src/pages/docs/index.astro", 1),
     ("site/src/pages/docs/languages.astro", 10),
+    ("site/src/pages/docs/local-ci.astro", 2),
     ("site/src/pages/docs/maintaining-config.astro", 10),
     ("site/src/pages/docs/monorepos.astro", 3),
     ("site/src/pages/docs/rules/[id].astro", 2),

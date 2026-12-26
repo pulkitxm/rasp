@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::batches::{self, Formatted, Results, Source};
-use super::lint_cache::Linted;
+use super::lint_cache::{Dependency, Linted};
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::{Mirror, Probe};
 use super::shell_sources::{Library, Script};
@@ -294,7 +294,8 @@ fn format_together(
                     },
                     |place| {
                         let told = format!("{}:{place}", path.display());
-                        Err(anyhow!("{}", super::message::message(&told)))
+                        let error = anyhow!("{}", super::message::message(&told));
+                        Err(with_bash_advice(path, text, options, true, error))
                     },
                 )
             });
@@ -339,7 +340,40 @@ fn is_syntax_error(path: &Path, error: &anyhow::Error) -> bool {
         .is_some_and(|place| place.starts_with(|c: char| c.is_ascii_digit()))
 }
 
+const BASH_ADVICE: &str = "the first line asks for a POSIX shell, so start the script with #!/usr/bin/env bash if it needs bash";
+
+fn with_a_first_line_for_bash(text: &str) -> Option<String> {
+    let (first, rest) = text.split_once('\n')?;
+    let mut words = first.strip_prefix("#!")?.split_whitespace();
+    let shell = words
+        .next()
+        .filter(|word| !word.ends_with("/env"))
+        .or_else(|| words.next())?;
+    (shell.rsplit('/').next() == Some("sh")).then(|| format!("#!/usr/bin/env bash\n{rest}"))
+}
+
 fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
+    shfmt(path, text, options, apply_ignore)
+        .map_err(|error| with_bash_advice(path, text, options, apply_ignore, error))
+}
+
+fn with_bash_advice(
+    path: &Path,
+    text: &str,
+    options: &ShellFormat,
+    apply_ignore: bool,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    if is_syntax_error(path, &error)
+        && let Some(bash) = with_a_first_line_for_bash(text)
+        && shfmt(path, &bash, options, apply_ignore).is_ok()
+    {
+        return anyhow!("{error}; {BASH_ADVICE}");
+    }
+    error
+}
+
+fn shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
     let mut args = shfmt_args(options);
     if apply_ignore {
         args.push("--apply-ignore".to_owned());
@@ -437,7 +471,7 @@ pub(super) fn scripts(files: &[PathBuf]) -> Vec<PathBuf> {
     files
         .iter()
         .filter(|file| {
-            !std::fs::read(file)
+            !rasp_write::read(file)
                 .is_ok_and(|text| shader::is_shader(&String::from_utf8_lossy(&text)))
         })
         .cloned()
@@ -454,7 +488,7 @@ pub(super) enum Flow {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let (scripts, shaders): (Vec<Script>, Vec<Skipped>) = files.par_iter().partition_map(|file| {
-        let bytes = std::fs::read(file).unwrap_or_default();
+        let bytes = rasp_write::read(file).unwrap_or_default();
         let text = String::from_utf8_lossy(&bytes);
         let rel = crate::engine::relative(root, file);
         if shader::is_shader(&text) {
@@ -599,6 +633,13 @@ impl Run<'_> {
         };
         let mut settled = HashSet::new();
         let library = self.library;
+        for (script, links) in library.links(self.root) {
+            let links = links.map_or_else(
+                || vec![Dependency::unknown()],
+                |links| links.into_iter().map(Dependency::real).collect(),
+            );
+            drop(linted.deps.insert(script.to_owned(), links));
+        }
         for (script, alone) in library.scripts.iter().zip(self.alone) {
             if let Some(alone) = alone.into_inner().flatten() {
                 linted.found.extend(alone.found);
@@ -1002,6 +1043,7 @@ fn found(source: &Indexed, comment: Comment) -> Found {
         end_line: comment.end_line,
         end_column: comment.end_column,
         message: comment.message,
+        has_fix: false,
         fixes,
     }
 }

@@ -9,6 +9,7 @@ mod messages;
 
 mod flags;
 mod haystack;
+pub mod ignore;
 mod logger;
 mod search;
 

@@ -18,7 +18,7 @@ use crate::prism_error;
 use crate::regexp;
 use crate::source::{Source, to_u32};
 use crate::stack::max_nesting;
-use crate::strings::{Dedenter, Mode, Piece, indent_of, pieces};
+use crate::strings::{Dedenter, Mode, Piece, indent_of, pieces, width_after};
 use crate::syntax_error::TOO_DEEP;
 use crate::tokens::{self, Token};
 
@@ -63,6 +63,7 @@ fn run(src: &Source, version: u16, check_regexp: Option<CheckRegexp>) -> ParserR
         record_tokens: true,
         version,
         is_binary: src.is_byte_text(),
+        heredocs_like_ruby: src.heredocs_like_ruby,
         check_regexp,
     };
     Parser::new(src.text.as_bytes().to_vec(), options).do_parse()
@@ -2058,15 +2059,20 @@ impl<'s> Convert<'s> {
         let by_lines = mode.squiggly && mode.interpolate && self.version >= 33;
         let mut body_begin = body.begin;
         let mut children = Vec::new();
-        let mut dedenter = Dedenter {
-            level: if mode.squiggly {
-                self.dedent_level(parts, &body, mode)
-            } else {
-                0
-            },
-            at_line_begin: true,
+        let like_ruby = self.src.heredocs_like_ruby;
+        let rereads = self.version < 33 && !like_ruby;
+        let runs = self.content(body.begin, body.end, parts, rereads);
+        let level = match (mode.squiggly, like_ruby) {
+            (false, _) => 0,
+            (true, false) => self.dedent_level(parts, &body, mode),
+            (true, true) => self.level_in_ruby(&runs, mode),
         };
-        for run in self.content(body.begin, body.end, parts, self.version < 33) {
+        let mut dedenter = Dedenter {
+            level,
+            at_line_begin: true,
+            like_ruby,
+        };
+        for run in runs {
             let (begin, end) = match run {
                 Ok(span) => span,
                 Err(part) => {
@@ -2100,7 +2106,7 @@ impl<'s> Convert<'s> {
         }
         self.heredocs.insert((body.begin, end.end + 1));
         let body = Loc {
-            begin: body_begin,
+            begin: if like_ruby { body.begin } else { body_begin },
             end: body.end,
         };
         let locs = [
@@ -2167,6 +2173,29 @@ impl<'s> Convert<'s> {
         if let Some(piece) = previous {
             children.push(self.piece(piece.begin, piece.end, piece.value));
         }
+    }
+
+    fn level_in_ruby(&self, runs: &[Result<(usize, usize), Slot>], mode: Mode) -> usize {
+        let text = self.src.text.as_bytes();
+        let mut level = usize::MAX;
+        let mut starts_a_line = true;
+        for (index, run) in runs.iter().enumerate() {
+            let Ok((begin, end)) = *run else {
+                level = if starts_a_line { 0 } else { level };
+                starts_a_line = false;
+                continue;
+            };
+            let is_before_code = matches!(runs.get(index + 1), Some(Err(_)));
+            for line in text[begin..end].split_inclusive(|&byte| byte == b'\n') {
+                let is_last = is_before_code && !line.ends_with(b"\n");
+                if starts_a_line {
+                    let found = indent_of(line).or_else(|| is_last.then(|| width_after(0, line)));
+                    level = level.min(found.unwrap_or(level));
+                }
+                starts_a_line = line.ends_with(b"\n") && !(mode.interpolate && continues(line));
+            }
+        }
+        level
     }
 
     fn dedent_level(&self, parts: &[Ast], body: &Loc, mode: Mode) -> usize {

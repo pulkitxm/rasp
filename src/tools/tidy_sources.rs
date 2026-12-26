@@ -484,6 +484,8 @@ fn nearest<'a>(from: &Path, headers: &[&'a PathBuf]) -> Option<&'a PathBuf> {
     near.next().is_none().then_some(*header)
 }
 
+const NAMESAKES: usize = 64;
+
 type Read<'a> = (&'a PathBuf, BTreeSet<&'a PathBuf>, Vec<Include>);
 
 fn reached<'a>(read: &[Read<'a>], starts: impl Fn(&Path) -> bool) -> BTreeSet<&'a PathBuf> {
@@ -551,8 +553,13 @@ fn graph(root: &Path) -> Graph {
                     },
                     |here| vec![*here],
                 );
-                headers.extend(found.iter().copied());
-                let Some(header) = nearest(source, &found) else {
+                let nearest = nearest(source, &found);
+                if found.len() > NAMESAKES {
+                    headers.extend(nearest);
+                } else {
+                    headers.extend(found.iter().copied());
+                }
+                let Some(header) = nearest else {
                     continue;
                 };
                 let direct = here.is_some() && quoted.is_some();

@@ -2036,3 +2036,17 @@ fn a_standard_submodule_keeps_the_excludes_of_its_outer_repository() {
         assert_eq!(project.read("api/old.rb"), old, "{link} {output}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_named_link_that_the_config_excludes_is_left_out() {
+    let project = Project::new(&[
+        (".rubocop.yml", "AllCops:\n  Exclude: [link.rb]\n"),
+        ("lib/real.rb", UGLY),
+    ]);
+    std::os::unix::fs::symlink("lib/real.rb", project.root.join("link.rb")).unwrap();
+    let left_out = shown(&project.rasp(&["lint", "link.rb"]));
+    assert!(!left_out.contains("Layout/ExtraSpacing"), "{left_out}");
+    let linted = shown(&project.rasp(&["lint", "lib/real.rb"]));
+    assert!(linted.contains("Layout/ExtraSpacing"), "{linted}");
+}

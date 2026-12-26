@@ -153,7 +153,7 @@ fn hidden_dir(path: &str) -> bool {
     dirname(path).split('/').any(|dir| dir.starts_with('.'))
 }
 
-fn string_matches(pattern: &str, path: &str, cwd: &str) -> bool {
+fn string_matches(pattern: &str, path: &str, cwd: &str, with_hidden: bool) -> bool {
     if pattern == path {
         return true;
     }
@@ -164,7 +164,7 @@ fn string_matches(pattern: &str, path: &str, cwd: &str) -> bool {
             expanded = expand(pattern, cwd);
             pattern = &expanded;
         }
-        if fnmatch(pattern, path, false) {
+        if fnmatch(pattern, path, with_hidden) {
             return true;
         }
     }
@@ -185,8 +185,12 @@ impl Pattern {
     }
 
     fn matches(&self, path: &str, cwd: &str) -> bool {
+        self.matches_with(path, cwd, false)
+    }
+
+    fn matches_with(&self, path: &str, cwd: &str, with_hidden: bool) -> bool {
         match self {
-            Self::Text(text) => string_matches(text, path, cwd),
+            Self::Text(text) => string_matches(text, path, cwd, with_hidden),
             Self::Regexp { regex, .. } => regex.is_match(path),
         }
     }
@@ -236,7 +240,7 @@ impl Patterns {
     pub(super) fn matches_absolute(&self, path: &str, cwd: &str) -> bool {
         self.exact
             .iter()
-            .any(|text| needs_absolute(text) && string_matches(text, path, cwd))
+            .any(|text| needs_absolute(text) && string_matches(text, path, cwd, false))
             || self
                 .patterns
                 .iter()
@@ -254,6 +258,21 @@ impl Patterns {
         cwd: &str,
         relevant: impl Fn(&str) -> bool,
     ) -> bool {
+        self.matches_with(relative, absolute, cwd, relevant, false)
+    }
+
+    pub(super) fn matches_hidden(&self, relative: &str, absolute: &str, cwd: &str) -> bool {
+        self.matches_with(relative, absolute, cwd, |_| true, true)
+    }
+
+    fn matches_with(
+        &self,
+        relative: &str,
+        absolute: &str,
+        cwd: &str,
+        relevant: impl Fn(&str) -> bool,
+        with_hidden: bool,
+    ) -> bool {
         let pick = |text: &str| {
             if needs_absolute(text) || relative.starts_with("..") {
                 absolute
@@ -263,11 +282,10 @@ impl Patterns {
         };
         self.exact
             .iter()
-            .any(|text| relevant(text) && string_matches(text, pick(text), cwd))
-            || self
-                .patterns
-                .iter()
-                .any(|item| relevant(item.text()) && item.matches(pick(item.text()), cwd))
+            .any(|text| relevant(text) && string_matches(text, pick(text), cwd, with_hidden))
+            || self.patterns.iter().any(|item| {
+                relevant(item.text()) && item.matches_with(pick(item.text()), cwd, with_hidden)
+            })
     }
 
     pub(super) fn may_match_hidden(&self) -> bool {

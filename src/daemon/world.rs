@@ -428,6 +428,7 @@ pub(super) struct World {
     version: u64,
     files: Vec<File>,
     dirs: Vec<Dir>,
+    apart: Vec<Dir>,
     links: Vec<Link>,
     rules: Vec<Rules>,
     indexes: Vec<Rules>,
@@ -462,6 +463,7 @@ impl World {
         let mut dirs = Vec::with_capacity(tree.dirs.len());
         let mut pruned = Vec::new();
         let mut links = Vec::new();
+        let mut apart = Vec::new();
         for path in &tree.dirs {
             let mut named = Vec::new();
             let mut git = false;
@@ -473,8 +475,16 @@ impl World {
                 if PROBED_FILES.iter().any(|known| name == *known) {
                     watched.push(path.join(name));
                 }
-                if IGNORE_FILES.iter().any(|known| name == *known) {
+                if IGNORE_FILES.iter().any(|known| name == *known)
+                    || crate::keep::speaks_of_others(name.as_bytes())
+                {
                     named.push(path.join(name));
+                }
+                if let Some((below, lists)) =
+                    crate::keep::often_ignored_in(here(path), name.as_bytes())
+                {
+                    apart.extend(Dir::read(&below, clock, &mut |_| {}));
+                    named.extend(lists);
                 }
             });
             let Some(dir) = dir else {
@@ -529,6 +539,7 @@ impl World {
             version,
             files,
             dirs,
+            apart,
             links,
             rules,
             indexes: indexes
@@ -566,7 +577,8 @@ impl World {
             .rules
             .iter_mut()
             .all(|rules| rules.sweep(clock, version))
-            && self.links.iter().all(Link::sweep);
+            && self.links.iter().all(Link::sweep)
+            && self.apart.iter_mut().all(|dir| dir.sweep(clock, version));
         if !still {
             return false;
         }
@@ -641,7 +653,10 @@ impl World {
     }
 
     pub(super) fn moved_since(&self, version: u64) -> bool {
-        self.dirs.iter().any(|dir| dir.moved > version)
+        self.dirs
+            .iter()
+            .chain(&self.apart)
+            .any(|dir| dir.moved > version)
             || self
                 .rules
                 .iter()

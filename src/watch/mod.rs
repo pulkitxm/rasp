@@ -13,7 +13,7 @@ mod stop;
 mod tree;
 mod writers;
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -25,6 +25,8 @@ use clap::Args;
 use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
 
 pub(crate) use self::handover::{expand, read};
+#[cfg(unix)]
+pub(crate) use self::stop::answers;
 
 use self::findings::{Difference, Engine, Failure, Findings};
 use self::gate::Gate;
@@ -45,6 +47,7 @@ const FIRST_LOOK_AT_THE_GATE: Duration = Duration::from_millis(30);
 const LAST_LOOK_AT_THE_GATE: Duration = Duration::from_secs(1);
 const MOST_ECHOES: usize = 20;
 const LONGEST_ECHO: Duration = Duration::from_secs(1);
+const MOST_LOOKS_AGAIN: usize = 3;
 const FORGOTTEN_EACH_SECOND: usize = 2;
 const A_FEW: usize = 3;
 
@@ -83,7 +86,7 @@ impl WatchArgs {
 
 enum Message {
     Disk(DebounceEventResult),
-    Fixed,
+    Fixed(Vec<Failure>),
     Done(Option<Outcome>),
     Stop,
 }
@@ -168,6 +171,7 @@ struct Session<'a> {
     waiting: VecDeque<Message>,
     held: Batch,
     dead_links: BTreeSet<PathBuf>,
+    looks_again: BTreeMap<PathBuf, usize>,
     unwritten: BTreeSet<PathBuf>,
     unwritten_at: Instant,
     unwritten_pause: Duration,
@@ -175,6 +179,7 @@ struct Session<'a> {
     again: Batch,
     again_at: Instant,
     echo: Echo,
+    untold: Vec<Failure>,
     gate: Arc<Gate>,
     last_run: Option<Instant>,
     screen: Screen,
@@ -191,6 +196,9 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
         let end = session.follow(&receive);
         let finished = session.is_finished();
         session.end_job(&receive);
+        for failure in std::mem::take(&mut session.untold) {
+            session.screen.say(&failure.message)?;
+        }
         match end? {
             End::Moved => {}
             End::Stopped => return Ok(session.exit_code(finished)),
@@ -244,6 +252,7 @@ impl<'a> Session<'a> {
             waiting: VecDeque::new(),
             held: Batch::default(),
             dead_links: BTreeSet::new(),
+            looks_again: BTreeMap::new(),
             unwritten: BTreeSet::new(),
             unwritten_at: Instant::now(),
             unwritten_pause: FIRST_LOOK_AT_THE_GATE,
@@ -251,6 +260,7 @@ impl<'a> Session<'a> {
             again: Batch::default(),
             again_at: Instant::now(),
             echo: Echo::default(),
+            untold: Vec::new(),
             gate: Arc::default(),
             last_run: None,
             screen: Screen::new(),
@@ -271,13 +281,14 @@ impl<'a> Session<'a> {
             if self.follow_what_waited()? {
                 return Ok(End::Moved);
             }
+            self.start_job();
             let Some(message) = self.next(receive)? else {
-                self.start_job();
                 continue;
             };
             match message {
                 Message::Stop => return Ok(End::Stopped),
-                Message::Fixed => {
+                Message::Fixed(failed) => {
+                    self.untold.extend(failed);
                     if let Some(running) = &mut self.running {
                         running.end_of_fixes();
                     }
@@ -301,7 +312,6 @@ impl<'a> Session<'a> {
                     }
                 }
             }
-            self.start_job();
         }
     }
 
@@ -653,7 +663,9 @@ impl<'a> Session<'a> {
         if is_revived {
             self.dead_links.clear();
         }
-        if delta.is_empty() && gone.is_empty() && !is_revived {
+        let is_awaited = !delta.is_empty() || !gone.is_empty() || is_revived;
+        let again = self.look_again_at(is_awaited);
+        if !is_awaited && again.is_empty() {
             return Ok(());
         }
         if let Some(running) = &self.running {
@@ -677,12 +689,11 @@ impl<'a> Session<'a> {
         for name in &gone {
             self.findings.forget_file(name, &mut difference);
         }
-        let present: BTreeSet<PathBuf> = delta
-            .present()
-            .into_iter()
-            .filter(|path| self.tree.is_watched(path))
-            .collect();
-        let foreign = self.foreign(&present, &delta, &arrived);
+        let is_watched = |path: &PathBuf| self.tree.is_watched(path);
+        let saved = delta.present().into_iter().filter(is_watched).collect();
+        let foreign = self.foreign(&saved, &delta, &arrived);
+        delta.changed.extend(again);
+        let present: BTreeSet<PathBuf> = delta.present().into_iter().filter(is_watched).collect();
         if self.args.writes() && !foreign.is_empty() {
             let Some(failed) = self.write(&foreign, &mut delta) else {
                 return Ok(());
@@ -734,11 +745,33 @@ impl<'a> Session<'a> {
             );
         }
         self.pending.add(delta, foreign, late);
-        if !self.is_quiet || !difference.is_empty() {
+        self.pending.is_awaited |= is_awaited;
+        if self.is_worth_a_summary(&difference, is_awaited) {
             self.show(difference, false, what, took)?;
         }
         lint.finish();
         Ok(())
+    }
+
+    fn is_worth_a_summary(&self, difference: &Difference, is_awaited: bool) -> bool {
+        if is_awaited {
+            !self.is_quiet || !difference.is_empty()
+        } else {
+            !difference.changes_nothing()
+        }
+    }
+
+    fn look_again_at(&mut self, something_changed: bool) -> BTreeSet<PathBuf> {
+        if something_changed {
+            self.looks_again.clear();
+        }
+        let mut again = self.tree.written_again();
+        again.retain(|path| {
+            let looks = self.looks_again.entry(path.clone()).or_default();
+            *looks += 1;
+            *looks <= MOST_LOOKS_AGAIN
+        });
+        again
     }
 
     fn foreign(
@@ -794,7 +827,11 @@ impl<'a> Session<'a> {
                     writer.format(files)?;
                 }
                 failed.retain(Failure::must_be_told);
-                failed.extend(writer.failed);
+                for failure in writer.failed {
+                    if failed.iter().all(|told| told.message != failure.message) {
+                        failed.push(failure);
+                    }
+                }
                 Some(writer.untouched)
             },
         )?;
@@ -846,14 +883,15 @@ impl<'a> Session<'a> {
         let job = running.join();
         let nothing = outcome.answers.is_empty() && outcome.failed.is_empty();
         let mut difference = Difference::default();
+        difference.failures.append(&mut self.untold);
         difference.failures.extend(outcome.failed);
         self.apply(outcome.answers, &touched, &mut difference);
         if let Some(units) = &outcome.units {
             self.findings.keep_units(units, &mut difference);
         }
         let first = job.whole == Some(Whole::First);
-        let is_awaited = self.args.runs(Engine::Lint) || self.args.runs(Engine::Deadcode);
-        let says_nothing = if is_awaited {
+        let is_announced = self.args.runs(Engine::Lint) || self.args.runs(Engine::Deadcode);
+        let says_nothing = if is_announced && job.is_awaited {
             nothing && difference.is_empty()
         } else {
             difference.changes_nothing()
@@ -875,8 +913,15 @@ impl<'a> Session<'a> {
         running.cancel();
         drop(running.join());
 
-        let left: Vec<Message> = self.waiting.drain(..).chain(receive.try_iter()).collect();
-        if left.iter().any(|message| matches!(message, Message::Stop)) {
+        let mut stops = false;
+        for message in self.waiting.drain(..).chain(receive.try_iter()) {
+            match message {
+                Message::Stop => stops = true,
+                Message::Fixed(failed) => self.untold.extend(failed),
+                Message::Disk(_) | Message::Done(_) => {}
+            }
+        }
+        if stops {
             drop(self.send.send(Message::Stop));
         }
     }
@@ -884,6 +929,7 @@ impl<'a> Session<'a> {
     fn is_finished(&self) -> bool {
         self.running.is_none()
             && self.pending.is_empty()
+            && self.untold.is_empty()
             && self.held.is_empty()
             && self.unwritten.is_empty()
             && self.again.is_empty()

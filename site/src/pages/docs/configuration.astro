@@ -211,6 +211,18 @@ todo-comments = "error"`}</code></pre>
       </tr>
       <tr>
         <td>
+          <a href="#fix">
+            <code>[fix]</code>
+          </a>
+        </td>
+        <td>table</td>
+        <td>
+          Kinds of files, such as snapshots, that fixes may change in this
+          project.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <a href="#limits">
             <code>[limits]</code>
           </a>
@@ -293,9 +305,9 @@ todo-comments = "error"`}</code></pre>
           <a href="#command-tables">
             <code>[check]</code>, <code>[spell]</code>, <code>[fmt]</code>,{" "}
             <code>[lint]</code>, <code>[loc]</code>, <code>[hooks]</code>,{" "}
-            <code>[tasks]</code>, <code>[pipelines]</code>, <code>[env]</code>,{" "}
-            <code>[schema]</code>, <code>[i18n]</code>, <code>[audit]</code>,{" "}
-            <code>[doctor]</code>, <code>[sql]</code>
+            <code>[tasks]</code>, <code>[pipelines]</code>, <code>[ci]</code>,{" "}
+            <code>[env]</code>, <code>[schema]</code>, <code>[i18n]</code>,{" "}
+            <code>[audit]</code>, <code>[doctor]</code>, <code>[sql]</code>
           </a>
         </td>
         <td>tables</td>
@@ -467,6 +479,63 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     Vendored folders are skipped too unless <code>vendored = true</code>.
   </p>
 
+  <h2 id="fix">fix</h2>
+  <p>
+    A fix{" "}
+    <a href="/docs/commands/check/#what-a-fix-leaves-alone">
+      leaves some files alone
+    </a>
+    , because a changed blank in them can break a test, a signature or a
+    checksum. <code>include</code> lists the kinds that rasp may change in the
+    folder of the config and below it. It holds for <code>rasp fmt</code> and
+    for every <code>--fix</code>. The default is an empty list, and a config in
+    a folder further down replaces the list for its own files.
+  </p>
+  <dl>
+    <dt>
+      <code>"migrations"</code>
+    </dt>
+    <dd>SQL migrations that a tool such as Flyway compares by hash.</dd>
+    <dt>
+      <code>"snapshots"</code>
+    </dt>
+    <dd>Golden files, snapshots and recorded responses.</dd>
+    <dt>
+      <code>"fixtures"</code>
+    </dt>
+    <dd>
+      Test data in folders such as <code>fixtures</code> and{" "}
+      <code>testdata</code>. <code>rasp fmt</code> formats these without this
+      setting.
+    </dd>
+    <dt>
+      <code>"generated"</code>
+    </dt>
+    <dd>
+      Files marked as generated. <code>rasp fmt</code> formats these without
+      this setting.
+    </dd>
+    <dt>
+      <code>"licences"</code>
+    </dt>
+    <dd>
+      Licence texts. <code>rasp fmt</code> formats these without this setting.
+    </dd>
+    <dt>
+      <code>"minified"</code>
+    </dt>
+    <dd>
+      Minified JavaScript and CSS, source maps and the files tied to one, known
+      by their content.
+    </dd>
+  </dl>
+  <p>
+    There is no setting for the other kinds, such as encrypted and signed files,
+    files in a checksum list, keys and lock files.
+  </p>
+  <pre><code>{`[fix]
+include = ["snapshots", "migrations"]`}</code></pre>
+
   <h2 id="limits">limits</h2>
   <p>
     rasp runs official tools such as shfmt, ktlint and clang-tidy as child
@@ -484,10 +553,10 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     passes a limit or crashes sqruff is named, stays as it was and makes{" "}
     <code>rasp fmt</code> and <code>rasp lint</code> end with exit code{" "}
     <code>2</code>. This process does not count towards{" "}
-    <code>total_memory</code>. When rasp itself is interrupted or terminated, it
-    stops these processes and their children first. Only <code>go vet</code> and{" "}
-    <code>cargo clippy</code> run without these limits, because they build whole
-    projects.
+    <code>total_memory</code>, and it ends when rasp ends. When rasp itself is
+    interrupted or terminated, it stops the other processes and their children
+    first. Only <code>go vet</code> and <code>cargo clippy</code> run without
+    these limits, because they build whole projects.
   </p>
   <p>
     A shell script that takes ShellCheck past a limit is linted once more
@@ -510,10 +579,12 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
       many seconds, and in any case after thirty times the limit. A tool that
       checks a batch of files gets that much time for each file in the batch.
       The Java and Kotlin tools, shellcheck and shfmt share the time of a batch
-      instead: one <code>timeout</code> and a 64th of it for each file. The
-      scripts of one workflow or Dockerfile may take shellcheck four times as
-      long together, and a file over that limit fails the run. Default{" "}
-      <code>120</code>; <code>0</code> turns these limits off.
+      instead: one <code>timeout</code> and a 64th of it for each file. When
+      that runs out for a Java linter, the files are linted one at a time, each
+      with the limit of one file. The scripts of one workflow or Dockerfile may
+      take shellcheck four times as long together, and a file over that limit
+      fails the run. Default <code>120</code>; <code>0</code> turns these limits
+      off.
     </dd>
     <dt>
       <code>memory</code>
@@ -867,6 +938,19 @@ level = "warn"`}</code></pre>
           Tasks with <code>run</code> or <code>step</code>, <code>deps</code>,{" "}
           <code>inputs</code> and <code>outputs</code>, and pipelines that group
           them.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>[ci]</code>
+        </td>
+        <td>
+          <a href="/docs/local-ci/#allow">rasp ci import</a>
+        </td>
+        <td>
+          <code>allow</code>: commands the import may take although rasp does
+          not know them. <code>record</code>: write a commit status after every
+          pass (<a href="/docs/local-ci/#record">what that means</a>).
         </td>
       </tr>
       <tr>

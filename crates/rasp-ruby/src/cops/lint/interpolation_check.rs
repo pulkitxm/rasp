@@ -2,7 +2,6 @@ use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 use crate::parse::parse;
-use crate::source::Source;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Str, Kind::Dstr],
@@ -43,7 +42,7 @@ fn interpolated_source(node: Node<'_>) -> String {
 }
 
 fn is_valid_string(cx: &Cx<'_>, node: Node<'_>, text: String) -> bool {
-    let source = Source::new(cx.path(), text);
+    let source = cx.src.read_alike(text);
     let parsed = parse(&source, cx.ruby);
     parsed.is_valid()
         && parsed.tree.root().is_some_and(|root| {

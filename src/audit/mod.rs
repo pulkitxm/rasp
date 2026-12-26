@@ -658,6 +658,7 @@ fn refuse_partial(args: &WebArgs) -> Result<()> {
 
 struct Pass<'a> {
     args: &'a WebArgs,
+    vendored: bool,
     web: &'a WebConfig,
     headers: &'a Headers,
     root: &'a Path,
@@ -849,6 +850,7 @@ impl Pass<'_> {
                 web: self.web,
                 only: narrowed.then(|| names.keys().cloned().collect()),
                 names: &names,
+                vendored: self.vendored,
                 dry_run: self.args.repair.dry_run,
                 allow_unsafe: self.args.repair.allow_unsafe,
                 build: prepared.build.as_deref(),
@@ -932,6 +934,7 @@ fn audited(args: &WebArgs, headers: Headers) -> Result<ExitCode> {
     }
     let pass = Pass {
         args,
+        vendored: loaded.config.files.vendored,
         web: &web,
         headers: &headers,
         root: &root,

@@ -6,11 +6,12 @@ use scraper::Selector;
 
 use super::edit::{Edit, newline};
 use super::origin::Nature;
+use super::page::{asks_for_swap, google_styles};
 use super::plan::{Cure, Fix, Kept, Plan, Planned};
 use super::remedies::Kind;
 use super::remedies::PINNED;
 use super::site::Site;
-use super::sources::{Place, generated};
+use super::sources::{Place, Projects, generated, installed};
 use super::styles::string_end;
 use super::tags::front_matter_end;
 use crate::audit::discover::relative;
@@ -25,6 +26,8 @@ struct Face {
     indent: Option<String>,
     spaced: bool,
     stays: Option<&'static str>,
+    asks: Option<&'static str>,
+    imported: bool,
 }
 
 fn stem(url: &str) -> String {
@@ -84,6 +87,7 @@ pub(crate) fn without_comments(css: &str) -> String {
     out
 }
 
+const FOREIGN: &str = "its file is not valid UTF-8";
 const ICON_FONT: &str = "an icon font would show its letters while it loads";
 const GENERATED: &str = "its stylesheet says that it is generated";
 
@@ -175,7 +179,9 @@ fn draws_icons(css: &str) -> bool {
 
 fn slow_faces(css: &str, all: &FontUses) -> Vec<Face> {
     let found = faces(css);
-    let named = found.iter().any(|face| names_icons(&face.family));
+    let named = found
+        .iter()
+        .any(|face| !face.imported && names_icons(&face.family));
     let drawn = draws_icons(css) && !named;
     let made = generated(css);
     let mut icons: BTreeMap<String, bool> = BTreeMap::new();
@@ -184,7 +190,8 @@ fn slow_faces(css: &str, all: &FontUses) -> Vec<Face> {
         .filter(|face| !face.shown)
         .map(|face| {
             let icon = *icons.entry(face.family.clone()).or_insert_with(|| {
-                drawn || names_icons(&face.family) || only_for_icons(all, &face.family)
+                names_icons(&face.family)
+                    || (!face.imported && (drawn || only_for_icons(all, &face.family)))
             });
             let stays = if made {
                 Some(GENERATED)
@@ -223,7 +230,8 @@ fn faces(css: &str) -> Vec<Face> {
     let css = css.as_str();
     let lower = css.to_ascii_lowercase();
     let mut found = Vec::new();
-    for (at, _) in without_strings(&lower).match_indices("@font-face") {
+    let bare = without_strings(&without_line_comments(&lower));
+    for (at, _) in bare.match_indices("@font-face") {
         let Some(open) = lower.get(at + 10..).and_then(|rest| {
             let brace = rest.find('{')?;
             rest.get(..brace)?
@@ -282,14 +290,90 @@ fn faces(css: &str) -> Vec<Face> {
                 indent,
                 spaced: written.starts_with(' '),
                 stays: None,
+                asks: None,
+                imported: false,
             });
         }
     }
+    found.extend(imports(css, &lower, &bare));
     found
+}
+
+fn loads_fonts(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    text.contains("@font-face") || text.contains("fonts.googleapis.com/css")
+}
+
+fn without_line_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    for line in css.split_inclusive('\n') {
+        let comment = line.match_indices("//").map(|(at, _)| at).find(|at| {
+            let before = line.get(..*at).unwrap_or_default();
+            let code = before.trim_end();
+            code.is_empty() || code.len() < before.len() && code.ends_with([';', '{', '}'])
+        });
+        let end = line.trim_end_matches(['\r', '\n']).len();
+        let from = comment.unwrap_or(end);
+        out.push_str(line.get(..from).unwrap_or_default());
+        out.extend(std::iter::repeat_n(' ', end.saturating_sub(from)));
+        out.push_str(line.get(end..).unwrap_or_default());
+    }
+    out
+}
+
+fn families(query: &str) -> String {
+    let decoded = percent_encoding::percent_decode_str(query).decode_utf8_lossy();
+    decoded
+        .split(['?', '&'])
+        .filter_map(|part| part.strip_prefix("family="))
+        .flat_map(|names| names.split('|'))
+        .filter_map(|name| name.split(':').next())
+        .map(|name| name.replace('+', " "))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn imports(css: &str, lower: &str, bare: &str) -> Vec<Face> {
+    let marks = ['"', '\''];
+    bare.match_indices("@import")
+        .filter_map(|(at, name)| {
+            let start = at + name.len();
+            let rest = lower.get(start..)?;
+            let inner = rest.trim_start();
+            let inner = inner.strip_prefix("url(").unwrap_or(inner).trim_start();
+            let mark = inner.chars().next().filter(|c| marks.contains(c));
+            let inner = mark
+                .and_then(|mark| inner.strip_prefix(mark))
+                .unwrap_or(inner);
+            let from = start + rest.len() - inner.len();
+            let length = inner.find(|c: char| {
+                mark.map_or_else(|| c.is_whitespace() || c == ')', |mark| c == mark)
+            })?;
+            let address = css.get(from..from + length)?.trim_end();
+            let more = google_styles(address)?;
+            (!address.contains(['$', '{', '#', '\\', '\n'])).then(|| Face {
+                family: format!("Google Fonts {}", families(&more.replace("&amp;", "&"))),
+                files: BTreeSet::from([more.to_owned()]),
+                shown: more.contains("display="),
+                open: from + address.len(),
+                indent: None,
+                spaced: false,
+                stays: None,
+                asks: asks_for_swap(address),
+                imported: true,
+            })
+        })
+        .collect()
 }
 
 impl Face {
     fn swap(&self, css: &str) -> Edit {
+        if let Some(more) = self.asks {
+            return Edit {
+                span: self.open..self.open,
+                text: more.to_owned(),
+            };
+        }
         let text = match &self.indent {
             Some(indent) => format!("{}{indent}font-display: swap;", newline(css, self.open)),
             None if self.spaced => " font-display: swap;".to_owned(),
@@ -332,6 +416,13 @@ fn read(path: &Path) -> Option<String> {
     String::from_utf8(std::fs::read(path).ok()?).ok()
 }
 
+fn is_plain_title(tag: &str) -> bool {
+    tag.starts_with("<title")
+        && tag
+            .split_once('>')
+            .is_some_and(|(tag, _)| !tag.ends_with('/'))
+}
+
 fn only_styles<'a>(path: &Path, text: &'a str) -> Cow<'a, str> {
     if !is_markup(path) {
         return Cow::Borrowed(text);
@@ -362,6 +453,8 @@ fn only_styles<'a>(path: &Path, text: &'a str) -> Cow<'a, str> {
             at = after(open, "</script");
         } else if is("<textarea") {
             at = after(open, "</textarea");
+        } else if is("<title") && is_plain_title(text.get(open..).unwrap_or_default()) {
+            at = after(open, "</title");
         } else if is("<style") {
             let start = after(open, ">");
             let end = after(start, "</style");
@@ -394,7 +487,11 @@ fn swap(path: &Path, shown: &str, (text, lines): (&str, &LineIndex), face: &Face
             kind: Kind::Safe,
             file: shown.to_owned(),
             line: lines.line_of(face.open) + 1,
-            message: format!("add font-display: swap to {}", face.family),
+            message: if face.asks.is_some() {
+                format!("ask for display=swap: {}", face.family)
+            } else {
+                format!("add font-display: swap to {}", face.family)
+            },
             pages: 0,
         },
         path: path.to_path_buf(),
@@ -468,7 +565,9 @@ impl Assets<'_> {
             self.site
                 .pages
                 .iter()
-                .filter(|entry| entry.examined && entry.page.source.contains("@font-face"))
+                .filter(|entry| {
+                    (entry.examined || entry.foreign) && loads_fonts(&entry.page.source)
+                })
                 .map(|entry| entry.path.clone()),
         );
         let all = FontUses::of(&self.all_styles());
@@ -476,8 +575,13 @@ impl Assets<'_> {
             .into_iter()
             .filter(|path| self.only.is_none_or(|only| only.contains(path)))
             .filter_map(|path| {
-                let text = read(&path)?;
-                let slow = if text.contains("@font-face") {
+                let bytes = std::fs::read(&path).ok()?;
+                let foreign = std::str::from_utf8(&bytes).is_err();
+                let mut text = String::from_utf8_lossy(&bytes).into_owned();
+                if foreign {
+                    text = text.replace('\0', "");
+                }
+                let slow = if loads_fonts(&text) {
                     let css = only_styles(&path, &text);
                     let mut symbols: BTreeMap<String, bool> = BTreeMap::new();
                     let mut slow = slow_faces(&css, &all);
@@ -488,6 +592,9 @@ impl Assets<'_> {
                         {
                             face.stays = Some(ICON_FONT);
                         }
+                    }
+                    for face in slow.iter_mut().filter(|_| foreign) {
+                        face.stays = Some(FOREIGN);
                     }
                     slow
                 } else {
@@ -517,14 +624,21 @@ impl Assets<'_> {
     }
 
     fn written(&self) -> Vec<(PathBuf, String, Vec<Face>)> {
-        crate::engine::walk(&[self.root.to_path_buf()], false)
+        let paths: Vec<PathBuf> = crate::engine::walk(&[self.root.to_path_buf()], false)
             .into_iter()
-            .filter(|entry| !entry.is_dir && is_style_source(&entry.path))
+            .filter(|entry| !entry.is_dir)
             .map(|entry| entry.path)
+            .collect();
+        let homes = self.site.homes.iter();
+        let folders: Vec<&Path> = homes.map(|home| home.folder.dir.as_path()).collect();
+        let projects = Projects::of(self.root, &folders, &paths);
+        paths
+            .into_iter()
+            .filter(|path| is_style_source(path) && projects.has(path))
             .filter(|path| !matches!(self.nature(path), Some(Nature::Built | Nature::Untracked)))
             .filter_map(|path| {
                 let text = read(&path)?;
-                (text.contains("@font-face") && !generated(&text)).then(|| {
+                (loads_fonts(&text) && !generated(&text)).then(|| {
                     let found = faces(&only_styles(&path, &text));
                     (path, text, found)
                 })
@@ -555,15 +669,17 @@ impl Assets<'_> {
             match self.nature(&path) {
                 Some(Nature::Built) => built.extend(slow),
                 Some(Nature::Itself(tracked)) if tracked.contains(&path) => {
-                    let maker = self
-                        .site
-                        .homes
-                        .iter()
+                    let homes = self.site.homes.iter();
+                    let reason = homes
                         .filter(|home| path.starts_with(&home.folder.dir))
-                        .find_map(|home| home.maker_of(&path));
-                    if let Some(maker) = maker {
+                        .find_map(|home| {
+                            installed(&path, &home.folder.dir, self.site.vendored).or_else(|| {
+                                home.maker_of(&path)
+                                    .map(|maker| format!("its stylesheet stays as it is: {maker}"))
+                            })
+                        });
+                    if let Some(reason) = reason {
                         for face in slow {
-                            let reason = format!("its stylesheet stays as it is: {maker}");
                             leave(plan, &face.family, &reason, Vec::new());
                         }
                     } else {

@@ -1,0 +1,24 @@
+[tasks.ci-lint]
+source = "Makefile#lint"
+env = { CI = "true" }
+shell = "bash"
+run = "make lint"
+
+[tasks.fmt-check]
+source = "Makefile#fmt-check"
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "make fmt-check"
+
+[tasks.test]
+source = "Makefile#test"
+env = { CI = "true" }
+shell = "bash"
+run = "make test"
+
+[pipelines.ci]
+description = "What the hosted CI runs, on this machine"
+fail_fast = false
+tasks = ["ci-lint", "fmt-check", "test"]
+parallel = 1

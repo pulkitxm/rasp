@@ -7,11 +7,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import online
 import run
 import shards
 import sweep
@@ -27,15 +29,19 @@ EXAMPLES = 5
 UNREADABLE = "no readable report"
 NO_BASELINE = "no readable report of the last release"
 WHY = ("issue", "reason")
+STARTS = 0.8
 AGAIN = " (second run)"
 
 
 def load(path=GATE):
     data = tomllib.loads(path.read_text())
     known = path.with_name(KNOWN.get(path.name, path.name))
-    if known != path:
-        return data["repo"], tomllib.loads(known.read_text()).get("known", [])
-    return data["repo"], data.get("known", [])
+    table = data if known == path else tomllib.loads(known.read_text())
+    entries = table.get("known", [])
+    for entry in entries:
+        if not any(key in entry for key in WHY):
+            raise ValueError(f"a known entry has no issue and no reason: {entry}")
+    return data["repo"], entries
 
 
 def shard(repos, index, count):
@@ -72,20 +78,16 @@ def collect(path, rasp):
         env.pop("GITHUB_STEP_SUMMARY", None)
         found = {}
         for command, args in COMPARED.items():
-            try:
-                result = subprocess.run(
-                    [rasp, *args],
-                    cwd=path,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=sweep.TIMEOUT_S,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired:
+            limit = sweep.TIMEOUT_S
+            result = sweep.execute([rasp, *args], path, env, False, limit)
+            if result["timed_out"]:
                 found[command] = None
                 continue
-            found[command] = findings(sweep.parse_json(result.stdout))
+            if result["memory_killed"]:
+                raise ValueError(
+                    f"{rasp} {command} was stopped at {result['memory_killed']} MB"
+                )
+            found[command] = findings(sweep.parse_json(result["stdout"]))
         return found
 
 
@@ -136,6 +138,7 @@ def matches(known, name, failure, message, tool):
         and known.get("command") in (command, command.removesuffix(AGAIN))
         and known.get("message", "") in message
         and ("tools" not in known or tool in known["tools"])
+        and failure.get("count", 0) <= known.get("count", math.inf)
         and (
             "files" not in known or any(names(file, message) for file in known["files"])
         )
@@ -302,6 +305,8 @@ def detail(result, failure):
         )[:300]
     if failure["class"] == "orphan":
         return ", ".join(command["orphans"][:3])
+    if failure["class"] in ("high memory", "memory limit") and "heaviest" in command:
+        return "{mb} MB in {command}".format(**command["heaviest"])[:300]
     return command.get("stderr_tail", "")[-300:]
 
 
@@ -316,17 +321,39 @@ def messages(result, failure):
     }
 
 
-def check(repo, baseline, folders):
+def unreached(notes):
+    lost = [note for note in notes if online.UNREACHED.search(note)]
+    if not lost:
+        return []
+    return [
+        {
+            "class": "download failed",
+            "command": "gate",
+            "detail": "; ".join(lost)[:300],
+            "messages": lost,
+        }
+    ]
+
+
+def check(repo, baseline, folders=(), downloads=False):
     path = run.clone(repo)
+    notes = []
     try:
+        if downloads:
+            notes = online.prepare(path)
+            for note in notes:
+                print(f"{repo['name']}: {note}", flush=True)
         result = sweep.sweep_repo(repo["name"], path, {"commit": repo["commit"]})
         failures = [
             {**failure, "detail": detail(result, failure), **messages(result, failure)}
             for failure in result["failures"]
         ]
-        return failures + compare(path, baseline, run.rasp_binary(), folders)
+        compared = compare(path, baseline, run.rasp_binary(), folders)
+        return unreached(notes) + failures + compared
     finally:
         shutil.rmtree(path, ignore_errors=True)
+        if downloads:
+            online.clean(path)
 
 
 def cmd_run(args):
@@ -335,11 +362,14 @@ def cmd_run(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     index, count = (int(part) for part in args.shard.split("/"))
+    began = time.monotonic()
     for repo in shard(repos, index, count):
         if args.only and repo["name"] not in args.only:
             continue
         try:
-            failures = check(repo, args.baseline, folders)
+            if time.monotonic() - began > args.minutes * 60 * STARTS:
+                raise ValueError("the time ran out, so this repo was not checked")
+            failures = check(repo, args.baseline, folders, args.online)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
             failures = [
                 {
@@ -378,7 +408,18 @@ def main():
     each = sub.add_parser("run", help="check one shard of the repos with RASP_BIN")
     each.add_argument("--baseline", required=True, help="the last release's binary")
     each.add_argument("--shard", default="1/1", help="which part to run, such as 2/4")
+    each.add_argument(
+        "--minutes",
+        type=float,
+        default=float("inf"),
+        help="how long the shard may run; no repo is started after 80%% of it",
+    )
     each.add_argument("--only", nargs="+", help="run only these repos of the shard")
+    each.add_argument(
+        "--online",
+        action="store_true",
+        help="download each repo's Go modules, crates and RuboCop plugins first",
+    )
     each.add_argument("--out", required=True)
     report = sub.add_parser(
         "report", help="exit 1 on a failure that is not in the known list"

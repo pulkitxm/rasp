@@ -2,7 +2,7 @@ use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 use crate::parse::parse;
-use crate::source::{RubyStr, Source};
+use crate::source::RubyStr;
 use crate::util::contents_range;
 
 pub static COP: CopDef = CopDef {
@@ -55,7 +55,7 @@ fn has_split_string(node: Node<'_>) -> bool {
 
 fn array_literal(cx: &Cx<'_>, node: Node<'_>) -> Option<String> {
     let text = format!("[{}]", contents_range(node)?.source());
-    let source = Source::new(cx.path(), text);
+    let source = cx.src.read_alike(text);
     let parsed = parse(&source, cx.ruby);
     let is_string_array = parsed.is_valid()
         && parsed.comments.is_empty()

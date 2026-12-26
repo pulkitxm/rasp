@@ -151,7 +151,13 @@ struct Folder {
 
 type Lazy<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
 
-type SetDialect = Result<Option<DialectKind>, String>;
+type SetDialect = Result<Option<Written>, String>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Written {
+    pub(super) dialect: DialectKind,
+    pub(super) is_in_a_file_of_sqruff: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Place {
@@ -300,14 +306,20 @@ fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {
     let Some((name, path)) = found else {
         return Ok(None);
     };
-    let known = DialectKind::from_str(&name).map(Some);
+    let is_in_a_file_of_sqruff = project::is_a_file_of_sqruff(&path);
+    let known = DialectKind::from_str(&name).map(|dialect| {
+        Some(Written {
+            dialect,
+            is_in_a_file_of_sqruff,
+        })
+    });
     known.map_err(|_| {
         let path = crate::skipped::shown(&path);
         format!("{path} names the unknown dialect {name:?}")
     })
 }
 
-pub(super) fn of_sqlfluff(file: &Path) -> Result<Option<DialectKind>> {
+pub(super) fn of_sqlfluff(file: &Path) -> Result<Option<Written>> {
     let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
     let mut unknown = Vec::new();
     let mut found = Ok(None);
@@ -640,8 +652,10 @@ fn place(file: &Path) -> (PathBuf, Project) {
 
 const IGNORE_FILES: [&str; 2] = [".sqruffignore", ".sqlfluffignore"];
 
-pub(crate) fn signs_of(folder: &Path, files: &[String]) -> Option<String> {
+pub(crate) fn signs_of(given: &Path, files: &[String]) -> Option<String> {
     let files = files.iter().filter(|file| super::is_sql(file));
+    let folder = given.canonicalize();
+    let folder = &folder.unwrap_or_else(|_| given.to_path_buf());
     let files: Vec<_> = files.map(|name| (name, folder.join(name))).collect();
     if files.is_empty() {
         return None;
@@ -847,7 +861,11 @@ fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
     let around = around.first().map(|(dialect, _)| *dialect);
     let of_the_project = nearest.first().map(|choice| choice.dialect);
     let known = named.or(of_the_project);
-    let shown = named.or(around).or(of_the_project);
+    let sure = clear.filter(|clear| {
+        let is_sure = |score: &syntax::Score| score.dialect == *clear && score.is_sure();
+        all.iter().any(is_sure)
+    });
+    let shown = named.or(around).or(of_the_project).or(sure);
     let drivers = project.drivers();
     let speaks_for = |dialect: DialectKind| {
         let is_known = known.is_some_and(|known| are_kin(known, dialect));
@@ -856,8 +874,11 @@ fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
     };
     let syntax = |dialect| {
         let is_unsure = |score: &syntax::Score| score.dialect == dialect && !score.is_sure();
-        let needs_proof =
-            !speaks_for(dialect) && around != Some(dialect) && all.iter().any(is_unsure);
+        let is_that_of_many = |(against, files): &(DialectKind, usize)| {
+            *against == dialect && !is_covered && *files >= FILES_AGAINST_A_NAME
+        };
+        let is_around = around == Some(dialect) || against.iter().any(is_that_of_many);
+        let needs_proof = !speaks_for(dialect) && !is_around && all.iter().any(is_unsure);
         let sign = if needs_proof {
             Sign::Parser
         } else {
