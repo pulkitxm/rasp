@@ -6,7 +6,7 @@ mod xml;
 use std::collections::BTreeMap;
 
 use super::{File, GROUPS, Violation, suppress};
-use crate::lint::checkstyle::project::{Options, Pattern, unquoted};
+use crate::lint::checkstyle::project::{Options, Pattern, pattern, unquoted};
 use crate::token::SyntaxError;
 use hiding::Hiding;
 use rules::builder;
@@ -268,6 +268,15 @@ impl Config {
     }
 
     pub fn check(&self, path: &str, source: &str) -> Result<Vec<Violation>, SyntaxError> {
+        _ = pattern::gave_up();
+        let found = self.found(path, source)?;
+        if pattern::gave_up() {
+            return Err(pattern::too_slow());
+        }
+        Ok(found)
+    }
+
+    fn found(&self, path: &str, source: &str) -> Result<Vec<Violation>, SyntaxError> {
         if !self.applies(path) {
             return Ok(Vec::new());
         }

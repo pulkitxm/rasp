@@ -5,7 +5,7 @@ mod modules;
 mod options;
 #[cfg(test)]
 mod origin;
-mod pattern;
+pub(crate) mod pattern;
 mod source;
 mod sun;
 mod suppressions;
@@ -356,10 +356,7 @@ impl Config {
             self.run(&file, is_first, &mut all)?;
         }
         if pattern::gave_up() {
-            return Err(SyntaxError {
-                offset: 0,
-                message: "a pattern of the configuration takes too long on this file".to_owned(),
-            });
+            return Err(pattern::too_slow());
         }
         all.sort_by(|a, b| (a.line, a.column, &a.rule).cmp(&(b.line, b.column, &b.rule)));
         all.dedup();

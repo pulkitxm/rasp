@@ -1,4 +1,5 @@
 use rasp_java::lint::checkstyle::project::{Config, Module};
+use rasp_java::lint::pmd;
 
 fn module(rules: &str, before: &str) -> Option<Module> {
     Module::parse(&format!(
@@ -30,6 +31,18 @@ fn a_pattern_that_takes_too_long_is_an_error_and_no_silence() {
     let error = config.check("A.java", &source).expect_err("no answer");
     assert!(error.message.contains("too long"), "{}", error.message);
     let found = config.check("A.java", "class A {\n  // TODO\n}\n");
+    assert_eq!(found.expect("an answer").len(), 1);
+}
+
+#[test]
+fn a_pattern_of_pmd_that_takes_too_long_is_an_error_and_hides_nothing_later() {
+    let rules = "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>own</description><rule ref=\"category/java/documentation.xml/CommentContent\"><properties><property name=\"forbiddenRegex\" value=\".*secret(?!s).*key\"/></properties></rule></ruleset>";
+    let rules = pmd::project::Ruleset::parse(rules).expect("the rules parse");
+    let config = pmd::project::Config::new(&rules).expect("every rule is supported");
+    let long = format!("// {}\nclass A {{}}\n", "secret ".repeat(3000));
+    let error = config.check("A.java", &long).expect_err("no answer");
+    assert!(error.message.contains("too long"), "{}", error.message);
+    let found = config.check("B.java", "// the secret key\nclass B {}\n");
     assert_eq!(found.expect("an answer").len(), 1);
 }
 
