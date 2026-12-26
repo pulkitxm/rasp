@@ -318,3 +318,39 @@ fn recorded_output_stays_as_it_was_recorded() {
         }
     }
 }
+
+#[test]
+fn a_run_that_leaves_files_alone_tells_what_to_write_to_pass() {
+    let sql = "select   1 ;\n";
+    let sums = format!("{HEX}  a.js\n");
+    let dir = project(&[
+        ("a.js", SCRIPT),
+        ("SHA256SUMS", &sums),
+        ("migrations/001_a.sql", sql),
+    ]);
+    let config = dir.path().join("rasp.toml");
+    let exclude = "to leave these files out, list them in `exclude` under [files] in rasp.toml";
+    let include = "write `include = [\"migrations\"]` under [fix]";
+    for how in [&["fmt"][..], &["fmt", "--check"]] {
+        let output = rasp(dir.path(), how);
+        assert_eq!(output.status.code(), Some(1), "{how:?}");
+        let said = err(&output);
+        assert_eq!(said.matches(exclude).count(), 1, "{how:?} {said}");
+        assert_eq!(said.matches(include).count(), 1, "{how:?} {said}");
+    }
+    std::fs::write(&config, "[files]\nexclude = [\"migrations\"]\n").unwrap();
+    let said = err(&rasp(dir.path(), &["fmt"]));
+    assert!(said.contains(exclude) && !said.contains("[fix]"), "{said}");
+    std::fs::write(&config, "[files]\nexclude = [\"a.js\", \"migrations\"]\n").unwrap();
+    let output = rasp(dir.path(), &["fmt", "--check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", err(&output));
+    assert!(!err(&output).contains("exclude"), "{}", err(&output));
+    std::fs::write(
+        &config,
+        "[files]\nexclude = [\"a.js\"]\n\n[fix]\ninclude = [\"migrations\"]\n",
+    )
+    .unwrap();
+    let output = rasp(dir.path(), &["fmt"]);
+    assert_eq!(output.status.code(), Some(0), "{}", err(&output));
+    assert_ne!(read(dir.path(), "migrations/001_a.sql"), sql);
+}
