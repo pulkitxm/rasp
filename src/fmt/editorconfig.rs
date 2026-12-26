@@ -15,6 +15,7 @@ pub(super) struct EditorConfig {
 
 #[derive(Debug)]
 struct Section {
+    glob: String,
     files: Option<Regex>,
     properties: Vec<(String, String)>,
 }
@@ -38,8 +39,10 @@ impl EditorConfig {
                 continue;
             }
             if line.starts_with('[') {
+                let glob = section_name(line)?;
                 config.sections.push(Section {
-                    files: matcher(section_name(line)?),
+                    glob: glob.to_owned(),
+                    files: matcher(glob),
                     properties: Vec::new(),
                 });
                 continue;

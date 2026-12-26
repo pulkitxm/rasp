@@ -111,7 +111,7 @@ fn start_threads(rest: &[OsString]) -> Result<()> {
     if !rest.iter().any(is_count) {
         return Ok(rasp_write::start_workers(None)?);
     }
-    oxlint::parse(&script_args(rest)).map_or(Ok(()), |script| script.start_threads())
+    oxlint::invocation(&script_args(rest)).map_or(Ok(()), |script| script.start_threads())
 }
 
 fn script_args(rest: &[OsString]) -> Vec<OsString> {

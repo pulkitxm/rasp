@@ -600,13 +600,12 @@ fn lint_cached(
         let same_tree = fresh.iter().all(|(.., cached)| cached.tree.is_none())
             || Includers::held(root, &mut later);
         for (file, pending, mut cached) in fresh {
-            if pending.still_holds(&file)
-                && cached.twin == twin(&file)
+            if cached.twin == twin(&file)
                 && cached.watched.held(&mut later)
                 && (cached.tree.is_none() || same_tree)
             {
                 cached.digest = stamps.digest(&cached.watched);
-                results.store(pending, &cached);
+                results.store_unchanged(&file, pending, &cached);
             }
         }
     }
