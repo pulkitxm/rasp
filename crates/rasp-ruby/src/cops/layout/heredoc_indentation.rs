@@ -4,6 +4,7 @@ use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::heredoc::{indent_level, reindent};
 use crate::cops::shared::reparse::is_correction;
+use crate::dedent::joins_a_literal;
 use crate::kind::Kind;
 use crate::meaning::fingerprint;
 use crate::rewriter::Corrector;
@@ -53,6 +54,18 @@ fn is_line_too_long(cx: &Cx<'_>, body: &str, actual: usize, expected: usize) -> 
         && longest + expected >= max + actual
 }
 
+fn without_new_spaces(before: &str, after: &str) -> String {
+    let lines = before
+        .split_inclusive('\n')
+        .zip(after.split_inclusive('\n'));
+    lines
+        .map(|(before, after)| {
+            let is_empty = before.trim_end_matches(['\r', '\n']).is_empty();
+            if is_empty { before } else { after }
+        })
+        .collect()
+}
+
 impl<'a> Cop<'a> for HeredocIndentation {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         let (Some(body), Some(end)) = (node.loc(LocKey::HeredocBody), node.loc(LocKey::HeredocEnd))
@@ -92,7 +105,13 @@ impl<'a> Cop<'a> for HeredocIndentation {
         message.push('.');
         let correct = |fix: &mut Corrector<'a>| {
             if is_squiggly || is_squished {
-                fix.replace(body, reindent(text, actual, expected));
+                let moved = reindent(text, actual, expected);
+                let moved = if cx.keeps_code() {
+                    without_new_spaces(text, &moved)
+                } else {
+                    moved
+                };
+                fix.replace(body, moved);
                 let marker = end.source();
                 let level = marker.indentation();
                 if level < base {
@@ -109,10 +128,11 @@ impl<'a> Cop<'a> for HeredocIndentation {
         let has_tabs = text
             .lines()
             .any(|line| line.trim_start_matches(' ').starts_with('\t'));
-        let is_kept = !has_tabs
-            || is_correction(cx, correct, |corrected, original, _| {
-                fingerprint(Some(corrected)) == fingerprint(Some(original))
-            });
+        let is_kept = !(cx.keeps_code() && joins_a_literal(node))
+            && (!has_tabs
+                || is_correction(cx, correct, |corrected, original, _| {
+                    fingerprint(Some(corrected)) == fingerprint(Some(original))
+                }));
         cx.add(body, message, |fix| {
             if is_kept {
                 correct(fix);

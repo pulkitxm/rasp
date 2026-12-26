@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::heredoc::indent_level;
+use crate::dedent::{counts_blank_lines, joins_a_literal, reads_as_blank};
 use crate::kind::Kind;
 use crate::source::{Range, RubyStr};
 use crate::util::{Space, with_surrounding_space};
@@ -17,6 +18,7 @@ pub static COP: CopDef = CopDef {
 struct Heredoc<'a> {
     node: Node<'a>,
     level: usize,
+    counts_blank_lines: bool,
 }
 
 struct Literal<'a> {
@@ -60,7 +62,12 @@ impl<'a> TrailingWhitespace<'a> {
                     found.heredoc_lines.entry(line).or_insert(index);
                 }
                 let level = indent_level(body.source());
-                found.heredocs.push(Heredoc { node, level });
+                found.heredocs.push(Heredoc {
+                    node,
+                    level,
+                    counts_blank_lines: node.source().starts_with("<<~")
+                        && counts_blank_lines(node),
+                });
             }
         }
         found
@@ -121,12 +128,22 @@ impl<'a> Cop<'a> for TrailingWhitespace<'a> {
                 if is_text {
                     return;
                 }
-                let Some(&Heredoc { node, level }) = heredoc else {
+                let Some(&Heredoc {
+                    node,
+                    level,
+                    counts_blank_lines,
+                }) = heredoc
+                else {
                     fix.remove(range);
                     return;
                 };
                 let around = with_surrounding_space(range, Space::BOTH).source();
                 let whole_line = around.starts_with('\n') && around.ends_with('\n');
+                let is_read_anew =
+                    counts_blank_lines && reads_as_blank(kept) || joins_a_literal(node);
+                if cx.keeps_code() && is_read_anew {
+                    return;
+                }
                 if whole_line && range.size() <= level {
                     if node.source().starts_with("<<~") {
                         fix.remove(range);

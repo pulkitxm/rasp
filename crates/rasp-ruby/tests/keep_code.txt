@@ -296,5 +296,39 @@ a = b.delete_at(0) ? b.delete_at(0) : 9
 def f(a)
   a.instance_exec(1) { |b| yield b }
 end
+@@ Style/RedundantHeredocDelimiterQuotes
+p <<~'T'
+  a
+  		
+b
+T
+@@ Layout/TrailingWhitespace
+p <<~T
+    
+  a
+T
+@@ Layout/TrailingWhitespace
+p <<~T
+    
+T
+@@ Style/RedundantStringEscape
+p(<<-T)
+\  y
+  }
+  T
 @@ Lint/LiteralInInterpolation
 puts "a #{[1, 'x']}"
+@@ Layout/HeredocIndentation
+p(<<-T "x")
+#{0 + 1} b
+c
+  T
+@@ Layout/TrailingWhitespace
+p(<<~T "x")
+  #{[].first} 
+T
+@@ Layout/TrailingWhitespace
+p(<<~T)
+    
+  \s 
+T

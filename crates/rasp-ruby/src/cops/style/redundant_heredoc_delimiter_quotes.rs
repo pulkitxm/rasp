@@ -1,6 +1,7 @@
 use crate::ast::LocKey;
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
+use crate::dedent::counts_blank_lines;
 use crate::kind::Kind;
 use crate::source::RubyStr;
 
@@ -38,6 +39,11 @@ impl<'a> Cop<'a> for RedundantHeredocDelimiterQuotes {
         let replacement = format!("{kind}{}", &opening[2]);
         let message =
             format!("Remove the redundant heredoc delimiter quotes, use `{replacement}` instead.");
-        cx.add(node, message, |fix| fix.replace(node, replacement));
+        let is_read_anew = kind == "<<~" && delimiter.starts_with('\'') && counts_blank_lines(node);
+        cx.add(node, message, |fix| {
+            if !(cx.keeps_code() && is_read_anew) {
+                fix.replace(node, replacement);
+            }
+        });
     }
 }

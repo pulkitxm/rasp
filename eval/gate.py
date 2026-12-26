@@ -26,6 +26,8 @@ COMPARED = {
     "spell": ["spell", "--format", "json"],
 }
 EXAMPLES = 5
+UNREADABLE = "no readable report"
+NO_BASELINE = "no readable report of the last release"
 WHY = ("issue", "reason")
 STARTS = 0.8
 AGAIN = " (second run)"
@@ -57,10 +59,12 @@ def findings(report):
     )
 
 
-def lost_findings(before, after):
+def lost_findings(before, after, folders=()):
     by_rule = {}
     for (rule, path, line), count in sorted((before - after).items(), key=str):
-        entry = by_rule.setdefault(rule, {"count": 0, "examples": []})
+        parents = (path or "").split("/")[:-1]
+        folder = next((name for name in parents if name in folders), None)
+        entry = by_rule.setdefault((rule, folder), {"count": 0, "examples": []})
         entry["count"] += count
         if len(entry["examples"]) < EXAMPLES:
             entry["examples"].append(f"{path}:{line}")
@@ -74,37 +78,46 @@ def collect(path, rasp):
         env.pop("GITHUB_STEP_SUMMARY", None)
         found = {}
         for command, args in COMPARED.items():
-            result = subprocess.run(
-                [rasp, *args],
-                cwd=path,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=sweep.TIMEOUT_S,
-                check=False,
-            )
+            try:
+                result = subprocess.run(
+                    [rasp, *args],
+                    cwd=path,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=sweep.TIMEOUT_S,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                found[command] = None
+                continue
             found[command] = findings(sweep.parse_json(result.stdout))
         return found
 
 
-def compare(path, baseline, candidate):
+def compare(path, baseline, candidate, folders=()):
     before, after = collect(path, baseline), collect(path, candidate)
     failures = []
     for command in COMPARED:
         if before[command] is None:
-            continue
+            failures.append(
+                {"class": "gate error", "command": command, "detail": NO_BASELINE}
+            )
         if after[command] is None:
             failures.append(
                 {
                     "class": "lost finding",
                     "command": command,
-                    "detail": "no readable report",
+                    "detail": UNREADABLE,
                 }
             )
+        if before[command] is None or after[command] is None:
             continue
-        for rule, lost in lost_findings(before[command], after[command]).items():
+        lost_rows = lost_findings(before[command], after[command], folders)
+        for (rule, folder), lost in lost_rows.items():
             failures.append(
                 {
+                    **({"folder": folder} if folder else {}),
                     "class": "lost finding",
                     "command": command,
                     "rule": rule,
@@ -120,7 +133,12 @@ def matches(known, name, failure, message, tool):
     return (
         known.get("repo", name) == name
         and name in known.get("repos", [name])
-        and all(known.get(key) == failure.get(key) for key in ("class", "rule"))
+        and known["class"] == failure["class"]
+        and (
+            failure["folder"] in known.get("folders", [])
+            if "folder" in failure
+            else "folders" not in known and known.get("rule") == failure.get("rule")
+        )
         and known.get("command") in (command, command.removesuffix(AGAIN))
         and known.get("message", "") in message
         and ("tools" not in known or tool in known["tools"])
@@ -187,9 +205,7 @@ def judge(results, known, planned):
                 expected.append(
                     {**row, **{key: entry[key] for key in WHY if key in entry}}
                 )
-    unfinished = {
-        row["repo"] for row in new if row["class"] in ("gate error", "no result")
-    }
+    stopped = unfinished(new), unfinished([*new, *expected])
     gone = [entry for index, entry in enumerate(known) if index not in used]
     for index, failures in used.items():
         if files := read_again(known[index], failures):
@@ -198,21 +214,34 @@ def judge(results, known, planned):
         "repos": len(planned),
         "new": new,
         "known": expected,
-        "gone": [entry for entry in gone if concerns(entry, planned, unfinished)],
+        "gone": [entry for entry in gone if concerns(entry, planned, *stopped)],
         "fewer": [
             {**entry, "found": most[index]}
             for index, entry in enumerate(known)
-            if index in used and most[index] < entry.get("count", 0)
+            if index in used
+            and most[index] < entry.get("count", 0)
+            and concerns(entry, planned, *stopped)
         ],
     }
 
 
-def concerns(entry, planned, unfinished):
+def unfinished(rows):
+    return {
+        (row["repo"], row["command"])
+        for row in rows
+        if row["class"] in ("gate error", "no result")
+        or row.get("detail") == UNREADABLE
+    }
+
+
+def concerns(entry, planned, stopped, ever_stopped):
+    commands = ("gate", entry["command"])
     repos = entry.get("repos", [entry.get("repo")])
     if repos == [None]:
-        return not unfinished
+        return not any(command in commands for _, command in stopped)
     swept = set(repos) & set(planned)
-    return bool(swept) and not swept & unfinished
+    missing = {name for name, command in ever_stopped if command in commands}
+    return bool(swept) and not swept & missing
 
 
 def place(entry):
@@ -307,7 +336,7 @@ def unreached(notes):
     ]
 
 
-def check(repo, baseline, downloads=False):
+def check(repo, baseline, folders, downloads=False):
     path = run.clone(repo)
     notes = []
     try:
@@ -320,7 +349,8 @@ def check(repo, baseline, downloads=False):
             {**failure, "detail": detail(result, failure), **messages(result, failure)}
             for failure in result["failures"]
         ]
-        return unreached(notes) + failures + compare(path, baseline, run.rasp_binary())
+        found = compare(path, baseline, run.rasp_binary(), folders)
+        return unreached(notes) + failures + found
     finally:
         shutil.rmtree(path, ignore_errors=True)
         if downloads:
@@ -328,7 +358,8 @@ def check(repo, baseline, downloads=False):
 
 
 def cmd_run(args):
-    repos, _ = load(Path(args.manifest))
+    repos, known = load(Path(args.manifest))
+    folders = {name for entry in known for name in entry.get("folders", [])}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     index, count = (int(part) for part in args.shard.split("/"))
@@ -339,7 +370,7 @@ def cmd_run(args):
         try:
             if time.monotonic() - began > args.minutes * 60 * STARTS:
                 raise ValueError("the time ran out, so this repo was not checked")
-            failures = check(repo, args.baseline, args.online)
+            failures = check(repo, args.baseline, folders, args.online)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
             failures = [
                 {

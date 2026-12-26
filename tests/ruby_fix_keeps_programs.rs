@@ -221,6 +221,24 @@ OUT
 }
 
 #[test]
+fn a_heredoc_with_an_escaped_tab_is_not_moved_to_where_ruby_removes_it() {
+    let source =
+        "# frozen_string_literal: true\n\nx = [1,\n     <<~T,\n b\n  \n\\ty\nT\n     3]\nputs x\n";
+    if let Some(fixed) = fixed(source, "disable") {
+        assert!(fixed.contains(" b\n  \n\\ty\n"), "{fixed:?}");
+    }
+}
+
+#[test]
+fn a_heredoc_that_starts_with_a_continued_line_is_not_moved() {
+    let source =
+        "# frozen_string_literal: true\n\nif ARGV.empty?\n p(<<~T)\n\\\n   a\n  y\n T\nend\n";
+    if let Some(fixed) = fixed(source, "enable\n  TargetRubyVersion: 3.3") {
+        assert!(fixed.contains("\n  p(<<~T)\n\\\n   a\n  y\n"), "{fixed:?}");
+    }
+}
+
+#[test]
 fn a_call_after_a_top_level_return_stays() {
     assert_fixed(
         "# frozen_string_literal: true\n\nreturn abort('no input') if ARGV.empty?\n\nreturn 1 if ARGV.one?\n",
