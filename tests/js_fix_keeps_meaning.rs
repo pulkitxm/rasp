@@ -1,11 +1,16 @@
 use std::process::Command;
 
 fn fixed(source: &str) -> String {
+    fixed_file("a.js", "{}", source)
+}
+
+fn fixed_file(name: &str, config: &str, source: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("a.js");
+    let path = dir.path().join(name);
     std::fs::write(&path, source).unwrap();
+    std::fs::write(dir.path().join(".oxlintrc.json"), config).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--fix", "a.js"])
+        .args(["lint", "--fix", name])
         .current_dir(dir.path())
         .output()
         .unwrap();
@@ -29,4 +34,37 @@ fn a_regex_test_on_a_string_is_replaced() {
         fixed("export const a = (id) => /^touch/.test(`${id}`);\n"),
         "export const a = (id) => `${id}`.startsWith('touch');\n"
     );
+}
+
+#[test]
+fn a_copy_of_a_value_of_unknown_type_stays_a_copy() {
+    let source = "export const a = (x) => [...x.slice(1)];
+export const b = (x) => [...x.map((y) => y)];
+export const c = (x) => [...x.concat(1)];
+export const d = (x) => [...x.filter(Boolean)];
+";
+    assert_eq!(fixed(source), source);
+    assert_eq!(
+        fixed("export const a = (x) => [...Object.keys(x)];\n"),
+        "export const a = (x) => Object.keys(x);\n"
+    );
+}
+
+#[test]
+fn a_spread_that_is_removed_keeps_its_place_in_the_expression() {
+    assert_eq!(
+        fixed("export const a = async (x) => [...await Promise.all(x)].length;\n"),
+        "export const a = async (x) => (await Promise.all(x)).length;\n"
+    );
+    let source = "export const a = (f, x) => f(...[], x);\n";
+    assert_eq!(fixed(source), source);
+}
+
+#[test]
+fn a_spread_object_with_an_accessor_is_not_inlined() {
+    let source = "let count = 0;
+export const a = { ...{ get now() { return (count += 1); } } };
+export const b = (parent) => ({ ...{ __proto__: parent } });
+";
+    assert_eq!(fixed(source), source);
 }
