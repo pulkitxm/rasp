@@ -562,12 +562,12 @@ fn a_chain_with_commas_and_semicolons_is_found() {
     assert!(super::is_too_deep(
         &"class extends ".repeat(1001),
         TS,
-        super::MAX_NESTING
+        MAX_NESTING
     ));
     assert!(!super::is_too_deep(
         &"class A extends B {}\nx = class {};\n".repeat(2000),
         TS,
-        super::MAX_NESTING
+        MAX_NESTING
     ));
     let text = "a(b, c);\n".repeat(20_000);
     assert!(!super::is_chain_longer_than(1000, &text));
