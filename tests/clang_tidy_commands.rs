@@ -404,6 +404,24 @@ fn headers_of_the_project_are_found_without_a_database() {
 }
 
 #[test]
+fn a_header_in_angles_is_found_when_another_one_is_nowhere() {
+    let (_dir, root) = project(&[
+        (
+            "lib/part.h",
+            b"#include \"gone/first.h\"\nint part(void);\n",
+        ),
+        ("main.c", b"#include <lib/part.h>\nint m(void);\n"),
+    ]);
+    let linted = lint(&root, &["main.c"], None);
+    let errors: Vec<_> = linted
+        .errors()
+        .into_iter()
+        .map(|(_, path, line)| (path.as_str(), *line))
+        .collect();
+    assert_eq!(errors, [("lib/part.h", 1)]);
+}
+
+#[test]
 fn a_header_with_two_equally_near_places_is_not_guessed() {
     let (dir, root) = project(&[
         ("one/net/dep.h", DEP),

@@ -820,12 +820,16 @@ impl Run {
         self
     }
 
-    fn missing(&self) -> Option<&str> {
+    fn all_missing(&self) -> impl Iterator<Item = &str> {
         self.found
             .iter()
             .filter(|item| item.rule == COMPILE_ERROR)
-            .find_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
+            .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
             .map(|name| name.as_str())
+    }
+
+    fn missing(&self) -> Option<&str> {
+        self.all_missing().next()
     }
 
     fn only_lacks_headers(&self) -> bool {
@@ -1149,16 +1153,16 @@ impl Tidy<'_> {
         if request.flags == Flags::Listed || !self.searching {
             return Ok(own);
         }
-        let Some(missing) = own.missing().map(str::to_owned) else {
+        if own.missing().is_none() {
             return Ok(own);
-        };
+        }
         let reach = self.includers.reach(self.root, request.rel);
         drop(own.reach.insert(request.rel.to_owned(), reach.clone()));
         let mut reach = reach;
         reach
             .names
             .retain(|name| !own.search.iter().any(|folder| folder.join(name).is_file()));
-        if !reach.names.contains(&missing) {
+        if !own.all_missing().any(|name| reach.names.contains(name)) {
             return Ok(own);
         }
         let run = self.run(Request {
