@@ -6,8 +6,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 static HEADER: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new("-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----")
-        .ok()
+    Regex::new("-----BEGIN (?:[A-Z0-9]+(?:[ -][A-Z0-9]+){0,5} )?PRIVATE KEY(?: BLOCK)?-----").ok()
 });
 static LINE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new("^(?s:.{0,300}?)[A-Za-z0-9+/]{40}").ok());

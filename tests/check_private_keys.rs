@@ -1585,3 +1585,28 @@ fn a_short_key_apart_from_its_header_is_found_in_lines_of_any_width() {
         );
     }
 }
+
+#[test]
+fn a_key_with_any_name_before_it_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    for (file, kind) in [
+        ("a.pem", "SM2 "),
+        ("b.pem", "ML-DSA-65 "),
+        ("c.pem", "X25519 "),
+    ] {
+        let text = format!(
+            "{}\n{}\n-----END\n",
+            header(kind),
+            wrapped_body(&short_key())
+        );
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for file in ["a.pem:1:1", "b.pem:1:1", "c.pem:1:1"] {
+        assert!(report.contains(file), "{file}: {report}");
+    }
+}
+
+fn wrapped_body(key: &str) -> String {
+    pieces(&key.repeat(2), 64).join("\n")
+}
