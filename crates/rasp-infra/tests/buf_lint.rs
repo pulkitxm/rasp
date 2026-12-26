@@ -331,3 +331,31 @@ message Has { string a = 1 [(texts) = {many: ["ok", "\xc3\xa9", "\xc3("]}]; }
     assert_eq!(shown, want);
     Ok(())
 }
+
+#[test]
+fn an_import_inside_a_definition_is_only_reported_for_its_place() {
+    for (body, places) in [
+        ("message A {\n  import \"none.proto\";\n}", 1),
+        ("service A {\n  import \"google/protobuf/any.proto\";\n}", 1),
+        (
+            "message A {\n  import \"a.proto\";\n  import \"/a.proto\";\n}",
+            2,
+        ),
+        ("{ import \"none.proto\"; }", 1),
+    ] {
+        let text = format!("syntax = \"proto3\";\npackage a;\n{body}\n");
+        let memory: Memory = [("a.proto", text.as_str())].into_iter().collect();
+        let report = lint(&memory, ".").unwrap();
+        let messages: Vec<&str> = report
+            .findings
+            .iter()
+            .filter(|finding| finding.rule == COMPILE)
+            .map(|finding| finding.message.as_str())
+            .collect();
+        assert_eq!(messages.len(), places, "{messages:?}");
+        assert!(
+            messages.iter().all(|text| text.starts_with("unexpected ")),
+            "{messages:?}"
+        );
+    }
+}

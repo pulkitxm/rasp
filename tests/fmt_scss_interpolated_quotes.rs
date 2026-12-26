@@ -32,3 +32,17 @@ fn a_string_with_interpolation_takes_the_quotes_that_need_no_escape() {
     assert_matches_prettier("strings.scss", SCSS);
     assert_matches_prettier("strings.less", LESS);
 }
+
+const NESTED: &str = r"$a: '#{'\''}';
+$a: '#{'it\'s'}';
+
+a {
+  b: url('#{'\''}');
+  @include c('#{'\''}');
+}
+";
+
+#[test]
+fn an_escaped_quote_inside_an_interpolation_keeps_the_string() {
+    assert_matches_prettier("nested.scss", NESTED);
+}
