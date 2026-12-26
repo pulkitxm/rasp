@@ -502,6 +502,61 @@ impl Loader {
     }
 }
 
+static STRICT_REGEX: LazyLock<Option<jsonschema::Validator>> = LazyLock::new(|| {
+    let schema = serde_json::json!({ "format": "regex" });
+    let options = jsonschema::options().should_validate_formats(true);
+    options.build(&schema).ok()
+});
+
+fn with_escaped_braces(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut rest = pattern;
+    let mut is_class = false;
+    while let Some(c) = rest.chars().next() {
+        let mut length = c.len_utf8();
+        match c {
+            '\\' => {
+                length += rest.chars().nth(1).map_or(0, char::len_utf8);
+                let after = rest.get(length..).unwrap_or_default();
+                let set = rest.chars().nth(1);
+                let is_set = matches!(set, Some('w' | 'W' | 'd' | 'D' | 's' | 'S'));
+                if is_class && is_set && after.starts_with('-') {
+                    out.push_str(rest.get(..length).unwrap_or_default());
+                    out.push('\\');
+                    rest = after;
+                    length = 1;
+                }
+            }
+            '[' if !is_class => is_class = true,
+            ']' if is_class => is_class = false,
+            '{' if !is_class => {
+                let end = rest.find('}').unwrap_or_default();
+                let count = rest.get(1..end).unwrap_or_default();
+                let is_count = count.starts_with(|c: char| c.is_ascii_digit())
+                    && count.matches(',').count() < 2
+                    && count.chars().all(|c| c.is_ascii_digit() || c == ',');
+                if is_count {
+                    length = end + 1;
+                } else {
+                    out.push('\\');
+                }
+            }
+            ']' | '}' if !is_class => out.push('\\'),
+            _ => {}
+        }
+        out.push_str(rest.get(..length).unwrap_or_default());
+        rest = rest.get(length..).unwrap_or_default();
+    }
+    out
+}
+
+fn is_script_regex(pattern: &str) -> bool {
+    STRICT_REGEX.as_ref().is_none_or(|strict| {
+        let is_valid = |pattern: String| strict.is_valid(&Value::String(pattern));
+        is_valid(pattern.to_owned()) || is_valid(with_escaped_braces(pattern))
+    })
+}
+
 impl Loader {
     fn validator(&self, source: &Source) -> Compiled {
         if let Ok(cache) = self.compiled.lock()
@@ -540,6 +595,7 @@ impl Loader {
                 .without_content_media_type_support("application/json")
                 .with_retriever(self.fetcher.clone())
                 .should_validate_formats(true)
+                .with_format("regex", is_script_regex)
         };
         let strict = base.as_ref().map_or_else(
             || options().build(&schema),

@@ -231,3 +231,26 @@ fn a_star_in_a_catalog_stays_in_its_folder() {
     assert!(found[0].starts_with("a/deep/b/c/x.json:"), "{found:?}");
     assert!(found[1].starts_with("admin/config.yml:"), "{found:?}");
 }
+
+#[test]
+fn a_regex_is_read_as_a_script_reads_it() {
+    let found = validate(
+        &[
+            ("s.json", r#"{"items": {"format": "regex"}}"#),
+            (
+                "a.json",
+                r#"["{|}", "^{{.*}}$", "a{2,3}b{4}", "[\\w-.]", "\\d{,3}", "x]", "a{", "[{]", "{é}", "(", "a{2", "[a", "x{2,1}"]"#,
+            ),
+        ],
+        &["--schema", "s.json", "a.json"],
+    );
+    let places: Vec<&str> = found
+        .iter()
+        .map(|found| found.split(": ").next().unwrap())
+        .collect();
+    assert_eq!(
+        places,
+        ["a.json:1 /11", "a.json:1 /12", "a.json:1 /9"],
+        "{found:?}"
+    );
+}
