@@ -778,3 +778,8 @@ fn a_language_comment_in_front_of_a_longer_expression_formats_no_template() {
 fn a_curried_last_argument_with_a_pattern_stays_on_a_line_that_fits() {
     matches_prettier("curried-last-argument.ts");
 }
+
+#[test]
+fn a_curried_template_starts_behind_the_last_arrow() {
+    matches_prettier("curried-template-body.ts");
+}
