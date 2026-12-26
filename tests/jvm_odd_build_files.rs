@@ -6,7 +6,7 @@ const RULES: &str = "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Check
 
 fn lint(files: &[(&str, &[u8])], format: &str) -> (String, String) {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     for (name, text) in files {
         let path = dir.path().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -60,4 +60,14 @@ fn a_build_that_is_not_utf8_still_chooses_the_rules() {
     let engine = ("rasp.toml", &b"[lint.java]\nengine = \"pmd\"\n"[..]);
     let (_, told) = lint(&[java, engine, ("build.gradle", pmd)], "json");
     assert!(told.contains("category/java/gone.xml"), "{told}");
+}
+
+#[test]
+fn a_note_about_a_build_shows_its_control_characters() {
+    let build =
+        b"apply plugin: 'checkstyle'\ncheckstyle { configFile = file('\x1b[31mgone\x07.xml') }\n";
+    let java = ("src/main/java/a/A.java", JAVA.as_bytes());
+    let (_, told) = lint(&[java, ("build.gradle", build)], "full");
+    assert!(told.contains("\\x1B[31mgone\\x07.xml"), "{told}");
+    assert!(!told.contains(['\u{1b}', '\u{7}']), "{told:?}");
 }

@@ -18,6 +18,7 @@ use crate::crash;
 use crate::daemon;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
+use crate::files::sanitize::visible;
 use crate::files::{self, FilesArgs};
 use crate::fmt;
 use crate::fmt_output;
@@ -2741,10 +2742,10 @@ impl External {
         }
         let mut err = rasp_write::stderr().lock();
         for warning in &self.warnings {
-            writeln!(err, "warning: {warning}")?;
+            writeln!(err, "warning: {}", visible(warning))?;
         }
         for (linter, failure) in &self.failures {
-            let said = first_line(&format!("{failure:#}"));
+            let said = visible(&first_line(&format!("{failure:#}"))).to_string();
             if is_only_a_warning(failure) {
                 writeln!(err, "warning: {said}")?;
                 continue;
@@ -3871,7 +3872,7 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
     if level >= LogLevel::Warn {
         let mut err = rasp_write::stderr().lock();
         for note in &report.notes {
-            writeln!(err, "warning: {note}")?;
+            writeln!(err, "warning: {}", visible(note))?;
         }
         let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
         let to_say = |file: &&Skipped| !file.said && !fmt::is_partly_formatted(file);
@@ -4266,7 +4267,7 @@ fn format_stdin(
             .filter(|note| !is_told_by_the_project(note))
             .chain(built)
         {
-            writeln!(err, "warning: {note}")?;
+            writeln!(err, "warning: {}", visible(&note))?;
         }
     }
     let differs = kept.is_some() || formatted != text;
