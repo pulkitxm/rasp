@@ -746,7 +746,7 @@ The npm package of oxlint 1.98.0 runs the ESLint plugins that `jsPlugins` names.
 
 ## JavaScript: a template of `htm` keeps the case of its attributes
 
-Prettier 3.10.3 reads every `` html`...` `` as HTML, where the case of a name does not count, and writes `tabIndex` as `tabindex`. rasp does the same. The library `htm` makes elements of React or Preact from such a template, and there the names are properties: React focuses `<input autoFocus />` and not `<input autofocus />`. In a file that imports `htm`, such as `import { html } from "htm/preact"`, rasp keeps the names of tags and attributes as written.
+Prettier 3.10.3 reads every `` html`...` `` as HTML, where the case of a name does not count, and writes `tabIndex` as `tabindex`. rasp does the same. The library `htm` makes elements of React or Preact from such a template, and there the names are properties: React focuses `<input autoFocus />` and not `<input autofocus />`. In a file that loads `htm`, such as `import { html } from "htm/preact"` or `require("htm")`, rasp keeps the names of tags and attributes as written.
 
 ## JavaScript: a template tag that is a statement stays on its line
 
