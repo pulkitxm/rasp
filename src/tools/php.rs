@@ -437,7 +437,7 @@ fn has_visibility(before: &[u8], after: &[u8]) -> bool {
     is_visibility(before.rsplit(ends_word).next()) || is_visibility(after.split(ends_word).next())
 }
 
-fn keeps_the_rest(rule: &str, text: &[u8], edit: &Edit) -> bool {
+fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
     let (Some(before), Some(removed), Some(after)) = (
         text.get(..edit.range.start),
         text.get(edit.range.clone()),
@@ -450,6 +450,7 @@ fn keeps_the_rest(rule: &str, text: &[u8], edit: &Edit) -> bool {
         "no-redundant-readonly" => {
             has_visibility(before.trim_ascii_end(), after.trim_ascii_start())
         }
+        "no-redundant-use" => !path.to_string_lossy().ends_with(".blade.php"),
         _ => true,
     };
     is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))
@@ -475,7 +476,9 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
             && text.len() == source.size
-            && edits.iter().all(|edit| keeps_the_rest(&code, text, edit))
+            && edits
+                .iter()
+                .all(|edit| keeps_the_rest(&code, &path, text, edit))
         {
             accept(chosen.entry(path).or_default(), text, edits);
         }

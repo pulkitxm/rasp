@@ -184,3 +184,14 @@ fn arrays_stay_long_where_php_reads_no_short_ones() {
         assert_eq!(text, wanted, "{constraint}: {output:?}");
     }
 }
+
+#[test]
+fn an_import_that_only_the_page_of_a_blade_template_uses_stays() {
+    if !mago() {
+        return;
+    }
+    let source =
+        "<?php\nuse App\\Models\\User;\n$a = 1;\n?>\n@if ($user instanceof User)\n@endif\n";
+    assert_eq!(fixed("page.blade.php", source), source);
+    assert!(!fixed("page.php", source).contains("use App"));
+}
