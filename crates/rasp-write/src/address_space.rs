@@ -10,6 +10,7 @@ const FOR_EACH_THREAD: u64 = 256 << 10;
 const FOR_THE_WORK_OF_A_THREAD: u64 = 8 << 20;
 const LEAST_TO_START: u64 = 12 << 20;
 const LEAST_TO_READ: u64 = 4 << 20;
+const SMALL_FILE: u64 = 128 << 10;
 const MORE_THAN_RESERVED: u64 = 16 << 30;
 const BESIDE_THE_POOL: usize = 2;
 const PART: usize = 64 << 10;
@@ -118,7 +119,10 @@ pub fn has_space_for_a_file(len: u64) -> io::Result<()> {
         return Ok(());
     };
     let needed = len.saturating_mul(FOR_EACH_BYTE.load(Ordering::Relaxed));
-    if claim_memory(needed).saturating_add(LEAST_TO_READ) <= left {
+    let is_small = len < SMALL_FILE;
+    let others = claim_memory(if is_small { 0 } else { needed });
+    let needed = if is_small { needed } else { needed + others };
+    if needed.saturating_add(LEAST_TO_READ) <= left {
         return Ok(());
     }
     _ = claim_memory(0);
@@ -130,7 +134,7 @@ pub fn has_space_for_a_file(len: u64) -> io::Result<()> {
 fn claim_memory(needed: u64) -> u64 {
     let before = OWN_CLAIM.replace(needed);
     _ = CLAIMED.fetch_sub(before, Ordering::AcqRel);
-    CLAIMED.fetch_add(needed, Ordering::AcqRel) + needed
+    CLAIMED.fetch_add(needed, Ordering::AcqRel)
 }
 
 pub fn take_lack_of_space() -> Option<String> {
@@ -268,8 +272,8 @@ mod tests {
     #[test]
     fn a_thread_claims_memory_for_one_file_at_a_time() {
         let claims = std::thread::spawn(|| [super::claim_memory(5), super::claim_memory(3)]);
-        assert_eq!(claims.join().unwrap(), [5, 3]);
-        assert_eq!(super::claim_memory(4), 7);
+        assert_eq!(claims.join().unwrap(), [0, 0]);
+        assert_eq!(super::claim_memory(4), 3);
         assert_eq!(super::claim_memory(0), 3);
     }
 

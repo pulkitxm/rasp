@@ -195,7 +195,10 @@ fn large_project() -> (tempfile::TempDir, PathBuf) {
 
 fn sorted(output: &Output) -> Vec<String> {
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let took_time =
+        |line: &&str| line.ends_with("ms") || line.ends_with('s') && line.contains(" in ");
+    let lines = text.lines().filter(|line| !took_time(line));
+    let mut lines: Vec<String> = lines.map(str::to_owned).collect();
     lines.sort_unstable();
     lines
 }
@@ -255,7 +258,8 @@ fn every_other_command_names_the_threads_it_could_not_start() {
         let output = without_threads(&root, args);
         let text = printed(&output);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {text}");
-        assert_eq!(text.matches(REFUSED).count(), 1, "{args:?}: {text}");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(errors.matches(REFUSED).count(), 1, "{args:?}: {text}");
         assert!(!text.contains("panicked"), "{args:?}: {text}");
     }
 }

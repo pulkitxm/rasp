@@ -633,6 +633,7 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Proces
         .current_dir(&prepared.dir)
         .env("RASP_HOOK", ctx.hook)
         .env_remove(NO_REFS);
+    crate::child::let_it_reserve_space(&mut command);
     if ctx.has_no_refs {
         _ = command.env(NO_REFS, "1");
     }

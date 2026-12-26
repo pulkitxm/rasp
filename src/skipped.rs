@@ -284,11 +284,12 @@ pub(crate) fn all_unread() -> Vec<(PathBuf, String)> {
 }
 
 fn unchecked_so_far() -> Vec<String> {
-    entries(&UNCHECKED)
+    let unchecked = entries(&UNCHECKED)
         .into_iter()
-        .filter(|(path, _)| is_wanted(path) && !is_in(&UNREAD, path))
-        .map(|(path, reason)| format!("cannot check {}: {reason}", shown(&path)))
-        .collect()
+        .filter(|(path, _)| is_wanted(path) && !is_in(&UNREAD, path));
+    gathered(unchecked, "check", &|path, reason| {
+        format!("cannot check {}: {reason}", shown(path))
+    })
 }
 
 pub(crate) fn exclude(folder: &Path, base: &Path, globs: globset::GlobSet) {
@@ -379,17 +380,27 @@ fn is_in_raspignore(path: &Path) -> bool {
 }
 
 fn unread_messages(unread: impl IntoIterator<Item = (PathBuf, String)>) -> Vec<String> {
+    gathered(unread, "read", &unread_message)
+}
+
+fn gathered(
+    entries: impl IntoIterator<Item = (PathBuf, String)>,
+    act: &str,
+    message: &dyn Fn(&Path, &str) -> String,
+) -> Vec<String> {
     let is_for_space = |(_, reason): &(PathBuf, String)| rasp_write::is_lack_of_space(reason);
-    let (large, closed): (Vec<_>, Vec<_>) = unread.into_iter().partition(is_for_space);
-    let message = |(path, reason): &(PathBuf, String)| unread_message(path, reason);
-    let mut messages: Vec<String> = closed.iter().map(message).collect();
+    let (large, others): (Vec<_>, Vec<_>) = entries.into_iter().partition(is_for_space);
+    let mut messages: Vec<String> = others
+        .iter()
+        .map(|(path, reason)| message(path, reason))
+        .collect();
     if let Some((path, reason)) = large.first() {
         drop(rasp_write::take_lack_of_space());
-        let others = match large.len() - 1 {
+        let more = match large.len() - 1 {
             0 => String::new(),
             more => format!(" and {}", crate::style::plural(more, "other file")),
         };
-        messages.push(format!("cannot read {}{others}: {reason}", shown(path)));
+        messages.push(format!("cannot {act} {}{more}: {reason}", shown(path)));
     }
     messages
 }

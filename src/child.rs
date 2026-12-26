@@ -85,15 +85,20 @@ pub(crate) const fn enter_own_session() -> Option<ExitCode> {
     None
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-const RESERVE_NOTHING: [(&str, &str); 2] =
-    [("MALLOC_ARENA_MAX", "1"), ("MIMALLOC_ARENA_RESERVE", "0")];
+const RESERVE_NOTHING: [(&str, &str); 3] = [
+    ("RASP_RESERVES_NOTHING", "1"),
+    ("MALLOC_ARENA_MAX", "1"),
+    ("MIMALLOC_ARENA_RESERVE", "0"),
+];
+
+fn reserves_nothing() -> bool {
+    std::env::var_os(RESERVE_NOTHING[0].0).is_some()
+}
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) fn reserve_no_space() {
     use std::os::unix::process::CommandExt as _;
-    let is_set = |(name, value): &(&str, &str)| std::env::var_os(name).is_some_and(|v| v == *value);
-    if !rasp_write::is_short_of_space() || RESERVE_NOTHING.iter().all(is_set) {
+    if !rasp_write::is_short_of_space() || reserves_nothing() {
         return;
     }
     let Ok(program) = std::env::current_exe() else {
@@ -109,6 +114,14 @@ pub(crate) fn reserve_no_space() {
 
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 pub(crate) const fn reserve_no_space() {}
+
+pub(crate) fn let_it_reserve_space(command: &mut Command) {
+    if reserves_nothing() {
+        for (name, _) in RESERVE_NOTHING {
+            _ = command.env_remove(name);
+        }
+    }
+}
 
 pub(crate) struct Session {
     tree: ProcessTree,

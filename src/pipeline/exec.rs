@@ -184,6 +184,7 @@ fn sees_token(node: &Node) -> bool {
 }
 
 fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
+    crate::child::let_it_reserve_space(command);
     if !sees_token(node) {
         _ = command.env_remove(TOKEN);
     }
