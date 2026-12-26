@@ -1,0 +1,57 @@
+#![cfg(feature = "python")]
+
+use std::path::Path;
+use std::process::Command;
+
+fn write(root: &Path, files: &[(&str, &str)]) {
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+}
+
+fn findings(files: &[(&str, &str)], args: &[&str]) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), files);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["deadcode", "--reporter", "json"])
+        .args(args)
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("VIRTUAL_ENV")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut found: Vec<String> = report["python"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|finding| {
+            format!(
+                "{}:{} {}",
+                finding["file"].as_str().unwrap().replace('\\', "/"),
+                finding["line"],
+                finding["message"].as_str().unwrap()
+            )
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+const PROJECT: (&str, &str) = ("pyproject.toml", "[tool.other]\n");
+
+#[test]
+fn a_condition_that_always_holds_and_is_unreachable_itself_is_reported_twice() {
+    let code =
+        "def f():\n    if True:\n        return 1\n    if True:\n        return 2\n\n\nf()\n";
+    assert_eq!(
+        findings(&[PROJECT, ("a.py", code)], &[]),
+        [
+            "a.py:2 redundant if-condition",
+            "a.py:4 redundant if-condition",
+            "a.py:4 unreachable code after 'if'"
+        ]
+    );
+}

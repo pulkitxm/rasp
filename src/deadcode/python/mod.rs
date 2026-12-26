@@ -1245,7 +1245,9 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         let mut group: Vec<Item> = items
             .iter()
             .filter(|i| i.typ == *typ && (*typ == "unreachable_code" || !used.contains(&i.name)))
-            .filter(|i| seen.insert((i.file, i.first, i.name.clone())))
+            .filter(|i| {
+                *typ == "unreachable_code" || seen.insert((i.file, i.first, i.name.clone()))
+            })
             .cloned()
             .collect();
         if *typ != "unreachable_code" {
