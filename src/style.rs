@@ -11,7 +11,7 @@ impl Style {
             || std::env::var_os("CLICOLOR_FORCE").is_some_and(|v| v != "0");
         let disabled = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
         Self {
-            color: !disabled && (forced || stream_is_terminal),
+            color: !disabled && (forced || stream_is_terminal && reads_codes()),
         }
     }
 
@@ -96,6 +96,10 @@ pub(crate) fn plural(n: usize, word: &str) -> String {
 
 pub(crate) fn timing(style: Style, label: &str, elapsed: std::time::Duration) -> String {
     style.dim(&format!("{label} in")) + " " + &style.bold(&style.cyan(&duration(elapsed)))
+}
+
+pub(crate) fn reads_codes() -> bool {
+    std::env::var_os("TERM").is_none_or(|terminal| terminal != "dumb")
 }
 
 pub(crate) fn in_ci() -> bool {
