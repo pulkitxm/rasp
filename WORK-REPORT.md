@@ -93,6 +93,7 @@ Run here on Linux, on the branch with origin/main 0f7815811 merged:
 
 - A finished run on macOS, so neither the total time nor the installed macOS package is proven for this branch.
 - Whether swapping explains the slow macOS runs. The logs of the runner do not show its memory.
+- Deleting wip-nix-fast: the remote refused it (HTTP 403). It holds the same commits as nix-fast and can be deleted.
 
 UNTESTED ON MACOS
 FIX READY a4e52e8e4ec5ec25a30d64bba0745e470017ec0f
