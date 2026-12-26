@@ -281,3 +281,12 @@ export const d = (c, f) => ({ ...(c ? { get a() { return f(); } } : {}) });
     let rule = "unicorn/no-useless-spread";
     assert_eq!(fixed_by(rule, "a.js", source), source);
 }
+
+#[test]
+fn calls_of_push_on_a_part_of_an_array_stay_apart() {
+    let source = "const [router] = [useRouter()];\nrouter.push('/a');\nrouter.push('/b');\n";
+    assert_eq!(
+        fixed_by("unicorn/prefer-single-call", "a.js", source),
+        source
+    );
+}
