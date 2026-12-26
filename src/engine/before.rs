@@ -1,6 +1,9 @@
 use std::ops::Range;
 
-use super::{apply_fixes, is_rule_name, is_suppressed, named_rules, suppressions};
+use super::{
+    COMMENT_ENDS, ENCLOSING_ENDS, apply_fixes, belongs_to_a_name, is_rule_name, is_suppressed,
+    separates, starts_a_reason, suppressions,
+};
 use crate::diagnostic::{Fix, LineIndex};
 use crate::generate::Random;
 
@@ -9,6 +12,50 @@ struct OldSuppression {
     is_everything: bool,
     rules: Vec<String>,
     names: Vec<Range<usize>>,
+}
+
+struct Named<'t> {
+    words: Vec<(usize, &'t str)>,
+    is_everything: bool,
+}
+
+fn before_the_comment_ends(word: &str) -> &str {
+    let end = COMMENT_ENDS.iter().filter_map(|end| word.find(end)).min();
+    end.and_then(|end| word.get(..end)).unwrap_or(word)
+}
+
+fn named_rules(tail: &str, start: usize) -> Named<'_> {
+    let after_colon = tail.strip_prefix(':').unwrap_or(tail);
+    let mut next = start + tail.len() - after_colon.len();
+    let mut words: Vec<(usize, &str)> = Vec::new();
+    let mut is_everything = true;
+    for piece in after_colon.split_inclusive(separates) {
+        let at = next;
+        next += piece.len();
+        let word = piece.trim_end_matches(separates);
+        if starts_a_reason(word) {
+            break;
+        }
+        let shown = before_the_comment_ends(word);
+        let name = shown.split(ENCLOSING_ENDS).next().unwrap_or(shown);
+        if name.is_empty() {
+            is_everything &= !shown.contains(belongs_to_a_name);
+        } else if name != "\\" {
+            is_everything = false;
+            for form in [name, shown, word] {
+                if words.last() != Some(&(at, form)) {
+                    words.push((at, form));
+                }
+            }
+        }
+        if shown != word || word.starts_with("--") {
+            break;
+        }
+    }
+    Named {
+        words,
+        is_everything,
+    }
 }
 
 fn old_suppressions(text: &str, index: &LineIndex) -> Vec<OldSuppression> {
@@ -80,7 +127,7 @@ fn old_apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
 const LONG_NAME: &str = "custom/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\
     yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy";
 
-const MARKERS: [&str; 35] = [
+const MARKERS: [&str; 41] = [
     LONG_NAME,
     "rasp-ignore",
     "rasp-ignore",
@@ -116,6 +163,12 @@ const MARKERS: [&str; 35] = [
     "\u{a0}",
     "\u{e9}",
     "\u{2028}",
+    ")",
+    "(",
+    "\"",
+    "\\",
+    "%}",
+    "-",
 ];
 
 #[test]
