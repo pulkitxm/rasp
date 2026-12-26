@@ -98,6 +98,7 @@ impl<'m, 'a> Places<'_, 'm, 'a> {
             return;
         }
         match block.name.text {
+            "resource" | "data" | "module" | "variable" | "output" | "locals" => {}
             "dynamic" => self.dynamic(file, block),
             "lifecycle" => {
                 for item in &block.body.items {

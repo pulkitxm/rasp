@@ -343,6 +343,28 @@ output "a" {
 }
 
 #[test]
+fn a_brace_that_is_missing_does_not_hide_what_is_declared() -> Outcome {
+    let main = r#"resource "a_database" "first" {
+  scaling {
+  }
+
+resource "a_database" "second" {
+}
+
+resource "a_key" "second" {
+  database = a_database.second.id
+}
+
+output "key" {
+  value = a_key.second.id
+}
+}
+"#;
+    assert_eq!(check("missing_brace", &[("main.tf", main)])?, none());
+    Ok(())
+}
+
+#[test]
 fn names_of_the_language_are_known() -> Outcome {
     let main = r#"variable "a" {
   validation {
