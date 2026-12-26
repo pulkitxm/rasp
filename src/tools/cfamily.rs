@@ -218,6 +218,8 @@ const END_OF_OPTIONS: &str = "--";
 
 const NO_INPUT: &str = "expected exactly one compiler job in ''";
 
+const REMOVED_ARG: &str = "--removed-arg";
+
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 
 pub(crate) fn lint(
@@ -1380,7 +1382,7 @@ impl Tidy<'_> {
                 args.extend(OUTSIDE_HEADER.map(|flag| format!("--extra-arg={flag}")));
             }
             if self.adds_flags && !learned.ends_options {
-                args.push(format!("--removed-arg={END_OF_OPTIONS}"));
+                args.push(format!("{REMOVED_ARG}={END_OF_OPTIONS}"));
             }
             args.extend(["-p".to_owned(), dir.to_string_lossy().into_owned()]);
             args.push(rel.to_owned());
@@ -1446,9 +1448,10 @@ impl Tidy<'_> {
             if request.flags == Flags::Listed
                 && self.adds_flags
                 && !learned.ends_options
-                && [&stdout, &stderr]
+                && ([&stdout, &stderr]
                     .iter()
                     .any(|text| text.contains(NO_INPUT))
+                    || lacks_removed_arg(&stderr))
             {
                 learned.ends_options = true;
                 continue;
@@ -1614,6 +1617,12 @@ impl Tidy<'_> {
 const UNREAD: &str = "could not be read: ";
 
 const TOO_MANY_ERRORS: &str = "too many errors emitted";
+
+fn lacks_removed_arg(stderr: &str) -> bool {
+    stderr
+        .lines()
+        .any(|line| line.contains("Unknown command line argument") && line.contains(REMOVED_ARG))
+}
 
 fn unread_config(root: &Path, stderr: &str) -> Option<String> {
     let line = stderr.lines().find_map(|line| {

@@ -3,7 +3,7 @@ mod support;
 
 use std::path::Path;
 
-use support::{Linted, lint, project};
+use support::{Linted, lint, lint_with, project};
 
 const RULE: &str = "clang-tidy/bugprone-assignment-in-if-condition";
 
@@ -248,6 +248,37 @@ fn extra_args_of_the_config_reach_a_file_that_clang_cl_compiles() {
         places(&linted),
         [("src/late.c", 5), ("src/late.cpp", 5), ("src/user.c", 5)]
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_clang_tidy_that_cannot_remove_an_argument_still_lints() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let config = b"Checks: '-*,bugprone-assignment-in-if-condition'\nExtraArgs: ['-DWITH']\n";
+    let (dir, root) = project(&[(".clang-tidy", config), ("src/user.c", OTHER)]);
+    write(&root, NAME, &[entry(&root, "src/user.c", &[])]);
+    let tidy = dir.path().join("clang-tidy");
+    let script = r#"#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    --removed-arg=*)
+      echo "$0: Unknown command line argument '$arg'.  Try: '$0 --help'" >&2
+      exit 1 ;;
+  esac
+done
+echo "$PWD/src/user.c:2:9: warning: an assignment [bugprone-assignment-in-if-condition]"
+"#;
+    std::fs::write(&tidy, script).unwrap();
+    std::fs::set_permissions(&tidy, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let linted = lint_with(
+        &root,
+        &["."],
+        None,
+        &[("RASP_CLANG_TIDY", tidy.as_os_str())],
+    );
+    clean(&linted);
+    assert_eq!(places(&linted), [("src/user.c", 2)]);
 }
 
 #[test]
