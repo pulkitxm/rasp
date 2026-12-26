@@ -27,6 +27,7 @@ struct Judged {
 pub(super) struct Untouched {
     pub(super) later: BTreeSet<PathBuf>,
     pub(super) by_git: BTreeSet<PathBuf>,
+    pub(super) failed: BTreeSet<PathBuf>,
 }
 
 impl Untouched {

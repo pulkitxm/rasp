@@ -131,6 +131,10 @@ impl Job {
         self.late.extend(late);
     }
 
+    pub(super) fn fixed_later(&self) -> BTreeSet<PathBuf> {
+        depends::fixed_later(&self.foreign)
+    }
+
     pub(super) fn follow(&mut self, later: Self) {
         self.whole = self.whole.or(later.whole);
         self.is_awaited |= later.is_awaited;
@@ -243,10 +247,12 @@ impl Running {
         !self.fixing.is_empty()
     }
 
-    pub(super) fn end_of_fixes(&mut self) {
-        for path in std::mem::take(&mut self.fixing) {
-            _ = self.job.foreign.remove(&path);
+    pub(super) fn end_of_fixes(&mut self) -> BTreeSet<PathBuf> {
+        let fixed = std::mem::take(&mut self.fixing);
+        for path in &fixed {
+            _ = self.job.foreign.remove(path);
         }
+        fixed
     }
 
     pub(super) fn give_way(&self) {
@@ -322,18 +328,26 @@ impl<'a> Writer<'a> {
         (!now.is_empty()).then_some(now)
     }
 
-    fn write(&mut self, run: impl FnOnce(Runner<'_>) -> Option<Vec<Failure>>) -> Option<()> {
+    fn write(
+        &mut self,
+        files: &BTreeSet<PathBuf>,
+        run: impl FnOnce(Runner<'_>, &BTreeSet<PathBuf>) -> Option<Vec<Failure>>,
+    ) -> Option<()> {
         let held = Mutex::default();
-        let mut failed = run(Runner {
+        let runner = Runner {
             held: Some(&held),
             ..self.runner
-        })?;
+        };
+        let mut failed = run(runner, files)?;
         let held = held.into_inner().unwrap_or_else(PoisonError::into_inner);
         if !held.is_empty() {
             failed.retain(|failure| {
                 failure.must_be_told() || !failure.message.contains(rasp_write::HELD)
             });
             self.untouched.later.extend(held);
+        }
+        if failed.iter().any(|failure| failure.certain) {
+            self.untouched.failed.extend(files.iter().cloned());
         }
         self.failed.extend(failed);
         Some(())
@@ -346,8 +360,8 @@ impl<'a> Writer<'a> {
         is_for: impl Fn(&Path) -> bool,
     ) -> Option<()> {
         self.admit(files, is_for).map_or(Some(()), |files| {
-            self.write(|runner| {
-                let answer = runner.report(engine, Target::Files(&files), true)?;
+            self.write(&files, |runner, files| {
+                let answer = runner.report(engine, Target::Files(files), true)?;
                 Some(answer.failed)
             })
         })
@@ -355,7 +369,9 @@ impl<'a> Writer<'a> {
 
     pub(super) fn format(&mut self, files: &BTreeSet<PathBuf>) -> Option<()> {
         self.admit(files, crate::cli::is_formattable)
-            .map_or(Some(()), |files| self.write(|runner| runner.format(&files)))
+            .map_or(Some(()), |files| {
+                self.write(&files, |runner, files| runner.format(files))
+            })
     }
 }
 
@@ -394,9 +410,15 @@ impl Work {
 
     fn run(self, send: &Sender<Message>) -> Option<Outcome> {
         let started = Instant::now();
+        #[cfg(test)]
+        #[cfg(target_os = "linux")]
+        super::wake_ups::wait_for_a_turn(&self.root);
         let fixed = self.fix_later()?;
         if !self.fixing.is_empty() {
             drop(send.send(Message::Fixed(fixed)));
+            #[cfg(test)]
+            #[cfg(target_os = "linux")]
+            super::wake_ups::wait_for_a_turn(&self.root);
         }
         let files = match self.files() {
             Ok(files) => files,
@@ -493,6 +515,16 @@ impl Work {
         Some((answers, Some(names)))
     }
 
+    fn not_own(&self, files: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+        let texts = texts(files);
+        let own = self.own.lock().unwrap_or_else(PoisonError::into_inner);
+        texts
+            .into_iter()
+            .filter(|(path, text)| !own.holds(path, Some(text.content)))
+            .map(|(path, _)| path)
+            .collect()
+    }
+
     fn fix_later(&self) -> Option<Vec<Failure>> {
         let mut failed = Vec::new();
         if self.fixing.is_empty() {
@@ -504,6 +536,9 @@ impl Work {
             |(), files| texts(files),
             |(), files| {
                 let mut writer = Writer::new(self.writer(), &self.gate);
+                if self.runs(Engine::Check) {
+                    writer.fix(Engine::Check, &self.not_own(files), |_| true)?;
+                }
                 writer.fix(Engine::Lint, files, |_| true)?;
                 if self.fmt {
                     writer.format(files)?;

@@ -113,6 +113,17 @@ impl Watcher for Listening {
     }
 }
 
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+pub(super) fn tell(path: &Path, is_open: bool) {
+    let mut open = written_to();
+    _ = if is_open {
+        open.insert(path.to_path_buf())
+    } else {
+        open.remove(path)
+    };
+}
+
 fn changed_within(path: &Path, time: Duration) -> bool {
     std::fs::metadata(path)
         .and_then(|meta| meta.modified())
