@@ -101,6 +101,24 @@ fn every_python_file_is_saved_when_few_files_may_be_open() {
     }
 }
 
+#[test]
+fn long_files_are_copied_for_a_formatter_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = format!("class A {{}}\n// {}\n", "x".repeat(400_000));
+    for number in 0..60 {
+        std::fs::write(dir.path().join(format!("A{number}.java")), &text).unwrap();
+    }
+    let tools = tempfile::tempdir().unwrap();
+    let formatter = fake_formatter::that_prints(tools.path(), "cat");
+    for _ in 0..10 {
+        let output = limited(dir.path(), 16, "fmt --check")
+            .env(fake_formatter::VARIABLE, &formatter)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", said(&output));
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn an_interrupt_ends_the_wait_for_a_program_that_cannot_start() {
