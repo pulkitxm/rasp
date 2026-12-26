@@ -1,0 +1,35 @@
+use std::io::{Error, ErrorKind};
+
+use rasp_java::lint::checkstyle::project::{Config, Module};
+use rasp_java::lint::pmd;
+
+fn module(rules: &str) -> Module {
+    let text = format!(
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\">{rules}</module>"
+    );
+    Module::parse(&text).expect("the rules")
+}
+
+fn ruleset(rules: &str) -> Option<pmd::project::Ruleset> {
+    pmd::project::Ruleset::parse(&format!(
+        "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\"><description>own</description>{rules}</ruleset>"
+    ))
+}
+
+#[test]
+fn a_text_for_one_fault_of_a_module_is_not_shown_for_another() {
+    let texts = |name: &str, key: &str, source: &str| {
+        let rules = module(&format!(
+            "<module name=\"TreeWalker\"><module name=\"{name}\"><message key=\"{key}\" value=\"Own text\"/></module></module>"
+        ));
+        let config = Config::new(&rules).expect("every rule is supported");
+        let found = config.check("A.java", source).expect("Java");
+        assert!(!found.is_empty(), "{name}");
+        found.into_iter().map(|one| one.message)
+    };
+    let source = "class A {\n  int f(int a){ return a>3?1:2; }\n}\n";
+    let mut around = texts("WhitespaceAround", "ws.notFollowed", source);
+    assert!(around.all(|text| text != "Own text"));
+    let mut todo = texts("TodoComment", "todo.match", "class A {\n  // TODO:\n}\n");
+    assert!(todo.all(|text| text == "Own text"));
+}
