@@ -179,6 +179,78 @@ fn a_file_the_database_leaves_out_takes_the_flags_of_its_neighbour() {
 }
 
 #[test]
+fn extra_args_of_the_config_reach_a_file_the_database_leaves_out() {
+    let text = "#include \"dep.h\"\n#ifndef WITH\n#error built without WITH\n#endif\n#if WIDE != 2\n#error the config comes last\n#endif\nstatic inline int part(int a) {\n  if (a = 1) return DEP;\n  return 3;\n}\n";
+    let class = format!("{text}class Shape {{}};\n");
+    let config = "Checks: '-*,bugprone-assignment-in-if-condition'\nExtraArgs: ['-DWITH', '-UWIDE', '-DWIDE=2']\n";
+    let left_out = [
+        ("src/late.c", text),
+        ("src/late.cpp", &class),
+        ("src/late.h", text),
+        ("src/late.hpp", &class),
+        ("src/-late.c", text),
+    ];
+    let files: Vec<(&str, &[u8])> = left_out
+        .iter()
+        .map(|(name, text)| (*name, text.as_bytes()))
+        .chain([
+            ("inc/dep.h", DEP),
+            (".clang-tidy", config.as_bytes()),
+            ("src/user.c", text.as_bytes()),
+        ])
+        .collect();
+    let (dir, root) = project(&files);
+    let flags = ["-I", "inc", "-DWIDE=1"];
+    let mut ended = entry(&root, "src/user.c", &flags);
+    ended["arguments"] =
+        serde_json::json!(["cc", "-I", "inc", "-DWIDE=1", "-c", "--", "src/user.c"]);
+    for (at, entry) in [entry(&root, "src/user.c", &flags), ended]
+        .into_iter()
+        .enumerate()
+    {
+        write(&root, "build/compile_commands.json", &[entry]);
+        let cache = dir.path().join(format!("cache {at}"));
+        for cache in [None, Some(cache.as_path()), Some(cache.as_path())] {
+            let linted = lint(&root, &["."], cache);
+            clean(&linted);
+            assert_eq!(
+                places(&linted),
+                [
+                    ("src/-late.c", 9),
+                    ("src/late.c", 9),
+                    ("src/late.cpp", 9),
+                    ("src/late.h", 9),
+                    ("src/late.hpp", 9),
+                    ("src/user.c", 9)
+                ]
+            );
+            assert_eq!(linted.code, Some(0));
+        }
+    }
+}
+
+#[test]
+fn extra_args_of_the_config_reach_a_file_that_clang_cl_compiles() {
+    let text = "#ifndef WITH\n#error built without WITH\n#endif\nint part(int a) {\n  if (a = 1) return 2;\n  return 3;\n}\n";
+    let config = b"Checks: '-*,bugprone-assignment-in-if-condition'\nExtraArgs: ['-DWITH']\n";
+    let (_dir, root) = project(&[
+        (".clang-tidy", config),
+        ("src/late.c", text.as_bytes()),
+        ("src/late.cpp", text.as_bytes()),
+        ("src/user.c", text.as_bytes()),
+    ]);
+    let mut entry = entry(&root, "src/user.c", &[]);
+    entry["arguments"] = serde_json::json!(["clang-cl", "-c", "--", "src/user.c"]);
+    write(&root, NAME, &[entry]);
+    let linted = lint(&root, &["."], None);
+    clean(&linted);
+    assert_eq!(
+        places(&linted),
+        [("src/late.c", 5), ("src/late.cpp", 5), ("src/user.c", 5)]
+    );
+}
+
+#[test]
 fn findings_of_a_database_with_paths_from_the_build_folder_are_placed_in_the_project() {
     let part = "HIDDEN int part(int a) {\n  if (a = 1) return DEP;\n  return 3;\n}\n";
     let mark: Vec<u8> =

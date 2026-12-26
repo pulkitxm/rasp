@@ -214,6 +214,10 @@ const INCLUDES: [&str; 2] = ["--extra-arg=-Xclang", "--extra-arg=-H"];
 
 const DRIVER: &str = "--extra-arg=-v";
 
+const END_OF_OPTIONS: &str = "--";
+
+const NO_INPUT: &str = "expected exactly one compiler job in ''";
+
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 
 pub(crate) fn lint(
@@ -234,6 +238,7 @@ pub(crate) fn lint(
     let tidy = Tidy {
         root,
         base,
+        adds_flags: given.adds_flags(),
         given,
         flags,
         database: Database::new(database),
@@ -874,6 +879,7 @@ struct Learned {
     unknown: BTreeSet<String>,
     many_errors: bool,
     no_cuda: bool,
+    ends_options: bool,
 }
 
 #[derive(Default)]
@@ -894,6 +900,7 @@ struct Tidy<'a> {
     database: Database,
     flags: Vec<String>,
     watching: bool,
+    adds_flags: bool,
     given: Given,
     searching: bool,
     views: Utf8Views,
@@ -1372,6 +1379,9 @@ impl Tidy<'_> {
                 args.push(format!("--extra-arg-before=-x{language}"));
                 args.extend(OUTSIDE_HEADER.map(|flag| format!("--extra-arg={flag}")));
             }
+            if self.adds_flags && !learned.ends_options {
+                args.push(format!("--removed-arg={END_OF_OPTIONS}"));
+            }
             args.extend(["-p".to_owned(), dir.to_string_lossy().into_owned()]);
             args.push(rel.to_owned());
             return args;
@@ -1431,6 +1441,16 @@ impl Tidy<'_> {
                     .any(|text| text.contains(CUDA_MISSING))
             {
                 learned.no_cuda = true;
+                continue;
+            }
+            if request.flags == Flags::Listed
+                && self.adds_flags
+                && !learned.ends_options
+                && [&stdout, &stderr]
+                    .iter()
+                    .any(|text| text.contains(NO_INPUT))
+            {
+                learned.ends_options = true;
                 continue;
             }
             let folders = Folders::read(self.root, &stderr);
