@@ -109,5 +109,6 @@ The time grows linearly with the size.
 
 - Tests on macOS and Windows. Only clippy ran for both.
 - mksh, ksh and Zsh are not in the container, so their scripts are compared by syntax tree and with shfmt, not by running a shell.
+- `wip-shell-native` could not be deleted: the server answers 403 to `git push origin --delete` from this session. It holds an older copy of this branch and nothing else, so it can go.
 
 FIX READY 9eb04eca528f4fe92ff1307fe92cd14032392b29
