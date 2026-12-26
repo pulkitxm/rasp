@@ -1738,6 +1738,23 @@ import org.acme.zoo.Writer;
 
 rasp keeps such a comment on its line and formats the rest of the file.
 
+## Java: an import that keeps a class of `java.lang` in sight stays
+
+google-java-format removes every import from `java.lang`. Beside a star import of another package that has a class of the same name, the file no longer compiles, because the name is then ambiguous or means the other class:
+
+```java
+import java.lang.Module;
+import org.acme.inject.*;
+
+class Setup {
+  Module module;
+}
+```
+
+rasp keeps the import of a class of `java.lang` that the file uses when the file also has a star import or a module import from outside `java` and `javax`. Without such an import it is removed, as in google-java-format. A class of the same name in the package of the file itself is not visible to either formatter.
+
+When two equal imports differ in the comment behind them, google-java-format drops the second line with its comment. rasp keeps both.
+
 ## Java: findings where Checkstyle or PMD stop
 
 The built-in Java rules report the same rule, line and column as Checkstyle 14.5.0 with its Google style and PMD 7.30.0 with its quickstart rules. The text of the Checkstyle findings is rasp's own. rasp differs in these places:
