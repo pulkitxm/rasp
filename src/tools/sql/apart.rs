@@ -192,7 +192,7 @@ pub(super) enum Answer {
     Told {
         id: u64,
         reply: Reply,
-        learned: Learned,
+        learned: Box<Learned>,
     },
     Panicked(String),
     Workers(usize),
@@ -373,6 +373,7 @@ fn answer_each(waiting: &Mutex<mpsc::Receiver<Asked<Request>>>) -> Result<(), Er
         let reply = super::answer(&request);
         let learned = dialect::learned(&request.path());
         drop(seat);
+        let learned = Box::new(learned);
         send(&Answer::Told { id, reply, learned })?;
     }
 }

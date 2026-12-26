@@ -342,10 +342,10 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
             drop(answer.insert("skipped".to_owned(), json!(skipped)));
         } else {
             let failed = all_failures(&report, previewed.as_ref());
-            let fixed = count(fixes, "/summary/fixesApplied").as_u64().unwrap_or(0);
+            let applied = count(fixes, "/summary/fixesApplied").as_u64().unwrap_or(0);
             let files_fixed = count(fixes, "/summary/filesFixed");
             drop(answer.insert("dry_run".to_owned(), json!(dry_run)));
-            drop(answer.insert("fixed".to_owned(), json!(fixed)));
+            drop(answer.insert("fixed".to_owned(), json!(applied)));
             drop(answer.insert("files_fixed".to_owned(), files_fixed));
             drop(answer.insert("failed".to_owned(), json!(failed)));
             drop(answer.insert("skipped".to_owned(), json!(skipped)));

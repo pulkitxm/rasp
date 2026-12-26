@@ -40,8 +40,7 @@ pub(crate) fn excluded(
         homes,
         root,
         config,
-        targets,
-        only_files,
+        (targets, only_files),
         nested_configs,
         whole,
     )?;
@@ -152,8 +151,7 @@ fn listed(
     homes: &config::Tree,
     root: &Path,
     config: &Config,
-    targets: &[PathBuf],
-    only_files: bool,
+    (targets, only_files): (&[PathBuf], bool),
     nested_configs: bool,
     whole: Option<&Layout<'_>>,
 ) -> Result<(Excluded, Vec<WalkEntry>)> {

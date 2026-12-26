@@ -2463,6 +2463,18 @@ fn add_written_fixes(files: &[PathBuf], outcome: &mut Outcome) {
     }
 }
 
+fn told_once(failures: &mut Vec<EngineFailure>) -> Vec<ToolFailure> {
+    let mut reported = BTreeSet::new();
+    failures.retain(|(_, error)| {
+        error.downcast_ref::<managed::NotInstalled>().is_none()
+            || reported.insert(format!("{error:#}"))
+    });
+    failures
+        .iter()
+        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
+        .collect()
+}
+
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -2568,15 +2580,7 @@ pub(crate) fn lint(
     skipped.dedup_by(|left, right| left.path == right.path);
     outcome.skipped = skipped;
     outcome.duration = started.elapsed();
-    let mut reported = BTreeSet::new();
-    failures.retain(|(_, error)| {
-        error.downcast_ref::<managed::NotInstalled>().is_none()
-            || reported.insert(format!("{error:#}"))
-    });
-    outcome.failed = failures
-        .iter()
-        .map(|(linter, error)| ToolFailure::new(linter.runner(), error))
-        .collect();
+    outcome.failed = told_once(&mut failures);
     if outcome.skipped.iter().any(Skipped::waits) {
         crate::skipped::tell_that_it_waits();
     }

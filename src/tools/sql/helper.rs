@@ -250,7 +250,7 @@ fn tell_answers(replies: &mut BufReader<impl Read>, open: &Mutex<Open>) -> Optio
                 let asker = open.running.remove(&id)?;
                 open.start_the_next();
                 drop(open);
-                drop(asker.tell.send(Told::Reply(Box::new((reply, learned)))));
+                drop(asker.tell.send(Told::Reply(Box::new((reply, *learned)))));
             }
         }
     }

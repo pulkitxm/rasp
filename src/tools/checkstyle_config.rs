@@ -143,7 +143,7 @@ pub(super) fn names_the_same(root: &Path, build: &Path, text: &str) -> bool {
             && first
                 .iter()
                 .zip(second)
-                .all(|(first, second)| [first, second].iter().any(|named| named.leads_to(&used)))
+                .all(|(first, second)| first.leads_to(&used) || second.leads_to(&used))
     };
     is_used(text) || rasp_write::own_text(build).is_some_and(|text| is_used(&for_all_files(&text)))
 }

@@ -3028,6 +3028,18 @@ fn show_only_skipped(setup: &Setup, skipped: Vec<Skipped>) -> Result<ExitCode> {
     Ok(ExitCode::from(if fails { 2 } else { 0 }))
 }
 
+fn shown_beside_python(setup: &Setup, quiet: bool) -> Result<Option<usize>> {
+    let format = lint_format(&setup.extras.rest);
+    if quiet
+        || !std::io::stderr().is_terminal()
+        || !matches!(format, Format::Pretty | Format::Compact)
+    {
+        return Ok(None);
+    }
+    let found = setup.languages(&lint_targets(setup));
+    Ok(Some(scan(setup, found.scripts)?.beside_python))
+}
+
 fn lint_with(
     setup: Setup,
     ruff: Option<python::Invocation>,
@@ -3095,17 +3107,7 @@ fn lint_with(
     if setup.extras.rest.iter().any(|arg| is_silent(arg)) {
         crate::keep::hush();
     }
-    let linted = (!quiet
-        && std::io::stderr().is_terminal()
-        && matches!(
-            lint_format(&setup.extras.rest),
-            Format::Pretty | Format::Compact
-        ))
-    .then(|| {
-        let found = setup.languages(&lint_targets(&setup));
-        scan(&setup, found.scripts).map(|scan| scan.beside_python)
-    })
-    .transpose()?;
+    let linted = shown_beside_python(&setup, quiet)?;
     let mut codes = vec![external];
     let mut python = 0;
     if let Some(mut script) = script
@@ -3845,18 +3847,12 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         _ => Ok(None),
     };
     prepared.ask(asked.as_deref());
-    let known = match &found {
-        Some(Ok((_, found)))
-            if whole && summarized && asked.is_some() && prepared.memory.is_some() =>
-        {
-            Some((found.reach(), blocks.keys()))
-        }
-        _ => None,
-    };
-    let taken = match &found {
-        Some(Ok((_, found))) => found.markdown_named_as_python(),
-        _ => HashSet::new(),
-    };
+    let reads_all = whole && summarized && asked.is_some() && prepared.memory.is_some();
+    let sources = found.as_ref().and_then(|found| found.as_ref().ok());
+    let known = sources
+        .filter(|_| reads_all)
+        .map(|(_, found)| (found.reach(), blocks.keys()));
+    let taken = sources.map_or_else(HashSet::new, |(_, found)| found.markdown_named_as_python());
     let mut begun = None;
     let ruff = if let Some(found) = found {
         let format = || {
