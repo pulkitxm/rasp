@@ -14,7 +14,7 @@ use super::rules::is_constraint;
 use super::source::{File, Source, read};
 use super::types;
 use super::value::{Type, Value, convert, type_of};
-use crate::hcl::ast::{Attribute, Block, Expr, ExprKind, Item, Part};
+use crate::hcl::ast::{Attribute, Block, Body, Expr, ExprKind, Item, Part};
 use crate::hcl::{lexer, parser};
 use crate::limit;
 use crate::text::Span;
@@ -266,10 +266,8 @@ impl<'m, 'a> Module<'m, 'a> {
     pub(super) fn check(&self) -> Vec<Finding> {
         let mut findings = Vec::new();
         for (index, file) in self.files.iter().enumerate() {
-            for item in &file.tree.body.items {
-                if let Item::Block(block) = item {
-                    self.check_block(index, block, &mut findings);
-                }
+            for block in blocks(&file.tree.body) {
+                self.check_block(index, block, &mut findings);
             }
         }
         if findings.is_empty() {
@@ -287,20 +285,8 @@ impl<'m, 'a> Module<'m, 'a> {
             "locals" => 0,
             _ => return,
         };
-        if let Some(extra) = block.labels.get(wanted) {
-            findings.push(self.error(
-                file,
-                extra.span,
-                format!("a `{}` block takes {wanted} names", block.name.text),
-            ));
-            return;
-        }
-        if block.labels.len() < wanted {
-            findings.push(self.error(
-                file,
-                block.open,
-                format!("a `{}` block needs {wanted} names", block.name.text),
-            ));
+        if let Some(finding) = self.wrong_names(file, block, wanted) {
+            findings.push(finding);
             return;
         }
         if block.name.text == "locals" {
@@ -314,6 +300,45 @@ impl<'m, 'a> Module<'m, 'a> {
                 }
             }
         }
+    }
+
+    fn wrong_names(&self, file: usize, block: &Block<'a>, wanted: usize) -> Option<Finding> {
+        let name = block.name.text;
+        let names = if wanted == 1 { "name" } else { "names" };
+        if let Some(extra) = block.labels.get(wanted) {
+            let message = format!("a `{name}` block takes {wanted} {names}");
+            return Some(self.error(file, extra.span, message));
+        }
+        (block.labels.len() < wanted).then(|| {
+            let message = format!("a `{name}` block needs {wanted} {names}");
+            self.error(file, block.open, message)
+        })
+    }
+
+    pub(super) fn check_names(&self) -> Vec<Finding> {
+        let mut findings = Vec::new();
+        for (index, file) in self.files.iter().enumerate() {
+            for block in blocks(&file.tree.body) {
+                let wanted = match block.name.text {
+                    "data" | "ephemeral" => 2,
+                    "provider" | "check" => 1,
+                    "terraform" => 0,
+                    "variable" => block.labels.len(),
+                    _ => continue,
+                };
+                findings.extend(self.wrong_names(index, block, wanted));
+                for inner in blocks(&block.body) {
+                    let wanted = match (block.name.text, inner.name.text) {
+                        ("check", "data") => 2,
+                        ("terraform", "backend") => 1,
+                        ("terraform", "required_providers") | ("variable", "validation") => 0,
+                        _ => continue,
+                    };
+                    findings.extend(self.wrong_names(index, inner, wanted));
+                }
+            }
+        }
+        findings
     }
 
     fn check_variable(&self, unit: &Unit<'_, 'a>, findings: &mut Vec<Finding>) {
@@ -1144,4 +1169,11 @@ pub(super) fn repeat<'a>(
             Vec::new()
         }
     }
+}
+
+fn blocks<'t, 'a>(body: &'t Body<'a>) -> impl Iterator<Item = &'t Block<'a>> {
+    body.items.iter().filter_map(|item| match item {
+        Item::Block(block) => Some(block),
+        Item::Attribute(_) => None,
+    })
 }
