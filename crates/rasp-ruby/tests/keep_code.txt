@@ -296,3 +296,15 @@ a = b.delete_at(0) ? b.delete_at(0) : 9
 def f(a)
   a.instance_exec(1) { |b| yield b }
 end
+@@ Layout/MultilineBlockLayout
+a do # note
+  |b|
+  c(b)
+end
+@@ Layout/MultilineBlockLayout
+a { # note
+  |b| c(b)
+}
+@@ Layout/SpaceAfterNot
+x = ! # note
+  a

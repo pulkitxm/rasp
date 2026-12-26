@@ -154,3 +154,25 @@ end
 BigDecimal(1.25)
 ==
 BigDecimal('1.25')
+@@ Layout/MultilineBlockLayout
+a do
+  |b| # note
+  c(b)
+end
+==
+a do |b|# note
+  c(b)
+end
+@@ Layout/EmptyComment
+#
+a = 1
+==
+a = 1
+@@ Lint/OrderedMagicComments
+# frozen_string_literal: true
+# encoding: ascii
+a = 1
+==
+# encoding: ascii
+# frozen_string_literal: true
+a = 1

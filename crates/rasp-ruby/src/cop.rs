@@ -5,9 +5,8 @@ use std::ops::Deref;
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
 use crate::config::{Config, CopConfig};
-use crate::cops::is_extension_cop;
 use crate::cover::Cover;
-use crate::file::SourceFile;
+use crate::file::{Comment, SourceFile};
 use crate::kind::Kind;
 use crate::rewriter::{Corrector, Ranged};
 use crate::source::Range;
@@ -138,6 +137,18 @@ impl CopDef {
     #[must_use]
     pub fn department(&self) -> &'static str {
         self.name.rsplit_once('/').map_or("", |(dept, _)| dept)
+    }
+
+    fn is_about_comments(&self) -> bool {
+        [
+            "Comment",
+            "Directive",
+            "Copyright",
+            "Encoding",
+            "DepartmentName",
+        ]
+        .iter()
+        .any(|word| self.name.contains(word))
     }
 }
 
@@ -274,17 +285,23 @@ impl<'a> Cx<'a> {
     }
 
     fn loses_comment(&self, corrector: &Corrector<'a>) -> bool {
-        self.keeps_code()
-            && is_extension_cop(self.def.name)
-            && corrector.edits().iter().any(|(begin, end, text)| {
-                let first = self
-                    .comments
-                    .partition_point(|comment| comment.range.begin_pos() < *begin);
-                self.comments[first..]
-                    .iter()
-                    .take_while(|comment| comment.range.begin_pos() < *end)
-                    .any(|comment| !text.contains(comment.text()))
-            })
+        if !self.keeps_code() || self.comments.is_empty() || self.def.is_about_comments() {
+            return false;
+        }
+        let edits = corrector.edits();
+        let is_kept = |comment: &Comment<'a>| {
+            let mut texts = edits.iter().map(|(_, _, text)| text);
+            texts.any(|text| text.contains(comment.text()))
+        };
+        edits.iter().any(|(begin, end, _)| {
+            let first = self
+                .comments
+                .partition_point(|comment| comment.range.begin_pos() < *begin);
+            self.comments[first..]
+                .iter()
+                .take_while(|comment| comment.range.begin_pos() < *end)
+                .any(|comment| !is_kept(comment))
+        })
     }
 
     #[must_use]
