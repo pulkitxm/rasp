@@ -1080,7 +1080,41 @@ fn found(source: &Indexed, comment: Comment) -> Found {
 
 #[cfg(test)]
 mod tests {
-    use super::as_if_not_named;
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    use super::{Indexed, as_if_not_named};
+
+    fn counted(line: &str, column: usize) -> usize {
+        let mut places = line.char_indices().map(|(at, _)| at);
+        places.nth(column - 1).unwrap_or(line.len())
+    }
+
+    #[test]
+    fn many_places_on_one_long_line_are_found_without_counting_characters() {
+        let long = "x=$y; ".repeat(40_000);
+        let mixed = "\u{fc}x \u{1f600}y";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.sh");
+        std::fs::write(&path, format!("{long}\n{mixed}")).unwrap();
+        let script = Indexed::read(&path);
+        for column in 1..9 {
+            let place = script.offset(2, column);
+            assert_eq!(place, long.len() + 1 + counted(mixed, column), "{column}");
+        }
+        assert_eq!(script.offset(3, 1), long.len() + 1 + mixed.len());
+        let columns = || (long.len() - 200..long.len()).map(|at| at + 1);
+        let start = Instant::now();
+        let found: Vec<usize> = columns().map(|column| script.offset(1, column)).collect();
+        let taken = start.elapsed();
+        let start = Instant::now();
+        let expected: Vec<usize> = columns()
+            .map(|column| counted(black_box(&long), column))
+            .collect();
+        let by_counting = start.elapsed();
+        assert_eq!(found, expected);
+        assert!(taken * 2 < by_counting, "{taken:?} {by_counting:?}");
+    }
 
     #[test]
     fn an_absent_source_reads_as_one_that_was_not_named() {
