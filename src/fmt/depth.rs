@@ -1923,16 +1923,18 @@ impl<'b> Script<'b> {
                 self.newline = newline;
                 self.word();
             }
-            _ => {
-                self.index += 1;
-                if byte == b'*' && self.bytes.get(self.index) == Some(&b'*') {
-                    self.index += 1;
-                    self.binary();
-                    self.expect_operand = false;
-                }
-                self.binary();
-            }
+            _ => self.binary_sign(byte),
         }
+    }
+
+    fn binary_sign(&mut self, byte: u8) {
+        self.index += 1;
+        if byte == b'*' && self.bytes.get(self.index) == Some(&b'*') {
+            self.index += 1;
+            self.binary();
+            self.expect_operand = false;
+        }
+        self.binary();
     }
 
     fn binary(&mut self) {

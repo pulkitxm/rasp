@@ -98,7 +98,7 @@ struct Site {
 }
 
 fn let_files_grow_older_than_the_next_run() {
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    std::thread::sleep(Duration::from_millis(50));
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -1327,10 +1327,10 @@ fn stuck_workers_do_not_outlive_a_run_that_is_interrupted() {
         if started().lines().count() >= 8 {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(25));
     }
     assert!(started().lines().count() >= 8, "every worker is busy");
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    std::thread::sleep(Duration::from_millis(1500));
     let sent = std::time::Instant::now();
     drop(
         Command::new("kill")
@@ -1343,5 +1343,5 @@ fn stuck_workers_do_not_outlive_a_run_that_is_interrupted() {
     let left = Command::new("pgrep").args(["-f", folder]).output().unwrap();
     assert_eq!(text(&left.stdout), "", "after {took:?}");
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
-    assert!(took < std::time::Duration::from_secs(15), "{took:?}");
+    assert!(took < Duration::from_secs(15), "{took:?}");
 }
