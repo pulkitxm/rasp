@@ -221,10 +221,7 @@ fn a_comment_over_several_lines_is_kept() {
 #[test]
 fn a_file_that_would_read_differently_is_left_alone() {
     let reason = "formatting it would change what MDX reads";
-    assert_kept(
-        "#   Title\n\n<Note>\n  ```js\n  a\n\n  b\n  ```\n</Note>\n",
-        reason,
-    );
+    assert_kept("#   Title\n\n*Astro**\n", reason);
 }
 
 #[test]
@@ -453,6 +450,34 @@ fn a_line_that_holds_only_a_tag_ends_the_list_above_it() {
         (
             "- a\n\n- b\n<Tab\n  name=\"x\"\n/>\n\ntext\n",
             "- a\n\n- b\n\n<Tab name=\"x\" />\n\ntext\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn code_and_lists_directly_below_a_tag_stay_whole() {
+    for (source, expected) in [
+        (
+            "<Tab>\n  <Item>\n  ```sh\n  a\n\n  # b\n  c\n  ```\n  </Item>\n</Tab>\n",
+            "<Tab>\n  <Item>\n\n```sh\na\n\n# b\nc\n```\n\n  </Item>\n</Tab>\n",
+        ),
+        (
+            "#   Title\n\n<Note>\n  ```js\n  a\n\n  b\n  ```\n</Note>\n",
+            "# Title\n\n<Note>\n\n```js\na;\n\nb;\n```\n\n</Note>\n",
+        ),
+        (
+            "<Steps>\n1. a\n\n   - b\n\n2. c\n\n</Steps>\n",
+            "<Steps>\n\n1. a\n\n   - b\n\n2. c\n\n</Steps>\n",
+        ),
+        (
+            "<Tree>\n- a\n  - b\n</Tree>\n",
+            "<Tree>\n- a\n  - b\n</Tree>\n",
+        ),
+        (
+            "<Tab>\n```sh\na\n```\n</Tab>\n",
+            "<Tab>\n```sh\na\n```\n</Tab>\n",
         ),
     ] {
         assert_eq!(formatted(source), expected, "{source:?}");

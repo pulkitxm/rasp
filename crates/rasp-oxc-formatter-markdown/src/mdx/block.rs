@@ -268,7 +268,44 @@ fn html_len(value: &str) -> Option<usize> {
         }
         index = next;
     }
+    if close == html::BlockClose::EmptyLine
+        && let Some(end) = before_parted_block(value, start, index)
+    {
+        return Some(end);
+    }
     Some(index)
+}
+
+fn before_parted_block(value: &str, mut index: usize, end: usize) -> Option<usize> {
+    let mut list = None;
+    while index < end {
+        let Some(tag) = markup_line_end(&value[index..]).map(|len| index + len) else {
+            index = line_end(value, index) + 1;
+            continue;
+        };
+        list = None;
+        index = tag + 1;
+        if index >= end {
+            break;
+        }
+        if let Some(code) = fenced_code(&value[index..]) {
+            if index + code.len > end {
+                return Some(tag);
+            }
+            index += code.len + 1;
+        } else if let Some(content) = list_content(&value[index..line_end(value, index)]) {
+            list = Some((tag, content));
+        }
+    }
+    let (tag, content) = list?;
+    let next = end + value[end..].len() - value[end..].trim_start_matches('\n').len();
+    (skip_byte(value, next, b' ') - next >= content).then_some(tag)
+}
+
+fn list_content(line: &str) -> Option<usize> {
+    let (digits, _) = list_start(line)?;
+    let marker = skip_blank(line, 0) + digits.map_or(0, str::len) + 1;
+    Some(skip_blank(line, marker)).filter(|&content| content < line.len())
 }
 
 fn list_start(value: &str) -> Option<(Option<&str>, u8)> {
