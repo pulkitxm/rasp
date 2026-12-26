@@ -1181,6 +1181,17 @@ impl Report {
     }
 }
 
+fn note_replaced(files: &[(PathBuf, String, Kind)]) {
+    let formatters = files
+        .iter()
+        .filter_map(|(_, _, kind)| match kind {
+            Kind::External(tool) => Some(*tool),
+            _ => None,
+        })
+        .collect();
+    crate::tools::note_replaced(&formatters);
+}
+
 fn is_rust(path: &Path) -> bool {
     crate::tools::rust::is_rust(&path.to_string_lossy())
 }
@@ -1302,6 +1313,7 @@ pub(crate) fn run(
     let selected = to_format(request, groups, resolver, &named, &mut skipped);
     let (files, unhandled) = sorted_out(request, resolver, selected, mode.unknown, &mut skipped)?;
     let total = files.len();
+    note_replaced(&files);
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
     fetch_ahead(&files, &caches);
