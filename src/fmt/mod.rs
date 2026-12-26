@@ -1818,7 +1818,7 @@ fn format_with_blocks(
 }
 
 #[cfg(not(feature = "js"))]
-const fn verbatim_lines(_: &str, _: fn(&str) -> bool) -> Vec<std::ops::Range<usize>> {
+const fn verbatim_lines(_: &str, _: &dyn Fn(&str) -> bool) -> Vec<std::ops::Range<usize>> {
     Vec::new()
 }
 

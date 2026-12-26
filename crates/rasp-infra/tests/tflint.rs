@@ -690,3 +690,139 @@ fn says_why_a_function_fails() -> Outcome {
     }
     Ok(())
 }
+
+#[test]
+fn a_block_with_the_wrong_number_of_names_is_an_error_beside_the_findings() -> Outcome {
+    for (index, (text, place)) in [
+        ("data \"aws_ami\" {\n}\n", "1:16"),
+        ("data {\n}\n", "1:6"),
+        ("data \"a\" \"b\" \"c\" {\n}\n", "1:14"),
+        ("ephemeral \"a\" {\n}\n", "1:15"),
+        ("provider {\n}\n", "1:10"),
+        ("provider \"a\" \"b\" {\n}\n", "1:14"),
+        ("check {\n}\n", "1:7"),
+        ("check \"a\" {\n  data \"b\" {\n  }\n}\n", "2:12"),
+        ("terraform \"x\" {\n}\n", "1:11"),
+        ("terraform {\n  backend {\n  }\n}\n", "2:11"),
+        (
+            "terraform {\n  required_providers \"x\" {\n  }\n}\n",
+            "2:22",
+        ),
+        ("variable \"a\" {\n  validation \"x\" {\n  }\n}\n", "2:14"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let root = directory(&format!("names{index}"), &[("main.tf", text)])?;
+        let found = found(&run(&root, "")?);
+        let errors: Vec<&String> = found
+            .iter()
+            .filter(|found| found.ends_with(" error"))
+            .collect();
+        assert_eq!(errors, [&format!("main.tf:{place} error")], "{text:?}");
+        assert!(found.iter().any(|found| found.contains("terraform_")));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_version_is_read_as_terraform_reads_it() -> Outcome {
+    for (index, (version, is_right)) in [
+        (">= 1.2.0beta1", true),
+        ("1.0.0rc1", true),
+        ("1.0.0beta.1+linux-x", true),
+        ("1.0.0~x", true),
+        ("1.0.0-", true),
+        ("~> 1.0.0-beta-1", true),
+        ("9223372036854775807", true),
+        ("9223372036854775808", false),
+        ("1.0.0+", false),
+        ("1.0.0+1+2", false),
+        ("1.0.0-a_b", false),
+        ("1.0.0-a..b", false),
+        ("1.0.0-a.", false),
+        ("1.0.x", false),
+        ("1..0", false),
+        ("latest", false),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let text = format!(
+            "terraform {{\n  required_version = \"{version}\"\n}}\nmodule \"a\" {{\n  source  = \"a/b/c\"\n  version = \"{version}\"\n}}\n"
+        );
+        let root = directory(&format!("version{index}"), &[("main.tf", &text)])?;
+        let expected: &[&str] = if *is_right {
+            &[]
+        } else {
+            &["main.tf:2:22 error", "main.tf:6:13 error"]
+        };
+        assert_eq!(found(&run(&root, "")?), expected, "{version}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_provider_source_that_terraform_refuses_is_an_error() -> Outcome {
+    for (index, (source, is_right)) in [
+        ("hashicorp/aws", true),
+        ("aws", true),
+        ("registry.example.com/a_b/c-d", true),
+        ("terraform.io/builtin/terraform", true),
+        ("terraform-providers/aws", true),
+        ("日本/x1", true),
+        ("a//b\"\n      source  = \"a/b", true),
+        ("hashicorp/terraform-provider-aws", false),
+        ("https://github.com/a/b", false),
+        ("hashicorp/aws/5.0", false),
+        ("hashicorp//aws", false),
+        ("a.b/c", false),
+        ("a/b_c", false),
+        ("a/b--c", false),
+        ("_a/b", false),
+        ("a/b ", false),
+        ("", false),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let text = format!(
+            "terraform {{\n  required_version = \"1\"\n  required_providers {{\n    p = {{\n      source  = \"{source}\"\n      version = \"1\"\n    }}\n  }}\n}}\nprovider \"p\" {{}}\n"
+        );
+        let root = directory(&format!("source{index}"), &[("main.tf", &text)])?;
+        let expected: &[&str] = if *is_right {
+            &[]
+        } else {
+            &["main.tf:5:17 error"]
+        };
+        let mut found = found(&run(&root, "")?);
+        found.retain(|found| found.ends_with(" error"));
+        assert_eq!(found, expected, "{source}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_provider_without_a_source_and_a_version_names_both() -> Outcome {
+    for (index, (fields, expected)) in [
+        ("", "the provider `p` has no `source` and no `version`"),
+        ("version = \"1\"", "the provider `p` has no `source`"),
+        ("source = \"a/b\"", "the provider `p` has no `version`"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let text = format!(
+            "terraform {{\n  required_version = \"1\"\n  required_providers {{\n    p = {{ {fields} }}\n  }}\n}}\nprovider \"p\" {{}}\n"
+        );
+        let root = directory(&format!("both{index}"), &[("main.tf", &text)])?;
+        let report = run(&root, "")?;
+        let messages: Vec<&str> = report
+            .findings
+            .iter()
+            .map(|finding| finding.message.as_str())
+            .collect();
+        assert_eq!(messages, [*expected]);
+    }
+    Ok(())
+}

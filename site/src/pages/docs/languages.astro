@@ -72,7 +72,7 @@ const overview: string[][] = [
     "sqruff 0.44.0",
     "sqruff 0.44.0",
     "compiled in",
-    "`.sqruff`, `.sqlfluff`",
+    "`.sqruff`, `.sqlfluff`, `[sql]`",
     "`sqruff/LT01`",
   ],
   [
@@ -168,7 +168,7 @@ const overview: string[][] = [
     "built in, as buf format 1.76.0",
     "built in, as buf lint 1.76.0",
     "compiled in",
-    "`buf.yaml`",
+    "`buf.yaml`, `[lint.protobuf]`",
     "`buf/PACKAGE_DEFINED`",
   ],
   [
@@ -184,7 +184,7 @@ const overview: string[][] = [
     "RuboCop 1.93.0, layout cops only",
     "RuboCop 1.93.0",
     "compiled in",
-    "`.rubocop.yml`, `.standard.yml`",
+    "`.rubocop.yml`, `.standard.yml`, `[ruby]`",
     "`rubocop/Style/StringLiterals`",
   ],
 ];
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, the Dart formatter, mago's formatter, the word list of typos and ports of prettier-plugin-svelte, gofmt, rustfmt, swift-format, SwiftLint, hadolint, actionlint and RuboCop. Nothing is installed, and no other program runs. PHP is formatted in a second copy of rasp.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, sqruff, the Dart formatter, mago's formatter, the word list of typos, rasp's own formatters and linters for Terraform and Protocol Buffers, and ports of prettier-plugin-svelte, gofmt, rustfmt, clang-format, swift-format, SwiftLint, hadolint, actionlint and RuboCop. Nothing is installed, and no other program runs. PHP is formatted in a second copy of rasp.",
           ],
           [
             "Managed",
@@ -242,11 +242,11 @@ const sections: Section[] = [
       { h3: "Install tools ahead of time" },
       "`rasp init` with no flags lists the ecosystems it finds, downloads their managed tools, and names the toolchain each of the others needs. Run it in a CI setup step so the tools land in the cache before the real work:",
       {
-        code: "$ rasp init\ngo: uses gofmt built into rasp, go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: uses a Terraform formatter and linter, compiled into rasp\nprotobuf: uses a Protocol Buffers formatter and linter, compiled into rasp\nc-family: clang-tidy 23.1.7 at ~/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nphp: mago 1.66.3 at ~/.cache/rasp/tools/mago-1.66.3/mago\nSet up 6 ecosystems in 3.4s",
+        code: "$ rasp init\ngo: uses gofmt built into rasp, go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: uses a Terraform formatter and linter, compiled into rasp\nprotobuf: uses a Protocol Buffers formatter and linter, compiled into rasp\nc-family: clang-tidy 23.1.7 at /home/you/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nphp: mago 1.66.3 at /home/you/.cache/rasp/tools/mago-1.66.3/mago\n`rasp` finds no problems here\n`rasp lint` also runs the linters of the ecosystems above\nSet up 6 ecosystems in 3.4s",
       },
       { h3: "Downloads and offline use" },
       "A managed tool is downloaded once and then read from the cache. The tools a run needs are downloaded at the same time, each in several parts, and a download that was stopped goes on where it was on the next run. When several runs need the same tool, one downloads it and the others wait. A machine without a network keeps working with every tool it has already used, every engine compiled into rasp and every toolchain tool. A download that cannot connect within 10 seconds, stops sending data for 30 seconds, cannot find the host or gets a 429 or 5xx answer is retried twice, 1 and 3 seconds apart, with a line such as `rasp: retrying download of shfmt 3.15.0 (attempt 2 of 3): ...` on stderr. With `RASP_OFFLINE=1` rasp does not try at all and the error is `shfmt 3.15.0 is not installed and RASP_OFFLINE is set`.",
-      "When a tool cannot be had, only its files fail. `rasp fmt` reports them as `failed a.sh  shfmt 3.15.0 could not be installed: shfmt 3.15.0 is not installed and RASP_OFFLINE is set`, formats the rest and ends with `1 file could not be formatted because shfmt could not be installed`. `rasp lint` prints the other tools' findings and `✗ incomplete: shellcheck could not be installed` instead of `✓ no problems`, with the error on stderr; its JSON report sets `summary.complete` to `false` and lists each tool under `failed`, with `notInstalled` as the `problem` of one that rasp could not download and `missing` for a program that rasp does not install itself, SARIF marks the run unsuccessful, and JUnit counts each tool as an error. `rasp fmt` and `rasp lint` exit `2`. A program that rasp does not install itself, such as Java, RuboCop, the Dart SDK, Go or cargo, is handled the same way, as in `✗ incomplete: RuboCop is not installed`, unless you [turn the tool off](/docs/commands/lint/). `rasp init` says which of them are missing. When a tool fails, the message is the line that says why, with its place in the file, so it is the same on every run; `--verbose` prints everything the tool wrote. `rasp run` marks the task `lint incomplete, exit 2` and fails the pipeline with exit `1`. When the user cache directory cannot be written, runs no programs or has a full disk, tools go to a private folder in the temporary directory, `/tmp/rasp-tools-<user id>` on Linux, and one line says so. The tools themselves then get a cache folder below `RASP_CACHE_DIR`, `RASP_TOOLS_DIR` or the temporary folder. A directory in `RASP_TOOLS_DIR` that rasp cannot write fails before any download and says to set it to a writable directory. rasp reads `HTTPS_PROXY`, `NO_PROXY` and the certificates your system trusts, or those in `SSL_CERT_FILE`. On Linux without glibc, such as Alpine, rasp takes the musl builds. A tool whose only build needs glibc is reported the same way there, with the variable to set to your own binary. clang-tidy needs the loader of musl, which distroless images and NixOS do not have, and has no musl build for arm64; the message then says what is missing and the run exits `2`. To work offline, run `rasp init` once with a network, or restore `RASP_TOOLS_DIR` from a CI cache. `rasp schema validate` downloads schemas, not tools, and has its own `--offline` flag.",
+      "When a tool cannot be had, only its files fail. `rasp fmt` reports them as `failed a.sh  shfmt 3.15.0 could not be installed: shfmt 3.15.0 is not installed and RASP_OFFLINE is set`, adds the setting that turns the tool off, formats the rest and ends with `1 file could not be formatted because shfmt could not be installed`. `rasp lint` prints the other tools' findings and `✗ incomplete: shellcheck could not be installed` instead of `✓ no problems`, with the error on stderr; its JSON report sets `summary.complete` to `false` and lists each tool under `failed`, with `notInstalled` as the `problem` of one that rasp could not download and `missing` for a program that rasp does not install itself, SARIF marks the run unsuccessful, and JUnit counts each tool as an error. `rasp fmt` and `rasp lint` exit `2`. A program that rasp does not install itself, such as Java, RuboCop, the Dart SDK, Go or cargo, is handled the same way, as in `✗ incomplete: RuboCop is not installed`, unless you [turn the tool off](/docs/commands/lint/). `rasp init` says which of them are missing. When a tool fails, the message is the line that says why, with its place in the file, so it is the same on every run; `--verbose` prints everything the tool wrote. `rasp run` marks the task `lint incomplete, exit 2` and fails the pipeline with exit `1`. When the user cache directory cannot be written, runs no programs or has a full disk, tools go to a private folder in the temporary directory, `/tmp/rasp-tools-<user id>` on Linux, and one line says so. The tools themselves then get a cache folder below `RASP_CACHE_DIR`, `RASP_TOOLS_DIR` or the temporary folder. A directory in `RASP_TOOLS_DIR` that rasp cannot write fails before any download and says to set it to a writable directory. rasp reads `HTTPS_PROXY`, `NO_PROXY` and the certificates your system trusts, or those in `SSL_CERT_FILE`. On Linux without glibc, such as Alpine, rasp takes the musl builds. A tool whose only build needs glibc is reported the same way there, with the variable to set to your own binary. clang-tidy needs the loader of musl, which distroless images and NixOS do not have, and has no musl build for arm64; the message then says what is missing and the run exits `2`. To work offline, run `rasp init` once with a network, or restore `RASP_TOOLS_DIR` from a CI cache. `rasp schema validate` downloads schemas, not tools, and has its own `--offline` flag.",
       { h3: "Rule levels" },
       "Findings from managed and toolchain linters, and from sqruff, take their level from `[rules]` in `rasp.toml`, per rule or per tool, and `[[overrides]]` sets them per glob:",
       {
@@ -258,7 +258,7 @@ const sections: Section[] = [
   {
     title: "Web languages",
     blocks: [
-      "JavaScript, TypeScript, JSX, TSX, CSS, SCSS, Less, JSON, Markdown, MDX, YAML, TOML, GraphQL, HTML, Vue and Astro are formatted by the oxc formatters compiled into rasp, and Svelte by a port of prettier-plugin-svelte. They follow Prettier's output and read Prettier configs, `.editorconfig` and `[fmt]` in `rasp.toml`. In a project with a `biome.json`, JavaScript, TypeScript, JSON, CSS and GraphQL go through Biome's own formatter crates instead. A file Biome does not format takes the nearest Prettier config, as a project that runs both tools does; without one, SCSS and Less are formatted with Biome's settings, HTML, Vue and Svelte too when `html.formatter.enabled` is true, and the rest are left alone. The files in the `templates` folder of a Helm chart are Go templates, so all of them except Python files stay as written. A GraphQL file of only comments stays as written too and counts as skipped with a warning, because a GraphQL document needs a definition; Biome formats it. Measured parity with Prettier is on the [rasp fmt](/docs/commands/fmt/) page.",
+      "JavaScript, TypeScript, JSX, TSX, CSS, SCSS, Less, JSON, Markdown, MDX, YAML, TOML, GraphQL, HTML, Vue and Astro are formatted by the oxc formatters compiled into rasp, and Svelte by a port of prettier-plugin-svelte. They follow Prettier's output and read Prettier configs, `.editorconfig` and `[fmt]` in `rasp.toml`. In a project with a `biome.json`, JavaScript, TypeScript, JSON, CSS and GraphQL go through Biome's own formatter crates instead. A file Biome does not format takes the nearest Prettier config, as a project that runs both tools does; without one, SCSS and Less are formatted with Biome's settings, HTML, Vue, Svelte and Astro too when `html.formatter.enabled` is true, and the rest are left alone. The files in the `templates` folder of a Helm chart are Go templates, so all of them except Python files stay as written. A GraphQL file of only comments stays as written too and counts as skipped with a warning, because a GraphQL document needs a definition; Biome formats it. Measured parity with Prettier is on the [rasp fmt](/docs/commands/fmt/) page.",
       "oxlint 1.98.0 lints JavaScript, TypeScript, JSX, TSX and the scripts in Vue, Svelte and Astro files, with every rule and plugin, `eslint-disable` directives and the same config discovery as oxlint: `.oxlintrc.json`, `.oxlintrc.jsonc`, `oxlint.config.ts` and `oxlint.config.mts`. A TypeScript config is run with the Node.js 22.18 or newer, Bun or Deno on your `PATH`; [rasp lint](/docs/commands/lint/#how-it-works) explains when its result is reused and when to run `rasp cache clean`.",
     ],
   },
@@ -300,7 +300,7 @@ const sections: Section[] = [
       },
       "A file in the migrations folder of Prisma, in the `out` folder of Drizzle or directly in a folder that `sqlc.yaml` lists has a set database. For it, rasp tries only that dialect, and `mariadb` beside `mysql`, so a file in the wrong dialect still fails. In a file that `sqlc.yaml` gives the engine `postgresql`, `@name` is a parameter. rasp passes over a `sqlc.yaml` or `profiles.yml` larger than 128 KiB, or with YAML aliases when it is larger than 16 KiB or has more than eight of them.",
       "With a dialect that rasp chose, `rasp lint --fix` only moves text and changes the case of keywords, literals, known types and well-known functions. Types in mixed case, such as `String` of ClickHouse, keep it. The names of tables, columns and your own functions keep their case, because in some databases `Orders` and `orders` are two tables. The same goes for a file that `ansi` can read when one of these signs points to another dialect. Set the dialect to get the other fixes too.",
-      "When sqruff cannot parse a file in any of these dialects, rasp reads it once more with additions of its own: statements that sqruff lacks, such as `CREATE NONCLUSTERED INDEX` or `CREATE OPERATOR`, and the commands of `psql`, `sqlite3`, `mysql`, `sqlcmd` and SQL*Plus, such as `\\connect`, `.timeout`, `DELIMITER` and `:setvar`, which it keeps as they are. This reading takes the file as a whole, so sqruff gives up on one of more than a few hundred kilobytes. For a file with a sign, this second reading comes before the last step of the list. If all of that fails and no setting, name or driver points to a dialect, it tries `postgres`, `sparksql` and `duckdb` where another SQL file near it in the project is written in it and no driver names another database. A file that is still not SQL is named with the line, and `rasp lint` and `rasp fmt` fail. In a MySQL script with `DELIMITER $$`, `rasp fmt` keeps the lines and the indentation inside routines, and a `BEGIN` or a loop without its `END` is named too.",
+      "When sqruff cannot parse a file in any of these dialects, rasp reads it once more with additions of its own: statements that sqruff lacks, such as `CREATE NONCLUSTERED INDEX` or `CREATE OPERATOR`, and the commands of `psql`, `sqlite3`, `mysql`, `sqlcmd` and SQL*Plus, such as `\\connect`, `.timeout`, `DELIMITER` and `:setvar`, which it keeps as they are. This reading takes the file as a whole, so sqruff gives up on one of more than a few hundred kilobytes. For a file with a sign, this second reading comes before the last step of the list. If all of that fails and no setting, name or driver points to a dialect, it tries `postgres`, `sparksql` and `duckdb` where another SQL file near it in the project is written in it and no driver names another database. A file that is still not SQL is named with the line. `rasp lint` and `rasp fmt --check` then fail, and `rasp fmt` leaves the file as it is with a warning. In a MySQL script with `DELIMITER $$`, `rasp fmt` keeps the lines and the indentation inside routines, and a `BEGIN` or a loop without its `END` is named too.",
       "For a file that no reading knows, rasp shows sqruff stand-ins for the tags of a template, such as `{{ ref('a') }}` of dbt and Jinja or `${a}`. rasp keeps those tags byte for byte, checks and formats the rest, and names what was not checked with the warning `sqruff/unread`. In a file with a template only the rules that need no names run, and the warning lists them.",
       "A file that none of them can read is still named as a file that could not be checked, and keeps the findings it has as `ansi`. For such a file, the note names the dialect that the project points to, or else the one that reads the most of it. Each run prints one line with what it chose or tried, and why:",
       {
@@ -336,9 +336,9 @@ const sections: Section[] = [
           ],
         },
       },
-      "ShellCheck reads `.shellcheckrc` and `# shellcheck disable=` comments. Its `error` and `warning` findings are rasp errors and `info` and `style` findings are warnings. `rasp lint --fix` applies ShellCheck's own fixes:",
+      "ShellCheck reads `.shellcheckrc` and `# shellcheck disable=` comments. Its `error` and `warning` findings are rasp errors and `info` and `style` findings are warnings. `rasp lint --fix` applies the two fixes of ShellCheck that keep what a script does: `$(date)` for backticks (`SC2006`) and `${name}` for `$name` (`SC2250`, when `.shellcheckrc` turns it on). The others are only reported:",
       {
-        code: "scripts/deploy.sh\n       2:9  error  -n doesn't work with unquoted arguments. Quote or use [[ ]].  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Double quote to prevent globbing and word splitting. (fixable)  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^",
+        code: 'scripts/deploy.sh\n       2:9  error  -n doesn\'t work with unquoted arguments. Quote or use [[ ]].  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^\n      3:22  warn   Use $(...) notation instead of legacy backticks `...`. (fixable)  shellcheck/SC2006\n         │  echo "deploy $1 on `date`"\n         │                     ^^^^^^',
       },
     ],
   },
@@ -484,10 +484,11 @@ const sections: Section[] = [
   <h1>Languages</h1>
   <p class="lead">
     rasp formats and lints more than twenty languages from one binary. Web
-    languages, Python and SQL run on engines compiled into rasp, and so does the
-    PHP formatter. Other languages run through their official tool at a pinned
-    version, so <code>rasp fmt</code> and <code>rasp lint</code> give the same
-    result as that tool, reported in rasp's own output.
+    languages, Python, SQL, Swift, Ruby, Terraform and Protocol Buffers run on
+    engines compiled into rasp, and so do the formatters for Go, Rust, Dart, C,
+    C++ and PHP. The rest runs through the official tool at a pinned version or
+    from your toolchain. <code>rasp fmt</code> and <code>rasp lint</code> follow
+    the official tools and report in rasp's own output.
   </p>
   <h2 id="overview">Overview</h2>
   <div class="engines">

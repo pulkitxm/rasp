@@ -31,7 +31,7 @@ mod wkt;
 mod workspace;
 mod yaml;
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
 use check::Scope;
@@ -134,7 +134,13 @@ pub fn inputs(files: &impl Files) -> Vec<String> {
     workspace::inputs(files)
 }
 
+pub type Absent = BTreeMap<String, BTreeSet<String>>;
+
 pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
+    lint_without(files, input, &Absent::new())
+}
+
+pub fn lint_without(files: &impl Files, input: &str, absent: &Absent) -> Result<Report, String> {
     let input = path::normalize(input)?;
     let mut workspace = Workspace::find(files, &input)?;
     let mut notices = Vec::new();
@@ -171,9 +177,14 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         known: &known,
         broken: &broken,
         unknown,
+        absent,
     };
     let needs: Vec<Vec<usize>> = units.iter().map(|unit| resolver.needs(unit)).collect();
-    let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
+    let targets: Vec<Vec<Target>> = units
+        .iter()
+        .zip(&externals)
+        .map(|(unit, external)| resolver.targets(unit, external))
+        .collect();
     let program = Program::new(units, targets, bytes);
     let links = limit::spread(
         bytes,

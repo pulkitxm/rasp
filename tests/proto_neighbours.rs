@@ -152,10 +152,13 @@ fn an_import_that_the_build_adds_fails_no_file_that_needs_it() {
             "import \"shop/cart.proto\";\nmessage Page { shop.Cart cart = 1; }\n",
         ),
     ]);
-    for folder in [".", "src/main/proto/web"] {
+    let cart = "src/main/proto/shop/cart.proto buf/PACKAGE_VERSION_SUFFIX";
+    let page = "src/main/proto/web/page.proto buf/PACKAGE_VERSION_SUFFIX";
+    for (folder, certain) in [(".", &[cart, page][..]), ("src/main/proto/web", &[page])] {
         let report = report(project.path(), &[folder]);
-        assert_eq!(report.code, Some(0), "{folder}: {:?}", report.failed);
-        assert!(report.found.is_empty(), "{folder}: {:?}", report.found);
+        assert_eq!(report.code, Some(1), "{folder}: {:?}", report.failed);
+        assert!(report.failed.is_empty(), "{folder}: {:?}", report.failed);
+        assert_eq!(report.found, certain, "{folder}");
         assert!(is_waiting(&report, "web/page.proto"), "{folder}");
         assert_eq!(is_waiting(&report, "shop/cart.proto"), folder == ".");
     }
@@ -175,8 +178,10 @@ fn a_syntax_error_next_to_an_import_that_the_build_adds_is_reported() {
     ]);
     let all = report(project.path(), &["."]);
     assert_eq!(all.found, ["src/main/proto/x/broken.proto buf/COMPILE"]);
-    assert_eq!(all.skipped.len(), 1, "{:?}", all.skipped);
-    assert!(is_waiting(&all, "x/uses.proto"), "{:?}", all.skipped);
+    assert!(is_waiting(&all, "x/broken.proto"), "{:?}", all.skipped);
+    let uses = "src/main/proto/x/uses.proto: not reached, because it imports a file with an error (src/main/proto/x/broken.proto)";
+    assert!(all.skipped.contains(&uses.to_owned()), "{:?}", all.skipped);
+    assert_eq!(all.skipped.len(), 2, "{:?}", all.skipped);
     assert_eq!(all.code, Some(1));
     let alone = report(project.path(), &["src/main/proto/x/uses.proto"]);
     assert!(is_waiting(&alone, "x/uses.proto"), "{:?}", alone.skipped);
@@ -246,9 +251,9 @@ fn only_what_a_missing_import_causes_is_left_to_the_build() {
             "{body}: {:?}",
             report.found
         );
-        assert_eq!(is_waiting(&report, "x/a.proto"), !is_broken, "{body}");
+        assert!(is_waiting(&report, "x/a.proto"), "{body}");
         assert!(report.failed.is_empty(), "{body}: {:?}", report.failed);
-        assert_eq!(report.code, Some(i32::from(is_broken)), "{body}");
+        assert_eq!(report.code, Some(1), "{body}");
     }
 }
 
@@ -274,13 +279,28 @@ fn what_a_missing_import_of_an_import_can_cause_is_left_to_the_build() {
         ),
     ]);
     let report = report(project.path(), &["."]);
-    assert!(report.found.is_empty(), "{:?}", report.found);
+    let certain = [
+        "cart.proto buf/PACKAGE_VERSION_SUFFIX",
+        "page.proto buf/ENUM_VALUE_PREFIX",
+        "page.proto buf/ENUM_VALUE_UPPER_SNAKE_CASE",
+        "page.proto buf/ENUM_ZERO_VALUE_SUFFIX",
+        "page.proto buf/IMPORT_USED",
+        "page.proto buf/PACKAGE_VERSION_SUFFIX",
+        "rule.proto buf/PACKAGE_VERSION_SUFFIX",
+        "shared.proto buf/IMPORT_NO_PUBLIC",
+        "shared.proto buf/PACKAGE_VERSION_SUFFIX",
+        "user.proto buf/PACKAGE_VERSION_SUFFIX",
+    ];
+    assert_eq!(
+        report.found,
+        certain.map(|found| format!("src/main/proto/x/{found}"))
+    );
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     for name in ["shared", "cart", "rule", "user", "page"] {
         let file = format!("x/{name}.proto");
         assert!(is_waiting(&report, &file), "{name}: {:?}", report.skipped);
     }
-    assert_eq!(report.code, Some(0));
+    assert_eq!(report.code, Some(1));
 }
 
 #[test]

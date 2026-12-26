@@ -214,7 +214,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Re
     let waiting: Vec<&Skipped> = linted.skipped.iter().filter(|file| file.waits()).collect();
     if let [first, ..] = &waiting[..] {
         note(format!(
-            "buf did not lint {}, for example {}, which is {}",
+            "buf checked {} without an import, for example {}, which is {}",
             crate::style::plural(waiting.len(), "file"),
             first.path,
             first.reason
@@ -289,19 +289,6 @@ fn found(path: String, finding: buf::Finding) -> Found {
     }
 }
 
-fn alone(file: &Path, target: &str) -> Result<Vec<buf::Finding>, String> {
-    let text = std::fs::read(file).map_err(|error| error.to_string())?;
-    let shown = String::from_utf8_lossy(&text).into_owned();
-    let mut memory = buf::Memory::default();
-    memory.add(target.to_owned(), text);
-    let report = within(NAME, Limits::per_file(1), || buf::lint(&memory, "."))
-        .map_err(|over| over.reason)??;
-    let certain = |finding: &buf::Finding| {
-        finding.rule == buf::COMPILE && stands_without_imports(&finding.message, &shown)
-    };
-    Ok(report.findings.into_iter().filter(certain).collect())
-}
-
 impl Run {
     fn settle(
         &mut self,
@@ -355,18 +342,23 @@ impl Run {
             let adds = |file: &Path| module.build_adds_imports || has_build_file(root, file);
             let needs = match roots.needs(&module.dir, &target, adds) {
                 Ok(needs) => needs,
-                Err(missing) => {
+                Err(lost) => {
                     if wanted.contains(path) {
-                        let reason = missing.reason(root, &file);
-                        if missing.is_nowhere() {
-                            self.wait_for_the_build(&file, path, &target, &reason);
-                        } else {
-                            self.linted.failed.push(unread(path.clone(), reason));
-                        }
+                        let reason = lost.reason(root, &file);
+                        self.linted.failed.push(unread(path.clone(), reason));
                     }
                     continue;
                 }
             };
+            if let Some(lost) = needs.first_absent()
+                && wanted.contains(path)
+            {
+                let reason = lost.reason(root, &file);
+                self.linted.skipped.push(Skipped::new(
+                    path,
+                    format!("waiting for an import that its build adds ({reason})"),
+                ));
+            }
             if let Some(copies) = needs.copies(roots) {
                 if wanted.contains(path) {
                     let [one, other] = copies.map(|copy| crate::engine::relative(root, copy));
@@ -387,26 +379,6 @@ impl Run {
                 self.lint_group(project, module, wanted, &group);
             }
         }
-    }
-
-    fn wait_for_the_build(&mut self, file: &Path, path: &str, target: &str, reason: &str) {
-        let certain = match alone(file, target) {
-            Ok(certain) => certain,
-            Err(reason) => {
-                self.linted.failed.push(unread(path.to_owned(), reason));
-                return;
-            }
-        };
-        if certain.is_empty() {
-            self.linted.skipped.push(Skipped::new(
-                path,
-                format!("waiting for an import that its build adds ({reason})"),
-            ));
-        }
-        let found = certain
-            .into_iter()
-            .map(|finding| found(path.to_owned(), finding));
-        self.linted.found.extend(found);
     }
 
     fn lint_group(
@@ -431,7 +403,9 @@ impl Run {
                 return;
             }
         };
-        let report = match within(NAME, Limits::per_file(1), || buf::lint(&memory, input)) {
+        let report = match within(NAME, Limits::per_file(1), || {
+            buf::lint_without(&memory, input, &group.absent())
+        }) {
             Ok(Ok(report)) => report,
             Ok(Err(reason)) => {
                 self.linted.failed.push(unread(real(String::new()), reason));
@@ -505,34 +479,6 @@ fn note_waiting((cause, count): (String, usize)) {
     note(format!(
         "{count} {files} {cause} and will be checked when its errors are fixed"
     ));
-}
-
-fn extends(text: &str) -> bool {
-    text.lines().any(|line| {
-        line.trim_start()
-            .strip_prefix("extend")
-            .is_some_and(|rest| rest.starts_with(char::is_whitespace) || rest.is_empty())
-            || line.contains("{ extend ")
-            || line.contains("; extend ")
-            || line.contains("*/ extend ")
-    })
-}
-
-fn stands_without_imports(message: &str, text: &str) -> bool {
-    const STARTS: [&str; 6] = [
-        "unexpected ",
-        "encountered unmatched ",
-        "syntax error",
-        "enum type must define at least one value",
-        "first value of open enum must be zero",
-        "use of reserved ",
-    ];
-    STARTS.iter().any(|start| message.starts_with(start))
-        || (message.starts_with("expected ") && !message.contains(" type"))
-        || message.ends_with(" declared multiple times")
-        || (message.starts_with("missing ") && message.ends_with(" in declaration"))
-        || message == "field number out of range"
-        || (message.ends_with(" used more than once") && !extends(text))
 }
 
 fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>) -> Run {
