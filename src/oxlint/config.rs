@@ -134,7 +134,8 @@ impl Runtime {
         _ = command
             .arg(script)
             .arg(packages.unwrap_or_else(|| Path::new("-")))
-            .arg(file);
+            .arg(file)
+            .env("NODE_NO_WARNINGS", "1");
         if let Some(dir) = file.parent() {
             _ = command.current_dir(dir);
         }
