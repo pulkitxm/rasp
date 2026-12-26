@@ -2329,6 +2329,14 @@ def describe():
     )
 ```
 
+The same goes for every other Python file or notebook whose new layout does not parse. Ruff 0.17.7 removes the parentheses of a statement such as this one, but moves the comment behind them to the front, so that the condition ends in the comment. rasp names the file, says that the formatted text would not parse, exits with 2 and changes nothing:
+
+```text
+restart() if (  # after a change
+    changed
+) else wait()
+```
+
 ## Python: no dependency findings when the dependencies are dynamic
 
 `dynamic = ["dependencies"]` leaves the list to the build backend, for example

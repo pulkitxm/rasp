@@ -17,7 +17,7 @@ use ruff_linter::settings::types::{OutputFormat, PreviewMode};
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
 use ruff_python_ast::script::ScriptTag;
-use ruff_python_parser::{ParseError, ParseOptions, parse};
+use ruff_python_parser::{ParseError, ParseErrorType, ParseOptions, parse};
 use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 use tracing::debug;
@@ -393,15 +393,20 @@ impl From<FormattedSource> for FormatResult {
     }
 }
 
-fn broken_star(
+fn broken_layout(
     unformatted: &str,
     formatted: &str,
     source_type: PySourceType,
 ) -> Option<ParseError> {
-    if !unformatted.contains('*') {
-        return None;
-    }
     let ParseError { error, location } = parse(formatted, ParseOptions::from(source_type)).err()?;
+    if !matches!(error, ParseErrorType::InvalidStarredExpressionUsage) {
+        return Some(ParseError {
+            error: ParseErrorType::OtherError(format!(
+                "The formatted text would not parse, so the source stays as written: {error}"
+            )),
+            location: TextRange::default(),
+        });
+    }
     let before = formatted.get(..usize::from(location.start()))?;
     let start = unformatted
         .match_indices('*')
@@ -432,6 +437,7 @@ pub(crate) fn format_source(
 
             let refuses =
                 || path.is_some_and(|path| limit.refuses(path, source_kind.source_code()));
+            let mut may_break = true;
             let formatted = if let Some(range) = range {
                 let line_index = LineIndex::from_source_text(unformatted);
                 let byte_range = range.to_text_range(unformatted, &line_index);
@@ -453,6 +459,7 @@ pub(crate) fn format_source(
                     return Ok(FormattedSource::TooDeep);
                 }
                 parsed.map_err(FormatModuleError::from).and_then(|parsed| {
+                    may_break = tokens::may_break(unformatted, parsed.tokens());
                     let trivia = parsed.tokens().into();
                     let formatted = format_module_ast(&parsed, &trivia, unformatted, options)?;
                     Ok(formatted.print()?.into_code())
@@ -469,7 +476,9 @@ pub(crate) fn format_source(
 
             if formatted.len() == unformatted.len() && formatted == *unformatted {
                 Ok(FormattedSource::Unchanged)
-            } else if let Some(err) = broken_star(unformatted, &formatted, py_source_type) {
+            } else if may_break
+                && let Some(err) = broken_layout(unformatted, &formatted, py_source_type)
+            {
                 Err(FormatCommandError::parse(err, path, source_kind))
             } else {
                 Ok(FormattedSource::Formatted(SourceKind::Python {
@@ -501,19 +510,23 @@ pub(crate) fn format_source(
                 let range = TextRange::new(*start, *end);
                 let unformatted = &notebook.source_code()[range];
 
+                // Offset the error by the start of the cell
+                let in_cell = |err: ParseError| {
+                    FormatCommandError::parse(
+                        ParseError {
+                            error: err.error,
+                            location: err.location.checked_add(*start).unwrap(),
+                        },
+                        path,
+                        source_kind,
+                    )
+                };
+
                 // Format the cell.
                 let formatted =
                     format_module_source(unformatted, options.clone()).map_err(|err| {
                         if let FormatModuleError::ParseError(err) = err {
-                            // Offset the error by the start of the cell
-                            FormatCommandError::parse(
-                                ParseError {
-                                    error: err.error,
-                                    location: err.location.checked_add(*start).unwrap(),
-                                },
-                                path,
-                                source_kind,
-                            )
+                            in_cell(err)
                         } else {
                             FormatCommandError::Format(path.map(Path::to_path_buf), err)
                         }
@@ -523,6 +536,9 @@ pub(crate) fn format_source(
                 let formatted = formatted.as_code();
                 if formatted.len() == unformatted.len() && formatted == unformatted {
                     continue;
+                }
+                if let Some(err) = broken_layout(unformatted, formatted, PySourceType::Ipynb) {
+                    return Err(in_cell(err));
                 }
 
                 // If this is the first newly-formatted cell, initialize the output.

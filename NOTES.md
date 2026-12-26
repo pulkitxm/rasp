@@ -35,8 +35,11 @@ cores.
   with `extend = true` in a table of another tool paid a second complete ruff walk.
 - `engine_args` built the oxlint command line parser up to three times for each flag.
 - Nested ruff configs are resolved once by rasp and once more by ruff.
-- The survey walk, the ruff walk and the format walk run one after the other.
-- `rasp fmt` scans each Python file for its nesting depth before it formats it.
+- `rasp lint` asked the file system up to three times on one thread for each file it had just seen in
+  its walk, and looked up every folder above each file: about 10,000 calls on pydantic.
+- With `fix = true` in the config or `--fix`, `rasp lint` parses each clean file twice while the
+  cache is on. That is about a fifth of the engine time there. A run without fixes first would
+  repeat or lose warnings and slow down files with fixes, so this stays.
 - musl's `memcpy` for x86_64 starts a string instruction for every copy. In `rasp fmt` most
   copies are one to eight bytes long. In `perf record` of eight format runs of the ruff engine
   alone, built for musl, 12.7% of the samples were in `memcpy`, against 2% in the glibc build of
@@ -50,6 +53,25 @@ cores.
 - Own file search that reads the root config once and uses one thread below 1000 files.
 - The record of a run is prepared beside the output and written after it, `rasp fmt --check`
   chooses other files beside the Python check.
+- Ruff takes its file list from the walk of rasp. It walks itself when the paths on the command line
+  are not one folder spelled as ruff spells it, when the walk is older than 200 ms, with
+  `respect-gitignore = false`, and when it would enter a folder that rasp left out. Nested configs
+  are found in parallel and read one after the other, so their warnings have a fixed
+  order. When ruff walks itself, the order depends on its threads as before.
+- The file kinds of the walk are used again in `rasp lint`.
+- The arguments of `fmt` and `lint` go to ruff without the command line parser of rasp.
+- The nesting depth is counted in the tokens of the parse that `fmt` does anyway. The exact
+  scan is left for files with more than 500 levels, more than 3,000 signs that can nest or more than
+  1 MiB, for files that do not parse, for notebooks and for `--range`.
+- `rasp fmt` parses its output again for every notebook it would change, and for every Python file it
+  would change that holds a `#`, a `*`, a `:=`, an f-string or a t-string. Before, it did so only for
+  files with a `*`. Ruff 0.17.7 moves a comment out of parentheses that it removes, and valid code
+  such as a statement `a() if (  # why` became a syntax error. For Python 3.14 it removes the
+  parentheses of `except (A := B, C):`, which needs them. The second parse makes up about an eighth
+  of the instructions of a first `fmt` of files that are not formatted yet, too much to do it for
+  every file. The list of signs comes from tests, not from a proof: 67,000 generated files without a
+  `#`, a `*`, an f-string or a t-string were formatted with two to six configs each, and only the
+  `except` with `:=` did not parse.
 
 ### Measured
 
@@ -58,37 +80,52 @@ median of 5, 4 cores. Each folder holds the Python files, notebooks and configs 
 
 | project    | lint main | lint now |  ruff | fmt main | fmt now |   ruff |
 | ---------- | --------: | -------: | ----: | -------: | ------: | -----: |
-| aiohttp    |     102.1 |     85.9 |  90.3 |     98.7 |    99.2 |   70.8 |
-| attrs      |      34.4 |     32.1 |  26.7 |     28.3 |    23.4 |   19.3 |
-| black      |     284.7 |    186.9 | 602.5 |    428.9 |   334.8 |  258.6 |
-| celery     |     100.5 |     97.0 | 125.7 |    415.1 |   405.3 |  298.0 |
-| click      |      39.8 |     27.5 |  21.6 |     39.4 |    33.2 |   22.4 |
-| django     |     342.5 |    331.9 | 371.0 |    319.4 |   339.0 |  242.2 |
-| fastapi    |      82.0 |     90.9 |  69.4 |    116.2 |    98.3 |   57.6 |
-| flask      |      34.5 |     29.6 |  21.6 |     35.4 |    33.2 |   21.5 |
-| httpx      |      25.7 |     21.8 |  18.1 |     31.8 |    26.0 |   18.9 |
-| pandas     |     424.6 |    350.8 | 317.9 |    391.2 |   375.7 |  295.8 |
-| poetry     |      73.4 |     72.4 |  52.8 |     79.4 |    78.3 |   48.8 |
-| pydantic   |     134.6 |    114.2 |  72.7 |    136.5 |   112.2 |   71.6 |
-| pytest     |      77.9 |     74.9 |  63.5 |     83.7 |    87.2 |   52.3 |
-| requests   |      23.0 |     18.4 |  17.0 |     29.7 |    24.9 |   19.8 |
-| rich       |      42.1 |     35.6 |  38.2 |     43.9 |    45.1 |   27.6 |
-| scrapy     |      95.0 |     89.7 |  85.0 |     78.2 |    81.4 |   54.2 |
-| sqlalchemy |     349.2 |    321.2 | 648.1 |    645.6 |   678.6 |  499.0 |
-| starlette  |      26.7 |     21.9 |  18.0 |     31.2 |    30.0 |   20.0 |
-| sympy      |     321.0 |    298.2 | 253.8 |   2821.4 |  2777.8 | 2203.6 |
-| typer      |      50.7 |     48.6 |  35.3 |     49.3 |    45.7 |   30.3 |
+| aiohttp    |      87.1 |     70.0 |  85.9 |     99.5 |    84.5 |   62.7 |
+| attrs      |      32.2 |     23.1 |  24.2 |     30.7 |    25.3 |   21.3 |
+| black      |     293.7 |    197.4 | 632.0 |    476.8 |   369.0 |  332.9 |
+| celery     |     113.9 |    100.4 | 141.1 |    438.6 |   452.7 |  320.8 |
+| click      |      43.3 |     30.1 |  28.1 |     46.3 |    29.8 |   24.5 |
+| django     |     361.8 |    323.4 | 409.1 |    327.0 |   301.6 |  207.2 |
+| fastapi    |      94.4 |     79.2 |  72.1 |    109.9 |   104.8 |   67.4 |
+| flask      |      39.0 |     25.7 |  21.2 |     37.2 |    30.5 |   25.6 |
+| httpx      |      27.0 |     19.9 |  17.8 |     27.2 |    22.5 |   20.5 |
+| pandas     |     432.3 |    371.0 | 341.6 |    457.0 |   438.9 |  355.8 |
+| poetry     |      79.0 |     74.2 |  60.7 |     88.3 |    78.0 |   50.2 |
+| pydantic   |     122.6 |     98.2 |  86.1 |    152.0 |   120.2 |   89.5 |
+| pytest     |      99.3 |     78.6 |  67.2 |     90.5 |    86.3 |   60.1 |
+| requests   |      31.1 |     19.5 |  19.6 |     31.8 |    27.4 |   23.8 |
+| rich       |      51.8 |     37.2 |  42.0 |     50.3 |    43.1 |   30.4 |
+| scrapy     |     109.2 |    100.0 | 101.3 |     90.1 |    87.1 |   71.4 |
+| sqlalchemy |     437.3 |    378.0 | 725.2 |    700.6 |   688.3 |  519.2 |
+| starlette  |      31.4 |     26.2 |  24.1 |     33.2 |    30.9 |   22.0 |
+| sympy      |     308.9 |    315.1 | 282.7 |   2783.6 |  2873.6 | 2262.1 |
+| typer      |      51.1 |     35.1 |  29.3 |     48.5 |    39.1 |   29.2 |
 
-The geometric mean of `rasp` to ruff went from 1.18 to 1.03 for `lint` and from 1.54 to 1.44 for
-`fmt --check`. Repeated runs take 0.21 and 0.37 times as long as ruff. One of 40 is slower than
-ruff: `fmt --check` on black, which is never remembered because of a notebook that is no JSON.
+The geometric mean of `rasp` to ruff went from 1.18 to 0.93 for `lint` and from 1.49 to 1.31 for
+`fmt --check`. A first run of `lint` is still slower than ruff on 11 of the 20 projects, one of
+`fmt --check` on all 20. Repeated runs take 0.16 and 0.32 times as long as ruff. One of 40 is slower:
+`fmt --check` on black, which is never remembered because of a notebook that is no JSON.
+
+What is left of a first run of `fmt` is the engine itself. On one thread and on pydantic the ruff
+engine built for musl takes 210 ms to format, the release of ruff for glibc 184 ms and the release of
+ruff for musl 218 ms.
 
 ### Known
 
 - When rasp is killed or aborts, warnings about files behind an unfinished file are lost.
 - `lint` says no warning about a config when the root config has `respect-gitignore = false` or an
   `extend` key: the walk that asks ruff for ignored files reads it first and says nothing.
-- A faster version of the depth scan with a table of words brought nothing: 0.3 GB/s for both.
+- On Windows the walk of rasp and ruff most likely spell the folder in two ways. Ruff then walks
+  itself as before. This was read in the code, not measured.
+- A Python block in Markdown gets the layout of ruff even when that no longer parses.
+- Ruff 0.17.7 changes the meaning of some rare code while it still parses, and `rasp fmt` does the
+  same, as before this branch. `with ((a, b)):` becomes `with (a, b):`, `with ((a := b),):` loses the
+  comma that makes it a tuple, `"\1" "1"` becomes `"\11"`, and a comment `# coding: latin-1` below
+  three empty lines moves to the first line, where Python obeys it. In a notebook, the empty lines
+  between `!ls \` and the next statement go away one per run, until the statement is part of the
+  command. A comparison of the syntax trees before writing would find most of these.
+- Older than this branch: a named pipe `p.py` stops `rasp lint`. `fmt --check m.pyx` ignores
+  `extend-include`. `lint` of a link to a folder with a broken config exits with 0.
 
 ### Next
 

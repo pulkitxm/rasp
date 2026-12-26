@@ -53,11 +53,21 @@ pub(crate) fn is_shallow(tokens: &[Token]) -> bool {
     deepest <= SURELY_SHALLOW
 }
 
+pub(crate) fn may_break(text: &str, tokens: &[Token]) -> bool {
+    text.contains(['#', '*'])
+        || tokens.iter().any(|token| {
+            matches!(
+                token.kind(),
+                TokenKind::FStringStart | TokenKind::TStringStart | TokenKind::ColonEqual
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use ruff_python_parser::parse_module;
 
-    use super::{is_shallow, may_nest_deeply};
+    use super::{is_shallow, may_break, may_nest_deeply};
 
     #[test]
     fn deep_text_is_scanned_before_it_is_parsed() {
@@ -93,5 +103,19 @@ mod tests {
             .map(|at| format!("{}if x:\n", " ".repeat(at)))
             .collect();
         assert!(!shallow(&format!("{indented}{}pass\n", " ".repeat(501))));
+    }
+    #[test]
+    fn a_layout_that_can_break_is_read_again() {
+        let breaks = |text: &str| may_break(text, parse_module(text).unwrap().tokens());
+        assert!(!breaks("x = (1, 'f\"')\n"));
+        for text in [
+            "x = (  # why\n    1)\n",
+            "f(*x)\n",
+            "x = F'{y}'\n",
+            "x = rf'{y}'\n",
+            "(x := 1)\n",
+        ] {
+            assert!(breaks(text), "{text}");
+        }
     }
 }
