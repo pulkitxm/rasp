@@ -357,3 +357,7 @@ pub(crate) fn is_left_out(
 pub(crate) const fn is_named(_: &Path, _: Mode) -> bool {
     false
 }
+
+pub(crate) fn byte_range(start: usize, end: usize) -> OsString {
+    format!("--range={start}-{end}").into()
+}
