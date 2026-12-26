@@ -44,6 +44,19 @@ struct Shown {
     code: Option<i32>,
 }
 
+impl Shown {
+    fn of(command: &mut Command) -> Self {
+        let output = command.output().unwrap();
+        let text = [&output.stdout, &output.stderr]
+            .map(|part| String::from_utf8_lossy(part))
+            .concat();
+        Self {
+            text,
+            code: output.status.code(),
+        }
+    }
+}
+
 impl Project {
     fn new(files: &[Files<'_>]) -> Option<Self> {
         let rubocop = official()?;
@@ -65,25 +78,33 @@ impl Project {
     }
 
     fn rasp_with(&self, args: &[&str], variables: &[(&str, &str)]) -> Shown {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        let mut command = self.command(args);
+        Shown::of(
+            command
+                .env("RASP_RUBOCOP", &self.rubocop)
+                .envs(variables.iter().copied()),
+        )
+    }
+
+    fn rasp_with_rubocop_on_path(&self, args: &[&str]) -> Shown {
+        let mut paths = vec![self.rubocop.parent().unwrap().to_path_buf()];
+        paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+        let paths = std::env::join_paths(paths).unwrap();
+        let mut command = self.command(args);
+        Shown::of(command.env("PATH", paths).env_remove("RASP_RUBOCOP"))
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
             .args(args)
             .current_dir(&self.root)
-            .env("RASP_RUBOCOP", &self.rubocop)
             .env("RASP_NO_CACHE", "1")
             .env("NO_COLOR", "1")
             .env("RAYON_NUM_THREADS", "1")
             .env_remove("BUNDLE_GEMFILE")
-            .env_remove("GITHUB_ACTIONS")
-            .envs(variables.iter().copied())
-            .output()
-            .unwrap();
-        let text = [&output.stdout, &output.stderr]
-            .map(|part| String::from_utf8_lossy(part))
-            .concat();
-        Shown {
-            text,
-            code: output.status.code(),
-        }
+            .env_remove("GITHUB_ACTIONS");
+        command
     }
 
     fn piped(&self, args: &[&str], text: &str) -> Shown {
@@ -244,7 +265,14 @@ fn an_option_that_asks_for_corrections_never_makes_lint_write() {
 
 #[test]
 fn an_option_that_changes_what_rubocop_does_is_named_and_leaves_fmt_and_fix_as_they_are() {
-    for option in ["-A", "--diff", "-L", "--disable-uncorrectable"] {
+    for option in [
+        "-A",
+        "--diff",
+        "-L",
+        "--disable-uncorrectable",
+        "--display-only-correctable",
+        "--display-only-safe-correctable",
+    ] {
         for command in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
             let is_named = option != "--diff";
             let refused = if is_named { (2, UGLY) } else { (0, NEAT) };
@@ -268,6 +296,50 @@ fn an_option_that_changes_what_rubocop_does_is_named_and_leaves_fmt_and_fix_as_t
             }
         }
     }
+}
+
+#[test]
+fn a_named_cop_that_is_not_about_layout_never_runs_in_fmt() {
+    for option in [
+        "--only Style/StringLiterals",
+        "--only Style/StringLiterals,Layout/ExtraSpacing",
+        "--only Layout/EmptyLines",
+    ] {
+        let Some(project) = Project::new(&[&[
+            (".rubocop.yml", QUIET),
+            ("a.rb", "p  \"a\"\n"),
+            (".rubocop", option),
+        ]]) else {
+            return;
+        };
+        for shown in [
+            project.rasp(&["fmt", "."]),
+            project.rasp_with_rubocop_on_path(&["fmt", "."]),
+        ] {
+            assert_eq!(shown.code, Some(2), "{option}{}", shown.text);
+            assert!(shown.text.contains("--only"), "{option}{}", shown.text);
+            assert_eq!(project.read("a.rb"), "p  \"a\"\n", "{option}");
+        }
+    }
+}
+
+#[test]
+fn fmt_names_every_file_that_does_not_parse_beside_a_missing_plugin() {
+    let config = format!("plugins: rubocop-graphql\n{QUIET}");
+    let Some(project) = Project::new(&[&[
+        (".rubocop.yml", &config),
+        ("a.rb", UGLY),
+        ("bad.rb", "def a(\n"),
+        ("worse.rb", "x = = 1\n"),
+    ]]) else {
+        return;
+    };
+    let shown = project.rasp_with_rubocop_on_path(&["fmt", "."]);
+    assert_eq!(shown.code, Some(2), "{}", shown.text);
+    for told in ["failed bad.rb", "failed worse.rb", "cannot parse it"] {
+        assert!(shown.text.contains(told), "{told}: {}", shown.text);
+    }
+    assert_eq!(project.read("a.rb"), NEAT);
 }
 
 #[test]
@@ -1483,6 +1555,62 @@ fn an_edit_to_code_that_a_loader_beside_the_config_finds_ends_the_cached_result(
         };
         cached.check("a.rb", 0);
         write(&cached.project.root.join("cops/one.rb"), &cop(fixes));
+        cached.check("a.rb", 1);
+    }
+}
+
+#[test]
+fn an_edit_to_a_file_that_a_cop_reads_ends_the_cached_result() {
+    for words in [
+        "\"in #{File.read('words.txt')}\"",
+        "[/[\"']/, File.read('words.txt')].last",
+        "File.new('words.txt').read",
+        "File.read(File.join(__dir__, 'words.txt'))",
+        "JSON.load_file(File.join(__dir__, 'words.txt'))",
+        "Dir.children(File.join(__dir__, 'words')).join",
+        "<<~X\n  in #{File.read('words.txt')}\nX\n",
+    ] {
+        let cop = format!(
+            "require 'json'\nmodule RuboCop\n  module Cop\n    module Layout\n      class Mine < Base\n        extend AutoCorrector\n        MSG = 'no'.freeze\n        WORDS = {words}\n        def on_new_investigation\n          comment = processed_source.comments.first\n          comment && WORDS.include?('on') && add_offense(comment) {{ |corrector| corrector.remove(comment) }}\n        end\n      end\n    end\n  end\nend\n"
+        );
+        let config = format!("require: ./lib/own.rb\n{QUIET}");
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", &config),
+            ("lib/own.rb", &cop),
+            ("words.txt", "[\"off\"]"),
+            ("lib/words.txt", "[\"off\"]"),
+            ("lib/words/a.txt", ""),
+            ("a.rb", "puts 1 # x\n"),
+        ]) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        for (file, text) in [
+            ("words.txt", "[\"on\"]"),
+            ("lib/words.txt", "[\"on\"]"),
+            ("lib/words/on.txt", ""),
+        ] {
+            write(&cached.project.root.join(file), text);
+        }
+        cached.check("a.rb", 1);
+    }
+}
+
+#[test]
+fn an_edit_to_a_config_that_an_option_names_ends_the_cached_result() {
+    let config = |on: bool| format!("{QUIET}Layout/ExtraSpacing:\n  Enabled: {on}\n");
+    for option in ["-Dc other.yml", "--conf other.yml"] {
+        let (off, on) = (config(false), config(true));
+        let Some(cached) = Cached::new(&[
+            (".rubocop.yml", QUIET),
+            (".rubocop", option),
+            ("other.yml", &off),
+            ("a.rb", "x  = 1\nputs x\n"),
+        ]) else {
+            return;
+        };
+        cached.check("a.rb", 0);
+        write(&cached.project.root.join("other.yml"), &on);
         cached.check("a.rb", 1);
     }
 }

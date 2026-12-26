@@ -193,10 +193,19 @@ pub(crate) fn options_load_more(path: &Path, text: &[u8]) -> bool {
 }
 
 fn loads_more(options: &str) -> bool {
-    options.split_whitespace().any(|option| {
-        ["-r", "-c", "--require", "--config", "--plugin"]
-            .iter()
-            .any(|loads| option.trim_start_matches(['\'', '"']).starts_with(loads))
+    let plain = options.replace(['\'', '"', '\\'], "");
+    plain.split_whitespace().any(|option| {
+        if option.starts_with("--") {
+            let name = option.split('=').next().unwrap_or(option);
+            return name.len() > 2
+                && ["--require", "--config", "--plugin"]
+                    .iter()
+                    .any(|loads| loads.starts_with(name));
+        }
+        option.strip_prefix('-').is_some_and(|short| {
+            let mut letters = short.chars().take_while(|c| !"Cfos".contains(*c));
+            letters.any(|c| "rc".contains(c))
+        })
     })
 }
 
@@ -459,6 +468,17 @@ fn retry_without_gems(files: &[Source<'_>], results: &mut [Result<Formatted>]) {
 
 const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
 
+#[derive(Debug)]
+pub(crate) struct Unparsable(String);
+
+impl std::fmt::Display for Unparsable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "rubocop cannot parse it: {}", self.0)
+    }
+}
+
+impl std::error::Error for Unparsable {}
+
 fn syntax_error(error: &str) -> anyhow::Error {
     if let Some(version) = error.strip_prefix("needs Ruby ") {
         return crate::fmt::LeftAlone::new(format!(
@@ -468,7 +488,7 @@ fn syntax_error(error: &str) -> anyhow::Error {
     }
     if let Some(reason) = error.strip_prefix("unreadable: ") {
         return crate::fmt::LeftAlone::new(format!(
-            "holds characters that RuboCop cannot read ({reason})"
+            "holds text that RuboCop cannot read ({reason})"
         ))
         .into();
     }
@@ -478,7 +498,7 @@ fn syntax_error(error: &str) -> anyhow::Error {
     if let Some(cops) = error.strip_prefix("looped: ") {
         return anyhow!("RuboCop never finishes correcting it, because of {cops}");
     }
-    anyhow!("rubocop cannot parse it: {error}")
+    Unparsable(error.to_owned()).into()
 }
 
 fn undo_text_mode(piped: String) -> String {
@@ -1561,7 +1581,7 @@ mod tests {
 
     use super::{
         Answer, Plugins, argument, available, first_of, format, format_all, is_another_job,
-        other_encoding, tells, together,
+        loads_more, other_encoding, tells, together,
     };
 
     #[test]
@@ -1603,6 +1623,40 @@ mod tests {
             "--no-server",
         ] {
             assert!(!is_another_job(option), "{option}");
+        }
+    }
+
+    #[test]
+    fn every_way_to_name_a_config_or_code_in_an_option_is_found() {
+        for option in [
+            "-c a.yml",
+            "-ca.yml",
+            "-Dc a.yml",
+            "-Dra",
+            "'-c' a.yml",
+            "--config a.yml",
+            "--config=a.yml",
+            "--conf a.yml",
+            "--require a",
+            "--req=a",
+            "--plugin a",
+            "--pl a",
+        ] {
+            assert!(loads_more(option), "{option}");
+        }
+        for option in [
+            "",
+            "-D",
+            "-fc",
+            "-C true",
+            "--color",
+            "--cache false",
+            "--parallel",
+            "--only Style/AndOr",
+            "--no-color",
+            "-",
+        ] {
+            assert!(!loads_more(option), "{option}");
         }
     }
 

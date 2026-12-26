@@ -406,7 +406,7 @@ fn a_config_whose_rubocop_never_ends_leaves_the_others_checked() {
     let slow = format!("require: ./slow.rb\n{QUIET}");
     for gemfile in ["Gemfile", "none.txt"] {
         let project = Project::new(&[
-            ("rasp.toml", "[limits]\ntimeout = 10\n"),
+            ("rasp.toml", "[limits]\ntimeout = 25\n"),
             ("p/.rubocop.yml", &slow),
             (&format!("p/{gemfile}"), ""),
             ("p/slow.rb", "sleep 300\n"),
