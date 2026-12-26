@@ -91,7 +91,7 @@ fn without_stars(file: &File<'_>, docs: &Docs, exempt: &[(u32, u32)], found: &mu
             let line = line.trim_start_matches(is_space);
             starred &= line.starts_with('*') || (lines.peek().is_none() && line.starts_with("*/"));
         }
-        let before = exempt.partition_point(|(start, _)| *start < comment.start);
+        let before = exempt.partition_point(|(start, _)| *start <= comment.start);
         let is_exempt = before
             .checked_sub(1)
             .and_then(|at| exempt.get(at))
