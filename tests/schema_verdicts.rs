@@ -188,3 +188,24 @@ fn the_keywords_beside_a_reference_count() {
     assert!(found[0].starts_with("a.json:2 /on/types:"), "{found:?}");
     assert!(found[1].starts_with("b.json:2 /map:"), "{found:?}");
 }
+
+#[test]
+fn the_content_of_a_string_is_a_note() {
+    let schema = r#"{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "properties": {
+    "options": {"type": "string", "contentMediaType": "application/json"},
+    "data": {"type": "string", "contentEncoding": "base64"}
+  }
+}"#;
+    let found = validate(
+        &[
+            ("s.json", schema),
+            ("a.json", "{\"options\": \"\", \"data\": \"no base64!\"}\n"),
+            ("b.json", "{\"options\": 1}\n"),
+        ],
+        &["--schema", "s.json", "a.json", "b.json"],
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("b.json:1 /options:"), "{found:?}");
+}

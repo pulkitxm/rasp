@@ -528,7 +528,13 @@ impl Loader {
             }
         };
         let options = || {
-            jsonschema::ValidationOptions::<_, DocumentJson>::default()
+            ["base64", "base64url", "base32", "base32hex", "base16"]
+                .into_iter()
+                .fold(
+                    jsonschema::ValidationOptions::<_, DocumentJson>::default(),
+                    jsonschema::ValidationOptions::without_content_encoding_support,
+                )
+                .without_content_media_type_support("application/json")
                 .with_retriever(self.fetcher.clone())
                 .should_validate_formats(true)
         };
