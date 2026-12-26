@@ -266,8 +266,8 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let waits_file = tempfile::NamedTempFile::new()?;
     let skipped_file = tempfile::NamedTempFile::new()?;
     let passing_file = tempfile::NamedTempFile::new()?;
-    let _leftovers = [&waits_file, &skipped_file, &passing_file]
-        .map(|file| Leftover::of_a_child(file.path()));
+    let _leftovers =
+        [&waits_file, &skipped_file, &passing_file].map(|file| Leftover::of_a_child(file.path()));
     let notes = Notes {
         waits: waits_file.path(),
         skipped: skipped_file.path(),
