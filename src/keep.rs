@@ -844,7 +844,7 @@ fn is_migration(folders: &[&str], name: &str) -> bool {
         let last = folder.rsplit(['_', '-', '.', ' ']).next();
         matches!(
             last,
-            Some("migration" | "migrations" | "migrate" | "drizzle")
+            Some("migration" | "migrations" | "migrate" | "evolutions" | "drizzle")
         ) || folder.ends_with("dbmigrations")
     });
     versioned

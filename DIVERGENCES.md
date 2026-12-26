@@ -1048,7 +1048,8 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   file fails and is named.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
   one name with a quote in it, as two names, and `mysql` does so with `` `a``b` ``. rasp does not choose them for such
-  a file.
+  a file. When the dialect is set, rasp reads such a name as one, so that `AL02` does
+  not put `AS` into it.
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
   `tsql` reads as a name.
@@ -1073,7 +1074,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   a database, because `ansi` turns `SELECT TOP 5 a` into `SELECT TOP 5 AS a`, and
   `SELECT a NOTNULL FROM t` of Postgres into `SELECT a AS NOTNULL FROM t`, which is
   another query. A type in mixed case, such as `String`, and `UUID` keep their case,
-  because ClickHouse knows them in that case alone.
+  because ClickHouse knows them in that case alone. Such a type, and a function that
+  is not well known, such as `multiIf`, also keep their case when no dialect is set
+  and nothing shows one.
 - `ansi` and MySQL read `#` as the start of a comment. In Postgres `#>`, `#>>`, `#-` and
   `#` are operators, in T-SQL `#t` is a table, and in Oracle `serial#` is a name. As
   `ansi`, sqruff neither checks nor formats the rest of such a line. Without a set
@@ -1289,8 +1292,10 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   which some dialects join with the string before it, nor after a word such as
   `BINARY`, which sqruff reads as a column.
 - A word such as `FINAL` or `SEMI` after a table is no alias, so `AL01`, `AL05`
-  and `AM05` leave it alone. This matters most without a `dialect`.
-- `AM02` adds `DISTINCT` to `UNION` only where the dialect knows it, and `AM05`
+  and `AM05` leave it alone. This matters most without a `dialect`. Nor is the
+  function in `FROM t, LATERAL f(a)`, which several dialects of sqruff read so.
+- `AM02` adds `DISTINCT` to `UNION` only where the dialect is set and knows it,
+  because SQLite and SQL Server cannot read `UNION DISTINCT`, and `AM05`
   changes no join in ClickHouse, where `SEMI INNER JOIN` is an error.
 - `AL05` keeps every alias in ClickHouse and in a file with hints. Elsewhere it
   keeps an alias that is used in another place of the statement, the alias of a
@@ -1331,7 +1336,9 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
 - `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
 - `CV07` removes brackets only around a query that is a whole statement, and
   keeps those of `SET VAR (a, b) = (SELECT 1, 2)` in Spark SQL.
-- `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone.
+- `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone. `CV06` puts
+  no `;` beside a client command such as `GO`, `\gset` or `\G`, nor beside code in
+  a comment of MySQL such as `/*!50503 SET a = 1 */;`, which ends with its own `;`.
 - `CV10` changes quotes only in BigQuery, Hive and Impala, and keeps those of
   `ADD FILE` and `ADD JAR`. Elsewhere double quotes mean a name, or a setting can
   make them mean one, such as `ANSI_QUOTES` in MySQL and

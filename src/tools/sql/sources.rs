@@ -124,20 +124,22 @@ fn is_known(context: &RuleContext<'_>, result: &LintResult, anchor: &ErasedSegme
     })
 }
 
-fn follows_only(context: &RuleContext<'_>, _: &LintResult, alias: &ErasedSegment) -> bool {
+fn follows_a_keyword(context: &RuleContext<'_>, _: &LintResult, alias: &ErasedSegment) -> bool {
     let is = |segment: &ErasedSegment, name: &str| segment.raw().eq_ignore_ascii_case(name);
     let has_as = |alias: &ErasedSegment| alias.segments().iter().any(|word| is(word, "AS"));
+    let is_ansi = context.dialect.name() == DialectKind::Ansi;
+    let is_keyword = |table: &ErasedSegment| is(table, "LATERAL") || is_ansi && is(table, "ONLY");
     parts_around(context, alias).iter().any(|part| {
         part.is_type(SyntaxKind::FromExpressionElement)
-            && child(part, SyntaxKind::TableExpression).is_some_and(|table| is(table, "ONLY"))
+            && child(part, SyntaxKind::TableExpression).is_some_and(is_keyword)
             && !child(part, SyntaxKind::AliasExpression).is_some_and(has_as)
-    }) && context.dialect.name() == DialectKind::Ansi
+    })
 }
 
 pub(super) fn keep_true(code: &str, results: &mut Vec<LintResult>, context: &RuleContext<'_>) {
     let is_false = match code {
         "RF01" => is_known,
-        "AL01" | "AL05" => follows_only,
+        "AL01" | "AL05" => follows_a_keyword,
         _ => return,
     };
     results.retain(|result| {

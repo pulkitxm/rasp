@@ -1728,3 +1728,192 @@ fn a_line_without_a_place_for_its_break_does_not_end_the_run() {
         assert!(args != ["lint"] || shown(&output).contains("LT02"));
     }
 }
+
+#[test]
+fn a_name_with_a_quote_in_it_stays_one_name() {
+    for (dialects, name) in [
+        (
+            &[
+                "ansi",
+                "clickhouse",
+                "doris",
+                "hive",
+                "impala",
+                "mariadb",
+                "mysql",
+                "sqlite",
+                "starrocks",
+            ][..],
+            "`a``b`",
+        ),
+        (
+            &["duckdb", "greenplum", "materialize", "postgres", "redshift"],
+            "\"a\"\"b\"",
+        ),
+    ] {
+        for dialect in dialects {
+            let text = format!("SELECT {name}, 'x', x.{name} FROM {name} AS x;\n");
+            for result in formatted(dialect, "all", &text) {
+                assert_eq!(result.matches(name).count(), 3, "{dialect}: {result}");
+                assert!(result.contains("'x',\n"), "{dialect}: {result}");
+                assert_eq!(squeezed(&result), squeezed(&text), "{dialect}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_file_is_formatted_with_a_part_of_a_tuple_behind_a_bracket() {
+    for dialect in ["ansi", "clickhouse", "duckdb", "postgres"] {
+        for result in formatted(dialect, "layout", "SELECT  length((f(a)).1) FROM t;\n") {
+            assert_eq!(result, "SELECT length((f(a)).1) FROM t;\n", "{dialect}");
+        }
+    }
+}
+
+#[test]
+fn a_string_that_starts_with_an_escaped_quote_does_not_keep_a_file_from_its_layout() {
+    let text = "SELECT\n    f('a(\\',\\', 10), b)')  AS state,\n    a,b FROM t;\n";
+    for result in formatted("ansi", "layout", text) {
+        assert!(
+            result.contains("f('a(\\',\\', 10), b)') AS state,"),
+            "{result}"
+        );
+        assert!(!result.contains("a,b"), "{result}");
+    }
+}
+
+#[test]
+fn a_division_in_brackets_may_have_a_line_of_its_own() {
+    let text = "SELECT\n  (cast(sum(coalesce(returns.returned_quantity_of_the_day, 0)) AS decimal(15, 4)) /\n    cast(sum(coalesce(b, 0)) AS decimal(15, 4))) AS r,\n  a,b\nFROM t;\n";
+    for result in formatted("ansi", "core", text) {
+        assert!(!result.contains("a,b"), "{result}");
+        let alone = result.lines().filter(|line| line.trim() == "/").count();
+        assert_eq!(alone, 1, "{result}");
+    }
+}
+
+#[test]
+fn a_file_is_formatted_with_a_hint_on_lines_of_its_own() {
+    let text =
+        "SELECT\n  /*+\n      full(e)\n      index(t  ix)\n  */\n       e.a,t.b\nFROM e, t;\n";
+    for dialect in ["mysql", "oracle"] {
+        for result in formatted(dialect, "layout", text) {
+            assert_eq!(
+                result,
+                "SELECT\n    /*+\n      full(e)\n      index(t  ix)\n    */\n    e.a,\n    t.b\nFROM e, t;\n",
+                "{dialect}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_file_is_formatted_with_an_execute_immediate_right_before_a_bracket() {
+    let text = "BEGIN\n    x('a');\n    EXECUTE IMMEDIATE('b');\n    y(1,2);\nEND;\n/\n";
+    for result in formatted("oracle", "layout", text) {
+        assert!(result.contains("y(1, 2);"), "{result}");
+        assert!(result.contains("EXECUTE IMMEDIATE"), "{result}");
+    }
+}
+
+#[test]
+fn a_filter_of_an_event_trigger_may_be_written_in_small_letters() {
+    let text = "CREATE EVENT TRIGGER a ON ddl_command_end\nWHEN tag IN ('DROP TABLE')\nEXECUTE FUNCTION b();\nSELECT a,b FROM c;\n";
+    for result in formatted("postgres", "layout, CP01", text) {
+        assert!(
+            result.contains("\nWHEN TAG IN ('DROP TABLE')\n"),
+            "{result}"
+        );
+        assert!(!result.contains("a,b"), "{result}");
+    }
+}
+
+#[test]
+fn no_semicolon_is_put_beside_a_command_or_a_statement_in_a_comment() {
+    let mysql = "SELECT a FROM b;\n\n/*!50503 SET c = d */;\n/*M!100616 SET e = f */;\nSELECT g /*! , h */;\n";
+    for (dialect, text) in [
+        ("ansi", mysql),
+        ("mysql", mysql),
+        ("mariadb", mysql),
+        ("mysql", "SELECT a FROM b;\nSELECT c FROM d\\G\n"),
+        ("tsql", "SELECT a FROM b\nGO\nSELECT c FROM d\nGO\n"),
+        (
+            "postgres",
+            "SELECT a FROM b;\nSELECT c AS d FROM e \\gset\n",
+        ),
+        ("oracle", "SELECT a FROM b;\nSELECT c FROM d\n/\n"),
+    ] {
+        for newline in ["False", "True"] {
+            let config = format!(
+                "{}\n[sqruff:rules:convention.terminator]\nmultiline_newline = {newline}\nrequire_final_semicolon = True\n",
+                config(dialect, "CV06")
+            );
+            let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
+            let output = rasp(dir.path(), &["lint", "--fix", "."]);
+            assert_eq!(read(dir.path(), "a.sql"), text, "{dialect} {newline}");
+            assert!(!shown(&output).contains("would damage"), "{output:?}");
+        }
+    }
+}
+
+#[test]
+fn a_union_gets_no_distinct_when_no_dialect_is_set() {
+    let text = "SELECT a FROM b\nUNION\nSELECT c FROM d;\n";
+    for (config, expected) in [
+        ("", text.to_owned()),
+        (
+            "[sqruff]\ndialect = ansi\n",
+            text.replace("UNION", "UNION DISTINCT"),
+        ),
+    ] {
+        let dir = project(&[(".sqruff", config), ("x/a.sql", text)]);
+        let output = rasp(dir.path(), &["lint", "--fix", "."]);
+        assert_eq!(read(dir.path(), "x/a.sql"), expected, "{config}");
+        assert_eq!(shown(&output).contains("AM02"), config.is_empty());
+    }
+}
+
+#[test]
+fn a_function_that_may_be_of_clickhouse_keeps_its_case_when_no_dialect_is_set() {
+    let text = "SELECT\n    sum(a) AS b,\n    multiIf(a > 1, 2, 3) AS c,\n    CAST(a AS int) AS d,\n    CAST(a AS UUID) AS e,\n    COALESCE(a, 1) AS f\nFROM g;\n";
+    let dir = project(&[("x/a.sql", text)]);
+    let output = rasp(dir.path(), &["lint", "--fix", "."]);
+    let expected = text.replace("COALESCE", "coalesce").replace("CAST", "cast");
+    assert_eq!(read(dir.path(), "x/a.sql"), expected);
+    assert!(shown(&output).contains("CP03"), "{output:?}");
+}
+
+#[test]
+fn a_config_with_the_templater_of_dbt_says_what_to_do() {
+    let sqlfluff = (".sqlfluff", "[sqlfluff]\ndialect = ansi\ntemplater = dbt\n");
+    let model = ("a.sql", "SELECT a FROM {{ ref('b') }}\n");
+    let dir = project(&[sqlfluff, model]);
+    for command in ["lint", "fmt"] {
+        let output = rasp(dir.path(), &[command, "."]);
+        let hint = "`templater = raw` in a `.sqruff` file";
+        assert!(shown(&output).contains(hint), "{output:?}");
+        assert_eq!(output.status.code(), Some(2));
+    }
+    let sqruff = (".sqruff", "[sqruff]\ntemplater = raw\n");
+    let dir = project(&[sqlfluff, sqruff, model]);
+    for command in ["lint", "fmt"] {
+        let output = rasp(dir.path(), &[command, "."]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+    }
+}
+
+#[test]
+fn a_function_behind_lateral_is_no_alias() {
+    let text = "SELECT a FROM b, LATERAL c (a, d);\n\nSELECT a FROM b LEFT JOIN LATERAL e;\n";
+    for dialect in ["ansi", "sparksql", "trino", "flink"] {
+        for rules in ["all", "AL01, AL05"] {
+            let config = config(dialect, rules);
+            let dir = project(&[(".sqruff", &config), ("a.sql", text)]);
+            let output = rasp(dir.path(), &["lint", "--fix", "."]);
+            assert!(!shown(&output).contains("sqruff/AL0"), "{output:?}");
+            let fixed = squeezed(&read(dir.path(), "a.sql"));
+            assert_eq!(fixed, squeezed(text), "{dialect} {rules}");
+        }
+    }
+}
