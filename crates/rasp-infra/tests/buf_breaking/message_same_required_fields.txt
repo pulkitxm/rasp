@@ -1,0 +1,101 @@
+-- new/1.proto --
+syntax = "proto2";
+
+package a;
+
+message One {
+  required string two = 2;
+}
+
+message Two {
+  required string two = 2;
+}
+
+message Three {
+  message Four {
+    message Five {
+      required string two = 2;
+    }
+    message Six {
+      // Six had a required field previously
+    }
+  }
+  message Seven {
+    required string two = 2;
+  }
+  message Eight {
+    // Eight had no previous required field
+    required string two = 2;
+  }
+  required string two = 2;
+}
+
+message Nine {
+  // Nine is a new message so this should not end up being a breaking change.
+  required string one = 1;
+  required string two = 2;
+}
+-- old/1.proto --
+syntax = "proto2";
+
+package a;
+
+message One {
+  required string one = 1;
+}
+
+message Three {
+  message Four {
+    message Five {
+      required string one = 1;
+    }
+    message Six {
+      required string one = 1;
+    }
+  }
+  message Seven {
+    required string one = 1;
+  }
+  message Eight {}
+  required string one = 1;
+}
+-- new/2.proto --
+syntax = "proto2";
+
+package a;
+
+message One2 {
+  required string two = 2;
+}
+-- old/2.proto --
+syntax = "proto2";
+
+package a;
+
+message One2 {
+  required string one = 1;
+}
+
+message Two {
+  required string one = 1;
+}
+-- new/buf.yaml --
+version: v1
+breaking:
+  use:
+    - MESSAGE_SAME_REQUIRED_FIELDS
+-- want --
+1.proto:5:1-7:2: MESSAGE_SAME_REQUIRED_FIELDS: Message "One" had required field "1" deleted. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:6:3-6:27: MESSAGE_SAME_REQUIRED_FIELDS: Message "One" had required field "2" added. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:9:1-11:2: MESSAGE_SAME_REQUIRED_FIELDS: Message "Two" had required field "1" deleted. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:10:3-10:27: MESSAGE_SAME_REQUIRED_FIELDS: Message "Two" had required field "2" added. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:13:1-30:2: MESSAGE_SAME_REQUIRED_FIELDS: Message "Three" had required field "1" deleted. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:15:5-17:6: MESSAGE_SAME_REQUIRED_FIELDS: Message "Five" had required field "1" deleted. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:16:7-16:31: MESSAGE_SAME_REQUIRED_FIELDS: Message "Five" had required field "2" added. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:18:5-20:6: MESSAGE_SAME_REQUIRED_FIELDS: Message "Six" had required field "1" deleted. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:22:3-24:4: MESSAGE_SAME_REQUIRED_FIELDS: Message "Seven" had required field "1" deleted. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:23:5-23:29: MESSAGE_SAME_REQUIRED_FIELDS: Message "Seven" had required field "2" added. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:27:5-27:29: MESSAGE_SAME_REQUIRED_FIELDS: Message "Eight" had required field "2" added. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+1.proto:29:3-29:27: MESSAGE_SAME_REQUIRED_FIELDS: Message "Three" had required field "2" added. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+2.proto:5:1-7:2: MESSAGE_SAME_REQUIRED_FIELDS: Message "One2" had required field "1" deleted. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.
+2.proto:6:3-6:27: MESSAGE_SAME_REQUIRED_FIELDS: Message "One2" had required field "2" added. Required fields must always be sent, so if one side does not know about the required field, this will result in a breakage.

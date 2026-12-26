@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::Notice;
 use super::files::{Entry, Files};
-use super::path::{ROOT, join, parent, relative};
+use super::path::{ROOT, extension, join, parent, relative};
 use crate::limit;
 
 const MAX_DIRS: usize = 200_000;
@@ -92,7 +92,8 @@ impl<'f, F: Files> Walk<'f, F> {
         let real = self.files.real(path).ok()?;
         let inside = relative(&self.base, &real).unwrap_or(&real);
         let skipped = inside.split('/').any(|part| SKIPPED.contains(&part));
-        (!skipped && !is_hidden(self.files, &real, is_dir)).then_some(real)
+        let is_other = !is_dir && extension(&real) != ".proto";
+        (!skipped && (is_other || !is_hidden(self.files, &real, is_dir))).then_some(real)
     }
 
     pub(super) fn enter(&mut self, found: Found) {

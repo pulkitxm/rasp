@@ -4,6 +4,7 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+mod breaking;
 mod cel;
 mod check;
 mod comments;
@@ -31,9 +32,11 @@ mod wkt;
 mod workspace;
 mod yaml;
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use crate::limit;
+use breaking::{Compared, Side, compare, removed};
 use check::Scope;
 use compile::{Compiled, Compiler};
 use eval::{Evaluated, evaluate};
@@ -56,6 +59,7 @@ pub struct Finding {
     pub range: Range,
     pub rule: &'static str,
     pub message: String,
+    pub against: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -135,6 +139,89 @@ pub fn inputs(files: &impl Files) -> Vec<String> {
 }
 
 pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
+    Ok(compiled(files, input, linted)?)
+}
+
+fn linted(mut run: Run<'_, '_>) -> Result<Report, Stop> {
+    run.lint()?;
+    Ok(run.finish())
+}
+
+pub fn breaking(
+    files: &impl Files,
+    input: &str,
+    old_files: &impl Files,
+    old_input: &str,
+) -> Result<Report, String> {
+    Ok(compiled(files, input, |new| {
+        new.against(old_files, old_input)
+    })?)
+}
+
+#[derive(Debug, Clone)]
+pub struct Outcome {
+    pub lint: Result<Report, String>,
+    pub breaking: Result<Report, String>,
+}
+
+pub fn lint_against(files: &impl Files, old_files: &impl Files, input: &str) -> Outcome {
+    let both = compiled(files, input, |run| {
+        let breaking = match run.against(old_files, input) {
+            Err(Stop::Empty(_)) => Ok(Report::default()),
+            other => other.map_err(Into::into),
+        };
+        Ok(Outcome {
+            lint: linted(run).map_err(Into::into),
+            breaking,
+        })
+    });
+    both.unwrap_or_else(|stop| {
+        let breaking = match &stop {
+            Stop::Empty(_) => deleted(old_files, input),
+            Stop::Error(_) => Err(stop.clone()),
+        };
+        Outcome {
+            lint: Err(stop.into()),
+            breaking: match breaking {
+                Err(Stop::Empty(_)) => Ok(Report::default()),
+                other => other.map_err(Into::into),
+            },
+        }
+    })
+}
+
+#[derive(Debug, Clone)]
+enum Stop {
+    Empty(String),
+    Error(String),
+}
+
+impl From<String> for Stop {
+    fn from(message: String) -> Self {
+        Self::Error(message)
+    }
+}
+
+impl From<Stop> for String {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::Empty(message) | Stop::Error(message) => message,
+        }
+    }
+}
+
+fn deleted(files: &impl Files, input: &str) -> Result<Report, Stop> {
+    compiled(files, input, |old| {
+        old.compiles("the old files do not compile: ")?;
+        old.all_deleted()
+    })
+}
+
+fn compiled<T>(
+    files: &impl Files,
+    input: &str,
+    work: impl FnOnce(Run<'_, '_>) -> Result<T, Stop>,
+) -> Result<T, Stop> {
     let input = path::normalize(input)?;
     let mut workspace = Workspace::find(files, &input)?;
     let mut notices = Vec::new();
@@ -195,6 +282,8 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         evaluated: &evaluated,
         externals: &externals,
         locals: Vec::new(),
+        errors: BTreeSet::new(),
+        causes: Vec::new(),
         findings: BTreeSet::new(),
         report: Report {
             notices,
@@ -202,16 +291,14 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
             ..Report::default()
         },
     };
-    let errors = run.compile(&known, &broken)?;
-    let causes = causes(&needs, &errors);
-    run.add_errors(errors);
-    run.rules(&causes)?;
-    let report = run.finish();
+    run.compile(&known, &broken)?;
+    run.causes = causes(&needs, &run.errors);
+    let output = work(run);
     limit::discard(bytes, evaluated);
     limit::discard(bytes, links);
     limit::discard(bytes, program.units);
     limit::discard(bytes, parsed);
-    Ok(report)
+    output
 }
 
 type CompileError = (usize, Range, String);
@@ -224,6 +311,8 @@ struct Run<'r, 'a> {
     evaluated: &'r [Option<Evaluated>],
     externals: &'r [&'r str],
     locals: Vec<Vec<usize>>,
+    errors: BTreeSet<CompileError>,
+    causes: Vec<Option<Cause>>,
     findings: BTreeSet<Finding>,
     report: Report,
 }
@@ -238,7 +327,7 @@ impl Run<'_, '_> {
         &mut self,
         known: &HashMap<String, usize>,
         broken: &[Option<(Range, String)>],
-    ) -> Result<BTreeSet<CompileError>, String> {
+    ) -> Result<(), Stop> {
         let mut compiler = Compiler {
             program: self.program,
             links: self.links,
@@ -247,7 +336,6 @@ impl Run<'_, '_> {
             externals: self.externals,
             issues: HashMap::new(),
         };
-        let mut errors = BTreeSet::new();
         let mut empty = Vec::new();
         for target in &self.workspace.targets {
             let own = self.workspace.files.iter();
@@ -261,24 +349,24 @@ impl Run<'_, '_> {
             self.report.files += local.len();
             let checked: Vec<String> = local.iter().map(|at| self.external(*at)).collect();
             self.report.checked.extend(checked);
-            errors.append(&mut compiler.errors(&local));
+            self.errors.append(&mut compiler.errors(&local));
             self.locals.push(local);
         }
         for target in &empty {
             let message = self.workspace.empty(*target);
             if empty.len() == self.workspace.targets.len() {
-                return Err(message);
+                return Err(Stop::Empty(message));
             }
             self.report.notices.push(Notice {
                 path: self.workspace.dir(*target),
                 message: format!("{message}."),
             });
         }
-        Ok(errors)
+        Ok(())
     }
 
-    fn add_errors(&mut self, errors: BTreeSet<CompileError>) {
-        for (at, range, message) in errors {
+    fn lint(&mut self) -> Result<(), String> {
+        for (at, range, message) in std::mem::take(&mut self.errors) {
             let parsed = self.parsed.get(at);
             if parsed.is_some_and(|parsed| !parsed.slot.is_hidden) {
                 self.findings.insert(Finding {
@@ -286,9 +374,12 @@ impl Run<'_, '_> {
                     range,
                     rule: COMPILE,
                     message,
+                    against: String::new(),
                 });
             }
         }
+        let causes = std::mem::take(&mut self.causes);
+        self.rules(&causes)
     }
 
     fn rules(&mut self, causes: &[Option<Cause>]) -> Result<(), String> {
@@ -340,6 +431,7 @@ impl Run<'_, '_> {
                     range: hit.range,
                     rule: hit.rule,
                     message: hit.message,
+                    against: String::new(),
                 });
             }
         }
@@ -353,6 +445,77 @@ impl Run<'_, '_> {
         Ok(())
     }
 
+    fn side(&self) -> Side<'_> {
+        Side::new(
+            self.workspace,
+            self.program,
+            self.links,
+            self.evaluated,
+            self.externals,
+        )
+    }
+
+    fn compared<'t>(&'t self, side: &'t Side<'t>) -> Compared<'t, 't> {
+        let targets = self.workspace.targets.iter().zip(&self.locals);
+        Compared {
+            side,
+            targets: targets
+                .filter(|(_, local)| !local.is_empty())
+                .map(|(module, local)| breaking::Target {
+                    module: *module,
+                    local,
+                })
+                .collect(),
+        }
+    }
+
+    fn compiles(&self, side: &str) -> Result<(), Stop> {
+        let Some((at, range, message)) = self.errors.first() else {
+            return Ok(());
+        };
+        let (path, line) = (self.external(*at), range.start_line);
+        Err(Stop::Error(format!("{side}{path}:{line}: {message}")))
+    }
+
+    fn all_deleted(&self) -> Result<Report, Stop> {
+        let program = Program::new(Vec::new(), Vec::new(), 0);
+        let new = Side::new(self.workspace, &program, &[], &[], &[]);
+        let old = self.side();
+        let mut report = self.report.clone();
+        report.findings = sorted(removed(&new, &self.compared(&old))?);
+        Ok(report)
+    }
+
+    fn against(&self, old_files: &impl Files, old_input: &str) -> Result<Report, Stop> {
+        self.compiles("")?;
+        let is_read = Cell::new(false);
+        let result = compiled(old_files, old_input, |old| {
+            is_read.set(true);
+            old.compiles("the old files do not compile: ")?;
+            let (side, old_side) = (self.side(), old.side());
+            let (new_images, old_images) = (self.compared(&side), old.compared(&old_side));
+            if new_images.targets.is_empty() {
+                return old.all_deleted();
+            }
+            let mut report = self.report.clone();
+            for notice in &old.report.notices {
+                if !report.notices.contains(notice) {
+                    report.notices.push(notice.clone());
+                }
+            }
+            if !old_images.targets.is_empty() {
+                report.findings = sorted(compare(new_images, &old_images)?);
+            }
+            Ok(report)
+        });
+        result.map_err(|stop| match stop {
+            Stop::Error(message) if !is_read.get() => {
+                Stop::Error(format!("the old files cannot be read: {message}"))
+            }
+            stop => stop,
+        })
+    }
+
     fn uncheck(&mut self, at: usize, cause: usize, line: usize, message: String) {
         self.report.unchecked.push(Unchecked {
             path: self.external(at),
@@ -364,12 +527,16 @@ impl Run<'_, '_> {
 
     fn finish(mut self) -> Report {
         self.report.unchecked.sort();
-        self.report.findings = self.findings.into_iter().collect();
-        self.report
-            .findings
-            .sort_by(|left, right| left.order().cmp(&right.order()));
+        self.report.findings = sorted(self.findings);
         self.report
     }
+}
+
+fn sorted(findings: BTreeSet<Finding>) -> Vec<Finding> {
+    let mut output: Vec<Finding> = findings.into_iter().collect();
+    output.sort_by(|left, right| left.order().cmp(&right.order()));
+    output.dedup_by(|left, right| left.order() == right.order());
+    output
 }
 
 type Cause = (usize, usize, String);

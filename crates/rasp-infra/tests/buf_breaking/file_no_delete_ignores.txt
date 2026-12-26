@@ -1,0 +1,41 @@
+-- new/a/b/a_b.proto --
+syntax = "proto3";
+
+package a.b;
+-- new/buf.yaml --
+version: v1beta1
+breaking:
+  use:
+    - FILE_NO_DELETE
+  ignore:
+    - a/c
+    - no_package.proto
+-- old/buf.yaml --
+version: v1beta1
+build:
+  roots:
+    - root
+-- old/root/a/a.proto --
+syntax = "proto3";
+
+package a;
+-- old/root/a/b/a_b.proto --
+syntax = "proto3";
+
+package a.b;
+-- old/root/a/c/c.proto --
+syntax = "proto3";
+
+package c;
+-- old/root/no_package.proto --
+syntax = "proto3";
+-- old/root/sub/a/b/sub_a_b.proto --
+syntax = "proto3";
+
+package sub.a.b;
+-- new/sub/a/b/sub_a_b.proto --
+syntax = "proto3";
+
+package sub.a.b;
+-- want --
+:1:1-1:1: FILE_NO_DELETE: Previously present file "a/a.proto" was deleted.

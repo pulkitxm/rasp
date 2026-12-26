@@ -28,11 +28,11 @@ pub(in crate::buf) enum Numbers {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Tags {
-    pub(super) first: i128,
-    pub(super) last: i128,
+pub(in crate::buf) struct Tags {
+    pub(in crate::buf) first: i128,
+    pub(in crate::buf) last: i128,
     span: Span,
-    pub(super) extensions: bool,
+    pub(in crate::buf) extensions: bool,
     pub(super) decl: usize,
 }
 
@@ -105,7 +105,7 @@ impl Numbers {
         kind.holds(number, false)
     }
 
-    fn max(self) -> i128 {
+    pub(in crate::buf) fn max(self) -> i128 {
         match self {
             Self::Field => MAX_FIELD,
             Self::Set => MAX_SET,
@@ -325,7 +325,7 @@ impl Verifier<'_, '_> {
         for decl in ty.def.body.iter().flat_map(|body| &body.decls) {
             let Decl::Range(range) = decl else { continue };
             for item in &range.ranges {
-                if let Some(name) = self.reserved_name(&item.value) {
+                if let Some(name) = super::reserved_name(tokens, &item.value) {
                     let span = item.value.span(tokens);
                     let (_, count) = names.entry(name.clone()).or_insert_with(|| {
                         order.push(name);
@@ -436,7 +436,7 @@ fn range_exprs<'a>(unit: &Unit<'a>, at: usize) -> Vec<(&'a Expr, bool, usize)> {
     output
 }
 
-pub(super) fn tags(unit: &Unit<'_>, at: usize, kind: Numbers) -> Vec<Tags> {
+pub(in crate::buf) fn tags(unit: &Unit<'_>, at: usize, kind: Numbers) -> Vec<Tags> {
     let tokens = unit.tokens();
     let read = |expr: &Expr, max| match kind.read(tokens, expr, true, max) {
         Number::Good(number) => Some(number),

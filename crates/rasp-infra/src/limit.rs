@@ -118,6 +118,10 @@ pub(crate) fn at(path: &str) {
     });
 }
 
+pub(crate) fn place() -> String {
+    PLACE.with_borrow(Clone::clone)
+}
+
 struct Helpers(usize);
 
 impl Helpers {
@@ -289,6 +293,34 @@ pub(crate) fn discard<T: Send>(bytes: usize, mut items: Vec<T>) {
             _ = std::thread::Builder::new().spawn_scoped(scope, || drop(rest));
         }
         drop(items);
+    });
+}
+
+pub(crate) fn wait<T>(work: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let output = work();
+    let mut clock = CLOCK.get();
+    let later = |end: Instant| end.checked_add(start.elapsed());
+    clock.end = clock.end.and_then(later);
+    CLOCK.set(clock);
+    output
+}
+
+pub(crate) fn alone<T>(work: impl FnOnce() -> T) -> T {
+    wait(|| {
+        let outer = CLOCK.get();
+        CLOCK.set(Clock::start(outer.time));
+        let output = work();
+        CLOCK.set(outer);
+        output
+    })
+}
+
+pub(crate) fn stop() {
+    let clock = CLOCK.get();
+    CLOCK.set(Clock {
+        over: clock.end.is_some(),
+        ..clock
     });
 }
 
