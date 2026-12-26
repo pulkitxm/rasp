@@ -1207,6 +1207,53 @@ fn an_outer_exclude_applies_to_nested_packages() {
     }
 }
 
+#[test]
+fn an_outer_exclude_ends_at_a_package_with_its_own_packages_and_options() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let rules = "linter:\n  rules:\n    - unnecessary_new\n";
+    let excluding = format!("analyzer:\n  exclude:\n    - parts/**/*.dart\n    - gone/**\n{rules}");
+    for (folder, options, is_resolved) in [
+        ("", Some(excluding.as_str()), true),
+        ("parts/own", Some(rules), true),
+        ("parts/bare", None, true),
+        ("parts/unresolved", Some(rules), false),
+        ("gone/own", Some(rules), true),
+    ] {
+        let folder = root.join(folder);
+        let write = |name: &str, text: &str| {
+            let path = folder.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("pubspec.yaml", "name: a\nenvironment:\n  sdk: ^3.10.0\n");
+        write("lib/main.dart", "Object made() => new Object();\n");
+        if let Some(options) = options {
+            write("analysis_options.yaml", options);
+        }
+        if is_resolved {
+            write(
+                ".dart_tool/package_config.json",
+                r#"{"configVersion":2,"packages":[{"name":"a","rootUri":"../","packageUri":"lib/","languageVersion":"3.10"}]}"#,
+            );
+        }
+    }
+    let want = analyze_findings(&dart, &root);
+    assert!(
+        want.iter()
+            .map(|key| key.0.as_str())
+            .eq(["lib/main.dart", "parts/own/lib/main.dart"]),
+        "{want:?}"
+    );
+    assert_eq!(rasp_findings(&root, Some(&dart)), want);
+    assert_eq!(rasp_findings(&root, None), want);
+    drop(rasp(&root, Some(&dart), &["lint", "--fix", "."]));
+    assert_eq!(rasp_findings(&root, None), BTreeSet::new());
+}
+
 #[cfg(unix)]
 #[test]
 fn packages_that_share_analyzer_plugins_have_a_run_of_their_own() {

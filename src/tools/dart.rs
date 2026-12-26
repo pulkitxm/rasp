@@ -86,9 +86,11 @@ struct Unchecked {
 }
 
 fn has_packages(path: &Path) -> bool {
-    path.ancestors()
-        .skip(1)
-        .any(|dir| dir.join(".dart_tool/package_config.json").is_file())
+    path.ancestors().skip(1).any(has_resolved)
+}
+
+fn has_resolved(folder: &Path) -> bool {
+    folder.join(".dart_tool/package_config.json").is_file()
 }
 
 fn settings(path: &Path, is_formatting: bool) -> Result<Arc<Settings>, String> {
@@ -435,6 +437,20 @@ fn crossing(part: &str) -> String {
     }
 }
 
+fn judged<'a>(folder: &Path, file: &'a Path) -> &'a Path {
+    let mut judged = file;
+    let mut resolved = None;
+    for dir in file.ancestors().skip(1).take_while(|dir| *dir != folder) {
+        if has_resolved(dir) {
+            resolved = Some(dir);
+        }
+        if resolved.is_some() && dir.join(OPTIONS).is_file() {
+            judged = resolved.take().unwrap_or(judged);
+        }
+    }
+    judged
+}
+
 #[derive(Default)]
 pub(super) struct Included(BTreeMap<PathBuf, Option<Vec<Excludes>>>);
 
@@ -466,7 +482,8 @@ impl Included {
             };
             let is_hidden = |set: &Excludes| {
                 let ignored: BTreeSet<usize> = set.of(folder, target).collect();
-                set.of(folder, file).any(|at| !ignored.contains(&at))
+                let is_named = |path| set.of(folder, path).any(|at| !ignored.contains(&at));
+                is_named(file) && is_named(judged(folder, file))
             };
             if sets.iter().any(is_hidden) {
                 return true;
@@ -589,7 +606,9 @@ pub(super) fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
                         .entry(dir.to_path_buf())
                         .or_insert_with(|| excluded(&self::options(dir)?))
                         .as_ref()
-                        .is_some_and(|set| set.matches(dir, file))
+                        .is_some_and(|set| {
+                            set.matches(dir, file) && set.matches(dir, judged(dir, file))
+                        })
                 })
         })
         .cloned()
