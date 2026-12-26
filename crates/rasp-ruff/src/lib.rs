@@ -23,7 +23,7 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
-pub use crate::discover::{Listing, expect_files, once_a_file_is_free, walkers};
+pub use crate::discover::{Listing, expect_files, may_configure, once_a_file_is_free, walkers};
 pub use crate::findings::{Finding, Position, Repair, Replacement};
 pub use crate::linked::rehearse;
 pub use crate::logging::repeatable_warnings;
@@ -31,6 +31,7 @@ use crate::poll::{ChangeKind, Poll};
 use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;
 pub use crate::session::{DepthLimit, Formatted, Found, Project};
+pub use crate::spread::of_each;
 
 pub mod args;
 mod cache;

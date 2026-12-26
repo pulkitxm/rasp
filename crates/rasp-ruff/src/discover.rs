@@ -21,6 +21,7 @@ use ruff_workspace::{FileResolverSettings, Settings};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::args::ConfigArguments;
+use crate::spread::{MANY, of_each};
 
 mod listing;
 
@@ -248,6 +249,11 @@ pub fn once_a_file_is_free<T>(mut open: impl FnMut() -> Result<T>) -> Result<T> 
     done.unwrap_or_else(open)
 }
 
+pub fn may_configure(folder: &Path) -> bool {
+    let mut names = [".ruff.toml", "ruff.toml", "pyproject.toml"].iter();
+    names.any(|name| folder.join(name).is_file())
+}
+
 fn unpoisoned<T>(result: Result<T, PoisonError<T>>) -> T {
     result.unwrap_or_else(PoisonError::into_inner)
 }
@@ -412,10 +418,24 @@ fn files_below<'a>(
     };
     let mut seen: FxHashSet<&Path> = config.and_then(Path::parent).into_iter().collect();
     if unpoisoned(walk.resolver.read()).is_hierarchical() {
+        let mut folders = Vec::new();
+        if paths.len() >= MANY {
+            let mut met = seen.clone();
+            for path in &paths {
+                folders.extend(path.ancestors().take_while(|folder| met.insert(folder)));
+            }
+        }
+        let configured = of_each(&folders, |folder| may_configure(folder));
+        let plain = folders.into_iter().zip(configured);
+        let plain = plain.filter(|(_, is_configured)| !is_configured);
+        let plain: FxHashSet<&Path> = plain.map(|(folder, _)| folder).collect();
         for path in &paths {
             for folder in path.ancestors() {
                 if !seen.insert(folder) {
                     break;
+                }
+                if plain.contains(folder) {
+                    continue;
                 }
                 if let Some(project) = once_a_file_is_free(|| walk.project_of(folder))? {
                     unpoisoned(walk.resolver.write()).add(folder, project);
@@ -427,7 +447,13 @@ fn files_below<'a>(
     let rules = &root.project.settings.file_resolver;
     if rules.force_exclude {
         let resolver = unpoisoned(walk.resolver.read());
-        paths.retain(|path| !is_file_left_out(path, &resolver));
+        if log::log_enabled!(log::Level::Debug) {
+            paths.retain(|path| !is_file_left_out(path, &resolver));
+        } else {
+            let mut left_out =
+                of_each(&paths, |path| is_file_left_out(path, &resolver)).into_iter();
+            paths.retain(|_| left_out.next() == Some(false));
+        }
         drop(resolver);
         if paths.is_empty() {
             return Ok((Vec::new(), unpoisoned(walk.resolver.into_inner())));
@@ -443,7 +469,7 @@ fn files_below<'a>(
         return Ok((without_repeats(files), resolver));
     }
     let is_file = |path: &PathBuf| path.symlink_metadata().is_ok_and(|found| found.is_file());
-    if !paths.is_empty() && paths.iter().all(is_file) {
+    if !paths.is_empty() && !of_each(&paths, is_file).contains(&false) {
         let files = paths.into_iter().map(ResolvedFile::Root).map(Ok).collect();
         let resolver = unpoisoned(walk.resolver.into_inner());
         return Ok((without_repeats(files), resolver));

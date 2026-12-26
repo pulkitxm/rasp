@@ -264,7 +264,16 @@ fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf], only_files: bool) ->
             starts.extend(start.filter(|_| target.starts_with(root)));
         }
     }
-    let mut known: HashMap<&Path, bool> = HashMap::new();
+    let mut met = HashSet::new();
+    let mut folders = Vec::new();
+    for start in &starts {
+        let below_root = start.ancestors().take_while(|dir| *dir != root);
+        folders.extend(below_root.take_while(|dir| met.insert(*dir)));
+    }
+    let configured = look::of_each(&folders, |dir| ruff::may_configure(dir));
+    let plain = folders.into_iter().zip(configured);
+    let mut known: HashMap<&Path, bool> =
+        plain.filter(|(_, is_configured)| !is_configured).collect();
     starts
         .into_iter()
         .filter_map(|start| {

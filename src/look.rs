@@ -6,6 +6,8 @@ use rustc_hash::FxHashSet;
 
 use crate::canonical::Canonical;
 
+const MANY: usize = 128;
+
 #[derive(Debug)]
 struct Seen {
     cwd: PathBuf,
@@ -28,17 +30,25 @@ pub(crate) fn forget() {
 
 fn real_files(paths: &[PathBuf]) -> FxHashSet<OsString> {
     let mut canonical = Canonical::default();
-    let mut is_real_file = |path: &PathBuf| {
-        path.symlink_metadata().is_ok_and(|found| found.is_file())
-            && canonical
-                .entry(path)
-                .is_ok_and(|real| real.as_os_str() == path.as_os_str())
+    let is_file = |path: &PathBuf| path.symlink_metadata().is_ok_and(|found| found.is_file());
+    let mut is_itself = |path: &PathBuf| {
+        let real = canonical.entry(path);
+        real.is_ok_and(|real| real.as_os_str() == path.as_os_str())
     };
     paths
         .iter()
-        .filter(|path| is_real_file(path))
-        .map(|path| path.as_os_str().to_owned())
+        .zip(of_each(paths, is_file))
+        .filter(|(path, is_file)| *is_file && is_itself(path))
+        .map(|(path, _)| path.as_os_str().to_owned())
         .collect()
+}
+
+pub(crate) fn of_each<T: Sync>(items: &[T], holds: impl Fn(&T) -> bool + Sync) -> Vec<bool> {
+    let spread = (items.len() >= MANY)
+        .then(|| crate::fmt::on_large_stacks(|| ruff::of_each(items, &holds)).ok());
+    spread
+        .flatten()
+        .unwrap_or_else(|| items.iter().map(holds).collect())
 }
 
 pub(crate) fn at(paths: &[PathBuf], cwd: &Path) -> Looked {
@@ -79,6 +89,9 @@ pub(crate) fn exists(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::{at, exists, is_dir, is_file, is_real_file};
     use crate::canonical::Canonical;
 
@@ -102,6 +115,31 @@ mod tests {
         assert_eq!(Canonical::default().path(&file).unwrap(), file);
         drop(looked);
         assert!(!is_real_file(&file) && !is_file(&file) && !exists("a.py".as_ref()));
+    }
+
+    #[test]
+    fn many_named_files_are_asked_by_more_than_one_thread() {
+        if crate::fmt::worker_threads() < 2 {
+            return;
+        }
+        let items: Vec<usize> = (0..super::MANY).collect();
+        let (first, has_second) = (OnceLock::new(), AtomicBool::new(false));
+        let is_odd = |item: &usize| {
+            let here = std::thread::current().id();
+            if *first.get_or_init(|| here) == here {
+                while !has_second.load(Ordering::Relaxed) {
+                    std::thread::yield_now();
+                }
+            } else {
+                has_second.store(true, Ordering::Relaxed);
+            }
+            item % 2 == 1
+        };
+        let expected: Vec<bool> = items.iter().map(|item| item % 2 == 1).collect();
+        assert_eq!(super::of_each(&items, is_odd), expected);
+        let here = std::thread::current().id();
+        let few = super::of_each(&items[1..], |_| std::thread::current().id() == here);
+        assert!(few.len() == items.len() - 1 && !few.contains(&false));
     }
 
     #[cfg(unix)]
