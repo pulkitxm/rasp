@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::super::tree::Kind;
-use super::filters::Files;
+use super::filters::{Files, no_files};
 use super::modules::Reader;
 use super::pattern::Pattern;
 
@@ -32,7 +32,7 @@ impl Kinds {
 
 impl<'m> Options<'m> {
     pub fn new(properties: &'m [(String, String)]) -> Self {
-        Self::with_files(properties, &|_| None)
+        Self::with_files(properties, &no_files)
     }
 
     pub fn with_files(properties: &'m [(String, String)], files: Files<'m>) -> Self {
@@ -72,7 +72,7 @@ impl<'m> Options<'m> {
     }
 
     pub fn read(&self, path: &str) -> Option<String> {
-        (self.files)(path)
+        (self.files)(path).ok()
     }
 
     pub fn flag(&mut self, name: &'static str, default: bool) -> bool {

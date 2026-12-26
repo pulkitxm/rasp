@@ -573,9 +573,10 @@ fn mutated_java_never_crashes_or_changes_on_a_second_run() {
         .cloned()
         .collect();
     let rules = Rules {
-        sun: checkstyle::project::Config::with_files(&checkstyle::project::Module::sun(), &|_| {
-            None
-        })
+        sun: checkstyle::project::Config::with_files(
+            &checkstyle::project::Module::sun(),
+            &checkstyle::project::no_files,
+        )
         .ok(),
         checkstyle: whole_checkstyle(),
         pmd: whole_pmd(),

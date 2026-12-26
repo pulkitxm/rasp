@@ -32,9 +32,7 @@ fn wanted(gold: &str, names: &BTreeSet<String>) -> BTreeMap<String, Places> {
 
 fn load(rules: &str, root: &Module) -> Result<Config, Vec<String>> {
     let folder = Path::new(rules).parent().unwrap_or(Path::new(""));
-    Config::with_files(root, &|name| {
-        std::fs::read_to_string(folder.join(name)).ok()
-    })
+    Config::with_files(root, &|name| std::fs::read_to_string(folder.join(name)))
 }
 
 fn keep(rules: &str, group: &Module, only: &[String], names: &mut BTreeSet<String>) -> Module {

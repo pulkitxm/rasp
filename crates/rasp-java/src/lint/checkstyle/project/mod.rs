@@ -14,8 +14,8 @@ mod xpath;
 
 use super::super::File;
 use crate::token::SyntaxError;
-pub use filters::Files;
 use filters::{Active, Filter, Subject};
+pub use filters::{Files, no_files};
 pub use known::Known;
 use modules::{GROUPS, Reader};
 pub use options::Options;
@@ -227,7 +227,7 @@ fn builder(name: &str) -> Option<Build> {
 
 impl Config {
     pub fn new(root: &Module) -> Result<Self, Vec<String>> {
-        Self::with_files(root, &|_| None)
+        Self::with_files(root, &no_files)
     }
 
     pub fn with_files(root: &Module, files: Files<'_>) -> Result<Self, Vec<String>> {
