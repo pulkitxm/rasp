@@ -204,6 +204,47 @@ fn a_spotless_step_of_a_parent_in_the_local_maven_repository_is_followed() {
 }
 
 #[test]
+fn another_formatter_that_spotless_runs_keeps_the_kotlin_files() {
+    let pom = |tool: &str| {
+        format!(
+            "<project><build><plugin><artifactId>spotless-maven-plugin</artifactId><configuration><kotlin>{tool}</kotlin></configuration></plugin></build></project>\n"
+        )
+    };
+    let step = "val ktfmt = KtrsStep.create(KtrsOptions.kotlinlang())\n";
+    for (name, build, tool) in [
+        (
+            "build.gradle.kts",
+            format!("{step}spotless {{ kotlin {{ addStep(ktfmt) }} }}\n"),
+            "`addStep` of Spotless",
+        ),
+        (
+            "build.gradle",
+            "spotless { kotlin { diktat('2.0.0').configFile('diktat.yml') } }\n".to_owned(),
+            "diktat",
+        ),
+        (
+            "build.gradle",
+            "spotless { kotlin { prettier(['prettier': '3.0.0']) } }\n".to_owned(),
+            "Prettier",
+        ),
+        ("pom.xml", pom("<diktat/>"), "diktat"),
+        ("pom.xml", pom("<prettier></prettier>"), "Prettier"),
+    ] {
+        let (_dir, root) = project(&[(name, build.as_str()), (APP, KOTLIN)]);
+        let reason = format!("belongs to {tool}, which {name} sets up");
+        assert_kept(&root, APP, KOTLIN, &reason);
+        let style = "[*.kt]\nktlint_code_style = ktlint_official\n";
+        write(&root, ".editorconfig", style);
+        let shown = rasp(&root, &["fmt", "src"]);
+        assert_eq!(read(&root, APP), FOUR, "{shown}");
+    }
+    let both = "spotless { kotlin { addStep(license); ktlint() } }\n";
+    let (_dir, root) = project(&[("build.gradle", both), (APP, KOTLIN)]);
+    let shown = rasp(&root, &["fmt", "src"]);
+    assert_eq!(read(&root, APP), FOUR, "{shown}");
+}
+
+#[test]
 fn a_changed_override_is_not_hidden_by_the_cache() {
     let build = |size: usize| {
         format!(

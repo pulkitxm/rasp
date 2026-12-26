@@ -10,6 +10,10 @@ use super::spotless::{Settings, every_target, in_extension, plugins_in};
 pub(super) const OVERRIDE: &str = "editorConfigOverride";
 pub(super) const KTFMT: &str = "ktfmt";
 const KTLINT: &str = "ktlint";
+const OWN_STEP: &str = "`addStep` of Spotless";
+const DIKTAT: &str = "diktat";
+const PRETTIER: &str = "Prettier";
+pub(super) const OTHERS: &[&str] = &[OWN_STEP, DIKTAT, PRETTIER];
 pub(super) const CODE_STYLE: &str = "ktlint_code_style";
 const STYLES: &[&str] = &["android_studio", "intellij_idea", "ktlint_official"];
 const EDITOR_CONFIG_PATH: &str = "setEditorConfigPath";
@@ -35,6 +39,10 @@ static SCRIPTS: LazyLock<Regex> = LazyLock::new(|| compile(r"\bkotlinGradle\b|\b
 static SPOTLESS: LazyLock<Regex> = LazyLock::new(|| compile(r"\bspotless\b|SpotlessExtension"));
 static KTLINT_STEP: LazyLock<Regex> = LazyLock::new(|| compile(r#"\bktlint(?:\s*\(|[ \t]+["'])"#));
 static KTFMT_STEP: LazyLock<Regex> = LazyLock::new(|| compile(r#"\bktfmt(?:\s*\(|[ \t]+["'])"#));
+static OWN_STEP_CALL: LazyLock<Regex> = LazyLock::new(|| compile(r"\baddStep\s*\("));
+static DIKTAT_STEP: LazyLock<Regex> = LazyLock::new(|| compile(r#"\bdiktat(?:\s*\(|[ \t]+["'])"#));
+static PRETTIER_STEP: LazyLock<Regex> =
+    LazyLock::new(|| compile(r#"\bprettier(?:\s*\(|[ \t]+["'\[])"#));
 static CONDITION: LazyLock<Regex> = LazyLock::new(|| compile(r"\b(?:if|when|switch)\b"));
 static OVERRIDES: LazyLock<Regex> = LazyLock::new(|| compile(r"\beditorConfigOverride\b\s*"));
 static NAME: LazyLock<Regex> = LazyLock::new(|| compile(r"^\s*([A-Za-z_]\w*)\s*,?\s*$"));
@@ -185,8 +193,9 @@ fn steps_in_pom(text: &str) -> Vec<Step> {
         .flat_map(|plugin| KOTLIN_TAG.find_iter(plugin))
         .filter_map(|block| {
             let block = block.as_str();
-            let has = |tool: &str| block.contains(&format!("<{tool}"));
-            let tool = [KTLINT, KTFMT].into_iter().find(|tool| has(tool))?;
+            let has = |tool: &str| block.contains(&format!("<{}", tool.to_ascii_lowercase()));
+            let tools = [KTLINT, KTFMT, DIKTAT, PRETTIER];
+            let tool = tools.into_iter().find(|tool| has(tool))?;
             Some(Step {
                 tool,
                 is_for_scripts: false,
@@ -232,13 +241,14 @@ pub(super) fn steps(path: &Path, text: &str, is_pom: bool) -> Vec<Step> {
     let (blocks, _) = blocks_where(text, |header| BLOCK.is_match(header));
     let steps = blocks.into_iter().filter_map(|block| {
         let plain = without_strings(&block.text);
-        let tool = if KTLINT_STEP.is_match(&plain) {
-            KTLINT
-        } else if KTFMT_STEP.is_match(&plain) {
-            KTFMT
-        } else {
-            return None;
-        };
+        let tools = [
+            (&KTLINT_STEP, KTLINT),
+            (&KTFMT_STEP, KTFMT),
+            (&DIKTAT_STEP, DIKTAT),
+            (&PRETTIER_STEP, PRETTIER),
+            (&OWN_STEP_CALL, OWN_STEP),
+        ];
+        let (_, tool) = tools.into_iter().find(|(call, _)| call.is_match(&plain))?;
         let mut around = block.around;
         around.retain(|header| !SPOTLESS.is_match(header));
         Some(Step {

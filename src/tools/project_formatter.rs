@@ -11,7 +11,7 @@ use super::build_scripts::{applied_by, text_of, with_plugin_ids, with_properties
 use super::java::{Imports, Steps, Style};
 use super::plugin_pom::published_parent;
 use super::spotless::{Fence, Settings, in_extension, in_pom, listed, matches_below, matters};
-use super::spotless_ktlint::{CODE_STYLE, KTFMT, OVERRIDE};
+use super::spotless_ktlint::{CODE_STYLE, KTFMT, OTHERS as OTHER_KOTLIN, OVERRIDE};
 use crate::fmt::LeftAlone;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -1292,6 +1292,15 @@ impl Build {
         scripts.or(self.kotlin.own.as_ref())
     }
 
+    fn other_kotlin(&self, path: &Path) -> Option<(&'static str, &Path)> {
+        if let Some(build) = self.ktfmt_of(path) {
+            return Some((KTFMT, build));
+        }
+        let setup = self.kotlin(path)?;
+        let mut others = OTHER_KOTLIN.iter().filter(|tool| setup.uses(tool));
+        others.next().map(|tool| (*tool, setup.build.as_path()))
+    }
+
     fn ktfmt_of(&self, path: &Path) -> Option<&Path> {
         let is_script = path.extension().is_some_and(|ext| ext == "kts");
         let scripts = self.kotlin_scripts.own.as_ref().filter(|_| is_script);
@@ -1352,11 +1361,11 @@ pub(crate) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
     for (build, names) in &build.ktlint {
         note(build, |build| ktlint_line(build, names));
     }
-    if let Some(build) = build.ktfmt_of(path)
+    if let Some((tool, build)) = build.other_kotlin(path)
         && !sets_up_ktlint(&dir)
     {
         return Err(formatted_by(
-            KTFMT,
+            tool,
             build,
             path,
             "set `ktlint_code_style` in .editorconfig to use ktlint",
