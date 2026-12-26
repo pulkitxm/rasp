@@ -702,6 +702,18 @@ pub(crate) fn shell() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("sh"))
 }
 
+const CUT_AS_AN_ARGUMENT: std::ops::RangeInclusive<usize> = 4_000..=100_000;
+
+pub(crate) fn give_script(command: &mut Command, script: &str) {
+    if cfg!(windows) && CUT_AS_AN_ARGUMENT.contains(&script.len()) {
+        _ = command
+            .arg(r#"eval "unset RASP_SCRIPT; $RASP_SCRIPT""#)
+            .env("RASP_SCRIPT", script);
+    } else {
+        _ = command.arg(script);
+    }
+}
+
 fn path_with_rasp() -> Option<std::ffi::OsString> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.to_path_buf();
@@ -721,9 +733,9 @@ fn spawn(
     capture: bool,
 ) -> Result<ProcessTree> {
     let mut command = Command::new(shell());
+    _ = command.arg("-c");
+    give_script(&mut command, script);
     _ = command
-        .arg("-c")
-        .arg(script)
         .arg(ctx.hook)
         .args(ctx.args)
         .current_dir(&prepared.dir)
