@@ -99,8 +99,15 @@ impl Patterns {
     }
 }
 
-fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
-    let mut files: Vec<(String, PathBuf)> = ignore::WalkBuilder::new(dir)
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Entry {
+    name: String,
+    path: PathBuf,
+    is_link: bool,
+}
+
+fn walk(dir: &Path, honor_ignore: bool) -> Vec<Entry> {
+    let mut files: Vec<Entry> = ignore::WalkBuilder::new(dir)
         .hidden(false)
         .standard_filters(honor_ignore)
         .ignore(false)
@@ -113,15 +120,24 @@ fn walk(dir: &Path, honor_ignore: bool) -> Vec<(String, PathBuf)> {
         })
         .build()
         .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
         .filter_map(|entry| {
-            let relative = entry.path().strip_prefix(dir).ok()?;
-            let relative = relative.to_string_lossy().replace('\\', "/");
-            Some((relative, entry.path().to_path_buf()))
+            let kind = entry.file_type().filter(|kind| !kind.is_dir())?;
+            let name = entry.path().strip_prefix(dir).ok()?;
+            Some(Entry {
+                name: name.to_string_lossy().replace('\\', "/"),
+                path: entry.path().to_path_buf(),
+                is_link: kind.is_symlink(),
+            })
         })
         .collect();
     files.sort();
     files
+}
+
+fn named(entries: Vec<Entry>, folder: String) -> impl Iterator<Item = (String, PathBuf)> {
+    entries
+        .into_iter()
+        .map(move |entry| (format!("{folder}{}", entry.name), entry.path))
 }
 
 fn tracked_but_ignored(dir: &Path) -> Vec<String> {
@@ -184,7 +200,7 @@ fn named_inputs(
     inputs: &[String],
     known: &[(String, PathBuf)],
 ) -> Vec<(String, PathBuf)> {
-    let mut named = Vec::new();
+    let mut wanted = Vec::new();
     for pattern in inputs.iter().filter(|input| !input.starts_with('!')) {
         let pattern = plain(pattern);
         let start = fixed_start(&pattern);
@@ -197,7 +213,7 @@ fn named_inputs(
             continue;
         };
         if !meta.is_dir() {
-            named.push((start.to_owned(), path));
+            wanted.push((start.to_owned(), path));
             continue;
         }
         let below = format!("{start}/");
@@ -207,28 +223,39 @@ fn named_inputs(
         let folder = dunce::canonicalize(&path).unwrap_or(path);
         let mut found = all_inputs(&folder);
         if found.is_empty() && is_whole {
-            found = walk(&folder, false);
+            found = named(walk(&folder, false), String::new()).collect();
         }
-        named.extend(
+        wanted.extend(
             found
                 .into_iter()
                 .map(|(name, path)| (format!("{below}{name}"), path)),
         );
     }
-    named
+    wanted
+}
+
+fn below_links(entries: &[Entry]) -> Vec<(String, PathBuf)> {
+    entries
+        .iter()
+        .filter(|entry| entry.is_link && entry.path.is_dir())
+        .filter_map(|entry| Some((entry, dunce::canonicalize(&entry.path).ok()?)))
+        .filter(|(entry, target)| !entry.path.starts_with(target))
+        .flat_map(|(entry, target)| named(walk(&target, true), format!("{}/", entry.name)))
+        .collect()
 }
 
 fn all_inputs(dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut files = walk(dir, true);
-    let hidden = tracked_but_ignored(dir);
-    let found = files.len();
-    files.extend(
-        hidden
-            .iter()
+    let entries = walk(dir, true);
+    let mut more = below_links(&entries);
+    more.extend(
+        tracked_but_ignored(dir)
+            .into_iter()
             .map(|relative| (relative.clone(), dir.join(relative)))
             .filter(|(_, path)| path.symlink_metadata().is_ok_and(|meta| !meta.is_dir())),
     );
-    if files.len() > found {
+    let mut files: Vec<(String, PathBuf)> = named(entries, String::new()).collect();
+    if !more.is_empty() {
+        files.extend(more);
         files.sort();
         files.dedup();
     }
@@ -485,7 +512,8 @@ impl Cache {
         std::fs::create_dir_all(&all)?;
         let target = crate::cache::readable_by_all(0o777).tempdir_in(&all)?;
         let cache = dunce::canonicalize(&self.dir)?;
-        for (relative, path) in walk(&dunce::canonicalize(&node.dir)?, false) {
+        for entry in walk(&dunce::canonicalize(&node.dir)?, false) {
+            let (relative, path) = (entry.name, entry.path);
             if !produced.matches(&relative) || path.starts_with(&cache) {
                 continue;
             }

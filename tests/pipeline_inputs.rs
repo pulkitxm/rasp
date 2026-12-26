@@ -117,3 +117,86 @@ fn an_excluded_folder_may_end_with_a_slash() {
     let after = run(root, &["run", "show"]);
     assert!(is_cached(&after, "show"), "{after}");
 }
+
+#[test]
+fn inputs_may_lie_above_the_folder_of_the_task() {
+    let dir = repo();
+    let root = dir.path();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let absolute = elsewhere.path().join("a").to_string_lossy().into_owned();
+    write(root, "shared/deep/a", "one");
+    write(root, "app/b", "one");
+    write(elsewhere.path(), "a", "one");
+    for (input, folder) in [
+        ("../shared/**", root),
+        ("../shared", root),
+        ("../shared/deep/a", root),
+        ("../sha*/**/a", root),
+        ("..", root),
+        (&absolute, elsewhere.path()),
+    ] {
+        let changed = if folder == root { "shared/deep/a" } else { "a" };
+        write(folder, changed, "one");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"cat b\"\ncwd = \"app\"\ninputs = ['{input}']\n"),
+        );
+        runs_again(root, "show", || write(folder, changed, "two"));
+    }
+}
+
+#[test]
+fn an_ignored_file_that_is_named_in_full_is_an_input() {
+    for input in [".env", "gen", "gen/deep/", "gen/deep/a"] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, ".gitignore", ".env\ngen/**\n");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"cat .env\"\ninputs = [\"{input}\"]\n"),
+        );
+        write(root, ".env", "one");
+        write(root, "gen/deep/a", "one");
+        runs_again(root, "show", || {
+            write(root, ".env", "two");
+            write(root, "gen/deep/a", "two");
+        });
+    }
+}
+
+#[test]
+fn an_ignored_file_below_a_glob_is_still_left_out() {
+    let dir = repo();
+    let root = dir.path();
+    write(root, ".gitignore", "*.log\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat src/a\"\ninputs = [\"src\"]\n",
+    );
+    write(root, "src/a", "one");
+    write(root, "src/a.log", "one");
+    drop(run(root, &["run", "show"]));
+    write(root, "src/a.log", "two");
+    let after = run(root, &["run", "show"]);
+    assert!(is_cached(&after, "show"), "{after}");
+}
+
+#[cfg(unix)]
+#[test]
+fn files_behind_a_linked_folder_are_inputs() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat src/link/a\"\ninputs = [\"src/**\"]\n",
+    );
+    write(root, "shared/a", "one");
+    write(root, "src/b", "one");
+    std::os::unix::fs::symlink("../shared", root.join("src/link")).unwrap();
+    std::os::unix::fs::symlink("..", root.join("src/up")).unwrap();
+    runs_again(root, "show", || write(root, "shared/a", "two"));
+}
