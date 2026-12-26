@@ -52,10 +52,7 @@ impl Rule for PreferDomNodeTextContent {
             AstKind::StaticMemberExpression(member_expr) => {
                 let (span, name) = member_expr.static_property_info();
                 if name == "innerText" {
-                    ctx.diagnostic_with_fix(
-                        prefer_dom_node_text_content_diagnostic(span),
-                        |fixer| fixer.replace(span, "textContent"),
-                    );
+                    ctx.diagnostic(prefer_dom_node_text_content_diagnostic(span));
                 }
             }
             // `const {innerText} = node`, `const {innerText: text} = node`,
@@ -135,10 +132,8 @@ fn test() {
     ];
 
     let fix = vec![
-        ("node.innerText;", "node.textContent;"),
-        ("node?.innerText;", "node?.textContent;"),
-        ("node.innerText = 'foo';", "node.textContent = 'foo';"),
-        ("innerText.innerText = 'foo';", "innerText.textContent = 'foo';"),
+        ("node.innerText;", "node.innerText;"),
+        ("node.innerText = 'foo';", "node.innerText = 'foo';"),
     ];
 
     Tester::new(PreferDomNodeTextContent::NAME, PreferDomNodeTextContent::PLUGIN, pass, fail)

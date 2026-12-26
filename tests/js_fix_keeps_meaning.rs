@@ -210,3 +210,17 @@ fn calls_of_push_are_joined_only_on_an_array() {
         "const a = [];\na.push(1, 2);\n"
     );
 }
+
+#[test]
+fn a_missing_attribute_and_a_rendered_text_are_not_read_another_way() {
+    let source = "if (node.getAttribute('data-a') === null) node.remove();\n";
+    assert_eq!(
+        fixed_by("unicorn/prefer-dom-node-dataset", "a.js", source),
+        source
+    );
+    let source = "console.log(node.innerText);\n";
+    assert_eq!(
+        fixed_by("unicorn/prefer-dom-node-text-content", "a.js", source),
+        source
+    );
+}
