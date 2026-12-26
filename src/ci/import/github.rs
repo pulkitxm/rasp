@@ -267,6 +267,10 @@ struct Place<'a> {
     dir: Option<&'a str>,
     system: System,
     depth: usize,
+    given: &'a Values,
+    refused: Option<&'a str>,
+    may_fail: bool,
+    only_on: Option<(System, bool)>,
 }
 
 fn in_folder(folder: &str, file: &str) -> String {
@@ -560,6 +564,10 @@ impl Reader<'_> {
             dir: dir.as_deref(),
             system,
             depth: 0,
+            given: &Values::new(),
+            refused: None,
+            may_fail: false,
+            only_on: None,
         };
         let mut built = Built::default();
         self.steps(job.get("steps"), &place, &mut built)?;
@@ -703,6 +711,10 @@ impl Reader<'_> {
                 if only_on.is_some_and(|(system, wanted)| (system == place.system) != wanted) {
                     continue;
                 }
+                let place = &Place {
+                    only_on: only_on.or(place.only_on),
+                    ..*place
+                };
                 self.action(&uses, step, &label, place, built)?;
                 if let (Some(id), Some(version)) = (yaml::text(step, "id"), &built.toolchain) {
                     drop(
@@ -743,6 +755,7 @@ impl Reader<'_> {
             return;
         }
         step.run = kept;
+        step.only_on = step.only_on.or(place.only_on);
         if let Some(why) = blocked(&step, place.env, self.root) {
             let runs_here = step
                 .only_on
@@ -851,7 +864,7 @@ impl Reader<'_> {
                 self.found.tool(tool, version);
             }
             Action::Run(steps) => {
-                let (env, _) = match environment(step, scope) {
+                let (env, _) = match environment(step, place) {
                     Ok(found) => found,
                     Err(why) => {
                         self.found.leave_out(place.job, label, why);
@@ -862,7 +875,7 @@ impl Reader<'_> {
                     let found = Step {
                         id: yaml::text(step, "id"),
                         name: name(step, scope),
-                        may_fail: may_fail(step, scope),
+                        may_fail: may_fail(step, place),
                         env: env.clone(),
                         ..found
                     };
@@ -922,16 +935,23 @@ impl Reader<'_> {
             );
             return Ok(());
         };
+        let (env, with_env, refused) = match environment(step, place) {
+            Ok((env, scope)) => (env, scope, None),
+            Err(why) => (Values::new(), scope.clone(), Some(why)),
+        };
         let inputs = action.as_ref().and_then(|action| action.get("inputs"));
         let scope = Scope {
             inputs: given(inputs, step.get("with"), scope),
-            ..scope.clone()
+            ..with_env
         };
         let place = Place {
             scope: &scope,
             shell: None,
             dir: None,
             depth: place.depth + 1,
+            given: &env,
+            refused: refused.as_deref(),
+            may_fail: may_fail(step, place),
             ..*place
         };
         self.steps(Some(steps), &place, built)
@@ -1172,9 +1192,12 @@ fn is_name(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-fn environment(step: &Yaml, scope: &Scope) -> Result<(Values, Scope), String> {
-    let mut scope = scope.clone();
-    let mut env = Values::new();
+fn environment(step: &Yaml, place: &Place<'_>) -> Result<(Values, Scope), String> {
+    if let Some(why) = place.refused {
+        return Err(why.to_owned());
+    }
+    let mut scope = place.scope.clone();
+    let mut env = place.given.clone();
     for (name, value) in yaml::entries(step.get("env")) {
         let Some(text) = yaml::scalar(value).filter(|_| is_name(&name)) else {
             continue;
@@ -1186,10 +1209,12 @@ fn environment(step: &Yaml, scope: &Scope) -> Result<(Values, Scope), String> {
     Ok((env, scope))
 }
 
-fn may_fail(step: &Yaml, scope: &Scope) -> bool {
-    step.get("continue-on-error")
-        .and_then(yaml::scalar)
-        .is_some_and(|text| expr::condition(&text, scope) == Some(true))
+fn may_fail(step: &Yaml, place: &Place<'_>) -> bool {
+    place.may_fail
+        || step
+            .get("continue-on-error")
+            .and_then(yaml::scalar)
+            .is_some_and(|text| expr::condition(&text, place.scope) == Some(true))
 }
 
 fn is_expanded(run: &str) -> bool {
@@ -1208,11 +1233,11 @@ fn is_expanded(run: &str) -> bool {
 }
 
 fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
-    let (env, scope) = environment(step, place.scope)?;
+    let (env, scope) = environment(step, place)?;
     let mut found = Step {
         run: String::new(),
         id: yaml::text(step, "id"),
-        may_fail: may_fail(step, place.scope),
+        may_fail: may_fail(step, place),
         env,
         ..Step::default()
     };

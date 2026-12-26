@@ -2746,3 +2746,28 @@ fn an_action_named_from_the_root_is_the_one_of_the_project() {
     assert!(config.contains("echo from-action"), "{config}");
     assert!(config.contains("echo from-workflow"), "{config}");
 }
+
+#[test]
+fn a_local_action_gets_what_the_step_that_calls_it_says() {
+    let dir = project(".");
+    let root = dir.path();
+    let action = "runs:\n  using: composite\n  steps:\n    - run: echo \"mode $MODE\"\n      shell: bash\n    - run: ./frob.sh\n      shell: bash\n";
+    write(root, "a/action.yml", action);
+    write(root, "frob.sh", "echo frob\n");
+    let call = |more: &str| format!("      - run: cargo test\n      - uses: ./a\n{more}");
+    let imported = |more: &str| {
+        write(root, CI, &job(&call(more)));
+        let said = ok(root, &["ci", "import"]);
+        (said, read(root, "rasp.toml"))
+    };
+    let (_, plain) = imported("");
+    assert!(plain.contains("./frob.sh"), "{plain}");
+    assert!(!plain.contains("set +e"), "{plain}");
+    let (_, config) = imported("        env: {MODE: quick}\n");
+    assert!(config.contains("export MODE=quick"), "{config}");
+    let (_, config) = imported("        continue-on-error: true\n");
+    assert!(config.contains("set +e"), "{config}");
+    let (said, config) = imported("        env: {TOKEN: '${{ secrets.TOKEN }}'}\n");
+    assert!(said.contains("needs the secret TOKEN"), "{said}");
+    assert!(!config.contains("frob"), "{config}");
+}
