@@ -817,8 +817,6 @@ fn a_dead_or_silent_daemon_only_costs_the_wait() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it() {
-    use std::os::unix::fs::MetadataExt as _;
-
     let project = Project::new();
     let without_threads = |args: &[&str]| {
         let mut command = project.command(args);
@@ -845,31 +843,14 @@ fn a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it() {
     drop(project.assert_served(&["check"], "nothing changed"));
     assert_eq!(without_threads(&["check"]), project.cold(&["check"]));
     project.write("src/one.ts", "export const one = 3;  \n");
-    if std::fs::metadata("/proc/self").unwrap().uid() != 0 {
-        let own = project.command(&["check"]);
-        let set = own
-            .get_envs()
-            .filter_map(|(name, value)| Some((name, value?)));
-        let output = Command::new("sh")
-            .args([
-                "-c",
-                "ulimit -p 1 2>/dev/null || ulimit -u 1; exec \"$0\" \"$@\"",
-            ])
-            .arg(own.get_program())
-            .args(own.get_args())
-            .current_dir(&project.cwd)
-            .envs(set)
-            .env_remove("RASP_NO_DAEMON")
-            .output();
-        let changed = finish(&output.unwrap());
-        assert_eq!(changed.code, Some(2), "{changed:?}");
-        assert!(
-            changed
-                .stderr
-                .starts_with("rasp: cannot start the threads that check files: "),
-            "{changed:?}"
-        );
-    }
+    let changed = without_threads(&["check"]);
+    assert_eq!(changed.code, Some(2), "{changed:?}");
+    assert!(
+        changed
+            .stderr
+            .starts_with("rasp: cannot start the threads that check files: "),
+        "{changed:?}"
+    );
     drop(project.assert_served(&["check"], "with threads"));
     let stopped = without_threads(&["daemon", "stop"]);
     assert_eq!(stopped.code, Some(0), "{stopped:?}");
