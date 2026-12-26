@@ -27,11 +27,12 @@ struct Judged {
 pub(super) struct Untouched {
     pub(super) later: BTreeSet<PathBuf>,
     pub(super) by_git: BTreeSet<PathBuf>,
+    pub(super) moved_here: BTreeSet<PathBuf>,
 }
 
 impl Untouched {
     pub(super) fn holds(&self, path: &Path) -> bool {
-        self.later.contains(path) || self.by_git.contains(path)
+        self.later.contains(path) || self.by_git.contains(path) || self.moved_here.contains(path)
     }
 }
 

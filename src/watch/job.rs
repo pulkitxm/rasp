@@ -11,7 +11,7 @@ use super::gate::{Gate, Untouched};
 use super::own::{Own, Text, Texts, until_settled};
 use super::python_files::PythonFiles;
 use super::runs::{Answer, Runner, Target};
-use super::tree::{self, Delta, Tree};
+use super::tree::{self, Delta, Identity, Tree};
 use super::{Message, WatchArgs, depends, is_inside};
 use crate::config;
 use crate::engine;
@@ -187,6 +187,7 @@ struct Work {
     cancelled: Arc<AtomicBool>,
     gives_way: Arc<AtomicBool>,
     fixing: BTreeSet<PathBuf>,
+    others: BTreeSet<Identity>,
 }
 
 impl Running {
@@ -226,6 +227,11 @@ impl Running {
             gate: known.gate,
             cancelled: Arc::clone(&cancelled),
             gives_way: Arc::clone(&gives_way),
+            others: if fixing.is_empty() {
+                BTreeSet::new()
+            } else {
+                watched.all_but(&fixing)
+            },
             fixing: fixing.clone(),
         };
         let thread = std::thread::spawn(move || {
@@ -297,15 +303,17 @@ fn side_by_side(
 pub(super) struct Writer<'a> {
     runner: Runner<'a>,
     gate: &'a Gate,
+    others: &'a BTreeSet<Identity>,
     pub(super) failed: Vec<Failure>,
     pub(super) untouched: Untouched,
 }
 
 impl<'a> Writer<'a> {
-    pub(super) fn new(runner: Runner<'a>, gate: &'a Gate) -> Self {
+    pub(super) fn new(runner: Runner<'a>, gate: &'a Gate, others: &'a BTreeSet<Identity>) -> Self {
         Self {
             runner,
             gate,
+            others,
             failed: Vec::new(),
             untouched: Untouched::default(),
         }
@@ -321,6 +329,10 @@ impl<'a> Writer<'a> {
             .filter(|file| !self.untouched.holds(file) && is_for(file))
             .cloned()
             .collect();
+        let (moved_here, files): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = files
+            .into_iter()
+            .partition(|file| tree::is_one_of(file, self.others));
+        self.untouched.moved_here.extend(moved_here);
         if files.is_empty() {
             return None;
         }
@@ -523,7 +535,7 @@ impl Work {
             &self.fixing,
             |(), files| texts(files),
             |(), files| {
-                let mut writer = Writer::new(self.writer(), &self.gate);
+                let mut writer = Writer::new(self.writer(), &self.gate, &self.others);
                 let saved = self.saved_since(files);
                 if self.runs(Engine::Check) && !saved.is_empty() {
                     writer.fix(Engine::Check, &saved, |_| true)?;

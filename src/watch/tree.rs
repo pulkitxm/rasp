@@ -127,7 +127,7 @@ impl Known {
     }
 }
 
-type Identity = (Option<(u64, u64)>, u64, Option<SystemTime>);
+pub(super) type Identity = (Option<(u64, u64)>, u64, Option<SystemTime>);
 
 pub(super) fn has_changed_since(path: &Path, time: SystemTime) -> bool {
     let time = time.checked_sub(ONE_TICK).unwrap_or(time);
@@ -140,6 +140,10 @@ fn has_moved_here(folder: &Path) -> bool {
     folder.is_dir()
         && stamp(folder)
             .is_some_and(|stamp| stamp.modified.is_some_and(|at| stamp.changed_after(at)))
+}
+
+pub(super) fn is_one_of(path: &Path, files: &BTreeSet<Identity>) -> bool {
+    stamp(path).is_some_and(|stamp| stamp.file.is_some() && files.contains(&stamp.identity()))
 }
 
 fn is_same(one: &Path, two: &Path) -> bool {
@@ -476,6 +480,14 @@ impl Tree {
             content: known.content?,
             stamp: known.stamp,
         })
+    }
+
+    pub(super) fn all_but(&self, paths: &BTreeSet<PathBuf>) -> BTreeSet<Identity> {
+        self.files
+            .iter()
+            .filter(|(path, _)| !paths.contains(*path))
+            .filter_map(|(_, known)| known.stamp.map(|stamp| stamp.identity()))
+            .collect()
     }
 
     pub(super) fn is_moved(&self, path: &Path) -> bool {

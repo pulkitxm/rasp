@@ -1130,6 +1130,30 @@ fn a_file_from_before_that_moves_out_of_an_ignored_folder_is_not_rewritten() {
 }
 
 #[test]
+fn a_file_that_moves_onto_a_name_that_is_being_fixed_is_not_rewritten() {
+    let files = [("a.js", "one"), ("b.js", "fixme2  spaced")];
+    for first in [Engine::Check, Engine::Lint] {
+        let mut script = Script::new(Engine::Check, &files);
+        script.args.only.push(Engine::Lint);
+        script.args.fmt = true;
+        let moment = if first == Engine::Check {
+            "after check"
+        } else {
+            "after lint"
+        };
+        script
+            .fixing()
+            .at(moment, vec![])
+            .at(moment, vec![remove("a.js"), rename("b.js", "a.js")])
+            .then(vec![
+                save("a.js", "two"),
+                tell(&["a.js"]),
+                tell(&["a.js", "b.js"]),
+            ]);
+    }
+}
+
+#[test]
 fn an_old_file_from_an_ignored_folder_that_replaces_another_is_not_rewritten() {
     let files = [
         ("sub/a.js", "fixme1"),

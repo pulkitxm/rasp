@@ -943,12 +943,13 @@ impl<'a> Session<'a> {
         self.unwritten.retain(|path| !files.contains(path));
         let mut failed: Vec<Failure> = Vec::new();
         let args = self.args;
+        let others = self.tree.all_but(files);
         let settled = until_settled(
             self,
             files,
             |session, files| session.tree.reread(files),
             |session, files| {
-                let mut writer = Writer::new(session.runner(), &session.gate);
+                let mut writer = Writer::new(session.runner(), &session.gate, &others);
                 if args.fix && args.runs(Engine::Check) {
                     writer.fix(Engine::Check, files, |_| true)?;
                 }
