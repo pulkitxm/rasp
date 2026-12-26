@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Termination};
 use std::sync::{Arc, OnceLock};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use oxlint::cli::{
     CliRunResult, CliRunner, LeftOut, LintCommand, init_tracing, lint_command, skip_files_with,
     skip_folders_with,
@@ -167,7 +167,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let command = invocation.command;
     init_tracing();
     if command.lsp {
-        rasp_write::can_start(cores())?;
+        rasp_write::can_start(cores()).context("cannot start the threads of the server")?;
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }

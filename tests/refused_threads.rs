@@ -336,3 +336,13 @@ fn a_limit_on_memory_changes_no_setting_of_a_task() {
     assert_eq!(output.status.code(), Some(0), "{text}");
     assert!(text.contains("is unset unset"), "{text}");
 }
+
+#[test]
+fn the_linter_for_editors_names_the_threads_it_could_not_start() {
+    let (_dir, root) = large_project();
+    let output = without_threads(&root, &["lint", "--lsp"]);
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    let cause = "cannot start the threads of the server: ";
+    assert_eq!(text.matches(cause).count(), 1, "{text}");
+}
