@@ -90,8 +90,7 @@ pub(crate) struct CustomRule {
     #[serde(deserialize_with = "filled")]
     #[schemars(length(min = 1))]
     pub(crate) message: String,
-    #[serde(default, deserialize_with = "patterns")]
-    #[schemars(length(min = 1))]
+    #[serde(default, deserialize_with = "globs")]
     pub(crate) files: Vec<String>,
     #[serde(default = "default_error")]
     pub(crate) level: Severity,
@@ -1260,10 +1259,18 @@ pub(crate) fn filled<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Strin
     Ok(text)
 }
 
+fn globs<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    no_empty_glob(Vec::deserialize(deserializer)?)
+}
+
 fn named_files<E: serde::de::Error>(files: Vec<String>) -> Result<Vec<String>, E> {
     if files.is_empty() {
         return Err(E::custom("an empty list of files, which matches no file"));
     }
+    no_empty_glob(files)
+}
+
+fn no_empty_glob<E: serde::de::Error>(files: Vec<String>) -> Result<Vec<String>, E> {
     if files.iter().any(|file| file.trim().is_empty()) {
         return Err(E::custom("an empty glob, which matches no file"));
     }

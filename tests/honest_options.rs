@@ -401,6 +401,23 @@ fn the_doctor_refuses_rules_it_does_not_know() {
 }
 
 #[test]
+fn a_custom_rule_with_an_empty_list_of_files_checks_every_file() {
+    let dir = project(&[
+        ("a.ts", "const forbidden = 1;\n"),
+        ("b.py", "forbidden = 1\n"),
+    ]);
+    let rule = "[[custom]]\nid = \"x\"\npattern = \"forbidden\"\nmessage = \"no\"\n";
+    for files in ["", "files = []\n"] {
+        write(dir.path(), "rasp.toml", &format!("{rule}{files}"));
+        let output = rasp(dir.path(), &["check"]);
+        assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+        for file in ["a.ts", "b.py"] {
+            assert!(text(&output).contains(file), "{}", text(&output));
+        }
+    }
+}
+
+#[test]
 fn values_that_name_nothing_are_refused() {
     let files: [(&str, &str); 5] = [
         (".env", "A=1\n"),
@@ -424,7 +441,7 @@ fn values_that_name_nothing_are_refused() {
             "custom.message",
         ),
         (
-            format!("{custom}pattern = \"a\"\nmessage = \"m\"\nfiles = []\n"),
+            format!("{custom}pattern = \"a\"\nmessage = \"m\"\nfiles = [\"\"]\n"),
             &["check"],
             "custom.files",
         ),
