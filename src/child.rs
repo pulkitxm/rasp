@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 use crate::confined::Confined;
 mod listen;
 
-use crate::process_tree::ProcessTree;
+use crate::process_tree::{ProcessTree, runs};
 #[cfg(unix)]
-use crate::process_tree::{ask_to_end, kill_group};
+use crate::process_tree::{ask_to_end, kill_group, kill_own_group};
 
 #[cfg(feature = "sql")]
 mod served;
@@ -58,8 +58,7 @@ pub(crate) fn end_with_parent() {
 #[cfg(not(target_os = "linux"))]
 pub(crate) const fn end_with_parent() {}
 
-#[cfg(unix)]
-const OWN_SESSION: &str = "RASP_OWN_SESSION";
+pub(crate) const OWN_SESSION: &str = "RASP_OWN_SESSION";
 
 #[cfg(unix)]
 pub(crate) fn enter_own_session() -> Option<ExitCode> {
@@ -80,9 +79,26 @@ pub(crate) fn enter_own_session() -> Option<ExitCode> {
     Some(ExitCode::from(127))
 }
 
-#[cfg(not(unix))]
-pub(crate) const fn enter_own_session() -> Option<ExitCode> {
-    None
+#[cfg(windows)]
+#[expect(
+    clippy::exit,
+    reason = "an ExitCode holds one byte, and a crash on Windows has a longer code"
+)]
+pub(crate) fn enter_own_session() -> Option<ExitCode> {
+    drop(std::env::var_os(OWN_SESSION)?);
+    let mut args = std::env::args_os().skip(1);
+    let program = args.next()?;
+    let mut command = Command::new(&program);
+    _ = command.args(args).env_remove(OWN_SESSION);
+    match ProcessTree::spawn(&mut command).and_then(ProcessTree::hold) {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(error) => drop(writeln!(
+            std::io::stderr(),
+            "rasp: cannot start {}: {error}",
+            program.display()
+        )),
+    }
+    Some(ExitCode::from(127))
 }
 
 pub(crate) struct Session {
@@ -154,12 +170,17 @@ fn end_sessions(sessions: &[u32]) -> bool {
     if sessions.is_empty() {
         return false;
     }
-    let mut members = members_of(sessions);
+    let is_in = |pid| {
+        nix::unistd::getsid(Some(pid)).is_ok_and(|session| {
+            u32::try_from(session.as_raw()).is_ok_and(|session| sessions.contains(&session))
+        })
+    };
+    let mut members = living(is_in);
     if members.is_empty() {
         return false;
     }
     for signal in [SIGSTOP, SIGTERM, SIGCONT] {
-        signal_all(&members, signal);
+        signal_all(&members, is_in, signal);
     }
     let time = if crate::pipeline::is_inside_a_run() {
         TIME_TO_END_INSIDE
@@ -169,24 +190,49 @@ fn end_sessions(sessions: &[u32]) -> bool {
     let asked = Instant::now();
     while asked.elapsed() < time {
         thread::sleep(Duration::from_millis(20));
-        members = members_of(sessions);
+        members = living(is_in);
         if members.is_empty() {
             return true;
         }
     }
-    signal_all(&members, SIGKILL);
+    signal_all(&members, is_in, SIGKILL);
     true
 }
 
 #[cfg(unix)]
-fn signal_all(members: &[nix::unistd::Pid], signal: nix::sys::signal::Signal) {
+fn signal_all(
+    members: &[nix::unistd::Pid],
+    is_ours: impl Fn(nix::unistd::Pid) -> bool,
+    signal: nix::sys::signal::Signal,
+) {
     for member in members {
-        _ = nix::sys::signal::kill(*member, signal);
+        #[cfg(target_os = "linux")]
+        if let Some(held) = held(*member)
+            && is_ours(*member)
+            && send(&held, signal)
+        {
+            continue;
+        }
+        if is_ours(*member) {
+            _ = nix::sys::signal::kill(*member, signal);
+        }
     }
 }
 
+#[cfg(target_os = "linux")]
+fn held(pid: nix::unistd::Pid) -> Option<std::os::fd::OwnedFd> {
+    let pid = rustix::process::Pid::from_raw(pid.as_raw())?;
+    rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok()
+}
+
+#[cfg(target_os = "linux")]
+fn send(held: &std::os::fd::OwnedFd, signal: nix::sys::signal::Signal) -> bool {
+    rustix::process::Signal::from_named_raw(signal as i32)
+        .is_some_and(|signal| rustix::process::pidfd_send_signal(held, signal).is_ok())
+}
+
 #[cfg(unix)]
-fn members_of(sessions: &[u32]) -> Vec<nix::unistd::Pid> {
+fn living(is_ours: impl Fn(nix::unistd::Pid) -> bool) -> Vec<nix::unistd::Pid> {
     use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate};
     let mut system = sysinfo::System::new();
     _ = system.refresh_processes_specifics(
@@ -194,20 +240,24 @@ fn members_of(sessions: &[u32]) -> Vec<nix::unistd::Pid> {
         true,
         ProcessRefreshKind::nothing().without_tasks(),
     );
-    let is_in = |pid: nix::unistd::Pid| {
-        let session = nix::unistd::getsid(Some(pid));
-        session.is_ok_and(|session| {
-            u32::try_from(session.as_raw()).is_ok_and(|session| sessions.contains(&session))
-        })
-    };
     system
         .processes()
         .iter()
         .filter(|(_, found)| !matches!(found.status(), ProcessStatus::Zombie | ProcessStatus::Dead))
         .filter_map(|(pid, _)| i32::try_from(pid.as_u32()).ok())
         .map(nix::unistd::Pid::from_raw)
-        .filter(|pid| is_in(*pid))
+        .filter(|pid| is_ours(*pid))
         .collect()
+}
+
+#[cfg(unix)]
+fn nothing_lives(is_ours: impl Fn(nix::unistd::Pid) -> bool) -> bool {
+    #[cfg(target_os = "linux")]
+    if !proc_shows_own_numbers() {
+        return false;
+    }
+    let own = nix::unistd::getpid();
+    living(|pid| pid == own || is_ours(pid)) == [own]
 }
 
 #[cfg(windows)]
@@ -619,26 +669,30 @@ fn read(mut child: ProcessTree, cancelled: &AtomicBool) -> std::io::Result<Optio
     }))
 }
 
+#[cfg_attr(
+    not(unix),
+    expect(clippy::unnecessary_wraps, reason = "it can fail on Unix")
+)]
 pub(crate) fn end(child: &mut ProcessTree) -> std::io::Result<()> {
     #[cfg(unix)]
-    if let Ok(pid) = i32::try_from(child.id()).map(nix::unistd::Pid::from_raw) {
+    if let Ok(pid) = i32::try_from(child.id()).map(nix::unistd::Pid::from_raw)
+        && child.try_wait().is_ok()
+    {
         use nix::sys::signal::{Signal, kill, killpg};
-        let leads_a_group = nix::unistd::getpgid(Some(pid)) == Ok(pid);
-        if !leads_a_group {
+        let is_in = |member| nix::unistd::getpgid(Some(member)) == Ok(pid);
+        let leads_a_group = is_in(pid);
+        let patience = if !leads_a_group {
             _ = kill(pid, Signal::SIGTERM);
+            GRACE
         } else if killpg(pid, Signal::SIGTERM).is_ok() {
-            let asked = Instant::now();
-            while asked.elapsed() < GRACE_FOR_TASKS {
-                let is_done = child.try_wait()?.is_some();
-                if is_done && killpg(pid, None).is_err() {
-                    return Ok(());
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-        }
+            GRACE_FOR_TASKS
+        } else {
+            Duration::ZERO
+        };
         let asked = Instant::now();
-        while !leads_a_group && asked.elapsed() < GRACE {
-            if child.try_wait()?.is_some() {
+        while asked.elapsed() < patience {
+            let is_done = child.try_wait()?.is_some();
+            if is_done && (!leads_a_group || nothing_lives(is_in)) {
                 return Ok(());
             }
             thread::sleep(Duration::from_millis(5));
@@ -966,15 +1020,17 @@ pub(crate) fn clean_up_after_ctrl_c() {
 
 pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     watch_signals();
-    let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut child = crate::tools::managed::spawn(
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
-    )?;
-    _ = running.insert(child.id());
-    drop(running);
+    let command = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = rasp_write::once_a_program_can_start(|| {
+        let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
+        let child = crate::tools::managed::spawn_now(command)?;
+        _ = running.insert(child.id());
+        drop(running);
+        Ok(child)
+    })?;
     let output = drain_both(&mut child).and_then(|(stdout, stderr)| {
         let status = child.wait();
         let stdout = stdout.join().unwrap_or_default();
@@ -996,7 +1052,7 @@ fn stop_whole_projects(running: &BTreeSet<u32>) {
     running.iter().copied().for_each(kill_group);
     let asked = Instant::now();
     for id in running {
-        while in_group(*id, *id) && asked.elapsed() < STOPPED_WITHIN {
+        while runs(*id) && asked.elapsed() < STOPPED_WITHIN {
             thread::sleep(Duration::from_millis(1));
         }
     }
@@ -1080,20 +1136,28 @@ fn start(
     confined: Option<&Confined>,
     slot: u64,
 ) -> std::io::Result<ProcessTree> {
+    rasp_write::once_a_program_can_start(|| {
+        start_now(command, confined, slot).inspect_err(|_| {
+            #[cfg(unix)]
+            if ENDING.load(Ordering::Acquire) {
+                release(slot);
+            }
+        })
+    })
+    .inspect_err(|_| release(slot))
+}
+
+fn start_now(
+    command: &mut Command,
+    confined: Option<&Confined>,
+    slot: u64,
+) -> std::io::Result<ProcessTree> {
     let starting = STARTING.read().unwrap_or_else(PoisonError::into_inner);
-    let mut spawn = || crate::tools::managed::spawn(command);
+    let mut spawn = || crate::tools::managed::spawn_now(command);
     let child = match confined {
         Some(confined) => confined.run(spawn),
         None => spawn(),
-    };
-    let child = match child {
-        Ok(child) => child,
-        Err(error) => {
-            drop(starting);
-            release(slot);
-            return Err(error);
-        }
-    };
+    }?;
     if let Some(running) = RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -1245,7 +1309,7 @@ fn supervise(
         if (watched || turn.is_some()) && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
             spent.looked = Some(measured);
-            let Usage { look, rss, times } = group_usage(child.id(), started);
+            let Usage { look, rss, times } = group_usage(child, started);
             let busy = spent.add(times);
             let since = watch.since(started);
             if let Some(reason) = turn
@@ -1283,8 +1347,9 @@ struct Busy {
 impl Busy {
     fn add(&mut self, running: Vec<(u32, Duration)>) -> Duration {
         for (pid, time) in running {
-            let before = self.seen.insert(pid, time).unwrap_or_default();
-            self.total = self.total.saturating_add(time.saturating_sub(before));
+            let before = self.seen.insert(pid, time).filter(|before| *before <= time);
+            let more = time.saturating_sub(before.unwrap_or_default());
+            self.total = self.total.saturating_add(more);
         }
         self.total
     }
@@ -1386,6 +1451,15 @@ fn memory_and_time() -> sysinfo::ProcessRefreshKind {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn proc_shows_own_numbers() -> bool {
+    static SHOWN: OnceLock<bool> = OnceLock::new();
+    *SHOWN.get_or_init(|| {
+        std::fs::read_link("/proc/self")
+            .is_ok_and(|own| own.to_str() == Some(&*std::process::id().to_string()))
+    })
+}
+
+#[cfg(target_os = "linux")]
 fn process_ids() -> Vec<u32> {
     std::fs::read_dir("/proc").map_or_else(
         |_| Vec::new(),
@@ -1398,13 +1472,17 @@ fn process_ids() -> Vec<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn group_usage(leader: u32, _: Instant) -> Usage {
+fn group_usage(tree: &ProcessTree, _: Instant) -> Usage {
     static LISTED: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
+    let leader = tree.id();
     let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
     let fresh = listed
         .take()
         .filter(|(listed_at, _)| listed_at.elapsed() < MEMORY_EVERY)
-        .unwrap_or_else(|| (Instant::now(), process_ids()));
+        .unwrap_or_else(|| {
+            let shown = proc_shows_own_numbers().then(process_ids);
+            (Instant::now(), shown.unwrap_or_default())
+        });
     let members: Vec<sysinfo::Pid> = fresh
         .1
         .iter()
@@ -1421,7 +1499,8 @@ fn group_usage(leader: u32, _: Instant) -> Usage {
         true,
         memory_and_time(),
     );
-    let (rss, times) = total(members.iter().filter_map(|pid| system.process(*pid)));
+    let still = members.iter().filter(|pid| in_group(pid.as_u32(), leader));
+    let (rss, times) = total(still.filter_map(|pid| system.process(*pid)));
     let look = Look { at, listed_at };
     Usage { look, rss, times }
 }
@@ -1436,8 +1515,57 @@ fn total<'a>(processes: impl Iterator<Item = &'a sysinfo::Process>) -> (u64, Vec
     })
 }
 
+#[cfg(windows)]
+fn group_usage(tree: &ProcessTree, started: Instant) -> Usage {
+    let at = Instant::now();
+    let mut usage = memory_of_the_job(tree).map_or_else(
+        || sampled_usage(tree.id(), started),
+        |rss| Usage {
+            look: Look { at, listed_at: at },
+            rss,
+            times: Vec::new(),
+        },
+    );
+    if let Some(time) = tree.processor_time() {
+        usage.times = vec![(tree.id(), time)];
+    }
+    usage
+}
+
+#[cfg(windows)]
+fn memory_of_the_job(tree: &ProcessTree) -> Option<u64> {
+    let members = tree.members()?;
+    let mut held = sysinfo::System::new();
+    _ = held.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&members),
+        true,
+        sysinfo::ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_memory(),
+    );
+    let measured = held.processes().iter();
+    let measured = measured.map(|(pid, process)| (*pid, process.memory()));
+    Some(still_ours(measured, &tree.members()?))
+}
+
+#[cfg(any(windows, test))]
+fn still_ours(
+    measured: impl Iterator<Item = (sysinfo::Pid, u64)>,
+    members: &[sysinfo::Pid],
+) -> u64 {
+    measured
+        .filter(|(pid, _)| members.contains(pid))
+        .map(|(_, memory)| memory)
+        .fold(0, u64::saturating_add)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn group_usage(tree: &ProcessTree, started: Instant) -> Usage {
+    sampled_usage(tree.id(), started)
+}
+
 #[cfg(not(target_os = "linux"))]
-fn group_usage(leader: u32, leader_started: Instant) -> Usage {
+fn sampled_usage(leader: u32, leader_started: Instant) -> Usage {
     struct Sample {
         system: sysinfo::System,
         listed_at: Instant,
@@ -1475,7 +1603,10 @@ fn group_usage(leader: u32, leader_started: Instant) -> Usage {
         true,
         memory_and_time(),
     );
-    let (rss, times) = total(members.iter().filter_map(|pid| sample.system.process(*pid)));
+    let still = members.iter();
+    #[cfg(unix)]
+    let still = still.filter(|pid| in_group(pid.as_u32(), leader));
+    let (rss, times) = total(still.filter_map(|pid| sample.system.process(*pid)));
     drop(slot);
     Usage { look, rss, times }
 }
@@ -1704,7 +1835,7 @@ fn is_starting() -> bool {
         .any(|running| running.pid.is_none())
 }
 
-fn random() -> u64 {
+pub(crate) fn random() -> u64 {
     use std::hash::{BuildHasher as _, Hasher as _};
     std::hash::RandomState::new().build_hasher().finish()
 }
@@ -1739,25 +1870,15 @@ const LONGEST_TEMPORARY: usize = 40;
 const TIDY_WITHIN: Duration = Duration::from_secs(5);
 
 fn let_them_tidy(companions: &[(u32, &Path)]) {
-    let mut left: Vec<(sysinfo::Pid, &Path, usize)> = companions
+    let mut left: Vec<(u32, &Path, usize)> = companions
         .iter()
-        .map(|(id, folder)| (sysinfo::Pid::from_u32(*id), *folder, 0))
+        .map(|(id, folder)| (*id, *folder, 0))
         .collect();
-    let mut system = sysinfo::System::new();
     let started = Instant::now();
     while started.elapsed() < TIDY_WITHIN {
-        let pids: Vec<sysinfo::Pid> = left.iter().map(|(pid, ..)| *pid).collect();
-        _ = system.refresh_processes_specifics(
-            sysinfo::ProcessesToUpdate::Some(&pids),
-            true,
-            sysinfo::ProcessRefreshKind::nothing().without_tasks(),
-        );
-        left.retain_mut(|(pid, folder, gone)| {
+        left.retain_mut(|(id, folder, gone)| {
             *gone = if folder.exists() { 0 } else { *gone + 1 };
-            *gone < GONE_FOR
-                && system
-                    .process(*pid)
-                    .is_some_and(|process| process.status() != sysinfo::ProcessStatus::Zombie)
+            *gone < GONE_FOR && runs(*id)
         });
         if left.is_empty() {
             break;
@@ -1837,13 +1958,17 @@ pub(crate) struct Companion {
 
 impl Companion {
     pub(crate) fn start(
-        command: impl FnOnce(&Path) -> std::io::Result<Command>,
+        command: impl Fn(&Path) -> std::io::Result<Command>,
     ) -> std::io::Result<Self> {
         watch_signals();
+        rasp_write::once_a_program_can_start(|| Self::start_now(&command))
+    }
+
+    fn start_now(command: impl Fn(&Path) -> std::io::Result<Command>) -> std::io::Result<Self> {
         let mut companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
         let scratch = unused_folder();
         let mut command = command(&scratch)?;
-        let tree = crate::tools::managed::spawn(
+        let tree = crate::tools::managed::spawn_now(
             command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -1915,7 +2040,7 @@ pub(crate) fn finish(last: impl FnOnce(), then: Option<Undo>) {
 pub(crate) const fn watch_signals() {}
 
 #[cfg(unix)]
-fn ignored_signals() -> u64 {
+pub(crate) fn ignored_signals() -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|status| {
@@ -1983,7 +2108,7 @@ pub(crate) fn watch_signals() {
                             signal_hook::low_level::exit(128 + signal);
                         }
                         if stops_whole_projects() {
-                            kill_group(std::process::id());
+                            kill_own_group();
                         }
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         #[cfg(target_os = "linux")]
@@ -2000,6 +2125,9 @@ pub(crate) fn watch_signals() {
 
 #[cfg(test)]
 mod ending_tests;
+
+#[cfg(test)]
+mod numbers_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2060,6 +2188,15 @@ mod tests {
     }
 
     #[test]
+    fn memory_counts_only_for_processes_that_are_still_in_the_job() {
+        let pid = sysinfo::Pid::from_u32;
+        let measured = [(pid(4), 40), (pid(8), 800), (pid(12), 12)];
+        let after = [pid(4), pid(12), pid(16)];
+        assert_eq!(super::still_ours(measured.into_iter(), &after), 52);
+        assert_eq!(super::still_ours(measured.into_iter(), &[]), 0);
+    }
+
+    #[test]
     fn a_child_on_several_cores_is_stopped_at_the_same_processor_time() {
         assert_eq!(
             stopped(&[(30, 99), (31, 100)]),
@@ -2117,6 +2254,8 @@ mod tests {
         );
         assert_eq!(spent.add(vec![(3, seconds(5))]), seconds(12));
         assert_eq!(spent.add(Vec::new()), seconds(12));
+        assert_eq!(spent.add(vec![(1, seconds(2))]), seconds(14));
+        assert_eq!(spent.add(vec![(1, seconds(5))]), seconds(17));
     }
 
     #[test]

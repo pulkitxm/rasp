@@ -143,7 +143,9 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
   <pre><code>{fix}</code></pre>
   <p>
     The report still lists what was found before the fix, and the exit code is{" "}
-    <code>0</code>. The changes are small and safe to review:
+    <code>0</code>. rasp removes a dependency only when it is installed or the
+    lockfile describes it, and says how many it kept. The changes are small and
+    safe to review:
   </p>
   <pre data-lang="diff"><code>{diff}</code></pre>
   <p>
@@ -156,8 +158,8 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
     <code>devDependencies</code> or <code>files</code>.
   </p>
   <p>
-    Run <code>rasp deadcode</code> again. It prints nothing and exits{" "}
-    <code>0</code>.
+    Run <code>rasp deadcode</code> again. It prints{" "}
+    <code>No dead code found</code> and exits <code>0</code>.
   </p>
 
   <h2 id="python-and-rust">Python and Rust</h2>
@@ -210,8 +212,9 @@ tasks = ["check", "fmt", "lint", "deadcode"]`;
       files as entries.
     </li>
     <li>
-      Results about binaries used in <code>package.json</code> scripts need{" "}
-      <code>node_modules</code> installed.
+      Results about binaries used in <code>package.json</code> scripts are best
+      with <code>node_modules</code> installed or a lockfile. Without them, rasp
+      goes by a built-in list and the names of the packages.
     </li>
     <li>
       Python results are a static guess. Functions called by a framework through

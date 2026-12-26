@@ -1,8 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
+#[cfg(unix)]
+use std::fmt::Write as _;
 use std::io::{IsTerminal as _, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -16,9 +20,8 @@ use crate::config;
 use crate::process_tree::ProcessTree;
 use crate::style::{self, Style};
 
-static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+static INTERRUPTED: LazyLock<Arc<AtomicBool>> = LazyLock::new(Arc::default);
 
-const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
 const STDIN_HOOKS: &[&str] = &["pre-push", "post-rewrite", "reference-transaction"];
 const STAGED_HOOKS: &[&str] = &[
     "pre-commit",
@@ -26,6 +29,10 @@ const STAGED_HOOKS: &[&str] = &[
     "prepare-commit-msg",
     "commit-msg",
 ];
+
+fn is_zero(sha: &str) -> bool {
+    sha.bytes().all(|byte| byte == b'0')
+}
 
 #[derive(Debug)]
 pub(crate) struct Options {
@@ -72,11 +79,11 @@ impl Skipping {
 
 #[derive(Debug, Default)]
 struct Lists {
-    staged: Option<Vec<String>>,
-    all: Option<Vec<String>>,
-    push: Option<Vec<String>>,
-    natural: Option<Vec<String>>,
-    set_aside: BTreeSet<String>,
+    staged: Option<Vec<git::Staged>>,
+    all: Option<Vec<PathBuf>>,
+    push: Option<Vec<PathBuf>>,
+    natural: Option<Vec<PathBuf>>,
+    set_aside: BTreeSet<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -90,7 +97,7 @@ struct Context<'a> {
 }
 
 impl Context<'_> {
-    fn existing(&self, files: Vec<String>) -> Vec<String> {
+    fn existing(&self, files: Vec<PathBuf>) -> Vec<PathBuf> {
         let mut seen = BTreeSet::new();
         files
             .into_iter()
@@ -99,31 +106,53 @@ impl Context<'_> {
             .collect()
     }
 
-    fn staged(&self, lists: &mut Lists) -> Result<Vec<String>> {
+    fn entries(&self, lists: &mut Lists) -> Result<Vec<git::Staged>> {
         if lists.staged.is_none() {
-            lists.staged = Some(git::paths(
-                self.top,
-                &[
-                    "diff",
-                    "--cached",
-                    "--name-only",
-                    "-z",
-                    "--diff-filter=ACMR",
-                ],
-            )?);
+            lists.staged = Some(git::staged_entries(self.top)?);
         }
         Ok(lists.staged.clone().unwrap_or_default())
     }
 
-    fn all(&self, lists: &mut Lists) -> Result<Vec<String>> {
+    fn staged(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
+        let entries = self.entries(lists)?;
+        Ok(entries.into_iter().map(|entry| entry.path).collect())
+    }
+
+    fn only_files(
+        &self,
+        lists: &mut Lists,
+        chosen: Vec<(PathBuf, PathBuf)>,
+    ) -> Result<Vec<(PathBuf, PathBuf)>> {
+        let staged: BTreeMap<PathBuf, git::Kind> = if STAGED_HOOKS.contains(&self.hook) {
+            let entries = self.entries(lists)?.into_iter();
+            entries.map(|entry| (entry.path, entry.kind)).collect()
+        } else {
+            BTreeMap::new()
+        };
+        let is_file = |file: &PathBuf| {
+            staged.get(file).map_or_else(
+                || {
+                    let found = self.top.join(file).symlink_metadata();
+                    found.is_ok_and(|found| found.is_file())
+                },
+                |kind| *kind == git::Kind::File,
+            )
+        };
+        Ok(chosen
+            .into_iter()
+            .filter(|(file, _)| is_file(file))
+            .collect())
+    }
+
+    fn all(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
         if lists.all.is_none() {
-            let files = git::paths(self.top, &["ls-files", "-z", "--cached"])?;
+            let files = git::names(self.top, &["ls-files", "-z", "--cached"])?;
             lists.all = Some(self.existing(files));
         }
         Ok(lists.all.clone().unwrap_or_default())
     }
 
-    fn push(&self, lists: &mut Lists) -> Result<Vec<String>> {
+    fn push(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
         if lists.push.is_none() {
             let files = self.push_files()?;
             lists.push = Some(self.existing(files));
@@ -131,7 +160,7 @@ impl Context<'_> {
         Ok(lists.push.clone().unwrap_or_default())
     }
 
-    fn push_files(&self) -> Result<Vec<String>> {
+    fn push_files(&self) -> Result<Vec<PathBuf>> {
         let refs = self
             .stdin
             .as_deref()
@@ -144,11 +173,11 @@ impl Context<'_> {
                 continue;
             };
             any = true;
-            if *local == ZERO_SHA {
+            if is_zero(local) {
                 continue;
             }
-            if *remote != ZERO_SHA && git::succeeds(self.top, &["cat-file", "-e", remote]) {
-                files.extend(git::paths(
+            if !is_zero(remote) && git::succeeds(self.top, &["cat-file", "-e", remote]) {
+                files.extend(git::names(
                     self.top,
                     &["diff", "--name-only", "-z", remote, local, "--"],
                 )?);
@@ -158,7 +187,7 @@ impl Context<'_> {
         }
         if !any {
             if git::succeeds(self.top, &["rev-parse", "--verify", "-q", "@{upstream}"]) {
-                files.extend(git::paths(
+                files.extend(git::names(
                     self.top,
                     &["diff", "--name-only", "-z", "@{upstream}...HEAD", "--"],
                 )?);
@@ -179,10 +208,18 @@ impl Context<'_> {
             .lines()
             .filter_map(|line| line.split_whitespace().nth(1))
             .peekable();
-        pushed.peek().is_some() && pushed.all(|local| local == ZERO_SHA)
+        pushed.peek().is_some() && pushed.all(is_zero)
     }
 
-    fn natural(&self, lists: &mut Lists) -> Result<Vec<String>> {
+    fn amended(&self) -> Option<[String; 2]> {
+        let is_amend = self.hook == "post-rewrite"
+            && self.args.first().is_some_and(|command| command == "amend");
+        let told = String::from_utf8_lossy(self.stdin.as_deref().filter(|_| is_amend)?);
+        let mut words = told.split_whitespace().map(str::to_owned);
+        Some([words.next()?, words.next()?])
+    }
+
+    fn natural(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
         if let Some(files) = &lists.natural {
             return Ok(files.clone());
         }
@@ -195,10 +232,10 @@ impl Context<'_> {
         } else if self.hook == "post-checkout" {
             match self.args {
                 [previous, next, flag, ..] if flag == "1" && previous != next => {
-                    if previous == ZERO_SHA {
+                    if is_zero(previous) {
                         self.all(lists)?
                     } else {
-                        let changed = git::paths(
+                        let changed = git::names(
                             self.top,
                             &["diff", "--name-only", "-z", previous, next, "--"],
                         )?;
@@ -207,9 +244,12 @@ impl Context<'_> {
                 }
                 _ => Vec::new(),
             }
+        } else if let Some([old, new]) = self.amended() {
+            let args = ["diff", "--name-only", "-z", &old, &new, "--"];
+            self.existing(git::names(self.top, &args)?)
         } else if matches!(self.hook, "post-merge" | "post-rewrite") {
             if git::succeeds(self.top, &["rev-parse", "--verify", "-q", "ORIG_HEAD"]) {
-                let changed = git::paths(
+                let changed = git::names(
                     self.top,
                     &["diff", "--name-only", "-z", "ORIG_HEAD", "HEAD", "--"],
                 )?;
@@ -225,11 +265,12 @@ impl Context<'_> {
     }
 }
 
-fn new_commit_files(top: &Path, tip: &str) -> Result<Vec<String>> {
-    git::paths(
+fn new_commit_files(top: &Path, tip: &str) -> Result<Vec<PathBuf>> {
+    git::names(
         top,
         &[
             "log",
+            "-c",
             "--name-only",
             "--format=",
             "-z",
@@ -290,14 +331,14 @@ impl Filter {
             || self.exclude_regex.is_some()
     }
 
-    fn relative<'f>(&self, file: &'f str) -> Option<&'f str> {
+    fn relative<'f>(&self, file: &'f Path) -> Option<&'f Path> {
         self.root.as_ref().map_or(Some(file), |root| {
-            file.strip_prefix(root.as_str())
-                .and_then(|rest| rest.strip_prefix('/'))
+            let inside = file.strip_prefix(root).ok()?;
+            (!inside.as_os_str().is_empty()).then_some(inside)
         })
     }
 
-    fn selects(&self, script: Script<'_>, relative: &str) -> Result<bool> {
+    fn selects(&self, script: Script<'_>, relative: &Path) -> Result<bool> {
         if self
             .glob
             .as_ref()
@@ -318,9 +359,9 @@ impl Filter {
     fn apply(
         &self,
         top: &Path,
-        set_aside: &BTreeSet<String>,
-        files: &[String],
-    ) -> Result<Vec<(String, String)>> {
+        set_aside: &BTreeSet<PathBuf>,
+        files: &[PathBuf],
+    ) -> Result<Vec<(PathBuf, PathBuf)>> {
         let mut chosen = Vec::new();
         for file in files {
             let Some(relative) = self.relative(file) else {
@@ -331,12 +372,13 @@ impl Filter {
                 file,
                 staged: set_aside.contains(file),
             };
+            let name = file.to_string_lossy();
             let keep = self.exclude.as_ref().is_none_or(|g| !g.is_match(relative))
-                && self.regex.as_ref().is_none_or(|r| r.is_match(file))
+                && self.regex.as_ref().is_none_or(|r| r.is_match(&name))
                 && self
                     .exclude_regex
                     .as_ref()
-                    .is_none_or(|r| !r.is_match(file))
+                    .is_none_or(|r| !r.is_match(&name))
                 && self.selects(script, relative)?;
             if keep {
                 chosen.push((file.clone(), relative.to_owned()));
@@ -349,7 +391,7 @@ impl Filter {
 #[derive(Clone, Copy)]
 struct Script<'a> {
     top: &'a Path,
-    file: &'a str,
+    file: &'a Path,
     staged: bool,
 }
 
@@ -360,7 +402,8 @@ impl Script<'_> {
             return Ok(None);
         }
         if self.staged {
-            let entry = git::output(self.top, &["ls-files", "-s", "-z", "--", self.file])?;
+            let args = ["ls-files", "-s", "-z", "--"].map(OsStr::new);
+            let entry = git::output(self.top, &[&args[..], &[self.file.as_os_str()]].concat())?;
             let runs = entry.starts_with(if cfg!(unix) { b"100755 " } else { b"100" });
             return runs.then(|| git::staged(self.top, &path)).transpose();
         }
@@ -432,12 +475,59 @@ pub(crate) fn quote(value: &str) -> String {
     }
 }
 
-fn join(files: &[(String, String)]) -> String {
-    files
-        .iter()
-        .map(|(_, relative)| quote(relative))
-        .collect::<Vec<_>>()
-        .join(" ")
+#[cfg(unix)]
+fn quote_name(name: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt as _;
+    if let Some(name) = name.to_str() {
+        return quote(name);
+    }
+    let mut quoted = String::new();
+    for part in name.as_os_str().as_bytes().utf8_chunks() {
+        if !part.valid().is_empty() {
+            quoted.push_str(&quote(part.valid()));
+        }
+        for byte in part.invalid() {
+            _ = write!(quoted, "\"$(printf '\\{byte:03o}')\"");
+        }
+    }
+    quoted
+}
+
+#[cfg(not(unix))]
+fn quote_name(name: &Path) -> String {
+    quote(&name.to_string_lossy())
+}
+
+fn fill(run: &str, files: &[(&str, Vec<String>)]) -> String {
+    files.iter().fold(run.to_owned(), |script, (name, files)| {
+        script.replace(name, &files.join(" "))
+    })
+}
+
+fn within_the_limit(run: &str, files: &[(&str, Vec<String>)]) -> Vec<String> {
+    let whole = fill(run, files);
+    let length = |files: &[String]| files.iter().map(|file| file.len() + 1).sum::<usize>();
+    let longest = files.iter().max_by_key(|(_, files)| length(files));
+    let Some((name, names)) = longest.filter(|_| whole.len() > git::LONGEST_COMMAND) else {
+        return vec![whole];
+    };
+    let times = run.matches(name).count();
+    let others = whole.len().saturating_sub(times * length(names));
+    let room = git::LONGEST_COMMAND
+        .saturating_sub(others)
+        .div_euclid(times.max(1));
+    if room == 0 {
+        return vec![whole];
+    }
+    git::batches(names, room)
+        .map(|part| {
+            let parts: Vec<(&str, Vec<String>)> = files
+                .iter()
+                .map(|(other, all)| (*other, if other == name { part } else { all }.to_vec()))
+                .collect();
+            fill(run, &parts)
+        })
+        .collect()
 }
 
 #[derive(Debug)]
@@ -448,10 +538,10 @@ enum Plan {
 
 #[derive(Debug)]
 struct Prepared {
-    script: String,
+    scripts: Vec<String>,
     dir: PathBuf,
     env: Vec<(String, String)>,
-    restage: Vec<String>,
+    restage: Vec<PathBuf>,
 }
 
 const FILE_PLACEHOLDERS: &[&str] = &["{staged_files}", "{push_files}", "{all_files}", "{files}"];
@@ -516,36 +606,7 @@ fn plan(
             return Ok(Plan::Skip(format!("there is no folder {root}")));
         }
     }
-    let mut script = command.run.clone();
-    let mut used_files = false;
-    let mut chosen: Vec<(String, String)> = Vec::new();
-    for placeholder in FILE_PLACEHOLDERS {
-        if !script.contains(placeholder) {
-            continue;
-        }
-        used_files = true;
-        let source = match *placeholder {
-            "{staged_files}" => ctx.staged(lists)?,
-            "{push_files}" => ctx.push(lists)?,
-            "{all_files}" => ctx.all(lists)?,
-            _ => ctx.natural(lists)?,
-        };
-        let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
-        if files.is_empty() && !command.always_run {
-            return Ok(Plan::Skip("no matching files".to_owned()));
-        }
-        script = script.replace(placeholder, &join(&files));
-        chosen.extend(files);
-    }
-    if !used_files && filter.active() {
-        let source = ctx.natural(lists)?;
-        let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
-        if files.is_empty() && !command.always_run {
-            return Ok(Plan::Skip("no matching files".to_owned()));
-        }
-        chosen = files;
-    }
-    script = script.replace(
+    let mut script = command.run.replace(
         "{0}",
         &ctx.args
             .iter()
@@ -557,9 +618,39 @@ fn plan(
         let value = ctx.args.get(index - 1).map_or_default(|arg| quote(arg));
         script = script.replace(&format!("{{{index}}}"), &value);
     }
+    let mut filled: Vec<(&str, Vec<String>)> = Vec::new();
+    let mut chosen: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for placeholder in FILE_PLACEHOLDERS {
+        if !script.contains(placeholder) {
+            continue;
+        }
+        let source = match *placeholder {
+            "{staged_files}" => ctx.staged(lists)?,
+            "{push_files}" => ctx.push(lists)?,
+            "{all_files}" => ctx.all(lists)?,
+            _ => ctx.natural(lists)?,
+        };
+        let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
+        let files = ctx.only_files(lists, files)?;
+        if files.is_empty() && !command.always_run {
+            return Ok(Plan::Skip("no matching files".to_owned()));
+        }
+        let names = files.iter().map(|(_, name)| quote_name(name)).collect();
+        filled.push((placeholder, names));
+        chosen.extend(files);
+    }
+    let used_files = !filled.is_empty();
+    if !used_files && filter.active() {
+        let source = ctx.natural(lists)?;
+        let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
+        if files.is_empty() && !command.always_run {
+            return Ok(Plan::Skip("no matching files".to_owned()));
+        }
+        chosen = files;
+    }
     let restage = if command.stage_fixed.unwrap_or(stage_fixed) {
-        let staged: BTreeSet<String> = ctx.staged(lists)?.into_iter().collect();
-        let mut candidates: Vec<String> = chosen
+        let staged: BTreeSet<PathBuf> = ctx.staged(lists)?.into_iter().collect();
+        let mut candidates: Vec<PathBuf> = chosen
             .into_iter()
             .map(|(file, _)| file)
             .filter(|file| staged.contains(file))
@@ -578,7 +669,7 @@ fn plan(
     let selected = used_files.then(|| (crate::skipped::IGNORE_UNKNOWN.to_owned(), "1".to_owned()));
     let set = command.env.iter().map(|(k, v)| (k.clone(), v.clone()));
     Ok(Plan::Run(Prepared {
-        script,
+        scripts: within_the_limit(&script, &filled),
         dir,
         env: selected.into_iter().chain(set).collect(),
         restage,
@@ -623,11 +714,16 @@ fn path_with_rasp() -> Option<std::ffi::OsString> {
     std::env::join_paths(entries).ok()
 }
 
-fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<ProcessTree> {
+fn spawn(
+    ctx: &Context<'_>,
+    prepared: &Prepared,
+    script: &str,
+    capture: bool,
+) -> Result<ProcessTree> {
     let mut command = Command::new(shell());
     _ = command
         .arg("-c")
-        .arg(&prepared.script)
+        .arg(script)
         .arg(ctx.hook)
         .args(ctx.args)
         .current_dir(&prepared.dir)
@@ -684,24 +780,33 @@ fn run_sequential(
     plans: Vec<(String, Plan)>,
     fail_fast: bool,
     style: Style,
-    restage: &mut Vec<String>,
+    restage: &mut Vec<PathBuf>,
 ) -> Result<Vec<Outcome>> {
     let mut outcomes = Vec::new();
     let mut stop = false;
     for (label, plan) in plans {
         let status = match plan {
-            _ if stop => Status::NotRun,
+            _ if stop || is_interrupted() => Status::NotRun,
             Plan::Skip(reason) => Status::Skipped(reason),
             Plan::Run(prepared) => {
                 announce(style, &label)?;
                 let started = Instant::now();
-                let status = spawn(ctx, &prepared, false)?.wait()?;
-                if status.success() {
-                    restage.extend(prepared.restage);
-                    Status::Passed(started.elapsed())
-                } else {
+                let mut failure = None;
+                for script in &prepared.scripts {
+                    let status = spawn(ctx, &prepared, script, false)?.wait()?;
+                    if !status.success() {
+                        _ = failure.get_or_insert(status);
+                    }
+                    if failure.is_some() && fail_fast || is_interrupted() {
+                        break;
+                    }
+                }
+                if let Some(status) = failure {
                     stop = fail_fast;
                     Status::Failed(started.elapsed(), status.code())
+                } else {
+                    restage.extend(prepared.restage);
+                    Status::Passed(started.elapsed())
                 }
             }
         };
@@ -725,8 +830,11 @@ struct Running {
     index: usize,
     child: ProcessTree,
     started: Instant,
-    readers: Vec<std::thread::JoinHandle<Vec<u8>>>,
-    restage: Vec<String>,
+    readers: [std::thread::JoinHandle<Vec<u8>>; 2],
+    prepared: Prepared,
+    left: std::vec::IntoIter<String>,
+    output: Vec<u8>,
+    failure: Option<ExitStatus>,
 }
 
 fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
@@ -743,22 +851,25 @@ fn run_parallel(
     ctx: &Context<'_>,
     plans: Vec<(String, Plan)>,
     fail_fast: bool,
-    restage: &mut Vec<String>,
+    restage: &mut Vec<PathBuf>,
 ) -> Result<Vec<Outcome>> {
     let mut outcomes: Vec<Outcome> = Vec::new();
     let mut running: Vec<Running> = Vec::new();
     for (index, (label, plan)) in plans.into_iter().enumerate() {
         let status = match plan {
             Plan::Skip(reason) => Status::Skipped(reason),
-            Plan::Run(prepared) => {
-                let mut child = spawn(ctx, &prepared, true)?;
-                let readers = vec![drain(child.take_stdout()), drain(child.take_stderr())];
+            Plan::Run(mut prepared) => {
+                let mut left = std::mem::take(&mut prepared.scripts).into_iter();
+                let (child, readers) = captured(ctx, &prepared, &left.next().unwrap_or_default())?;
                 running.push(Running {
                     index,
                     child,
                     started: Instant::now(),
                     readers,
-                    restage: prepared.restage,
+                    prepared,
+                    left,
+                    output: Vec::new(),
+                    failure: None,
                 });
                 Status::NotRun
             }
@@ -773,7 +884,7 @@ fn run_parallel(
     while !running.is_empty() {
         let mut still = Vec::new();
         for mut job in running {
-            let interrupted = INTERRUPTED.load(Ordering::SeqCst);
+            let interrupted = is_interrupted();
             match job.child.try_wait()? {
                 None if (failed && fail_fast) || interrupted => {
                     job.child.kill();
@@ -785,13 +896,28 @@ fn run_parallel(
                 }
                 None => still.push(job),
                 Some(status) => {
-                    let elapsed = job.started.elapsed();
-                    let result = if status.success() {
-                        restage.append(&mut job.restage);
-                        Status::Passed(elapsed)
-                    } else {
+                    if !status.success() {
                         failed = true;
-                        Status::Failed(elapsed, status.code())
+                        _ = job.failure.get_or_insert(status);
+                    }
+                    let next = job.left.next().filter(|_| !(failed && fail_fast));
+                    if let Some(script) = next {
+                        let (child, readers) = captured(ctx, &job.prepared, &script)?;
+                        job.child = child;
+                        let before = std::mem::replace(&mut job.readers, readers);
+                        job.output.extend(before.into_iter().flat_map(read_whole));
+                        still.push(job);
+                        continue;
+                    }
+                    let elapsed = job.started.elapsed();
+                    let is_cut_short = job.left.len() > 0;
+                    let result = match job.failure {
+                        Some(status) => Status::Failed(elapsed, status.code()),
+                        None if is_cut_short => Status::NotRun,
+                        None => {
+                            restage.append(&mut job.prepared.restage);
+                            Status::Passed(elapsed)
+                        }
                     };
                     finish_job(&mut outcomes, job, result);
                 }
@@ -805,39 +931,46 @@ fn run_parallel(
     Ok(outcomes)
 }
 
+fn captured(
+    ctx: &Context<'_>,
+    prepared: &Prepared,
+    script: &str,
+) -> Result<(ProcessTree, [std::thread::JoinHandle<Vec<u8>>; 2])> {
+    let mut child = spawn(ctx, prepared, script, true)?;
+    let readers = [drain(child.take_stdout()), drain(child.take_stderr())];
+    Ok((child, readers))
+}
+
+fn read_whole(reader: std::thread::JoinHandle<Vec<u8>>) -> Vec<u8> {
+    reader.join().unwrap_or_default()
+}
+
 fn finish_job(outcomes: &mut [Outcome], job: Running, status: Status) {
-    let output: Vec<u8> = job
-        .readers
-        .into_iter()
-        .flat_map(|reader| reader.join().unwrap_or_default())
-        .collect();
     if let Some(outcome) = outcomes.get_mut(job.index) {
         outcome.status = status;
-        outcome.output = output;
+        outcome.output = job.output;
+        outcome
+            .output
+            .extend(job.readers.into_iter().flat_map(read_whole));
     }
 }
 
-fn partly_staged(top: &Path, staged: &[String]) -> Result<(Vec<String>, BTreeSet<String>)> {
-    let unstaged: BTreeSet<String> = git::paths(top, &["diff", "--name-only", "-z"])?
+fn partly_staged(top: &Path, staged: &[git::Staged]) -> Result<(Vec<PathBuf>, BTreeSet<PathBuf>)> {
+    let unstaged: BTreeSet<PathBuf> = git::names(top, &["diff", "--name-only", "-z"])?
         .into_iter()
         .collect();
-    let is_folder = |file: &str| {
-        top.join(file)
-            .symlink_metadata()
-            .is_ok_and(|meta| meta.is_dir())
-    };
     let partial = staged
         .iter()
-        .filter(|file| unstaged.contains(*file) && !is_folder(file))
-        .cloned()
+        .filter(|entry| entry.kind != git::Kind::Submodule && unstaged.contains(&entry.path))
+        .map(|entry| entry.path.clone())
         .collect();
     Ok((partial, unstaged))
 }
 
 fn set_aside_unstaged(
     top: &Path,
-    staged: &[String],
-) -> Result<(Option<Unstaged>, BTreeSet<String>)> {
+    staged: &[git::Staged],
+) -> Result<(Option<Unstaged>, BTreeSet<PathBuf>)> {
     let (partial, mut unstaged) = partly_staged(top, staged)?;
     if partial.is_empty() {
         return Ok((None, unstaged));
@@ -847,26 +980,24 @@ fn set_aside_unstaged(
     Ok((Some(aside), unstaged))
 }
 
-fn restage_files(top: &Path, candidates: &[String], dirty: &BTreeSet<String>) -> Result<usize> {
-    let files: Vec<&str> = candidates
+fn restage_files(top: &Path, candidates: &[PathBuf], dirty: &BTreeSet<PathBuf>) -> Result<usize> {
+    let files: BTreeSet<&PathBuf> = candidates
         .iter()
         .filter(|file| !dirty.contains(*file))
-        .map(String::as_str)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
         .collect();
     if files.is_empty() {
         return Ok(0);
     }
-    let mut diff = vec!["diff", "--name-only", "-z", "--"];
-    diff.extend(files.iter().copied());
-    let changed = git::paths(top, &diff)?;
-    if changed.is_empty() {
-        return Ok(0);
+    let files: Vec<&OsStr> = files.iter().map(|file| file.as_os_str()).collect();
+    let mut changed = Vec::new();
+    for part in git::batches(&files, git::LONGEST_COMMAND) {
+        let diff = ["diff", "--name-only", "-z", "--"].map(OsStr::new);
+        changed.extend(git::names(top, &[&diff[..], part].concat())?);
     }
-    let mut add = vec!["add", "--"];
-    add.extend(changed.iter().map(String::as_str));
-    drop(git::output(top, &add)?);
+    git::add(top, None, &changed)?;
+    if let Some(index) = git::index_behind_a_partial_commit() {
+        git::add(top, Some(&index), &changed)?;
+    }
     Ok(changed.len())
 }
 
@@ -963,7 +1094,8 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
         all_files: options.all_files,
     };
     let leftover = unstaged::dir(&top)?;
-    if leftover.exists() {
+    let is_within_a_hook = std::env::var_os("RASP_HOOK").is_some() && options.hook != "pre-commit";
+    if !is_within_a_hook && leftover.exists() {
         bail!(
             "a previous hook run was stopped and left your unstaged files in {}; move them back to their places and delete the folder",
             leftover.display()
@@ -985,6 +1117,31 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     run_commands(&ctx, hook, skipping.as_ref(), problems, style)
 }
 
+fn is_interrupted() -> bool {
+    INTERRUPTED.load(Ordering::SeqCst)
+}
+
+#[cfg(unix)]
+fn notice_interrupts() {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+    let ignored = crate::child::ignored_signals();
+    for signal in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
+        if ignored >> (signal - 1) & 1 == 0 {
+            drop(signal_hook::flag::register(
+                signal,
+                Arc::clone(&INTERRUPTED),
+            ));
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn notice_interrupts() {
+    drop(ctrlc::set_handler(|| {
+        INTERRUPTED.store(true, Ordering::SeqCst);
+    }));
+}
+
 fn run_commands(
     ctx: &Context<'_>,
     hook: &HookConfig,
@@ -1001,7 +1158,7 @@ fn run_commands(
     let stage_fixed = hook.stage_fixed.unwrap_or(pre_commit) && !ctx.all_files;
     let sets_aside = pre_commit && hook.stash_unstaged.unwrap_or(true);
     if sets_aside && hook.commands.iter().any(|c| !c.shebang.is_empty()) {
-        let staged = ctx.staged(&mut lists)?;
+        let staged = ctx.entries(&mut lists)?;
         lists.set_aside = partly_staged(ctx.top, &staged)?.0.into_iter().collect();
     }
     let mut plans = Vec::new();
@@ -1011,9 +1168,7 @@ fn run_commands(
         plans.push((label, plan));
     }
     let any_runs = plans.iter().any(|(_, plan)| matches!(plan, Plan::Run(_)));
-    drop(ctrlc::set_handler(|| {
-        INTERRUPTED.store(true, Ordering::SeqCst);
-    }));
+    notice_interrupts();
     writeln!(
         std::io::stderr(),
         "{} {}",
@@ -1021,10 +1176,10 @@ fn run_commands(
         style.bold(ctx.hook)
     )?;
     let (aside, dirty) = if sets_aside && any_runs {
-        let staged = ctx.staged(&mut lists)?;
+        let staged = ctx.entries(&mut lists)?;
         set_aside_unstaged(ctx.top, &staged)?
     } else if stage_fixed {
-        let dirty = git::paths(ctx.top, &["diff", "--name-only", "-z"])?
+        let dirty = git::names(ctx.top, &["diff", "--name-only", "-z"])?
             .into_iter()
             .collect();
         (None, dirty)
@@ -1038,11 +1193,13 @@ fn run_commands(
     } else {
         run_sequential(ctx, plans, fail_fast, style, &mut restage)
     };
-    let failed = outcomes.as_ref().map_or(true, |outcomes| {
-        outcomes
-            .iter()
-            .any(|o| matches!(o.status, Status::Failed(..)))
-    });
+    let interrupted = is_interrupted();
+    let failed = interrupted
+        || outcomes.as_ref().map_or(true, |outcomes| {
+            outcomes
+                .iter()
+                .any(|o| matches!(o.status, Status::Failed(..)))
+        });
     let restaged = if failed {
         Ok(0)
     } else {
@@ -1074,6 +1231,14 @@ fn run_commands(
     let is_back = back.apart.is_empty() && back.others.is_empty() && back.failed.is_empty();
     let (outcomes, restaged) = (outcomes?, restaged?);
     report(&outcomes, restaged, started.elapsed(), style)?;
+    if interrupted {
+        writeln!(
+            std::io::stderr(),
+            "{} the {} hook was interrupted, so it did not pass",
+            style.red("error:"),
+            ctx.hook
+        )?;
+    }
     Ok(if failed || !is_back || problems > 0 {
         ExitCode::from(1)
     } else {
