@@ -643,6 +643,9 @@ impl Reader<'_> {
         let settings = commands::settings(&env.known);
         for install in &mut built.installs {
             install.env.clone_from(&settings);
+            install
+                .env
+                .extend(commands::read_by_a_gemfile(self.root, install, &env.known));
         }
         let name = yaml::text(job, "name").and_then(|name| expr::fill(&name, scope).ok());
         Ok(Job {

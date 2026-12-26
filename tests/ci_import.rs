@@ -3029,3 +3029,21 @@ fn a_job_that_works_in_a_folder_of_another_checkout_is_not_in_the_pipeline() {
     let config = read(root, "rasp.toml");
     assert!(config.contains("tasks = [\"beside\"]"), "{config}\n{said}");
 }
+
+#[test]
+fn an_install_gets_the_variables_that_its_gemfile_reads() {
+    let dir = project(".");
+    let root = dir.path();
+    let gemfile = "source 'https://rubygems.org'\ngem 'rack', ENV['rack'].to_s\ngem 'puma' if ENV.fetch(\"SERVER\", nil)\n";
+    write(root, "Gemfile", gemfile);
+    write(root, "Rakefile", "task :default\n");
+    let file = "on: push\njobs:\n  spec:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        rack: ['3.0.0', '3.1.0']\n    env:\n      rack: ${{ matrix.rack }}\n      OTHER: thing\n    steps:\n      - uses: actions/checkout@v4\n      - uses: ruby/setup-ruby@v1\n        with:\n          bundler-cache: true\n      - run: bundle exec rake\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    let config = read(root, "rasp.toml");
+    assert!(
+        said.contains("each installs its own when it runs"),
+        "{said}\n{config}"
+    );
+    assert_eq!(config.matches("bundle install").count(), 4, "{config}");
+}
