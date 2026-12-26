@@ -421,7 +421,8 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     for line in notes.iter().chain(&removed).chain(&kept) {
         writeln!(out, "{line}")?;
     }
-    if !remove_sources {
+    let can_remove = |source: &Source| source.removal.is_some() && source.complete();
+    if !remove_sources && sources.iter().any(can_remove) {
         writeln!(
             out,
             "rerun with --remove-sources to delete the old configs that were fully imported"

@@ -366,6 +366,20 @@ fn package_json_keeps_its_layout_and_its_numbers() {
 }
 
 #[test]
+fn deleting_the_old_configs_is_offered_only_when_one_can_go() {
+    let hint = "rerun with --remove-sources";
+    let partly = Repo::new(&[(
+        ".eslintrc.json",
+        r#"{ "rules": { "no-debugger": "error", "indent": "error" } }"#,
+    )]);
+    let out = partly.rasp(&["config", "migrate"]);
+    assert!(!out.contains(hint), "{out}");
+    let whole = Repo::new(&[(".eslintrc.json", r#"{ "rules": { "no-debugger": 2 } }"#)]);
+    let out = whole.rasp(&["config", "migrate"]);
+    assert!(out.contains(hint), "{out}");
+}
+
+#[test]
 fn the_lint_rules_of_biome_are_named_as_not_imported() {
     for (config, is_named) in [
         ("{ \"linter\": { \"rules\": {} } }\n", true),
