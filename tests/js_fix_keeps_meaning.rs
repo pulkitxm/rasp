@@ -171,6 +171,22 @@ fn a_var_with_a_value_in_a_for_in_loop_stays() {
 }
 
 #[test]
+fn a_fix_does_not_delete_a_comment_with_the_code() {
+    let source = "export const a = (x, y) => {
+  switch (x) {
+    /* the first */ case 1: /* the only one */
+      return [...[y /* a reason */]];
+  }
+  return { ...(x /* may be missing */ || {}) };
+};
+";
+    let fixed = fixed(source);
+    for comment in ["the first", "the only one", "a reason", "may be missing"] {
+        assert!(fixed.contains(comment), "{comment}: {fixed}");
+    }
+}
+
+#[test]
 fn a_text_that_is_no_encoding_argument_keeps_its_letters() {
     let rule = "unicorn/text-encoding-identifier-case";
     let source = "export const a = <p>UTF-8</p>;
