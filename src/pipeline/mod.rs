@@ -6,6 +6,7 @@ pub(crate) mod init;
 mod report;
 mod setup;
 mod steady;
+mod step;
 
 pub(crate) use exec::{Rebase, parse_lint, resolve_links};
 pub(crate) use steady::stdout;
@@ -150,13 +151,21 @@ impl Loaded {
     }
 }
 
+fn up_to_repository(folder: &Path) -> impl Iterator<Item = &Path> {
+    let mut is_past = false;
+    folder.ancestors().take_while(move |dir| {
+        let is_wanted = !is_past;
+        is_past |= dir.join(".git").exists();
+        is_wanted
+    })
+}
+
 pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
     let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
-    let config_text = crate::config::FILE_NAMES
-        .iter()
-        .map(|name| root.join(name))
+    let config_text = up_to_repository(&root)
+        .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)))
         .chain(config.map(Path::to_path_buf))
         .filter_map(|path| std::fs::read_to_string(path).ok())
         .collect::<Vec<_>>()
@@ -203,22 +212,32 @@ impl RunOptions {
     }
 }
 
-fn resolve_base(root: &Path, base: &str) -> Result<String> {
+fn parsed(root: &Path, args: &[&str]) -> Option<String> {
     let top = git_toplevel(root).unwrap_or_else(|_| root.to_path_buf());
-    let revisions = |args: &[&str]| {
-        crate::hooks::git::output(&top, &[&["rev-parse"], args].concat())
-            .ok()
-            .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
-            .filter(|found| !found.is_empty())
-    };
-    if let Some(commit) = revisions(&["--verify", "-q", &format!("{base}^{{commit}}")]) {
+    crate::hooks::git::output(&top, &[&["rev-parse"], args].concat())
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+        .filter(|found| !found.is_empty())
+}
+
+fn commit_of(root: &Path, name: &str) -> Option<String> {
+    parsed(root, &["--verify", "-q", &format!("{name}^{{commit}}")])
+}
+
+fn commits_of_range(root: &Path, range: &str) -> Option<String> {
+    parsed(root, &["--revs-only", range])
+}
+
+fn resolve_base(root: &Path, base: &str) -> Result<String> {
+    if let Some(commit) = commit_of(root, base) {
         return Ok(commit);
     }
+    let top = git_toplevel(root).unwrap_or_else(|_| root.to_path_buf());
     drop(
         crate::selection::touched(&top, base)
             .with_context(|| format!("cannot tell what changed since `{base}`"))?,
     );
-    Ok(revisions(&["--revs-only", base]).unwrap_or_else(|| base.to_owned()))
+    Ok(commits_of_range(root, base).unwrap_or_else(|| base.to_owned()))
 }
 
 fn inputs_for(node: &Node) -> Option<Vec<String>> {
@@ -230,6 +249,7 @@ fn inputs_for(node: &Node) -> Option<Vec<String>> {
     }
     match (&node.spec.inputs, node.spec.step, &node.spec.run) {
         (Some(inputs), _, _) => Some(inputs.clone()),
+        (None, Some(Step::Audit), None) if node.spec.cache != Some(true) => None,
         (None, Some(_), None) => Some(vec!["**".to_owned()]),
         (None, None, None) => Some(Vec::new()),
         (None, _, Some(_)) => (node.spec.cache == Some(true)).then(|| vec!["**".to_owned()]),
@@ -265,6 +285,56 @@ struct Keyring<'a> {
     base: Option<&'a String>,
 }
 
+fn shared_by_packages(graph: &Graph, node: &Node, hashes: &mut Hashes) -> Result<Option<String>> {
+    let Some(root) = node.package.as_ref().and(graph.workspace.as_deref()) else {
+        return Ok(None);
+    };
+    let shared = Hashed {
+        dir: root.to_path_buf(),
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+    };
+    if let Some(known) = hashes.get(&shared) {
+        return Ok(Some(known.0.clone()));
+    }
+    let hash = cache::hash_files(&crate::workspaces::global_files(root))?;
+    drop(hashes.insert(shared, Arc::new((hash.clone(), Vec::new()))));
+    Ok(Some(hash))
+}
+
+fn hashed(wanted: Hashed, hashes: &mut Hashes) -> Result<Arc<(String, Vec<String>)>> {
+    if let Some(known) = hashes.get(&wanted) {
+        return Ok(Arc::clone(known));
+    }
+    let hash = cache::hash_inputs(&wanted.dir, &wanted.inputs, &wanted.outputs)?;
+    let hash = Arc::new(hash);
+    drop(hashes.insert(wanted, Arc::clone(&hash)));
+    Ok(hash)
+}
+
+fn around_step(
+    node: &Node,
+    step: Step,
+    loaded: &Loaded,
+    hashes: &mut Hashes,
+) -> Result<Vec<String>> {
+    let mut parts = step::surroundings(node, step, loaded)?;
+    let is_below = node.dir != loaded.root && node.spec.inputs.is_none();
+    if is_below && step::reads_the_project(step) {
+        let mut inputs = vec!["**".to_owned()];
+        if step::has_signs(step) {
+            inputs.push(format!("!**/{}*", step::SIGN));
+        }
+        let project = Hashed {
+            dir: loaded.root.clone(),
+            inputs,
+            outputs: node.spec.outputs.clone(),
+        };
+        parts.push(hashed(project, hashes)?.0.clone());
+    }
+    Ok(parts)
+}
+
 fn node_key(
     ring: Keyring<'_>,
     index: usize,
@@ -274,9 +344,13 @@ fn node_key(
     let Some(node) = ring.graph.nodes.get(index) else {
         return Ok(None);
     };
-    let Some(inputs) = inputs_for(node) else {
+    let Some(mut inputs) = inputs_for(node) else {
         return Ok(None);
     };
+    let step = node.spec.step.filter(|_| node.spec.run.is_none());
+    if step.is_some() && step::is_outside_the_files(node) {
+        return Ok(None);
+    }
     let dep_keys: Option<Vec<String>> = node
         .deps
         .iter()
@@ -285,40 +359,39 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
+    if let Some(why) = cache::why_never(&node.spec) {
+        return Err(std::io::Error::other(why).into());
+    }
     let content = if inputs.is_empty() {
         Arc::default()
     } else {
+        inputs.extend(step.map_or_default(|_| step::named(node)));
         let wanted = Hashed {
             dir: node.dir.clone(),
             inputs,
             outputs: node.spec.outputs.clone(),
         };
-        if let Some(known) = hashes.get(&wanted) {
-            Arc::clone(known)
-        } else {
-            let hash = cache::hash_inputs(&node.dir, &wanted.inputs, &wanted.outputs)?;
-            let hash = Arc::new(hash);
-            drop(hashes.insert(wanted, Arc::clone(&hash)));
-            hash
-        }
+        hashed(wanted, hashes)?
     };
     let (inputs_hash, files) = &*content;
-    let reads_sql = matches!(node.spec.step, Some(Step::Lint | Step::Fmt));
+    let reads_sql = node.spec.step.is_some_and(step::has_signs);
     let signs = reads_sql
         .then(|| crate::tools::signs_of_sql_dialects(&node.dir, files))
         .flatten();
+    let around = step
+        .map(|step| around_step(node, step, ring.loaded, hashes))
+        .transpose()?;
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
         inputs: inputs_hash.clone(),
         config: ring.loaded.config_text.clone(),
-        extra: ring
-            .base
-            .filter(|_| node.follows_affected())
-            .into_iter()
-            .cloned()
+        extra: std::iter::once(relative_dir(&ring.loaded.root, &node.dir))
+            .chain(shared_by_packages(ring.graph, node, hashes)?)
+            .chain(ring.base.filter(|_| node.follows_affected()).cloned())
             .chain(ring.loaded.is_strict.then(|| "strict".to_owned()))
             .chain(signs)
+            .chain(around.into_iter().flatten())
             .collect(),
     })?))
 }
@@ -1051,6 +1124,8 @@ impl Scheduler<'_> {
                 log: finished.log.clone(),
                 diagnostics: finished.diagnostics.clone(),
                 outputs: Vec::new(),
+                links: BTreeMap::new(),
+                empty_folders: Vec::new(),
                 skipped: finished.skipped,
                 folder: None,
             };
