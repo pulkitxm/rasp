@@ -582,7 +582,6 @@ class RunTest(unittest.TestCase):
         import contextlib
         import io
         import json
-        import subprocess
         import tempfile
         from pathlib import Path
         from types import SimpleNamespace
