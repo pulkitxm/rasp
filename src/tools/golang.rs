@@ -492,6 +492,9 @@ fn lint_module(
         }
     };
     if vetted.has_no_packages && sources.is_empty() {
+        if needs_modules(module.dir) {
+            check_tidy(module, root, manifest, linted);
+        }
         return;
     }
     let is_left = sources.iter().any(|file| vetted.why_left(file).is_some());
@@ -574,6 +577,12 @@ fn lint_module(
         ));
     }
     check_tidy(module, root, manifest, linted);
+}
+
+fn needs_modules(module: &Path) -> bool {
+    module.join("go.sum").exists()
+        || std::fs::read_to_string(module.join("go.mod"))
+            .is_ok_and(|text| text.lines().any(|line| line.starts_with("require")))
 }
 
 fn check_tidy(

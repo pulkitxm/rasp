@@ -1101,6 +1101,25 @@ fn a_folder_that_go_refuses_is_not_taken_for_another_of_that_name() {
     assert_eq!(report.code, Some(2));
 }
 
+#[test]
+fn a_module_without_packages_is_still_checked_for_tidiness() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let cache = empty();
+    let env: [(&str, &Path); 2] = [("RASP_GO", &go), ("GOMODCACHE", cache.path())];
+    let tidy = "module example.com/tools\n\ngo 1.21\n";
+    let project = Project::new(&[("tools/go.mod", tidy)]);
+    let report = project.lint(&env);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+    let stale = "example.com/gone v1.0.0 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n";
+    std::fs::write(project.root().join("tools/go.sum"), stale).unwrap();
+    let report = project.lint(&env);
+    assert_eq!(report.rules, ["tools/go.mod:1 gomod/tidy"]);
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_go_whose_list_knows_no_fields_still_tells_which_files_are_built() {
