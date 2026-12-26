@@ -57,6 +57,16 @@ pub(crate) fn save(
     contents: impl Into<Vec<u8>>,
     unwritten: &Unwritten,
 ) -> io::Result<()> {
-    crate::linked::update(path, read.as_ref(), contents, unwritten)
+    save_and(path, read, contents, unwritten, || {})
+}
+
+pub(crate) fn save_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl Into<Vec<u8>>,
+    unwritten: &Unwritten,
+    written: impl FnOnce(),
+) -> io::Result<()> {
+    crate::linked::update_and(path, read.as_ref(), contents, unwritten, written)
         .inspect_err(|error| unsaved(path, error))
 }

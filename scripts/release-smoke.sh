@@ -121,7 +121,20 @@ expect "loc counts" 0 $? "JavaScript" "Python" "Markdown"
 run licenses
 expect "licenses prints the notices" 0 $? "Copyright (c) 2026 Pulkit" "Third-party software in rasp" "The Go Authors" "the Dart project authors" "Buf Technologies, Inc."
 
-checks=9
+{
+  echo "[limits]"
+  echo "memory = 1"
+} >rasp.toml
+awk 'BEGIN { for (at = 0; at < 20000; at++) print "val a=1" }' >Large.kt
+printf 'fun  main( ){println("a")}\n' >Main.kt
+
+run fmt --check .
+expect "fmt --check fails over a limit" 2 $? "Large.kt" "more than 1 MiB of memory"
+
+run lint .
+expect "lint fails over a limit" 2 $? "Large.kt" "more than 1 MiB of memory"
+
+checks=11
 if [[ "$archive" == *-linux-musl.* ]]; then
   checks=$((checks + 1))
   readelf -h -r "$binary" >"$out" 2>&1

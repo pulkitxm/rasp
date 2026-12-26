@@ -93,12 +93,16 @@ fn modules_are_found_as_cargo_fmt_finds_them() {
         ("}{", none, none),
         ("", none, none),
     ] {
-        let modules = declared_modules(text);
+        let modules = declared_modules(text).unwrap();
         assert_eq!(shown(modules.skipped), skipped, "{text}");
         assert_eq!(shown(modules.formatted), formatted, "{text}");
         assert!(!modules.opts_out, "{text}");
     }
-    assert!(declared_modules("//! Text.\n#![rustfmt::skip]\nmod a;\n").opts_out);
+    assert!(
+        declared_modules("//! Text.\n#![rustfmt::skip]\nmod a;\n")
+            .unwrap()
+            .opts_out
+    );
 }
 
 #[test]
@@ -109,5 +113,5 @@ fn endless_nesting_never_crashes() {
         "mod b {".repeat(depth),
         "}".repeat(depth)
     );
-    assert_eq!(shown(declared_modules(&text).skipped), ["a"]);
+    assert_eq!(shown(declared_modules(&text).unwrap().skipped), ["a"]);
 }

@@ -104,6 +104,14 @@ fn a_very_long_script_for_another_shell_keeps_shellcheck_on() {
         ),
         (workflow(PYTHON, "", "", "print(1)"), true),
         (workflow(bash, nested, "", "print(1)"), false),
+        (
+            workflow("", "", "", "print(1)").replace("ubuntu-latest", "windows-latest"),
+            false,
+        ),
+        (
+            workflow("", "", "", "print(1)").replace("ubuntu-latest", "[self-hosted, Windows]"),
+            false,
+        ),
     ] {
         let report = lint(&[("a.yml", &text)]);
         assert_eq!(

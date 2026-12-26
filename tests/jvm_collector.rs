@@ -16,6 +16,13 @@ echo 'Starting audit...'
 echo 'Audit done.'
 "#;
 
+const OWN_CHECK: &str = r#"<module name="Checker">
+  <module name="TreeWalker">
+    <module name="org.example.OwnCheck"/>
+  </module>
+</module>
+"#;
+
 fn checkstyle_run(picked: &str) -> String {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -24,6 +31,7 @@ fn checkstyle_run(picked: &str) -> String {
     };
     std::fs::create_dir_all(dir.path().join(".git")).unwrap_or_else(|error| panic!("{error}"));
     write(&dir.path().join("A.java"), "class A {}\n");
+    write(&dir.path().join("checkstyle.xml"), OWN_CHECK);
     let java = tools.path().join("java");
     write(&java, FAKE_JAVA);
     std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755))

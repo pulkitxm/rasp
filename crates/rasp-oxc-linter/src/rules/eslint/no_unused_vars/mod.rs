@@ -1,4 +1,5 @@
 mod allowed;
+mod answers;
 mod binding_pattern;
 mod diagnostic;
 mod fixers;
@@ -29,6 +30,7 @@ use crate::{
     utils::declarator_initializes,
 };
 use allowed::FunctionParameterKind;
+use answers::DeclarationAnswers;
 use ignored::IgnoreReason;
 use options::{IgnorePattern, NoUnusedVarsFixMode, NoUnusedVarsOptions};
 use symbol::Symbol;
@@ -231,15 +233,18 @@ impl Rule for NoUnusedVars {
     }
 
     fn run_once(&self, ctx: &LintContext) {
-        let precomputed_exported_names = Symbol::collect_exported_local_names(ctx.module_record());
+        let answers = DeclarationAnswers::new(
+            ctx.scoping(),
+            Symbol::collect_exported_local_names(ctx.module_record()),
+        );
 
         for symbol in ctx.scoping().symbol_ids() {
-            let symbol = Symbol::new(ctx, ctx.module_record(), symbol);
+            let symbol = Symbol::new(ctx, symbol);
             if Self::should_skip_symbol(&symbol) {
                 continue;
             }
 
-            self.run_on_symbol_internal(&symbol, ctx, &precomputed_exported_names);
+            self.run_on_symbol_internal(&symbol, ctx, &answers);
         }
     }
 
@@ -260,7 +265,7 @@ impl NoUnusedVars {
         &self,
         symbol: &Symbol<'_, 'a>,
         ctx: &LintContext<'a>,
-        exported_names: &rustc_hash::FxHashSet<&str>,
+        answers: &DeclarationAnswers<'_>,
     ) {
         if self.vars.is_local() && symbol.is_in_global_scope() {
             return;
@@ -286,7 +291,7 @@ impl NoUnusedVars {
             None => {}
         }
 
-        if symbol.is_exported(exported_names) || symbol.has_usages(self) {
+        if symbol.is_exported(answers.exported_names()) || symbol.has_usages(self) {
             return;
         }
 
@@ -307,7 +312,13 @@ impl NoUnusedVars {
 
                 if let Some(declaration) = declaration {
                     Self::report_with_fix_mode(self.fix.imports, ctx, diagnostic, |fixer| {
-                        self.remove_unused_import_declaration(fixer, ctx, symbol, declaration)
+                        self.remove_unused_import_declaration(
+                            fixer,
+                            ctx,
+                            symbol,
+                            declaration,
+                            answers,
+                        )
                     });
                 } else {
                     ctx.diagnostic(diagnostic);
@@ -332,20 +343,26 @@ impl NoUnusedVars {
                 Self::report_with_fix_mode(self.fix.variables, ctx, report, |fixer| {
                     // In `catch (e) { var e = 1 }`, the declarator initializes the catch
                     // parameter. Removing or renaming it would change that binding's value.
-                    if !declarator_initializes(decl, symbol.id()) {
+                    if !declarator_initializes(decl, symbol.id(), symbol.span()) {
                         return fixer.noop();
                     }
                     // NOTE: suggestions produced by this fixer are all flagged
                     // as dangerous
-                    self.rename_or_remove_var_declaration(fixer, symbol, decl, declaration.id())
+                    self.rename_or_remove_var_declaration(
+                        fixer,
+                        symbol,
+                        decl,
+                        declaration.id(),
+                        answers,
+                    )
                 });
             }
             AstKind::FormalParameter(param) => {
                 if self.is_allowed_argument(
                     ctx.semantic(),
-                    ctx.module_record(),
                     symbol,
                     &FunctionParameterKind::Normal(param),
+                    answers,
                 ) {
                     return;
                 }
@@ -358,15 +375,15 @@ impl NoUnusedVars {
                         symbol.is_used_in_return_type_predicate()
                             || symbol.has_reference_used_as_type_query(),
                     ),
-                    |fixer| self.rename_unused_function_parameter(fixer, symbol, param),
+                    |fixer| self.rename_unused_function_parameter(fixer, symbol, param, answers),
                 );
             }
             AstKind::FormalParameterRest(param) => {
                 if self.is_allowed_argument(
                     ctx.semantic(),
-                    ctx.module_record(),
                     symbol,
                     &FunctionParameterKind::Rest(param),
+                    answers,
                 ) {
                     return;
                 }

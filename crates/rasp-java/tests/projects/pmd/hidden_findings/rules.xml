@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<ruleset name="hidden" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>hidden</description>
+  <rule ref="category/java/documentation.xml/CommentRequired">
+    <properties>
+      <property name="violationSuppressXPath" value="//ClassDeclaration[@SimpleName='First']"/>
+      <property name="methodWithOverrideCommentRequirement" value="Ignored"/>
+      <property name="fieldCommentRequirement" value="Ignored"/>
+      <property name="publicMethodCommentRequirement" value="Ignored"/>
+    </properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/ShortMethodName">
+    <properties><property name="violationSuppressXPath" value="//MethodDeclaration[@Name='bb'] | //EnumDeclaration"/></properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/ShortVariable">
+    <properties><property name="violationSuppressXPath" value="//MethodDeclaration[@Name='bb']"/></properties>
+  </rule>
+  <rule ref="category/java/bestpractices.xml/UnusedPrivateField" message="It isn''t used, 'really'">
+    <properties><property name="violationSuppressRegex" value=".*(isn't).*"/></properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/GenericsNaming"/>
+  <rule ref="category/java/codestyle.xml/TypeParameterNamingConventions"/>
+  <rule ref="category/java/bestpractices.xml/UnusedLocalVariable"/>
+  <rule ref="category/java/bestpractices.xml/UnnecessaryWarningSuppression"/>
+</ruleset>

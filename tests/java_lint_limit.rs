@@ -91,6 +91,23 @@ done
 echo "</checkstyle>"
 "#;
 
+const OWN_CHECK: &str = r#"<module name="Checker">
+  <module name="TreeWalker">
+    <module name="org.example.OwnCheck"/>
+  </module>
+</module>
+"#;
+
+const OWN_RULES: &str = "[lint.java]\nengine = \"pmd\"\nconfig = \"rules.xml\"\n";
+
+const OWN_RULE: &str = r#"<ruleset name="own">
+  <description>Own</description>
+  <rule name="Own" language="java" message="Own" class="org.example.OwnRule">
+    <description>Own</description>
+  </rule>
+</ruleset>
+"#;
+
 fn fake_java(dir: &Path) -> PathBuf {
     let path = dir.join("java");
     std::fs::write(&path, JAVA).unwrap();
@@ -122,6 +139,8 @@ fn lint_with(config: &str, files: &[(&str, &str)]) -> (serde_json::Value, String
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+    std::fs::write(dir.path().join("checkstyle.xml"), OWN_CHECK).unwrap();
+    std::fs::write(dir.path().join("rules.xml"), OWN_RULE).unwrap();
     for (rel, text) in files {
         std::fs::write(dir.path().join(rel), text).unwrap();
     }
@@ -307,7 +326,7 @@ fn an_exception_beside_a_finished_audit_costs_no_finding() {
 #[test]
 fn a_file_that_ends_pmd_is_not_called_clean() {
     let (value, _) = lint_with(
-        "[lint.java]\nengine = \"pmd\"\n",
+        OWN_RULES,
         &[
             ("A.java", "class A {}\n"),
             ("Bad.java", "class {}\n"),
@@ -327,7 +346,7 @@ fn a_file_that_ends_pmd_is_not_called_clean() {
 #[test]
 fn a_rule_that_fails_on_every_file_does_not_hide_which_file_ends_pmd() {
     let (value, _) = lint_with(
-        "[lint.java]\nengine = \"pmd\"\n",
+        OWN_RULES,
         &[
             ("A.java", "class A {}\n"),
             ("Strict.java", "class Strict {}\n"),
@@ -354,7 +373,7 @@ fn a_rule_that_fails_on_every_file_does_not_hide_which_file_ends_pmd() {
 fn a_file_that_pmd_reports_as_broken_is_a_finding_and_no_crash() {
     for (name, started) in [("Quoted.java", 4), ("Logged.java", 1)] {
         let (value, runs) = lint_with(
-            "[lint.java]\nengine = \"pmd\"\n",
+            OWN_RULES,
             &[("A.java", "class A {}\n"), (name, "class B {}\n")],
         );
         assert_eq!(linted(&value), [name], "{value}");

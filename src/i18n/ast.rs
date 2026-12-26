@@ -647,6 +647,14 @@ pub(crate) fn scan_blocks(
     let index = LineIndex::new(text);
     let mut found = Vec::new();
     for block in blocks {
+        let jsx = block.source_type.is_jsx();
+        if let Some(reason) = crate::nesting::script_too_deep(block.source.as_bytes(), jsx) {
+            crate::skipped::warn(
+                std::path::Path::new(rel),
+                &format!("{rel} is {reason}, so its keys are searched as plain text"),
+            );
+            return None;
+        }
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, block.source, block.source_type).parse();
         if !parsed.diagnostics.is_empty() && parsed.program.body.is_empty() {

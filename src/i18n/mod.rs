@@ -5,6 +5,7 @@ pub(crate) mod config;
 pub(crate) mod discover;
 pub(crate) mod extract;
 pub(crate) mod formats;
+mod locate;
 pub(crate) mod message;
 pub(crate) mod plural;
 pub(crate) mod split;
@@ -24,6 +25,8 @@ use check::LoadedBundle;
 use crate::diagnostic::Severity;
 use crate::output::{self, Format};
 use crate::style::Style;
+
+const ENGINE: &str = "the i18n check";
 
 pub(crate) use check::rule_summary;
 

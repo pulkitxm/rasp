@@ -12,7 +12,7 @@ use ignore::gitignore::GitignoreBuilder;
 use rasp_rustfmt::{Channel, Config};
 
 use super::rust::is_rust;
-use super::rust_scope::{Scope, normal};
+use super::rust_scope::{MODULES, Scope, normal};
 
 static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
 
@@ -391,7 +391,10 @@ impl Project {
         })
     }
 
-    fn scope(&self, files: &[&PathBuf]) -> Scope {
+    fn scope(&self, files: &[&PathBuf]) -> Result<Scope> {
+        if rasp_crash::crashes_of(MODULES) > 0 {
+            return Ok(Scope::default());
+        }
         let folders: BTreeSet<&Path> = files.iter().filter_map(|file| file.parent()).collect();
         let packages: BTreeMap<PathBuf, Rc<toml::Table>> = folders
             .into_iter()
@@ -462,6 +465,7 @@ pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
         .ok()?;
     let mut groups: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     for folder in folders {
+        let _reading = rasp_crash::reading(super::Formatter::Rustfmt.name(), &folder);
         let settings = match project.settings(&folder) {
             Ok(settings) => {
                 if let Ok(config) = settings.config() {
@@ -479,24 +483,39 @@ pub(crate) fn identity(files: &[PathBuf]) -> Option<String> {
     })
 }
 
-pub(crate) fn leaves_out(path: &Path) -> bool {
-    std::path::absolute(path).is_ok_and(|path| Project::default().scope(&[&path]).leaves_out(&path))
+pub(crate) fn leaves_out(path: &Path) -> Result<bool> {
+    let Ok(path) = std::path::absolute(path) else {
+        return Ok(false);
+    };
+    Ok(Project::default().scope(&[&path])?.leaves_out(&path))
 }
 
-pub(crate) fn is_left_out(path: &Path) -> bool {
-    is_rust(&path.to_string_lossy()) && (leaves_out(path) || is_opted_out(path))
+pub(crate) fn unknown_modules(root: &Path) -> Option<String> {
+    let crash = rasp_crash::crashes()
+        .iter()
+        .find(|crash| crash.engine == MODULES)?;
+    rasp_crash::tell(MODULES, &crash.path);
+    Some(format!(
+        "rasp cannot tell which Rust files to leave alone, because {MODULES} crashed on {}: {}",
+        crate::engine::relative(root, &crash.path),
+        crash.reason
+    ))
 }
 
-pub(crate) fn in_scope(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+pub(crate) fn is_left_out(path: &Path) -> Result<bool> {
+    Ok(is_rust(&path.to_string_lossy()) && (leaves_out(path)? || is_opted_out(path)))
+}
+
+pub(crate) fn in_scope(files: Vec<PathBuf>) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
     let rust: BTreeMap<PathBuf, PathBuf> = files
         .iter()
         .filter(|file| is_rust(&file.to_string_lossy()))
         .filter_map(|file| Some((file.clone(), std::path::absolute(file).ok()?)))
         .collect();
-    let scope = Project::default().scope(&rust.values().collect::<Vec<_>>());
-    files
+    let scope = Project::default().scope(&rust.values().collect::<Vec<_>>())?;
+    Ok(files
         .into_iter()
-        .partition(|file| !rust.get(file).is_some_and(|file| scope.leaves_out(file)))
+        .partition(|file| !rust.get(file).is_some_and(|file| scope.leaves_out(file))))
 }
 
 fn ignored(config: &Config, source: &Path, path: &Path) -> Result<bool> {

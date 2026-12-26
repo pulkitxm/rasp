@@ -1,0 +1,29 @@
+6 48 6 60 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+9 21 9 26 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+12 7 12 19 UnusedReturnValue 3 Result of 'java.lang.Object.hashCode()' is ignored.
+17 23 17 26 UnusedLocalVariable 3 Avoid unused local variables such as 'fis'.
+19 5 19 17 UnusedReturnValue 3 Result of 'java.lang.Object.hashCode()' is ignored.
+23 21 23 26 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+26 7 26 19 UnusedReturnValue 3 Result of 'java.lang.Object.hashCode()' is ignored.
+37 29 37 41 ReturnEmptyCollectionRatherThanNull 1 Return an empty collection rather than null.
+40 21 40 26 UnusedLocalVariable 3 Avoid unused local variables such as 'one'.
+41 21 41 26 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+41 21 41 26 UnusedLocalVariable 3 Avoid unused local variables such as 'two'.
+42 21 42 28 UnusedLocalVariable 3 Avoid unused local variables such as 'three'.
+43 23 43 29 UnusedLocalVariable 3 Avoid unused local variables such as 'four'.
+44 21 44 29 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+44 21 44 29 UnusedLocalVariable 3 Avoid unused local variables such as 'five'.
+45 21 45 24 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+45 21 45 24 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+45 21 45 24 UnusedLocalVariable 3 Avoid unused local variables such as 'six'.
+45 34 45 41 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+45 34 45 41 UnusedLocalVariable 3 Avoid unused local variables such as 'seven'.
+47 26 47 32 UnusedLocalVariable 3 Avoid unused local variables such as 'nine'.
+48 15 48 20 CloseResource 3 Ensure that resources like this Closeable object are closed after use
+48 15 48 20 UnusedLocalVariable 3 Avoid unused local variables such as 'ten'.
+49 15 49 23 CloseResource 3 Ensure that resources like this Closeable object are closed after use
+49 15 49 23 UnusedLocalVariable 3 Avoid unused local variables such as 'eleven'.
+50 5 50 20 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+51 26 51 34 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+52 7 52 23 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+62 24 62 26 UncommentedEmptyMethodBody 3 Document empty method body

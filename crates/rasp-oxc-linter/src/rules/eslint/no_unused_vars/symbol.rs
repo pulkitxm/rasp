@@ -1,4 +1,4 @@
-use std::{fmt, iter};
+use std::{fmt, iter, ops::Range};
 
 use rustc_hash::FxHashSet;
 
@@ -14,12 +14,11 @@ use oxc_semantic::{
 };
 use oxc_span::{GetSpan, Span};
 
-use crate::{ModuleRecord, module_record::ExportLocalName};
+use crate::{ModuleRecord, module_record::ExportLocalName, utils::position_containing};
 
 #[derive(Clone)]
 pub(super) struct Symbol<'s, 'a> {
     semantic: &'s Semantic<'a>,
-    module_record: &'s ModuleRecord,
     id: SymbolId,
     flags: SymbolFlags,
 }
@@ -32,13 +31,9 @@ impl PartialEq for Symbol<'_, '_> {
 
 // constructor and simple getters
 impl<'s, 'a> Symbol<'s, 'a> {
-    pub fn new(
-        semantic: &'s Semantic<'a>,
-        module_record: &'s ModuleRecord,
-        symbol_id: SymbolId,
-    ) -> Self {
+    pub fn new(semantic: &'s Semantic<'a>, symbol_id: SymbolId) -> Self {
         let flags = semantic.scoping().symbol_flags(symbol_id);
-        Self { semantic, module_record, id: symbol_id, flags }
+        Self { semantic, id: symbol_id, flags }
     }
 
     #[inline]
@@ -185,12 +180,6 @@ impl Symbol<'_, '_> {
         is_in_exportable_scope && (exported_by_name || self.in_export_node())
     }
 
-    /// Convenience wrapper that builds the export set (for call sites that check one symbol).
-    pub fn is_exported_binding(&self) -> bool {
-        let names = Self::collect_exported_local_names(self.module_record);
-        self.is_exported(&names)
-    }
-
     #[inline]
     fn is_in_ts_namespace(&self) -> bool {
         self.scoping().scope_flags(self.scope_id()).is_ts_module_block()
@@ -224,6 +213,36 @@ impl Symbol<'_, '_> {
     #[inline]
     pub fn is_in_ts(&self) -> bool {
         self.semantic.source_type().is_typescript()
+    }
+}
+
+impl Symbol<'_, '_> {
+    /// The part of `list` that can declare this symbol. `list` holds declarations
+    /// in source order.
+    ///
+    /// It is almost always a single element, so a long list is not searched
+    /// once for each of its symbols.
+    pub fn own_range<T: GetSpan>(&self, list: &[T]) -> Range<usize> {
+        let redeclarations = self.scoping().symbol_redeclarations(self.id);
+        let mut range: Option<Range<usize>> = None;
+        for span in iter::once(self.span()).chain(redeclarations.iter().map(|decl| decl.span)) {
+            if let Some(position) = position_containing(list, span) {
+                range = Some(range.map_or(position..position + 1, |range| {
+                    range.start.min(position)..range.end.max(position + 1)
+                }));
+            }
+        }
+        range.unwrap_or(0..list.len())
+    }
+
+    /// The position in `list` of the element that `is_own` accepts.
+    pub fn own_position<T: GetSpan>(
+        &self,
+        list: &[T],
+        is_own: impl Fn(&T) -> bool,
+    ) -> Option<usize> {
+        let range = self.own_range(list);
+        list[range.clone()].iter().position(is_own).map(|position| range.start + position)
     }
 }
 

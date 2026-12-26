@@ -740,7 +740,12 @@ const SECRET_LITERALS: &[&str] = &[
     "ghr_",
     "github_pat_",
     "glpat-",
-    "xox",
+    "xoxa-",
+    "xoxb-",
+    "xoxp-",
+    "xoxo-",
+    "xoxs-",
+    "xoxr-",
     "_live_",
     "sk-ant-",
     "sk-proj-",
@@ -1059,6 +1064,21 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
     }
 }
 
+fn holds_trailing_whitespace(bytes: &[u8]) -> bool {
+    const AT_ONCE: usize = 1024;
+    let blank = |byte: u8| u8::from(byte == b' ') | u8::from(byte == b'\t');
+    let line_end = |byte: u8| u8::from(byte == b'\n') | u8::from(byte == b'\r');
+    let next = bytes.get(1..).unwrap_or_default();
+    let mut chunks = bytes.chunks(AT_ONCE).zip(next.chunks(AT_ONCE));
+    let found = chunks.any(|(before, after)| {
+        let pairs = before.iter().zip(after);
+        pairs.fold(0, |found, (byte, next)| {
+            found | (blank(*byte) & line_end(*next))
+        }) > 0
+    });
+    found || bytes.last().is_some_and(|byte| blank(*byte) > 0)
+}
+
 const PATCHES: &[&str] = &["patch", "diff"];
 const BATCH_FILES: &[&str] = &["bat", "cmd"];
 const ESCAPED_BLANK: &str = "not fixed: the next line would join this one";
@@ -1074,6 +1094,9 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let bytes = ctx.text.as_bytes();
+    if !holds_trailing_whitespace(bytes) {
+        return;
+    }
     let spaces = Spaces::new(ctx);
     let mut start = 0;
     for end in memchr::memchr_iter(b'\n', bytes).chain([bytes.len()]) {
@@ -1269,6 +1292,9 @@ fn offset_of(text: &str, line: usize, column: usize) -> usize {
 }
 
 #[cfg(test)]
+mod before;
+
+#[cfg(test)]
 mod tests {
     use super::{
         FileCtx, Options, conflict_markers, debug_leftovers, final_newline, invisible_unicode,
@@ -1313,6 +1339,29 @@ mod tests {
             (3, 8, ", "),
             "fix span"
         );
+    }
+
+    #[test]
+    fn an_em_dash_is_fixed_between_words_of_its_own_line_or_comment() {
+        for (text, want) in [
+            ("a \u{2014} b", [true].as_slice()),
+            ("a \u{2014}\nb", &[false]),
+            ("a | \u{2014} b", &[false]),
+            ("a (\u{2014}) b", &[false]),
+            ("a \u{2014} \u{2014} b \u{2014}", &[true, true, false]),
+            ("x <!-- \u{2014} --> \u{2014} y", &[false, true]),
+            (
+                "<!-- a \u{2014} b --> \u{2014} | <!-- \u{2014} c -->",
+                &[true, false, false],
+            ),
+            ("<!-- a \u{2014} b --><!-- \u{2014} c -->", &[true, false]),
+        ] {
+            let fixed: Vec<bool> = run("a.md", text, no_em_dash)
+                .iter()
+                .map(|finding| finding.fix.is_some())
+                .collect();
+            assert_eq!(fixed, want, "{text}");
+        }
     }
 
     #[test]
@@ -1415,7 +1464,12 @@ mod tests {
             ["ghr_", &exact(36)].concat(),
             ["github_pat_", &long].concat(),
             ["glpat-", &exact(20)].concat(),
+            ["xoxa-", &exact(12)].concat(),
             ["xoxb-", &exact(12)].concat(),
+            ["xoxp-", &exact(12)].concat(),
+            ["xoxo-", &exact(12)].concat(),
+            ["xoxs-", &exact(12)].concat(),
+            ["xoxr-", &exact(12)].concat(),
             ["sk_live_", &exact(24)].concat(),
             ["rk_live_", &exact(24)].concat(),
             ["sk-ant-api03-", &exact(44)].concat(),

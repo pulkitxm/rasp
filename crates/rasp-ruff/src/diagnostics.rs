@@ -5,13 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::ops::{Add, AddAssign};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use anyhow::{Context, Result};
 use colored::Colorize;
-use log::{debug, warn};
-use ruff_db::diagnostic::Diagnostic;
+use log::{debug, error, warn};
+use ruff_db::diagnostic::{Diagnostic, DiagnosticId, LintName, SecondaryCode};
 use ruff_linter::codes::Rule;
 use ruff_linter::linter::{
     FixTable, FixerResult, ParseSource, lint_fix, lint_only, parse_unchecked_source,
@@ -167,6 +167,58 @@ impl FixMap {
     }
 }
 
+pub(crate) const ENGINE: &str = "ruff";
+const FIXES: &str = "ruff fixes";
+
+fn keep_fixes(path: &Path, fixed: &FixTable) {
+    let mut lines: Vec<String> = fixed
+        .iter()
+        .map(|(id, code, count)| {
+            format!(
+                "{} {} {count}",
+                id.as_str(),
+                code.map_or("-", |code| code.as_str())
+            )
+        })
+        .collect();
+    lines.extend(rasp_crash::kept(FIXES, path).map(str::to_owned));
+    rasp_crash::keep(FIXES, path, lines.join("\n"));
+}
+
+fn earlier_fixes(path: &Path) -> FixTable {
+    let mut fixed = FixTable::default();
+    for line in rasp_crash::kept(FIXES, path)
+        .into_iter()
+        .flat_map(str::lines)
+    {
+        let mut parts = line.split(' ');
+        if let (Some(name), Some(code), Some(Ok(count))) = (
+            parts.next(),
+            parts.next(),
+            parts.next().map(str::parse::<usize>),
+        ) {
+            let code = (code != "-").then(|| SecondaryCode::new(code.to_owned()));
+            *fixed
+                .entry(DiagnosticId::Lint(LintName::of(name)))
+                .or_default(code.as_ref()) += count;
+        }
+    }
+    fixed
+}
+
+impl Diagnostics {
+    pub(crate) fn with_earlier_fixes(self, path: &Path) -> Self {
+        let earlier = earlier_fixes(path);
+        if earlier.is_empty() {
+            return self;
+        }
+        self + Self {
+            fixed: FixMap::from_iter([(fs::relativize_path(path), earlier)]),
+            ..Self::default()
+        }
+    }
+}
+
 impl FromIterator<(String, FixTable)> for FixMap {
     fn from_iter<T: IntoIterator<Item = (String, FixTable)>>(iter: T) -> Self {
         Self(
@@ -213,6 +265,41 @@ fn read_source(path: &Path, source_type: SourceType) -> Result<Option<SourceKind
         return source_at(path, source_type);
     }
     SourceKind::from_source_code(rasp_write::read_to_string(path)?, source_type)
+}
+
+pub type RefuseSource = fn(&str) -> Option<String>;
+
+static REFUSE_SOURCE: OnceLock<RefuseSource> = OnceLock::new();
+static TOO_DEEP: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+pub fn refuse_sources_with(refuse: RefuseSource) {
+    _ = REFUSE_SOURCE.set(refuse);
+}
+
+pub(crate) fn too_deep(path: Option<&Path>, source: &SourceKind) -> Option<Diagnostics> {
+    let reason = REFUSE_SOURCE.get()?(source.source_code())?;
+    let name = path.map_or_else(|| "-".into(), Path::to_string_lossy);
+    TOO_DEEP
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(format!("{name}: {reason}"));
+    let file = SourceFileBuilder::new(name, "").finish();
+    Some(Diagnostics::new(
+        vec![Diagnostic::invalid_syntax(
+            file,
+            reason,
+            TextRange::default(),
+        )],
+        FxHashMap::default(),
+    ))
+}
+
+pub(crate) fn report_too_deep() -> bool {
+    let files = std::mem::take(&mut *TOO_DEEP.lock().unwrap_or_else(PoisonError::into_inner));
+    for message in &files {
+        error!("{message}");
+    }
+    !files.is_empty()
 }
 
 /// Lint the source code at the given `Path`.
@@ -304,11 +391,12 @@ pub(crate) fn lint_path(
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
-                                crate::undone::save(
+                                crate::undone::save_and(
                                     path,
                                     &contents,
                                     transformed.as_bytes(),
                                     unwritten,
+                                    || keep_fixes(path, &fixed),
                                 )?;
                             }
                             flags::FixMode::Diff => {
@@ -358,6 +446,9 @@ pub(crate) fn lint_path(
             return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
         }
     };
+    if let Some(too_deep) = too_deep(Some(path), &source_kind) {
+        return Ok(too_deep);
+    }
 
     let script = match script(
         project,
@@ -429,13 +520,15 @@ pub(crate) fn lint_path(
         if !fixed.is_empty() {
             match fix_mode {
                 flags::FixMode::Apply => {
-                    let mut fixed = Vec::new();
-                    transformed.write(&mut fixed)?;
+                    let mut contents = Vec::new();
+                    transformed.write(&mut contents)?;
                     let read = crate::unchanged::text(&source_kind, notebook.as_deref());
                     if source_kind.as_ipy_notebook().is_some() {
-                        fixed = crate::notebook::in_order(read, fixed);
+                        contents = crate::notebook::in_order(read, contents);
                     }
-                    crate::undone::save(path, read, fixed, unwritten)?;
+                    crate::undone::save_and(path, read, contents, unwritten, || {
+                        keep_fixes(path, &fixed);
+                    })?;
                 }
                 flags::FixMode::Diff => {
                     let diff = source_kind.diff(&transformed, Some(path)).unwrap();
@@ -636,6 +729,7 @@ pub(crate) fn lint_stdin(
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
+    let _working = rasp_crash::reading(ENGINE, path.unwrap_or_else(|| Path::new("-")));
     let py_source_type = match source_type {
         SourceType::Toml(source_type) => match source_type {
             TomlSourceType::Pyproject | TomlSourceType::Ruff => {
@@ -717,6 +811,12 @@ pub(crate) fn lint_stdin(
             return Ok(Diagnostics::from_source_error(&err, path, settings));
         }
     };
+    if let Some(too_deep) = too_deep(path, &source_kind) {
+        if fix_mode.is_apply() {
+            source_kind.write(&mut rasp_write::stdout().lock())?;
+        }
+        return Ok(too_deep);
+    }
 
     // Lint the inputs.
     let package = path.and_then(Path::parent).and_then(|parent| {

@@ -24,6 +24,7 @@ pub(crate) struct ProtobufLint {
 }
 
 const NAME: &str = "buf";
+const LINTER: &str = "buf lint";
 const BUF: Official = Official {
     name: NAME,
     env: "RASP_BUF",
@@ -541,6 +542,13 @@ fn lint_module(project: &Project<'_>, module: &Module, wanted: &BTreeSet<String>
     let input = if folder.is_empty() { "." } else { &folder };
     let folder = shown_folder(root, &module.dir);
     let mut run = Run::default();
+    let Some(_working) = rasp_crash::working(LINTER, &module.dir) else {
+        rasp_crash::tell(LINTER, &module.dir);
+        let reason = rasp_crash::left_out(LINTER, &module.dir).unwrap_or_default();
+        run.linted.unlinted.extend(wanted.iter().cloned());
+        run.linted.failed.push(unread(folder, reason));
+        return run;
+    };
     let shown = Arc::clone(&project.shown);
     let disk = Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
     let mut report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {

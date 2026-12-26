@@ -12,14 +12,23 @@ pub(crate) fn keep(path: &Path, diff: String) {
         .insert(path.to_path_buf(), diff);
 }
 
+const SHOWN: &str = "ruff diff";
+
 pub(crate) fn print() -> io::Result<()> {
-    let diffs = std::mem::take(&mut *DIFFS.lock().unwrap_or_else(PoisonError::into_inner));
-    let mut stdout = io::stdout().lock();
+    let mut diffs = std::mem::take(&mut *DIFFS.lock().unwrap_or_else(PoisonError::into_inner));
+    diffs.retain(|path, _| rasp_crash::kept(SHOWN, path).is_none());
+    let mut stdout = rasp_write::stdout().lock();
     let written = diffs
         .values()
-        .try_for_each(|diff| stdout.write_all(diff.as_bytes()));
+        .try_for_each(|diff| stdout.write_all(diff.as_bytes()))
+        .and_then(|()| stdout.flush());
     match written {
         Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        written => written,
+        written => {
+            for path in diffs.keys() {
+                rasp_crash::keep(SHOWN, path, String::new());
+            }
+            written
+        }
     }
 }

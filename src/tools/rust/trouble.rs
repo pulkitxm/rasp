@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -60,6 +61,33 @@ fn crashed(said: &str) -> bool {
                 .any(|end| line.trim_end().ends_with(end));
         line.contains(STOPPED) && !is_repeated
     })
+}
+
+fn killed_compiles(stderr: &str) -> BTreeSet<String> {
+    let mut lines = stderr.lines().filter(|line| !line.is_empty()).peekable();
+    let mut killed = BTreeSet::new();
+    while let Some(line) = lines.next() {
+        let Some(rest) = line.strip_prefix("error: could not compile ") else {
+            continue;
+        };
+        let (name, has_errors) = rest
+            .split_once(" due to ")
+            .map_or((rest, false), |(name, _)| (name, true));
+        if !has_errors || lines.peek() == Some(&"Caused by:") {
+            let name = name.split("; ").next().unwrap_or(name);
+            _ = killed.insert(name.to_owned());
+        }
+    }
+    killed
+}
+
+fn reason_of_a_crash(output: &Output, said: &str) -> String {
+    let killed: Vec<String> = killed_compiles(said).into_iter().collect();
+    if killed.is_empty() {
+        super::super::reason(output)
+    } else {
+        format!("error: could not compile {}", killed.join(", "))
+    }
 }
 
 fn before_the_build(said: &str, online: bool) -> Option<Trouble> {
@@ -169,7 +197,7 @@ pub(super) fn of(output: &Output, has_error: bool, online: bool) -> Option<Troub
         .filter(|section| !section.contains(BUILD_SCRIPT))
         .any(|section| crashed(&format!("error: {}", section.trim_start_matches("error: "))));
     let is_unexplained = !has_error && !has_script;
-    (is_unexplained || has_crashed).then(|| Trouble::Crashed(super::super::reason(output)))
+    (is_unexplained || has_crashed).then(|| Trouble::Crashed(reason_of_a_crash(output, &said)))
 }
 
 pub(super) fn of_manifest(said: &str, reason: &str, manifest: PathBuf, online: bool) -> Trouble {
@@ -254,7 +282,7 @@ impl Trouble {
 
 #[cfg(test)]
 mod tests {
-    use super::{Trouble, before_the_build, build_script, crashed};
+    use super::{Trouble, before_the_build, build_script, crashed, killed_compiles};
 
     fn kind(said: &str) -> &'static str {
         match before_the_build(said, false) {
@@ -344,6 +372,17 @@ mod tests {
         ] {
             assert_eq!(kind(&said), wanted, "{said}");
         }
+    }
+
+    #[test]
+    fn a_compiler_was_killed_when_cargo_counts_no_error_or_names_a_cause() {
+        let told = "error: could not compile `a` (lib) due to 2 previous errors; 1 warning emitted\nwarning: build failed, waiting for other jobs to finish...\nerror: could not compile `b` (lib test); 1 warning emitted\nerror: could not compile `c` (test \"t\") due to 1 previous error\n\nCaused by:\n  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)\nerror: could not compile `d` (lib)\n";
+        let killed: Vec<String> = killed_compiles(told).into_iter().collect();
+        assert_eq!(killed, ["`b` (lib test)", "`c` (test \"t\")", "`d` (lib)"]);
+        assert!(
+            killed_compiles("error: could not compile `a` (lib) due to 1 previous error\n")
+                .is_empty()
+        );
     }
 
     #[test]

@@ -537,17 +537,22 @@ include = ["snapshots", "migrations"]`}</code></pre>
 
   <h2 id="limits">limits</h2>
   <p>
-    rasp runs official tools such as shfmt, ktlint and clang-tidy as child
+    rasp runs official tools such as shfmt, mago and clang-tidy as child
     processes. A pathological input can make one of them run for hours or grow
     without bound, so each one is watched and stopped when it passes a limit.{" "}
     <code>rasp fmt</code> then reports the file as failed, for example{" "}
-    <code>failed a.kt ktlint used more than 120s of processor time</code>,
-    formats the others and exits <code>2</code>. The built-in C formatter keeps
-    to <code>timeout</code> and <code>memory</code> for each file. In{" "}
-    <code>rasp lint</code>, the file is listed under <code>failed</code>, so the
-    run is incomplete, and a linter that checks a batch runs parts of the batch
-    again until the file is found, so the other files are still checked. sqruff
-    is compiled in, but it also runs in a process of its own, with the same{" "}
+    <code>failed a.sh shfmt used more than 120s of processor time</code>,
+    formats the others and exits <code>2</code>. The built-in C formatter and
+    the Kotlin rules run inside of rasp and keep to <code>timeout</code> and{" "}
+    <code>memory</code> for each file. In <code>rasp lint</code>, the file is
+    listed under <code>failed</code>, so the run is incomplete, and a linter
+    that checks a batch runs parts of the batch again until the file is found,
+    so the other files are still checked, with <code>--fix</code> too. When the
+    first eight files run alone all pass the limit, the rest of the batch is
+    named without running it. A Kotlin file that the rules cannot check, because
+    it cannot be read, its <code>.editorconfig</code> cannot be parsed or a rule
+    fails, makes <code>rasp lint</code> exit with <code>2</code> too. sqruff is
+    compiled in, but it also runs in a process of its own, with the same{" "}
     <code>timeout</code> and <code>memory</code> for each file. A SQL file that
     passes a limit or crashes sqruff is named, stays as it was and makes{" "}
     <code>rasp fmt</code> and <code>rasp lint</code> end with exit code{" "}
@@ -577,13 +582,12 @@ include = ["snapshots", "migrations"]`}</code></pre>
       stopped too: when it has used less than a hundredth of the limit over that
       many seconds, and in any case after thirty times the limit. A tool that
       checks a batch of files gets that much time for each file in the batch.
-      The Java and Kotlin tools, shellcheck and shfmt share the time of a batch
-      instead: one <code>timeout</code> and a 64th of it for each file. When
-      that runs out for a Java linter, the files are linted one at a time, each
-      with the limit of one file. The scripts of one workflow or Dockerfile may
-      take shellcheck four times as long together, and a file over that limit
-      fails the run. Default <code>120</code>; <code>0</code> turns these limits
-      off.
+      Checkstyle, PMD, shellcheck and shfmt share the time of a batch instead:
+      one <code>timeout</code> and a 64th of it for each file. When that runs
+      out for a Java linter, the files are linted one at a time, each with the
+      limit of one file. The scripts of one workflow or Dockerfile may take
+      shellcheck four times as long together, and a file over that limit fails
+      the run. Default <code>120</code>; <code>0</code> turns these limits off.
     </dd>
     <dt>
       <code>memory</code>

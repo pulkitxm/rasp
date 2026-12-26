@@ -360,7 +360,7 @@ const sections: Section[] = [
             ],
             [
               "lint-staged",
-              "The `lint-staged` key in package.json, or `.lintstagedrc`, `.lintstagedrc.json`, `.lintstagedrc.yaml` or `.lintstagedrc.yml`: one command per task, with the task's glob. JavaScript configs and extglob patterns are reported, since they cannot be converted.",
+              "The `lint-staged` key in package.json, package.yaml or package.yml, `.lintstagedrc`, `.lintstagedrc.json`, `.lintstagedrc.yaml` or `.lintstagedrc.yml`, or the file given with `--config`: one command per task, with the task's glob. JavaScript and TypeScript configs, extglob patterns, configs in subfolders, a call in another folder and flags such as `--diff` are reported, since they cannot be converted. `--remove-sources` keeps a config that holds a task rasp could not import, or that lies outside the repository.",
             ],
           ],
         },

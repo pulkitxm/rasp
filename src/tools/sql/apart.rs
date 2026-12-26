@@ -56,6 +56,7 @@ mod native {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Work {
     Warm,
+    Digest,
     Settle,
     Fix,
     Lint {
@@ -144,6 +145,7 @@ impl Request {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum Reply {
     Warm,
+    Digest(u128),
     Text(String),
     Fixed {
         text: String,
@@ -155,6 +157,7 @@ pub(super) enum Reply {
     Linted {
         found: Vec<Found>,
         unparsed: Option<String>,
+        settings: Option<u128>,
     },
     Keeps(bool),
     Scoped(Vec<Verdict>),
@@ -202,11 +205,12 @@ pub(super) fn run(work: Work, path: &Path, text: &str) -> Reply {
         Work::Scope { files, .. } => Limits::per_batch(files.0.len()).enough_to_start(),
         _ => Limits::per_file(1),
     };
+    let unsaved = !matches!(work, Work::Digest) && rasp_write::is_held(path);
     let request = Request {
         work,
         path: Name::of(path),
         text: text.to_owned(),
-        unsaved: rasp_write::is_held(path),
+        unsaved,
         told: dialect::told(),
     };
     if cfg!(test) {
@@ -290,8 +294,7 @@ fn answer_all() -> Result<(), Error> {
     let waiting = Arc::new(Mutex::new(waiting));
     let start_a_worker = || {
         let waiting = Arc::clone(&waiting);
-        rasp_write::has_space_for(1, crate::fmt::STACK_SIZE)?;
-        let worker = std::thread::Builder::new().stack_size(crate::fmt::STACK_SIZE);
+        let worker = std::thread::Builder::new().stack_size(rasp_write::stack::SMALLEST);
         worker.spawn(move || answer_each(&waiting)).map(drop)
     };
     start_a_worker()?;
@@ -300,7 +303,11 @@ fn answer_all() -> Result<(), Error> {
     out.write_all(READY.as_bytes())?;
     out.flush()?;
     let (mut asked_before, mut workers) = (0, 1);
-    let mut most = crate::fmt::worker_threads();
+    let asked_for = crate::fmt::thread_count();
+    let mut most = rasp_write::stack::threads_with_room(asked_for);
+    if most < asked_for {
+        send(&Answer::Workers(most))?;
+    }
     for line in std::io::stdin().lock().lines() {
         let asked = serde_json::from_str(&line?)?;
         if workers < most && asked_before >= workers {

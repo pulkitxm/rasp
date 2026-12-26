@@ -12,6 +12,7 @@ categories = ["development-tools", "parser-implementations"]
 [dependencies]
 bumpalo = "3.20"
 memchr = "2.8"
+rasp-crash = { version = "=0.1.6", path = "../rasp-crash" }
 unicode-general-category = "1.1"
 
 [lints.rust]

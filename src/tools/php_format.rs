@@ -170,7 +170,15 @@ fn attempt(files: &[(&Path, &str)]) -> Result<Attempt> {
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
     let mut results: BTreeMap<usize, Result<String>> = BTreeMap::new();
-    let mut waiting: Vec<usize> = (0..files.len()).collect();
+    let mut waiting: Vec<usize> = Vec::with_capacity(files.len());
+    for (at, (path, text)) in files.iter().enumerate() {
+        match super::other_setups::php_by_mago(path) {
+            Err(owner) if !text.is_empty() => {
+                drop(results.insert(at, Err(owner.into())));
+            }
+            _ => waiting.push(at),
+        }
+    }
     let mut at_once = files.len();
     while !waiting.is_empty() {
         let batch: Vec<usize> = waiting.drain(..waiting.len().min(at_once)).collect();

@@ -114,7 +114,7 @@ pub(crate) struct ReExport {
 pub(crate) struct Input {
     pub(crate) text: String,
     pub(crate) in_files: bool,
-    pub(crate) entry: bool,
+    pub(crate) is_outside: bool,
     pub(crate) no_source: bool,
 }
 
@@ -161,7 +161,7 @@ pub(crate) const SCRIPT_EXTENSIONS: &[&str] = &[
     "gts",
 ];
 
-fn text(value: JSStr<'_>) -> String {
+pub(super) fn text(value: JSStr<'_>) -> String {
     value
         .as_str()
         .map_or_else(|| value.display().to_string(), str::to_owned)
@@ -171,11 +171,11 @@ fn export_name(name: &ModuleExportName<'_>) -> String {
     name.name().as_str().to_owned()
 }
 
-fn source_type(path: &Path) -> SourceType {
+pub(super) fn source_type(path: &Path) -> SourceType {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext {
         "gjs" | "gts" => SourceType::ts(),
-        _ => SourceType::from_path(path).map_or_else(
+        _ => oxc_linter::loader::source_type(path).map_or_else(
             |_| SourceType::tsx(),
             |st| {
                 if st.is_javascript() {
@@ -295,6 +295,7 @@ fn code_of(path: &Path, source: &str) -> Code {
 
 pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)> {
     let allocator = Allocator::default();
+    let source = shallow(path, source);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut finder = AliasFinder::default();
     finder.visit_program(&ret.program);
@@ -548,6 +549,15 @@ fn starts_at_module_scope(expression: &Expression<'_>) -> bool {
     }
 }
 
+fn shallow<'s>(path: &Path, source: &'s str) -> &'s str {
+    let jsx = source_type(path).is_jsx();
+    let Some(reason) = crate::nesting::script_too_deep(source.as_bytes(), jsx) else {
+        return source;
+    };
+    crate::deadcode::too_deep(path, &reason);
+    ""
+}
+
 pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
     if path
         .extension()
@@ -556,6 +566,7 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
         return true;
     }
     let allocator = Allocator::default();
+    let raw = shallow(path, raw);
     let ret = Parser::new(&allocator, raw, source_type(path)).parse();
     ret.program.body.iter().any(|statement| match statement {
         Statement::VariableDeclaration(declaration) => declaration
@@ -583,18 +594,19 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
             ..Module::default()
         };
     }
+    let source = shallow(path, &source);
     let (allocator, spare) = (Allocator::default(), Allocator::default());
-    let mut ret = Parser::new(&allocator, &source, kind).parse();
-    let mut is_broken = blocks::stops_early(&ret, &source);
+    let mut ret = Parser::new(&allocator, source, kind).parse();
+    let mut is_broken = blocks::stops_early(&ret, source);
     if is_broken && kind != other {
-        let again = Parser::new(&spare, &source, other).parse();
-        if !blocks::stops_early(&again, &source) {
+        let again = Parser::new(&spare, source, other).parse();
+        if !blocks::stops_early(&again, source) {
             (ret, is_broken) = (again, false);
         }
     }
     let mut module = Module {
         digest: crate::cache::content(raw.as_bytes()),
-        lines: line_starts(&source),
+        lines: line_starts(source),
         named,
         broken: is_broken
             .then(|| ret.diagnostics.last().map(ToString::to_string))
@@ -620,10 +632,10 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     };
     collector.visit_program(program);
     if !is_script {
-        outside_scripts(program, raw, &source, &mut collector.uses);
+        outside_scripts(program, raw, source, &mut collector.uses);
     }
-    references(program, &source, &mut module);
-    declarations(program, &source, &mut module, &collector.uses);
+    references(program, source, &mut module);
+    declarations(program, source, &mut module, &collector.uses);
     module.imports.extend(collector.imports);
     module.globs = collector.globs;
     for import in module.imports.extract_if(.., |i| {
@@ -1617,6 +1629,10 @@ pub(crate) fn leaves_out(key: &str) -> bool {
     EXCLUDING_KEYS.contains(&key)
 }
 
+fn is_outside_a_bundle(keys: &[String]) -> bool {
+    keys.last().is_some_and(|key| key == "external")
+}
+
 fn names_entries(keys: &[String]) -> bool {
     let has = |list: &[&str], key: &String| list.contains(&key.as_str());
     if keys.iter().any(|key| has(FOREIGN_KEYS, key)) {
@@ -1766,7 +1782,7 @@ impl<'a> Collector<'a> {
             self.inputs.push(Input {
                 text: value.to_owned(),
                 in_files: self.keys.iter().any(|key| key == "files"),
-                entry,
+                is_outside: is_outside_a_bundle(&self.keys),
                 no_source: self.place == Place::Key
                     || self.place == Place::NoSource && !entry
                     || self.only_checks()
@@ -2171,6 +2187,7 @@ fn named_value<'e, 'a>(
 
 pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
     let allocator = Allocator::default();
+    let source = shallow(path, source);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let program = &ret.program;
     let mut constants: HashMap<&str, &Expression<'_>> = HashMap::new();

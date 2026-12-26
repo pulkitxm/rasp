@@ -215,7 +215,7 @@ fn a_named_file_without_a_formatter_is_never_passed_over_in_silence() {
 }
 
 #[test]
-fn a_language_without_its_runtime_is_named_and_fails_the_check() {
+fn a_language_without_its_runtime_is_checked_all_the_same() {
     let project = Project::new(&[("b.kt", b"val a=1\n"), ("c.dart", b"var a=1;\n")]);
     let ran = ran(&project
         .command(&["fmt", "--check"])
@@ -227,13 +227,13 @@ fn a_language_without_its_runtime_is_named_and_fails_the_check() {
         .output()
         .unwrap());
     for said in [
-        "failed b.kt  ktlint needs Java, which is not installed",
+        "would reformat b.kt",
         "would reformat c.dart",
-        "1 file needs formatting, 1 file could not be formatted because Java is not installed",
+        "2 files need formatting",
     ] {
         assert!(ran.stdout.contains(said), "{said}: {}", ran.both());
     }
-    assert_eq!(ran.code, Some(2), "{}", ran.both());
+    assert_eq!(ran.code, Some(1), "{}", ran.both());
 }
 
 #[test]

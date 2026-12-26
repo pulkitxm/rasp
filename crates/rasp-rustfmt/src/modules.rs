@@ -28,9 +28,9 @@ pub fn may_skip_modules(text: &str) -> bool {
     memmem::find(text.as_bytes(), b"rustfmt").is_some()
 }
 
-#[must_use]
-pub fn declared_modules(text: &str) -> Modules {
-    run_limited(text.len(), || modules_in(text)).unwrap_or_default()
+#[expect(clippy::missing_errors_doc, reason = "this code has no comments")]
+pub fn declared_modules(text: &str) -> Result<Modules, String> {
+    run_limited(text.len(), || modules_in(text))
 }
 
 fn modules_in(text: &str) -> Modules {

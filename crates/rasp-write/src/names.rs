@@ -7,7 +7,7 @@ use crate::free::once_a_file_is_free;
 use crate::platform::{Identity, Seen};
 use crate::room::Rooms;
 use crate::writers::{lock, most_threads};
-use crate::{EVERY_NAME, Manner, Names, Put, changed, note_unsaved, put};
+use crate::{EVERY_NAME, Manner, Names, Put, changed, note_unsaved, put, put_now, undivided};
 
 #[derive(Debug, Clone)]
 pub struct Fix {
@@ -49,12 +49,34 @@ pub fn update_unless_linked(
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
 ) -> io::Result<bool> {
-    let (read, contents) = (read.as_ref(), contents.as_ref());
-    once_a_file_is_free(|| put_unless_linked(&Rooms::default(), path, read, contents, true))
-        .inspect_err(|_| note_unsaved(path))
+    update_unless_linked_and(path, read, contents, || {})
 }
 
-pub(crate) fn put_unless_linked(
+pub fn update_unless_linked_and(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl AsRef<[u8]>,
+    written: impl FnOnce(),
+) -> io::Result<bool> {
+    let manner = Manner {
+        names: Names::Leave,
+        ..EVERY_NAME
+    };
+    let (read, contents) = (Some(read.as_ref()), contents.as_ref());
+    let mut written = Some(written);
+    let mut update = || {
+        let put = put_now(&Rooms::default(), path, read, contents, manner)?;
+        if put == Put::Done
+            && let Some(written) = written.take()
+        {
+            written();
+        }
+        Ok(put == Put::Done)
+    };
+    once_a_file_is_free(|| undivided(&mut update)).inspect_err(|_| note_unsaved(path))
+}
+
+fn put_unless_linked(
     rooms: &Rooms,
     path: &Path,
     read: &[u8],

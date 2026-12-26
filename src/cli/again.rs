@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::ops::ControlFlow;
@@ -7,9 +8,10 @@ use std::time::Instant;
 use anyhow::Result;
 
 use super::{
-    Files, Gone, Opened, Picked, Prepared, Reports, Ruff, Scan, Setup, WebFlags, combine,
-    engine_args, engine_reports, format_web, json_for, open, set_up, show_lint,
+    Files, Gone, Opened, Picked, Prepared, Reports, Ruff, Scan, Setup, UnreadSetups, WebFlags,
+    combine, engine_args, engine_reports, format_web, json_for, open, set_up, show_lint,
 };
+use crate::crash;
 use crate::diagnostic::Diagnostic;
 use crate::memory::{self, Memory, Record};
 use crate::{fmt, left_out, output, oxlint, python, tools};
@@ -48,6 +50,9 @@ fn memory_of(opened: &Opened, command: memory::Command, args: &[OsString]) -> Op
 pub(super) fn lint(raw: &[OsString], whole: bool) -> Result<ControlFlow<ExitCode, Setup>> {
     let opened = open(raw.to_vec())?;
     let memory = memory_of(&opened, memory::Command::Lint, raw).filter(|_| whole);
+    if memory.is_some() {
+        start_threads(&opened.extras.rest)?;
+    }
     if let Some(answer) = memory.as_ref().and_then(Memory::recall) {
         return repeat_lint(&opened.known(), answer).map(ControlFlow::Break);
     }
@@ -76,7 +81,8 @@ pub(super) fn remember_lint(
     let (memory, trail, reach) = reports.recall.take()?;
     let (found, failed) = reports.python.as_ref()?;
     let unreadable = |finding: &Diagnostic| finding.rule == UNREADABLE;
-    if reports.python_code > 1
+    if !rasp_crash::crashes().is_empty()
+        || reports.python_code > 1
         || !failed.is_empty()
         || found.iter().any(unreadable)
         || !memory::holds_all(&trail, &scan.external)
@@ -91,19 +97,32 @@ pub(super) fn remember_lint(
 }
 
 pub(super) fn say(said: &[String]) -> Result<()> {
-    let mut err = rasp_write::stderr().lock();
-    for line in said {
-        writeln!(err, "{line}")?;
+    crash::once("said before", || {
+        let mut err = rasp_write::stderr().lock();
+        for line in said {
+            writeln!(err, "{line}")?;
+        }
+        Ok(())
+    })
+}
+
+fn start_threads(rest: &[OsString]) -> Result<()> {
+    let is_count = |arg: &OsString| arg.to_string_lossy().starts_with("--threads");
+    if !rest.iter().any(is_count) {
+        return Ok(rasp_write::start_workers(None)?);
     }
-    Ok(())
+    oxlint::parse(&script_args(rest)).map_or(Ok(()), |script| script.start_threads())
+}
+
+fn script_args(rest: &[OsString]) -> Vec<OsString> {
+    json_for(&engine_args(rest).1, "--format")
 }
 
 fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
     let started = Instant::now();
     oxlint::leave_out(setup.home.config.files.vendored);
     let script = if answer.scripts {
-        let args = json_for(&engine_args(&setup.extras.rest).1, "--format");
-        match oxlint::parse(&args) {
+        match oxlint::parse(&script_args(&setup.extras.rest)) {
             Ok(script) => Some(script),
             Err(rejected) => return Ok(rejected.report()),
         }
@@ -124,8 +143,10 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
         scripts: answer.script_files,
         nested: false,
     };
-    let reports = engine_reports(setup, &scan, python, script)?;
-    show_lint(setup, started, &scan, Vec::new(), reports)
+    UnreadSetups::of(setup, script.as_ref(), true).name_after(|| {
+        let reports = engine_reports(setup, &scan, python, script)?;
+        show_lint(setup, started, &scan, Vec::new(), reports)
+    })
 }
 
 pub(super) fn with_left_out(record: Record) -> Option<Record> {
@@ -143,6 +164,9 @@ pub(super) fn remember_format(
         passed_by,
     } = selected?;
     let ((reach, blocks), ruff) = known?;
+    if !rasp_crash::crashes().is_empty() {
+        return None;
+    }
     let repeatable = ruff.captured.as_ref().map_or(codes.is_empty(), |captured| {
         captured.repeatable && codes == [captured.code]
     });
@@ -196,6 +220,7 @@ fn repeat_format(
             passed_by: answer.passed_by,
         }),
         begun: None,
+        taken: HashSet::new(),
         blocks: python::Blocks::known(answer.blocks, &ruff_args, &answer.overrides),
     };
     let prepared = Prepared {
@@ -208,6 +233,7 @@ fn repeat_format(
         ruff_args,
         overrides: answer.overrides,
         unreadable: Vec::new(),
+        walked: None,
         memory: None,
     };
     let duration = started.elapsed();

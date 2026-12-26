@@ -63,6 +63,10 @@ pub(crate) mod timing;
 mod tsgolint;
 mod utils;
 
+/// The stacks of the lint threads: rules, the parser and the semantic analysis recurse into nested code.
+pub use rasp_write::{stack, start_workers};
+pub(crate) const ENGINE: &str = "oxlint";
+
 pub mod loader;
 pub mod rules;
 pub mod table;
@@ -107,7 +111,7 @@ pub use crate::{
     },
     service::{
         LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem, SeeMessages,
-        messages_are_seen, on_unread_file, see_messages_with,
+        messages_are_seen, on_unread_file, refuse_scripts_with, see_messages_with,
     },
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},

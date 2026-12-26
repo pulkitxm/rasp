@@ -3,7 +3,13 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const FILES: [(&str, &str, &str); 4] = [
+const FILES: [(&str, &str, &str); 6] = [
+    (
+        "App.java",
+        "class App {int a=1;}\n",
+        "class App {\n  int a = 1;\n}\n",
+    ),
+    ("Main.kt", "val a=1\n", "val a = 1\n"),
     ("data.json", "{\"a\":1}\n", "{ \"a\": 1 }\n"),
     ("main.py", "x=1\n", "x = 1\n"),
     ("page.css", "a{b:c}\n", "a {\n  b: c;\n}\n"),
@@ -61,7 +67,7 @@ fn lint_names_the_threads_it_could_not_start() {
         let text = printed(&output);
         assert_eq!(output.status.code(), Some(2), "{text}");
         assert!(
-            text.contains("cannot start the threads that check files"),
+            text.contains("cannot start the threads that look for files"),
             "{text}"
         );
         assert_files(&root, &[]);

@@ -13,7 +13,7 @@ use rasp_swift::lint::project::{Folder, Project};
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
-use super::{Corrected, FileFailure, Fixed, Found, note};
+use super::{Corrected, FileFailure, Fixed, Found, Linter, begin, note};
 use crate::diagnostic::Severity;
 use crate::skipped::Skipped;
 
@@ -96,6 +96,7 @@ fn format_configuration(path: &Path) -> Result<FormatConfiguration> {
 }
 
 fn open(root: &Path) -> Result<Project> {
+    let _reading = rasp_crash::reading(Linter::Swiftlint.tool(), &root.join(CONFIG_FILE_NAME));
     Project::open(root).map_err(|error| anyhow!("{error}"))
 }
 
@@ -120,8 +121,16 @@ fn for_each<T: Send>(
 ) -> Result<Outcome<T>> {
     note_problems(project.root_configuration());
     let read = |file: &PathBuf| -> Result<Read<T>> {
+        let _working = match begin(Linter::Swiftlint.tool(), root, file) {
+            Ok(working) => working,
+            Err(failure) => return Ok(Read::Failed(failure)),
+        };
         let relative = crate::engine::relative(root, file);
-        let folder = match project.folder(Path::new(&relative)) {
+        let inside = match file.strip_prefix(root) {
+            Ok(inside) if inside.to_str().is_none() => inside,
+            _ => Path::new(&relative),
+        };
+        let folder = match project.folder(inside) {
             Ok(Some(folder)) => folder,
             Ok(None) => return Ok(Read::LeftOut(relative)),
             Err(broken) => {

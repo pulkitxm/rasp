@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{Read as _, Write};
 use std::ops::Range;
@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, OnceLock};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::ExitStatus;
@@ -22,7 +22,7 @@ use ruff_workspace::pyproject::find_user_settings_toml;
 
 use crate::config::Config;
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::engine::{Found, ToolFailure};
+use crate::engine::{Found, ToolFailure, Walked};
 use crate::fmt::depth;
 use crate::lsp::details;
 use crate::ruff_capture::CHILD;
@@ -77,15 +77,28 @@ pub(crate) struct Invocation {
 
 static MAPPED_EXTENSIONS: OnceLock<Vec<String>> = OnceLock::new();
 
+fn extension(path: &Path) -> Option<&[u8]> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let end = bytes
+        .iter()
+        .rposition(|byte| matches!(byte, b'.' | b'/' | b'\\'))?;
+    let (before, ext) = bytes.split_at_checked(end)?;
+    let is_after_a_name = before
+        .last()
+        .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
+    if ext.len() > 1 && ext.starts_with(b".") && is_after_a_name {
+        return ext.get(1..);
+    }
+    path.extension().map(OsStr::as_encoded_bytes)
+}
+
 pub(crate) fn is_python(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            matches!(ext, "py" | "pyi" | "ipynb")
-                || MAPPED_EXTENSIONS
-                    .get()
-                    .is_some_and(|mapped| mapped.iter().any(|known| known == ext))
-        })
+    extension(path).is_some_and(|ext| {
+        matches!(ext, b"py" | b"pyi" | b"ipynb")
+            || MAPPED_EXTENSIONS
+                .get()
+                .is_some_and(|mapped| mapped.iter().any(|known| known.as_bytes() == ext))
+    })
 }
 
 pub(crate) fn warm_up(root: &Path) {
@@ -260,7 +273,7 @@ pub(crate) fn overrides(
     targets: &[PathBuf],
     user_args: &[OsString],
     surveys: &crate::survey::Surveys,
-) -> Result<(Vec<String>, Vec<Unreadable>)> {
+) -> Result<(Vec<String>, Vec<Unreadable>, Option<Walked>)> {
     let mut values = settings(config);
     let excluded =
         crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args), surveys)?;
@@ -275,7 +288,7 @@ pub(crate) fn overrides(
         values.push(toml::Table::from_iter([("extend-exclude".to_owned(), globs)]).to_string());
     }
     values.extend(cache_dir(config, root));
-    Ok((values, excluded.unreadable))
+    Ok((values, excluded.unreadable, excluded.walked))
 }
 
 fn fixed_config(user_args: &[OsString]) -> bool {
@@ -585,6 +598,9 @@ fn is_fragment(code: &str) -> bool {
         return false;
     }
     let code = &*ruff_python_trivia::textwrap::dedent(code);
+    if exceeds_depth(code) {
+        return false;
+    }
     ruff_python_parser::parse_module(code).is_ok_and(|parsed| {
         parsed.syntax().body.iter().any(|statement| {
             let value = match statement {
@@ -675,27 +691,42 @@ enum BlocksFrom {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct Blocks(BlocksFrom);
+pub(crate) struct Blocks {
+    from: BlocksFrom,
+    unreadable: Vec<(Unreadable, String)>,
+    stopped: Vec<(PathBuf, String)>,
+}
+
+impl From<BlocksFrom> for Blocks {
+    fn from(from: BlocksFrom) -> Self {
+        Self {
+            from,
+            unreadable: Vec::new(),
+            stopped: Vec::new(),
+        }
+    }
+}
 
 impl Default for Blocks {
     fn default() -> Self {
-        Self(BlocksFrom::Ruff(HashMap::new()))
+        BlocksFrom::Ruff(HashMap::new()).into()
     }
 }
 
 impl Blocks {
     pub(crate) fn known(known: BlockKeys, user_args: &[OsString], overrides: &[String]) -> Self {
-        Self(BlocksFrom::Memory(Arc::new(KnownKeys {
+        BlocksFrom::Memory(Arc::new(KnownKeys {
             keys: known.keys,
             files: known.files.into_iter().collect(),
             user_args: user_args.to_vec(),
             overrides: overrides.to_vec(),
             settings: OnceLock::new(),
-        })))
+        }))
+        .into()
     }
 
     pub(crate) fn keys(&self) -> BlockKeys {
-        let BlocksFrom::Ruff(settings) = &self.0 else {
+        let BlocksFrom::Ruff(settings) = &self.from else {
             return BlockKeys::default();
         };
         let mut known = BlockKeys::default();
@@ -714,7 +745,7 @@ impl Blocks {
     }
 
     fn settings(&self, path: &Path) -> Result<Option<&FormatterSettings>> {
-        let settings = match &self.0 {
+        let settings = match &self.from {
             BlocksFrom::Ruff(settings) => settings,
             BlocksFrom::Broken(_) => return Ok(None),
             BlocksFrom::Memory(known) if known.files.is_empty() => return Ok(None),
@@ -735,7 +766,7 @@ impl Blocks {
     }
 
     pub(crate) fn files(&self) -> Vec<PathBuf> {
-        match &self.0 {
+        match &self.from {
             BlocksFrom::Ruff(settings) => settings.keys().cloned().collect(),
             BlocksFrom::Memory(known) => known.files.keys().cloned().collect(),
             BlocksFrom::Broken(_) => Vec::new(),
@@ -743,9 +774,45 @@ impl Blocks {
     }
 
     pub(crate) fn extend(&mut self, other: Self) {
-        match (&mut self.0, other.0) {
+        match (&mut self.from, other.from) {
             (BlocksFrom::Ruff(settings), BlocksFrom::Ruff(more)) => settings.extend(more),
-            (_, more) => self.0 = more,
+            (_, more) => self.from = more,
+        }
+        self.unreadable.extend(other.unreadable);
+        self.stopped.extend(other.stopped);
+    }
+
+    pub(crate) fn skip(&mut self, root: &Path, unreadable: &[Unreadable]) {
+        self.unreadable = unreadable
+            .iter()
+            .map(|config| (config.clone(), config.cause(root)))
+            .collect();
+    }
+
+    fn unread(&self, path: &Path) -> Option<&str> {
+        if !is_markdown(path) {
+            return None;
+        }
+        let stopped = || {
+            self.stopped
+                .iter()
+                .find(|(target, _)| path.starts_with(target))
+                .filter(|_| !matches!(self.settings(path), Ok(Some(_))))
+        };
+        self.unreadable
+            .iter()
+            .find(|(config, _)| config.covers(path))
+            .map(|(_, cause)| cause)
+            .or_else(|| stopped().map(|(_, cause)| cause))
+            .map(String::as_str)
+    }
+
+    pub(crate) fn check(&self, path: &Path, text: &str) -> Result<()> {
+        match self.unread(path) {
+            Some(cause) if has_blocks(text) => {
+                bail!("its Python blocks were not formatted, because {cause}")
+            }
+            _ => Ok(()),
         }
     }
 
@@ -761,7 +828,7 @@ impl Blocks {
     }
 
     pub(crate) fn problem(&self, text: &str) -> Option<&str> {
-        let BlocksFrom::Broken(problem) = &self.0 else {
+        let BlocksFrom::Broken(problem) = &self.from else {
             return None;
         };
         let has_python = text.lines().any(|line| {
@@ -775,7 +842,10 @@ impl Blocks {
     }
 
     pub(crate) fn key(&self, path: &Path) -> String {
-        if let BlocksFrom::Memory(known) = &self.0 {
+        if let Some(cause) = self.unread(path) {
+            return cause.to_owned();
+        }
+        if let BlocksFrom::Memory(known) = &self.from {
             if known.files.is_empty() {
                 return String::new();
             }
@@ -790,6 +860,157 @@ impl Blocks {
             .flatten()
             .map_or_else(String::new, |settings| format!("{settings:?}"))
     }
+}
+
+fn formatting_switch(line: &str) -> Option<bool> {
+    let (tool, state) = line.strip_prefix("<!--")?.split_once(':')?;
+    let tool = tool.trim();
+    if !["blacken-docs", "fmt"]
+        .iter()
+        .any(|name| tool.eq_ignore_ascii_case(name))
+    {
+        return None;
+    }
+    match state.split_once("-->")?.0.trim() {
+        "off" => Some(false),
+        "on" => Some(true),
+        _ => None,
+    }
+}
+
+struct Fence {
+    marker: char,
+    length: usize,
+    language: String,
+}
+
+impl Fence {
+    fn opened_by(line: &str) -> Option<Self> {
+        let marker = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+        let info = line.trim_start_matches(marker);
+        let length = line.len() - info.len();
+        if length < 3 || (marker == '`' && info.contains('`')) {
+            return None;
+        }
+        let info = info.trim_start();
+        let language = info
+            .strip_prefix('{')
+            .unwrap_or(info)
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect::<String>()
+            .to_ascii_lowercase();
+        Some(Self {
+            marker,
+            length,
+            language,
+        })
+    }
+
+    fn is_closed_by(&self, line: &str) -> bool {
+        line.len() >= self.length && line.chars().all(|c| c == self.marker)
+    }
+
+    fn holds(&self, line: &str) -> bool {
+        match self.language.as_str() {
+            "python" | "py" | "python3" | "py3" | "pyi" => !line.is_empty(),
+            "pycon" => line.starts_with(">>> "),
+            _ => false,
+        }
+    }
+}
+
+fn has_blocks(markdown: &str) -> bool {
+    let mut on = true;
+    let mut lines = markdown.split(['\r', '\n']).map(str::trim);
+    while let Some(line) = lines.next() {
+        if let Some(switched) = formatting_switch(line) {
+            on = switched;
+        } else if let Some(fence) = Fence::opened_by(line) {
+            let mut found = false;
+            for line in lines.by_ref().take_while(|line| !fence.is_closed_by(line)) {
+                found |= fence.holds(line);
+            }
+            if on && found {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn stopped(error: &anyhow::Error) -> String {
+    let error = format!("{error:#}");
+    let reason = error.lines().next().unwrap_or_default();
+    format!("ruff could not run: {reason}")
+}
+
+fn is_markdown(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+}
+
+pub(crate) fn blocks_of_each(
+    error: &anyhow::Error,
+    paths: &[PathBuf],
+    user_args: &[OsString],
+    overrides: &[String],
+) -> Blocks {
+    let mut found = HashMap::new();
+    let mut undone = Vec::new();
+    if paths.is_empty() {
+        undone.push((PathBuf::new(), stopped(error)));
+    }
+    let mut groups: BTreeMap<&Path, Vec<PathBuf>> = BTreeMap::new();
+    for path in paths {
+        let dir = if path.is_file() {
+            path.parent().filter(|_| is_markdown(path))
+        } else {
+            Some(path.as_path())
+        };
+        if let Some(dir) = dir {
+            groups.entry(dir).or_default().push(path.clone());
+        }
+    }
+    for targets in groups.into_values() {
+        let settings = project(user_args, overrides)
+            .and_then(|project| Ok(block_settings(&project.only(targets.clone()).find()?)));
+        match settings {
+            Ok(settings) => found.extend(settings),
+            Err(error) => {
+                let cause = stopped(&error);
+                undone.extend(targets.into_iter().map(|target| (target, cause.clone())));
+            }
+        }
+    }
+    Blocks {
+        stopped: undone,
+        ..BlocksFrom::Ruff(found).into()
+    }
+}
+
+pub(crate) fn is_reached(
+    config: &Unreadable,
+    user_args: &[OsString],
+    overrides: &[String],
+) -> bool {
+    let glob = config.glob();
+    let overrides: Vec<String> = overrides
+        .iter()
+        .map(|text| {
+            let Ok(mut table) = text.parse::<toml::Table>() else {
+                return text.clone();
+            };
+            if let Some(toml::Value::Array(globs)) = table.get_mut("extend-exclude")
+                && let Some(at) = globs.iter().position(|other| other.as_str() == Some(&glob))
+            {
+                drop(globs.remove(at));
+            }
+            table.to_string()
+        })
+        .collect();
+    project(user_args, &overrides)
+        .and_then(|project| project.find().map(drop))
+        .is_err()
 }
 
 fn formatted_blocks(
@@ -821,7 +1042,7 @@ pub(crate) fn blocks(user_args: &[OsString], overrides: &[String]) -> Result<Blo
 }
 
 fn blocks_of(found: &ruff::Found<'_>) -> Blocks {
-    Blocks(BlocksFrom::Ruff(block_settings(found)))
+    BlocksFrom::Ruff(block_settings(found)).into()
 }
 
 fn breaks(code: &str, format: impl Fn(&str) -> Option<String>) -> bool {
@@ -931,10 +1152,10 @@ impl Invocation {
 
 pub(crate) fn blocks_for(path: &Path, user_args: &[OsString], overrides: &[String]) -> Blocks {
     settings_of(path, user_args, overrides).map_or_else(
-        |error| Blocks(BlocksFrom::Broken(format!("{error:#}"))),
+        |error| BlocksFrom::Broken(format!("{error:#}")).into(),
         |settings| {
             let settings = settings.map(|settings| (place(path), settings));
-            Blocks(BlocksFrom::Ruff(settings.into_iter().collect()))
+            BlocksFrom::Ruff(settings.into_iter().collect()).into()
         },
     )
 }
@@ -978,7 +1199,7 @@ pub(crate) fn is_left_out(
 fn block_settings(found: &ruff::Found<'_>) -> BlockSettings {
     found
         .formattable()
-        .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "md"))
+        .filter(|(path, _)| is_markdown(path))
         .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings.clone())))
         .collect()
 }
@@ -1011,17 +1232,20 @@ pub(crate) struct Formatted {
     pub(crate) repeatable: bool,
 }
 
-fn is_script(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext == "py" || ext == "pyi")
-}
-
 fn named_markdown(name: Option<&OsStr>) -> bool {
     name.is_some_and(|name| name.as_encoded_bytes().ends_with(b".md"))
 }
 
-fn exceeds_depth(path: &Path, text: &str) -> bool {
-    is_script(path) && depth::is_too_deep(text, depth::Syntax::Python)
+fn is_only_markdown(path: &Path, settings: &FormatterSettings) -> bool {
+    named_markdown(path.file_name())
+        && !matches!(
+            settings.extension.get_source_type(path),
+            SourceType::Python(_)
+        )
+}
+
+fn exceeds_depth(source: &str) -> bool {
+    depth::is_too_deep(source, depth::Syntax::Python, crate::nesting::fmt_levels())
 }
 
 impl Session {
@@ -1049,21 +1273,29 @@ impl PythonFiles<'_> {
         self.files.reach()
     }
 
+    pub(crate) fn markdown_named_as_python(&self) -> HashSet<PathBuf> {
+        self.files
+            .formattable()
+            .filter(|(path, settings)| {
+                named_markdown(path.file_name()) && !is_only_markdown(path, settings)
+            })
+            .filter_map(|(path, _)| path.canonicalize().ok())
+            .collect()
+    }
+
     pub(crate) fn sources(&self) -> Vec<PathBuf> {
         self.files
             .formattable()
+            .filter(|(path, settings)| !is_only_markdown(path, settings))
             .map(|(path, _)| path)
-            .filter(|path| {
-                !named_markdown(path.file_name())
-                    && path.extension().is_none_or(|ext| ext != "toml")
-            })
+            .filter(|path| path.extension().is_none_or(|ext| ext != "toml"))
             .map(Path::to_path_buf)
             .collect()
     }
 
     pub(crate) fn format(self, out: &mut (dyn Write + Send)) -> Result<Formatted> {
         let mut files = self.files;
-        files.retain(|path| !named_markdown(path.file_name()));
+        files.retain(|path, settings| !is_only_markdown(path, settings));
         format_found(files, out)
     }
 }
@@ -1309,7 +1541,7 @@ pub(crate) fn lint(invocation: Invocation, root: &Path) -> Result<Linted> {
 }
 
 fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<Linted> {
-    let report = tempfile::NamedTempFile::new()?.into_temp_path();
+    let report = crate::crash::file()?.into_temp_path();
     let mut args: Vec<OsString> = ["--output-format", "json", "--output-file"]
         .into_iter()
         .map(OsString::from)
@@ -1338,6 +1570,9 @@ fn check(
     reach: Option<&mut Option<Reach>>,
 ) -> Result<ExitStatus> {
     crate::child::watch_signals();
+    ruff::refuse_sources_with(|source| {
+        crate::nesting::python_too_deep(source).map(|reason| format!("{reason}, too deep to lint"))
+    });
     let hooks = ruff::Hooks { findings, reach };
     let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();
@@ -1506,14 +1741,46 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
     use std::path::Path;
     use std::sync::Mutex;
 
     use ignore::{WalkBuilder, WalkState};
     use ruff::removed::was_removed;
 
-    use super::{may_list_ignored, relayed};
+    use super::{extension, may_list_ignored, relayed};
     use crate::config::Config;
+
+    #[test]
+    fn the_extension_of_a_path_is_the_one_that_the_standard_library_reads() {
+        let names = [
+            "a.py",
+            "a",
+            ".py",
+            "..py",
+            "a..py",
+            "a.",
+            ".",
+            "..",
+            "a.b.pyi",
+            "\u{e9}.py",
+            "a-.py",
+            "a.py\\b",
+            "a.\u{e9}",
+            "a_.ipynb",
+            "",
+        ];
+        for folder in ["", "/", "b/", "b.py/", "./", "../", "b\\"] {
+            for end in ["", "/", "/.", "//", "/.."] {
+                for name in names {
+                    let text = format!("{folder}{name}{end}");
+                    let path = Path::new(&text);
+                    let want = path.extension().map(OsStr::as_encoded_bytes);
+                    assert_eq!(extension(path), want, "{text}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn only_a_ruff_config_that_extends_another_may_hide_a_setting() {

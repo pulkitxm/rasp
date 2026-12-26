@@ -48,6 +48,15 @@ impl Invocation {
         false
     }
 
+    #[expect(
+        clippy::unused_self,
+        clippy::unnecessary_wraps,
+        reason = "matches the signature of the oxlint-enabled method"
+    )]
+    pub(crate) const fn start_threads(&self) -> Result<()> {
+        Ok(())
+    }
+
     pub(crate) fn replace_paths(&mut self, paths: Vec<PathBuf>) {
         self.paths = paths;
     }
@@ -72,6 +81,10 @@ impl Invocation {
 
 pub(crate) const fn leave_out(_: bool) {}
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "matches the signature of the oxlint-enabled function"
+)]
 pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {
     None
 }

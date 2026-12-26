@@ -137,6 +137,9 @@ impl JsonReporter {
     }
 }
 
+pub fn format_json(diagnostics: &mut Vec<Error>) -> String {
+    json_report::array(&std::mem::take(diagnostics))
+}
 #[cfg(test)]
 mod test {
     use std::time::Duration;
@@ -180,5 +183,25 @@ mod test {
             &output,
             "{ \"diagnostics\": [{\"message\": \"error message\",\"severity\": \"warning\",\"filename\": \"file://test.ts\",\"labels\": [{\"span\": {\"offset\": 0,\"length\": 8,\"line\": 1,\"column\": 1}}]}],\n              \"number_of_files\": 0,\n              \"number_of_rules\": 0,\n              \"threads_count\": 1,\n              \"start_time\": 0\n            }\n            "
         );
+    }
+
+    /// The lines and columns found here are those of the report handler.
+    #[test]
+    fn labels_match_the_report_handler() {
+        let source = "a\r\nbc\n\n\rd\u{e9}\r\r\ne\tf\n";
+        let ends = (0..=source.len() + 2).collect::<Vec<_>>();
+        for &start in &ends {
+            for &end in ends.iter().filter(|end| **end >= start) {
+                let span = Span::new(u32::try_from(start).unwrap(), u32::try_from(end).unwrap());
+                let error = OxcDiagnostic::warn("message")
+                    .with_labels([span.label("a \"b\"\u{1}\n"), Span::new(0, 1).into()])
+                    .with_source_code(NamedSource::new("file://test.ts", source));
+                let mut expected = String::new();
+                oxc_diagnostics::JSONReportHandler::new()
+                    .render_report(&mut expected, error.as_ref())
+                    .unwrap();
+                assert_eq!(super::format_json(&mut vec![error]), format!("[{expected}]"));
+            }
+        }
     }
 }

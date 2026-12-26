@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use anyhow::{Result, bail};
 
 use crate::config::Config;
+use crate::engine::Walked;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -36,6 +37,12 @@ pub(crate) struct Formattable {
 pub(crate) struct Blocks;
 
 impl Blocks {
+    pub(crate) const fn skip(&mut self, _: &Path, _: &[Unreadable]) {}
+
+    pub(crate) const fn check(&self, _: &Path, _: &str) -> Result<()> {
+        Ok(())
+    }
+
     pub(crate) fn format(
         &self,
         _: &Path,
@@ -121,6 +128,19 @@ pub(crate) const fn repeatable_warnings() -> Option<Vec<String>> {
     None
 }
 
+pub(crate) fn is_reached(config: &Unreadable, _: &[OsString], _: &[String]) -> bool {
+    match config.never {}
+}
+
+pub(crate) const fn blocks_of_each(
+    _: &anyhow::Error,
+    _: &[PathBuf],
+    _: &[OsString],
+    _: &[String],
+) -> Blocks {
+    Blocks
+}
+
 pub(crate) const fn blocks(_: &[OsString], _: &[String]) -> Result<Blocks> {
     Ok(Blocks)
 }
@@ -160,6 +180,10 @@ impl PythonFiles<'_> {
 
     pub(crate) const fn sources(&self) -> Vec<PathBuf> {
         Vec::new()
+    }
+
+    pub(crate) fn markdown_named_as_python(&self) -> std::collections::HashSet<PathBuf> {
+        std::collections::HashSet::new()
     }
 
     pub(crate) fn format(self, _: &mut (dyn std::io::Write + Send)) -> Result<Formatted> {
@@ -217,8 +241,8 @@ pub(crate) fn overrides(
     _: &[PathBuf],
     _: &[OsString],
     _: &crate::survey::Surveys,
-) -> Result<(Vec<String>, Vec<Unreadable>)> {
-    Ok((Vec::new(), Vec::new()))
+) -> Result<(Vec<String>, Vec<Unreadable>, Option<Walked>)> {
+    Ok((Vec::new(), Vec::new(), None))
 }
 
 pub(crate) fn parse(

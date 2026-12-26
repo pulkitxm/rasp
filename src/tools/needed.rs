@@ -1,13 +1,12 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use super::{Formatter, Linter, dart, project_formatter, rust, take_unusable};
-use crate::fmt::{LeftAlone, turns_ktlint_off};
+use super::{Linter, dart, java, rust, take_unusable};
 use crate::skipped::Skipped;
 
 pub(super) fn to_lint(
     root: &Path,
-    linter: Linter,
+    (linter, options): (Linter, &java::JavaLint),
     mut files: Vec<PathBuf>,
     skipped: &mut Vec<Skipped>,
 ) -> Vec<PathBuf> {
@@ -37,25 +36,12 @@ pub(super) fn to_lint(
             leave_out(files, "left out by analysis_options.yaml");
             needed
         }
-        Linter::Ktlint => {
-            let (disabled, needed) = files.into_iter().partition(|file| turns_ktlint_off(file));
-            leave_out(disabled, "left out by .editorconfig");
+        Linter::Java => {
+            let excluded: HashSet<PathBuf> = java::left_out(root, &files, options);
+            let (excluded, needed) = files.into_iter().partition(|file| excluded.contains(file));
+            leave_out(excluded, java::LEFT_OUT);
             needed
         }
         _ => files,
-    }
-}
-
-pub(super) fn formatted_here(formatter: Formatter, path: &Path) -> Result<(), LeftAlone> {
-    match formatter {
-        Formatter::Ktlint => project_formatter::kotlin_by_ktlint(path),
-        _ => Ok(()),
-    }
-}
-
-pub(super) fn is_left_alone(formatter: Formatter, path: &Path) -> bool {
-    match formatter {
-        Formatter::Ktlint => turns_ktlint_off(path),
-        _ => false,
     }
 }

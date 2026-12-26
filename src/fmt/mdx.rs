@@ -10,6 +10,7 @@ use markdown::message::{Message, Place};
 use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
 use oxc_formatter_markdown::mdx::{Markup, Script, is_balanced, module_end};
+use rasp_write::stack;
 
 use super::Left;
 use super::oxc::Language;
@@ -149,8 +150,9 @@ fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Op
         }));
     });
     let (sender, receiver) = channel();
+    let stack = stack::smallest_in_use().min(stack::SMALLEST);
     let spawned = std::thread::Builder::new()
-        .stack_size(super::STACK_SIZE)
+        .stack_size(stack)
         .spawn(move || {
             let failed = sender.clone();
             ON_PANIC.set(Some(Box::new(move || drop(failed.send(None)))));

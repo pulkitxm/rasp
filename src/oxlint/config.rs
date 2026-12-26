@@ -241,7 +241,7 @@ fn workspace_packages(file: &Path) -> Option<tempfile::NamedTempFile> {
     if packages.is_empty() {
         return None;
     }
-    let listed = tempfile::NamedTempFile::new().ok()?;
+    let listed = crate::crash::file().ok()?;
     std::fs::write(listed.path(), Value::Object(packages).to_string()).ok()?;
     Some(listed)
 }

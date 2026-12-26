@@ -355,6 +355,7 @@ struct Loader {
     show_values: bool,
 }
 
+const ENGINE: &str = "the schema check";
 const SECRET_WORDS: &[&str] = &["password", "passwd", "token", "secret", "key", "credential"];
 
 fn secret_name(name: &str) -> bool {
@@ -713,6 +714,9 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
             if matchers.exclude.is_match(&relative) {
                 return (false, Vec::new());
             }
+            let Some(_working) = rasp_crash::working(ENGINE, path) else {
+                return (false, Vec::new());
+            };
             check_file(
                 path,
                 &relative,
@@ -732,6 +736,7 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         diagnostics,
         files_checked,
         duration: started.elapsed(),
+        failed: crate::crash::failures().collect(),
         ..Outcome::default()
     };
     crate::env::finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)

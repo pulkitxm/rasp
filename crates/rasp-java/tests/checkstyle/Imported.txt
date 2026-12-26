@@ -1,0 +1,10 @@
+1 1 PackageDeclaration
+1 13 OneStatementPerLine
+1 13 EmptyLineSeparator
+3 1 OneTopLevelClass
+3 1 EmptyLineSeparator
+3 16 GoogleRightCurly
+3 18 OneStatementPerLine
+3 18 OneTopLevelClass
+3 18 EmptyLineSeparator
+3 32 GoogleRightCurly

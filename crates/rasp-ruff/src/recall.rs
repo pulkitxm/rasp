@@ -45,6 +45,23 @@ pub(crate) struct Surroundings {
     lost_sight: AtomicBool,
 }
 
+pub(crate) type SettingsKey = fn(&Settings) -> u64;
+
+pub(crate) fn check_key(settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    settings.cache_key(&mut hasher);
+    hasher.finish()
+}
+
+pub(crate) fn format_key(settings: &Settings) -> u64 {
+    let mut hasher = CacheKeyHasher::new();
+    "format".cache_key(&mut hasher);
+    settings.preview.cache_key(&mut hasher);
+    settings.linter.cache_key(&mut hasher);
+    settings.formatter.cache_key(&mut hasher);
+    hasher.finish()
+}
+
 fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl FnOnce() -> T) -> T {
     if let Some(found) = map.read().unwrap_or_else(PoisonError::into_inner).get(name) {
         return found.clone();
@@ -59,15 +76,14 @@ fn known<T: Clone>(map: &RwLock<FxHashMap<String, T>>, name: &str, find: impl Fn
 impl Surroundings {
     pub(crate) fn new(
         settings: &Settings,
+        key: SettingsKey,
         preview: PreviewMode,
         directory: Option<&PathBuf>,
     ) -> Self {
-        let mut hasher = CacheKeyHasher::new();
-        settings.cache_key(&mut hasher);
         let mut run = FxHasher::default();
         (preview.is_enabled(), directory).hash(&mut run);
         Self {
-            settings: hasher.finish(),
+            settings: key(settings),
             preview,
             run: run.finish(),
             src: settings.linter.src.clone(),

@@ -332,6 +332,32 @@ fn a_file_that_a_fix_must_leave_alone_is_not_rewritten() {
 }
 
 #[test]
+fn java_and_kotlin_are_fixed_and_checked_after_every_save() {
+    let sums = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08  kept.kt\n";
+    let project = Project::new(&[
+        ("SHA256SUMS", sums),
+        ("kept.kt", "val a = 1\n"),
+        ("free.kt", "val b = 1\n"),
+        ("Free.java", "class Free {}\n"),
+    ]);
+    let mut watch = project.watch(&["--fix", "--fmt", "--only", "check,lint"]);
+    drop(watch.whole_project());
+    let messy = "val c=1\n";
+    project.write("kept.kt", messy);
+    project.write("free.kt", messy);
+    project.write("Free.java", "class Free {int a=1;}\n");
+    let summaries = watch.quiet(SILENCE);
+    assert_eq!(project.read("kept.kt"), messy, "{summaries:?}");
+    assert_eq!(project.read("free.kt"), "val c = 1\n", "{summaries:?}");
+    assert_eq!(project.read("Free.java"), "class Free {\n  int a = 1;\n}\n");
+    let seen = watch.seen.concat();
+    assert!(
+        seen.contains("ktlint/standard/op-spacing") && seen.contains("kept.kt"),
+        "{seen}"
+    );
+}
+
+#[test]
 fn a_changed_list_of_checksums_checks_the_files_it_names() {
     let digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
     let project = Project::new(&[

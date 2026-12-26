@@ -7,7 +7,6 @@ use std::{
 use rustc_hash::FxHashMap;
 
 use oxc_diagnostics::{DiagnosticSender, DiagnosticService};
-use oxc_span::SourceType;
 
 use crate::service::may_fix;
 use crate::{
@@ -104,7 +103,7 @@ impl DirectivesStore {
                     Some((fix_kind, &source_text)),
                 );
                 let _ = may_fix(path, &source_text, &mut messages);
-                let source_type = SourceType::from_path(path)
+                let source_type = crate::loader::source_type(path)
                     .ok()
                     .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });
                 let unfixed = messages.clone();

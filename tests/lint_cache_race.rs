@@ -5,30 +5,24 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
 
-const JAVA: &str = r#"#!/bin/sh
-case "$*" in *-version*) exit 0 ;; esac
+const SHELLCHECK: &str = r#"#!/bin/sh
 if [ -n "$EDITS" ]; then
   text=$(cat "$EDITS")
-  echo quiet=true > "$EDITS"
+  echo '# quiet' > "$EDITS"
 fi
 separator=
-for arg; do
-  case "$arg" in --reporter=json,output=*) report=${arg#--reporter=json,output=} ;; esac
+printf '{"comments":['
+for file; do
+  case "$file" in
+    *.sh)
+      if ! grep -q quiet "$file" .shellcheckrc; then
+        printf '%s{"file":"%s","line":1,"endLine":1,"column":1,"endColumn":1,"level":"error","code":1000,"message":"seen","fix":null}' "$separator" "$file"
+        separator=,
+      fi
+      ;;
+  esac
 done
-{
-  printf '['
-  for file; do
-    case "$file" in
-      *.kt)
-        if ! grep -q quiet "$file" .editorconfig; then
-          printf '%s{"file":"%s","errors":[{"line":1,"column":1,"message":"seen","rule":"standard:test"}]}' "$separator" "$file"
-          separator=,
-        fi
-        ;;
-    esac
-  done
-  printf ']'
-} > "$report"
+printf ']}'
 if [ -n "$EDITS" ]; then
   printf '%s\n' "$text" > "$EDITS"
 fi
@@ -89,8 +83,7 @@ fn findings(root: &Path, edits: &str) -> usize {
         .env_remove("GITHUB_ACTIONS")
         .env_remove("RASP_NO_CACHE")
         .env("RASP_CACHE_DIR", root.join("cache"))
-        .env("RASP_JAVA", root.join("java"))
-        .env("RASP_KTLINT", root.join("ktlint.jar"))
+        .env("RASP_SHELLCHECK", root.join("shellcheck"))
         .env("RASP_LYCHEE", root.join("lychee"))
         .env("EDITS", edits)
         .env("ODD", std::ffi::OsStr::from_bytes(b"\xff"))
@@ -102,16 +95,15 @@ fn findings(root: &Path, edits: &str) -> usize {
 
 #[test]
 fn a_file_or_config_edited_while_a_linter_runs_is_linted_again() {
-    for edited in ["A.kt", ".editorconfig"] {
+    for edited in ["a.sh", ".shellcheckrc"] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join("project")).unwrap();
-        std::fs::write(root.join("project/A.kt"), "val a = 1\n").unwrap();
-        std::fs::write(root.join("project/.editorconfig"), "root = true\n").unwrap();
-        std::fs::write(root.join("ktlint.jar"), "").unwrap();
-        std::fs::write(root.join("java"), JAVA).unwrap();
+        std::fs::write(root.join("project/a.sh"), "#!/bin/sh\n").unwrap();
+        std::fs::write(root.join("project/.shellcheckrc"), "shell=sh\n").unwrap();
+        std::fs::write(root.join("shellcheck"), SHELLCHECK).unwrap();
         let runs = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(root.join("java"), runs).unwrap();
+        std::fs::set_permissions(root.join("shellcheck"), runs).unwrap();
         assert_eq!(findings(root, edited), 0, "{edited}");
         assert_eq!(findings(root, ""), 1, "{edited}");
         assert_eq!(findings(root, ""), 1, "{edited}");

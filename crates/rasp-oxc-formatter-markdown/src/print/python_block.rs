@@ -1,5 +1,5 @@
+use crate::parser::ast::{Block, CodeBlock, CodeBlockKind, Paragraph};
 use oxc_formatter_core::{builders::exact_line_breaks, write};
-use oxc_markdown_parser::ast::{Block, CodeBlock, CodeBlockKind, Paragraph};
 
 use super::{MarkdownFormatter, column_of, join_pieces, write_lines};
 

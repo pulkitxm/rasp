@@ -1,18 +1,19 @@
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
 use rustc_hash::FxHashSet;
 use twox_hash::XxHash3_128;
 
-use super::kotlin;
+use super::jvm;
 use super::managed::Tool;
 use super::ruby_loads::{self, Loads};
 use crate::cache::{Mark, mark};
 use crate::child::Limits;
 
 const MOST_INHERITED: usize = 4096;
+const MOST_SPELLINGS: usize = 256;
 
 pub(crate) struct Key {
     parts: Vec<String>,
@@ -56,8 +57,8 @@ impl Key {
     }
 
     pub(crate) fn java(&mut self) -> Option<()> {
-        self.binary(kotlin::java()?)?;
-        self.part(kotlin::java_version().map(ToOwned::to_owned))
+        self.binary(jvm::java()?)?;
+        self.part(jvm::java_version().map(ToOwned::to_owned))
     }
 
     pub(crate) fn watch(&mut self, path: PathBuf) {
@@ -151,15 +152,23 @@ impl Key {
     }
 
     pub(crate) fn follow_yaml(&mut self, keys: &[&str]) -> Option<()> {
-        let is_yaml = |path: &&PathBuf| {
+        let has_ending = |path: &Path, endings: &[&str]| {
             path.extension()
-                .is_some_and(|ext| ext == "yml" || ext == "yaml")
+                .is_some_and(|ext| endings.iter().any(|ending| ext == *ending))
         };
-        let mut queue: Vec<PathBuf> = self.candidates.iter().filter(is_yaml).cloned().collect();
+        let mut queue: Vec<PathBuf> = self
+            .candidates
+            .iter()
+            .filter(|path| has_ending(path, &["yml", "yaml"]))
+            .cloned()
+            .collect();
         while let Some(path) = queue.pop() {
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
+            if has_ending(&path, &["rb"]) {
+                continue;
+            }
             let read = serde_yaml_ng::from_str(&text).ok();
             let read = read.filter(|_| !text.contains("<%"))?;
             let serde_yaml_ng::Value::Mapping(map) = read else {
@@ -175,7 +184,7 @@ impl Key {
                     _ => Vec::new(),
                 };
                 for reference in references {
-                    if reference.contains("://") || reference.contains(['*', '?', '[', '{']) {
+                    if reference.contains("://") {
                         return None;
                     }
                     if reference.starts_with("package:") {
@@ -184,10 +193,13 @@ impl Key {
                     if RUBY_CODE.contains(key) {
                         self.ruby_code(dir, &reference)?;
                     }
-                    let target = dir.join(&reference);
-                    if self.candidates.insert(target.clone()) {
-                        queue.push(target);
-                    }
+                    let reference = match reference.strip_prefix('~') {
+                        Some(below) => format!("{}{}", std::env::home_dir()?.display(), below),
+                        None => reference,
+                    };
+                    let mut targets = referenced(dir, &reference)?;
+                    targets.retain(|target| self.candidates.insert(target.clone()));
+                    queue.extend(targets);
                 }
             }
         }
@@ -247,7 +259,7 @@ impl Key {
         self.files(
             beside
                 .into_iter()
-                .filter(|path| finds_others || is_read(path)),
+                .filter(|path| is_read(path) || (finds_others && path.is_file())),
         );
         Some(())
     }
@@ -319,6 +331,101 @@ fn reference(item: &serde_yaml_ng::Value) -> Option<String> {
     path.map(str::to_owned)
 }
 
+fn files_below(dir: &Path) -> impl Iterator<Item = ignore::DirEntry> {
+    ignore::WalkBuilder::new(dir)
+        .standard_filters(false)
+        .filter_entry(|entry| entry.file_name() != ".git")
+        .build()
+        .filter_map(Result::ok)
+}
+
+fn is_pattern(part: &str) -> bool {
+    part.contains(['*', '?', '[', '{'])
+}
+
+fn referenced(dir: &Path, reference: &str) -> Option<Vec<PathBuf>> {
+    if !is_pattern(reference) {
+        let named = [reference.to_owned(), format!("{reference}.rb")];
+        return Some(named.map(|name| spelled_short(&dir.join(name))).into());
+    }
+    let paths = spelled_out(reference)?;
+    let paths = paths.iter().flat_map(|reference| matching(dir, reference));
+    Some(paths.map(|path| spelled_short(&path)).collect())
+}
+
+fn spelled_short(path: &Path) -> PathBuf {
+    path.components().fold(PathBuf::new(), |mut short, part| {
+        let steps_back = part == Component::ParentDir
+            && matches!(short.components().next_back(), Some(Component::Normal(_)));
+        if steps_back {
+            _ = short.pop();
+        } else {
+            short.push(part);
+        }
+        short
+    })
+}
+
+fn spelled_out(reference: &str) -> Option<Vec<String>> {
+    let mut done = Vec::new();
+    let mut open = vec![reference.to_owned()];
+    while let Some(reference) = open.pop() {
+        let parts = reference.rfind('{').and_then(|open| {
+            let (before, rest) = reference.split_at(open);
+            let (choices, after) = rest.strip_prefix('{')?.split_once('}')?;
+            Some((before, choices, after))
+        });
+        let Some((before, choices, after)) = parts else {
+            done.push(reference);
+            continue;
+        };
+        let choices = choices.split(',').rev();
+        open.extend(choices.map(|choice| format!("{before}{choice}{after}")));
+        if done.len() + open.len() > MOST_SPELLINGS {
+            return None;
+        }
+    }
+    Some(done)
+}
+
+fn matching(dir: &Path, reference: &str) -> Vec<PathBuf> {
+    let parts: Vec<&str> = reference.split('/').collect();
+    let fixed = parts.iter().take_while(|part| !is_pattern(part)).count();
+    let start = reference
+        .split_inclusive('/')
+        .take(fixed)
+        .collect::<String>();
+    let patterns = parts.get(fixed..).unwrap_or_default();
+    patterns
+        .iter()
+        .enumerate()
+        .fold(vec![dir.join(start)], |found, (index, part)| {
+            let is_last = index + 1 == patterns.len();
+            if *part == "**" && !is_last {
+                return found.iter().flat_map(|dir| folders_below(dir)).collect();
+            }
+            let Ok(pattern) = globset::Glob::new(part) else {
+                return Vec::new();
+            };
+            let pattern = pattern.compile_matcher();
+            found
+                .iter()
+                .filter_map(|dir| std::fs::read_dir(dir).ok())
+                .flatten()
+                .flatten()
+                .filter(|entry| pattern.is_match(entry.file_name()))
+                .map(|entry| entry.path())
+                .collect()
+        })
+}
+
+fn folders_below(dir: &Path) -> Vec<PathBuf> {
+    files_below(dir)
+        .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_dir()))
+        .map(ignore::DirEntry::into_path)
+        .collect()
+}
+
 pub(crate) fn stamp(path: &Path) -> Option<String> {
     let path = std::fs::canonicalize(path).ok()?;
     let meta = std::fs::metadata(&path).ok()?;
@@ -333,7 +440,183 @@ pub(crate) fn stamp(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::Key;
+    use std::path::{Path, PathBuf};
+
+    use super::{Key, referenced};
+
+    fn loaded(root: &Path, name: &str, text: &str) -> Option<Vec<PathBuf>> {
+        std::fs::write(root.join(name), text).unwrap();
+        let mut key = Key::new(String::new());
+        key.ruby_code(root, name)?;
+        Some(key.candidates.into_iter().collect())
+    }
+
+    #[test]
+    fn a_loaded_file_names_the_files_it_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for name in ["cop.rb", "cops/a.rb", "cops/deep/b.rb", "cops/deep/b.yml"] {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        assert_eq!(
+            loaded(
+                &root,
+                "cop.rb",
+                "require 'json'\nrequire_relative 'cops/a'\n"
+            ),
+            Some(vec![root.join("cop.rb"), root.join("cops/a.rb")])
+        );
+        assert_eq!(
+            loaded(
+                &root,
+                "cops/a.rb",
+                "Dir[\"#{__dir__}/**/*.rb\"].each { require _1 }\n"
+            ),
+            Some(vec![
+                root.join("cops/a.rb"),
+                root.join("cops/deep/b.rb"),
+                root.join("cops/deep/b.yml")
+            ])
+        );
+        std::fs::write(root.join("cops/deep/words.txt"), "a\n").unwrap();
+        let read = loaded(
+            &root,
+            "cops/a.rb",
+            "YAML.load_file(\"#{__dir__}/deep/words.txt\")\n",
+        );
+        assert!(read.unwrap().contains(&root.join("cops/deep/words.txt")));
+    }
+
+    #[test]
+    fn code_that_loads_files_from_elsewhere_has_no_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("in")).unwrap();
+        std::fs::write(root.join("b.rb"), "").unwrap();
+        for text in [
+            "require './yy/y'\n",
+            "require File.expand_path('../other/y', __dir__)\n",
+            "load '~/y.rb'\n",
+            "load 'yy/y.rb'\n",
+            "$LOAD_PATH.unshift 'yy'; require 'y'\n",
+            "require File.join(File.dirname(__dir__), 'yabs', 'y')\n",
+            "File.read(\"#{__dir__}/../y.txt\")\n",
+        ] {
+            assert_eq!(loaded(&root, "in/x.rb", text), None, "{text}");
+        }
+        let own = root.join("in/x.rb");
+        for text in [
+            "%w[y].each { |f| require_relative \"yy/#{f}\" }\n",
+            "require_relative \"yy/#{\"y\"}\"\n",
+            "require_relative 'y' + 'z'\n",
+            "require 'json'\n",
+            "a = 1..2\n",
+            "require \"set\" # a\n",
+        ] {
+            let found = loaded(&root, "in/x.rb", text);
+            assert_eq!(found, Some(vec![own.clone()]), "{text}");
+        }
+        let above = "require_relative '../b' unless a\n";
+        assert_eq!(
+            loaded(&root, "in/x.rb", above),
+            Some(vec![root.join("b.rb"), own])
+        );
+        let mut key = Key::new(String::new());
+        std::fs::write(root.join("twice.yml"), "a: 1\na: 2\n").unwrap();
+        key.file(root.join("twice.yml"));
+        assert_eq!(key.follow_yaml(&["inherit_from"]), None);
+    }
+
+    #[test]
+    fn folders_that_name_each_other_are_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |name: &str, text: &str| {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("cop.rb", "require 'json'\n");
+        write("base.yml", "require: ./cop.rb\n");
+        for name in ["a", "b", "c"] {
+            write(
+                &format!("{name}/.rubocop.yml"),
+                "inherit_from:\n  - ../base.yml\n  - ../*/.rubocop.yml\n",
+            );
+        }
+        let mut key = Key::new(String::new());
+        key.file(root.join("a/.rubocop.yml"));
+        key.follow_yaml(&["inherit_from", "require"]).unwrap();
+        let mut found: Vec<_> = key
+            .candidates
+            .into_iter()
+            .filter(|path| path.is_file())
+            .collect();
+        found.sort();
+        found.dedup_by_key(|path| path.canonicalize().unwrap());
+        assert_eq!(
+            found,
+            [
+                "a/.rubocop.yml",
+                "b/.rubocop.yml",
+                "base.yml",
+                "c/.rubocop.yml",
+                "cop.rb"
+            ]
+            .map(|name| root.join(name))
+        );
+    }
+
+    #[test]
+    fn a_pattern_finds_the_files_it_names_and_no_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for name in [
+            "c/rubocop.yml",
+            "c/rubocop_rails.yaml",
+            "c/database.yml",
+            "c/deep/er/rubocop.yml",
+            "d/rubocop.yml",
+        ] {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let absolute = root.display().to_string().replace('\\', "/");
+        let everywhere = format!("{absolute}/**/rubocop.yml");
+        for (pattern, expected) in [
+            ("c/rubocop*", vec!["c/rubocop.yml", "c/rubocop_rails.yaml"]),
+            ("{c,d}/rubocop.yml", vec!["c/rubocop.yml", "d/rubocop.yml"]),
+            ("[d-f]/*.yml", vec!["d/rubocop.yml"]),
+            (
+                everywhere.as_str(),
+                vec!["c/deep/er/rubocop.yml", "c/rubocop.yml", "d/rubocop.yml"],
+            ),
+            ("c/database.yml", vec!["c/database.yml"]),
+        ] {
+            let mut found = referenced(root, pattern).unwrap();
+            found.retain(|path| path.is_file());
+            found.sort();
+            let expected: Vec<_> = expected.iter().map(|name| root.join(name)).collect();
+            assert_eq!(found, expected, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn a_pattern_with_too_many_spellings_turns_the_cache_off() {
+        let root = Path::new("/nowhere");
+        let some = referenced(root, &"{a,b}".repeat(8));
+        assert_eq!(some.map(|files| files.len()), Some(256));
+        for many in [
+            "{a,b}".repeat(9),
+            "{a,b}".repeat(40),
+            format!("{{{}}}", ",".repeat(300)),
+        ] {
+            assert_eq!(referenced(root, &many), None);
+        }
+    }
 
     #[test]
     fn code_beside_a_config_that_loads_files_it_does_not_name_turns_the_cache_off() {
@@ -382,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn inherited_files_that_cannot_be_named_turn_the_cache_off() {
+    fn an_inherited_template_turns_the_cache_off() {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join(".rubocop.yml");
         let follows = |text: &str| {
@@ -391,12 +674,10 @@ mod tests {
             key.file(config.clone());
             key.follow_yaml(&["inherit_from"]).is_some()
         };
+        let template = "<% if true %>\ninherit_from: base.yml\n<% end %>\n";
         assert!(follows("inherit_from: base.yml\n"));
-        assert!(!follows("inherit_from: cops/*.yml\n"));
-        assert!(!follows(
-            "<% if true %>\ninherit_from: base.yml\n<% end %>\n"
-        ));
-        std::fs::write(dir.path().join("base"), "inherit_from: cops/*.yml\n").unwrap();
+        assert!(!follows(template));
+        std::fs::write(dir.path().join("base"), template).unwrap();
         assert!(!follows("inherit_from: base\n"));
     }
 }

@@ -1,0 +1,49 @@
+5 35 5 39 AvoidUsingVolatile 2 Use of modifier volatile is not recommended.
+9 28 9 32 AvoidUsingVolatile 2 Use of modifier volatile is not recommended.
+11 12 11 19 DoubleCheckedLocking 1 Double checked locking is not thread safe in Java.
+33 12 33 20 DoubleCheckedLocking 1 Double checked locking is not thread safe in Java.
+58 12 58 23 DoubleCheckedLocking 1 Double checked locking is not thread safe in Java.
+95 9 97 10 NonThreadSafeSingleton 3 Singleton is not thread safe
+118 9 120 10 NonThreadSafeSingleton 3 Singleton is not thread safe
+121 13 121 18 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Locks': 'other' is already in scope because it is declared in an enclosing type
+124 9 126 10 NonThreadSafeSingleton 3 Singleton is not thread safe
+134 9 134 55 NonThreadSafeSingleton 3 Singleton is not thread safe
+136 9 136 54 NonThreadSafeSingleton 3 Singleton is not thread safe
+146 18 146 24 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+146 18 146 24 SingleMethodSingleton 2 Class contains multiple getInstance methods. Please review.
+149 23 149 34 SingletonClassReturningNewInstance 2 getInstance method always creates a new object and hence does not comply to Singleton Design Pattern behaviour. Please review
+153 23 153 34 SingletonClassReturningNewInstance 2 getInstance method always creates a new object and hence does not comply to Singleton Design Pattern behaviour. Please review
+154 20 154 22 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'n1'.
+161 25 161 42 AssignmentInOperand 3 Avoid assignment to n2 in operand
+168 18 168 38 AssignmentInOperand 3 Avoid assignment to field in operand
+172 23 172 34 SingletonClassReturningNewInstance 2 getInstance method always creates a new object and hence does not comply to Singleton Design Pattern behaviour. Please review
+181 20 181 22 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'n5'.
+185 23 185 34 SingletonClassReturningNewInstance 2 getInstance method always creates a new object and hence does not comply to Singleton Design Pattern behaviour. Please review
+194 23 194 34 SingletonClassReturningNewInstance 2 getInstance method always creates a new object and hence does not comply to Singleton Design Pattern behaviour. Please review
+195 20 195 22 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'n8'.
+196 20 196 24 UselessParentheses 4 Useless parentheses around `n8`.
+209 22 209 32 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+210 38 210 48 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+211 14 211 24 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+214 14 214 24 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+215 14 215 24 SimplifyConditional 3 Move the instanceof check and remove the unnecessary null check to simplify this conditional
+215 28 215 42 LiteralsFirstInComparisons 3 Position literals first in String comparisons
+218 14 218 26 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+219 14 219 24 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+219 28 219 56 UselessParentheses 4 Useless parentheses around `b1 && o1 instanceof String`.
+221 15 221 27 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+222 14 222 27 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+222 15 222 27 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+223 14 223 24 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+225 14 225 30 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+227 14 227 25 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+228 14 228 29 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+229 14 229 34 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+231 14 231 24 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+231 28 231 38 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+232 14 232 24 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+232 28 232 38 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+233 14 233 24 SimplifyConditional 3 Move the instanceof check and remove the unnecessary null check to simplify this conditional
+233 49 233 59 SimplifyConditional 3 No need to check for null in the same expression as an instanceof
+233 49 233 51 MisplacedNullCheck 3 The null check here is misplaced; if the variable 'o1' is null there will be a NullPointerException
+234 22 234 32 SimplifyConditional 3 Move the instanceof check and remove the unnecessary null check to simplify this conditional

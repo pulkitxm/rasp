@@ -1,0 +1,287 @@
+Aa Bb	Aa Bb	{@link Aa#send(Bb, long) text
+Aa Bb	Aa Bb	{@link Aa#send(Bb, long) text {@link Cc x}
+Aa Bb	Aa Bb	{@link Aa#send(Bb, long) text {@link Cc x} more\nand {@link Dd y}
+Aa Bb	Aa Bb	{@link Aa#send(Bb, long) text\n@return {@link Cc}
+Aa Bb	Aa Bb	{@link Aa#send(Bb, long) text {@link Cc x}\n@return {@link Dd}
+Aa	Aa	{@link Aa
+Aa	Aa	{@link Aa\n@return x {@link Bb}
+Aa	Aa	{@link Aa text { more } {@link Bb}
+Aa	Aa	{@link Aa text { more {@link Bb} x
+Aa	Aa	{@link Aa text {@code Bb} {@link Cc}\n\n<p>foo {@link Dd}
+Bb	Bb	{@value Aa#X text {@link Bb}
+Aa	Aa	{@link Aa text @see Bb
+Aa	Aa	{@link Aa text\n@see Bb\n@throws Cc {@link Dd
+Aa	Aa	{@link Aa {@link Bb
+Aa Bb	Aa Bb	@see Aa {@link Bb
+Aa	Aa	@param x {@link Aa foo\n@param y {@link Bb}
+-	-	{@code {@link Aa}
+-	-	{@code foo\n@see Aa
+-	-	{@literal foo { {@link Aa}\n@see Bb
+-	-	{@foo bar {@link Aa}
+Bb	Bb	{@foo bar {@link Aa} } {@link Bb}
+-	-	{@inheritDoc {@link Aa}
+-	-	{@link Aa#send(Bb, long}
+Cc	Cc	{@link Aa#send(Bb, long text} {@link Cc}
+-	-	{@index Aa {@link Bb} {@link Cc}
+-	-	{@summary Foo {@link Aa}. more
+Aa Bb	Aa Bb	{@summary Foo {@link Aa}.} {@link Bb}
+-	-	{@return Foo {@link Aa}. {@link Bb}
+Aa	Aa	{@link Aa text <b {@link Bb}> {@link Cc}
+Aa Bb Cc	Aa Bb Cc	{@link Aa text } } {@link Bb} { {@link Cc}
+Aa	Aa	{@snippet foo {@link Aa}
+Aa Bb	Aa Bb	{@snippet : foo {@link Aa}\n@see Bb
+-	-	{@systemProperty Aa {@link Bb}
+Bb	Bb	{@docRoot} {@link Bb}
+Aa Bb	Aa Bb	{@inheritDoc Aa} {@link Bb
+Bb	Aa Bb	<!-- {@link Aa} --> {@link Bb
+-	-	<a href='{@link Aa'> {@link Bb}
+Aa	Aa	{@link Aa text\n<pre>\n@see Bb\n</pre>\n{@link Cc}
+Aa	Aa	{@link\nAa text {@link Bb}
+Aa Bb Cc	Aa Bb Cc	{@link Aa#send(Bb,\nCc) text {@link Dd}
+-	-	{@link Aa<Bb text {@link Cc}
+-	-	{@value %s Aa#X {@link Bb}
+Aa	Aa	{@link Aa text \\{ {@link Bb}
+Aa Bb	Aa Bb	@throws Aa {@link Bb foo {@link Cc}
+Aa Bb	Aa Bb	@serialField x Aa foo {@link Bb foo
+Aa Bb Cc	Aa Bb Cc	{@link Aa text {@link Bb x} more} {@link Cc}
+Bb	Bb	{@foo {@link Aa}} {@link Bb}
+Bb Cc	Bb Cc	{@index Aa {@link Bb}} {@link Cc}
+Cc	Cc	{@index {@link Bb} foo} {@link Cc}
+Cc	Cc	{@systemProperty Aa {@link Bb}} {@link Cc}
+Bb	Bb	{@docRoot {@link Aa}} {@link Bb}
+Bb	Bb	{@inheritDoc {@link Aa}} {@link Bb}
+Cc	Cc	{@inheritDoc Aa {@link Bb}} {@link Cc}
+Bb Cc	Bb Cc	{@value Aa#X text {@link Bb}} {@link Cc}
+Cc	Cc	{@value Aa#X text} {@link Cc}
+Cc	Cc	{@value {@link Bb}} {@link Cc}
+Cc	Cc	{@value %s Aa#X {@link Bb}} {@link Cc}
+Aa Cc	Aa Cc	{@summary Foo {@link Aa} {@code {@link Bb}}} {@link Cc}
+Aa Bb Cc	Aa Bb Cc	{@return Foo {@link Aa} {x {@link Bb}}} {@link Cc}
+Cc	Cc	{@link Aa'> {@link Bb}} {@link Cc}
+Cc	Cc	{@link Aa'> {@link Bb} {@link Cc}
+Bb	Bb	{@link } {@link Bb}
+Bb	Bb	{@link {@link Aa}} {@link Bb}
+Aa Bb Cc	Aa Bb Cc	{@link #foo(Aa) {@link Bb}} {@link Cc}
+Dd	Dd	{@link Aa#foo(Bb {@link Cc}} {@link Dd}
+Aa Bb Cc	Aa Bb Cc	{@link Aa<Bb> x} {@link Cc}
+Cc	Cc	{@link Aa<{@link Bb}>} {@link Cc}
+Bb	Aa Bb	<!-- {@link Aa} --> {@link Bb}
+Aa Bb	Aa Bb	<!-- {@link Aa} {@link Bb}
+Bb	Aa Bb	<!-- foo\n@see Aa\n--> {@link Bb}
+Bb	Aa Bb	<!--> {@link Aa} --> {@link Bb}
+Aa Bb	Aa Bb	<!- {@link Aa} -> {@link Bb}
+Aa Bb	Aa Bb	<a href="{@link Aa}"> {@link Bb}
+Aa Bb	Aa Bb	<a href={@link Aa}> {@link Bb}
+Aa Bb	Aa Bb	<a {@link Aa}> {@link Bb}
+Aa Cc	Aa Bb Cc	<a href="foo {@link Aa}\n@see Bb\n"> {@link Cc}
+Aa Bb	Aa Bb	</a {@link Aa}> {@link Bb}
+Bb	Aa Bb	<![CDATA[ {@link Aa} ]]> {@link Bb}
+Bb	Aa Bb	<!DOCTYPE {@link Aa}> {@link Bb}
+Bb	Bb	@param <Aa> {@link Bb}
+Aa Bb	Aa Bb	@serialField x Aa {@link Bb}
+-	-	@serialField {@link Aa} Bb
+Aa	Aa	@hidden {@link Aa}
+Bb	Bb	@foo Aa {@link Bb}
+Aa	Aa	@see <a href="x">{@link Aa}</a>
+-	-	@see "foo {@link Aa}" {@link Bb}
+-	-	@see {@link Aa} {@link Bb}
+Aa Bb Cc	Aa Bb Cc	@see Aa#foo(Bb, Cc) Dd
+-	-	@see Aa'x {@link Bb}
+-	-	@throws Aa'x {@link Bb}
+-	-	@throws {@link Aa} foo {@link Bb}
+-	-	@exception <Aa> foo {@link Bb}
+Aa Bb Cc Dd	Aa Bb Cc Dd	@uses Aa {@link Bb}\n@provides Cc {@link Dd}
+-	-	@see
+Aa	Aa	@return {@link Aa}\ntext @see Bb
+Aa	Aa	@return\n@see Aa
+Aa Bb Cc	Aa Bb Cc	@see Aa foo {@link Bb}\n@see Cc
+Bb	Bb	{@code a {@link Aa} } {@link Bb}
+-	-	{@code a \\{ } {@link Bb}
+-	-	@{@link Aa}
+Aa	Aa	{{@link Aa}}
+-	-	{ @link Aa}
+-	-	{@ link Aa}
+Aa	Aa	{@ foo} {@link Aa}
+Aa Bb	Aa Bb	{@ foo {@link Aa}} {@link Bb}
+-	-	{@LINK Aa}
+Aa	Aa	{@link\nAa\nfoo}
+Bb	Bb	<pre>{@code\n@see Aa\n}</pre> {@link Bb}
+Aa Bb	Aa Bb	{@snippet foo {@link Aa}} {@link Bb}
+Bb	Bb	{@snippet :\nfoo { {@link Aa} }\n} {@link Bb}
+Bb Cc	Bb Cc	{@snippet file="Aa" {@link Bb}} {@link Cc}
+Bb Cc	Bb Cc	{@snippet foo=bar : {@link Bb} {@link Cc}
+-	-	{@snippet :\nfoo {@link Bb}\n{@link Cc}
+Aa	Aa	{@snippet : }{@link Aa}
+Aa	Aa	{@link Aa.Bb} {@link x.Cc} {@link q.Dd}
+Aa Bb Cc Dd	Aa Bb Cc Dd	{@link Aa[]} {@link Bb#x(Cc[], Dd...)}
+-	-	{@link Aa#<Bb>foo(Cc)}
+Aa Cc	Aa Cc	{@link Aa##frag} {@link Bb/Cc}
+Aa	Aa	{@link mod/Aa#foo} {@link mod/}
+Aa Bb Cc	Aa Bb Cc	{@link Aa#foo(Bb b, Cc c) x}
+Aa Bb Cc Dd	Aa Bb Cc Dd	{@link Aa#foo( Bb )} {@link Cc #foo} {@link Dd .x}
+Cc	Cc	{@link @Aa Bb} {@link Cc}
+-	-	{@link Aa#foo(@Bb Cc)} {@link int} {@link void}
+Cc	Cc	{@link Aa#foo()Bb} {@link Cc}
+-	-	{@link Aa#foo-bar} {@link Bb#foo:x} {@link Cc:x}
+-	-	{@link Aa. foo} {@link Bb.} {@link .Cc}
+-	-	{@link Aa, Bb} {@link Cc; x} {@link Dd,x}
+Aa Bb Cc Dd	Aa Bb Cc Dd	{@link Aa<Bb, Cc> x} {@link Dd<?>}
+Bb Dd	Bb Dd	{@link Aa<Bb extends Cc> x} {@link Dd<? extends Bb>}
+Aa Bb	Aa Bb	{@link foo(Aa)} {@link foo(Bb) x} {@link x.foo(Cc)}
+-	-	{@value Aa} {@value #X} {@value x.Bb#Y}
+Aa Bb	Aa Bb	{@value "%s" Aa#X} {@value %x Bb#Y} {@value foo Cc#Z}
+Aa	Aa	{@linkplain Aa} {@linkPlain Bb} {@links Cc}
+-	-	{@throws Aa x} {@see Bb} {@param Cc x} {@exception Dd}
+Bb	Bb	{@throws Aa x} {@link Bb}
+Aa	Aa	{@inheritDoc} {@inheritDoc Aa.Bb} {@inheritDoc Cc#foo}
+Bb Cc	Bb	foo @see Aa\n @see Bb\n\t@see Cc\nx @see Dd
+-	-	@see Aa,\n@see Bb;\n@see Cc.\n@see Dd:
+Bb Cc Dd	Bb Cc Dd	@throws Aa#foo\n@throws Bb[]\n@throws Cc<Dd>
+-	-	@see Aa'x {@link Bb {\n@see Cc
+Cc	Cc	@see Aa'x\nfoo {@link Bb}\n@see Cc
+Cc	Cc	@param {@link Aa} x {@link Bb}\n@see Cc
+Cc	Cc	@param <Aa {@link Bb}\n@see Cc
+Cc	Cc	@param 1x {@link Bb}\n@see Cc
+Aa Cc	Aa Cc	@spec http://x title {@link Aa}\n@see Cc
+Cc	Cc	@serialField x Aa'x {@link Bb}\n@see Cc
+Cc	Cc	@serialField x\n@see Cc
+Cc	Cc	@throws\n@see Cc
+Aa Cc	Aa Cc	@see\nAa\n@see Cc
+Cc	Cc	@see "foo\n@see Cc
+Cc	Cc	@see "foo\n" Aa\n@see Cc
+Cc	Cc	@see "foo" Aa\n@see Cc
+Cc	Cc	@see "foo"\n@see Cc
+Cc	Cc	@see "foo"\nx {@link Aa}\n@see Cc
+Cc	Cc	@1foo {@link Aa}\n@see Cc
+Cc	Cc	@ foo {@link Aa}\n@see Cc
+-	-	@inheritDoc Aa\n@see Cc
+-	-	@link Aa {@link Bb}\n@see Cc
+-	-	@value Aa#x\n@see Cc
+-	-	@docRoot\n@see Cc
+-	-	@index x\n@see Cc
+-	-	@summary x\n@see Cc
+-	-	@snippet x\n@see Cc
+-	-	@literal x\n@see Cc
+-	-	@systemProperty x\n@see Cc
+-	Cc	@throws Aa'x foo <!--\n@see Cc\n-->
+Aa Bb	Aa Bb	<a href="foo {@link Aa}\n@see Bb
+Aa Bb	Aa Bb	<a href='foo\n@see Bb\nx' {@link Aa
+Bb	Bb	<a foo='x'\n@see Bb\n>
+-	Bb	<a foo = 'x\n@see Bb\n'>
+Bb	Bb	<a foo='x>\n@see Bb
+Aa	Aa	<!-- {@link Aa\n@see Bb
+-	Aa Bb	<![CDATA[ {@link Aa}\n@see Bb
+Aa Bb	Aa Bb	<!DOCTYPE {@link Aa}\n@see Bb
+-	Bb	<!DOCTYPE\n@see Bb\n>
+Bb	Bb	{@link Aa'x {@link Bb
+Bb Cc	Bb Cc	{@link Aa'x\n@see Bb\n} {@link Cc}
+Bb	Bb	{@link Aa'x\n@see Bb
+-	-	{@link Aa'x foo
+Bb	Bb	{@value Aa#X x {@link Bb
+Cc	Cc	{@value Aa#X {@link Bb}} {@link Cc}
+Bb Cc	Bb Cc	{@value %s Aa#X text {@link Bb}} {@link Cc}
+Bb	Bb	{@value %s Aa#X text\n@see Bb
+Aa Bb	Aa Bb	{@value %s Aa#X}{@value %,d Bb#X} {@value %s} {@value %s Cc}
+Aa Bb	Aa Bb	{@value Aa#x()} {@value Bb#X\n} {@value Cc}
+Bb Cc	Bb Cc	{@value %s Aa'x {@link Bb}} {@link Cc}
+Bb Cc	Bb Cc	{@value Aa'x {@link Bb}} {@link Cc}
+Cc	Cc	{@value x {@link Bb}} {@link Cc}
+-	-	{@value x\n@see Bb
+Bb	Bb	{@inheritDoc Aa x} {@link Bb}
+Cc	Cc	{@inheritDoc Aa x {@link Bb}} {@link Cc}
+Bb Cc	Bb Cc	{@inheritDoc Aa'x {@link Bb}} {@link Cc}
+Bb Cc	Bb Cc	{@inheritDoc Aa'x {@link Bb} {@link Cc}
+-	-	{@inheritDoc Aa\n@see Bb
+Bb Cc	Bb Cc	{@inheritDoc x.Aa} {@inheritDoc Bb<Cc>}
+Bb Cc	Bb Cc	{@summary {@link Aa'x} {@link Bb}} {@link Cc}
+Bb Cc	Bb Cc	{@summary <a href='}'>{@link Bb}</a>} {@link Cc}
+Aa	Aa Bb Cc	{@link Aa <a href='}'>{@link Bb}</a> {@link Cc}
+Aa Bb Cc	Aa Bb Cc	{@link Aa <!-- } --> {@link Bb}} {@link Cc}
+Cc	Cc	{@index "Aa {@link Bb}" x} {@link Cc}
+-	-	{@index x {@link Bb {@link Cc}
+Cc	Cc	{@index} {@link Cc}
+-	-	{@index "x} {@link Cc}
+Cc	Cc	{@index x\n@see Bb\n} {@link Cc}
+Bb Cc	Bb Cc	{@index "a}b" {@link Bb}} {@link Cc}
+Aa Cc	Aa Cc	{@link Aa\n@see Bb\n} {@link Cc}
+Cc	Cc	{@foo Aa\n@see Bb\n} {@link Cc}
+Aa	Aa	{@snippet class="x"} {@link Aa}
+Aa	Aa	{@snippet class='}' foo {@link Aa}
+Bb	Bb	{@snippet class='}' :\n{@link Aa}\n} {@link Bb}
+Bb	Bb	{@snippet : \n{@link Aa}\n} {@link Bb}
+Bb	Bb	{@snippet class = "x" lang=java:\n{@link Aa}\n} {@link Bb}
+Aa Bb	Aa Bb	{@snippet 1 :\n{@link Aa}\n} {@link Bb}
+Aa Bb Cc Dd	Aa Bb Cc Dd	{@link Aa#foo(Bb<Cc>, Dd x)}
+Aa Cc	Aa Cc	{@link Aa#foo (Bb)} {@link Cc # foo}
+Aa Bb Cc	Aa Bb Cc	{@link Aa#foo(Bb,Cc)}, {@link Dd#}
+-	-	{@link Aa#foo(} {@link Bb#foo)} {@link Cc#foo(,)} {@link Dd#foo(Dd,)}
+Bb Cc	Bb Cc	{@link Aa...} {@link Bb#x(int...)} {@link Cc[][]} {@link Dd[}
+Aa Bb Cc Dd	Aa Bb Cc Dd	{@link Aa#x(Bb..., Cc)} {@link Dd#x(Dd... d)}
+-	-	{@link é.Aa} {@link Aa$x} {@link $Bb} {@link _Cc}
+-	-	{@link Aa#class} {@link class} {@link Bb#new} {@link Cc.int}
+Aa	Aa	{@link Aa#equals(Object)} {@link Bb#int()} {@link Cc.class}
+-	-	{@link (Aa)} {@link Bb#(Cc)}
+Aa Bb	Aa Bb	{@link Aa<Bb>#foo} {@link Cc<>}
+Aa Bb Cc Dd	Aa Bb Cc Dd	{@link Aa<? super Bb>} {@link Cc<Dd[]>}
+Aa Bb	Aa Bb	{@link Aa<Bb>.Cc} {@link Dd#<Dd>}
+Cc Dd	Cc Dd	{@link Aa#true} {@link Bb.null} {@link Cc.record} {@link Dd#var}
+-	Aa	[Aa] and ![Bb]
+-	Cc Dd	[Aa](x) [Bb]( x ) [Cc] (x) [Dd](x y)
+-	Aa Bb Dd	[Aa][] [x][Bb] [Cc][x] [Dd]: foo
+-	-	[Cc][1] [Dd][x-y]
+-	-	\\[Aa] [Bb\\] [Cc`]` [`Dd`]
+-	Cc	[Aa]: http://x\n\n[Bb]: http://y "t"\n\n[Aa] [Bb] [Cc]
+-	Aa Bb Cc Dd	# [Aa]\n\n- [Bb]\n\n> [Cc]\n\n1. [Dd]
+-	Bb Dd	```\n[Aa]\n```\n\n[Bb]\n\n    [Cc]\n[Dd]
+-	Aa	| a | b |\n|---|---|\n| [Aa] | `[Bb]` |
+Bb	Bb Cc	[Aa {@link Bb}] [{@code x}][Cc]
+Cc	Aa Bb Cc Dd	@param x [Aa]\n@return [Bb]\n@see Cc [Dd]
+-	Aa Bb Cc Dd	[ Aa ] [Bb\n] [Cc x] [Dd#foo]
+-	Aa Bb Cc	[Aa#foo(Bb,Cc)] [Dd[]]
+-	Aa Bb	[Aa#foo(Bb\\[\\])] [Cc#foo(Dd[])]
+-	Aa Bb Cc Dd	[[Aa]] [x [Bb] y] [z][Cc][Dd]
+-	Cc	<a href="[Aa]"> <http://[Bb]> [Cc]<!-- [Dd] -->
+-	Dd	`[Aa]` ``[Bb] ` [Cc]`` [Dd]
+-	Bb Dd	<pre>\n[Aa]\n</pre>\n\n[Bb]\n\n<div>\n[Cc]\n\n[Dd]\n</div>
+-	Bb	<pre>\n[Aa]\n\n[Cc]\n</pre>\n\n[Bb]
+Aa	Aa Bb Cc	{@link Aa [Bb]} {@summary [Cc]} {@code [Dd]}
+Aa Bb	Bb	`{@link Aa\n}` {@link Bb}
+Aa Bb	Aa Bb	` {@link Aa} {@link Bb}
+Aa Bb Cc	Cc	~~~\n{@link Aa}\n@see Bb\n~~~\n{@link Cc}
+Aa Bb	Bb	```\n@see Aa\n```\n@see Bb
+Aa Bb	Aa Bb	foo\n    {@link Aa}\n    @see Bb
+Aa Bb	Aa Bb	{@code ` } {@link Aa} ` {@link Bb}
+Aa Bb	Bb	- x\n\n      {@link Aa}\n\n  {@link Bb}
+Aa	Aa Bb	- x\n\n    {@link Aa}\n\n  [Bb]
+-	Aa Bb	- x\n\n    [Aa]\n\n  [Bb]
+-	Bb	- x\n\n      [Aa]\n\n  [Bb]
+Aa Bb	Aa Bb Cc	1. x\n\n    {@link Aa}\n\n    - y\n\n      {@link Bb} [Cc]
+-	Bb	    [Aa]\n\n[Bb]
+-	Aa Bb	x\n    [Aa]\n\n[Bb]
+Bb Dd	Aa Bb Cc Dd	- x\n    - [Aa]\n        - {@link Bb}\n\n        - [Cc] {@link Dd}
+Aa	Aa	` x\n\n{@link Aa} `
+Aa	-	` x\n@see Aa\n`
+Aa Bb	Aa Bb	{@link Aa `}`} {@link Bb}
+Bb	Bb	{@code `}`} {@link Bb}
+Aa Bb	Bb	{@summary `}{@link Aa}`} {@link Bb}
+Aa Bb	Bb	   ```\n{@link Aa}\n  ```\n{@link Bb}
+Aa Bb	Bb	````\n```\n{@link Aa}\n````\n{@link Bb}
+Aa Bb Cc	Bb	- ```\n  {@link Aa}\n  @see Cc\n  ```\n- {@link Bb}
+Aa	Bb	- ```\n  {@link Aa}\n\n  [Cc]\n  ```\n- [Bb]
+-	Aa Bb Cc	- [Aa]\n- [Bb]\n  [Cc]
+-	Aa Bb Cc	> [Aa]\n> [Bb]\n\n[Cc]
+-	Aa Bb Cc Dd	[Aa]\n---\n[Bb]\n\n***\n[Cc]\n===\n[Dd]
+-	Cc	[Aa]: foo\n[Bb]: bar\n[Aa] [Bb] [Cc]
+-	Aa	[text]: foo\n[text] [Aa] [aa]: x [Bb][text]
+-	Aa Bb Cc	[Aa]\n[Bb]: foo\n[Cc]
+-	Bb	[aa]: foo\n\n[Aa] [Bb]
+-	Bb	[Aa]:\nfoo\n\n[Aa] [Bb]
+-	Bb	[Aa]: <x y> 't\nu'\n\n[Aa] [Bb]
+-	-	[^Aa] [@Bb] [*Cc*] [_Dd_]
+-	Aa Bb Cc Dd	**[Aa]** *[Bb]* _[Cc]_ ~~[Dd]~~
+-	Aa Bb Cc	[the Aa][Aa] [the `Bb`][Bb#foo()] [Cc][Cc.Dd]
+-	Aa Cc	[Aa](Bb [Cc] [Dd
+-	Aa Bb Cc Dd	[Aa] <br> [Bb]<br/>[Cc] a < b [Dd] > c
+-	Cc Dd	<p>[Aa]\n[Bb]\n\n<b>[Cc]</b> [Dd]
+-	Bb	<b>\n[Aa]\n\n[Bb]
+-	Aa Cc	&lt;[Aa]&gt; [Bb&amp;] [Cc]

@@ -1,5 +1,13 @@
 //! Block dispatch and the blank-line policy between siblings.
 
+use crate::parser::{
+    Span,
+    ast::{
+        Block, CodeBlockKind, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Inline, Liquid,
+        ListMarker, MathBlock, Paragraph,
+    },
+    lexical,
+};
 use oxc_formatter_core::{
     FormatElements, MemoizeFormat,
     builders::{
@@ -9,14 +17,6 @@ use oxc_formatter_core::{
     format_args,
     spec::{is_suppression_marker, parse_page_front_matter},
     write,
-};
-use oxc_markdown_parser::{
-    Span,
-    ast::{
-        Block, CodeBlockKind, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Inline, Liquid,
-        ListMarker, MathBlock, Paragraph,
-    },
-    lexical,
 };
 
 use crate::{
@@ -58,7 +58,19 @@ impl Parent {
 fn tagged_list_end(
     siblings: &[Block<'_>],
     index: usize,
-    untagged: &mut Option<(usize, usize)>,
+    runs: &mut Vec<TaggedRun>,
+    ctx: &MarkdownFormatContext<'_>,
+) -> Option<usize> {
+    let end = kept_tagged_list_end(siblings, index, runs, ctx);
+    #[cfg(test)]
+    before::compare_tagged_list_end(siblings, index, ctx, end);
+    end
+}
+
+fn kept_tagged_list_end(
+    siblings: &[Block<'_>],
+    index: usize,
+    runs: &mut Vec<TaggedRun>,
     ctx: &MarkdownFormatContext<'_>,
 ) -> Option<usize> {
     let source = ctx.source_text().as_str();
@@ -68,8 +80,8 @@ fn tagged_list_end(
         column_of(source, start) + text.len() - text.trim_start_matches(' ').len()
     };
     let list = indent(siblings.get(index).filter(|block| matches!(block, Block::List(_)))?);
-    if untagged.is_some_and(|(end, indent)| index <= end && list >= indent) {
-        return None;
+    if let Some(run) = runs.iter().find(|run| run.indent == list && index <= run.end) {
+        return run.last_tag.filter(|tag| *tag >= index).map(|_| run.end);
     }
     let inside = |block: &Block<'_>| indent(block) > list + 1;
     let pairs = siblings[index..]
@@ -80,13 +92,21 @@ fn tagged_list_end(
                 || !ctx.has_blank_between(pair[0].span().end, pair[1].span().start)
         })
         .count();
-    let tagged = siblings[index..=index + pairs]
-        .windows(2)
-        .any(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]));
-    if !tagged {
-        *untagged = Some((index + pairs, list));
-    }
-    tagged.then_some(index + pairs)
+    let end = index + pairs;
+    let last_tag = (index..end)
+        .rev()
+        .find(|&tag| matches!(siblings[tag], Block::Liquid(_)) && inside(&siblings[tag + 1]));
+    runs.retain(|run| run.indent != list);
+    runs.push(TaggedRun { indent: list, end, last_tag });
+    last_tag.map(|_| end)
+}
+
+/// The blocks that belong together after a list of some indent, asked again for every list in them.
+struct TaggedRun {
+    indent: usize,
+    end: usize,
+    /// The last template tag with a block inside the list after it.
+    last_tag: Option<usize>,
 }
 
 fn ends_in_liquid(block: &Block<'_>) -> bool {
@@ -109,9 +129,10 @@ pub fn write_blocks<'a>(
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
     let mut index = 0;
+    let mut tagged = Vec::new();
+    let mut may_end_ignore = parent.is_top_level();
     let mut below_liquid = false;
     let mut passed = 0;
-    let mut untagged = None;
     while index < blocks.len() {
         let block = &blocks[index];
         if index > 0 {
@@ -125,7 +146,7 @@ pub fn write_blocks<'a>(
         }
 
         if parent == Parent::Root
-            && let Some(end) = tagged_list_end(blocks, index, &mut untagged, f.context())
+            && let Some(end) = tagged_list_end(blocks, index, &mut tagged, f.context())
         {
             write_verbatim(Span::new(block.span().start, blocks[end].span().end), f);
             index = end + 1;
@@ -135,9 +156,16 @@ pub fn write_blocks<'a>(
         // `<!-- prettier-ignore-start -->` ... `<!-- prettier-ignore-end -->`: the range is source text.
         // Only at the document root and in directives with no prefix / indent above them
         // (top-level for Prettier, which has no directives); nested elsewhere, the comments are plain HTML.
-        if parent.is_top_level()
-            && let Some(end) = ignore_range_end(blocks, index, f)
-        {
+        let ignored = if may_end_ignore && ignore_kind(block, f) == Some(IgnoreKind::Start) {
+            let end = ignore_range_end(blocks, index, f);
+            may_end_ignore = end.is_some();
+            end
+        } else {
+            None
+        };
+        #[cfg(test)]
+        before::compare_ignored_range(blocks, index, parent, f, ignored);
+        if let Some(end) = ignored {
             let source = f.context().source_text();
             let start_comment = block.span();
             let end_comment = blocks[end].span();
@@ -799,15 +827,12 @@ fn ignore_kind(block: &Block<'_>, f: &MarkdownFormatter<'_, '_>) -> Option<Ignor
     None
 }
 
-/// The index of the `-end` comment closing an ignore range opened at `index`, if any.
+/// The index of the `-end` comment closing the ignore range opened at `index`, if any.
 fn ignore_range_end(
     blocks: &[Block<'_>],
     index: usize,
     f: &MarkdownFormatter<'_, '_>,
 ) -> Option<usize> {
-    if ignore_kind(&blocks[index], f) != Some(IgnoreKind::Start) {
-        return None;
-    }
     (index + 1..blocks.len()).find(|&i| ignore_kind(&blocks[i], f) == Some(IgnoreKind::End))
 }
 
@@ -1214,4 +1239,76 @@ fn write_liquid_block<'a>(liquid: &'a Liquid<'a>, f: &mut MarkdownFormatter<'_, 
 /// Prettier's comment test for HTML values: `<!--` ... `-->` as the whole value.
 pub fn is_html_comment(value: &str) -> bool {
     value.starts_with("<!--") && value.ends_with("-->")
+}
+
+#[cfg(test)]
+mod before {
+    use super::*;
+    use crate::generate::seen;
+
+    pub fn compare_tagged_list_end(
+        siblings: &[Block<'_>],
+        index: usize,
+        ctx: &MarkdownFormatContext<'_>,
+        end: Option<usize>,
+    ) {
+        let source = ctx.source_text().as_str();
+        assert_eq!(end, old_tagged_list_end(siblings, index, ctx), "block {index} of {source:?}");
+        if end.is_some() {
+            seen("tagged list");
+        }
+    }
+
+    pub fn compare_ignored_range(
+        blocks: &[Block<'_>],
+        index: usize,
+        parent: Parent,
+        f: &MarkdownFormatter<'_, '_>,
+        ignored: Option<usize>,
+    ) {
+        let old = if parent.is_top_level() { old_ignore_range_end(blocks, index, f) } else { None };
+        let source = f.context().source_text().as_str();
+        assert_eq!(ignored, old, "block {index} of {source:?}");
+        if ignored.is_some() {
+            seen("ignored range");
+        }
+    }
+
+    fn old_tagged_list_end(
+        siblings: &[Block<'_>],
+        index: usize,
+        ctx: &MarkdownFormatContext<'_>,
+    ) -> Option<usize> {
+        let source = ctx.source_text().as_str();
+        let indent = |block: &Block<'_>| {
+            let start = block.span().start;
+            let text = &source[start as usize..];
+            column_of(source, start) + text.len() - text.trim_start_matches(' ').len()
+        };
+        let list = indent(siblings.get(index).filter(|block| matches!(block, Block::List(_)))?);
+        let inside = |block: &Block<'_>| indent(block) > list + 1;
+        let pairs = siblings[index..]
+            .windows(2)
+            .take_while(|pair| {
+                matches!(pair[1], Block::List(_) | Block::Liquid(_))
+                    || inside(&pair[1])
+                    || !ctx.has_blank_between(pair[0].span().end, pair[1].span().start)
+            })
+            .count();
+        siblings[index..=index + pairs]
+            .windows(2)
+            .any(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]))
+            .then_some(index + pairs)
+    }
+
+    fn old_ignore_range_end(
+        blocks: &[Block<'_>],
+        index: usize,
+        f: &MarkdownFormatter<'_, '_>,
+    ) -> Option<usize> {
+        if ignore_kind(&blocks[index], f) != Some(IgnoreKind::Start) {
+            return None;
+        }
+        (index + 1..blocks.len()).find(|&i| ignore_kind(&blocks[i], f) == Some(IgnoreKind::End))
+    }
 }

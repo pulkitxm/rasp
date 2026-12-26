@@ -94,24 +94,20 @@ fn a_formatter_past_the_time_limit_fails_its_file_and_the_run_finishes() {
 }
 
 #[test]
-fn a_batched_java_format_past_the_time_limit_fails_its_files() {
+fn a_batched_format_past_the_time_limit_fails_its_files() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
-        std::fs::write(
-            dir.path().join(format!("{name}.java")),
-            format!("class {name} {{ }}\n"),
-        )
-        .unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(dir.path().join(format!("{name}.sh")), "a() {\necho 1\n}\n")
+            .unwrap_or_else(|error| panic!("{error}"));
     }
     std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let slow = fake(tools.path(), "slowjava", slow_body());
-    let output =
-        output_before_the_tool_ends(&mut rasp_with(dir.path(), "RASP_GOOGLE_JAVA_FORMAT", &slow));
+    let slow = fake(tools.path(), "slow", slow_body());
+    let output = output_before_the_tool_ends(&mut rasp(dir.path(), &slow));
     let text = text(&output);
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!("failed {name}.java  slowjava timed out after 1s")),
+            text.contains(&format!("failed {name}.sh  slow timed out after 1s")),
             "{text}"
         );
     }

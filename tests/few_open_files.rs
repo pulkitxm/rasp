@@ -69,6 +69,42 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
 }
 
 #[test]
+fn java_and_kotlin_lose_no_file_or_setting_when_few_files_may_be_open() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    let rules = "root = true\n[*.{kt,java}]\nindent_size = 2\n";
+    for number in 0..200 {
+        let folder = dir.path().join(format!("d{number}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(".editorconfig"), rules).unwrap();
+        std::fs::write(folder.join("Main.kt"), "fun main() {\n  println(1)\n}\n").unwrap();
+        std::fs::write(folder.join("A.java"), "class A {int a;}\n").unwrap();
+    }
+    for args in ["lint", "fmt --check"] {
+        let expected = limited(dir.path(), 256, args).output().unwrap();
+        for name in ["d7/A.java", "d150/A.java"] {
+            assert!(said(&expected).contains(name), "{}", said(&expected));
+        }
+        for _ in 0..4 {
+            let output = limited(dir.path(), 9, args).output().unwrap();
+            let text = said(&output);
+            assert!(!text.contains("open files"), "{args}: {text}");
+            assert_eq!(output.status, expected.status, "{args}: {text}");
+            let without_time = |output: &Output| {
+                let mut lines = lines(output);
+                lines.retain(|line| !line.contains(" files in "));
+                lines
+            };
+            assert_eq!(
+                without_time(&output),
+                without_time(&expected),
+                "{args}: {text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn every_program_starts_when_few_files_may_be_open() {
     let dir = tempfile::tempdir().unwrap();
     for number in 0..60 {

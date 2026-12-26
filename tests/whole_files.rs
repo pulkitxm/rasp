@@ -187,14 +187,9 @@ fn dart_leaves_the_old_or_the_new_text() {
 }
 
 #[test]
-fn ktlint_leaves_the_old_or_the_new_text() {
-    let (Some(ktlint), Some(java)) = (official("RASP_PARITY_KTLINT"), official("RASP_PARITY_JAVA"))
-    else {
-        return;
-    };
+fn kotlin_leaves_the_old_or_the_new_text() {
     let files = [("A.kt", repeated(KOTLIN, 100)), ("B.kt", KOTLIN.to_owned())];
-    let env = [("RASP_KTLINT", ktlint), ("RASP_JAVA", java)];
-    old_or_new(&files, "lint --fix .", &env, &CAPS);
+    old_or_new(&files, "lint --fix .", &[], &CAPS);
 }
 
 #[test]

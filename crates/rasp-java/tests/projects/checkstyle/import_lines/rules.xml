@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+
+<module name="TreeWalker">
+<module name="ImportOrder"><property name="id" value="I0"/></module>
+<module name="ImportOrder"><property name="id" value="I1"/><property name="option" value="top"/></module>
+<module name="ImportOrder"><property name="id" value="I2"/><property name="groups" value="b,java.util.Z,java"/><property name="separated" value="true"/></module>
+<module name="ImportOrder"><property name="id" value="I3"/><property name="option" value="inflow"/></module>
+<module name="CustomImportOrder"><property name="id" value="C0"/></module>
+<module name="CustomImportOrder"><property name="id" value="C1"/><property name="customImportOrderRules" value="STATIC###THIRD_PARTY_PACKAGE"/></module>
+<module name="CustomImportOrder"><property name="id" value="C2"/><property name="customImportOrderRules" value="THIRD_PARTY_PACKAGE###STATIC"/></module>
+<module name="CustomImportOrder"><property name="id" value="C3"/><property name="customImportOrderRules" value="SPECIAL_IMPORTS###STATIC"/><property name="specialImportsRegExp" value="Z"/></module>
+</module></module>

@@ -30,3 +30,28 @@ enough to offer upstream. None have been sent yet.
   follows.
 - Brace groups inside raw custom property values get Prettier's spacing after `:`, `,` and `;`
   and no padding inside the braces.
+
+## oxc-markdown-parser
+
+- A line is matched against the open containers without a look at each of them: directives and
+  empty lines step over everything they cannot end, so many open `:::` stay linear.
+- One failed search for `-->`, `]]>`, `?>` or `>` answers for every later opening marker of its
+  kind in the same text.
+
+## oxc_linter
+
+- Chains of `&&`, `||` and `??`, `else if` conditions and the questions of `no-unused-vars` about
+  one declaration are judged once and not again for each part.
+- `no-unreachable` counts the edges into a block once and not again for each endless loop.
+
+## oxc-css-parser
+
+- `crates/rasp-oxc-css-parser` is `oxc-css-parser` 0.0.29. A failed `try_parse` is remembered by
+  its call site, cursor and parser state and is not tried again within the same top-level statement,
+  so nested brackets that do not parse take time and memory that grow with the square of the depth,
+  and with the size of the file when they are never closed, instead of doubling per level.
+- The tokens of a raw function that is never closed are dropped instead of staying in the arena.
+- A stylesheet that still needs more than 1.5 GiB of memory, or more than 8 tokens per byte plus
+  67 million, is a syntax error.
+- A Less variable call where a media query is expected no longer panics: the rule keeps its text.
+- Comments of the original use a plain dash where it had a long one.

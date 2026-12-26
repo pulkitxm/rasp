@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<ruleset name="paths" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>paths</description>
+  <rule ref="category/java/codestyle.xml/ShortVariable">
+    <properties><property name="violationSuppressXPath" value="./ancestor-or-self::ClassDeclaration[@SimpleName='Quiet' or matches(@SimpleName, '^In.*r$')]"/></properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/ShortMethodName">
+    <properties><property name="violationSuppressXPath" value="ancestor-or-self::MethodDeclaration[@Name='of'] | ./ancestor::EnumDeclaration"/></properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/ShortClassName">
+    <properties><property name="violationSuppressXPath"><value><![CDATA[
+      ./ancestor::ClassDeclaration[@SimpleName='Loud']
+    ]]></value></property></properties>
+  </rule>
+  <rule ref="category/java/bestpractices.xml/AvoidReassigningParameters">
+    <properties><property name="violationSuppressXPath" value="./ancestor::ConstructorDeclaration[(matches(@Image, 'L(o|x)ud') and @Arity=1 and pmd-java:modifiers() = 'public') or @Image='Other'] | ./ancestor::MethodDeclaration[starts-with(@Name, 'set') and not(@Name = 'setB')]"/></properties>
+  </rule>
+  <rule ref="category/java/design.xml/UselessOverridingMethod">
+    <properties><property name="violationSuppressXPath" value="../MethodDeclaration[@Name='jump']"/></properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/UseUnderscoresInNumericLiterals">
+    <properties><property name="violationSuppressXPath" value="//RecordDeclaration[ends-with(@SimpleName, 'ion')]"/></properties>
+  </rule>
+  <rule ref="category/java/codestyle.xml/UnnecessaryReturn">
+    <properties><property name="violationSuppressXPath" value="//ClassOrInterfaceDeclaration[@Image='Loud' or contains(@Image, 'L')]"/></properties>
+  </rule>
+</ruleset>
