@@ -129,11 +129,8 @@ fn vendored(root: &Path, targets: &[PathBuf], kept: &[WalkEntry]) -> Vec<String>
     out
 }
 
-fn parents(targets: &[PathBuf]) -> Vec<&Path> {
-    let mut parents: Vec<&Path> = targets
-        .iter()
-        .filter_map(|target| target.parent())
-        .collect();
+fn parents<'a>(targets: impl Iterator<Item = &'a PathBuf>) -> Vec<&'a Path> {
+    let mut parents: Vec<&Path> = targets.filter_map(|target| target.parent()).collect();
     parents.dedup_by(|a, b| a.as_os_str() == b.as_os_str());
     parents
 }
@@ -145,9 +142,15 @@ fn listed(
     only_files: bool,
     nested_configs: bool,
 ) -> Result<(Excluded, Vec<WalkEntry>)> {
+    let may_be_python =
+        |path: &&PathBuf| crate::python::is_python(path) || !crate::oxlint::is_lintable(path);
     let dirs: HashSet<&Path> = root
         .ancestors()
-        .chain(parents(targets).into_iter().flat_map(Path::ancestors))
+        .chain(
+            parents(targets.iter().filter(may_be_python))
+                .into_iter()
+                .flat_map(Path::ancestors),
+        )
         .collect();
     let above = dirs.iter().any(|dir| dir.join(".raspignore").is_file());
     if config.files.exclude.is_empty() && !above && only_files {
