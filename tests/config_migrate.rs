@@ -387,6 +387,32 @@ fn a_typescript_rule_that_replaces_a_rule_of_eslint_stays_on() {
 }
 
 #[test]
+fn options_that_oxlint_cannot_read_do_not_break_the_config() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "rules": { "no-debugger": ["error", { "loud": true }], "no-var": "error", "eqeqeq": ["error", "never"] } }"#,
+        ),
+        ("src/app.js", "debugger;\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    for rule in ["no-debugger", "eqeqeq"] {
+        assert!(
+            out.contains(&format!("not imported options of rule {rule}: oxlint")),
+            "{out}"
+        );
+    }
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(
+        written["rules"],
+        serde_json::json!({ "no-debugger": "error", "no-var": "error", "eqeqeq": "error" })
+    );
+    let (code, out) = repo.rasp_with(&["lint", "src"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("no-debugger"), "{out}");
+}
+
+#[test]
 fn deleting_the_old_configs_is_offered_only_when_one_can_go() {
     let hint = "rerun with --remove-sources";
     let partly = Repo::new(&[(

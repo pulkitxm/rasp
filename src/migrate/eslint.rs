@@ -77,7 +77,7 @@ fn rule_value(value: &Json) -> Option<(&'static str, Json)> {
         Json::Array(items) => {
             let (first, options) = items.split_first()?;
             let level = level(first)?;
-            if options.is_empty() {
+            if options.is_empty() || level == "off" {
                 return Some((level, Json::from(level)));
             }
             let mut converted = vec![Json::from(level)];
@@ -93,6 +93,21 @@ fn known(name: &str) -> Option<(String, Option<&'static str>)> {
         let base = name.strip_prefix("@typescript-eslint/")?;
         crate::oxlint::rule(base).filter(|(_, plugin)| plugin.is_none())
     })
+}
+
+fn readable_options(value: Json, canonical: &str, what: &str, source: &mut Source) -> Json {
+    let Some((level, options)) = value.as_array().and_then(|items| items.split_first()) else {
+        return value;
+    };
+    let Err(reason) = crate::oxlint::takes(canonical, options) else {
+        return value;
+    };
+    let reason = reason.lines().next().unwrap_or_default();
+    source.lost(
+        format!("options of {what}"),
+        format!("{reason}; the rule runs with its defaults"),
+    );
+    level.clone()
 }
 
 fn rules(
@@ -121,6 +136,7 @@ fn rules(
                 {
                     plugins.push(plugin);
                 }
+                let value = readable_options(value, &canonical, &what, source);
                 if !imported.contains(&canonical) {
                     imported.push(canonical.clone());
                 }
