@@ -413,6 +413,21 @@ fn command(mode: Mode) -> clap::Command {
                     )
                     .mut_arg("range", |arg| arg.help(RANGE).long_help(RANGE))
                     .arg(
+                        clap::Arg::new("rasp_range_start")
+                            .long("range-start")
+                            .value_name("BYTE")
+                            .help(
+                                "Only format from this byte offset, together with --range-end; \
+                                 a Python file is formatted whole",
+                            ),
+                    )
+                    .arg(
+                        clap::Arg::new("rasp_range_end")
+                            .long("range-end")
+                            .value_name("BYTE")
+                            .help("The byte offset where --range-start stops"),
+                    )
+                    .arg(
                         clap::Arg::new("rasp_list_different")
                             .short('l')
                             .long("list-different")
@@ -454,7 +469,9 @@ fn command(mode: Mode) -> clap::Command {
                             .help("One of silent, error, warn, log or debug"),
                     )
             }),
-        Mode::Check => base.mut_subcommand("check", |check| {
+        Mode::Check => base
+            .mut_arg("quiet", |arg| arg.help("Print only the number of problems"))
+            .mut_subcommand("check", |check| {
             with_selection(check, "lint")
                 .mut_arg("output_file", |arg| {
                     arg.env(None::<&'static str>).help(
@@ -462,6 +479,15 @@ fn command(mode: Mode) -> clap::Command {
                          --output-format or --format you chose, and print only the summary",
                     )
                 })
+                .mut_arg("output_format", |arg| {
+                    arg.hide_env(true)
+                        .help("Format of the findings; without it, rasp prints its own report")
+                })
+                .after_help(
+                    "The options of oxlint, such as --max-warnings, -D and --tsconfig, work too. \
+                     In a folder with only JavaScript or TypeScript files, `rasp lint --help` \
+                     lists them.",
+                )
                 .about(
                     "Lint files: Python with ruff, JavaScript and TypeScript with oxlint, \
                      other languages with rasp's engines and official tools",

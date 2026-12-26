@@ -130,7 +130,7 @@ enum Command {
             value_delimiter = ',',
             num_args = 0..,
             value_name = "AGENT",
-            help = "Wire hooks, MCP and the rasp skill into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config directory exists"
+            help = "Wire hooks, MCP, the rasp skills and a section about `rasp ci` into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config directory exists"
         )]
         agents: Option<Vec<agents::setup::Target>>,
         #[arg(
@@ -4060,8 +4060,9 @@ fn explain(rule: &str) -> Result<ExitCode> {
     )?;
     writeln!(
         out,
-        "\nConfigure in rasp.toml:\n\n[rules]\n{} = \"error\"\n\nSuppress one line with a `rasp-ignore {}` comment.",
-        meta.id, meta.id
+        "\nConfigure in rasp.toml:\n\n[rules]\n{} = \"error\"\n\n{}",
+        meta.id,
+        meta.suppression()
     )?;
     crate::footer::say(format!("Explained {}", meta.id));
     Ok(ExitCode::SUCCESS)

@@ -2,15 +2,15 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Agents",
-  lead: "`rasp mcp` runs a Model Context Protocol server over stdio. Any MCP client, such as a coding agent or an editor, can then call rasp as tools: check files, apply safe fixes, explain rules, summarize the project and work on translations. Use it when an agent has no hooks, or when you want the agent to decide when to check.",
+  lead: "`rasp mcp` runs a Model Context Protocol server over stdio. Any MCP client, such as a coding agent or an editor, can then call rasp as tools: check, lint and format files, apply safe fixes, explain rules, summarize the project and work on translations. Use it when an agent has no hooks, or when you want the agent to decide when to check.",
   sections: [
     {
       title: "How it works",
       blocks: [
-        "The client starts `rasp mcp` as a child process and sends JSON-RPC messages, one per line, on stdin. rasp answers on stdout. The server speaks MCP protocol version `2025-06-18` and supports `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` and `prompts/get`. Notifications get no reply.",
+        "The client starts `rasp mcp` as a child process and sends JSON-RPC messages, one per line, on stdin. rasp answers on stdout. The server speaks the MCP protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`, and `2026-07-28`, which has no handshake. It supports `initialize`, `server/discover`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` and `prompts/get`. Notifications get no reply.",
         "Every call works on the project in the server's current directory. rasp finds the project root and `rasp.toml` the same way `rasp check` does, so the client should start the server in the repository. Paths in tool arguments are relative to the project root.",
         "Tool results come back twice: as a JSON string in `content` for clients that only read text, and as `structuredContent` for clients that read structured output. Errors are returned as tool results with `isError: true` and a message that says how to fix the call, so the agent can retry.",
-        "When it starts, the server tells the client: call `context` first for a repo summary, `check` after editing files, `fix` to apply safe autofixes, `ci` before every commit, push and release, and `explain` for any rule id.",
+        "When it starts, the server tells the client: call `context` first for a repo summary, `format`, `check` and `lint` after editing files, `fix` to apply safe autofixes, `ci` before every commit, push and release, `spell`, `deadcode` and `audit` when they are needed, and `explain` for any rule id.",
       ],
     },
     {
@@ -24,6 +24,26 @@ const guide: CommandGuide = {
                 "`check`",
                 "Runs rasp's checks and returns the diagnostics with counts of errors, warnings and files checked. Never changes files.",
                 "`paths` (array of strings), `changed` (boolean: only files changed since `HEAD` plus untracked files)",
+              ],
+              [
+                "`lint`",
+                "Runs the linters of every language, as [`rasp lint`](/docs/commands/lint/) does, and returns the diagnostics. With `fix` it writes the safe fixes first and returns what is left.",
+                "`paths` (array of strings), `changed` (boolean), `fix` (boolean, default `false`)",
+              ],
+              [
+                "`format`",
+                "Formats files in place, as [`rasp fmt`](/docs/commands/fmt/) does, and lists the files that changed.",
+                "`paths` (array of strings), `changed` (boolean), `dry_run` (boolean, default `false`: return the diff without writing)",
+              ],
+              [
+                "`spell`",
+                "Finds misspelled words, as [`rasp spell`](/docs/commands/spell/) does. With `fix` it writes the corrections that are certain.",
+                "`paths` (array of strings), `changed` (boolean), `fix` (boolean, default `false`)",
+              ],
+              [
+                "`deadcode`",
+                "Lists unused files, exports, functions and dependencies, as [`rasp deadcode`](/docs/commands/deadcode/) does. Never removes anything.",
+                "`paths` (array of strings)",
               ],
               [
                 "`fix`",
@@ -150,7 +170,7 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "With Zed, which has no hooks, or with any other MCP client.",
+            "With Zed and opencode, for which rasp writes no hooks, or with any other MCP client.",
             "Next to hooks, so the agent can also run `check` on a whole directory, preview fixes with `fix` and look rules up with `explain`.",
             "To let an agent translate missing strings with `i18n_missing` and `i18n_apply`, with rasp validating every message before it is written.",
           ],
@@ -167,7 +187,7 @@ const guide: CommandGuide = {
     {
       title: "Configuration",
       blocks: [
-        "`rasp init --agents` registers the server for every agent it sets up. The entry it writes to `.mcp.json` for Claude Code, and to `.cursor/mcp.json` and `.gemini/settings.json`, is:",
+        "`rasp init --agents` registers the server for every agent it sets up except Windsurf and Cline. The entry it writes to `.mcp.json` for Claude Code and GitHub Copilot, and to `.cursor/mcp.json`, `.gemini/settings.json` and `.qwen/settings.json`, is:",
         {
           title: ".mcp.json",
           code: '{\n  "mcpServers": {\n    "rasp": {\n      "command": "rasp",\n      "args": ["mcp"]\n    }\n  }\n}',
@@ -177,7 +197,7 @@ const guide: CommandGuide = {
           title: ".codex/config.toml",
           code: '[mcp_servers.rasp]\ncommand = "rasp"\nargs = ["mcp"]',
         },
-        'Zed gets `context_servers.rasp` in `.zed/settings.json`, and GitHub Copilot gets `servers.rasp` with `"type": "stdio"` in `.vscode/mcp.json`. For any other client, register the command `rasp` with the argument `mcp`.',
+        "Zed gets `context_servers.rasp` in `.zed/settings.json`, and opencode gets `mcp.rasp` in `opencode.json`. For any other client, register the command `rasp` with the argument `mcp`.",
         "The tools read the project's `rasp.toml` on every call, so changes apply without restarting the server.",
       ],
     },
@@ -186,13 +206,13 @@ const guide: CommandGuide = {
       blocks: [
         "A `check` call with `changed: true` in a project with one broken JSON file and one line of trailing whitespace returns this `structuredContent`:",
         {
-          code: '{\n  "diagnostics": [\n    {\n      "rule": "json-syntax",\n      "severity": "error",\n      "path": "config.json",\n      "line": 1,\n      "column": 18,\n      "end_line": 1,\n      "end_column": 18,\n      "message": "invalid JSON: key must be a string at line 1 column 18",\n      "source": "{ \\"name\\": \\"shop\\",, }",\n      "fixable": false\n    },\n    {\n      "rule": "trailing-whitespace",\n      "severity": "warn",\n      "path": "src/b.ts",\n      "line": 1,\n      "column": 20,\n      "end_line": 1,\n      "end_column": 22,\n      "message": "trailing whitespace",\n      "source": "export const b = 2;  ",\n      "fixable": true\n    }\n  ],\n  "omitted": 0,\n  "errors": 1,\n  "warnings": 1,\n  "files_checked": 2,\n  "failed": []\n}',
+          code: '{\n  "diagnostics": [\n    {\n      "rule": "json-syntax",\n      "severity": "error",\n      "path": "config.json",\n      "line": 1,\n      "column": 18,\n      "end_line": 1,\n      "end_column": 18,\n      "message": "invalid JSON: key must be a string at line 1 column 18",\n      "source": "{ \\"name\\": \\"shop\\",, }",\n      "fixable": false\n    },\n    {\n      "rule": "trailing-whitespace",\n      "severity": "warn",\n      "path": "src/b.ts",\n      "line": 1,\n      "column": 20,\n      "end_line": 1,\n      "end_column": 22,\n      "message": "trailing whitespace",\n      "source": "export const b = 2;  ",\n      "fixable": true\n    }\n  ],\n  "omitted": 0,\n  "errors": 1,\n  "warnings": 1,\n  "files_checked": 2,\n  "failed": [],\n  "skipped": [],\n  "left_out": []\n}',
         },
         "A `fix` call with `dry_run: true` on the same project returns the diff it would apply:",
         {
-          code: '{\n  "dry_run": true,\n  "files": [\n    {\n      "path": "src/b.ts",\n      "diff": "--- a/src/b.ts\\n+++ b/src/b.ts\\n@@ -1 +1 @@\\n-export const b = 2;  \\n+export const b = 2;\\n"\n    }\n  ],\n  "omitted": 0,\n  "left_alone": [],\n  "failed": []\n}',
+          code: '{\n  "dry_run": true,\n  "files": [\n    {\n      "path": "src/b.ts",\n      "diff": "--- a/src/b.ts\\n+++ b/src/b.ts\\n@@ -1 +1 @@\\n-export const b = 2;  \\n+export const b = 2;\\n"\n    }\n  ],\n  "omitted": 0,\n  "left_alone": [],\n  "failed": [],\n  "skipped": [],\n  "left_out": []\n}',
         },
-        "`failed` names every file that could not be read, parsed or written, so an empty list of findings means that the files are clean only when `failed` is empty too. `left_alone` names the files that [rasp must not change](/docs/commands/check/#what-a-fix-leaves-alone).",
+        "`failed` names every file that could not be read, parsed or written, so an empty list of findings means that the files are clean only when `failed` is empty too. `left_alone` names the files that [rasp must not change](/docs/commands/check/#what-a-fix-leaves-alone), `skipped` names files that were not checked on purpose, with the reason, and `left_out` names folders that rasp leaves out by itself: name one in `paths` to include it.",
         "The server runs until stdin closes, then exits `0`.",
       ],
     },
