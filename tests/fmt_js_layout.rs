@@ -783,3 +783,8 @@ fn a_curried_last_argument_with_a_pattern_stays_on_a_line_that_fits() {
 fn a_curried_template_starts_behind_the_last_arrow() {
     matches_prettier("curried-template-body.ts");
 }
+
+#[test]
+fn declarations_that_are_the_body_of_a_loop_break_as_elsewhere() {
+    matches_prettier("declarations-in-loop-body.js");
+}
