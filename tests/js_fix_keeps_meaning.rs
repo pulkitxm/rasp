@@ -4,6 +4,13 @@ fn fixed(source: &str) -> String {
     fixed_file("a.js", "{}", source)
 }
 
+fn fixed_by(rule: &str, name: &str, source: &str) -> String {
+    let config = format!(
+        r#"{{ "plugins": ["unicorn", "typescript"], "categories": {{ "correctness": "off" }}, "rules": {{ "{rule}": "warn" }} }}"#
+    );
+    fixed_file(name, &config, source)
+}
+
 fn fixed_file(name: &str, config: &str, source: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(name);
@@ -89,5 +96,16 @@ fn a_single_promise_is_awaited_as_a_whole() {
     assert_eq!(
         fixed("export const a = async (c, p, q) => { await Promise.all([c ? p : q]); };\n"),
         "export const a = async (c, p, q) => { await (c ? p : q); };\n"
+    );
+}
+
+#[test]
+fn an_empty_export_that_makes_the_file_a_module_stays() {
+    let rule = "unicorn/require-module-specifiers";
+    let source = "const a = 1;\nexport {};\n";
+    assert_eq!(fixed_by(rule, "a.ts", source), source);
+    assert_eq!(
+        fixed_by(rule, "a.ts", "export const a = 1;\nexport {};\n").trim_end(),
+        "export const a = 1;"
     );
 }
