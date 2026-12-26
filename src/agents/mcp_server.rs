@@ -29,68 +29,94 @@ const LIST_LIFETIME_MS: u64 = 3_600_000;
 
 type Running = Mutex<HashMap<String, Arc<AtomicBool>>>;
 
+struct Listed<'a> {
+    running: &'a Running,
+    id: String,
+}
+
+impl<'a> Listed<'a> {
+    fn new(running: &'a Running, id: String, cancelled: &Arc<AtomicBool>) -> Self {
+        drop(lock(running).insert(id.clone(), Arc::clone(cancelled)));
+        Self { running, id }
+    }
+}
+
+impl Drop for Listed<'_> {
+    fn drop(&mut self) {
+        drop(lock(self.running).remove(&self.id));
+    }
+}
+
 pub(crate) fn serve() -> Result<ExitCode> {
     let running = &Running::default();
     std::thread::scope(|scope| {
-        for line in std::io::stdin().lock().split(b'\n') {
-            let line = line?;
-            if line.trim_ascii().is_empty() {
-                continue;
-            }
-            let Ok(message) = serde_json::from_slice::<Value>(&line) else {
-                send(&error(
-                    &Value::Null,
-                    PARSE_ERROR,
-                    "message is not valid JSON; send one JSON-RPC 2.0 object per line",
-                ))?;
-                continue;
-            };
-            let id = message.get("id").map(Value::to_string);
-            let method = message
-                .get("method")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            match (method.as_str(), id) {
-                ("notifications/cancelled", None) => cancel(running, &message),
-                ("tools/call", Some(id)) => {
-                    let cancelled = Arc::new(AtomicBool::new(false));
-                    drop(lock(running).insert(id.clone(), Arc::clone(&cancelled)));
-                    let call = std::thread::Builder::new()
-                        .stack_size(TOOL_STACK)
-                        .spawn_scoped(scope, move || {
-                            let reply = respond(&message, &cancelled);
-                            drop(lock(running).remove(&id));
-                            if let Some(reply) = reply
-                                && !cancelled.load(Ordering::Acquire)
-                            {
-                                drop(send(&reply));
-                            }
-                        })?;
-                    drop(call);
-                }
-                _ => {
-                    if let Some(reply) = respond(&message, &AtomicBool::new(false)) {
-                        send(&reply)?;
-                    }
-                }
-            }
-        }
+        let read = read_all(scope, running);
         while !lock(running).is_empty() {
-            if nobody_reads() {
+            if read.is_err() || nobody_reads() {
                 lock(running).values().for_each(end);
             }
             std::thread::sleep(LOOK_EVERY);
         }
-        Ok(ExitCode::SUCCESS)
+        read.map(|()| ExitCode::SUCCESS)
     })
+}
+
+fn read_all<'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    running: &'scope Running,
+) -> Result<()> {
+    for line in std::io::stdin().lock().split(b'\n') {
+        let line = line?;
+        if line.trim_ascii().is_empty() {
+            continue;
+        }
+        let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+            send(&error(
+                &Value::Null,
+                PARSE_ERROR,
+                "message is not valid JSON; send one JSON-RPC 2.0 object per line",
+            ))?;
+            continue;
+        };
+        let id = message.get("id").map(Value::to_string);
+        let method = message
+            .get("method")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        match (method.as_str(), id) {
+            ("notifications/cancelled", None) => cancel(running, &message),
+            ("tools/call", Some(id)) => {
+                let cancelled = Arc::new(AtomicBool::new(false));
+                let listed = Listed::new(running, id, &cancelled);
+                let call = std::thread::Builder::new()
+                    .stack_size(TOOL_STACK)
+                    .spawn_scoped(scope, move || {
+                        let reply = respond(&message, &cancelled);
+                        drop(listed);
+                        if let Some(reply) = reply
+                            && !cancelled.load(Ordering::Acquire)
+                        {
+                            drop(send(&reply));
+                        }
+                    })?;
+                drop(call);
+            }
+            _ => {
+                if let Some(reply) = respond(&message, &AtomicBool::new(false)) {
+                    send(&reply)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
 fn nobody_reads() -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let out = std::io::stdout();
-    let mut looked = [PollFd::new(&out, PollFlags::empty())];
+    let mut looked = [PollFd::new(&out, PollFlags::HUP)];
     poll(&mut looked, Some(&Timespec::default())).is_ok()
         && looked
             .iter()

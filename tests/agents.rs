@@ -2109,14 +2109,16 @@ fn a_cancelled_ci_call_leaves_no_task_running() {
 }
 
 #[cfg(unix)]
-fn leaves_no_task_running(leave: impl FnOnce(&mut std::process::Child)) {
+fn leaves_no_task_running(first: &str, leave: impl FnOnce(&mut std::process::Child)) {
     use std::time::{Duration, Instant};
     let dir = git_repo();
     write_files(
         dir.path(),
         &[(
             "rasp.toml",
-            "[tasks.slow]\nrun = \"for i in $(seq 600); do echo $i >> beats; sleep 0.1; done; echo late > finished\"\n\n[pipelines.ci]\ntasks = [\"slow\"]\n",
+            &format!(
+                "[tasks.slow]\nrun = \"{first} for i in $(seq 600); do echo $i >> beats; sleep 0.1; done; echo late > finished\"\n\n[pipelines.ci]\ntasks = [\"slow\"]\n"
+            ),
         )],
     );
     let mut server = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -2154,7 +2156,7 @@ fn leaves_no_task_running(leave: impl FnOnce(&mut std::process::Child)) {
 #[cfg(unix)]
 #[test]
 fn a_client_that_goes_away_leaves_no_task_running() {
-    leaves_no_task_running(|server| {
+    leaves_no_task_running("", |server| {
         drop(server.stdin.take());
         drop(server.stdout.take());
     });
@@ -2162,11 +2164,30 @@ fn a_client_that_goes_away_leaves_no_task_running() {
 
 #[cfg(unix)]
 #[test]
-fn a_server_that_is_ended_leaves_no_task_running() {
-    leaves_no_task_running(|server| {
-        let pid = nix::unistd::Pid::from_raw(i32::try_from(server.id()).unwrap());
-        nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+fn a_client_that_reads_no_answer_any_more_leaves_no_task_running() {
+    leaves_no_task_running("", |server| {
+        drop(server.stdout.take());
+        let ping = json!({ "jsonrpc": "2.0", "id": 8, "method": "ping" });
+        writeln!(server.stdin.as_mut().unwrap(), "{ping}").unwrap();
     });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_that_is_ended_leaves_no_task_running() {
+    leaves_no_task_running("", ask_to_end);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_that_is_ended_leaves_no_task_running_that_ignores_the_signal() {
+    leaves_no_task_running("trap '' TERM;", ask_to_end);
+}
+
+#[cfg(unix)]
+fn ask_to_end(server: &mut std::process::Child) {
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(server.id()).unwrap());
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
 }
 
 #[test]

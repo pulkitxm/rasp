@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{PoisonError, RwLock};
@@ -744,12 +744,13 @@ fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             .map_err(|e| fail(&e))?;
     let mut applied = applied;
     applied.skipped.clear();
-    let is_wanted = |locale: &str, id: &str| {
-        let mut wanted = items.iter();
-        wanted.any(|item| item.locale == locale && item.id == id)
-    };
+    let wanted: HashSet<(&str, &str)> = items
+        .iter()
+        .map(|item| (item.locale.as_str(), item.id.as_str()))
+        .collect();
     for (locale, translations) in &response {
-        for id in translations.keys().filter(|id| !is_wanted(locale, id)) {
+        let is_unknown = |id: &&String| !wanted.contains(&(locale.as_str(), id.as_str()));
+        for id in translations.keys().filter(is_unknown) {
             applied.rejected.push(i18n::translate::Rejection {
                 locale: locale.clone(),
                 key: id.clone(),

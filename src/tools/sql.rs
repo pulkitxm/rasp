@@ -439,8 +439,9 @@ type Improved = (Rewritten, Option<guard::Difference>, usize);
 
 fn solved_problems(setup: &Setup, file: &Path, before: &str, after: &str) -> Result<usize> {
     let lint = |text: &str| setup.lint(file, text);
-    let (before, after) = (lint(before)?, lint(after)?);
+    let (before, after) = (lint(before), lint(after));
     drop(rules::take_seen());
+    let (before, after) = (before?, after?);
     let fixable = before.violations().filter(|violation| violation.fixable);
     Ok(super::solved(
         fixable.map(sqruff_lib_core::errors::SQLBaseError::rule_code),
@@ -464,7 +465,9 @@ fn fix_file(file: &Path, text: &str) -> Result<Improved> {
     let read = |setup: &Setup, _: &Settings| {
         let (rewritten, later) = fix_until_it_stays(setup, file, text)?;
         let problems = match &rewritten {
-            Rewritten::Text(after) if after != text => solved_problems(setup, file, text, after)?,
+            Rewritten::Text(after) if after != text => {
+                solved_problems(setup, file, text, after).unwrap_or_default()
+            }
             _ => 0,
         };
         Ok((rewritten, later, problems))

@@ -27,7 +27,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`lint`",
-                "Runs the linters of every language, as [`rasp lint`](/docs/commands/lint/) does, and returns the diagnostics. With `fix` it writes the safe fixes first and returns what is left, `fixed` is the number of problems that are gone and `files_fixed` the number of files that changed. With `dry_run` it writes nothing and returns the diff of those fixes.",
+                "Runs the linters of every language, as [`rasp lint`](/docs/commands/lint/) does, and returns the diagnostics. With `fix` it writes the safe fixes first and returns what is left, `fixed` is the number of problems that are gone, or `0` when a linter did not say how many, and `files_fixed` the number of files that changed. With `dry_run` it writes nothing and returns the diff of those fixes.",
                 "`paths` (array of strings), `changed` (boolean), `fix` (boolean, default `false`), `dry_run` (boolean, default `false`: return the diff of the fixes without writing, also when `fix` is set)",
               ],
               [
