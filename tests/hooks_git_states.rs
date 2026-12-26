@@ -332,3 +332,99 @@ fn a_hook_that_git_runs_for_a_command_of_a_hook_runs_too() {
     assert_eq!(project.get("b.txt"), "unstaged\n");
     project.nothing_left();
 }
+
+#[cfg(unix)]
+fn stopped(parallel: bool, signal: rustix::process::Signal) {
+    use std::os::unix::process::CommandExt as _;
+    let command =
+        "touch ../began; for turn in $(seq 600); do [ -e ../over ] && exit 0; sleep 0.1; done";
+    let project = project_with(
+        &format!(
+            "[hooks.pre-commit]\nparallel = {parallel}\ncommands = [{{ name = \"slow\", run = \"{command}\" }}]\n"
+        ),
+        &[],
+    );
+    project.put("a.txt", "staged\n");
+    drop(project.git(&["add", "a.txt"]));
+    project.put("a.txt", "unstaged\n");
+    let mut child = Command::new(RASP)
+        .args(["hooks", "run", "pre-commit"])
+        .current_dir(project.path())
+        .process_group(0)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let began = std::time::Instant::now();
+    while !project.room.path().join("began").exists() {
+        assert!(began.elapsed().as_secs() < 60, "it never began");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let group = rustix::process::Pid::from_child(&child);
+    rustix::process::kill_process_group(group, signal).unwrap();
+    let status = child.wait().unwrap();
+    std::fs::write(project.room.path().join("over"), "").unwrap();
+    let what = format!("{signal:?}, parallel = {parallel}");
+    assert_eq!(status.code(), Some(1), "{what}");
+    assert_eq!(project.get("a.txt"), "unstaged\n", "{what}");
+    assert_eq!(project.git(&["show", ":a.txt"]), "staged\n", "{what}");
+    project.nothing_left();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hook_that_is_stopped_fails_and_puts_unstaged_work_back() {
+    use rustix::process::Signal;
+    for (name, signal) in [
+        ("INT", Signal::INT),
+        ("TERM", Signal::TERM),
+        ("HUP", Signal::HUP),
+    ] {
+        let script = format!("trap 'exit 3' {name}; kill -{name} $$; exit 0");
+        let heard = run(Path::new("."), "sh", &["-c", &script]);
+        if heard.status.code() != Some(3) {
+            continue;
+        }
+        for parallel in [true, false] {
+            stopped(parallel, signal);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signal_while_unstaged_work_is_put_back_does_not_stop_that() {
+    let project = project("pre-commit", FIX);
+    for file in ["a.txt", "b.txt"] {
+        project.put(file, "bad\n2\n3\n4\n5\n");
+    }
+    drop(project.git(&["add", "-A"]));
+    for file in ["a.txt", "b.txt"] {
+        project.put(file, "bad\n2\n3\n4\nfive\n");
+    }
+    let real = told(&run(project.path(), "sh", &["-c", "command -v git"]));
+    let folder = project.room.path().join("bin");
+    std::fs::create_dir_all(&folder).unwrap();
+    let ran = project.room.path().join("ran");
+    let script = format!(
+        "#!/bin/sh\nfor arg; do case $arg in merge-file) touch '{0}'; kill -TERM $PPID; sleep 0.2;; rasp-kept) [ ! -e '{0}' ] || exit 130;; esac; done\nexec '{1}' \"$@\"\n",
+        ran.display(),
+        real.trim()
+    );
+    std::fs::write(folder.join("text"), script).unwrap();
+    let args = ["-c", "cat text > git && chmod +x git"];
+    drop(passes(&run(&folder, "sh", &args)));
+    let path = std::env::var("PATH").unwrap();
+    let out = Command::new(RASP)
+        .args(["hooks", "run", "pre-commit"])
+        .current_dir(project.path())
+        .env("PATH", format!("{}:{path}", folder.display()))
+        .output()
+        .unwrap();
+    let said = told(&out);
+    assert!(ran.exists(), "{said}");
+    for file in ["a.txt", "b.txt"] {
+        assert_eq!(project.get(file), "good\n2\n3\n4\nfive\n", "{said}");
+    }
+    project.nothing_left();
+}

@@ -87,6 +87,7 @@ struct Kept {
 pub(crate) struct Unstaged {
     top: PathBuf,
     dir: PathBuf,
+    rooms: PathBuf,
     kept: Vec<Kept>,
     made: Vec<PathBuf>,
 }
@@ -139,6 +140,7 @@ pub(crate) fn set_aside(top: &Path, files: &[PathBuf]) -> Result<Unstaged> {
     let mut unstaged = Unstaged {
         top: top.to_owned(),
         dir: dir(top)?,
+        rooms: git::git_path(top, "rasp-kept")?,
         kept: Vec::new(),
         made: Vec::new(),
     };
@@ -249,21 +251,21 @@ impl Unstaged {
             .collect()
     }
 
-    fn room(&self) -> Result<(PathBuf, PathBuf)> {
-        let folder = git::git_path(&self.top, "rasp-kept")?;
-        fs::create_dir_all(&folder)
+    fn room(&self) -> Result<PathBuf> {
+        let folder = &self.rooms;
+        fs::create_dir_all(folder)
             .with_context(|| format!("cannot create {}", folder.display()))?;
         let room = tempfile::Builder::new()
             .prefix("")
-            .tempdir_in(&folder)
+            .tempdir_in(folder)
             .with_context(|| format!("cannot write to {}", folder.display()))?;
-        Ok((folder, room.keep()))
+        Ok(room.keep())
     }
 
     fn move_back(&self, known: &Known) -> Back {
         let mut back = Back::default();
-        let (folder, room) = match self.room() {
-            Ok(places) => places,
+        let room = match self.room() {
+            Ok(room) => room,
             Err(error) => {
                 back.failed
                     .push(format!("{} ({error:#})", self.dir.display()));
@@ -282,7 +284,7 @@ impl Unstaged {
             drop(fs::remove_dir(folder));
         }
         drop(fs::remove_dir(room));
-        drop(fs::remove_dir(folder));
+        drop(fs::remove_dir(&self.rooms));
         if back.failed.is_empty()
             && let Err(error) = fs::remove_dir_all(&self.dir)
             && error.kind() != ErrorKind::NotFound
@@ -416,10 +418,10 @@ impl Kept {
         let edited = fs::read(at)?;
         let merged = git::merge(top, [&now, base.path(), at])?;
         if rasp_write::is_linked(at) {
-            crate::write::update(at, edited, merged)?;
+            rasp_write::update(at, edited, merged)?;
             return Ok(Joined::Aside(read));
         }
-        crate::write::update(&now, read, merged)?;
+        rasp_write::update(&now, read, merged)?;
         fs::set_permissions(&now, at.metadata()?.permissions())?;
         Ok(Joined::InPlace)
     }
