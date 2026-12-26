@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
 
@@ -22,7 +22,7 @@ pub(crate) enum Place {
 #[derive(Debug)]
 pub(crate) struct Places<'a> {
     text: &'a str,
-    lexed: Lexed,
+    lexed: Arc<Lexed>,
     markup_text: Vec<(usize, usize)>,
     prose_values: Vec<(usize, usize)>,
     yaml_blocks: Vec<YamlBlock<'a>>,
@@ -59,15 +59,15 @@ const fn is_strict(lang: Lang) -> bool {
 }
 
 #[cfg(feature = "js")]
-fn parsed(ctx: &FileCtx<'_>) -> Option<(Lexed, Vec<(usize, usize)>)> {
+fn parsed(ctx: &FileCtx<'_>) -> Option<(Arc<Lexed>, Vec<(usize, usize)>)> {
     matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
         .then(|| crate::js_tokens::lex(ctx.text, ctx.path))
         .flatten()
-        .map(|script| (script.lexed, script.markup_text))
+        .map(|script| (script.lexed.into(), script.markup_text))
 }
 
 #[cfg(not(feature = "js"))]
-const fn parsed(_ctx: &FileCtx<'_>) -> Option<(Lexed, Vec<(usize, usize)>)> {
+const fn parsed(_ctx: &FileCtx<'_>) -> Option<(Arc<Lexed>, Vec<(usize, usize)>)> {
     None
 }
 
@@ -85,17 +85,20 @@ fn reads_alike(text: &str, lexed: &Lexed) -> bool {
 }
 
 #[cfg(feature = "js")]
-fn script(ctx: &FileCtx<'_>) -> Option<(Lexed, Vec<(usize, usize)>)> {
+fn script(ctx: &FileCtx<'_>) -> Option<(Arc<Lexed>, Vec<(usize, usize)>)> {
     if !matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
         || !reads_alike(ctx.text, ctx.lexed())
     {
         return parsed(ctx);
     }
     let mut lexed = ctx.lexed().clone();
-    for comment in &mut lexed.comments {
-        let body = ctx.text.get(comment.start..comment.end).unwrap_or("");
-        if body.len() != comment.body.len() {
-            body.clone_into(&mut comment.body);
+    let is_trimmed = |comment: &Comment| comment.end - comment.start != comment.body.len();
+    if lexed.comments.iter().any(is_trimmed) {
+        for comment in &mut Arc::make_mut(&mut lexed).comments {
+            if is_trimmed(comment) {
+                let body = ctx.text.get(comment.start..comment.end).unwrap_or("");
+                body.clone_into(&mut comment.body);
+            }
         }
     }
     #[cfg(test)]
@@ -145,10 +148,10 @@ impl<'a> Places<'a> {
             return Self::unknown(text);
         }
         Self {
-            lexed: Lexed {
+            lexed: Arc::new(Lexed {
                 comments,
                 ..Lexed::default()
-            },
+            }),
             unknown_from: certain,
             ..Self::empty(text, Place::Value)
         }
@@ -157,7 +160,7 @@ impl<'a> Places<'a> {
     fn empty(text: &'a str, outside: Place) -> Self {
         Self {
             text,
-            lexed: Lexed::default(),
+            lexed: Arc::default(),
             markup_text: Vec::new(),
             prose_values: Vec::new(),
             yaml_blocks: Vec::new(),
@@ -176,11 +179,11 @@ impl<'a> Places<'a> {
         strings.extend(markup.text);
         crate::quoting::join(&mut strings);
         Self {
-            lexed: Lexed {
+            lexed: Arc::new(Lexed {
                 comments: comments::lex(text, Lang::Html).comments,
                 strings,
                 ..Lexed::default()
-            },
+            }),
             ..Self::empty(text, Place::Value)
         }
     }
@@ -190,7 +193,7 @@ impl<'a> Places<'a> {
         match lang {
             Lang::Markdown => {
                 return Self {
-                    lexed: comments::lex(text, lang),
+                    lexed: comments::lex(text, lang).into(),
                     prose_values: crate::prose::markdown_values(
                         text,
                         has_extension(ctx.path, &["mdx"]),
@@ -208,7 +211,7 @@ impl<'a> Places<'a> {
                     return Self::unknown(text);
                 }
                 return Self {
-                    lexed,
+                    lexed: lexed.into(),
                     yaml_blocks: yaml_blocks(text),
                     folds_lines: true,
                     ..Self::empty(text, Place::Value)
@@ -227,6 +230,7 @@ impl<'a> Places<'a> {
         let (mut lexed, markup_text) = parsed.unwrap_or_else(|| (ctx.lexed().clone(), Vec::new()));
         if lang == Lang::Php {
             let page = page_around_php(text);
+            let lexed = Arc::make_mut(&mut lexed);
             lexed.strings.extend(page.strings);
             lexed.is_doubtful |= page.is_doubtful;
         }
@@ -235,6 +239,7 @@ impl<'a> Places<'a> {
             return Self::unknown(text);
         }
         if lang == Lang::Makefile {
+            let lexed = Arc::make_mut(&mut lexed);
             if let Some(script) = shell_named_as_a_makefile(text) {
                 if script.is_doubtful {
                     return Self::unknown(text);
@@ -243,7 +248,9 @@ impl<'a> Places<'a> {
             }
             lexed.strings.extend(makefile_values(text));
         }
-        crate::quoting::join(&mut lexed.strings);
+        if !crate::quoting::is_joined(&lexed.strings) {
+            crate::quoting::join(&mut Arc::make_mut(&mut lexed).strings);
+        }
         Self {
             lexed,
             markup_text,
@@ -289,7 +296,7 @@ impl<'a> Places<'a> {
                 .is_none_or(|script| script.contains("</"))
         };
         Self {
-            lexed,
+            lexed: lexed.into(),
             is_preformatted: keeps_white_space(text),
             word_lists,
             scripts: if lang == Lang::Html {

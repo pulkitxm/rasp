@@ -2,7 +2,7 @@ mod private_key;
 
 use std::borrow::Cow;
 use std::cell::{Cell, LazyCell, OnceCell};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
 use regex::Regex;
@@ -24,7 +24,7 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) text: &'a str,
     pub(crate) lang: Lang,
     pub(crate) glance: Glance,
-    lexed: OnceCell<Lexed>,
+    lexed: OnceCell<Arc<Lexed>>,
     reads_comments: OnceCell<bool>,
     last_comment: Cell<(Option<usize>, bool)>,
     places: OnceCell<Places<'a>>,
@@ -48,10 +48,11 @@ impl<'a> FileCtx<'a> {
         }
     }
 
-    pub(crate) fn lexed(&self) -> &Lexed {
+    pub(crate) fn lexed(&self) -> &Arc<Lexed> {
         self.lexed.get_or_init(|| {
             crate::quoting::fish(self.path, self.text)
                 .unwrap_or_else(|| comments::lex(self.text, self.lang))
+                .into()
         })
     }
 
