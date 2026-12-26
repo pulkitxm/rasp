@@ -773,10 +773,7 @@ impl Graph<'_> {
             .owner(from)
             .and_then(|ws| self.workspace_paths.get(ws))
             .unwrap_or(&self.root);
-        let filter = glob
-            .filter
-            .as_deref()
-            .and_then(expression);
+        let filter = glob.filter.as_deref().and_then(expression);
         let base = |mut pattern: &str| {
             let mut dir = if pattern.starts_with('/') {
                 pattern = pattern.trim_start_matches('/');
@@ -3936,11 +3933,17 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
+        let mut judged: HashSet<(usize, String)> = HashSet::new();
         for (ws, text) in &config_texts {
             for token in tokens(text) {
-                for candidate in candidates(&token) {
+                let word = (*ws, token);
+                if judged.contains(&word) {
+                    continue;
+                }
+                for candidate in candidates(&word.1) {
                     deputy.soft(*ws, &candidate);
                 }
+                _ = judged.insert(word);
             }
         }
         for (ws, parsed, report) in &parsed_scripts {
