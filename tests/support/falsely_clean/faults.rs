@@ -52,6 +52,16 @@ fn a_skipped_file_is_named_when_nothing_else_is_wrong() {
 }
 
 #[test]
+fn the_static_audit_names_a_page_that_it_cannot_read() {
+    let project = project(&[("rasp.toml", b"[audit.web]\ndir = \"dist\"\n")]);
+    pipe(&project, "dist/pipe.html");
+    std::os::unix::fs::symlink("nowhere", project.root.join("dist/link.html")).unwrap();
+    let ran = rasp(&project, &["audit", "web", "--static-only"]);
+    assert_refused(&ran, "dist/pipe.html");
+    assert_refused(&ran, "dist/link.html");
+}
+
+#[test]
 fn a_project_that_asks_for_another_tflint_is_told() {
     let main = b"terraform {\n  required_version = \">= 1.0\"\n}\n";
     for (wanted, code) in [(">= 99", Some(2)), ("~> 0.66.0", Some(0))] {
