@@ -22,6 +22,7 @@ pub(super) type Texts = BTreeMap<PathBuf, Text>;
 pub(super) struct Own {
     written: BTreeMap<PathBuf, u128>,
     tries: BTreeMap<PathBuf, Vec<Text>>,
+    unsure: BTreeSet<PathBuf>,
     unsettled: Unsettled,
 }
 
@@ -38,6 +39,7 @@ pub(super) struct Settled {
     texts: Texts,
     left: BTreeSet<PathBuf>,
     later: BTreeSet<PathBuf>,
+    unsure: BTreeSet<PathBuf>,
     rounds: BTreeMap<PathBuf, Vec<Text>>,
 }
 
@@ -77,7 +79,12 @@ pub(super) fn until_settled<State>(
             let holds_the_same = before.is_some_and(|before| before.content == text.content);
             let is_the_same =
                 before.is_some_and(|before| holds_the_same && before.stamp == text.stamp);
-            if is_the_same || (holds_the_same && !rewritten.insert(path.clone())) {
+            if is_the_same {
+                _ = settled.unsure.remove(&path);
+                continue;
+            }
+            if holds_the_same && !rewritten.insert(path.clone()) {
+                _ = settled.unsure.insert(path);
                 continue;
             }
             if !holds_the_same {
@@ -115,6 +122,7 @@ impl Own {
     pub(super) fn forget(&mut self, path: &Path) {
         _ = self.written.remove(path);
         drop(self.tries.remove(path));
+        _ = self.unsure.remove(path);
     }
 
     fn add_tries(&mut self, path: &Path, new: Vec<Text>) -> &[Text] {
@@ -152,6 +160,13 @@ impl Own {
                 }
                 _ = self.unsettled.given_up.insert(path.clone());
             }
+            if settled.unsure.contains(&path) && self.unsure.insert(path.clone()) {
+                self.unsettled.pause = self.unsettled.pause.max(FIRST_PAUSE);
+                _ = self.unsettled.again.insert(path.clone());
+                _ = self.written.remove(&path);
+                continue;
+            }
+            _ = self.unsure.remove(&path);
             drop(self.tries.remove(&path));
             _ = self.written.insert(path, text.content);
         }
@@ -380,6 +395,28 @@ mod tests {
         });
         assert_eq!(file.read(), "a");
         assert!(is_own(&own, &file) && unsettled.again.is_empty());
+    }
+
+    #[test]
+    fn a_text_that_comes_back_in_every_round_is_looked_at_once_more() {
+        let file = File::new();
+        let mut own = Own::default();
+        file.save("a ");
+        let unsettled = settle_once(&mut own, &file, || {
+            file.save("a");
+            file.save("a ");
+            Untouched::default()
+        });
+        assert!(unsettled.again.contains(&file.path));
+        assert!(!is_own(&own, &file));
+        for is_unsure in [false, true, false] {
+            let unsettled = settle_once(&mut own, &file, || {
+                file.save("a ");
+                Untouched::default()
+            });
+            assert_eq!(unsettled.again.contains(&file.path), is_unsure);
+            assert_eq!(is_own(&own, &file), !is_unsure);
+        }
     }
 
     #[test]
