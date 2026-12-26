@@ -218,7 +218,14 @@ fn refuse_unused(spec: &FieldSpec) -> Result<()> {
     let used = used_by(&spec.kind, !spec.of.is_empty());
     for (option, is_set) in set {
         if is_set && !used.contains(&option) {
-            bail!("type {} does not take `{option}`", spec.kind);
+            let takes = match used {
+                [] => "no options of its own".to_owned(),
+                used => used.join(", "),
+            };
+            bail!(
+                "type {} does not take `{option}`; it takes {takes}",
+                spec.kind
+            );
         }
     }
     Ok(())
@@ -517,7 +524,7 @@ mod tests {
         ] {
             let error = compiled(field).unwrap_err().to_string();
             assert!(
-                error.ends_with(&format!("does not take `{option}`")),
+                error.contains(&format!("does not take `{option}`; it takes ")),
                 "{error}"
             );
         }

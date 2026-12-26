@@ -1262,10 +1262,14 @@ pub(crate) fn filled<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Strin
 
 fn named_files<E: serde::de::Error>(files: Vec<String>) -> Result<Vec<String>, E> {
     if files.is_empty() {
-        return Err(E::custom("an empty list of files, which matches no file"));
+        return Err(E::custom(
+            "an empty list of files; name at least one glob, such as `src/**`",
+        ));
     }
     if files.iter().any(|file| file.trim().is_empty()) {
-        return Err(E::custom("an empty glob, which matches no file"));
+        return Err(E::custom(
+            "an empty glob, which matches no file; `**` matches every file",
+        ));
     }
     Ok(files)
 }

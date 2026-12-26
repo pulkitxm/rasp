@@ -455,7 +455,10 @@ fn plan(args: &LocArgs, settings: &LocConfig) -> Result<Plan> {
     let types = if args.types.is_empty() {
         settings.types.clone()
     } else {
-        let names = args.types.iter().flat_map(|t| t.split(','));
+        let names = args.types.iter().flat_map(|names| {
+            let given = names.split(',').filter(|name| !name.trim().is_empty());
+            given.chain(names.trim().is_empty().then_some(names.as_str()))
+        });
         Some(names.map(named_type).collect::<Result<_>>()?)
     };
     Ok(Plan {
