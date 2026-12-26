@@ -5,6 +5,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 use serde::de::{
     Deserialize, Deserializer, EnumAccess, MapAccess, SeqAccess, VariantAccess, Visitor,
@@ -505,7 +506,7 @@ fn flatten(
     };
     match node {
         Node::Map(items) => {
-            let last: HashMap<&str, usize> = items
+            let last: FxHashMap<&str, usize> = items
                 .iter()
                 .enumerate()
                 .map(|(at, (key, _))| (key.as_str(), at))
@@ -513,7 +514,8 @@ fn flatten(
             for (at, (key, value)) in items.iter().enumerate() {
                 let path = join(key);
                 let line = lookup(lines, &path, seen);
-                if seen.get(&path).copied().unwrap_or(0) > 1 {
+                let is_repeated = seen.get(&path).copied().unwrap_or(0) > 1;
+                if is_repeated {
                     catalog.duplicates.push((path.clone(), line));
                 }
                 if last.get(key.as_str()) != Some(&at) {
@@ -523,7 +525,8 @@ fn flatten(
                 }
                 match value {
                     Node::Str(s) | Node::Other(s) => {
-                        let first = lines.get(&path).and_then(|found| found.first());
+                        let first = lines.get(&path).filter(|_| is_repeated);
+                        let first = first.and_then(|found| found.first());
                         let line = first.copied().unwrap_or(line);
                         catalog.push(path, Message::Text(s.clone()), line);
                     }
