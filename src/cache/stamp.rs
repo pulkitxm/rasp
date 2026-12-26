@@ -70,6 +70,33 @@ impl FileState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Mark(Option<Stamp>);
+
+pub(crate) fn mark(path: &Path) -> Mark {
+    Mark(
+        std::fs::metadata(path)
+            .ok()
+            .and_then(|meta| stamp(path, &meta)),
+    )
+}
+
+pub(crate) fn changed_since(path: &Path, time: SystemTime) -> bool {
+    std::fs::metadata(path)
+        .ok()
+        .and_then(|meta| stamp(path, &meta))
+        .is_none_or(|stamp| is_after(stamp.modified.max(stamp.changed), nanos(time)))
+}
+
+const fn is_after(changed: i64, time: i64) -> bool {
+    let tick = if changed % 1_000_000_000 == 0 {
+        2_000_000_000
+    } else {
+        50_000_000
+    };
+    changed.saturating_add(tick) >= time
+}
+
 pub(super) fn nanos(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH).map_or_else(
         |before| i64::try_from(before.duration().as_nanos()).map_or(i64::MIN, |nanos| -nanos),
@@ -317,6 +344,17 @@ mod tests {
             gone.iter()
                 .all(|state| state.as_ref().unwrap_err().kind() == std::io::ErrorKind::NotFound)
         );
+    }
+
+    #[test]
+    fn a_change_is_never_dated_too_early() {
+        let second = 1_000_000_000;
+        assert!(is_after(10 * second + 1, 10 * second + 1));
+        assert!(is_after(10 * second + 1, 10 * second + 20_000_000));
+        assert!(!is_after(10 * second + 1, 11 * second));
+        assert!(is_after(10 * second, 11 * second));
+        assert!(!is_after(10 * second, 13 * second));
+        assert!(changed_since(Path::new("no such file"), SystemTime::now()));
     }
 
     #[test]

@@ -24,6 +24,7 @@ oxc_config = { package = "rasp-oxc-config", version = "=0.1.6", path = "../rasp-
 oxc_diagnostics = { version = "=0.163.0" }
 oxc_estree_tokens = { version = "=0.163.0" }
 oxc_language_server = { package = "rasp-oxc-language-server", version = "=0.1.6", path = "../rasp-oxc-language-server", default-features = false }
+rasp-write = { version = "=0.1.6", path = "../rasp-write" }
 oxc_linter = { package = "rasp-oxc-linter", version = "=0.1.6", path = "../rasp-oxc-linter" }
 oxc_parser = { version = "=0.163.0", features = ["regular_expression"] }
 oxc_semantic = { version = "=0.163.0" }

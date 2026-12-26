@@ -1,0 +1,88 @@
+stages: [check, build, test, ship]
+
+include:
+  - local: ci/python.yml
+  - template: Security/SAST.gitlab-ci.yml
+
+variables:
+  LEDGER_ENV: test
+  REPORTS: $CI_PROJECT_DIR/reports
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.pip"
+
+default:
+  image: python:3.13
+  before_script:
+    - pip install -r requirements.txt
+
+.rules: &branches
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+lint:
+  extends: .python
+  stage: check
+  script:
+    - ruff check .
+    - ruff format --check .
+
+pages-build:
+  stage: build
+  before_script: []
+  script:
+    - cd site
+    - ./build.sh
+  artifacts:
+    paths:
+      - site/public/
+
+test:
+  <<: *branches
+  stage: test
+  parallel:
+    matrix:
+      - LEDGER_STORE: [memory, disk]
+  before_script:
+    - !reference [.python, before_script]
+    - apt-get install -y sqlite3
+  script:
+    - pytest --store "$LEDGER_STORE" --out "$REPORTS"
+  after_script:
+    - rm -rf reports
+
+database:
+  stage: test
+  services: [postgres:17]
+  script: pytest tests/database
+
+flaky:
+  stage: test
+  allow_failure: true
+  script: pytest tests/flaky
+
+upload:
+  stage: test
+  script:
+    - 'curl --header "Token: $UPLOAD_TOKEN" https://ledger.example.com/upload'
+    - echo status: done
+
+nightly:
+  stage: test
+  script: pytest --slow
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+
+by-hand:
+  stage: test
+  script: pytest --manual
+  when: manual
+
+deploy:
+  stage: ship
+  script: ./deploy.sh
+  environment: production
+
+release:
+  stage: ship
+  script: twine upload dist/*
+  only: [tags]

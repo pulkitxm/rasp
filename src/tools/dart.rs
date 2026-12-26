@@ -436,7 +436,7 @@ fn crossing(part: &str) -> String {
 }
 
 #[derive(Default)]
-struct Included(BTreeMap<PathBuf, Option<Vec<Excludes>>>);
+pub(super) struct Included(BTreeMap<PathBuf, Option<Vec<Excludes>>>);
 
 impl Included {
     fn excludes(&mut self, folder: &Path) -> Option<&[Excludes]> {
@@ -459,7 +459,7 @@ impl Included {
                 .is_some_and(|parent| self.leaves_out(holder, parent))
     }
 
-    fn leaves_out(&mut self, target: &Path, file: &Path) -> bool {
+    pub(super) fn leaves_out(&mut self, target: &Path, file: &Path) -> bool {
         for folder in file.ancestors().skip(1) {
             let Some(sets) = self.excludes(folder) else {
                 continue;
@@ -629,6 +629,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         end_line: line_no,
         end_column: column,
         message: message.clone(),
+        has_fix: true,
         fixes: Vec::new(),
     })
 }
@@ -735,6 +736,7 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>> {
                 end_column: column,
                 message,
                 fixes: Vec::new(),
+                has_fix: false,
             }]);
         }
         Err((error, time)) => return Err(stopped(error, "the Dart rules", time)),
@@ -760,6 +762,7 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>> {
             end_column: finding.end_column,
             message: finding.message,
             fixes: Vec::new(),
+            has_fix: true,
         })
         .collect())
 }
@@ -819,6 +822,42 @@ fn sources(files: &[PathBuf]) -> Vec<PathBuf> {
         .collect()
 }
 
+fn corrected_rules(root: &Path, file: &Path) -> Result<Vec<(String, String)>> {
+    let Attempt::Changed(corrected) = fixed(file)? else {
+        return Ok(Vec::new());
+    };
+    let text = String::from_utf8(corrected.after)?;
+    let settings = settings(file, false).map_err(anyhow::Error::msg)?;
+    let admitted = admitted(&text, &settings.options, Work::Linting)?;
+    let left = rasp_dart::lint::lint(&text, file, &admitted.options, &settings, &LIBRARIES)?;
+    let rel = crate::engine::relative(root, file);
+    let mut before: BTreeMap<String, usize> = BTreeMap::new();
+    for found in syntax_findings(file, &rel)? {
+        *before.entry(found.rule).or_default() += 1;
+    }
+    let still = |rule: &str| {
+        let findings = left.findings.iter();
+        findings
+            .filter(|finding| rule.strip_prefix("dart/") == Some(finding.rule))
+            .count()
+    };
+    Ok(before
+        .into_iter()
+        .filter(|(rule, count)| still(rule) < *count)
+        .map(|(rule, _)| (rel.clone(), rule))
+        .collect())
+}
+
+pub(super) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(String, String)>> {
+    anyhow::ensure!(dart().is_none(), "`dart fix` corrects these files");
+    let mut made = BTreeSet::new();
+    let files = sources(&in_scope(root, files));
+    for (_, rules) in in_parallel(root, &files, |file| corrected_rules(root, file)) {
+        made.extend(rules?);
+    }
+    Ok(made)
+}
+
 pub(super) fn fix_syntax(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed_files = Fixed::default();
     for (path, result) in in_parallel(root, &sources(&in_scope(root, files)), fixed) {
@@ -857,6 +896,27 @@ fn lint_syntax(root: &Path, files: &[PathBuf]) -> Linted {
     linted
 }
 
+fn drop_left_out(
+    root: &Path,
+    targets: &mut BTreeMap<PathBuf, Target>,
+    included: &mut Included,
+    wanted: &mut BTreeSet<String>,
+) {
+    let holders: BTreeSet<PathBuf> = targets.keys().cloned().collect();
+    targets.retain(|path, target| {
+        let is_out = path
+            .ancestors()
+            .filter(|folder| holders.contains(*folder))
+            .any(|holder| included.leaves_out_package(holder, path));
+        if is_out {
+            for file in &target.files {
+                _ = wanted.remove(&crate::engine::relative(root, file));
+            }
+        }
+        !is_out
+    });
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let files = in_scope(root, files);
     if !available() {
@@ -885,18 +945,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .files
             .push(file.clone());
     }
-    let holders: Vec<PathBuf> = targets.keys().cloned().collect();
-    targets.retain(|path, target| {
-        let is_out = holders
-            .iter()
-            .any(|holder| included.leaves_out_package(holder, path));
-        if is_out {
-            for file in &target.files {
-                _ = wanted.remove(&crate::engine::relative(root, file));
-            }
-        }
-        !is_out
-    });
+    drop_left_out(root, &mut targets, &mut included, &mut wanted);
     let (with_plugins, plain): (Vec<Target>, Vec<Target>) =
         dart_runs::merged(targets, FILES_PER_RUN, |holder, target| {
             let mut files = target.files.iter();
@@ -925,7 +974,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         let limits = crate::child::Limits::per_file(dart_runs::size(run));
         analyzed(&self::run(&args, None, root, limits)?)
     };
-    let mut analyzed = dart_runs::analyze(runs, analyze)?;
+    let mut analyzed = dart_runs::analyze(runs, analyze);
+    if let Some(crash) = analyzed.crash.take_if(|_| analyzed.texts.is_empty()) {
+        return Err(crash);
+    }
     let lines = analyzed.texts.iter().flat_map(|text| text.lines());
     let reported: BTreeSet<String> = lines
         .filter(|line| line.starts_with("ERROR|") && line.contains(OPTIONS))
@@ -941,7 +993,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         })
         .collect();
     if !unread.is_empty() {
-        let more = dart_runs::analyze(vec![unread], analyze)?;
+        let more = dart_runs::analyze(vec![unread], analyze);
         analyzed.texts.extend(more.texts);
         analyzed.stopped.extend(more.stopped);
     }

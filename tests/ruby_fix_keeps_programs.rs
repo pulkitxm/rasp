@@ -12,14 +12,16 @@ fn rubocop() -> Option<PathBuf> {
     None
 }
 
-fn fixed(source: &str) -> Option<String> {
+fn fixed(source: &str, new_cops: &str) -> Option<String> {
     let rubocop = rubocop()?;
     let dir = tempfile::tempdir().unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
     write("a.rb", source);
     write(
         ".rubocop.yml",
-        "require: ./cops.rb\nAllCops:\n  NewCops: disable\n",
+        &format!(
+            "require: ./cops.rb\nAllCops:\n  NewCops: {new_cops}\nStyle/EmptyHeredoc:\n  AutoCorrect: always\n"
+        ),
     );
     write(
         "cops.rb",
@@ -50,7 +52,7 @@ end
 }
 
 fn assert_fixed(source: &str, expected: &str) {
-    if let Some(fixed) = fixed(source) {
+    if let Some(fixed) = fixed(source, "disable") {
         assert_eq!(fixed, expected);
     }
 }
@@ -74,12 +76,80 @@ fn a_fix_that_breaks_the_syntax_is_left_out() {
 #[test]
 fn a_fix_that_breaks_the_syntax_is_left_out_with_windows_line_ends() {
     let source = "# frozen_string_literal: true\r\n\r\nputs \"a\"\r\nold 1\r\n";
-    if let Some(fixed) = fixed(source) {
+    if let Some(fixed) = fixed(source, "disable") {
         assert_eq!(
             fixed.replace("\r\n", "\n"),
             "# frozen_string_literal: true\n\nputs 'a'\nold 1\n"
         );
     }
+}
+
+#[test]
+fn a_fix_keeps_the_text_of_a_heredoc() {
+    let head = "# frozen_string_literal: true\n\n";
+    let kept = format!("{head}text = <<~TEXT\n  a\n\t\n  b\nTEXT\nputs text\n");
+    assert_fixed(&kept, &kept);
+    assert_fixed(
+        &format!("{head}text = <<~TEXT\n  a\n \t \t\n  b\nTEXT\nputs text\n"),
+        &format!("{head}text = <<~TEXT\n  a\n \t#{{' \t'}}\n  b\nTEXT\nputs text\n"),
+    );
+    assert_fixed(
+        &format!("{head}text = <<TEXT\n  TEXT\nx  = 5;  y\nTEXT\nputs  text\n"),
+        &format!("{head}text = <<TEXT\n  TEXT\nx  = 5;  y\nTEXT\nputs text\n"),
+    );
+}
+
+#[test]
+fn a_new_cop_keeps_the_text_of_a_heredoc() {
+    let head = "# frozen_string_literal: true\n\n";
+    for (before, after) in [
+        ("<<\" A\"\ntext\n A\n", ""),
+        ("<<\" A\"\n A\n", ""),
+        ("<<~A\n  in #{<<'N'}\nN \nN\n  b\nA\n", ""),
+        ("<<\"A\"\ntext\nA\n", "<<~A\n  text\nA\n"),
+        ("<<~A\nA\n", "''\n"),
+    ] {
+        let after = if after.is_empty() { before } else { after };
+        if let Some(fixed) = fixed(&format!("{head}text = {before}puts text\n"), "enable") {
+            assert_eq!(fixed, format!("{head}text = {after}puts text\n"));
+        }
+    }
+}
+
+#[test]
+fn a_fix_keeps_the_escaped_indentation_of_a_heredoc() {
+    let Some(rubocop) = rubocop() else {
+        return;
+    };
+    let source = "# frozen_string_literal: true\n\nputs <<~TEXT\n  \\  x\n  \\  x\nTEXT\nputs <<~TEXT\n  a \\\n    b\n\\  c\nTEXT\n";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".rubocop.yml"),
+        "AllCops:\n  NewCops: enable\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("a.rb"), source).unwrap();
+    drop(
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "a.rb"])
+            .current_dir(dir.path())
+            .env("RASP_RUBOCOP", rubocop)
+            .env("RASP_NO_CACHE", "1")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.rb")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn code_in_a_heredoc_is_still_fixed() {
+    assert_fixed(
+        "# frozen_string_literal: true\n\nputs <<~TEXT\n  a #{\"b\" + 1.to_s}\nTEXT\n",
+        "# frozen_string_literal: true\n\nputs <<~TEXT\n  a #{'b' + 1.to_s}\nTEXT\n",
+    );
 }
 
 #[test]
@@ -137,6 +207,38 @@ puts list, text, first, last
 }
 
 #[test]
+fn a_literal_in_a_string_prints_the_same() {
+    let source = "# frozen_string_literal: true
+
+puts \"a #{[__FILE__, __LINE__]}\", \"b #{[1, 'x']}\"
+puts <<~OUT
+  one #{[12, <<~IN]}
+    two
+  IN
+OUT
+";
+    assert_fixed(source, source);
+}
+
+#[test]
+fn a_heredoc_with_an_escaped_tab_is_not_moved_to_where_ruby_removes_it() {
+    let source =
+        "# frozen_string_literal: true\n\nx = [1,\n     <<~T,\n b\n  \n\\ty\nT\n     3]\nputs x\n";
+    if let Some(fixed) = fixed(source, "disable") {
+        assert!(fixed.contains(" b\n  \n\\ty\n"), "{fixed:?}");
+    }
+}
+
+#[test]
+fn a_heredoc_that_starts_with_a_continued_line_is_not_moved() {
+    let source =
+        "# frozen_string_literal: true\n\nif ARGV.empty?\n p(<<~T)\n\\\n   a\n  y\n T\nend\n";
+    if let Some(fixed) = fixed(source, "enable\n  TargetRubyVersion: 3.3") {
+        assert!(fixed.contains("\n  p(<<~T)\n\\\n   a\n  y\n"), "{fixed:?}");
+    }
+}
+
+#[test]
 fn a_call_after_a_top_level_return_stays() {
     assert_fixed(
         "# frozen_string_literal: true\n\nreturn abort('no input') if ARGV.empty?\n\nreturn 1 if ARGV.one?\n",
@@ -147,7 +249,7 @@ fn a_call_after_a_top_level_return_stays() {
 #[test]
 fn the_line_ends_after_the_end_mark_stay() {
     let source = "# frozen_string_literal: true\r\n\r\nputs( DATA.read )\r\n__END__\r\nfoo  \r\n";
-    if let Some(fixed) = fixed(source) {
+    if let Some(fixed) = fixed(source, "disable") {
         assert!(fixed.contains("puts(DATA.read)"), "{fixed:?}");
         assert!(fixed.ends_with("foo  \r\n"), "{fixed:?}");
     }
@@ -253,12 +355,13 @@ fn a_file_in_another_encoding_is_not_formatted() {
     let path = dir.path().join("a.rb");
     std::fs::write(&path, source).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "."])
+        .args(["fmt", ".", "--strict"])
         .current_dir(dir.path())
         .env("RASP_RUBOCOP", rubocop)
         .env("RASP_NO_CACHE", "1")
         .output()
         .unwrap();
+    assert_eq!(output.status.code(), Some(2));
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(
         said.contains("a.rb names another encoding than UTF-8"),
@@ -293,4 +396,210 @@ fn a_rubocop_that_writes_a_file_itself_is_reported() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(stderr.contains("RuboCop wrote a.rb itself"), "{stderr}");
+}
+
+#[test]
+fn a_generated_file_fails_only_for_a_correction_that_rubocop_would_make() {
+    let Some(rubocop) = rubocop() else { return };
+    let frozen = "Style/FrozenStringLiteralComment";
+    let safe = format!("{frozen}:\n  SafeAutoCorrect: true\n");
+    let unsafe_spaces = "Layout/ExtraSpacing:\n  SafeAutoCorrect: false\n";
+    for (code, config, cop, is_refused) in [
+        ("x = 1\nputs x\n", "", frozen, false),
+        ("x = 1\nputs x\n", safe.as_str(), frozen, true),
+        ("x  = 1\nputs x\n", "", "Layout/ExtraSpacing", true),
+        (
+            "x  = 1\nputs x\n",
+            unsafe_spaces,
+            "Layout/ExtraSpacing",
+            false,
+        ),
+        ("puts '%s' % [1]\n", "", "Style/FormatString", false),
+    ] {
+        for is_generated in [true, false] {
+            let header = if is_generated {
+                "# This file was generated by gen.py. Do not edit.\n"
+            } else {
+                "# A file.\n"
+            };
+            let dir = tempfile::tempdir().unwrap();
+            let source = format!("{header}{code}");
+            std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+            std::fs::write(dir.path().join("a.rb"), &source).unwrap();
+            std::fs::write(dir.path().join(".rubocop.yml"), config).unwrap();
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["lint", "--fix", "a.rb"])
+                .current_dir(dir.path())
+                .env("RASP_RUBOCOP", &rubocop)
+                .env("RASP_NO_CACHE", "1")
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap();
+            let shown = String::from_utf8_lossy(&output.stdout);
+            let left = std::fs::read_to_string(dir.path().join("a.rb")).unwrap();
+            if is_generated {
+                assert_eq!(left, source);
+                assert!(shown.contains(cop), "{cop}: {shown}");
+                assert_eq!(output.status.code(), Some(i32::from(is_refused)), "{shown}");
+                let notes = shown.matches("(not fixed: a generated file)").count();
+                assert_eq!(notes, usize::from(is_refused), "{cop}: {shown}");
+            } else {
+                assert_eq!(left != source, is_refused, "{cop}: {left}");
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_generated_file_is_put_back_when_rubocop_writes_it_itself() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("rubocop");
+    let found = |corrected: bool| {
+        format!(
+            r#"{{"files":[{{"path":"a.rb","offenses":[{{"severity":"convention","message":"Old.","cop_name":"Style/A","corrected":{corrected},"correctable":true,"location":{{"start_line":2,"start_column":1,"last_line":2,"last_column":1}}}}]}}]}}"#
+        )
+    };
+    let script = format!(
+        "#!/bin/sh\nfix=\nfor a in \"$@\"; do\n  case $a in\n    --autocorrect) fix=1 ;;\n    --out=*) out=${{a#--out=}} ;;\n    a.rb|*/a.rb) test -z \"$fix\" || printf 'changed\\n' > \"$a\" ;;\n  esac\ndone\nif test -n \"$fix\"; then echo '{}' > \"$out\"; else echo '{}' > \"$out\"; fi\nexit 1\n",
+        found(true),
+        found(false)
+    );
+    std::fs::write(&fake, script).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    let source = "# This file was generated by gen.py. Do not edit.\nputs 'a'\n";
+    std::fs::write(project.join("a.rb"), source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "a.rb"])
+        .current_dir(&project)
+        .env("RASP_RUBOCOP", &fake)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{shown}");
+    assert!(
+        shown.contains("Old. (not fixed: a generated file)"),
+        "{shown}"
+    );
+    let left = std::fs::read_to_string(project.join("a.rb")).unwrap();
+    assert_eq!(left, source);
+}
+
+#[test]
+fn a_file_that_rubocop_did_not_reach_is_not_shown_as_clean() {
+    let Some(rubocop) = rubocop() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+    std::fs::write(dir.path().join("sub/.rubocop.yml"), "Style/X: [\n").unwrap();
+    std::fs::write(dir.path().join("sub/a.rb"), "x  = 1\nputs x\n").unwrap();
+    std::fs::write(dir.path().join("a.rb"), "x  = 1\nputs x\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint"])
+        .current_dir(dir.path())
+        .env("RASP_RUBOCOP", &rubocop)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("Unnecessary spacing detected"), "{shown}");
+    assert!(shown.contains("rubocop could not lint"), "{shown}");
+    assert!(shown.contains("sub/.rubocop.yml"), "{shown}");
+}
+
+#[test]
+fn a_project_with_a_broken_config_does_not_hide_the_findings_of_another() {
+    let Some(rubocop) = rubocop() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for (name, config) in [
+        ("one", "Style/X: [\n"),
+        ("two", "Style:\n  Enabled: true\n"),
+    ] {
+        let project = dir.path().join(name);
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("Gemfile"), "").unwrap();
+        std::fs::write(project.join(".rubocop.yml"), config).unwrap();
+        std::fs::write(project.join("a.rb"), "x  = 1\nputs x\n").unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .current_dir(dir.path())
+        .env("RASP_RUBOCOP", &rubocop)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("BUNDLE_GEMFILE")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("Unnecessary spacing detected"), "{shown}");
+    assert!(shown.contains("rubocop could not lint"), "{shown}");
+    assert!(shown.contains("one/.rubocop.yml"), "{shown}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rubocop_that_fails_after_the_last_file_is_reported() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("rubocop");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\nfor a in \"$@\"; do\n  case $a in\n    --out=*) printf '{\"files\":[{\"path\":\"a.rb\",\"offenses\":[]}]}' > \"${a#--out=}\" ;;\n  esac\ndone\necho 'it broke' >&2\nexit 2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+    std::fs::write(project.join("a.rb"), "puts 'a'\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("lint")
+        .current_dir(&project)
+        .env("RASP_RUBOCOP", &fake)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("it broke"), "{shown}");
+}
+
+#[test]
+fn a_generated_file_fails_only_for_a_correction_that_the_built_in_cops_would_make() {
+    for (code, status) in [("x = 1\nputs x\n", 0), ("x  = 1\nputs x\n", 1)] {
+        let dir = tempfile::tempdir().unwrap();
+        let source = format!("# This file was generated by gen.py. Do not edit.\n{code}");
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::write(dir.path().join("a.rb"), &source).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "a.rb"])
+            .current_dir(dir.path())
+            .env_remove("RASP_RUBOCOP")
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(status), "{shown}");
+        assert!(shown.contains("frozen string literal"), "{shown}");
+        let is_named = shown.contains("(not fixed: a generated file)");
+        assert_eq!(is_named, status == 1, "{shown}");
+        let left = std::fs::read_to_string(dir.path().join("a.rb")).unwrap();
+        assert_eq!(left, source);
+    }
 }

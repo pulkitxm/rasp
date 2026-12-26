@@ -1,0 +1,13 @@
+name: web
+inputs:
+  mode:
+    default: development
+runs:
+  using: composite
+  steps:
+    - run: npm ci
+      shell: bash
+      working-directory: web
+    - run: npm run build -- --mode ${{ inputs.mode }}
+      shell: bash
+      working-directory: web

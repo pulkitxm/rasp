@@ -83,14 +83,14 @@ const guide: CommandGuide = {
       title: "How it works",
       blocks: [
         "The server keeps the text of each open file. After a change it runs the checks in short-lived child processes on the text in memory and publishes once all of them are done. A new change stops the runs it makes stale, so typing never waits for rasp.",
-        "Linters that are separate programs, such as shellcheck, hadolint, clippy and go vet, read files from disk, and so do the built-in linters for Terraform and Protocol Buffers. They run when the text in the editor is the text on disk, that is on open and after each save. Line endings and a missing last newline do not count as a difference. Their findings move along with your edits and stay until the next save.",
+        "Linters that are separate programs, such as shellcheck, clippy and go vet, read files from disk, and so do the built-in linters for Dockerfiles, GitHub Actions, Swift, Terraform and Protocol Buffers. They run when the text in the editor is the text on disk, that is on open and after each save. Line endings and a missing last newline do not count as a difference. Their findings move along with your edits and stay until the next save.",
         "The server never changes your files. Fixes and formatting are sent to the editor as edits, and an edit made for an older text is refused. The tools it starts keep their own caches. Clippy would write a `Cargo.lock` into a project that has none, so the server asks you to run `cargo generate-lockfile` there first, unless git ignores that file.",
       ],
     },
     {
       title: "How fast it is",
       blocks: [
-        "From a change in the editor to the new findings took 30 to 54 ms in the median, and at most 90 ms for 95 of 100 changes. That was measured twice on Linux with 4 cores, on the longest file under 2,000 lines of 20 public projects, among them Django, RxJS, Express, Gin, Tokio, Sinatra, Gson, OkHttp, Bootstrap, Alamofire, Monolog and zstd. The first findings of a server that was just started took 35 to 54 ms. Linters that are separate programs are not part of these times. To measure your own projects, run `python3 scripts/lsp.py latency PROJECTS --rasp $(which rasp)` in a checkout of rasp.",
+        "From a change in the editor to the new findings took 30 to 47 ms in the median, and at most 74 ms for 95 of 100 changes. That was measured twice on Linux with 4 cores, on the longest file under 2,000 lines of 20 public projects, among them Django, RxJS, Express, Gin, Tokio, Sinatra, Gson, OkHttp, Bootstrap, Alamofire, Monolog and zstd. The first findings of a server that was just started took 37 to 59 ms. Linters that are separate programs are not part of these times. To measure your own projects, run `python3 scripts/lsp.py latency PROJECTS --rasp $(which rasp)` in a checkout of rasp.",
       ],
     },
     {

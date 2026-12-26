@@ -144,6 +144,7 @@ fn commands_in_the_rasp_skill_find_and_fix_what_changed() {
         step("rasp fmt --check --changed", 0, "0 files need formatting"),
         step("rasp lint --changed", 0, "1 warning"),
         step("rasp check --changed", 0, "src/app.js"),
+        step("rasp ci", 0, "pipeline ci: 3 passed"),
         step("rasp lint --explain F401", 0, "unused-import"),
         step(
             "rasp explain debug-leftovers",

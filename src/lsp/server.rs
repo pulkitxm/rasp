@@ -999,7 +999,7 @@ impl Server {
         if !has_formatter {
             return Ok(Some(Value::Array(Vec::new())));
         }
-        if crate::engine::skip_by_name(&name) {
+        if crate::fmt::skips_the_name(&name) {
             let shown = document.path.display();
             let note =
                 format!("{shown} is not formatted, because runs on the whole project skip it");

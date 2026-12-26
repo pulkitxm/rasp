@@ -43,10 +43,22 @@ const guide: CommandGuide = {
               flag: "--force",
               text: "Move hooks that rasp did not write to `<hook>.pre-rasp` and install over them. `rasp hooks uninstall` moves them back.",
             },
+            {
+              flag: "--local-ci",
+              text: "First add hooks to `rasp.toml`: `rasp fmt --check`, `rasp lint`, `rasp spell` and `rasp schema validate` on the staged files before a commit, and `rasp ci --push` before a push. Checks a hook already has are not added twice. See [Local CI](/docs/local-ci/#hooks).",
+            },
           ],
         },
         { h3: "rasp hooks uninstall" },
         "Removes every script that carries the rasp marker and restores any `.pre-rasp` backup. Hooks written by other tools are not touched.",
+        {
+          options: [
+            {
+              flag: "--local-ci",
+              text: "Only take out what `rasp hooks install --local-ci` added to `rasp.toml`, and the scripts of hooks that are empty after that. Every other hook stays.",
+            },
+          ],
+        },
         { h3: "rasp hooks run" },
         "Runs one hook now, exactly as git would. Use it to try a hook without committing, or in CI.",
         {
@@ -202,7 +214,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp hooks` replaces husky, lefthook, pre-commit, simple-git-hooks and lint-staged. It covers the parts of each that projects use day to day: per-hook command lists, globs, parallel runs, staged-file placeholders, partial staging like lint-staged, restaging fixed files, and skip conditions. It does not download hook repositories the way pre-commit does. Pre-commit hooks that rasp cannot run in the same way stay as `pre-commit run <id>` commands, so they still need pre-commit installed: hooks rasp does not know, known hooks with arguments, file types or patterns it has no match for (such as `black --line-length 100`), and local hooks that need an environment or are a pattern.",
+        "`rasp hooks` replaces husky, lefthook, pre-commit, simple-git-hooks and lint-staged. It covers the parts of each that projects use day to day: per-hook command lists, globs, parallel runs, staged-file placeholders, partial staging like lint-staged, restaging fixed files, and skip conditions. It does not download hook repositories the way pre-commit does. Pre-commit hooks that rasp cannot run in the same way stay as `pre-commit run <id>` commands, so they still need pre-commit installed: hooks rasp does not know, known hooks with arguments, file types or patterns it has no match for (such as `black --line-length 100`), known hooks with an `entry` or a `language` of their own, and local hooks that need an environment, are a pattern, or have an `entry` that a shell would read in another way (such as one with `&&` or `$HOME`).",
         "Behavior is covered by the integration tests in `tests/hooks.rs`, including worktrees, `core.hooksPath` and every migration source.",
       ],
     },

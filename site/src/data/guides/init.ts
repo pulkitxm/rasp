@@ -14,7 +14,7 @@ const guide: CommandGuide = {
         "Last, rasp runs its own checks once and prints a short summary: how many errors and warnings `rasp` finds, the rules with the most findings, errors first, and how many of them `rasp --fix` can fix. What it finds does not change the exit code.",
         "Plain init does not write any file in your project. It does not create a `rasp.toml`: rasp works without one.",
         { h3: "Agents: hooks, MCP and a skill" },
-        "`--agents` writes each agent's own hook and MCP configuration so the agent runs [`rasp hook`](/docs/commands/hook/) after it edits a file, before it stops and when a session starts, and can call [`rasp mcp`](/docs/commands/mcp/) as a tool server. For Claude Code it also writes the rasp skill. Existing files are read and merged: rasp adds its own entries and keeps every other key, and it skips an entry that is already there. The [coding agents guide](/docs/agents/) lists every file it writes for each agent.",
+        "`--agents` writes each agent's own hook and MCP configuration so the agent runs [`rasp hook`](/docs/commands/hook/) after it edits a file, before it stops and when a session starts, and can call [`rasp mcp`](/docs/commands/mcp/) as a tool server. For Claude Code it also writes the rasp skill. Existing files are read and merged: rasp adds its own entries and keeps every other key, and it skips an entry that is already there. It adds a short section to the agent's instruction file, such as `CLAUDE.md` or `AGENTS.md`, that says to run [`rasp ci`](/docs/commands/ci/) before every commit, push and release. The [coding agents guide](/docs/agents/) lists every file it writes for each agent.",
         "Without a list, `--agents` sets up Claude Code plus every other agent whose marker already exists in the project: `.codex`, `.cursor`, `.gemini`, `.windsurf`, `.clinerules`, `.zed`, or `.github/copilot-instructions.md` for GitHub Copilot. Name agents to choose exactly which ones, or pass `all`.",
         { h3: "CI: a GitHub Actions workflow" },
         "`--ci github` writes `.github/workflows/rasp.yml`. The workflow runs on pull requests and on pushes to `main`, checks out the full history so `--changed` and `--affected` work, and runs `rasp run <pipeline>` with the `pulkitxm/rasp` action pinned to the version of rasp that wrote it. It also adds `.rasp/cache/` to `.gitignore` unless `.rasp` or `.rasp/cache` is already ignored. See [CI](/docs/ci/) for what the action does.",
@@ -42,13 +42,17 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--agents [<AGENT>...]",
-              text: "Wire hooks, MCP and the rasp skill into coding agents. Takes `claude`, `codex`, `cursor`, `gemini`, `windsurf`, `cline`, `zed`, `copilot` or `all`, separated by commas or spaces. With no value, sets up Claude Code plus every agent whose config directory exists.",
+              text: "Wire hooks, MCP, the rasp skill and a section about `rasp ci` into coding agents. Takes `claude`, `codex`, `cursor`, `gemini`, `windsurf`, `cline`, `zed`, `copilot` or `all`, separated by commas or spaces. With no value, sets up Claude Code plus every agent whose config directory exists.",
             },
           ],
         },
         { h3: "CI" },
         {
           options: [
+            {
+              flag: "--local-ci",
+              text: "Set the project up to run its CI on this machine: import the CI it has, as [`rasp ci import`](/docs/commands/ci/) does, and install the git hooks of [`rasp hooks install --local-ci`](/docs/commands/hooks/). Works together with `--agents`.",
+            },
             {
               flag: "--ci <PROVIDER>",
               text: "Write a CI workflow that runs a rasp pipeline. `github` is the only provider.",
@@ -114,7 +118,7 @@ const guide: CommandGuide = {
         },
         "`--agents` prints one line per change. In a fresh repository with a `.cursor` directory:",
         {
-          code: ".claude/settings.json: added PostToolUse hook `rasp hook claude post-tool`\n.claude/settings.json: added Stop hook `rasp hook claude stop`\n.claude/settings.json: added SessionStart hook `rasp hook claude session-start`\n.mcp.json: added mcpServers.rasp\n.claude/skills/rasp/SKILL.md: created\n.cursor/hooks.json: added afterFileEdit hook `rasp hook cursor post-tool`\n.cursor/hooks.json: added stop hook `rasp hook cursor stop`\n.cursor/hooks.json: added sessionStart hook `rasp hook cursor session-start`\n.cursor/mcp.json: added mcpServers.rasp",
+          code: ".claude/settings.json: added PostToolUse hook `rasp hook claude post-tool`\n.claude/settings.json: added Stop hook `rasp hook claude stop`\n.claude/settings.json: added SessionStart hook `rasp hook claude session-start`\n.mcp.json: added mcpServers.rasp\n.claude/skills/rasp/SKILL.md: created\nCLAUDE.md: added a section about `rasp ci`\n.cursor/hooks.json: added afterFileEdit hook `rasp hook cursor post-tool`\n.cursor/hooks.json: added stop hook `rasp hook cursor stop`\n.cursor/hooks.json: added sessionStart hook `rasp hook cursor session-start`\n.cursor/mcp.json: added mcpServers.rasp\nAGENTS.md: added a section about `rasp ci`",
         },
         "Run it again and nothing changes:",
         { code: "rasp agent integration already configured, nothing changed" },

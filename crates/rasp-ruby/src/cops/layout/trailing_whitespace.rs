@@ -1,8 +1,11 @@
+use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::shared::heredoc::indent_level;
+use crate::cops::shared::heredoc::{
+    counts_blank_lines, indent_level, joins_a_literal, reads_as_blank,
+};
 use crate::kind::Kind;
 use crate::source::{Range, RubyStr};
 use crate::util::{Space, with_surrounding_space};
@@ -17,6 +20,7 @@ pub static COP: CopDef = CopDef {
 struct Heredoc<'a> {
     node: Node<'a>,
     level: usize,
+    counts_blank_lines: OnceCell<bool>,
 }
 
 struct Literal<'a> {
@@ -57,10 +61,17 @@ impl<'a> TrailingWhitespace<'a> {
             {
                 for line in body.first_line()..body.last_line() {
                     let index = found.heredocs.len();
-                    found.heredoc_lines.entry(line).or_insert(index);
+                    let outermost = found.heredoc_lines.entry(line).or_insert(index);
+                    if cx.keeps_code() {
+                        *outermost = index;
+                    }
                 }
                 let level = indent_level(body.source());
-                found.heredocs.push(Heredoc { node, level });
+                found.heredocs.push(Heredoc {
+                    node,
+                    level,
+                    counts_blank_lines: OnceCell::new(),
+                });
             }
         }
         found
@@ -121,14 +132,28 @@ impl<'a> Cop<'a> for TrailingWhitespace<'a> {
                 if is_text {
                     return;
                 }
-                let Some(&Heredoc { node, level }) = heredoc else {
+                let Some(heredoc) = heredoc else {
                     fix.remove(range);
                     return;
                 };
+                let &Heredoc { node, level, .. } = heredoc;
                 let around = with_surrounding_space(range, Space::BOTH).source();
                 let whole_line = around.starts_with('\n') && around.ends_with('\n');
+                let is_squiggly = node.source().starts_with("<<~");
+                let counts_blank_lines = || {
+                    *heredoc
+                        .counts_blank_lines
+                        .get_or_init(|| counts_blank_lines(node))
+                };
+                let is_read_anew = || {
+                    joins_a_literal(node)
+                        || is_squiggly && reads_as_blank(kept) && counts_blank_lines()
+                };
+                if cx.keeps_code() && is_read_anew() {
+                    return;
+                }
                 if whole_line && range.size() <= level {
-                    if node.source().starts_with("<<~") {
+                    if is_squiggly {
                         fix.remove(range);
                     }
                 } else if !node.source().ends_with('\'') {

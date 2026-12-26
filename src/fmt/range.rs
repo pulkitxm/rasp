@@ -223,6 +223,11 @@ pub(super) fn only_ending(text: &str) -> Option<&'static str> {
     }
 }
 
+fn with_endings_of(original: &str, part: &str) -> String {
+    let hunks = Hunks::new(original, part, Yaml::None);
+    hunks.within(0, hunks.old.len())
+}
+
 pub(super) fn formatted_part(
     original: &str,
     formatted: &str,
@@ -230,10 +235,10 @@ pub(super) fn formatted_part(
     printer: &Printer<impl Fn(&str) -> Result<String>>,
 ) -> Result<String> {
     let part = chosen_part(original, formatted, span, printer)?;
-    let Some(ending) = only_ending(original) else {
+    if !original.contains('\n') {
         return Ok(part);
-    };
-    let kept = part.replace("\r\n", "\n").replace('\n', ending);
+    }
+    let kept = with_endings_of(original, &part);
     if kept == original || kept == part || becomes(&kept, formatted, &printer.format)? {
         Ok(kept)
     } else {

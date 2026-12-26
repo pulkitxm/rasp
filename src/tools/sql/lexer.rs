@@ -297,6 +297,9 @@ const WITH_ESCAPES: &[DialectKind] = &[
     DialectKind::Snowflake,
 ];
 
+const IN_A_STATEMENT: [char; 6] = [';', 'G', 'N', 'c', 'g', 'p'];
+const IN_A_STATEMENT_OF_PSQL: [&str; 4] = [";", "g", "watch", "crosstabview"];
+
 const WITHOUT_ESCAPES: &[DialectKind] = &[
     DialectKind::Postgres,
     DialectKind::Sqlite,
@@ -340,88 +343,248 @@ pub(super) fn leaves_a_comment_open(text: &str, dialect: DialectKind) -> bool {
         && Lexer::new(text, syntax).any(|token| token.kind == Kind::Comment && !token.complete)
 }
 
-pub(super) fn has_strings_of_another_dialect(text: &str, dialect: DialectKind) -> bool {
-    let escaped = [&b"\\'"[..], b"\\\""];
-    if !escaped
-        .iter()
-        .any(|escaped| memchr::memmem::find(text.as_bytes(), escaped).is_some())
-    {
-        return false;
+pub(super) struct OtherStrings {
+    pub(super) dialect: DialectKind,
+    pub(super) starts: Vec<usize>,
+    pub(super) end_before_code: bool,
+}
+
+struct Reading<'a> {
+    strings: Vec<Token<'a>>,
+    comments: Vec<Range<usize>>,
+    has_a_backslash: bool,
+}
+
+impl<'a> Reading<'a> {
+    fn new(text: &'a str, syntax: Syntax) -> Self {
+        let mut comments = Vec::new();
+        let mut strings = Vec::new();
+        let mut has_a_backslash = false;
+        for token in Lexer::new(text, syntax) {
+            has_a_backslash |= is_a_stray_backslash(text, &token);
+            match token.kind {
+                Kind::Comment => comments.push(token.start..token.start + token.text.len()),
+                Kind::Quoted if token.text.contains('\\') => strings.push(token),
+                _ => {}
+            }
+        }
+        Self {
+            strings,
+            comments,
+            has_a_backslash,
+        }
     }
-    let own = Syntax::new(dialect, false);
-    let flipped = Syntax {
-        escapes: !own.escapes,
-        ..own
-    };
-    let others = if own.escapes {
+
+    fn comment_around(&self, at: usize) -> Option<&Range<usize>> {
+        let next = self.comments.partition_point(|comment| comment.start < at);
+        let comment = self.comments.get(next.checked_sub(1)?)?;
+        (at <= comment.end).then_some(comment)
+    }
+}
+
+pub(super) fn with_other_strings(text: &str, dialect: DialectKind) -> Vec<OtherStrings> {
+    let escaped = [&b"\\'"[..], b"\\\""];
+    let is_there = |escaped: &&[u8]| memchr::memmem::find(text.as_bytes(), escaped).is_some();
+    if !escaped.iter().any(is_there) {
+        return Vec::new();
+    }
+    let syntax = Syntax::new(dialect, false);
+    let others = if syntax.escapes {
         WITHOUT_ESCAPES
     } else {
         WITH_ESCAPES
     };
-    let others = others.iter().map(|other| Syntax::new(*other, false));
-    let strings = |syntax: Syntax| {
-        Lexer::new(text, syntax)
-            .filter(|token| token.kind == Kind::Quoted && token.text.contains('\\'))
-            .map(|token| (token.start, token.text.len()))
+    let own = Reading::new(text, syntax);
+    let others = others.iter();
+    others
+        .filter_map(|other| strings_that_end_elsewhere(text, &own, *other))
+        .collect()
+}
+
+fn strings_that_end_elsewhere(
+    text: &str,
+    own: &Reading<'_>,
+    dialect: DialectKind,
+) -> Option<OtherStrings> {
+    let syntax = Syntax::new(dialect, false);
+    if !is_whole(text, syntax) {
+        return None;
+    }
+    let tokens: Vec<_> = Lexer::new(text, syntax).collect();
+    if !own.has_a_backslash && tokens.iter().any(|token| is_a_stray_backslash(text, token)) {
+        return None;
+    }
+    let mut end_before_code = false;
+    let strings = tokens.iter().filter(|token| token.kind == Kind::Quoted);
+    for string in strings.clone() {
+        let end = string.start + string.text.len();
+        let Some(comment) = own.comment_around(end) else {
+            continue;
+        };
+        let rest = text.get(end..).unwrap_or_default();
+        if rest.starts_with(char::is_alphabetic) {
+            return None;
+        }
+        end_before_code |= comment.start > string.start && goes_on_behind_a_string(rest);
+    }
+    if squeezes_a_word_between_strings(&tokens) {
+        return None;
+    }
+    let ends_elsewhere = |string: &&Token<'_>| {
+        let known = own
+            .strings
+            .binary_search_by_key(&string.start, |known| known.start);
+        known.is_ok_and(|at| {
+            let known = own.strings.get(at);
+            known.is_some_and(|known| known.text != string.text)
+        })
     };
-    let known: Vec<_> = strings(own).collect();
-    let comments: Vec<_> = Lexer::new(text, own)
-        .filter(|token| token.kind == Kind::Comment)
-        .map(|token| (token.start, token.start + token.text.len()))
+    let starts: Vec<_> = strings
+        .filter(|string| string.text.contains('\\'))
+        .filter(ends_elsewhere)
+        .map(|string| string.start)
         .collect();
-    let ends_at_an_apostrophe = |(start, length): (usize, usize)| {
-        let end = start + length;
-        let at = comments.partition_point(|comment| comment.0 < end);
-        let before = at.checked_sub(1).and_then(|at| comments.get(at));
-        before.is_some_and(|comment| end <= comment.1)
-            && text
-                .get(end..)
-                .is_some_and(|rest| rest.starts_with(char::is_alphabetic))
-    };
-    let ends_elsewhere = |(start, length): (usize, usize)| {
-        known
-            .binary_search_by_key(&start, |known| known.0)
-            .is_ok_and(|at| known.get(at).is_some_and(|known| known.1 != length))
-    };
-    std::iter::once(flipped).chain(others).any(|other| {
-        is_whole(text, other)
-            && strings(other).any(ends_elsewhere)
-            && !strings(other).any(ends_at_an_apostrophe)
-            && !squeezes_a_word_between_strings(text, other)
+    (!starts.is_empty()).then_some(OtherStrings {
+        dialect,
+        starts,
+        end_before_code,
     })
 }
 
-fn squeezes_a_word_between_strings(text: &str, syntax: Syntax) -> bool {
+const BEHIND_A_STRING: [&str; 22] = [
+    "and", "as", "asc", "between", "collate", "desc", "else", "end", "escape", "from", "group",
+    "having", "in", "is", "like", "limit", "not", "on", "or", "order", "then", "where",
+];
+
+pub(super) fn starts_with_a_word_behind_a_string(text: &str) -> bool {
+    let end = text.find(|letter: char| !(letter.is_alphanumeric() || letter == '_'));
+    let word = text.get(..end.unwrap_or(text.len())).unwrap_or_default();
+    BEHIND_A_STRING
+        .iter()
+        .any(|other| word.eq_ignore_ascii_case(other))
+}
+
+fn goes_on_behind_a_string(rest: &str) -> bool {
+    let rest = rest.trim_start_matches([' ', '\t']);
+    rest.is_empty()
+        || rest.starts_with([
+            '\n', '\r', ',', ')', ';', ':', '|', '=', '+', '<', '>', '!', '[',
+        ])
+        || starts_with_a_word_behind_a_string(rest)
+}
+
+pub(super) fn has_only_whole_strings(text: &str, dialect: DialectKind) -> bool {
+    is_whole(text, Syntax::new(dialect, false))
+}
+
+pub(super) fn with_plain_strings(text: &str, syntax: Syntax) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut at = 0;
+    for token in Lexer::new(text, syntax) {
+        if token.kind != Kind::Quoted || !token.text.contains('\\') {
+            continue;
+        }
+        plain.push_str(text.get(at..token.start).unwrap_or_default());
+        let mut letters = token.text.chars();
+        while let Some(letter) = letters.next() {
+            if letter != '\\' {
+                plain.push(letter);
+                continue;
+            }
+            plain.push('_');
+            if syntax.escapes {
+                let escaped = letters.next();
+                plain.extend(escaped.map(|letter| if letter == '\n' { '\n' } else { '_' }));
+            }
+        }
+        at = token.start + token.text.len();
+    }
+    plain.push_str(text.get(at..).unwrap_or_default());
+    plain
+}
+
+pub(super) fn closes_its_brackets(text: &str, syntax: Syntax) -> bool {
+    let mut open = 0_usize;
+    for token in Lexer::new(text, syntax) {
+        match token.text {
+            "(" => open += 1,
+            ")" if open == 0 => return false,
+            ")" => open -= 1,
+            _ => {}
+        }
+    }
+    open == 0
+}
+
+fn squeezes_a_word_between_strings(tokens: &[Token<'_>]) -> bool {
     let mut end_of_string = None;
     let mut end_of_word = None;
-    Lexer::new(text, syntax).any(|token| {
+    tokens.iter().any(|token| {
         let end = Some(token.start + token.text.len());
         let is_string = token.kind == Kind::Quoted;
         let is_word = token
             .text
             .starts_with(|first: char| first.is_alphanumeric() || first == '?');
-        let is_squeezed = is_string && end_of_word == Some(token.start);
+        let follows_a_word = end_of_word == Some(token.start);
         let follows_a_string = end_of_string == Some(token.start);
+        let has_a_prefix = is_string && token.text.starts_with(char::is_alphabetic);
+        let is_squeezed = follows_a_word && (is_string || token.text.starts_with('\\'))
+            || follows_a_string && has_a_prefix;
         let is_a_comment =
             follows_a_string && (token.text.starts_with("#'") || token.text.starts_with("#\""));
-        end_of_word = end.filter(|_| !is_string && is_word && follows_a_string);
+        let is_part_of_a_word = is_word && follows_a_string || token.text == ":" && follows_a_word;
+        end_of_word = end.filter(|_| !is_string && is_part_of_a_word);
         end_of_string = end.filter(|_| is_string);
         is_squeezed || is_a_comment
     })
 }
 
+fn starts_a_command(text: &str, at: usize) -> bool {
+    let before = text.get(..at).unwrap_or_default();
+    let before = before.trim_end_matches([' ', '\t']);
+    before.is_empty() || before.ends_with(['\n', ';'])
+}
+
+fn is_a_stray_backslash(text: &str, token: &Token<'_>) -> bool {
+    let after = token.text.trim_start_matches('\\');
+    after.len() < token.text.len()
+        && !after.starts_with(IN_A_STATEMENT)
+        && !starts_a_command(text, token.start)
+}
+
 fn is_whole(text: &str, syntax: Syntax) -> bool {
-    let is_quote = |at: usize| matches!(text.as_bytes().get(at), Some(b'\'' | b'"'));
-    Lexer::new(text, syntax).all(|token| {
-        let is_stray = token.text.starts_with('\\');
-        let stray = text.get(token.start..).unwrap_or_default();
-        let after = text.len() - stray.trim_start_matches('\\').len();
-        if syntax.escapes {
-            (token.complete || token.text.starts_with('`')) && !(is_stray && is_quote(after))
-        } else {
-            token.complete && !is_stray
+    let mut from = 0;
+    while let Some(rest) = text.get(from..) {
+        let mut stray = None;
+        for token in Lexer::new(rest, syntax) {
+            if token.text.starts_with('\\') {
+                stray = Some(token);
+                break;
+            }
+            if !(token.complete || syntax.escapes && token.text.starts_with('`')) {
+                return false;
+            }
         }
-    })
+        let Some(stray) = stray else {
+            return true;
+        };
+        let after = stray.text.trim_start_matches('\\');
+        let start = from + stray.start;
+        let is_a_command = starts_a_command(text, start);
+        let is_of_psql = is_a_command
+            || IN_A_STATEMENT_OF_PSQL
+                .iter()
+                .any(|word| after.starts_with(word));
+        if !(syntax.escapes || is_of_psql) || after.starts_with(['\'', '"']) {
+            return false;
+        }
+        from = start + stray.text.len();
+        if !is_a_command && syntax.escapes {
+            let letter = after.chars().next().map_or(0, char::len_utf8);
+            from -= after.len() - letter;
+        }
+    }
+    true
 }
 
 type OpenTag = (usize, &'static str);

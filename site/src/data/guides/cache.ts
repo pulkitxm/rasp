@@ -18,7 +18,7 @@ const guide: CommandGuide = {
               [
                 "Filled by",
                 "`rasp run`, for every task that passes",
-                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and five linters of `rasp lint`, per file",
+                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and seven linters of `rasp lint`, per file",
               ],
               [
                 "Location",
@@ -46,18 +46,31 @@ const guide: CommandGuide = {
     {
       title: "What rasp lint caches",
       blocks: [
-        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, actionlint and lychee per file, so a repeat run checks only files that changed. A stored result is used only while nothing it depends on has changed:",
+        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, Checkstyle, PMD, actionlint and lychee per file, so a repeat run checks only files that changed. A stored result is used only while nothing it depends on has changed:",
         {
           list: [
-            "the tool itself: its path, size and modification time, for ktlint the Java it runs on, and for hadolint and actionlint, which are compiled into rasp, the ShellCheck that checks the scripts in their files, so an upgrade starts over;",
+            "the tool itself: its path, size and modification time, for ktlint, Checkstyle and PMD the Java it runs on, and for hadolint and actionlint, which are compiled into rasp, the ShellCheck that checks the scripts in their files, so an upgrade starts over;",
             "the `[lint]` settings and `[rules]` levels rasp passes to the tool;",
-            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.editorconfig` for ktlint, `lychee.toml` and `.lycheeignore`, plus the hadolint config file in use and `.github/actionlint.yaml` for actionlint;",
+            "every config file the tool would read, in the file's directory and each one above it and in your home directory and `XDG_CONFIG_HOME`: `.shellcheckrc` and `shellcheckrc`, `.editorconfig` for ktlint and shellcheck, `lychee.toml` and `.lycheeignore`, plus the hadolint config file in use and `.github/actionlint.yaml` for actionlint;",
             "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_`, `KTLINT_` and `LYCHEE_`;",
+            "for Checkstyle and PMD, the config rasp picked and each file it names, such as suppressions, headers and import control;",
+            "for Checkstyle and PMD, the options in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS` and `OPENJ9_JAVA_OPTIONS`, and the language, from `LANG` and `LC_` variables or on macOS and Windows from what Java says it uses;",
             "for lychee, each local file and anchor a link points to: editing or deleting a target lints the files that link to it again.",
           ],
         },
-        "shellcheck looks at files together, since a script can source another, so when any of its files changed it runs on all of them again. A stored result of a workflow names every file its check looked at: local actions, the scripts they run, and called workflows. The workflow is checked again when one of them changes, appears or goes away. A workflow whose `run:` scripts source a file is checked on every run.",
-        "Two cases are never cached. Web links checked with `rasp lint --online` or `online = true` in `[lint.links]` can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`. And shellcheck is not cached at all while a `.shellcheckrc` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see.",
+        "shellcheck looks at files together, since a script can source another, so when any of its files changed it runs on all of them again. Checkstyle does the same when its config has `JavadocPackage`, as `sun_checks.xml` does, because that rule reports once per folder. A stored result of a workflow names every file its check looked at: local actions, the scripts they run, and called workflows. The workflow is checked again when one of them changes, appears or goes away. A workflow whose `run:` scripts source a file is checked on every run. When `SHELLCHECK_OPTS` makes ShellCheck read other files, as `-x` does, nothing that ShellCheck checks is kept.",
+        "Some results are never cached:",
+        {
+          list: [
+            "web links checked with `rasp lint --online` or `online = true` in `[lint.links]`, which can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`;",
+            "shellcheck, while a `.shellcheckrc` or `.editorconfig` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see;",
+            "Checkstyle and PMD, while `CLASSPATH` is set or one of those Java option variables holds more than memory, proxy, encoding and language settings;",
+            "Checkstyle, while its config has a `cacheFile`, a file named by a URL, an unknown property, or a file in a property that is not known to name one;",
+            "PMD, while a ruleset refers to one outside PMD, or the project has a `category` or `rulesets` folder that PMD could read instead of its own;",
+            "Checkstyle and PMD, while a rule reads other files through an XPath function or an XML entity, a config file they read is not UTF-8 or names a document type that Checkstyle does not ship, or rasp had to leave out a rule the config names;",
+            "any linter's findings for a file that changed while it ran.",
+          ],
+        },
         "ruff keeps the findings of Python files that did not change in its own cache, and a run where nothing changed at all is repeated from memory, as described below. The other linters run every time: oxlint and SwiftLint are compiled into rasp and fast enough on their own, and clippy, go vet and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
         {
           code: "$ rasp cache stats\ncache           /home/you/.cache/rasp/results/5a32721a2fe03969\nlint-hadolint   1 file, 829 B\nlint-shellcheck 2 files, 791 B\ntotal           3 files, 1.6 KiB\nlimit           1.0 GiB, all projects use 1.6 KiB; set RASP_CACHE_MAX_SIZE to change it\nMeasured the cache in 1ms",
@@ -79,7 +92,7 @@ const guide: CommandGuide = {
         {
           code: cacheStats,
         },
-        "The `fmt` line counts files that a formatter built into rasp found already formatted, so it is lower here. Files an external formatter handles, such as shfmt, and Rust files get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. Dart files are stored the same way under `fmt-dart`, with the options that `analysis_options.yaml`, the package configuration and `pubspec.yaml` give each file as part of the key. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
+        "The `fmt` line counts files that a formatter built into rasp checked. For one that would change, rasp keeps only the number of lines, so `rasp fmt --check` does not format it again, while `rasp fmt` and `--diff` do. Files an external formatter handles, such as shfmt, and Rust files get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. Dart files are stored the same way under `fmt-dart`, with the options that `analysis_options.yaml`, the package configuration and `pubspec.yaml` give each file as part of the key. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
         {
           code: cacheStale,
         },

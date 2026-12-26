@@ -8,6 +8,7 @@ use crate::style::plural;
 
 pub(crate) const VARIABLE: &str = "RASP_STRICT";
 pub(crate) const SKIPPED_FILE: &str = "RASP_SKIPPED_FILE";
+pub(crate) const REFUSED: &str = "strict mode: ";
 const NAMED: usize = 20;
 
 pub(crate) fn requested(flag: bool, configured: bool) -> bool {
@@ -52,15 +53,11 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
         .collect();
     let fails = gate != Gate::Open && !unexpected.is_empty();
     if fails && !quiet {
-        let mut err = std::io::stderr().lock();
+        let mut err = rasp_write::stderr().lock();
         writeln!(
             err,
             "rasp: {}{} not checked: {}",
-            if gate == Gate::Strict {
-                "strict mode: "
-            } else {
-                ""
-            },
+            if gate == Gate::Strict { REFUSED } else { "" },
             count_were(unexpected.len()),
             crate::skipped::by_reason(&unexpected)
         )?;
@@ -93,7 +90,7 @@ fn annotate(skipped: &[Skipped]) -> Result<()> {
             .or_default()
             .push(file);
     }
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     let mut reasons: Vec<_> = reasons.into_iter().collect();
     reasons.sort_by_key(|(_, files)| files.iter().all(|file| file.by_design));
     for (reason, files) in reasons {

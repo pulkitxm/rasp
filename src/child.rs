@@ -2,9 +2,11 @@ use rasp_cfamily::budget::Spent;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Output, Stdio};
+use std::process::{
+    ChildStderr, ChildStdin, ChildStdout, Command, ExitCode, ExitStatus, Output, Stdio,
+};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -56,6 +58,182 @@ pub(crate) fn end_with_parent() {
 #[cfg(not(target_os = "linux"))]
 pub(crate) const fn end_with_parent() {}
 
+#[cfg(unix)]
+const OWN_SESSION: &str = "RASP_OWN_SESSION";
+
+#[cfg(unix)]
+pub(crate) fn enter_own_session() -> Option<ExitCode> {
+    use std::os::unix::process::CommandExt as _;
+    drop(std::env::var_os(OWN_SESSION)?);
+    let mut args = std::env::args_os().skip(1);
+    let program = args.next()?;
+    _ = nix::unistd::setsid();
+    let error = Command::new(&program)
+        .args(args)
+        .env_remove(OWN_SESSION)
+        .exec();
+    drop(writeln!(
+        std::io::stderr(),
+        "rasp: cannot start {}: {error}",
+        program.display()
+    ));
+    Some(ExitCode::from(127))
+}
+
+#[cfg(not(unix))]
+pub(crate) const fn enter_own_session() -> Option<ExitCode> {
+    None
+}
+
+pub(crate) struct Session {
+    tree: ProcessTree,
+    is_own: bool,
+}
+
+#[cfg(unix)]
+static SESSIONS: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+
+#[cfg(unix)]
+const TIME_TO_END: Duration = Duration::from_secs(3);
+
+#[cfg(unix)]
+const TIME_TO_END_INSIDE: Duration = Duration::from_secs(1);
+
+impl Session {
+    #[cfg(unix)]
+    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
+        let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+        let tree = ProcessTree::foreground(command)?;
+        if is_own {
+            _ = sessions.insert(tree.id());
+        }
+        drop(sessions);
+        Ok(Self { tree, is_own })
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn start(command: &mut Command, is_own: bool) -> std::io::Result<Self> {
+        let tree = ProcessTree::spawn(command)?;
+        Ok(Self { tree, is_own })
+    }
+
+    pub(crate) fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        self.tree.try_wait()
+    }
+
+    pub(crate) fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        self.tree.wait()
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn end(self) -> bool {
+        if !self.is_own {
+            return false;
+        }
+        let id = self.tree.id();
+        let was_running = end_sessions(&[id]);
+        _ = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        was_running
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn end(mut self) -> bool {
+        if self.is_own {
+            self.tree.kill();
+        }
+        false
+    }
+}
+
+#[cfg(unix)]
+fn end_sessions(sessions: &[u32]) -> bool {
+    use nix::sys::signal::Signal::{SIGCONT, SIGKILL, SIGSTOP, SIGTERM};
+    if sessions.is_empty() {
+        return false;
+    }
+    let mut members = members_of(sessions);
+    if members.is_empty() {
+        return false;
+    }
+    for signal in [SIGSTOP, SIGTERM, SIGCONT] {
+        signal_all(&members, signal);
+    }
+    let time = if crate::pipeline::is_inside_a_run() {
+        TIME_TO_END_INSIDE
+    } else {
+        TIME_TO_END
+    };
+    let asked = Instant::now();
+    while asked.elapsed() < time {
+        thread::sleep(Duration::from_millis(20));
+        members = members_of(sessions);
+        if members.is_empty() {
+            return true;
+        }
+    }
+    signal_all(&members, SIGKILL);
+    true
+}
+
+#[cfg(unix)]
+fn signal_all(members: &[nix::unistd::Pid], signal: nix::sys::signal::Signal) {
+    for member in members {
+        _ = nix::sys::signal::kill(*member, signal);
+    }
+}
+
+#[cfg(unix)]
+fn members_of(sessions: &[u32]) -> Vec<nix::unistd::Pid> {
+    use sysinfo::{ProcessRefreshKind, ProcessStatus, ProcessesToUpdate};
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().without_tasks(),
+    );
+    let is_in = |pid: nix::unistd::Pid| {
+        let session = nix::unistd::getsid(Some(pid));
+        session.is_ok_and(|session| {
+            u32::try_from(session.as_raw()).is_ok_and(|session| sessions.contains(&session))
+        })
+    };
+    system
+        .processes()
+        .iter()
+        .filter(|(_, found)| !matches!(found.status(), ProcessStatus::Zombie | ProcessStatus::Dead))
+        .filter_map(|(pid, _)| i32::try_from(pid.as_u32()).ok())
+        .map(nix::unistd::Pid::from_raw)
+        .filter(|pid| is_in(*pid))
+        .collect()
+}
+
+#[cfg(windows)]
+pub(crate) const fn in_own_session(_command: &Command) -> Option<Command> {
+    None
+}
+
+#[cfg(unix)]
+pub(crate) fn in_own_session(command: &Command) -> Option<Command> {
+    let rasp = std::env::current_exe().ok().filter(|path| path.is_file())?;
+    watch_signals();
+    let mut own = Command::new(rasp);
+    _ = own.arg(command.get_program()).args(command.get_args());
+    if let Some(dir) = command.get_current_dir() {
+        _ = own.current_dir(dir);
+    }
+    for (name, value) in command.get_envs() {
+        _ = match value {
+            Some(value) => own.env(name, value),
+            None => own.env_remove(name),
+        };
+    }
+    _ = own.env(OWN_SESSION, "1");
+    Some(own)
+}
+
 pub(crate) struct Finished {
     pub(crate) status: ExitStatus,
     pub(crate) stdout: Vec<u8>,
@@ -105,8 +283,27 @@ pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
+fn beside<T: Send + 'static>(
+    child: &mut ProcessTree,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> std::io::Result<JoinHandle<T>> {
+    thread::Builder::new().spawn(work).map_err(|error| {
+        child.kill();
+        cannot_talk(&error)
+    })
+}
+
+fn cannot_talk(error: &std::io::Error) -> std::io::Error {
+    std::io::Error::other(format!(
+        "cannot start a thread to exchange data with a program: {error}"
+    ))
+}
+
+fn drain<R: Read + Send + 'static>(
+    child: &mut ProcessTree,
+    pipe: Option<R>,
+) -> std::io::Result<Drained> {
+    beside(child, move || {
         let mut bytes = Vec::new();
         if let Some(mut pipe) = pipe {
             drop(pipe.read_to_end(&mut bytes));
@@ -115,11 +312,19 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
     })
 }
 
+type Drained = JoinHandle<Vec<u8>>;
+
+fn drain_both(child: &mut ProcessTree) -> std::io::Result<(Drained, Drained)> {
+    let (stdout, stderr) = (child.take_stdout(), child.take_stderr());
+    Ok((drain(child, stdout)?, drain(child, stderr)?))
+}
+
 fn drain_timed<R: Read + Send + 'static>(
+    child: &mut ProcessTree,
     pipe: Option<R>,
     heard: Arc<Mutex<Instant>>,
-) -> JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
+) -> std::io::Result<Drained> {
+    beside(child, move || {
         let mut bytes = Vec::new();
         let mut buffer = vec![0; 1 << 16];
         let Some(mut pipe) = pipe else {
@@ -209,6 +414,8 @@ static COMPANIONS: Mutex<BTreeMap<u32, PathBuf>> = Mutex::new(BTreeMap::new());
 
 static WHOLE_PROJECT: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
+static LEFTOVERS: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
 static STOPS_WHOLE_PROJECTS: OnceLock<()> = OnceLock::new();
 
 static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
@@ -295,6 +502,8 @@ const LEAST: u64 = 600 * MIB;
 const LEAST_JAVA: u64 = 2300 * MIB;
 
 const GRACE: Duration = Duration::from_secs(2);
+#[cfg(unix)]
+const GRACE_FOR_TASKS: Duration = Duration::from_secs(5);
 
 #[cfg(unix)]
 const STOPPED_WITHIN: Duration = Duration::from_secs(1);
@@ -335,8 +544,9 @@ pub(crate) fn run_build(command: &mut Command, stdin: Stdio) -> std::io::Result<
     *building = Some(child.id());
     drop(building);
     let _building = Building;
-    let stdout = Heard::listen(child.take_stdout());
-    let stderr = Heard::listen(child.take_stderr());
+    let (stdout, stderr) = (child.take_stdout(), child.take_stderr());
+    let stdout = Heard::listen(&mut child, stdout)?;
+    let stderr = Heard::listen(&mut child, stderr)?;
     let status = loop {
         if let Some(status) = child.try_wait_unless_asked()? {
             break status;
@@ -357,10 +567,13 @@ struct Heard {
 }
 
 impl Heard {
-    fn listen<R: Read + Send + 'static>(mut pipe: Option<R>) -> Self {
+    fn listen<R: Read + Send + 'static>(
+        child: &mut ProcessTree,
+        mut pipe: Option<R>,
+    ) -> std::io::Result<Self> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let heard = Arc::clone(&bytes);
-        let listener = thread::spawn(move || {
+        let listener = beside(child, move || {
             let mut part = [0; 8192];
             while let Some(pipe) = &mut pipe {
                 match pipe.read(&mut part) {
@@ -373,8 +586,8 @@ impl Heard {
                     Err(_) => break,
                 }
             }
-        });
-        Self { bytes, listener }
+        })?;
+        Ok(Self { bytes, listener })
     }
 
     fn until(self, ended: Instant) -> Vec<u8> {
@@ -386,8 +599,7 @@ impl Heard {
 }
 
 fn read(mut child: ProcessTree, cancelled: &AtomicBool) -> std::io::Result<Option<Finished>> {
-    let stdout = drain(child.take_stdout());
-    let stderr = drain(child.take_stderr());
+    let (stdout, stderr) = drain_both(&mut child)?;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break Some(status);
@@ -409,13 +621,23 @@ fn read(mut child: ProcessTree, cancelled: &AtomicBool) -> std::io::Result<Optio
 
 pub(crate) fn end(child: &mut ProcessTree) -> std::io::Result<()> {
     #[cfg(unix)]
-    if let Ok(pid) = i32::try_from(child.id()) {
-        _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGTERM,
-        );
+    if let Ok(pid) = i32::try_from(child.id()).map(nix::unistd::Pid::from_raw) {
+        use nix::sys::signal::{Signal, kill, killpg};
+        let leads_a_group = nix::unistd::getpgid(Some(pid)) == Ok(pid);
+        if !leads_a_group {
+            _ = kill(pid, Signal::SIGTERM);
+        } else if killpg(pid, Signal::SIGTERM).is_ok() {
+            let asked = Instant::now();
+            while asked.elapsed() < GRACE_FOR_TASKS {
+                let is_done = child.try_wait()?.is_some();
+                if is_done && killpg(pid, None).is_err() {
+                    return Ok(());
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
         let asked = Instant::now();
-        while asked.elapsed() < GRACE {
+        while !leads_a_group && asked.elapsed() < GRACE {
             if child.try_wait()?.is_some() {
                 return Ok(());
             }
@@ -693,10 +915,56 @@ pub(crate) fn stops_whole_projects() -> bool {
     STOPS_WHOLE_PROJECTS.get().is_some()
 }
 
-pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
-    if !stops_whole_projects() {
-        return command.output();
+pub(crate) struct Leftover(PathBuf);
+
+impl Leftover {
+    pub(crate) fn of_a_child(path: &Path) -> Self {
+        watch_signals();
+        #[cfg(windows)]
+        clean_up_after_ctrl_c();
+        _ = leftovers().insert(path.to_path_buf());
+        Self(path.to_path_buf())
     }
+}
+
+impl Drop for Leftover {
+    fn drop(&mut self) {
+        let mut leftovers = leftovers();
+        if leftovers.remove(&self.0) {
+            drop(std::fs::remove_file(&self.0));
+        }
+    }
+}
+
+fn leftovers() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    LEFTOVERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn remove_leftovers() {
+    let left = std::mem::take(&mut *leftovers());
+    for path in left {
+        drop(std::fs::remove_file(path));
+    }
+}
+
+#[cfg(windows)]
+#[expect(
+    clippy::exit,
+    reason = "the handler runs on its own thread and ends the process as Ctrl+C would"
+)]
+pub(crate) fn clean_up_after_ctrl_c() {
+    const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
+    static WATCHING: std::sync::Once = std::sync::Once::new();
+    WATCHING.call_once(|| {
+        drop(ctrlc::set_handler(|| {
+            let _trials = crate::write::no_more_trials()();
+            remove_leftovers();
+            std::process::exit(STATUS_CONTROL_C_EXIT.cast_signed());
+        }));
+    });
+}
+
+pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     watch_signals();
     let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
     let mut child = crate::tools::managed::spawn(
@@ -707,19 +975,20 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     )?;
     _ = running.insert(child.id());
     drop(running);
-    let stdout = drain(child.take_stdout());
-    let stderr = drain(child.take_stderr());
-    let status = child.wait();
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
+    let output = drain_both(&mut child).and_then(|(stdout, stderr)| {
+        let status = child.wait();
+        let stdout = stdout.join().unwrap_or_default();
+        let stderr = stderr.join().unwrap_or_default();
+        Ok(Output {
+            status: status?,
+            stdout,
+            stderr,
+        })
+    });
     let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
     _ = running.remove(&child.id());
     drop(running);
-    Ok(Output {
-        status: status?,
-        stdout,
-        stderr,
-    })
+    output
 }
 
 #[cfg(unix)]
@@ -748,14 +1017,22 @@ pub(crate) fn converse<T: Send>(
     let slot = admit(&tool, false, 0);
     let mut child = start(command, None, slot)?;
     let pipes = child.take_stdin().zip(child.take_stdout());
-    let stderr = drain(child.take_stderr());
+    let stderr = child.take_stderr();
+    let stderr = drain(&mut child, stderr).inspect_err(|_| release(slot))?;
     let answered = AtomicBool::new(false);
     let (waited, talked) = thread::scope(|scope| {
-        let talking = scope.spawn(|| {
+        let work = || {
             let talked = pipes.map(|(input, output)| talk(input, BufReader::new(output)));
             answered.store(true, Ordering::Release);
             talked
-        });
+        };
+        let talking = match thread::Builder::new().spawn_scoped(scope, work) {
+            Ok(talking) => talking,
+            Err(error) => {
+                child.kill();
+                return (Err(cannot_talk(&error)), None);
+            }
+        };
         let waited = supervise(
             &mut child,
             limits,
@@ -832,6 +1109,39 @@ fn start(
     Ok(child)
 }
 
+struct Exchange {
+    writer: Option<JoinHandle<std::io::Result<()>>>,
+    stdout: Drained,
+    stderr: Drained,
+}
+
+impl Exchange {
+    fn begin(
+        child: &mut ProcessTree,
+        stdin: Option<&str>,
+        heard: Option<&Arc<Mutex<Instant>>>,
+    ) -> std::io::Result<Self> {
+        let (stdout, stderr) = (child.take_stdout(), child.take_stderr());
+        let writer = match stdin.zip(child.take_stdin()) {
+            Some((text, mut pipe)) => {
+                let text = text.to_owned();
+                Some(beside(child, move || pipe.write_all(text.as_bytes()))?)
+            }
+            None => None,
+        };
+        let stdout = match heard {
+            Some(heard) => drain_timed(child, stdout, Arc::clone(heard)),
+            None => drain(child, stdout),
+        }?;
+        let stderr = drain(child, stderr)?;
+        Ok(Self {
+            writer,
+            stdout,
+            stderr,
+        })
+    }
+}
+
 fn attempt(
     command: &mut Command,
     stdin: Option<&str>,
@@ -841,18 +1151,14 @@ fn attempt(
     tool: &str,
 ) -> std::io::Result<Attempted> {
     let mut child = start(command, confined, slot)?;
-    let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
-        let text = text.to_owned();
-        thread::spawn(move || pipe.write_all(text.as_bytes()))
-    });
     let heard = limits
         .since_output
         .then(|| Arc::new(Mutex::new(Instant::now())));
-    let stdout = match &heard {
-        Some(heard) => drain_timed(child.take_stdout(), Arc::clone(heard)),
-        None => drain(child.take_stdout()),
-    };
-    let stderr = drain(child.take_stderr());
+    let Exchange {
+        writer,
+        stdout,
+        stderr,
+    } = Exchange::begin(&mut child, stdin, heard.as_ref()).inspect_err(|_| release(slot))?;
     let watch = Watch {
         answered: None,
         heard: heard.as_deref(),
@@ -1605,25 +1911,42 @@ pub(crate) fn finish(last: impl FnOnce(), then: Option<Undo>) {
 pub(crate) const fn watch_signals() {}
 
 #[cfg(unix)]
+fn ignored_signals() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            let mask = status
+                .lines()
+                .find_map(|line| line.strip_prefix("SigIgn:"))?;
+            u64::from_str_radix(mask.trim(), 16).ok()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
 pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
     WATCHING.call_once(|| {
         use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-        let Ok(mut signals) =
-            signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP, SIGQUIT])
-        else {
+        let ignored = ignored_signals();
+        let wanted = [SIGINT, SIGTERM, SIGHUP, SIGQUIT]
+            .into_iter()
+            .filter(|signal| ignored >> (signal - 1) & 1 == 0);
+        let Ok(mut signals) = signal_hook::iterator::Signals::new(wanted) else {
             return;
         };
         drop(
             thread::Builder::new()
                 .name("rasp-signals".to_owned())
                 .spawn(move || {
-                    if let Some(signal) = signals.forever().next() {
+                    let unanswered = |signal: &i32| !crate::watch::answers(*signal);
+                    if let Some(signal) = signals.forever().find(unanswered) {
                         let take_trials_back = crate::write::no_more_trials();
                         end_the_running();
                         let starting = STARTING.write().unwrap_or_else(PoisonError::into_inner);
                         let whole = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
                         stop_whole_projects(&whole);
+                        remove_leftovers();
                         let trials = take_trials_back();
                         let build = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
                         if let Some(build) = *build {
@@ -1634,6 +1957,10 @@ pub(crate) fn watch_signals() {
                         if let Some(undo) = undo.take() {
                             undo(&written);
                         }
+                        let sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
+                        let ids: Vec<u32> = sessions.iter().copied().collect();
+                        ids.iter().copied().for_each(ask_to_end);
+                        _ = end_sessions(&ids);
                         let companions = COMPANIONS.lock().unwrap_or_else(PoisonError::into_inner);
                         companions.keys().copied().for_each(ask_to_end);
                         let all: Vec<(u32, &Path)> = companions
@@ -1657,7 +1984,7 @@ pub(crate) fn watch_signals() {
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                         #[cfg(target_os = "linux")]
                         drop(scratch);
-                        drop((companions, build, undo));
+                        drop((companions, sessions, build, undo));
                         drop(whole);
                         drop(trials);
                         drop(starting);

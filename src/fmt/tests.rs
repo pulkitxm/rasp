@@ -1335,3 +1335,31 @@ fn what_a_config_prints_neither_slows_it_down_nor_replaces_it() {
         serde_json::json!({ "semi": false })
     );
 }
+
+#[test]
+#[cfg(feature = "js")]
+fn an_editorconfig_is_read_once_for_every_kind_of_config() {
+    for (config, text) in [
+        (".prettierrc", "semi: true\n"),
+        (".oxfmtrc.json", "{}\n"),
+        (
+            "biome.json",
+            "{\"formatter\":{\"useEditorconfig\":true,\"indentStyle\":\"space\"}}\n",
+        ),
+    ] {
+        let project = Project::new(&[(config, text), (".editorconfig", "[*]\nindent_size = 7\n")]);
+        let resolver = project.resolver("");
+        let width = |rel: &str| {
+            resolver
+                .resolve(&project.root().join(rel), super::Group::Script)
+                .unwrap_or_else(|e| panic!("{e:#}"))
+                .options
+                .tab_width
+        };
+        assert_eq!(width("a.js"), Some(7), "{config}");
+        std::fs::remove_file(project.root().join(".editorconfig"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(width("b.js"), Some(7), "{config}");
+        assert_eq!(width("deep/er/c.js"), Some(7), "{config}");
+    }
+}

@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -101,21 +102,57 @@ class FindingsTest(unittest.TestCase):
         first = [f'"line": {number % 200}' for number in range(400_000)]
         second = [*first[:1000], '"line": "new"', *first[200_100:]]
         started = time.process_time()
-        found = sweep.difference("\n".join(first), "\n".join(second), shown=1)
+        found = sweep.difference("\n".join(first).encode(), "\n".join(second).encode())
         self.assertLess(time.process_time() - started, 5)
-        self.assertEqual(found, ['-"line": 0', '+"line": "new"'])
-
-    def test_a_difference_starts_at_the_first_line_that_differs(self):
-        self.assertEqual(sweep.difference("a\nb", "a\nb\nc"), ["+c"])
-        self.assertEqual(sweep.difference("a\nb", "a\nx"), ["-b", "+x"])
-        self.assertEqual(sweep.difference("a\r\nb", "a\nb"), [])
+        self.assertIn('-"line": 0', found)
 
     def test_volatile_timings_do_not_break_determinism(self):
-        first = '{"durationMs": 12.5, "diagnostics": []}\nScanned 10 files in 31ms\n'
-        second = '{"durationMs": 9.1, "diagnostics": []}\nScanned 10 files in 1.2s\n'
-        self.assertEqual(sweep.normalized(first), sweep.normalized(second))
-        self.assertNotEqual(
-            sweep.normalized(first), sweep.normalized(first.replace("[]", "[1]"))
+        first = b'{"durationMs": 12.5, "diagnostics": []}\nScanned 10 files in 31ms\n'
+        second = b'{"durationMs": 9.1, "diagnostics": []}\nScanned 10 files in 1.2s\n'
+        self.assertEqual(sweep.difference(first, second), [])
+        self.assertTrue(sweep.difference(first, first.replace(b"[]", b"[1]")))
+
+    def test_a_line_that_only_one_run_prints_is_the_whole_difference(self):
+        lines = [b"line %d\n" % number for number in range(5000)]
+        shorter = b"".join(lines[:20] + lines[21:])
+        self.assertEqual(
+            sweep.difference(b"".join(lines), shorter)[:2],
+            ["@@ -1 +0,0 @@", "-line 20"],
+        )
+        self.assertEqual(
+            sweep.difference(shorter, shorter + b"last\n"), ["@@ -0,0 +1 @@", "+last"]
+        )
+        self.assertEqual(sweep.difference(shorter, shorter + b"\n"), [])
+
+    def test_a_change_of_whitespace_does_not_hide_a_later_one(self):
+        lines = [b"line %d\n" % number for number in range(5000)]
+        moved = [*lines[:5], b"\n", *lines[5:3000], b"lost\n", *lines[3001:]]
+        self.assertTrue(sweep.difference(b"".join(lines), b"".join(moved)))
+        for first, second in [
+            (b"a\n  b\nc", b"a\nb\nc"),
+            (b"a\r\nb", b"a\nb"),
+            (b"a\n\nb", b"a\nb"),
+            (b"a \nb", b"a\nb"),
+        ]:
+            self.assertTrue(sweep.difference(first, second), first)
+
+    def test_a_finding_keeps_its_place_and_not_its_text(self):
+        report = {
+            "failed": [{"tool": "x", "message": "\u00e9t\u00e9"}],
+            "diagnostics": [
+                {"rule": "a", "path": "\u65e5.py", "line": 3, "message": "m" * 99}
+            ],
+        }
+        output = json.dumps(report, ensure_ascii=False).encode()
+        self.assertEqual(
+            sweep.parse_json(b"noise\n" + output),
+            {
+                "failed": report["failed"],
+                "diagnostics": [{"rule": "a", "path": "\u65e5.py", "line": 3}],
+            },
+        )
+        self.assertEqual(
+            sweep.parse_json(json.dumps(report).encode())["failed"], report["failed"]
         )
 
 
@@ -128,7 +165,7 @@ class OutcomeTest(unittest.TestCase):
             "timed_out": False,
             "stopped_by_budget": False,
             "orphans": [],
-            "stdout": "",
+            "stdout": b"",
             "stderr": "",
         }
         return {**base, **changes}
@@ -158,8 +195,10 @@ class OutcomeTest(unittest.TestCase):
     def test_a_child_tool_panic_is_recorded_without_calling_rasp_crashed(self):
         result = self.result(
             exit=2,
-            stdout="failed tests/ui/x.rs  rustfmt failed\n"
-            "✗ formatted 0 files, 1 file could not be formatted\n",
+            stdout=(
+                "failed tests/ui/x.rs  rustfmt failed\n"
+                "✗ formatted 0 files, 1 file could not be formatted\n"
+            ).encode(),
             stderr="thread 'main' panicked at src/tools/rustfmt/src/lib.rs:1:1:\nboom\n",
         )
         record = sweep.outcome("fmt", result)
@@ -173,8 +212,10 @@ class OutcomeTest(unittest.TestCase):
     def test_a_file_rasp_cannot_parse_is_not_an_error_exit(self):
         text = self.result(
             exit=2,
-            stdout="formatted a.js  +1 -1\nfailed stream.json  Expected `,` at 1:3\n"
-            "✗ formatted 1 file, 2 files could not be formatted\n",
+            stdout=(
+                "formatted a.js  +1 -1\nfailed stream.json  Expected `,` at 1:3\n"
+                "✗ formatted 1 file, 2 files could not be formatted\n"
+            ).encode(),
             stderr="error: Failed to parse bad.py:1:7: Simple statements\n",
         )
         record = sweep.outcome("fmt", text)
@@ -182,7 +223,7 @@ class OutcomeTest(unittest.TestCase):
         self.assertEqual(record["unformattable"], ["bad.py", "stream.json"])
         report = self.result(
             exit=2,
-            stdout='[{"code": "failed-to-format", "filename": "/r/stream.json"}]',
+            stdout=b'[{"code": "failed-to-format", "filename": "/r/stream.json"}]',
             stderr="error: stream.json: Expected `,` at 1:3\n",
         )
         self.assertEqual(
@@ -190,23 +231,23 @@ class OutcomeTest(unittest.TestCase):
         )
         wrapped = self.result(
             exit=2,
-            stdout='{"diagnostics": [{"code": "failed-to-format", "filename": "/r/a.ts"}], "skipped": []}',
+            stdout=b'{"diagnostics": [{"code": "failed-to-format", "filename": "/r/a.ts"}], "skipped": []}',
         )
         self.assertEqual(
             sweep.outcome("fmt --check", wrapped)["unformattable"], ["/r/a.ts"]
         )
         python = self.result(
-            exit=2, stdout='[{"code": "invalid-syntax", "filename": "/r/bad.py"}]'
+            exit=2, stdout=b'[{"code": "invalid-syntax", "filename": "/r/bad.py"}]'
         )
         self.assertEqual(
             sweep.outcome("fmt --check", python)["unformattable"], ["/r/bad.py"]
         )
         other = self.result(
-            exit=2, stdout='[{"code": "unformatted", "filename": "/r/a.py"}]'
+            exit=2, stdout=b'[{"code": "unformatted", "filename": "/r/a.py"}]'
         )
         self.assertEqual(sweep.outcome("fmt --check", other)["classes"], ["error exit"])
         crash = self.result(
-            exit=2, stdout="failed x.json  bad\n", stderr="rasp: cannot read config\n"
+            exit=2, stdout=b"failed x.json  bad\n", stderr="rasp: cannot read config\n"
         )
         self.assertEqual(sweep.outcome("fmt", crash)["classes"], ["error exit"])
 
@@ -353,9 +394,9 @@ class WatchdogTest(unittest.TestCase):
 class ToolFailureTest(unittest.TestCase):
     def test_engines_that_could_not_run_are_recorded_with_their_messages(self):
         stdout = (
-            '{"summary": {"complete": false}, "failed": [{"tool": "clang-tidy", '
-            '"problem": "failed", "message": "clang-tidy exited with signal 9"}], '
-            '"diagnostics": []}'
+            b'{"summary": {"complete": false}, "failed": [{"tool": "clang-tidy", '
+            b'"problem": "failed", "message": "clang-tidy exited with signal 9"}], '
+            b'"diagnostics": []}'
         )
         result = {
             "exit": 1,
@@ -370,6 +411,10 @@ class ToolFailureTest(unittest.TestCase):
         }
         record = sweep.outcome("lint", result)
         self.assertEqual(record["classes"], ["tool failure"])
+        failed = sweep.outcome("lint", {**result, "exit": 2})
+        self.assertEqual(failed["classes"], ["tool failure"])
+        silent = sweep.outcome("lint", {**result, "exit": 2, "stdout": b""})
+        self.assertEqual(silent["classes"], ["error exit"])
         self.assertEqual(
             record["tool_failures"],
             [
@@ -380,6 +425,13 @@ class ToolFailureTest(unittest.TestCase):
                 }
             ],
         )
+
+    def test_every_tool_failure_is_kept_for_the_known_list(self):
+        failed = [{"tool": "sqruff", "message": f"{i}.sql"} for i in range(30)]
+        failed.append({"tool": "rubocop", "message": "the last one"})
+        kept = sweep.tool_failures({"stdout": json.dumps({"failed": failed}).encode()})
+        self.assertEqual(len(kept), 31)
+        self.assertEqual(kept[-1]["message"], "the last one")
 
 
 class PeakMemoryTest(unittest.TestCase):

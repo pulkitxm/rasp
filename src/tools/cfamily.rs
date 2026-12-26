@@ -16,8 +16,8 @@ use super::tidy_commands::{
     unknown_flags,
 };
 use super::tidy_sources::{
-    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, is_a_system_header, is_header,
-    other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
+    Cpp, Includers, Reach, Twin, Utf8Views, cleaned, is_a_system_header, is_all_seen_by_c,
+    is_header, other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
@@ -214,6 +214,10 @@ const INCLUDES: [&str; 2] = ["--extra-arg=-Xclang", "--extra-arg=-H"];
 
 const DRIVER: &str = "--extra-arg=-v";
 
+const END_OF_OPTIONS: &str = "--";
+
+const NO_INPUT: &str = "expected exactly one compiler job in ''";
+
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 
 pub(crate) fn lint(
@@ -234,6 +238,7 @@ pub(crate) fn lint(
     let tidy = Tidy {
         root,
         base,
+        adds_flags: given.adds_flags(),
         given,
         flags,
         database: Database::new(database),
@@ -557,10 +562,15 @@ fn stamp(path: &Path) -> Option<u128> {
 
 fn folder_stamp(path: &Path) -> Option<u128> {
     let mut states = vec![format!("{:?}", stamp(path)?)];
+    let mut names = 0_u128;
     let links = std::fs::read_dir(path)
         .into_iter()
         .flatten()
         .flatten()
+        .inspect(|entry| {
+            let name = entry.file_name();
+            names = names.wrapping_add(XxHash3_128::oneshot(name.as_encoded_bytes()));
+        })
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_symlink()))
         .map(|entry| {
             let link = entry.path();
@@ -572,6 +582,7 @@ fn folder_stamp(path: &Path) -> Option<u128> {
             )
         });
     states.extend(links);
+    states.push(format!("{names}"));
     states.sort_unstable();
     Some(XxHash3_128::oneshot(states.concat().as_bytes()))
 }
@@ -664,7 +675,15 @@ struct Run {
     failure: Option<String>,
     partial: bool,
     settled: bool,
+    refused: bool,
+    ending: Ending,
     cuda: Cuda,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    Reached,
+    CutOff,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -689,6 +708,8 @@ impl Run {
             failure: Some(reason),
             partial: false,
             settled: false,
+            refused: false,
+            ending: Ending::Reached,
             cuda: Cuda::Found,
         }
     }
@@ -732,12 +753,48 @@ impl Run {
         });
     }
 
+    fn reads_an_import_as_a_type_library(&self) -> bool {
+        self.found
+            .iter()
+            .any(|item| item.rule == COMPILE_ERROR && item.message.starts_with(TYPE_LIBRARY))
+    }
+
     fn is_worse(&self, other: &Self, likely: bool) -> bool {
+        if self.ending != other.ending {
+            return self.ending == Ending::CutOff;
+        }
+        let (missing, other_missing) = (self.missing().is_some(), other.missing().is_some());
+        if missing != other_missing {
+            return missing;
+        }
         match self.errors().cmp(&other.errors()) {
             std::cmp::Ordering::Less => false,
             std::cmp::Ordering::Equal => !likely,
             std::cmp::Ordering::Greater => true,
         }
+    }
+
+    fn is_c_with_a_broken_library(&self, cpp: &Self) -> bool {
+        let in_the_project = |run: &Self| {
+            let mut found = run.found.iter();
+            found.any(|item| item.rule == COMPILE_ERROR && Path::new(&item.path).is_relative())
+        };
+        self.errors() > 0
+            && self.errors() < cpp.errors()
+            && self.missing().is_none()
+            && !in_the_project(self)
+            && in_the_project(cpp)
+            && !self
+                .found
+                .iter()
+                .any(|item| item.message == "unknown type name 'namespace'")
+    }
+
+    fn errors_only_in_cpp(&self) -> usize {
+        self.found
+            .iter()
+            .filter(|item| item.severity == Severity::Error && is_an_error_only_in_cpp(&item.rule))
+            .count()
     }
 
     fn compile_error(&self) -> Option<&str> {
@@ -749,6 +806,23 @@ impl Run {
     fn reads(&self) -> Result<(), &str> {
         let failed = self.failure.as_deref().filter(|_| !self.partial);
         failed.or(self.error.as_deref()).map_or(Ok(()), Err)
+    }
+
+    fn stopped(&self) -> Option<String> {
+        self.failure
+            .clone()
+            .filter(|_| !self.partial && self.error.is_none())
+    }
+
+    fn left_open(mut self, stopped: Option<&str>) -> Self {
+        if let Some(reason) = stopped {
+            self.first = self
+                .first
+                .map(|first| Box::new(first.left_open(Some(reason))));
+            self.failure = Some(reason.to_owned());
+            self.partial = true;
+        }
+        self
     }
 
     fn missing(&self) -> Option<&str> {
@@ -805,6 +879,7 @@ struct Learned {
     unknown: BTreeSet<String>,
     many_errors: bool,
     no_cuda: bool,
+    ends_options: bool,
 }
 
 #[derive(Default)]
@@ -825,6 +900,7 @@ struct Tidy<'a> {
     database: Database,
     flags: Vec<String>,
     watching: bool,
+    adds_flags: bool,
     given: Given,
     searching: bool,
     views: Utf8Views,
@@ -869,11 +945,13 @@ impl Tidy<'_> {
         } else {
             run.compile_error()
         };
-        if error.is_none() || included || self.database.lists(self.root, rel) {
+        let of_a_library = run.reads_an_import_as_a_type_library();
+        if error.is_none() || included && !of_a_library || self.database.lists(self.root, rel) {
             return Ok(run);
         }
         let mut alone = self.read_as(rel, Flags::Alone)?;
-        if alone.reads().is_ok() {
+        let only_alone_imports = of_a_library && !alone.reads_an_import_as_a_type_library();
+        if alone.reads().is_ok() || only_alone_imports && alone.stopped().is_none() {
             alone.includers = alone.includers.or_else(|| run.includers.take());
             alone.cpp = alone.cpp.or(run.cpp);
             return Ok(alone.after(run.consulted()));
@@ -881,7 +959,10 @@ impl Tidy<'_> {
         run.cpp = run.cpp.or(alone.cpp);
         run.includers = run.includers.or_else(|| alone.includers.take());
         let consulted = alone.consulted();
-        Ok(run.after(consulted))
+        let stopped = alone
+            .failure
+            .filter(|_| run.failure.is_none() && (alone.partial || alone.error.is_none()));
+        Ok(run.after(consulted).left_open(stopped.as_deref()))
     }
 
     fn has_the_same_includes(&self, rel: &str, cached: &Cached) -> bool {
@@ -926,26 +1007,61 @@ impl Tidy<'_> {
             own.includers = Some(self.includers.of(self.root, rel));
             own.cpp = Some(self.includers.cpp(self.root, rel));
         }
-        if own.compile_error().is_none() || own.refusal.is_some() {
+        if own.refused && alone && !part {
+            let others: Vec<Option<&'static str>> = if first_as_cpp {
+                vec![None]
+            } else {
+                other_languages(&path).0.iter().copied().map(Some).collect()
+            };
+            for language in others {
+                let mut run = self.reaching(Request {
+                    language,
+                    ..request
+                })?;
+                if run.refused {
+                    own = own.after(run.consulted());
+                    continue;
+                }
+                own = run.after(own.consulted());
+                own.cpp = cpp;
+                return self.read_in_a_source(own, rel, flags).map(Run::or_first);
+            }
+        }
+        let includers = (first_as_cpp && own.errors_only_in_cpp() > 0)
+            .then(|| self.includers.of(self.root, rel));
+        let is_free_of_cpp = |all: &Vec<String>| {
+            all.iter()
+                .filter_map(|source| Path::new(source).extension())
+                .all(|ext| ext == "c" || ext == "h")
+        };
+        let may_be_c = includers.as_ref().is_some_and(is_free_of_cpp) && is_all_seen_by_c(&path);
+        own.includers = own.includers.or_else(|| includers.clone());
+        if own.compile_error().is_none() && !may_be_c || own.refusal.is_some() {
             return Ok(own.or_first());
         }
+        let mut stopped = None;
         if first_as_cpp {
             let mut run = self.reaching(Request {
                 language: None,
                 ..request
             })?;
-            let is_better =
-                run.reads().is_ok() || run.compile_error().is_some() && run.is_part_of(&own);
+            stopped = run.stopped();
+            let is_better = !run.refused
+                && (run.reads().is_ok()
+                    || run.compile_error().is_some()
+                        && (run.is_part_of(&own)
+                            || run.is_c_with_a_broken_library(&own) && is_all_seen_by_c(&path)));
             if is_better {
                 std::mem::swap(&mut run, &mut own);
             }
             own = own.after(run.consulted());
             own.cpp = cpp;
+            own.includers = includers;
             if own.reads().is_ok() {
-                return Ok(own);
+                return Ok(own.left_open(stopped.as_deref()));
             }
         } else if alone && !part {
-            let (mut languages, likely) = other_languages(&self.root.join(rel));
+            let (mut languages, likely) = other_languages(&path);
             if !languages.is_empty() {
                 let cpp = self.includers.cpp(self.root, rel);
                 own.cpp = Some(cpp);
@@ -959,11 +1075,17 @@ impl Tidy<'_> {
                     language: Some(language),
                     ..request
                 })?;
-                if run.reads().is_ok() {
+                let clean = run.reads().is_ok();
+                let new_errors = run.errors_only_in_cpp();
+                if clean
+                    && (new_errors == 0 || new_errors < own.errors() || !is_all_seen_by_c(&path))
+                {
                     run.cpp = cpp;
                     return Ok(run.after(own.consulted()));
                 }
-                if run.compile_error().is_some()
+                if !clean
+                    && !run.refused
+                    && run.compile_error().is_some()
                     && (!matches!(cpp, Some(Cpp::Never | Cpp::WhenClean))
                         || *language == "objective-c-header")
                     && !run.is_worse(&own, likely)
@@ -971,15 +1093,61 @@ impl Tidy<'_> {
                     own = run.after(own.consulted());
                     own.cpp = cpp;
                 } else {
+                    stopped = stopped.or_else(|| run.stopped());
                     let consulted = run.consulted();
                     own = own.after(consulted);
                 }
             }
         }
+        let own = own.left_open(stopped.as_deref());
         self.read_in_a_source(own, rel, flags).map(Run::or_first)
     }
 
+    fn objective(&self, request: Request<'_>) -> Option<&'static str> {
+        if request.flags == Flags::Listed || !is_header(request.rel) {
+            return None;
+        }
+        let names_cpp = |flag: &String| {
+            let language = flag.strip_prefix("-x").unwrap_or(flag);
+            matches!(language, "c++" | "c++-header")
+        };
+        let is_cpp = match request.language {
+            Some("c-header") => false,
+            Some("c++-header") => true,
+            Some(_) => return None,
+            None => {
+                Path::new(request.rel)
+                    .extension()
+                    .is_some_and(|ext| ext != "h")
+                    || self.flags.iter().any(names_cpp)
+            }
+        };
+        Some(if is_cpp {
+            "objective-c++-header"
+        } else {
+            "objective-c-header"
+        })
+    }
+
     fn reaching(&self, request: Request<'_>) -> Result<Run> {
+        let mut own = self.searched(request)?;
+        if !own.reads_an_import_as_a_type_library() {
+            return Ok(own);
+        }
+        let Some(language) = self.objective(request) else {
+            return Ok(own);
+        };
+        let mut run = self.searched(Request {
+            language: Some(language),
+            ..request
+        })?;
+        if run.refused || run.stopped().is_some() {
+            return Ok(own.after(run.consulted()));
+        }
+        Ok(run.after(own.consulted()))
+    }
+
+    fn searched(&self, request: Request<'_>) -> Result<Run> {
         let mut own = self.run(request)?;
         if request.flags == Flags::Listed || !self.searching {
             return Ok(own);
@@ -1026,6 +1194,7 @@ impl Tidy<'_> {
             own.includers = Some(sources.clone());
         }
         let mut tried = None;
+        let mut stopped = None;
         let mut failures = 0;
         for source in &sources {
             let whole = self.whole(source, rel, flags)?;
@@ -1043,7 +1212,10 @@ impl Tidy<'_> {
                     found.retain(|item| item.path == rel || fragments.contains(&item.path));
                     return Ok(Run {
                         found,
-                        failure: whole.failure.clone(),
+                        failure: own
+                            .failure
+                            .filter(|reason| reason.contains(UNREAD))
+                            .or_else(|| whole.failure.clone()),
                         partial: whole.partial,
                         error: None,
                         first: None,
@@ -1054,6 +1226,7 @@ impl Tidy<'_> {
                     _ = tried.get_or_insert_with(|| (source, "it is left out there".to_owned()));
                 }
                 Err(reason) => {
+                    stopped = stopped.or_else(|| whole.stopped());
                     if failures == 0 {
                         tried = Some((source, reason.to_owned()));
                     }
@@ -1072,9 +1245,9 @@ impl Tidy<'_> {
             return Ok(own);
         }
         if !part {
-            return Ok(own);
+            return Ok(own.left_open(stopped.as_deref()));
         }
-        own.settled = flags == Flags::Alone;
+        own.settled = flags == Flags::Alone && stopped.is_none();
         own.found.clear();
         own.failure = Some(match tried {
             Some((source, reason)) => {
@@ -1206,6 +1379,9 @@ impl Tidy<'_> {
                 args.push(format!("--extra-arg-before=-x{language}"));
                 args.extend(OUTSIDE_HEADER.map(|flag| format!("--extra-arg={flag}")));
             }
+            if self.adds_flags && !learned.ends_options {
+                args.push(format!("--removed-arg={END_OF_OPTIONS}"));
+            }
             args.extend(["-p".to_owned(), dir.to_string_lossy().into_owned()]);
             args.push(rel.to_owned());
             return args;
@@ -1267,6 +1443,16 @@ impl Tidy<'_> {
                 learned.no_cuda = true;
                 continue;
             }
+            if request.flags == Flags::Listed
+                && self.adds_flags
+                && !learned.ends_options
+                && [&stdout, &stderr]
+                    .iter()
+                    .any(|text| text.contains(NO_INPUT))
+            {
+                learned.ends_options = true;
+                continue;
+            }
             let folders = Folders::read(self.root, &stderr);
             let mut again = false;
             for path in [&stdout, &stderr]
@@ -1302,11 +1488,15 @@ impl Tidy<'_> {
                 && run
                     .failure
                     .as_deref()
-                    .is_some_and(|reason| reason.contains("too many errors emitted"))
+                    .is_some_and(|reason| reason.contains(TOO_MANY_ERRORS))
             {
                 learned.many_errors = true;
                 continue;
             }
+            run.refused = [&stdout, &stderr]
+                .into_iter()
+                .flat_map(|text| unknown_flags(text))
+                .any(|flag| flag.starts_with("-std=") && !self.given.passes(&flag, &stderr));
             if run.failure.is_none() && !learned.crashed.is_empty() {
                 run.partial = true;
                 run.failure = Some(left_out(&learned.crashed));
@@ -1404,6 +1594,12 @@ impl Tidy<'_> {
             error: placed.or_else(unplaced),
             partial: failure.is_some() && !found.is_empty(),
             settled: false,
+            refused: false,
+            ending: if stdout.contains(TOO_MANY_ERRORS) {
+                Ending::CutOff
+            } else {
+                Ending::Reached
+            },
             cuda: if learned.no_cuda {
                 Cuda::Missing
             } else {
@@ -1414,6 +1610,10 @@ impl Tidy<'_> {
         }
     }
 }
+
+const UNREAD: &str = "could not be read: ";
+
+const TOO_MANY_ERRORS: &str = "too many errors emitted";
 
 fn unread_config(root: &Path, stderr: &str) -> Option<String> {
     let line = stderr.lines().find_map(|line| {
@@ -1431,7 +1631,7 @@ fn unread_config(root: &Path, stderr: &str) -> Option<String> {
         });
     let shown = crate::engine::relative(root, path);
     (path.file_name()?.to_string_lossy().ends_with("clang-tidy"))
-        .then(|| format!("{shown} could not be read: {detail}"))
+        .then(|| format!("{shown} {UNREAD}{detail}"))
 }
 
 const STACK_DUMP: &str = "Stack dump:";
@@ -1470,6 +1670,8 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-system-header-outside-header",
 ];
 
+const TYPE_LIBRARY: &str = "#import of type library";
+
 const REGISTER: [&str; 2] = [
     "clang-tidy/clang-diagnostic-register",
     "clang-tidy/clang-diagnostic-deprecated-register",
@@ -1486,6 +1688,13 @@ fn is_doubtful(rule: &str) -> bool {
                 | "incompatible-function-pointer-types"
                 | "return-mismatch"
         )
+    )
+}
+
+fn is_an_error_only_in_cpp(rule: &str) -> bool {
+    matches!(
+        rule.strip_prefix("clang-tidy/clang-diagnostic-"),
+        Some("address-of-temporary" | "c++11-narrowing" | "reserved-user-defined-literal")
     )
 }
 
@@ -1572,6 +1781,7 @@ fn finding(root: &Path, folders: &Folders, line: &str) -> Option<Found> {
         end_line: line,
         end_column: column,
         message: text(5).to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     })
 }
@@ -1636,6 +1846,7 @@ impl Merged {
                 end_line: spot.line,
                 end_column: spot.column,
                 message: spot.message,
+                has_fix: false,
                 fixes: Vec::new(),
             })
             .collect()
@@ -1694,7 +1905,175 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Found, Merged, Severity, is_c_family, is_include_fragment};
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+    use std::sync::PoisonError;
+
+    use super::{
+        Found, Merged, Severity, Stamps, Watched, is_c_family, is_include_fragment, shortened,
+    };
+
+    fn include_folders(
+        folders: usize,
+        headers: usize,
+    ) -> (tempfile::TempDir, Vec<PathBuf>, Watched) {
+        let dir = tempfile::tempdir().unwrap();
+        let bases: Vec<PathBuf> = (0..folders)
+            .map(|at| dir.path().join(format!("Include {at}")))
+            .collect();
+        for base in &bases {
+            std::fs::create_dir_all(base.join("sub")).unwrap();
+        }
+        let deps: BTreeSet<PathBuf> = (0..headers)
+            .map(|at| bases[at % folders].join(format!("sub/Header{at}.h")))
+            .collect();
+        for dep in &deps {
+            std::fs::write(dep, "").unwrap();
+        }
+        let watched = Watched {
+            deps,
+            inner: BTreeSet::from([PathBuf::from("sub")]),
+            bases: bases.iter().cloned().collect(),
+            ..Watched::default()
+        };
+        (dir, bases, watched)
+    }
+
+    fn digest(watched: &Watched) -> String {
+        Stamps::default().digest(watched)
+    }
+
+    fn places_held(stamps: Stamps) -> usize {
+        let held = stamps.0.into_inner();
+        held.unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    #[test]
+    fn headers_that_are_not_in_a_folder_take_no_memory() {
+        let (_dir, _, mut watched) = include_folders(40, 400);
+        watched.missing = BTreeSet::from(["gone.h".to_owned()]);
+        let stamps = Stamps::default();
+        drop(stamps.digest(&watched));
+        assert_eq!(places_held(stamps), 400 + 3 * 40);
+    }
+
+    #[test]
+    fn a_folder_under_many_names_is_held_once() {
+        let (_dir, bases, mut watched) = include_folders(4, 8);
+        let mut spelled = bases.clone();
+        for _ in 0..3 {
+            spelled = spelled
+                .iter()
+                .flat_map(|base| (0..4).map(move |at| base.join(format!("../Include {at}"))))
+                .collect();
+        }
+        let named = spelled.iter().map(|base| base.join("sub/Header1.h"));
+        watched.deps = shortened(named.collect());
+        watched.bases = shortened(spelled.into_iter().collect());
+        assert_eq!((watched.deps.len(), watched.bases.len()), (4, 4));
+        let before = digest(&watched);
+        assert_eq!(digest(&watched), before);
+        std::fs::remove_file(bases[1].join("sub/Header1.h")).unwrap();
+        assert_ne!(digest(&watched), before);
+    }
+
+    #[test]
+    fn a_header_map_that_changes_changes_the_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let map = dir.path().join("project.hmap");
+        let watched = Watched {
+            bases: BTreeSet::from([map.clone()]),
+            ..Watched::default()
+        };
+        let absent = digest(&watched);
+        std::fs::write(&map, "a").unwrap();
+        let first = digest(&watched);
+        assert_ne!(first, absent);
+        std::fs::write(&map, "ab").unwrap();
+        assert_ne!(digest(&watched), first);
+    }
+
+    #[test]
+    fn a_header_that_could_be_included_changes_the_digest() {
+        let (dir, _, mut watched) = include_folders(3, 5);
+        watched.missing = ["sub/gone.h", "sub/\u{dc}nder.h"]
+            .map(ToOwned::to_owned)
+            .into();
+        let mut before = digest(&watched);
+        for new in [
+            "Include 0/sub/Header1.h",
+            "Include 1/sub/gone.h",
+            "Include 2/sub/\u{dc}nder.h",
+        ] {
+            std::fs::write(dir.path().join(new), "int x;").unwrap();
+            let after = digest(&watched);
+            assert_ne!(after, before, "{new}");
+            before = after;
+        }
+    }
+
+    #[cfg(unix)]
+    fn link(from: &std::path::Path, to: &std::path::Path) {
+        std::os::unix::fs::symlink(from, to).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_makes_another_known_header_win_changes_the_digest() {
+        let (_dir, bases, mut watched) = include_folders(3, 0);
+        let folder = |at: usize| bases[at].join("sub/deep");
+        for at in [1, 2] {
+            std::fs::create_dir_all(folder(at)).unwrap();
+            std::fs::write(folder(at).join("near.h"), "").unwrap();
+        }
+        watched.deps = BTreeSet::from([folder(1).join("near.h")]);
+        watched.inner = BTreeSet::from([PathBuf::from("sub/deep")]);
+        let absent = digest(&watched);
+        link(&folder(2), &folder(0));
+        let to_third = digest(&watched);
+        std::fs::remove_file(folder(0)).unwrap();
+        link(&folder(1), &folder(0));
+        let to_second = digest(&watched);
+        assert_ne!(to_third, absent);
+        assert_ne!(to_second, absent);
+        assert_ne!(to_second, to_third);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_way_up_from_a_link_that_loops_leads_nowhere() {
+        let (dir, bases, _) = include_folders(1, 0);
+        std::fs::write(bases[0].join("near.h"), "").unwrap();
+        let door = dir.path().join("door");
+        std::fs::create_dir_all(&door).unwrap();
+        let watched = Watched {
+            bases: BTreeSet::from([door.join("../Include 0")]),
+            missing: BTreeSet::from(["near.h".to_owned()]),
+            ..Watched::default()
+        };
+        let before = digest(&watched);
+        std::fs::remove_dir(&door).unwrap();
+        link(&door, &door);
+        assert_ne!(digest(&watched), before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_way_up_from_a_linked_folder_leaves_its_target() {
+        let (dir, bases, _) = include_folders(1, 0);
+        let linked = dir.path().join("link");
+        link(&bases[0].join("sub"), &linked);
+        let watched = Watched {
+            bases: BTreeSet::from([linked]),
+            missing: BTreeSet::from(["../near.h".to_owned()]),
+            ..Watched::default()
+        };
+        let before = digest(&watched);
+        std::fs::write(dir.path().join("near.h"), "").unwrap();
+        assert_eq!(digest(&watched), before);
+        std::fs::write(bases[0].join("near.h"), "").unwrap();
+        assert_ne!(digest(&watched), before);
+    }
 
     #[test]
     fn the_largest_file_is_linted_first() {
@@ -1744,6 +2123,7 @@ mod tests {
             end_line: line,
             end_column: 1,
             message: "suspicious".to_owned(),
+            has_fix: false,
             fixes: Vec::new(),
         }
     }

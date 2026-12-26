@@ -1,0 +1,1 @@
+type H<T>=T extends[...(U)|(infer V)?]?U:never

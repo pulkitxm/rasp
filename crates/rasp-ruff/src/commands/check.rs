@@ -10,8 +10,6 @@ use anyhow::Result;
 use colored::Colorize;
 use ignore::Error;
 use log::{debug, warn};
-#[cfg(not(target_family = "wasm"))]
-use rayon::prelude::*;
 use ruff_linter::message::{RenderContext, create_panic_diagnostic};
 use ruff_python_ast::{SourceType, TomlSourceType};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -23,14 +21,16 @@ use ruff_linter::settings::types::UnsafeFixes;
 use ruff_linter::{IOError, Violation, warn_user_once};
 use ruff_source_file::SourceFileBuilder;
 use ruff_text_size::TextRange;
-use ruff_workspace::resolver::{
-    Project, ResolvedFile, RootProject, match_exclusion, project_files_in_path,
-};
+use ruff_workspace::resolver::{Project, ResolvedFile, RootProject};
 
 use crate::args::ConfigArguments;
 use crate::cache::{Cache, PackageCacheMap, PackageCaches};
 use crate::diagnostics::Diagnostics;
+use crate::discover::project_files_in_path;
+use crate::linked::{Linked, Unwritten, is_excluded};
 use crate::reach::Reach;
+use crate::removed::was_removed;
+use crate::spread;
 
 static LINTED: AtomicUsize = AtomicUsize::new(0);
 static FOLDERS_READ: LazyLock<Mutex<FxHashSet<OsString>>> = LazyLock::new(Mutex::default);
@@ -92,14 +92,17 @@ pub(crate) fn check(
                     | SourceType::Toml(TomlSourceType::Pyproject | TomlSourceType::Ruff)
             )
         } else {
-            true
+            !path.as_ref().is_err_and(was_removed)
         }
     });
 
     if paths.is_empty() {
-        warn_user_once!("No Python files found under the given path(s)");
+        if !crate::linked::is_rehearsing() {
+            warn_user_once!("No Python files found under the given path(s)");
+        }
         return Ok(Diagnostics::default());
     }
+    rasp_write::start_workers(None)?;
 
     // Discover the package root for each Python file.
     let package_roots = resolver.package_roots(
@@ -122,7 +125,24 @@ pub(crate) fn check(
     };
 
     let start = Instant::now();
-    let diagnostics_per_file = paths.par_iter().filter_map(|resolved_file| {
+    let failed = |path: Option<PathBuf>, message: String| {
+        if path.is_none() {
+            crate::diagnostics::mark_unread();
+        }
+        if let Some(path) = &path {
+            crate::diagnostics::note_unread(path, &message);
+            let dummy = SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();
+
+            Diagnostics::new(
+                vec![IOError { message }.into_diagnostic(TextRange::default(), &dummy)],
+                FxHashMap::default(),
+            )
+        } else {
+            warn!("{} {message}", "Encountered error:".bold());
+            Diagnostics::default()
+        }
+    };
+    let lint = |resolved_file: &Result<ResolvedFile, Error>, fix_mode, unwritten: &Unwritten| {
         let result = match resolved_file {
             Ok(resolved_file) => {
                 let path = resolved_file.path();
@@ -134,17 +154,12 @@ pub(crate) fn check(
                 let project = resolver.resolve_with_path(path);
                 let settings = &project.settings;
 
-                if (settings.file_resolver.force_exclude || !resolved_file.is_root())
-                    && match_exclusion(
-                        resolved_file.path(),
-                        resolved_file.file_name(),
-                        &settings.linter.exclude,
-                    )
-                {
+                if is_excluded(resolved_file, settings, &settings.linter.exclude) {
                     return None;
                 }
-                if resolved_file.is_root()
-                    || matches!(SourceType::from(path), SourceType::Python(_))
+                if !crate::linked::is_rehearsing()
+                    && (resolved_file.is_root()
+                        || matches!(SourceType::from(path), SourceType::Python(_)))
                 {
                     LINTED.fetch_add(1, Ordering::Relaxed);
                     remember(path, resolved_file.is_root());
@@ -165,6 +180,7 @@ pub(crate) fn check(
                     noqa,
                     fix_mode,
                     unsafe_fixes,
+                    unwritten,
                     recalls,
                 )
                 .map_err(|e| {
@@ -188,34 +204,36 @@ pub(crate) fn check(
             )),
         };
 
-        Some(result.unwrap_or_else(|(path, message)| {
-            if let Some(path) = &path {
-                let dummy = SourceFileBuilder::new(path.to_string_lossy().as_ref(), "").finish();
-
-                Diagnostics::new(
-                    vec![IOError { message }.into_diagnostic(TextRange::default(), &dummy)],
-                    FxHashMap::default(),
-                )
-            } else {
-                warn!("{} {message}", "Encountered error:".bold());
-                Diagnostics::default()
-            }
-        }))
+        Some(result.unwrap_or_else(|(path, message)| failed(path, message)))
+    };
+    let linked = Linked::new();
+    let diagnostics_per_file = spread::over_files(&paths, |resolved_file| {
+        let unwritten = Unwritten::new();
+        let diagnostics = lint(resolved_file, fix_mode, &unwritten)?;
+        let held = linked.hold(unwritten, (resolved_file, diagnostics));
+        held.map(|(_, diagnostics)| diagnostics)
     });
 
-    // Aggregate the diagnostics of all checked files and count the checked files.
-    // This can't be a regular for loop because we use `par_iter`.
-    let (mut all_diagnostics, checked_files) = diagnostics_per_file
-        .fold(
-            || (Diagnostics::default(), 0u64),
-            |(all_diagnostics, checked_files), file_diagnostics| {
-                (all_diagnostics + file_diagnostics, checked_files + 1)
-            },
-        )
-        .reduce(
-            || (Diagnostics::default(), 0u64),
-            |a, b| (a.0 + b.0, a.1 + b.1),
-        );
+    let mut checked_files = diagnostics_per_file.len();
+    let mut all_diagnostics = diagnostics_per_file
+        .into_iter()
+        .fold(Diagnostics::default(), |all, more| all + more);
+
+    let checked = paths.iter().flatten().filter(|file| {
+        let settings = resolver.resolve(file.path());
+        !is_excluded(file, settings, &settings.linter.exclude)
+    });
+    for (fix, (resolved_file, fixed), written) in linked.write(checked) {
+        checked_files += 1;
+        all_diagnostics += match written {
+            Ok(()) => fixed,
+            Err(error) => {
+                let left = lint(resolved_file, flags::FixMode::Generate, &Unwritten::new());
+                crate::undone::unsaved(&fix.path, &error);
+                left.unwrap_or_default() + failed(Some(fix.path), error.to_string())
+            }
+        };
+    }
 
     let context = RenderContext::new(&all_diagnostics.notebook_indexes);
     all_diagnostics.inner.sort_by(|a, b| {
@@ -236,6 +254,8 @@ pub(crate) fn check(
     // Store the caches.
     caches.persist();
 
+    crate::diffs::print()?;
+
     let duration = start.elapsed();
     debug!("Checked {checked_files:?} files in: {duration:?}");
 
@@ -255,6 +275,7 @@ fn lint_path(
     noqa: flags::Noqa,
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
+    unwritten: &Unwritten,
     recalls: bool,
 ) -> Result<Diagnostics> {
     let result = catch_unwind(|| {
@@ -268,6 +289,7 @@ fn lint_path(
             noqa,
             fix_mode,
             unsafe_fixes,
+            unwritten,
             recalls,
         )
     });
