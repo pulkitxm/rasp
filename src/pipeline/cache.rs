@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 
+use super::config::Task;
 use super::graph::Node;
 use crate::cache::removal;
 use crate::diagnostic::Diagnostic;
@@ -241,6 +242,24 @@ fn fixed_start(pattern: &str) -> &str {
 
 fn is_outside(path: &str) -> bool {
     path == ".." || path.starts_with("../") || Path::new(path).has_root()
+}
+
+pub(crate) fn why_never(task: &Task) -> Option<String> {
+    let outside = task
+        .outputs
+        .iter()
+        .find(|output| !output.starts_with('!') && is_outside(&plain(output)))
+        .map(|output| {
+            format!(
+                "the output `{output}` is outside its folder and could not be brought back; set `cwd` to a folder that holds it"
+            )
+        });
+    outside.or_else(|| {
+        let pattern = task.pass_env.iter().find(|name| name.contains('*'))?;
+        Some(format!(
+            "`{pattern}` in `pass_env` is a pattern, not the name of a variable; list each variable"
+        ))
+    })
 }
 
 fn named_inputs(

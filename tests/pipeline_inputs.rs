@@ -217,3 +217,27 @@ fn a_passed_variable_that_is_empty_is_not_one_that_is_missing() {
     let again = run_env(root, &["run", "show"], &[("RASPBERRY", "")]);
     assert!(is_cached(&again, "show"), "{again}");
 }
+
+#[test]
+fn a_task_whose_result_cannot_be_known_or_kept_says_so_and_runs() {
+    for (line, said) in [
+        ("outputs = [\"../dist/**\"]", "`../dist/**` is outside"),
+        ("pass_env = [\"PUBLIC_*\"]", "`PUBLIC_*` in `pass_env`"),
+    ] {
+        let dir = repo();
+        let root = dir.path();
+        write(root, "app/a", "one");
+        write(
+            root,
+            "rasp.toml",
+            &format!("[tasks.show]\nrun = \"cat a\"\ncwd = \"app\"\ninputs = [\"a\"]\n{line}\n"),
+        );
+        drop(run(root, &["run", "show"]));
+        let again = run(root, &["run", "show"]);
+        assert!(!is_cached(&again, "show"), "{again}");
+        assert!(again.contains("show is not cached: "), "{again}");
+        assert!(again.contains(said), "{again}");
+        let plan = run(root, &["plan", "show"]);
+        assert!(plan.contains("show  uncached"), "{plan}");
+    }
+}

@@ -279,6 +279,9 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
+    if let Some(why) = cache::why_never(&node.spec) {
+        return Err(std::io::Error::other(why).into());
+    }
     let content = if inputs.is_empty() {
         Arc::default()
     } else {
