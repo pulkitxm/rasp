@@ -1,0 +1,271 @@
+#![cfg(target_os = "linux")]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const GH: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+assets="$STATE/assets"
+mkdir -p "$assets"
+command="$1 $2"
+shift 2
+files=()
+clobber=""
+folder=.
+pattern=""
+filter=.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo | --title | --json) shift ;;
+    --clobber) clobber=1 ;;
+    --generate-notes) ;;
+    --dir) folder="$2"; shift ;;
+    --pattern) pattern="$2"; shift ;;
+    --jq) filter="$2"; shift ;;
+    v*) ;;
+    *) files+=("$1") ;;
+  esac
+  shift
+done
+echo "$command ${files[*]##*/}" >> "$STATE/calls"
+case "$command" in
+  "release view")
+    if [ ! -e "$STATE/draft" ]; then echo "release not found" >&2; exit 1; fi
+    ls "$assets" | jq -Rn --argjson draft "$(cat "$STATE/draft")" \
+      '{isDraft: $draft, assets: [inputs | {name: .}]}' | jq -r "$filter"
+    ;;
+  "release create")
+    if [ "$(cat "$STATE/draft" 2>/dev/null)" = false ]; then echo "already exists" >&2; exit 1; fi
+    if [ -e "$STATE/refuse" ]; then echo "upload refused, and the draft stays" >&2; echo true > "$STATE/draft"; exit 1; fi
+    cp "${files[@]}" "$assets"
+    echo false > "$STATE/draft"
+    ;;
+  "release upload")
+    for file in "${files[@]}"; do
+      if [ -z "$clobber" ] && [ -e "$assets/${file##*/}" ]; then echo "asset under the same name already exists" >&2; exit 1; fi
+    done
+    for file in "${files[@]}"; do
+      if [ "${file##*/}" = "$(cat "$STATE/broken" 2>/dev/null)" ]; then echo "upload refused" >&2; exit 1; fi
+      cp "$file" "$assets"
+    done
+    ;;
+  "release download") mkdir -p "$folder"; cp "$assets"/$pattern "$folder" ;;
+esac
+"#;
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn program(path: &Path, text: &str) {
+    write(path, text);
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn workflow(name: &str) -> serde_yaml_ng::Value {
+    serde_yaml_ng::from_str(&read(&root().join(".github/workflows").join(name))).unwrap()
+}
+
+fn step(file: &str, job: &str, name: &str) -> String {
+    let workflow = workflow(file);
+    let step = workflow["jobs"][job]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|step| step["name"] == name)
+        .unwrap();
+    assert!(step.get("shell").is_none(), "run it with that shell here");
+    step["run"].as_str().unwrap().to_owned()
+}
+
+struct Release {
+    dir: tempfile::TempDir,
+}
+
+impl Release {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        program(&dir.path().join("bin/gh"), GH);
+        std::fs::create_dir_all(dir.path().join("temp")).unwrap();
+        Self { dir }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn run(&self, script: &str) -> Output {
+        let old = self.path("temp/old");
+        if old.exists() {
+            std::fs::remove_dir_all(old).unwrap();
+        }
+        Command::new("bash")
+            .args(["-e", "-c", script])
+            .current_dir(self.dir.path())
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    self.path("bin").display(),
+                    std::env::var("PATH").unwrap()
+                ),
+            )
+            .env("STATE", self.dir.path())
+            .env("RUNNER_TEMP", self.path("temp"))
+            .env("TAG", "v9.9.9")
+            .env("GITHUB_REPOSITORY", "owner/rasp")
+            .env("GITHUB_STEP_SUMMARY", self.path("summary"))
+            .output()
+            .unwrap()
+    }
+
+    fn sums_are_right(&self) {
+        let output = Command::new("sha256sum")
+            .args(["--check", "--strict", "SHA256SUMS"])
+            .current_dir(self.path("assets"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+}
+
+fn create() -> String {
+    step("release.yml", "release", "Create release")
+}
+
+fn archives(release: &Release, text: &str) {
+    write(&release.path("release/rasp-a.tar.xz"), text);
+    let sums = Command::new("sh")
+        .args(["-c", "cd release && sha256sum rasp-* > SHA256SUMS"])
+        .current_dir(release.dir.path())
+        .status()
+        .unwrap();
+    assert!(sums.success());
+}
+
+#[test]
+fn a_release_that_stays_a_draft_fails_the_step() {
+    let release = Release::new();
+    archives(&release, "one");
+    write(&release.path("refuse"), "");
+    let output = release.run(&create());
+    assert!(!output.status.success(), "{output:?}");
+    std::fs::remove_file(release.path("refuse")).unwrap();
+    let output = release.run(&create());
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(read(&release.path("draft")), "false\n");
+    release.sums_are_right();
+}
+
+#[test]
+fn a_second_run_keeps_the_archives_that_are_published() {
+    let release = Release::new();
+    archives(&release, "one");
+    assert!(release.run(&create()).status.success());
+    archives(&release, "two");
+    let output = release.run(&create());
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(read(&release.path("assets/rasp-a.tar.xz")), "one");
+    assert!(read(&release.path("summary")).contains("left as they are"));
+    release.sums_are_right();
+}
+
+#[test]
+fn a_published_release_without_checksums_gets_its_archives() {
+    let release = Release::new();
+    archives(&release, "one");
+    write(&release.path("draft"), "false\n");
+    let output = release.run(&create());
+    assert!(output.status.success(), "{output:?}");
+    release.sums_are_right();
+}
+
+const PUKBOT: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+command="$1 $2"
+echo "$command" >> "$STATE/pukbot"
+if [ "$command" = "$(cat "$STATE/refuse-pukbot" 2>/dev/null)" ]; then echo "refused" >&2; exit 1; fi
+case "$command" in
+  "commit create")
+    while [ "$1" != --branch ]; do shift; done
+    git commit -q -m new
+    git push -q "$STATE/fork.git" "HEAD:refs/heads/$2"
+    ;;
+  "ref create") git push -q "$STATE/fork.git" "HEAD:$3" ;;
+esac
+"#;
+const WINGET_GH: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+case "$1 $2" in
+  "release download") while [ "$1" != --dir ]; do shift; done; cp "$STATE"/winget/* "$2" ;;
+  "pr list") cat "$STATE/pending" 2>/dev/null || true ;;
+esac
+"#;
+
+fn winget() -> Release {
+    let release = Release::new();
+    program(&release.path("bin/gh"), WINGET_GH);
+    program(&release.path("bin/pukbot"), PUKBOT);
+    let setup = r#"
+git config --global init.defaultBranch master
+git config --global user.name a
+git config --global user.email a@b.c
+git config --global uploadpack.allowFilter true
+git config --global uploadpack.allowAnySHA1InWant true
+git config --global "url.file://$STATE/upstream.git.insteadOf" https://github.com/microsoft/winget-pkgs.git
+git config --global "url.file://$STATE/fork.git.insteadOf" https://github.com/pulkitxm/winget-pkgs.git
+git init -q work
+cd work
+mkdir -p manifests/p/Other/App/1
+echo x > manifests/p/Other/App/1/a.yaml
+git add .
+git commit -qm first
+git clone -q --bare . "$STATE/upstream.git"
+git switch -qc pulkitxm-rasp-9.9.8
+mkdir -p manifests/p/Pulkitxm/Rasp/9.9.8
+echo old > manifests/p/Pulkitxm/Rasp/9.9.8/Pulkitxm.Rasp.yaml
+git add .
+git commit -qm old
+git clone -q --bare . "$STATE/fork.git"
+mkdir "$STATE/new" "$STATE/winget"
+cd "$STATE/new"
+for name in Pulkitxm.Rasp.installer Pulkitxm.Rasp.locale.en-US Pulkitxm.Rasp; do
+  echo 'PackageVersion: "9.9.9"' > "$name.yaml"
+done
+zip -q "$STATE/winget/rasp-winget-manifests.zip" ./*.yaml
+cd "$STATE/winget"
+sha256sum rasp-winget-manifests.zip > SHA256SUMS
+"#;
+    let output = release.run(&format!("export HOME=\"$STATE/home\"\nmkdir home\n{setup}"));
+    assert!(output.status.success(), "{output:?}");
+    release
+}
+
+fn submit(release: &Release) -> Output {
+    release.run(&format!(
+        "export HOME=\"$STATE/home\"\n{} v9.9.9",
+        root().join("scripts/submit-winget.sh").display()
+    ))
+}
+
+fn in_fork(release: &Release, branch: &str) -> String {
+    let output = release.run(&format!(
+        "git -C fork.git ls-tree -r --name-only {branch} manifests/p/Pulkitxm"
+    ));
+    String::from_utf8(output.stdout).unwrap()
+}
+
+const FILES: &str = "manifests/p/Pulkitxm/Rasp/9.9.9/Pulkitxm.Rasp.installer.yaml
+manifests/p/Pulkitxm/Rasp/9.9.9/Pulkitxm.Rasp.locale.en-US.yaml
+manifests/p/Pulkitxm/Rasp/9.9.9/Pulkitxm.Rasp.yaml
+";

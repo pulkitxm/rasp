@@ -67,8 +67,13 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes \
-            || gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          sums="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'select(.isDraft | not) | any(.assets[]; .name == "SHA256SUMS")' || true)"
+          case "$sums" in
+            true) echo "$TAG is published with its archives, so they were left as they are" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            false) gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber ;;
+            *) gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes ;;
+          esac
 
   packages:
     name: Packages and manifests
