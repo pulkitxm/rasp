@@ -1982,14 +1982,8 @@ fn runs_tests(manifest: &Json, runners: &[&str], tests: &str) -> bool {
 
 fn workflow_scripts(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
-    let Ok(read) = std::fs::read_dir(root.join(".github/workflows")) else {
-        return out;
-    };
-    for entry in read.flatten() {
-        let path = entry.path();
-        if !path.extension().is_some_and(|e| e == "yml" || e == "yaml") {
-            continue;
-        }
+    let patterns = ["workflows/*.{yml,yaml}", "actions/**/action.{yml,yaml}"];
+    for path in config_matches(&root.join(".github"), &patterns.map(str::to_owned)) {
         let Some(text) = crate::skipped::text(&path) else {
             continue;
         };
@@ -2552,6 +2546,13 @@ impl Deputy<'_> {
         }
         self.reference(ws, package);
         false
+    }
+
+    fn anywhere(&mut self, name: &str) {
+        for ws in 0..self.workspaces.len() {
+            _ = self.binary(ws, name);
+            self.soft(ws, name);
+        }
     }
 
     fn hold(&mut self, ws: usize, binary: &str) {
@@ -3741,6 +3742,12 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
         for (ws, parsed, report) in &parsed_scripts {
+            if !report {
+                let names = parsed.optional_binaries.iter().chain(&parsed.tools);
+                for name in names.chain(&parsed.binaries).chain(&parsed.packages) {
+                    deputy.anywhere(name);
+                }
+            }
             for package in &parsed.packages {
                 deputy.soft(*ws, package);
             }

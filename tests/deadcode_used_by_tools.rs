@@ -349,3 +349,27 @@ fn a_command_for_another_folder_names_files_of_that_folder() {
     ]);
     assert_eq!(found, ["files app/main.js"]);
 }
+
+#[test]
+fn a_composite_action_and_the_workflows_use_packages_of_every_workspace() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"workspaces":["packages/*"],"devDependencies":{"rimraf":"6"}}"#,
+        ),
+        (
+            ".github/workflows/ci.yml",
+            "jobs:\n  a:\n    steps:\n      - run: npx publint\n",
+        ),
+        (
+            ".github/actions/clean/action.yml",
+            "runs:\n  using: composite\n  steps:\n    - run: npx rimraf dist\n      shell: bash\n",
+        ),
+        (
+            "packages/a/package.json",
+            r#"{"name":"a","main":"index.js","devDependencies":{"publint":"0.3","idle":"1"}}"#,
+        ),
+        ("packages/a/index.js", "console.log(1);\n"),
+    ]);
+    assert_eq!(found, ["devDependencies idle"]);
+}
