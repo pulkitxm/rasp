@@ -169,3 +169,17 @@ fn a_var_with_a_value_in_a_for_in_loop_stays() {
     let source = "for (var i = 1 in {}) console.log(i);\n";
     assert_eq!(fixed_by("no-var", "a.cjs", source), source);
 }
+
+#[test]
+fn a_text_that_is_no_encoding_argument_keeps_its_letters() {
+    let rule = "unicorn/text-encoding-identifier-case";
+    let source = "export const a = <p>UTF-8</p>;
+export const b = (charset) => charset === 'utf-8';
+export const c = { 'Content-Type': 'utf-8' };
+";
+    assert_eq!(fixed_by(rule, "a.jsx", source), source);
+    assert_eq!(
+        fixed_by(rule, "a.mjs", "fs.readFileSync(file, 'UTF-8');\n"),
+        "fs.readFileSync(file, 'utf8');\n"
+    );
+}
