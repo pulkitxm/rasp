@@ -2,7 +2,7 @@ use std::process::Command;
 
 fn written(files: &[(&str, &str)], reply: &str, read: &str) -> String {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir(folder.path().join(".git")).unwrap();
+    std::fs::create_dir_all(folder.path().join(".git")).unwrap();
     for (path, content) in files.iter().chain([&("reply.json", reply)]) {
         let path = folder.path().join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

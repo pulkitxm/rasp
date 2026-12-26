@@ -488,7 +488,8 @@ const S = {
     prefix counts as used. A conditional such as{" "}
     <code>t(open ? "a" : "b")</code> uses both keys. Unused keys are only
     reported once at least one key in code resolves, so a project rasp cannot
-    read does not flood you with warnings. Add your own wrappers to{" "}
+    read does not flood you with warnings. Undefined keys are not reported in
+    tests, specs and stories, which often use made-up keys. Add your own wrappers to{" "}
     <code>[i18n.usage] functions</code>, or pass <code>--no-usage</code> to skip
     the scan.
   </p>

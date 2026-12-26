@@ -2,7 +2,7 @@ use std::process::Command;
 
 fn check(schema: &str, env: &str) -> Vec<String> {
     let folder = tempfile::tempdir().unwrap();
-    std::fs::create_dir(folder.path().join(".git")).unwrap();
+    std::fs::create_dir_all(folder.path().join(".git")).unwrap();
     std::fs::write(folder.path().join(".env.schema"), schema).unwrap();
     std::fs::write(folder.path().join(".env"), env).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -67,7 +67,8 @@ fn every_way_to_set_a_variable_is_read() {
 fn a_reference_to_another_variable_has_its_value() {
     let found = check(
         "# @type=int\nPORT=\n# @type=int\nWEB=\n# @type=url\nLINK=\n# @type=int\nSPARE=\n# @type=int\nOUTER=\n# @type=int\nPLAIN=\n# @type=int\nLOST=\nHOST=\n",
-        "PORT=3000\nHOST=\"shop.test\"\nWEB=${PORT}\nLINK=\"http://${HOST}:$PORT/x\"\nSPARE=${RASP_TEST_UNSET:-4000}\nOUTER=${RASP_TEST_PORT}\nPLAIN='${PORT}'\nLOST=${RASP_TEST_UNSET}\n",
+        &"PORT=3000\nHOST=\"shop.test\"\nWEB=${PORT}\nLINK=\"http://${HOST}:$PORT/x\"\nSPARE=@RASP_TEST_UNSET:-4000}\nOUTER=${RASP_TEST_PORT}\nPLAIN='${PORT}'\nLOST=${RASP_TEST_UNSET}\n"
+            .replace('@', "${"),
     );
     assert_eq!(
         found,

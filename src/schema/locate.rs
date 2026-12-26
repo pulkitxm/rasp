@@ -93,7 +93,7 @@ fn yaml_places(text: &str) -> Places {
         };
         if is_new {
             let place = (next_document - 1, pointer.clone());
-            _ = out.entry(place).or_insert(span.start.line());
+            _ = out.entry(place).or_insert_with(|| span.start.line());
         }
         match event {
             Event::SequenceStart(..) => open.push(Open::List(pointer, 0)),
