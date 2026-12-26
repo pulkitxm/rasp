@@ -1,5 +1,5 @@
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::has_too_many_open_files;
@@ -7,11 +7,12 @@ use crate::has_too_many_open_files;
 struct Patience {
     longest: Duration,
     once_spent: Duration,
-    is_spent: AtomicBool,
+    given_up: AtomicU32,
 }
 
 const LONGEST: Duration = Duration::from_secs(10);
 const LONGEST_PAUSE: Duration = Duration::from_millis(100);
+const HALVINGS: u32 = 10;
 
 static UNTIL_A_FILE_IS_FREE: Patience = Patience::new(LONGEST, Duration::from_secs(1));
 static UNTIL_A_PROGRAM_STARTS: Patience = Patience::new(LONGEST, Duration::ZERO);
@@ -47,7 +48,18 @@ impl Patience {
         Self {
             longest,
             once_spent,
-            is_spent: AtomicBool::new(false),
+            given_up: AtomicU32::new(0),
+        }
+    }
+
+    fn longest_after(&self, given_up: u32) -> Duration {
+        let Some(again) = given_up.checked_sub(1) else {
+            return self.longest;
+        };
+        if again < HALVINGS {
+            self.once_spent / (1 << again)
+        } else {
+            Duration::ZERO
         }
     }
 
@@ -57,21 +69,28 @@ impl Patience {
         loop {
             match open() {
                 Err(error) if has_too_many_open_files(&error) => {
-                    let longest = if self.is_spent.load(Ordering::Relaxed) {
-                        self.once_spent
-                    } else {
-                        self.longest
-                    };
-                    let (started, _) =
-                        waits.get_or_insert_with(|| (Instant::now(), Waits::start()));
-                    if started.elapsed() >= longest {
-                        self.is_spent.store(true, Ordering::Relaxed);
+                    let given_up = self.given_up.load(Ordering::Relaxed);
+                    let (started, before, _) =
+                        waits.get_or_insert_with(|| (Instant::now(), given_up, Waits::start()));
+                    if started.elapsed() >= self.longest_after(given_up) {
+                        let more = before.saturating_add(1);
+                        _ = self.given_up.compare_exchange(
+                            *before,
+                            more,
+                            Ordering::Relaxed,
+                            Ordering::Relaxed,
+                        );
                         return Err(error);
                     }
                     std::thread::sleep(pause);
                     pause = LONGEST_PAUSE.min(pause * 2);
                 }
-                done => return done,
+                done => {
+                    if waits.is_some() {
+                        _ = self.given_up.fetch_min(1, Ordering::Relaxed);
+                    }
+                    return done;
+                }
             }
         }
     }
@@ -145,5 +164,32 @@ mod tests {
             tries > 1
         };
         assert_eq!([waits(), waits(), waits()], [true, false, false]);
+    }
+
+    #[test]
+    fn waits_for_file_after_file_never_add_up() {
+        let patience = &super::UNTIL_A_FILE_IS_FREE;
+        assert_eq!(patience.longest_after(1), Duration::from_secs(1));
+        let all: Duration = (0..100_000).map(|at| patience.longest_after(at)).sum();
+        assert!(all < super::LONGEST + Duration::from_secs(2), "{all:?}");
+    }
+
+    #[test]
+    fn a_file_that_got_free_after_a_wait_makes_the_next_wait_long_again() {
+        let patience = super::Patience::new(Duration::ZERO, Duration::from_millis(400));
+        let refused = || -> io::Result<()> { Err(Errno::EMFILE.into()) };
+        for _ in 0..3 {
+            drop(patience.open(refused).unwrap_err());
+        }
+        let left = patience.longest_after(patience.given_up.load(super::Ordering::Relaxed));
+        assert_eq!(left, Duration::from_millis(100));
+        let mut tries = 0;
+        let read = patience.open(|| {
+            tries += 1;
+            if tries == 1 { refused() } else { Ok(()) }
+        });
+        read.unwrap();
+        let left = patience.longest_after(patience.given_up.load(super::Ordering::Relaxed));
+        assert_eq!(left, Duration::from_millis(400));
     }
 }

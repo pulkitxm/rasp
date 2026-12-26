@@ -179,11 +179,11 @@ impl Walk {
             rasp_write::can_start(threads)?;
         }
         let mut paths = Vec::new();
-        drop(rasp_write::once_a_file_is_free(|| {
+        rasp_write::once_a_file_is_free(|| {
             let refused = self.collect(threads, &mut paths);
             threads = 1;
             refused.map_or(Ok(()), Err)
-        }));
+        })?;
         Ok(paths)
     }
 

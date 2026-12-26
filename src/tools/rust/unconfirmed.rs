@@ -2,6 +2,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
+use rasp_write::once_a_file_is_free;
 use serde::{Deserialize, Serialize};
 
 use super::{Workspace, canonical, private_target};
@@ -74,10 +75,12 @@ impl Journal {
 
     fn start(&self) -> io::Result<(PathBuf, File)> {
         std::fs::create_dir_all(&self.folder)?;
-        let staged = tempfile::Builder::new()
-            .prefix(PREFIX)
-            .suffix(SUFFIX)
-            .tempfile_in(&self.folder)?;
+        let staged = once_a_file_is_free(|| {
+            tempfile::Builder::new()
+                .prefix(PREFIX)
+                .suffix(SUFFIX)
+                .make_in(&self.folder, create)
+        })?;
         drop(staged.as_file().lock());
         let (file, path) = staged.keep().map_err(|kept| kept.error)?;
         Ok((path, file))
@@ -94,6 +97,14 @@ impl Drop for Journal {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+fn create(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    _ = options.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    let options = std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
 }
 
 fn discard(path: &Path, file: File) {
@@ -114,7 +125,7 @@ enum State {
 
 impl Trial {
     fn state(&self, path: &Path) -> io::Result<State> {
-        match std::fs::read(path) {
+        match once_a_file_is_free(|| std::fs::read(path)) {
             Ok(now) if now == self.before.as_bytes() => Ok(State::Before),
             Ok(now) if now == self.after.as_bytes() => Ok(State::Tried),
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -132,7 +143,7 @@ struct Abandoned {
 fn abandoned(folders: &[PathBuf]) -> impl Iterator<Item = Abandoned> {
     let entries = folders
         .iter()
-        .filter_map(|folder| std::fs::read_dir(folder).ok())
+        .filter_map(|folder| once_a_file_is_free(|| std::fs::read_dir(folder)).ok())
         .flatten()
         .flatten();
     entries
@@ -145,7 +156,8 @@ fn abandoned(folders: &[PathBuf]) -> impl Iterator<Item = Abandoned> {
 }
 
 fn taken(path: PathBuf) -> Option<Abandoned> {
-    let mut file = OpenOptions::new().read(true).write(true).open(&path).ok()?;
+    let open = || OpenOptions::new().read(true).write(true).open(&path);
+    let mut file = once_a_file_is_free(open).ok()?;
     file.try_lock().ok()?;
     let mut text = Vec::new();
     _ = io::copy(&mut file, &mut text).ok()?;
