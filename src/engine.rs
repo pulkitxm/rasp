@@ -2400,7 +2400,7 @@ impl FilePlan<'_> {
 }
 
 fn not_text(rel: &str) -> &'static str {
-    if crate::fmt::Kind::detect(rel).is_some() {
+    if crate::fmt::Kind::detect(rel).is_some() || Lang::detect(rel) != Lang::Text {
         "contains a NUL byte"
     } else {
         "binary"

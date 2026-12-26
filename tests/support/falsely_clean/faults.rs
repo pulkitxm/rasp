@@ -50,3 +50,11 @@ fn a_skipped_file_is_named_when_nothing_else_is_wrong() {
         assert_named(&rasp(&project, args), "part.py");
     }
 }
+
+#[test]
+fn a_source_with_a_zero_byte_is_named() {
+    let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
+    for command in ["check", "spell"] {
+        assert_named(&rasp(&project, &[command]), "Dockerfile");
+    }
+}
