@@ -207,10 +207,19 @@ fn in_head(element: &ElementRef<'_>) -> bool {
         .any(|parent| parent.value().name() == "head")
 }
 
+pub(crate) fn viewport_parts(content: &str) -> Vec<String> {
+    let pieces: Vec<&str> = content.split('=').map(str::trim).collect();
+    pieces
+        .join("=")
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | ';'))
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 pub(crate) fn blocks_zoom(content: &str) -> bool {
-    let compact: String = content.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.split([',', ';']).any(|part| {
-        matches!(part, "user-scalable=no" | "user-scalable=0")
+    viewport_parts(content).iter().any(|part| {
+        matches!(part.as_str(), "user-scalable=no" | "user-scalable=0")
             || part
                 .strip_prefix("maximum-scale=")
                 .and_then(|scale| scale.parse::<f64>().ok())
@@ -607,6 +616,18 @@ mod tests {
                 "<p>x\n<{kept}><img src=\"ghost.png\"></{kept}>\n<img src=\"one.png\" width=\"1\" height=\"1\">\n"
             );
             assert_eq!(rules(&html), [("image-alt".to_owned(), 3)], "{kept}");
+        }
+    }
+
+    #[test]
+    fn a_space_ends_a_part_of_the_viewport() {
+        for (content, blocks) in [
+            ("width=device-width, user-scalable=no initial-scale=1", true),
+            ("width=device-width maximum-scale = 1 minimum-scale=1", true),
+            ("width = device-width, initial-scale = 1", false),
+            ("width=device-width maximum-scale=5", false),
+        ] {
+            assert_eq!(super::blocks_zoom(content), blocks, "{content}");
         }
     }
 
