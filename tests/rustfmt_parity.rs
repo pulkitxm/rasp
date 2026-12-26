@@ -723,6 +723,32 @@ fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> boo
         })
 }
 
+fn differs_only_in_a_kept_empty_comment(source: &str, got: &str, expected: &str) -> bool {
+    let got: Vec<&str> = got.lines().collect();
+    let expected: Vec<&str> = expected.lines().collect();
+    let source: Vec<&str> = source.lines().collect();
+    let is_empty = |line: &&str| line.trim() == "//";
+    let code = |lines: &[&str]| -> String {
+        let lines = lines.iter().filter(|line| !is_empty(line));
+        let words = lines.flat_map(|line| line.split_whitespace());
+        words.collect()
+    };
+    let diff = similar::capture_diff_slices(similar::Algorithm::Myers, &got, &expected);
+    diff.iter()
+        .filter(|op| !matches!(op.tag(), similar::DiffTag::Equal))
+        .all(|op| {
+            let got = got.get(op.old_range()).unwrap_or_default();
+            let expected = expected.get(op.new_range()).unwrap_or_default();
+            got.iter().any(is_empty)
+                && !expected.iter().any(is_empty)
+                && code(got) == code(expected)
+                && source.windows(got.len()).any(|window| {
+                    let window = window.iter().map(|line| line.trim());
+                    window.eq(got.iter().map(|line| line.trim()))
+                })
+        })
+}
+
 fn differs_where_rustfmt_gives_up(source: &str, got: &str, expected: &str) -> bool {
     let got: Vec<&str> = got.lines().collect();
     let expected: Vec<&str> = expected.lines().collect();
@@ -981,6 +1007,20 @@ fn a_kept_line_break_in_a_block_comment_may_differ() {
     assert!(differs_only_in_kept_comments(kept, kept, cut));
     assert!(!differs_only_in_kept_comments(cut, kept, cut));
     assert!(!differs_only_in_kept_comments(cut, cut, kept));
+}
+
+#[test]
+fn a_kept_empty_comment_may_hold_a_chain_open() {
+    let is_fine = differs_only_in_a_kept_empty_comment;
+    let source = "fn f() {\n  a()\n    //\n    .b(1)\n}\n";
+    let kept = "fn f() {\n\ta()\n\t\t//\n\t\t.b(1)\n}\n";
+    let joined = "fn f() {\n\ta().b(1)\n}\n";
+    assert!(is_fine(source, kept, joined));
+    assert!(!is_fine(source, joined, kept));
+    assert!(!is_fine(joined, kept, joined));
+    assert!(!is_fine(source, kept, "fn f() {\n\ta().b(2)\n}\n"));
+    let named = "fn f() {\n\ta()\n\t\t// c\n\t\t.b(1)\n}\n";
+    assert!(!is_fine(named, named, joined));
 }
 
 #[test]
@@ -1244,6 +1284,7 @@ impl Found {
                 if differs_only_in_kept_comments(text, got, expected)
                     || differs_only_in_kept_docs(text, got, expected)
                     || differs_only_in_the_comment_of_an_import(text, got, expected)
+                    || differs_only_in_a_kept_empty_comment(text, got, expected)
                     || is_a_run_of_rustfmt(got, expected, runs) =>
             {
                 self.comments.push(name);

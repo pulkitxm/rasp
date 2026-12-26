@@ -1113,3 +1113,19 @@ pub(crate) fn identity(files: &[PathBuf], treatment: impl Fn(&Path) -> String) -
         .collect();
     format!("{treated:?}")
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    #[test]
+    fn a_script_applied_beside_the_build_is_read_once_below_a_link() {
+        let folder = tempfile::tempdir().unwrap();
+        let real = folder.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::write(real.join("build.gradle"), "apply from: 'format.gradle'\n").unwrap();
+        std::fs::write(real.join("format.gradle"), "spotless { }\n").unwrap();
+        let link = folder.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(super::scripts_in(&link).len(), 2);
+        assert!(super::shared_scripts(&link).is_empty());
+    }
+}

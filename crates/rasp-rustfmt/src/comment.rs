@@ -1632,7 +1632,9 @@ pub(crate) fn recover_comment_removed(
     context: &RewriteContext<'_>,
 ) -> String {
     let snippet = context.snippet(span);
-    if snippet != new && changed_comment_content(snippet, &new) {
+    if snippet != new
+        && (changed_comment_content(snippet, &new) || loses_an_empty_comment(snippet, &new))
+    {
         if context.config.error_on_unformatted() {
             let line = context.snippet_provider.line_of_byte_pos(span.lo());
             context.report.push(line, ErrorKind::LostComment);
@@ -1676,6 +1678,19 @@ fn changed_comment_content(orig: &str, new: &str) -> bool {
     };
 
     code_comment_content(orig).ne(code_comment_content(new))
+}
+
+fn loses_an_empty_comment(orig: &str, new: &str) -> bool {
+    let empty = |code: &str| {
+        if !code.lines().any(|line| line.trim_end().ends_with("//")) {
+            return 0;
+        }
+        UngroupedCommentCodeSlices::new(code)
+            .filter(|(kind, _, text)| *kind == CodeCharKind::Comment && text.trim() == "//")
+            .count()
+    };
+    let written = empty(orig);
+    written > 0 && written > empty(new)
 }
 
 struct CommentReducer<'a> {

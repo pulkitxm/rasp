@@ -1954,10 +1954,27 @@ fn run_pmd(
 #[cfg(test)]
 mod tests {
     use super::{
-        Imports, JavaFormat, LARGE_FILE, Path, Steps, Style, compiler, format, one_ruleset,
-        reads_java, with_verbatim_separators,
+        Imports, JavaFormat, LARGE_FILE, Path, PathBuf, Steps, Style, compiler, format,
+        one_ruleset, reads_java, with_verbatim_separators,
     };
     use crate::tools::jvm::Compiler;
+
+    #[test]
+    fn a_batch_fits_on_a_command_line() {
+        let root = Path::new("project");
+        let folder = root.join("a-long-name-of-a-folder/".repeat(12));
+        let files: Vec<PathBuf> = (0..600)
+            .map(|at| folder.join(format!("Class{at}.java")))
+            .collect();
+        let batches = super::batches(root, &files.iter().collect::<Vec<_>>());
+        let names: Vec<&String> = batches.iter().flatten().collect();
+        assert_eq!(names.len(), files.len());
+        for batch in &batches {
+            let bytes: usize = batch.iter().map(|name| name.len() + 1).sum();
+            assert!(batch.len() <= 256, "{}", batch.len());
+            assert!(!cfg!(windows) || bytes < 32_000, "{bytes}");
+        }
+    }
 
     #[test]
     fn a_verbatim_path_has_backslashes_only() {

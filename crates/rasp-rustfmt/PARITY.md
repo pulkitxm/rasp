@@ -187,6 +187,7 @@ rasp compares the tokens and the comments of the file before and after. When som
 | A semicolon is added inside a macro | the last item of `lazy_static!` without `;` | with `;` |
 | Front matter is reformatted as code | `https://` | `https: //` |
 | Generic arguments, a value or a contract is deleted, or a bound is written twice | `foo::<T>!()` | `foo!()` |
+| With `use_try_shorthand = true`, an empty comment in a chain of calls is deleted; rasp keeps it and leaves the chain as it was written | `a()`, `//` and `.b()`, each on a line | `a().b()` |
 | Comments behind imports are joined while the imports are sorted | `use b; // one` before `use a::{c}; // two` | `use b; // one // two` |
 
 The unstable options add these: an escape in a long string is split by `format_strings`, comments in macro patterns are deleted by `format_macro_matchers`, `use b::f as f2` loses its new name with `imports_granularity = "One"`, a function or macro `x` is lost when `use m::x` and `use m::x::Y` become one, two `use` lines with different `cfg` attributes become one, and `space_before_colon` writes `x :::path`.

@@ -66,19 +66,17 @@ fn rasp(root: &Path, cache: Option<&Path>, args: &[&str]) -> String {
 }
 
 fn same(root: &Path, cache: &Path, step: &str) -> String {
-    let mut all = String::new();
-    for args in [&["fmt", "--check"][..], &["fmt", "--diff"], &["lint"]] {
-        let fresh = rasp(root, None, args);
-        for run in ["first", "second"] {
-            assert_eq!(
-                rasp(root, Some(cache), args),
-                fresh,
-                "{args:?}, {step}, {run} run"
-            );
+    let compared = |args: &[&str]| {
+        let known = || ["first", "second"].map(|run| (run, rasp(root, Some(cache), args)));
+        let (fresh, known) = rayon::join(|| rasp(root, None, args), known);
+        for (run, known) in known {
+            assert_eq!(known, fresh, "{args:?}, {step}, {run} run");
         }
-        all.push_str(&fresh);
-    }
-    all
+        fresh
+    };
+    let fmt = || [&["fmt", "--check"][..], &["fmt", "--diff"]].map(compared);
+    let (fmt, lint) = rayon::join(fmt, || compared(&["lint"]));
+    fmt.concat() + &lint
 }
 
 #[test]

@@ -350,6 +350,18 @@ fn a_macro_gets_the_tokens_that_were_written() {
 }
 
 #[test]
+fn an_empty_comment_in_a_chain_is_kept() {
+    for options in ["", "use_try_shorthand = true\n"] {
+        let config = Config::from_toml(options, None, Channel::Stable).unwrap();
+        let chain =
+            "fn f() {\n    a()\n        //\n        .b(1)\n        .c();\n    d(x, y);\n}\n";
+        assert_eq!(format(chain, &config).unwrap(), chain, "{options}");
+        let untidy = chain.replace("d(x, y)", "d( x,y )");
+        assert_eq!(format(&untidy, &config).unwrap(), chain, "{options}");
+    }
+}
+
+#[test]
 fn a_try_that_would_bind_differently_is_refused() {
     let config =
         Config::from_toml("use_try_shorthand = true\n", Some("2015"), Channel::Stable).unwrap();
