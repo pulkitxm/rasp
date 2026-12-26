@@ -100,3 +100,20 @@ fn a_named_folder_follows_the_vulture_settings_of_the_current_one() {
         ]
     );
 }
+
+#[test]
+fn installed_packages_are_not_part_of_a_project() {
+    assert_eq!(
+        findings(
+            &[
+                PROJECT,
+                ("a.py", "import os\n"),
+                (".venv/pyvenv.cfg", "home = /usr/bin\n"),
+                (".venv/lib/python3.14/site-packages/b.py", "import os\n"),
+                ("web/node_modules/node-gyp/c.py", "import os\n"),
+            ],
+            &[]
+        ),
+        ["a.py:1 unused import 'os'"]
+    );
+}

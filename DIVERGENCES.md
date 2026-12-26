@@ -2489,6 +2489,13 @@ and leaves the dependency checks out. Test: `tests/deadcode_deptry.rs`.
 deptry also skips notebook cells whose `source` is one string instead of a list
 of lines. rasp reads both forms.
 
+## Python: installed packages are not searched for dead code
+
+vulture 2.16 reads every `.py` file below the folder, also those of a virtualenv
+and of `node_modules`. Nobody can remove what is unused there, and a name that a
+package uses hides the same name in the project. rasp leaves both out. Test:
+`tests/deadcode_python.rs`.
+
 ## Markdown: a pipe after two backslashes stays in its cell
 
 GitHub and markdown-it read a `|` after any backslash as part of the cell. Prettier counts the backslashes, so it splits the cell at `\\|` and puts spaces there. On GitHub the text then moves to the next column and the last cell of the row is cut off.

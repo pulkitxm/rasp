@@ -1071,6 +1071,11 @@ fn or_named(
         .ok()
 }
 
+fn holds_installed_packages(entry: &ignore::DirEntry) -> bool {
+    entry.file_type().is_some_and(|kind| kind.is_dir())
+        && (entry.file_name() == "node_modules" || crate::engine::is_virtualenv(entry.path()))
+}
+
 fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for path in paths {
@@ -1079,6 +1084,7 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
         } else if path.is_dir() {
             let walker = ignore::WalkBuilder::new(path)
                 .standard_filters(false)
+                .filter_entry(|entry| entry.depth() == 0 || !holds_installed_packages(entry))
                 .build();
             let mut found: Vec<PathBuf> = walker
                 .filter_map(|entry| or_named(entry, paths))
