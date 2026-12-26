@@ -6,7 +6,7 @@ use crate::ast::Node;
 use crate::comment_config::CommentConfig;
 use crate::config::{Config, CopConfig};
 use crate::cover::Cover;
-use crate::file::{Comment, SourceFile};
+use crate::file::SourceFile;
 use crate::kind::Kind;
 use crate::rewriter::{Corrector, Ranged};
 use crate::source::Range;
