@@ -82,7 +82,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`i18n_check`",
-                "Checks every locale against the source locale, as [`rasp i18n check`](/docs/commands/i18n/) does, and returns diagnostics plus completion per locale.",
+                "Checks every locale against the source locale, as [`rasp i18n check`](/docs/commands/i18n/) does, and returns diagnostics, how many were left out, and completion per locale.",
                 "`locales` (array), `usage` (boolean, default `true`: scan code for used and unused keys)",
               ],
               [

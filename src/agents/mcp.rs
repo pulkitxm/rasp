@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{audit, changed_files, check, commands, context, local_ci};
 use crate::config;
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
@@ -249,12 +249,13 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "diagnostics": { "type": "array", "items": diagnostic_schema() },
+                    "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; `locales` counts them per locale" },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
                     "locales": { "type": "array", "items": { "type": "object" } },
                     "failed": failed_schema("What could not be read, so it was not checked")
                 },
-                "required": ["diagnostics", "errors", "warnings", "locales", "failed"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "locales", "failed"]
             },
             "annotations": read_only()
         },
@@ -512,13 +513,7 @@ fn tool_check(args: &Value) -> ToolResult {
         None
     };
     let outcome = check(&root, paths, only, false).map_err(|e| fail(&e))?;
-    let found = outcome
-        .diagnostics
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| fail(&anyhow!(e)))?;
-    let (diagnostics, omitted) = limited(found);
+    let (diagnostics, omitted) = limited(as_found(&outcome.diagnostics)?);
     let skipped = as_json(&outcome.skipped);
     let left_out = left_out(&root);
     Ok(json!({
@@ -538,6 +533,14 @@ pub(super) const LEFT_OUT: &str = "Folders that were left out by default, some o
 fn left_out(root: &Path) -> Vec<Value> {
     let (folders, _) = crate::left_out::wholly_and_partly(root);
     limited(folders.into_iter().map(Value::String).collect()).0
+}
+
+fn as_found(diagnostics: &[Diagnostic]) -> Result<Vec<Value>, ToolError> {
+    diagnostics
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| fail(&anyhow!(e)))
 }
 
 fn as_json(skipped: &[crate::skipped::Skipped]) -> Vec<Value> {
@@ -670,8 +673,10 @@ fn tool_i18n_check(args: &Value) -> ToolResult {
         Some(_) => bool_arg(args, "usage")?,
     };
     let report = i18n::check::run(&root, &config, usage).map_err(|e| fail(&e))?;
+    let (diagnostics, omitted) = limited(as_found(&report.outcome.diagnostics)?);
     Ok(json!({
-        "diagnostics": report.outcome.diagnostics,
+        "diagnostics": diagnostics,
+        "omitted": omitted,
         "errors": report.outcome.count(Severity::Error),
         "warnings": report.outcome.count(Severity::Warn),
         "locales": report.stats,

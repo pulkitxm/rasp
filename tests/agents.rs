@@ -2195,3 +2195,27 @@ fn a_codex_config_keeps_its_windows_line_endings() {
         );
     }
 }
+
+#[test]
+fn many_missing_translations_are_counted_and_not_all_listed() {
+    let dir = git_repo();
+    let texts = (0..3000).map(|n| (format!("key_{n}"), json!("text")));
+    let source = Value::Object(texts.collect()).to_string();
+    write_files(
+        dir.path(),
+        &[
+            ("rasp.toml", "[i18n]\npaths = [\"{locale}.json\"]\n"),
+            ("en.json", &source),
+            ("de.json", "{}"),
+        ],
+    );
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "i18n_check", "arguments": { "usage": false } } });
+    let output = rasp(dir.path(), &["mcp"], &request.to_string());
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = &reply["result"]["structuredContent"];
+    let listed = found["diagnostics"].as_array().unwrap().len();
+    assert_eq!(found["errors"], 3000, "{listed} listed");
+    assert_eq!(found["omitted"], 3000 - listed, "{listed} listed");
+    assert_eq!(found["locales"][0]["missing"], 3000, "{listed} listed");
+    assert!(output.stdout.len() < 200_000, "{}", output.stdout.len());
+}
