@@ -619,6 +619,10 @@ fn read(mut child: ProcessTree, cancelled: &AtomicBool) -> std::io::Result<Optio
     }))
 }
 
+#[cfg_attr(
+    not(unix),
+    expect(clippy::unnecessary_wraps, reason = "it can fail on Unix")
+)]
 pub(crate) fn end(child: &mut ProcessTree) -> std::io::Result<()> {
     #[cfg(unix)]
     if let Ok(pid) = i32::try_from(child.id()).map(nix::unistd::Pid::from_raw) {
