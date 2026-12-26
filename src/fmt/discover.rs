@@ -1120,7 +1120,7 @@ fn root_biome(dir: &Path) -> Option<PathBuf> {
 
 fn own_settings(path: &Path) -> Value {
     let text = crate::engine::read_text(path).ok();
-    text.and_then(|text| json5::from_str(&text).ok())
+    text.and_then(|text| crate::deep_json::from_str(&text).ok())
         .unwrap_or_default()
 }
 
