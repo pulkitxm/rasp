@@ -449,10 +449,16 @@ fn a_file_does_not_pay_for_the_scripts_of_another() {
             );
             project.lint(&shellcheck, &[])
         };
-        let (_, run) = time_limit::enough(8, run, |run, _| run.stderr.contains("b/Dockerfile"));
-        assert_eq!(run.code, Some(2), "{}", run.stderr);
-        assert!(run.stderr.contains("a/Dockerfile"), "{}", run.stderr);
-        assert!(!run.stderr.contains("b/Dockerfile"), "{}", run.stderr);
+        let mut ended = run(1);
+        for half in [2, 4, 8] {
+            if !ended.stderr.contains("b/Dockerfile") {
+                break;
+            }
+            ended = run(half);
+        }
+        assert_eq!(ended.code, Some(2), "{}", ended.stderr);
+        assert!(ended.stderr.contains("a/Dockerfile"), "{}", ended.stderr);
+        assert!(!ended.stderr.contains("b/Dockerfile"), "{}", ended.stderr);
     }
 }
 
