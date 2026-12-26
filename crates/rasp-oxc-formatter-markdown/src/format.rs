@@ -14,6 +14,7 @@ use oxc_markdown_parser::{
 use crate::{
     attribute_lines::{as_liquid, attribute_lines, keep_blocks_whole, liquid_starts},
     context::MarkdownFormatContext,
+    directive_indents::without_directive_indents,
     math_labels::{close_math, math_labels, without_labels},
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
@@ -271,6 +272,10 @@ fn parse_root<'a>(
         return Err(OxcDiagnostic::error(format!(
             "Directives are nested more than {MAX_NESTED_DIRECTIVES} levels deep, too deep to format"
         )));
+    }
+    if let Some(moved) = without_directive_indents(&ret.root, source) {
+        source = allocator.alloc_str(&moved);
+        ret = parse_source(allocator, source);
     }
     if parts_python_blocks && let Some(parted) = part_python_blocks(&ret.root, source) {
         source = allocator.alloc_str(&parted);

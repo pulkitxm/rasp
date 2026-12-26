@@ -122,7 +122,7 @@ fn containers_reached(before: &str, containers: &[Container]) -> Option<usize> {
 fn content_column(item: &ListItem<'_>, source: &str) -> usize {
     let marker = item.marker.start as usize;
     let line = source[..marker].rfind('\n').map_or(0, |at| at + 1);
-    item.marker.end as usize - line + usize::from(item.padding)
+    item.marker.end as usize - line + usize::from(item.padding.max(1))
 }
 
 pub fn visit<'b, 'a>(
