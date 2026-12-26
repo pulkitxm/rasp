@@ -11,10 +11,11 @@ In the order of the merges, each as one merge commit:
 3. `refused-resources` b54f7ea94 (#987)
 4. `watch-wake-ups` 145d85f70 (#988)
 5. `watch-late-events` 103d40e1c
-6. `main` 2a970346e (#982) and later 0f7815811 (#1007), two squash commits. The first has exactly the content of `train-ci-parts` 4773365a8, the second exactly that of `land-64` f707c7a46 (same tree). Both were in here already, so these merges change no file, and `git diff origin/main...land-65` shows only what this batch adds.
+6. `main` 2a970346e (#982) and later 0f7815811 (#1007), two squash commits (ca7944cbe follows below). The first has exactly the content of `train-ci-parts` 4773365a8, the second exactly that of `land-64` f707c7a46 (same tree). Both were in here already, so these merges change no file.
 7. `cache-honest` 259c9552c. Its base f9594ca8e reached main with #982, so the merge took f9594ca8e as the common base: only the 16 commits of the branch count, and 6 files conflicted.
 8. `rare-failures` 1a38d585a (only tests)
-9. The fixes of this session, named under "Faults".
+9. `main` ca7944cbe (#1017). Three files conflicted: `src/deadcode/python/mod.rs`, `src/hooks/run.rs`, `src/workspaces/mod.rs`. The new code of #1017 follows the rules below too: its walk past installed packages is the common walk, the scripts that a hook runs in parts start their readers through `child::beside`, and the look for LFS pointers waits for a free file.
+10. The fixes of this session, named under "Faults".
 
 Not in it, because it was not finished (only a `wip-` branch): `steady-tests`.
 
@@ -75,19 +76,20 @@ Tests for 11 and 12: `deep_folders_are_searched_in_full_when_few_files_may_be_op
 | REFUSED.md | no abort, panic, hang or silent wrong answer without threads or memory | `tests/refused_threads.rs`; sweeps with the release build over 28 commands: `ulimit -v` 112 to 352 MiB, `ulimit -u` 3 to 29 as a normal user, a stack that no thread can get, `ulimit -n` |
 | WATCH.md (both) | no work stays behind when the loop sleeps; late, merged and lost events end in what fresh runs find | `tests/watch`, the explorer and the simulator, see "Checks" |
 | CACHE.md | no result is kept when an input was another one for a while | `tests/cache_honest`, `tests/ci_record.rs`, `tests/ci.rs`, units of `src/cache` and `src/pipeline` |
+| RARE.md | the four finds stay repaired | `no_command_loses_a_file_when_few_files_may_be_open` (with two paths), `heredocs_without_an_end_are_read_quickly`, `a_project_moved_away_and_replaced_is_not_answered_for_the_old_one`, `an_editor_that_saves_all_the_time_never_loses_its_last_text`, 30 times idle and 30 times busy |
 | land-59, land-64 | killed Rust fixes, truthful counts, configs followed | `tests/rust_killed_fix.rs`, `tests/lint_fix_report.rs` and the whole workspace |
 
 What the sweeps show besides right answers and named refusals: with 112 MiB no command starts (nor does `rasp --version` of main); `files -x`, `run` and `ci` with 8 to 12 open files end with 1 and the reason, as on main; with 25 processes the separate program `mago` panics, which rasp reports with exit 2 and an untouched file.
 
 ## Test names
 
-The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resources`, `watch-wake-ups`, `watch-late-events` and `cache-honest` were compared with this branch: none is missing, none is newly ignored. The bodies were compared as well. The ones that differ from every side were changed because a function got another name or signature in the merge, and check at least what they checked before.
+The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resources`, `watch-wake-ups`, `watch-late-events`, `cache-honest` and `rare-failures` were compared with this branch: none is missing, none is newly ignored (11,319 here, 11,192 on `main`). The bodies were compared as well. The ones that differ from every side were changed because a function got another name or signature in the merge, and check at least what they checked before.
 
 ## Every test that ever failed, and why
 
 - `a_file_that_waits_is_fixed_after_the_project_root_moved`: fault 1.
 - `a_file_that_was_saved_during_a_long_run_is_recent`: its set-up lacked a field that the other side had added (`opened`).
-- The new tests of the faults 3 to 7, before their fixes, as intended.
+- The new tests of the faults 3 to 7, 11 and 12, before their fixes, as intended.
 - `a_pool_of_its_own_does_not_hide_that_other_threads_have_no_workers` (new here): it took memory away while the thread of its own pool was still starting, so the thread could not set up its signal stack. It waits for that thread now. 300 of 300 idle, 300 of 300 busy after that.
 - `a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it` (from refused-resources): once in the busy rounds. When the daemon first looks at files that are younger than 200 ms, it names them as "maybe changed" to every caller until it looks again, and the caller checks them itself. That is right, but this test forbids the caller its threads. With files made young on purpose it failed 2 of 112 times. The test waited 2.2 s after the daemon's first look, now it waits before it: 80 of 80 on busy cores. No check was changed.
 - Known on main, not from here: `startup.rs::the_fast_commands_do_not_load_the_formatters_and_the_linters` can fail right after a build on a busy machine.
@@ -101,6 +103,7 @@ These come with the branches, their reports explain them:
 - Without file events (macOS, Windows, inotify refused) only times tell that a file was another one for a while.
 - `rasp watch`: after lost events a new file is checked but not fixed until its next save, since watch cannot tell a save from a file that is no longer ignored. A move in the few milliseconds before a child reads a file cannot be seen.
 - Below about 120 MiB of address space the release build does not start.
+- From RARE.md, on a very slow disk and still so: `a_burst_of_writes_is_one_or_two_runs` and `the_scripts_of_one_file_share_a_time_limit`. Neither failed here.
 - Two or three merge points are worth a look when another batch touches them: `src/engine/walk.rs`, `src/watch/mod.rs`, `crates/rasp-write/src/lib.rs`, `src/tools/rust/unconfirmed.rs`.
 
 ## What could not be done here
