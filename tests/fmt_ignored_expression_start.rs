@@ -287,3 +287,11 @@ fn a_statement_that_starts_with_a_type_cast_is_no_call_of_the_line_above() {
         assert_eq!(format_without_semicolons("a.js", formatted), formatted);
     }
 }
+
+#[test]
+fn a_computed_accessor_needs_no_semicolon_in_front_of_it() {
+    let formatted = "class A {\n  x = 1\n  @a accessor [y] = 2\n  accessor [z] = 3\n  accessor w;\n  [v] = 4\n}\n";
+    let source = "class A {\n  x = 1;\n  @a accessor [y] = 2;\n  accessor [z] = 3;\n  accessor w;\n  [v] = 4;\n}\n";
+    assert_eq!(format_without_semicolons("a.ts", source), formatted);
+    assert_eq!(format_without_semicolons("a.ts", formatted), formatted);
+}
