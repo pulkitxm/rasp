@@ -506,7 +506,8 @@ const S = {
     </dt>
     <dd>
       The source locale. Default: detected as described above, then{" "}
-      <code>en</code>.
+      <code>en</code>. A locale that no file has is an error, here and in{" "}
+      <code>locales</code>.
     </dd>
     <dt>
       <code>locales</code>
@@ -532,7 +533,7 @@ const S = {
       <code>key-separator</code>
     </dt>
     <dd>
-      How nested keys are joined. Default: <code>.</code>.
+      How nested keys are joined. It may not be empty. Default: <code>.</code>.
     </dd>
     <dt>
       <code>allow-untranslated</code>

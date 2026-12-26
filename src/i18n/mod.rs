@@ -88,10 +88,10 @@ pub(crate) struct SplitArgs {
     pub(crate) by: split::By,
     #[arg(
         long,
-        default_value_t = 1,
+        default_value = "1",
         help = "How many leading key segments name a namespace"
     )]
-    pub(crate) depth: usize,
+    pub(crate) depth: std::num::NonZeroUsize,
     #[arg(
         long,
         help = "Directory for the namespace files, defaults to a folder named after the file"
@@ -165,7 +165,7 @@ pub(crate) struct TranslateArgs {
     #[arg(long, short, help = "Run without prompts, for CI")]
     pub(crate) yes: bool,
     #[arg(long, help = "Keys per agent call")]
-    pub(crate) batch_size: Option<usize>,
+    pub(crate) batch_size: Option<std::num::NonZeroUsize>,
     #[arg(long, help = "List the agents found on PATH and exit")]
     pub(crate) list_agents: bool,
     #[arg(long, help = "Print the result as JSON")]
@@ -211,6 +211,18 @@ pub(crate) fn context(config_path: Option<&Path>) -> Result<Context> {
     let cwd = std::env::current_dir()?.canonicalize()?;
     let loaded = crate::config::load(&cwd, config_path)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
+    let agents = &loaded.config.i18n.translate.agents;
+    if let Some((name, _)) = agents.iter().find(|(_, agent)| agent.command.is_empty()) {
+        anyhow::bail!("[i18n.translate.agents.{name}] has an empty `command`");
+    }
+    let i18n = &loaded.config.i18n;
+    if i18n.key_separator.as_deref() == Some("") {
+        anyhow::bail!("`key-separator` in [i18n] may not be empty");
+    }
+    let names = i18n.usage.functions.iter().chain(&i18n.extract.attributes);
+    if names.into_iter().any(|name| name.trim().is_empty()) {
+        anyhow::bail!("[i18n.usage] functions and [i18n.extract] attributes may not be empty");
+    }
     Ok(Context {
         root,
         config: loaded.config,
@@ -229,7 +241,7 @@ pub(crate) fn command(command: I18nCommand) -> Result<ExitCode> {
 
 fn default_format(format: Option<Format>) -> Format {
     format.unwrap_or_else(|| {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             Format::Github
         } else {
             Format::Pretty
@@ -380,6 +392,7 @@ pub(crate) fn source_catalog(
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();
     let bundles = check::load(&project, &config.i18n, &mut errors);
+    check::refuse_unknown_locales(root, config, &bundles)?;
     for bundle in &bundles {
         if !bundle.bundle.kind.key_based() {
             continue;
@@ -469,6 +482,15 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
         .iter()
         .map(|p| regex::Regex::new(p).with_context(|| format!("bad ignore-text pattern `{p}`")))
         .collect::<Result<Vec<_>>>()?;
+    let function = args
+        .function
+        .as_deref()
+        .or(i18n.extract.function.as_deref());
+    if let Some(name) = function
+        && !is_a_name(name)
+    {
+        anyhow::bail!("`{name}` is not the name of a translation function");
+    }
     let options = extract::Options {
         attributes,
         ignore,
@@ -478,10 +500,7 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
             .or(i18n.key_style)
             .unwrap_or(config::KeyStyle::Camel),
         separator,
-        function: args
-            .function
-            .as_deref()
-            .or(i18n.extract.function.as_deref()),
+        function,
         writes: args.write,
     };
     let plan = extract::plan(&files, &existing, &options)?;
@@ -666,7 +685,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
         };
         let groups = |key: &str| -> Option<String> {
             match args.by {
-                split::By::Prefix => split::prefix_group(key, &separator, args.depth),
+                split::By::Prefix => split::prefix_group(key, &separator, args.depth.get()),
                 split::By::Route => Some(
                     mapping
                         .get(key)
@@ -768,11 +787,41 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn is_a_name(text: &str) -> bool {
+    let mut letters = text.chars();
+    let is_letter = |letter: char| letter.is_alphabetic() || matches!(letter, '_' | '$');
+    letters.next().is_some_and(is_letter)
+        && letters.all(|letter| is_letter(letter) || letter.is_numeric())
+}
+
+fn agent_named(name: &str, found: &[translate::Agent]) -> Result<translate::Agent> {
+    if let Some(agent) = found.iter().find(|agent| agent.name == name) {
+        return Ok(agent.clone());
+    }
+    let program = translate::find_on_path(name)
+        .ok_or_else(|| anyhow::anyhow!("agent `{name}` is not installed or configured"))?;
+    Ok(translate::Agent {
+        name: name.to_owned(),
+        program,
+        args: Vec::new(),
+        stdin: true,
+    })
+}
+
+fn has_key(bundles: &[LoadedBundle], keys: &globset::GlobSet) -> bool {
+    let namespaces = bundles.iter().flat_map(|bundle| bundle.locales.values());
+    namespaces.flatten().any(|(namespace, found)| {
+        found.entries.keys().any(|key| {
+            keys.is_match(format!("/{key}")) || keys.is_match(format!("/{namespace}:{key}"))
+        })
+    })
+}
+
 fn interactive() -> bool {
     use std::io::IsTerminal;
     std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
-        && std::env::var_os("CI").is_none()
+        && !crate::variables::is_on("CI")
 }
 
 #[expect(
@@ -805,6 +854,12 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
         }
         return Ok(ExitCode::SUCCESS);
     }
+    if let Some(name) = &args.agent {
+        drop(agent_named(name, &found_agents)?);
+    }
+    if let Some(file) = args.apply.as_ref().filter(|file| !file.exists()) {
+        anyhow::bail!("cannot read {}: it does not exist", file.display());
+    }
     let report = check::run(&ctx.root, &ctx.config, false)?;
     let scope = translate::Scope {
         untranslated: args.include_untranslated,
@@ -819,6 +874,9 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                 .map(|k| format!("/{k}"))
                 .collect::<Vec<_>>(),
         )?;
+        if !has_key(&report.bundles, &keys) {
+            anyhow::bail!("no key matches --key {}", args.keys.join(", "));
+        }
         items.retain(|i| {
             keys.is_match(format!("/{}", i.key)) || keys.is_match(format!("/{}", i.id))
         });
@@ -921,7 +979,10 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
         || "the source locale".to_owned(),
         |b| LoadedBundle::display_locale(&b.source),
     );
-    let size = args.batch_size.or(i18n.translate.batch_size).unwrap_or(150);
+    let size = args
+        .batch_size
+        .or(i18n.translate.batch_size)
+        .map_or(150, std::num::NonZero::get);
     if args.print_prompt {
         for batch in translate::batches(&items, size) {
             out.write_all(
@@ -956,19 +1017,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                 }
             );
         };
-        let agent = found_agents
-            .iter()
-            .find(|a| a.name == name)
-            .cloned()
-            .or_else(|| {
-                translate::find_on_path(&name).map(|program| translate::Agent {
-                    name: name.clone(),
-                    program,
-                    args: Vec::new(),
-                    stdin: true,
-                })
-            })
-            .ok_or_else(|| anyhow::anyhow!("agent `{name}` is not installed or configured"))?;
+        let agent = agent_named(&name, &found_agents)?;
         let mut total = translate::Applied::default();
         let batches = translate::batches(&items, size);
         let count = batches.len();

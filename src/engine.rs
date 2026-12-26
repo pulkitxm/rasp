@@ -27,7 +27,7 @@ pub(crate) use crate::jvm_package::is_jvm_package;
 use crate::keep::Change;
 use crate::lang::Lang;
 use crate::lsp::details::Detail;
-use crate::rules::{self, CATALOG, FileCtx, Options};
+use crate::rules::{self, CATALOG, CUSTOM, FileCtx, Options};
 use crate::skipped::Skipped;
 use crate::tools::FixFailure;
 use crate::write::Linked;
@@ -322,6 +322,7 @@ impl Outcome {
 #[derive(Debug)]
 struct CustomCompiled {
     id: String,
+    reported: String,
     regex: Regex,
     message: String,
     files: Option<GlobSet>,
@@ -396,10 +397,16 @@ impl Plan {
         let custom = config
             .custom
             .iter()
-            .filter(|c| rule_filter.is_empty() || rule_filter.contains(&c.id))
+            .filter(|c| {
+                rule_filter.is_empty()
+                    || rule_filter
+                        .iter()
+                        .any(|rule| rules::names_custom(rule, &c.id))
+            })
             .map(|c| {
                 Ok(CustomCompiled {
                     id: c.id.clone(),
+                    reported: format!("{CUSTOM}{}", c.id),
                     regex: Regex::new(&c.pattern)?,
                     message: c.message.clone(),
                     files: if c.files.is_empty() {
@@ -408,7 +415,7 @@ impl Plan {
                         Some(config::globset(&c.files)?)
                     },
                     level: config
-                        .setting(&c.id)
+                        .custom_setting(&c.id)
                         .and_then(RuleSetting::level)
                         .unwrap_or(c.level),
                     replace: c.replace.clone(),
@@ -652,6 +659,19 @@ impl FilePlan<'_> {
             .rev()
             .find_map(|(_, o)| o.rules.get(rule).copied())
             .unwrap_or(base)
+    }
+
+    fn custom_level(&self, custom: &CustomCompiled) -> Severity {
+        self.overrides
+            .iter()
+            .rev()
+            .find_map(|(_, o)| {
+                o.rules
+                    .get(&custom.reported)
+                    .or_else(|| o.rules.get(&custom.id))
+            })
+            .copied()
+            .unwrap_or(custom.level)
     }
 
     fn level(&self, rule: &str) -> Severity {
@@ -1727,6 +1747,19 @@ pub(crate) struct Planned<'a> {
     pub(crate) results: ResultCache,
 }
 
+fn refuse_rules_of_others(rule_filter: &[String], custom: &[&str]) -> Result<()> {
+    let runs = |rule: &String| {
+        rules::meta(rule).is_some() || custom.iter().any(|id| rules::names_custom(rule, id))
+    };
+    if let Some(rule) = rule_filter.first()
+        && !rule_filter.iter().any(runs)
+    {
+        let owner = if rule == "typos" { "spell" } else { "lint" };
+        anyhow::bail!("`rasp check` does not run rule `{rule}`; `rasp {owner}` reports it");
+    }
+    Ok(())
+}
+
 pub(crate) fn scopes<'a>(
     request: &Request<'_>,
     groups: &'a [Group],
@@ -1740,6 +1773,9 @@ pub(crate) fn scopes<'a>(
         .flat_map(|home| home.config.custom.iter().map(|custom| custom.id.as_str()))
         .collect();
     rules::check_ids(&request.rule_filter, "", &custom_ids)?;
+    if tool == "check" {
+        refuse_rules_of_others(&request.rule_filter, &custom_ids)?;
+    }
     groups
         .iter()
         .map(|group| {
@@ -1928,8 +1964,6 @@ fn examined<'a>(scopes: &'a [Planned<'_>]) -> impl Iterator<Item = &'a Path> {
 }
 
 type Hit = (String, Severity, Finding);
-
-const CUSTOM: &str = "custom/";
 
 struct Held {
     fixed: FileResult,
@@ -2372,7 +2406,7 @@ impl FilePlan<'_> {
                 },
                 |set| !set.is_match(rel),
             );
-            !is_skipped && self.overridden(&custom.id, custom.level) != Severity::Off
+            !is_skipped && self.custom_level(custom) != Severity::Off
         })
     }
 
@@ -2382,7 +2416,7 @@ impl FilePlan<'_> {
         rel: &str,
         text: &'t str,
     ) -> Vec<Hit> {
-        let level = self.overridden(&custom.id, custom.level);
+        let level = self.custom_level(custom);
         let found = custom.regex.find_iter(text).map(move |found| {
             let mut finding = Finding::new(found.start(), found.end(), custom.message.clone());
             if let Some(replace) = &custom.replace {
@@ -2392,7 +2426,7 @@ impl FilePlan<'_> {
                     .into_owned();
                 finding = finding.with_fix(replacement);
             }
-            (format!("{CUSTOM}{}", custom.id), level, finding)
+            (custom.reported.clone(), level, finding)
         });
         self.guarded(rel, text, found.collect())
     }
@@ -2478,8 +2512,70 @@ fn apply_counted(text: &str, mut edits: Vec<Fix>) -> Option<(String, usize)> {
 #[derive(Debug)]
 struct Suppression {
     line: usize,
+    is_everything: bool,
     rules: Vec<String>,
     names: Vec<Range<usize>>,
+}
+
+const COMMENT_ENDS: [&str; 17] = [
+    "*/", "-->", "--%>", "%>", "%}", "#}", "}}", "--]]", "]]", "*)", "-}", "|#", "#>", "=#", "*@",
+    "*#", "*}",
+];
+
+const ENCLOSING_ENDS: [char; 7] = ['"', '\'', '`', ')', ']', '}', '>'];
+
+fn before_the_comment_ends(word: &str) -> &str {
+    let end = COMMENT_ENDS.iter().filter_map(|end| word.find(end)).min();
+    end.and_then(|end| word.get(..end)).unwrap_or(word)
+}
+
+fn belongs_to_a_name(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn starts_a_reason(word: &str) -> bool {
+    word.strip_prefix("--")
+        .is_some_and(|rest| !rest.starts_with(belongs_to_a_name))
+}
+
+struct Named<'t> {
+    words: Vec<(usize, &'t str)>,
+    is_everything: bool,
+}
+
+fn named_rules(tail: &str, start: usize) -> Named<'_> {
+    let separates = |c: char| c.is_whitespace() || c == ',';
+    let after_colon = tail.strip_prefix(':').unwrap_or(tail);
+    let mut next = start + tail.len() - after_colon.len();
+    let mut words: Vec<(usize, &str)> = Vec::new();
+    let mut is_everything = true;
+    for piece in after_colon.split_inclusive(separates) {
+        let at = next;
+        next += piece.len();
+        let word = piece.trim_end_matches(separates);
+        if starts_a_reason(word) {
+            break;
+        }
+        let shown = before_the_comment_ends(word);
+        let name = shown.split(ENCLOSING_ENDS).next().unwrap_or(shown);
+        if name.is_empty() {
+            is_everything &= !shown.contains(belongs_to_a_name);
+        } else if name != "\\" {
+            is_everything = false;
+            for form in [name, shown, word] {
+                if words.last() != Some(&(at, form)) {
+                    words.push((at, form));
+                }
+            }
+        }
+        if shown != word || word.starts_with("--") {
+            break;
+        }
+    }
+    Named {
+        words,
+        is_everything,
+    }
 }
 
 fn suppressions(text: &str, index: &LineIndex) -> Vec<Suppression> {
@@ -2490,32 +2586,19 @@ fn suppressions(text: &str, index: &LineIndex) -> Vec<Suppression> {
         let (next_line, rest) = rest
             .strip_prefix("-next-line")
             .map_or((false, rest), |r| (true, r));
-        let tail = rest.lines().next().unwrap_or("");
-        let separates = |c: char| c.is_whitespace() || c == ',';
-        let mut next = text.len() - rest.len();
-        let words: Vec<(usize, &str)> = tail
-            .split_inclusive(separates)
-            .map(|piece| {
-                let start = next;
-                next += piece.len();
-                (start, piece.trim_end_matches(separates))
-            })
-            .take_while(|(_, word)| {
-                !word.starts_with("--") && !word.starts_with("*/") && !word.starts_with("-->")
-            })
-            .filter(|(_, word)| {
-                !word.is_empty()
-                    && word
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '/')
-            })
-            .collect();
+        let named = named_rules(rest.lines().next().unwrap_or(""), text.len() - rest.len());
         found.push(Suppression {
             line: if next_line { line + 1 } else { line },
-            rules: words.iter().map(|(_, word)| (*word).to_owned()).collect(),
-            names: words
+            is_everything: named.is_everything,
+            rules: named
+                .words
                 .iter()
-                .filter(|(_, word)| word.starts_with("custom/") || rules::meta(word).is_some())
+                .map(|(_, word)| (*word).to_owned())
+                .collect(),
+            names: named
+                .words
+                .iter()
+                .filter(|(_, word)| word.starts_with(CUSTOM) || rules::meta(word).is_some())
                 .map(|(start, word)| *start..start + word.len())
                 .collect(),
         });
@@ -2545,7 +2628,7 @@ fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool 
         .iter()
         .skip(first)
         .take_while(|s| s.line == line)
-        .any(|s| s.rules.is_empty() || s.rules.iter().any(|r| r == rule))
+        .any(|s| s.is_everything || s.rules.iter().any(|r| r == rule))
 }
 
 pub(crate) const LOCKFILE_CONFLICT: &str = "lockfile-conflict";

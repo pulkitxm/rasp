@@ -27,8 +27,8 @@ pub(super) fn dart() -> Option<&'static PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
-            if let Some(path) = std::env::var_os("RASP_DART") {
-                return Some(PathBuf::from(path));
+            if let Some(path) = crate::variables::path("RASP_DART") {
+                return Some(path);
             }
             let names: &[&str] = if cfg!(windows) {
                 &["dart.exe", "dart.bat"]
