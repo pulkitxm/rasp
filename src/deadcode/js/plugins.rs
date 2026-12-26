@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use serde::Deserialize;
 use serde_json::Value as Json;
@@ -18,6 +18,8 @@ pub(crate) struct Plugin {
     pub(crate) files: Vec<PathBuf>,
     #[serde(default)]
     enablers: Vec<String>,
+    #[serde(skip)]
+    enabling: Arc<[regex::Regex]>,
     #[serde(default)]
     custom: bool,
     #[serde(default)]
@@ -115,6 +117,12 @@ static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
     map.into_iter()
         .map(|(name, mut plugin)| {
             plugin.name = name;
+            plugin.enabling = plugin
+                .enablers
+                .iter()
+                .filter_map(|enabler| enabler.strip_prefix('/')?.strip_suffix('/'))
+                .filter_map(|body| regex::Regex::new(body).ok())
+                .collect();
             plugin
         })
         .collect()
@@ -131,15 +139,12 @@ pub(crate) fn is_known(name: &str) -> bool {
     PLUGINS.iter().any(|plugin| plugin.name == name)
 }
 
-fn enabled_by(enabler: &str, deps: &BTreeSet<String>) -> bool {
-    if let Some(body) = enabler.strip_prefix('/').and_then(|e| e.strip_suffix('/')) {
-        let Ok(regex) = regex::Regex::new(body) else {
-            return false;
-        };
-        deps.iter().any(|d| regex.is_match(d))
-    } else {
-        deps.contains(enabler)
-    }
+fn enabled_by(plugin: &Plugin, deps: &BTreeSet<String>) -> bool {
+    plugin.enablers.iter().any(|name| deps.contains(name))
+        || plugin
+            .enabling
+            .iter()
+            .any(|regex| deps.iter().any(|name| regex.is_match(name)))
 }
 
 fn custom_enabled(
@@ -215,7 +220,7 @@ pub(crate) fn enabled(
                 if plugin.custom {
                     custom_enabled(&plugin.name, ws_dir, root_dir, deps, is_root)
                 } else {
-                    plugin.enablers.iter().any(|e| enabled_by(e, deps))
+                    enabled_by(plugin, deps)
                 }
             }
         };
@@ -243,4 +248,25 @@ pub(crate) fn enabled(
         out.push(plugin);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plugins_share_the_expressions_that_enable_them() {
+        let mut expressions = 0;
+        for plugin in PLUGINS.iter() {
+            let written = plugin
+                .enablers
+                .iter()
+                .filter(|name| name.starts_with('/') && name.ends_with('/'))
+                .count();
+            assert_eq!(plugin.enabling.len(), written, "{}", plugin.name);
+            assert!(Arc::ptr_eq(&plugin.enabling, &plugin.clone().enabling));
+            expressions += written;
+        }
+        assert!(expressions > 0, "some plugins are enabled by an expression");
+    }
 }

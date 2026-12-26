@@ -312,31 +312,49 @@ impl Links<'_> {
 fn links_below(start: &Path, vendored: bool) -> Vec<PathBuf> {
     let mut links = Vec::new();
     let mut folders = vec![start.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if (!kind.is_dir() && !kind.is_symlink())
-                || entry.file_name().as_encoded_bytes().starts_with(b".")
-            {
-                continue;
-            }
-            let path = entry.path();
-            if kind.is_symlink() {
-                if !(path.is_dir() && crate::engine::is_pruned_dir(start, &path, vendored)) {
-                    links.push(path);
-                }
-            } else if kind.is_dir() && !crate::engine::is_pruned_dir(start, &path, vendored) {
-                folders.push(path);
-            }
+    while !folders.is_empty() {
+        let found = crate::engine::spread(&folders, |folder| {
+            links_and_folders_in(folder, start, vendored)
+        });
+        folders.clear();
+        for (linked, below) in found {
+            links.extend(linked);
+            folders.extend(below);
         }
     }
     links.sort();
     links
+}
+
+fn links_and_folders_in(
+    folder: &Path,
+    start: &Path,
+    vendored: bool,
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut links = Vec::new();
+    let mut folders = Vec::new();
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return (links, folders);
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if (!kind.is_dir() && !kind.is_symlink())
+            || entry.file_name().as_encoded_bytes().starts_with(b".")
+        {
+            continue;
+        }
+        let path = entry.path();
+        if kind.is_symlink() {
+            if !(path.is_dir() && crate::engine::is_pruned_dir(start, &path, vendored)) {
+                links.push(path);
+            }
+        } else if kind.is_dir() && !crate::engine::is_pruned_dir(start, &path, vendored) {
+            folders.push(path);
+        }
+    }
+    (links, folders)
 }
 
 fn is_listed(start: &Path, path: &Path) -> bool {
@@ -351,6 +369,24 @@ fn is_listed(start: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_found_in_every_folder_and_come_sorted() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        for dir in ["a/deep/er", "b", ".hidden"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for name in ["z", "a/deep/er/x", "a/y", "b/w", ".hidden/v", ".u"] {
+            std::os::unix::fs::symlink("/nowhere", root.join(name)).unwrap();
+        }
+        let found: Vec<String> = links_below(root, false)
+            .iter()
+            .map(|path| crate::engine::relative(root, path))
+            .collect();
+        assert_eq!(found, ["a/deep/er/x", "a/y", "b/w", "z"]);
+    }
 
     #[test]
     fn options_are_sorted_by_what_they_do() {

@@ -233,7 +233,8 @@ fn shown(root: &Path, modules: &Modules) -> HashSet<String> {
             roots.push(module.dir.clone());
         }
     }
-    super::walk(&roots)
+    super::every_file(&roots)
+        .into_iter()
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())

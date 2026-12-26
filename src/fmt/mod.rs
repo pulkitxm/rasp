@@ -1185,8 +1185,21 @@ fn is_rust(path: &Path) -> bool {
     crate::tools::rust::is_rust(&path.to_string_lossy())
 }
 
-fn is_small_enough(path: &Path) -> bool {
-    !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+struct Weighed {
+    is_python: bool,
+    size: Option<u64>,
+}
+
+impl Weighed {
+    fn at(path: &Path) -> Self {
+        let is_python = crate::python::is_python(path);
+        let size = if is_python || is_rust(path) {
+            None
+        } else {
+            std::fs::metadata(path).ok().map(|meta| meta.len())
+        };
+        Self { is_python, size }
+    }
 }
 
 fn note_skipped_links(request: &Request<'_>, files: &[(PathBuf, String, Kind)]) -> Result<()> {
@@ -1211,7 +1224,7 @@ fn to_format(
     };
     let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
     let mut last_folder = crate::left_out::LastFolder::default();
-    let selected: Vec<PathBuf> = engine::flattened(groups)
+    let listed: Vec<PathBuf> = engine::flattened(groups)
         .into_iter()
         .filter(|path| {
             let ignored = resolver.ignored(path);
@@ -1223,15 +1236,20 @@ fn to_format(
             }
             !ignored
         })
-        .filter(|path| {
-            if !crate::python::is_python(path) {
-                return is_rust(path) || is_small_enough(path);
-            }
-            if last_folder.is_below_a_left_out_name(path) {
+        .collect();
+    let weighed = engine::spread(&listed, |path| Weighed::at(path));
+    let selected = listed
+        .into_iter()
+        .zip(weighed)
+        .filter(|(path, weighed)| {
+            if weighed.is_python && last_folder.is_below_a_left_out_name(path) {
                 crate::left_out::python_file(&starts, path);
             }
-            true
+            !weighed
+                .size
+                .is_some_and(|size| crate::skipped::too_large(path, size))
         })
+        .map(|(path, _)| path)
         .collect();
     let (selected, opted_out) = crate::tools::rustfmt::in_scope(selected);
     skipped.extend(
@@ -1702,7 +1720,10 @@ fn cached(
             format!(
                 "{kind:?}{}{}",
                 described(&settings.options),
-                mode.python_blocks.key(path)
+                match kind.group() {
+                    Group::Markdown => mode.python_blocks.key(path),
+                    _ => String::new(),
+                }
             )
             .as_bytes()
         )
