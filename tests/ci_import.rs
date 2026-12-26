@@ -3134,3 +3134,26 @@ fn the_check_of_the_gradle_wrapper_is_named() {
         "{said}"
     );
 }
+
+#[test]
+fn a_command_inside_an_option_or_behind_a_known_name_is_read() {
+    let dir = project(".");
+    let root = dir.path();
+    write(root, "bin/jest", "#!/bin/sh\ngit push\n");
+    write(root, "bin/mocha", "#!/bin/sh\necho ok\n");
+    let runs = [
+        "GIT_EXTERNAL_DIFF='git push' git diff",
+        "git -c core.pager='git push' log",
+        "tar cf /dev/null --checkpoint=1 --checkpoint-action=exec='git push' src",
+        "rg --pre 'git push' x",
+        "PATH=$PWD/bin:$PATH jest",
+        "curl --request=DELETE https://shop.example/a",
+        "curl -K asked.conf",
+        "PATH=$PWD/bin:$PATH mocha",
+        "curl --request=GET https://shop.example/a",
+        "rg --regexp 'git status' src",
+        "MODE='all of it' cargo test",
+    ];
+    let safe = runs.get(7..).unwrap();
+    assert_eq!(taken_over(root, &runs), safe);
+}
