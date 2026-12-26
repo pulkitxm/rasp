@@ -116,10 +116,12 @@ const REPORTING: &[&str] = &[
 ];
 
 pub(super) fn is_ready(uses: &str) -> bool {
-    matches!(
-        of(uses, &|_| None),
-        Action::Skip | Action::Tool(..) | Action::Prepare(..)
-    )
+    let is_of_the_project = uses.starts_with(['.', '$']);
+    !is_of_the_project
+        && matches!(
+            of(uses, &|_| None),
+            Action::Skip | Action::Tool(..) | Action::Prepare(..)
+        )
 }
 
 pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {

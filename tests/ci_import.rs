@@ -3168,3 +3168,17 @@ fn a_job_whose_checks_are_left_out_does_not_pass_by_showing_help() {
     assert!(said.contains("a / grove check: "), "{said}");
     assert!(!read(root, "rasp.toml").contains("--help"), "{said}");
 }
+
+#[test]
+fn an_action_of_the_project_that_a_condition_skips_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let action =
+        "runs:\n  using: composite\n  steps:\n    - run: cargo clippy\n      shell: bash\n";
+    write(root, ".github/actions/cache-keys/action.yml", action);
+    let steps = "      - uses: ./.github/actions/cache-keys\n        if: steps.a.outputs.b == 'c'\n      - uses: actions/cache@v4\n        if: steps.a.outputs.b == 'c'\n      - run: cargo test\n";
+    write(root, CI, &job(steps));
+    let said = ok(root, &["ci", "import"]);
+    assert!(said.contains("cache-keys: runs only if"), "{said}");
+    assert!(!said.contains("actions/cache@"), "{said}");
+}
