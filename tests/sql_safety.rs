@@ -1819,3 +1819,15 @@ fn a_file_is_formatted_with_an_execute_immediate_right_before_a_bracket() {
         assert!(result.contains("EXECUTE IMMEDIATE"), "{result}");
     }
 }
+
+#[test]
+fn a_filter_of_an_event_trigger_may_be_written_in_small_letters() {
+    let text = "CREATE EVENT TRIGGER a ON ddl_command_end\nWHEN tag IN ('DROP TABLE')\nEXECUTE FUNCTION b();\nSELECT a,b FROM c;\n";
+    for result in formatted("postgres", "layout, CP01", text) {
+        assert!(
+            result.contains("\nWHEN TAG IN ('DROP TABLE')\n"),
+            "{result}"
+        );
+        assert!(!result.contains("a,b"), "{result}");
+    }
+}

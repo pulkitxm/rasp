@@ -329,6 +329,7 @@ const KEYWORDS: &[&str] = &[
     "SECOND",
     "MILLENNIUM",
     "WK",
+    "TAG",
     "RUN",
     "CURRENT_DATE",
     "CURRENT_DATETIME",
