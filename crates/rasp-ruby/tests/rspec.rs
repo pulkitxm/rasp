@@ -185,7 +185,7 @@ fn corrections_that_change_the_program_are_not_applied() {
             "expect(foo.bar?(<<~X))\n  a\nX\n  .to be_truthy\n",
         ),
     ];
-    assert_reported_only("cops.yml", &cases);
+    assert_reported_only("every_plugin.yml", &cases);
 }
 
 #[test]
@@ -364,7 +364,7 @@ fn acronyms_are_read_from_the_inflections_of_rails() {
 fn a_correction_that_the_plugin_breaks_is_written_in_full() {
     let cases = [
         (
-            "cops.yml",
+            "every_plugin.yml",
             "HookArgument",
             "before(:each)do\n  é\nend\n",
             "before do\n  é\nend\n",

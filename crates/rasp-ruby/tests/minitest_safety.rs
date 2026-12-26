@@ -6,7 +6,7 @@ use rasp_ruby::runner::{Request, run};
 
 fn assert_reported_only(cases: &[(&str, &str)]) {
     let options = ConfigOptions {
-        config: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cops.yml")),
+        config: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/every_plugin.yml")),
         ..ConfigOptions::default()
     };
     let config = ConfigStore::new(Path::new("."), options, Environment::from_process())

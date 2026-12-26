@@ -73,6 +73,7 @@ fn offenses_and_corrections_of_each_cop_match_rubocop() {
     let cases = include_str!("cops.txt");
     assert!(cases.matches("\n@@ ").count() > 800);
     let mut failures = failures("cops.yml", cases);
+    failures.extend(self::failures("every_plugin.yml", cases));
     for plugin in [
         include_str!("minitest.txt"),
         include_str!("performance.txt"),
@@ -81,7 +82,7 @@ fn offenses_and_corrections_of_each_cop_match_rubocop() {
         include_str!("shopify.txt"),
         include_str!("standard.txt"),
     ] {
-        failures.extend(self::failures("cops.yml", plugin));
+        failures.extend(self::failures("every_plugin.yml", plugin));
     }
     failures.extend(self::failures("sorbet.yml", include_str!("sorbet.txt")));
     failures.extend(self::failures(
