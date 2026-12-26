@@ -53,3 +53,7 @@ Main brought its work on `rasp watch`, on process numbers and on runs with few o
 ## The seventh merge
 
 Main brought honest counts of fixes, safe recovery of a killed Rust fix, and settings that are followed everywhere. One list of exported names conflicted. `rasp check` and `rasp spell` now start their threads with the same function as the other commands, so they get the large stacks of this branch as well. Main tested a refused thread with a `RUST_MIN_STACK` larger than the memory. These threads choose their own stacks here, so that setting no longer stops the two commands and they give the right answer. The test for a refusal now uses a tight `ulimit -v`, where both still name the threads and exit with 2.
+
+## The eighth merge
+
+Main repaired faults it found on public projects. Two places conflicted. In `rasp deadcode`, a notebook is now read as main reads it, with the lines of IPython, after the check of this branch for code that is nested too deep. In templates, the comments in a script that main follows are counted next to the backslashes that this branch counts, one character at a time.

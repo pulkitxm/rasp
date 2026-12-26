@@ -23,6 +23,15 @@ fn listed_for(root: &Path, compiler: &str, file: &str, flags: &[&str]) {
     std::fs::write(root.join("compile_commands.json"), entry.to_string()).unwrap();
 }
 
+fn places<'a>(linted: &'a Linted, rule: &str) -> Vec<(&'a str, u64)> {
+    linted
+        .found
+        .iter()
+        .filter(|(found, _, _)| found == rule)
+        .map(|(_, path, line)| (path.as_str(), *line))
+        .collect()
+}
+
 fn clean(linted: &Linted) {
     assert_eq!(linted.errors(), Vec::<&(String, String, u64)>::new());
     assert_eq!(linted.unread(), Vec::<&str>::new());
@@ -588,4 +597,130 @@ fn a_header_is_not_read_in_a_language_that_clang_gives_up_on() {
         .map(|(_, path, line)| (path.as_str(), *line))
         .collect();
     assert_eq!(missing, [("own.h", 2)]);
+}
+
+#[test]
+fn the_macros_of_a_header_are_not_called_unused() {
+    const UNUSED: &str = "clang-tidy/clang-diagnostic-unused-macros";
+    let header = b"#ifndef PART_H\n#define PART_H\n#define SIZE 4\nstatic inline int part(void) { return (int)sizeof(sizeof(int)); }\n#endif\n";
+    let flags = ["-Wunused-macros", "-Werror"];
+    for place in ["compile_commands.json", "compile_flags.txt", ".clang-tidy"] {
+        let (_dir, root) = project(&[
+            ("src/part.h", header),
+            (
+                "src/main.c",
+                b"#include \"part.h\"\n#define LEFT 1\nint m(void) { return part(); }\n",
+            ),
+        ]);
+        match place {
+            "compile_commands.json" => listed(&root, "src/main.c", &flags),
+            "compile_flags.txt" => std::fs::write(root.join(place), flags.join("\n")).unwrap(),
+            _ => {
+                let config = "Checks: 'bugprone-*'\nExtraArgs: ['-Weverything', '-Werror']\n";
+                std::fs::write(root.join(place), config).unwrap();
+            }
+        }
+        let linted = lint(&root, &["."], None);
+        clean(&linted);
+        assert_eq!(
+            linted.lines(UNUSED, "src/part.h"),
+            Vec::<u64>::new(),
+            "{place}"
+        );
+        assert_eq!(linted.lines(UNUSED, "src/main.c"), [2], "{place}");
+        assert_eq!(linted.lines(RULE, "src/part.h"), [4], "{place}");
+    }
+}
+
+#[test]
+fn a_namespace_alias_of_a_header_is_not_called_unused() {
+    const UNUSED: &str = "clang-tidy/misc-unused-alias-decls";
+    let header = "#pragma once\nnamespace longer {}\nnamespace part = longer;\ninline int part_size() { return (int)sizeof(sizeof(int)); }\n";
+    let source = "#include \"part.hpp\"\nnamespace left = longer;\n";
+    let config = "Checks: 'bugprone-*,misc-*'\nWarningsAsErrors: '*'\n";
+    let (_dir, root) = project(&[
+        ("src/part.hpp", header.as_bytes()),
+        ("src/main.cpp", source.as_bytes()),
+        (".clang-tidy", config.as_bytes()),
+    ]);
+    for database in [false, true] {
+        if database {
+            listed(&root, "src/main.cpp", &[]);
+        }
+        let linted = lint(&root, &["."], None);
+        clean(&linted);
+        assert_eq!(
+            linted.lines(UNUSED, "src/part.hpp"),
+            Vec::<u64>::new(),
+            "{database}"
+        );
+        assert_eq!(linted.lines(UNUSED, "src/main.cpp"), [2], "{database}");
+        assert_eq!(linted.lines(RULE, "src/part.hpp"), [4], "{database}");
+    }
+}
+
+#[test]
+fn extra_args_of_the_config_do_not_bring_the_unused_macros_of_a_header_back() {
+    const UNUSED: &str = "clang-tidy/clang-diagnostic-unused-macros";
+    let header = "#ifndef PART_H\n#define PART_H\n#ifndef WITH\n#error built without WITH\n#endif\n#define SIZE 4\nstatic inline int part(void) { return (int)sizeof(sizeof(int)); }\n#endif\n";
+    let source = "#include \"part.h\"\n#define LEFT 1\nint m(void) { return part(); }\n";
+    let config = "Checks: 'bugprone-*,misc-unused-alias-decls'\nExtraArgs: ['-DWITH', '-Wunused-macros', '-Werror=unused-macros']\n";
+    let alias = "#pragma once\nnamespace longer {}\nnamespace part = longer;\n#define WIDE 4\ninline int wide() { return (int)sizeof(sizeof(int)); }\n";
+    let commands = [
+        None,
+        Some(["cc", "-c", "src/main.c"].as_slice()),
+        Some(["cc", "-c", "--", "src/main.c"].as_slice()),
+    ];
+    for database in commands {
+        let (dir, root) = project(&[
+            ("src/part.h", header.as_bytes()),
+            ("src/late.hpp", alias.as_bytes()),
+            ("src/main.c", source.as_bytes()),
+            (".clang-tidy", config.as_bytes()),
+        ]);
+        if let Some(arguments) = database {
+            let entry = serde_json::json!([{
+                "directory": dunce::simplified(&root),
+                "file": "src/main.c",
+                "arguments": arguments,
+            }]);
+            std::fs::write(root.join("compile_commands.json"), entry.to_string()).unwrap();
+        }
+        let cache = dir.path().join("cache");
+        for cache in [None, Some(cache.as_path()), Some(cache.as_path())] {
+            let linted = lint(&root, &["."], cache);
+            clean(&linted);
+            assert_eq!(places(&linted, UNUSED), [("src/main.c", 2)], "{database:?}");
+            assert_eq!(
+                places(&linted, "clang-tidy/misc-unused-alias-decls"),
+                [],
+                "{database:?}"
+            );
+            assert_eq!(
+                places(&linted, RULE),
+                [("src/late.hpp", 5), ("src/part.h", 7)],
+                "{database:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_alias_of_a_header_is_not_called_unused_when_the_checks_are_named_in_the_settings_of_rasp() {
+    let header = "#pragma once\nnamespace longer {}\nnamespace part = longer;\n";
+    let source = "#include \"part.hpp\"\nnamespace left = longer;\n";
+    let (_dir, root) = project(&[
+        ("src/part.hpp", header.as_bytes()),
+        ("src/main.cpp", source.as_bytes()),
+        (
+            "rasp.toml",
+            b"[lint.cpp]\nchecks = \"-*,misc-unused-alias-decls\"\n",
+        ),
+    ]);
+    let linted = lint(&root, &["."], None);
+    clean(&linted);
+    assert_eq!(
+        places(&linted, "clang-tidy/misc-unused-alias-decls"),
+        [("src/main.cpp", 2)]
+    );
 }

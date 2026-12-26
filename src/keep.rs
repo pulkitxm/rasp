@@ -942,6 +942,16 @@ fn ends_with_a_signature(text: &str) -> bool {
     lines.all(|line| line.trim().is_empty() || line.starts_with(mark))
 }
 
+const POINTER: &str = "version https://git-lfs.github.com/spec/";
+
+const LONGEST_POINTER: u64 = 1024;
+
+pub(crate) fn is_pointer(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|found| found.is_file() && found.len() < LONGEST_POINTER)
+        && std::fs::read(path).is_ok_and(|bytes| bytes.starts_with(POINTER.as_bytes()))
+}
+
 fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     let start = text.trim_start_matches(['\u{feff}', '\n', '\r', ' ']);
     let first = start
@@ -955,7 +965,7 @@ fn marked(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     {
         return Some(Keep::Encrypted);
     }
-    if start.starts_with("version https://git-lfs.github.com/spec/") {
+    if start.starts_with(POINTER) {
         return Some(Keep::Pointer);
     }
     let lang = Lang::detect(rel);
