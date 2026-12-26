@@ -144,6 +144,7 @@ pub(crate) enum Formatter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Linter {
     Shellcheck,
+    Scripts,
     Hadolint,
     Actionlint,
     Govet,
@@ -177,6 +178,7 @@ impl Formatter {
 impl Linter {
     const ALL: &[Self] = &[
         Self::Shellcheck,
+        Self::Scripts,
         Self::Hadolint,
         Self::Actionlint,
         Self::Govet,
@@ -205,7 +207,7 @@ impl Linter {
 
     pub(crate) const fn tool(self) -> &'static str {
         match self {
-            Self::Shellcheck => "shellcheck",
+            Self::Shellcheck | Self::Scripts => "shellcheck",
             Self::Hadolint => "hadolint",
             Self::Actionlint => "actionlint",
             Self::Govet => "go vet",
@@ -227,7 +229,7 @@ impl Linter {
 
     const fn families(self, config: &Config) -> &'static [&'static str] {
         match self {
-            Self::Shellcheck => &["shellcheck"],
+            Self::Shellcheck | Self::Scripts => &["shellcheck"],
             Self::Hadolint => &["hadolint"],
             Self::Actionlint => &["actionlint"],
             Self::Govet => &["govet", "gomod"],
@@ -747,6 +749,12 @@ pub(crate) fn has_unusable_name(path: &Path) -> bool {
     })
 }
 
+fn linters(path: &Path) -> impl Iterator<Item = Linter> {
+    let first = linter(path);
+    let scripts = first == Some(Linter::Lychee) && shell::embedded::is_page_with_scripts(path);
+    first.into_iter().chain(scripts.then_some(Linter::Scripts))
+}
+
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if actions::is_workflow(path) {
         return Some(Linter::Actionlint);
@@ -800,6 +808,9 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     }
     if docker::is_dockerfile(name) && !crate::python::is_python(path) {
         return Some(Linter::Hadolint);
+    }
+    if shell::embedded::holds_scripts(path) {
+        return Some(Linter::Scripts);
     }
     ruby::is_script(path).then_some(Linter::Rubocop)
 }
@@ -1030,9 +1041,10 @@ impl<'a> Lintable<'a> {
         let mut parts: BTreeMap<(usize, Linter), Vec<PathBuf>> = BTreeMap::new();
         let mut last: Option<(&Path, usize)> = None;
         for file in files {
-            let Some(linter) = linter(file) else {
+            let mut linters = linters(file).peekable();
+            if linters.peek().is_none() {
                 continue;
-            };
+            }
             let dir = file.parent().unwrap_or(plans.root);
             let place = match last {
                 Some((seen, place)) if seen.as_os_str() == dir.as_os_str() => place,
@@ -1045,7 +1057,9 @@ impl<'a> Lintable<'a> {
                 }
             };
             last = Some((dir, place));
-            parts.entry((place, linter)).or_default().push(file.clone());
+            for linter in linters {
+                parts.entry((place, linter)).or_default().push(file.clone());
+            }
         }
         let mut lintable = Self {
             plans,
@@ -1102,6 +1116,7 @@ impl<'a> Lintable<'a> {
             .collect();
         self.turned_off.extend(
             off.iter()
+                .filter(|file| self::linter(file) == Some(linter))
                 .map(|file| Skipped::new(&relative(file), crate::skipped::TURNED_OFF)),
         );
         if linter == Linter::Shellcheck && !files.is_empty() {
@@ -1552,6 +1567,7 @@ fn run_linter(
     }
     match linter {
         Linter::Shellcheck => shell::lint(root, files),
+        Linter::Scripts => Ok(shell::embedded::lint(root, files)),
         Linter::Hadolint => docker::lint(root, files),
         Linter::Govet => Ok(golang::lint(root, files, options.online)),
         Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
@@ -1578,6 +1594,11 @@ fn linter_tools(
     match linter {
         Linter::Shellcheck
             if !shell::SHELLCHECK.is_installed() && !shell::scripts(files).is_empty() =>
+        {
+            vec![&shell::SHELLCHECK]
+        }
+        Linter::Scripts
+            if !shell::SHELLCHECK.is_installed() && shell::embedded::needs_shellcheck(files) =>
         {
             vec![&shell::SHELLCHECK]
         }
@@ -2127,8 +2148,9 @@ const ECOSYSTEMS: &[Ecosystem] = &[
 ];
 
 fn ecosystem(path: &Path) -> Option<&'static str> {
-    linter(path).map(|linter| match linter {
-        Linter::Shellcheck => "shell",
+    let linter = linter(path).filter(|linter| *linter != Linter::Scripts);
+    linter.map(|linter| match linter {
+        Linter::Shellcheck | Linter::Scripts => "shell",
         Linter::Hadolint => "dockerfile",
         Linter::Actionlint => "github-actions",
         Linter::Govet => "go",
