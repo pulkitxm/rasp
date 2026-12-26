@@ -6,7 +6,7 @@ use regex::Regex;
 
 use super::message::pattern;
 
-use super::formats::line_at;
+use super::formats::{Kind, line_at};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Usage {
@@ -104,6 +104,20 @@ impl Matcher {
             #[cfg(feature = "js")]
             segments: None,
         }
+    }
+}
+
+pub(crate) fn reads(rel: &str, kind: Kind) -> bool {
+    let ext = Path::new(rel).extension().and_then(|ext| ext.to_str());
+    match ext.unwrap_or_default() {
+        "kt" | "java" | "xml" => kind == Kind::Android,
+        "swift" | "m" | "mm" => matches!(kind, Kind::Strings | Kind::Xcstrings),
+        "dart" => matches!(kind, Kind::Arb | Kind::Json | Kind::Yaml),
+        "py" => false,
+        _ => !matches!(
+            kind,
+            Kind::Android | Kind::Strings | Kind::Xcstrings | Kind::Arb
+        ),
     }
 }
 
@@ -526,7 +540,7 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
 
 pub(crate) fn scanned(path: &Path, rel: &str, include: Option<&globset::GlobSet>) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    let is_code = CODE_EXTS.contains(&ext)
+    let is_code = CODE_EXTS.contains(&ext) && !rel.ends_with(".min.js")
         || (ext == "xml"
             && (rel.contains("/layout")
                 || rel.ends_with("AndroidManifest.xml")

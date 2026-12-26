@@ -232,6 +232,25 @@ fn a_sentence_as_key_has_no_empty_segment() {
 }
 
 #[test]
+fn a_file_that_cannot_read_the_catalog_uses_no_undefined_key() {
+    let folder = project(&[
+        ("package.json", I18NEXT),
+        ("locales/en.json", "{\"menu\": {\"title\": \"Title\"}}"),
+        ("src/menu.ts", "t('menu.title'); t('menu.gone');\n"),
+        ("src/menu.test.ts", "t('menu.only.in.test');\n"),
+        ("tools/menu.py", "_('menu.python')\n"),
+        ("android/Menu.kt", "getString(R.string.menu_kotlin)\n"),
+        ("ios/Menu.swift", "Text(\"menu.swift\")\n"),
+        ("public/menu.min.js", "t('menu.minified');\n"),
+        (".yarn/releases/yarn.cjs", "t('menu.yarn');\n"),
+    ]);
+    let found = check(folder.path());
+    let undefined = of(&found, "undefined-key");
+    assert_eq!(undefined.len(), 1, "{found:?}");
+    assert!(undefined[0].contains("`menu.gone`"), "{found:?}");
+}
+
+#[test]
 fn a_regional_overlay_is_not_the_source() {
     let folder = project(&[
         ("package.json", VUE),

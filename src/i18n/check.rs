@@ -1634,7 +1634,11 @@ fn check_usage(
                         .map(|(_, full)| *full),
                 );
             }
-            if !used.is_empty() || usage.soft {
+            let reads_a_bundle = || {
+                let mut kinds = keyed.iter().map(|b| b.bundle.kind);
+                kinds.any(|kind| usage::reads(&usage.rel, kind))
+            };
+            if !used.is_empty() || usage.soft || !reads_a_bundle() || is_a_test(&usage.rel) {
                 Resolution::Used(used, !usage.soft)
             } else {
                 Resolution::Undefined(usage)
@@ -1719,6 +1723,16 @@ fn check_usage(
         );
     }
     Ok(scanned)
+}
+
+fn is_a_test(rel: &str) -> bool {
+    let (dirs, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    [".test.", ".spec.", ".stories."]
+        .iter()
+        .any(|part| name.contains(part))
+        || dirs
+            .split('/')
+            .any(|dir| matches!(dir, "__tests__" | "test" | "tests" | "spec" | "e2e"))
 }
 
 fn distinct(mut items: Vec<&str>) -> HashSet<&str> {

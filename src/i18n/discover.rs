@@ -36,6 +36,7 @@ const SKIPPED_DIRS: &[&str] = &[
     ".git",
     "bower_components",
     ".turbo",
+    ".yarn",
     ".output",
     "storybook-static",
 ];
