@@ -1109,13 +1109,16 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let blank = |c: char| matches!(c, '\n' | '\r' | ' ' | '\t');
     let ends = text.ends_with('\n');
     let last_line = text.rfind('\n').map_or(0, |at| at + 1);
-    let ends_blank = last_line > 0 && text.get(last_line..).unwrap_or("").trim().is_empty();
+    let trimmed = text.trim_end_matches(blank);
+    let keeps_its_end = has_extension(ctx.path, PATCHES) || trimmed.is_empty();
+    let ends_blank = last_line > 0
+        && text.get(last_line..).unwrap_or("").trim().is_empty()
+        && (ends || !keeps_its_end);
     let (finding, replacement) = if ends_blank {
-        let trimmed = text.trim_end_matches(blank);
         let tail = text.get(trimmed.len()..).unwrap_or("");
         let newline = if tail.contains("\r\n") { "\r\n" } else { "\n" };
         let lines = memchr::memchr_iter(b'\n', tail.as_bytes()).count();
-        if has_extension(ctx.path, PATCHES) || trimmed.is_empty() || ends && lines <= 1 {
+        if keeps_its_end || ends && lines <= 1 {
             return;
         }
         let start = trimmed.len() + tail.find(['\r', '\n']).unwrap_or(0);

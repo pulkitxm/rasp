@@ -37,3 +37,23 @@ fn spaces_at_the_end_of_a_line_in_patches_and_tables_are_kept() {
     let prose = std::fs::read_to_string(dir.path().join("e.txt")).unwrap();
     assert_eq!(prose, "a\n");
 }
+
+#[test]
+fn a_missing_last_newline_after_a_blank_line_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let patch = "--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n-two\n+three\n ";
+    for (name, text) in [("a.patch", patch), ("b.css", " \n"), ("c.css", "\n  ")] {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    let rules = "[rules]\ntrailing-whitespace = \"off\"\n";
+    std::fs::write(dir.path().join("rasp.toml"), rules).unwrap();
+    let out = check_fix(dir.path());
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+    assert!(
+        out.contains("a.patch:6:2: warning [final-newline] missing"),
+        "{out}"
+    );
+    assert_eq!(read("a.patch"), patch, "{out}");
+    assert_eq!(read("b.css"), " \n", "{out}");
+    assert_eq!(read("c.css"), "\n  \n", "{out}");
+}
