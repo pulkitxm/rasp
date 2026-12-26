@@ -1001,6 +1001,7 @@ pub(crate) fn refuse_unknown_locales(
     root: &std::path::Path,
     config: &crate::config::Config,
     bundles: &[LoadedBundle],
+    is_partial_fine: bool,
 ) -> Result<()> {
     let i18n = &config.i18n;
     let plain = |locale: &str| locale.replace('_', "-").to_ascii_lowercase();
@@ -1009,7 +1010,9 @@ pub(crate) fn refuse_unknown_locales(
         let source = i18n.source.as_ref().filter(|source| {
             !has_no_name && !found.iter().any(|locale| plain(locale) == plain(source))
         });
-        let mut locales = i18n.locales.iter();
+        let lacks_all = !i18n.locales.iter().any(|l| found.contains(l.as_str()));
+        let is_told = is_partial_fine && !lacks_all;
+        let mut locales = i18n.locales.iter().filter(|_| !is_told);
         locales
             .find(|locale| !found.contains(locale.as_str()))
             .map(|locale| ("locales", locale.clone()))
@@ -1051,12 +1054,21 @@ pub(crate) fn run(
     config: &crate::config::Config,
     scan_usage: bool,
 ) -> Result<Report> {
+    run_with(root, config, scan_usage, false)
+}
+
+pub(crate) fn run_with(
+    root: &std::path::Path,
+    config: &crate::config::Config,
+    scan_usage: bool,
+    is_partial_fine: bool,
+) -> Result<Report> {
     let started = Instant::now();
     let i18n = &config.i18n;
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();
     let bundles = load(&project, i18n, &mut errors);
-    refuse_unknown_locales(root, config, &bundles)?;
+    refuse_unknown_locales(root, config, &bundles, is_partial_fine)?;
     let level_map = levels(i18n)?;
     let texts: HashMap<String, String> = bundles
         .iter()
