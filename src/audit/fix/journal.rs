@@ -79,6 +79,10 @@ fn give_mode(path: &Path, mode: u32) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "a file has no mode here, and giving one can fail elsewhere"
+)]
 const fn give_mode(_: &Path, _: u32) -> std::io::Result<()> {
     Ok(())
 }
@@ -204,6 +208,7 @@ impl Journal {
     }
 
     #[cfg(not(unix))]
+    #[expect(clippy::unused_self, reason = "the lock is handed on elsewhere")]
     pub(crate) fn held(&self) -> Stdio {
         Stdio::null()
     }
@@ -230,6 +235,7 @@ impl Journal {
     }
 
     #[cfg(not(unix))]
+    #[expect(clippy::unused_self, reason = "the record is put back elsewhere")]
     pub(crate) const fn guard(&self) {}
 
     pub(crate) fn failed(&self) -> BTreeSet<String> {

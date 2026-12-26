@@ -532,7 +532,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let used = dir.path().join("used");
-        std::fs::create_dir(&used).unwrap();
+        std::fs::create_dir_all(&used).unwrap();
         std::fs::write(used.join("leaf"), "stored").unwrap();
         let mut alone = std::fs::OpenOptions::new();
         let reader = alone.read(true).share_mode(0).open(used.join("leaf"));
@@ -570,23 +570,25 @@ mod tests {
 
         let cache = tempfile::tempdir().unwrap();
         let looks = AtomicUsize::new(0);
+        let look = |entry: std::fs::DirEntry| {
+            if !super::is_aside(&entry.path()) {
+                return;
+            }
+            let looked = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(READ_AND_WRITE)
+                .custom_flags(FOLDERS_TOO)
+                .open(entry.path());
+            if looked.is_ok() {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                _ = looks.fetch_add(1, Ordering::Relaxed);
+            }
+        };
         std::thread::scope(|scope| {
             let looking = scope.spawn(|| {
                 while looks.load(Ordering::Relaxed) < LOOKS {
-                    for entry in std::fs::read_dir(cache.path()).unwrap().flatten() {
-                        if !super::is_aside(&entry.path()) {
-                            continue;
-                        }
-                        let looked = std::fs::OpenOptions::new()
-                            .read(true)
-                            .share_mode(READ_AND_WRITE)
-                            .custom_flags(FOLDERS_TOO)
-                            .open(entry.path());
-                        if looked.is_ok() {
-                            std::thread::sleep(std::time::Duration::from_millis(50));
-                            _ = looks.fetch_add(1, Ordering::Relaxed);
-                        }
-                    }
+                    let entries = std::fs::read_dir(cache.path()).unwrap();
+                    entries.flatten().for_each(look);
                 }
             });
             let stop = Stop(&looks);

@@ -195,7 +195,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
 }
 
 #[cfg(not(unix))]
-type Stamp = ();
+type Stamp = [i64; 0];
 
 #[cfg(not(unix))]
 const fn stamp(_path: &Path) -> Option<Stamp> {

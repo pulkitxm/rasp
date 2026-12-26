@@ -739,7 +739,8 @@ impl Project {
     }
 
     #[cfg(not(unix))]
-    fn can_run(&self, _name: &str) -> bool {
+    #[expect(clippy::unused_self, reason = "the mode of the file decides elsewhere")]
+    const fn can_run(&self, _name: &str) -> bool {
         true
     }
 

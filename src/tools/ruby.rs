@@ -1060,7 +1060,11 @@ fn make_executable(file: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-fn make_executable(_: &Path) -> Result<()> {
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "a file has no mode here, and giving one can fail elsewhere"
+)]
+const fn make_executable(_: &Path) -> Result<()> {
     Ok(())
 }
 
