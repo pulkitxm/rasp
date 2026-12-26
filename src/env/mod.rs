@@ -267,8 +267,8 @@ impl Parsed {
 }
 
 fn load_file(path: &Path, reporter: &mut Reporter<'_>) -> Result<Parsed> {
-    let text =
-        rasp_write::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let text = rasp_write::read_to_string(path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
     let (entries, errors) = dotenv::parse(&text);
     for error in errors {
         reporter.push(

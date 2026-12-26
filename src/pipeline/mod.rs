@@ -884,11 +884,8 @@ impl Scheduler<'_> {
         if self.running == 0 {
             self.witness.rest();
         }
-        let Some((wanted, content)) = self
-            .keys
-            .get(index)
-            .and_then(Option::as_ref)
-            .and_then(|_| {
+        let Some((wanted, content)) =
+            self.keys.get(index).and_then(Option::as_ref).and_then(|_| {
                 let wanted = Hashed::of(node)?;
                 let content = self.content(&wanted)?;
                 Some((wanted, content))
@@ -915,7 +912,9 @@ impl Scheduler<'_> {
         others.extend(scene::looks(made.cloned()));
         let shared = global_files(self.graph, node);
         let around = step_of(node).map(|step| step::files_around(node, step, self.loaded));
-        let beside = shared.into_iter().chain(around.transpose()?.into_iter().flatten());
+        let beside = shared
+            .into_iter()
+            .chain(around.transpose()?.into_iter().flatten());
         others.extend(scene::looks(beside.map(|(_, path)| path)));
         let mut scenes = vec![self.witness.begin(&node.dir, content, reads, others)];
         if let Some(project) = Hashed::around(node, self.loaded)
