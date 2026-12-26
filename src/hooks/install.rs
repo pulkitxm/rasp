@@ -18,18 +18,13 @@ pub(crate) fn script(hook: &str) -> String {
     let exe = std::env::current_exe()
         .ok()
         .and_then(|path| path.canonicalize().ok())
-        .map(|path| path.to_string_lossy().replace('\\', "/"))
-        .map(|path| {
-            path.strip_prefix("//?/")
-                .map_or_else(|| path.clone(), str::to_owned)
-        });
+        .map(|path| quoted(&path));
     let mut text = format!("#!/bin/sh\n{MARKER}\n");
     _ = writeln!(
         text,
         "if [ -n \"$RASP_BIN\" ]; then exec \"$RASP_BIN\" hooks run {hook} \"$@\"; fi"
     );
-    if let Some(exe) = exe {
-        let quoted = quote(&exe);
+    if let Some(quoted) = exe {
         _ = writeln!(
             text,
             "if [ -x {quoted} ]; then exec {quoted} hooks run {hook} \"$@\"; fi"
@@ -44,6 +39,18 @@ pub(crate) fn script(hook: &str) -> String {
         "echo \"rasp: not found on PATH, skipping the {hook} hook\" >&2\nexit 0"
     );
     text
+}
+
+fn quoted(exe: &Path) -> String {
+    let Some(text) = exe.to_str() else {
+        let mut printed = String::new();
+        for byte in exe.as_os_str().as_encoded_bytes() {
+            _ = write!(printed, "\\{byte:03o}");
+        }
+        return format!("\"$(printf '{printed}')\"");
+    };
+    let text = text.replace('\\', "/");
+    quote(text.strip_prefix("//?/").unwrap_or(&text))
 }
 
 pub(crate) fn managed(path: &Path) -> bool {

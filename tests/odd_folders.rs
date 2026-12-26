@@ -125,3 +125,39 @@ fn clang_tidy_is_understood_below_a_folder_with_a_line_break() {
     assert!(said.lines().any(|line| line == "a.c"), "{said}");
     assert_ne!(code, Some(2), "{said}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hook_finds_rasp_in_a_folder_that_is_not_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let bin = unreadable_folder(dir.path());
+    std::fs::create_dir_all(&bin).unwrap();
+    let own = bin.join("rasp's");
+    _ = std::fs::copy(env!("CARGO_BIN_EXE_rasp"), &own).unwrap();
+    std::fs::write(
+        project.join("rasp.toml"),
+        "[hooks.pre-commit]\ncommands = [{ name = \"say\", run = \"echo ran the hook\" }]\n",
+    )
+    .unwrap();
+    let run = |program: &std::ffi::OsStr, args: &[&str]| {
+        let output = Command::new(program)
+            .args(args)
+            .current_dir(&project)
+            .env_remove("RASP_BIN")
+            .env("PATH", "/usr/bin:/bin")
+            .env("RASP_NO_DAEMON", "1")
+            .output()
+            .unwrap();
+        let said =
+            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{args:?}: {said}");
+        said.into_owned()
+    };
+    drop(run("git".as_ref(), &["init", "-q"]));
+    drop(run(own.as_os_str(), &["hooks", "install"]));
+    let hook = project.join(".git/hooks/pre-commit");
+    let said = run(hook.as_os_str(), &[]);
+    assert!(said.contains("ran the hook"), "{said}");
+}
