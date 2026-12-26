@@ -179,6 +179,30 @@ fn a_file_the_database_leaves_out_takes_the_flags_of_its_neighbour() {
 }
 
 #[test]
+fn a_cpp_header_beside_a_listed_c_file_is_read_as_cpp_when_no_listed_file_includes_it() {
+    let header = "#include <cstddef>\nnamespace net {\ninline std::size_t slip(int a) {\n  if (a = 1) return 2;\n  return 3;\n}\n}\n";
+    let (dir, root) = project(&[
+        ("src/listed.c", OTHER),
+        ("net/part.h", header.as_bytes()),
+        (
+            "net/part.cpp",
+            b"#include \"part.h\"\n#include \"gone.h\"\n",
+        ),
+    ]);
+    write(
+        &root,
+        "build/compile_commands.json",
+        &[entry(&root, "src/listed.c", &[])],
+    );
+    let cache = dir.path().join("cache");
+    for cache in [None, Some(cache.as_path()), Some(cache.as_path())] {
+        let linted = lint(&root, &["net/part.h"], cache);
+        clean(&linted);
+        assert_eq!(places(&linted), [("net/part.h", 4)]);
+    }
+}
+
+#[test]
 fn extra_args_of_the_config_reach_a_file_the_database_leaves_out() {
     let text = "#include \"dep.h\"\n#ifndef WITH\n#error built without WITH\n#endif\n#if WIDE != 2\n#error the config comes last\n#endif\nstatic inline int part(int a) {\n  if (a = 1) return DEP;\n  return 3;\n}\n";
     let class = format!("{text}class Shape {{}};\n");
@@ -480,6 +504,24 @@ fn headers_of_the_project_are_found_without_a_database() {
             ]
         );
     }
+}
+
+#[test]
+fn a_header_in_angles_is_found_when_another_one_is_nowhere() {
+    let (_dir, root) = project(&[
+        (
+            "lib/part.h",
+            b"#include \"gone/first.h\"\nint part(void);\n",
+        ),
+        ("main.c", b"#include <lib/part.h>\nint m(void);\n"),
+    ]);
+    let linted = lint(&root, &["main.c"], None);
+    let errors: Vec<_> = linted
+        .errors()
+        .into_iter()
+        .map(|(_, path, line)| (path.as_str(), *line))
+        .collect();
+    assert_eq!(errors, [("lib/part.h", 1)]);
 }
 
 #[test]

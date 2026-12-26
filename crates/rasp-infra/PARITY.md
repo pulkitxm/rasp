@@ -134,6 +134,7 @@ A note or an error names each of these when it occurs:
 
 - `plugins` and `policies` in `buf.yaml` need buf. Without it the run fails, unless `skip_plugins` is set.
 - Modules of the Buf registry in `deps` are not downloaded. What comes from them is unknown, and nothing is reported from an unknown.
+- An import that is not in the project and that a build with Maven, Gradle, sbt or Bazel adds, when there is no `buf.yaml`. The file is checked without it: nothing is reported that the import could explain, and the file is counted as skipped with the name of the import.
 - Files with imports that are not there: their `PROTOVALIDATE` rules are not checked.
 - Example values whose rule needs a named time zone, `getField` on something that is not a message or a map, or a list, map or message as the result.
 - Own CEL rules that take more than 5 million steps, or patterns above the budget of a field.
