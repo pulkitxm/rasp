@@ -193,6 +193,62 @@ fn a_patch_keeps_the_backslashes_of_the_code() {
 }
 
 #[test]
+fn a_path_named_in_another_case_keeps_its_exclusions() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    write(
+        root,
+        "rasp.toml",
+        "[files]\nexclude = [\"Src/Generated/**\"]\n",
+    );
+    write(root, ".raspignore", "Src/Legacy/\n");
+    write(root, ".gitignore", "Src/Ignored.ts\n");
+    let left = [
+        "Src/Generated/made.ts",
+        "Src/Generated/made.py",
+        "Src/Legacy/old.ts",
+        "Src/Legacy/old.py",
+        "Src/Ignored.ts",
+    ];
+    let text = |rel: &str| {
+        if Path::new(rel).extension().is_some_and(|kind| kind == "py") {
+            "import os\nx=1\n"
+        } else {
+            "x=1\n"
+        }
+    };
+    for rel in left.iter().chain(&["Src/shop.ts", "Src/shop.py"]) {
+        write(root, rel, text(rel));
+    }
+    for name in ["src", "SRC", "./src/", r".\src", "Src"] {
+        let found = output(root, &["fmt", "-l", name]);
+        for rel in ["Src/shop.ts", "Src/shop.py"] {
+            assert!(found.contains(rel), "{name}: {found}");
+        }
+        for rel in ["made.", "old.", "Ignored."] {
+            assert!(!found.contains(rel), "{name}: {found}");
+        }
+        let found = output(root, &["lint", "--output-format", "concise", name]);
+        assert!(found.contains("Src/shop.py:1:8"), "{name}: {found}");
+        for rel in ["made.py", "old.py"] {
+            assert!(!found.contains(rel), "{name}: {found}");
+        }
+        for command in ["check", "spell"] {
+            let found = output(root, &[command, "--format", "json", name]);
+            assert!(found.contains("\"filesChecked\": 2"), "{name}: {found}");
+        }
+    }
+    drop(output(root, &["fmt", "src"]));
+    drop(output(&root.join("Src"), &["fmt", "generated"]));
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    for rel in left {
+        assert_eq!(read(rel), text(rel), "{rel}");
+    }
+    assert_eq!(read("Src/shop.ts"), "x = 1;\n");
+}
+
+#[test]
 fn check_prints_forward_slashes() {
     assert_forward(&[
         ("src/index.ts", "check"),
