@@ -1,0 +1,461 @@
+() -> (A | B) ==> A | B
+() -> void? ==> none
+() -> (void) ==> void
+() -> (void)? ==> none
+(void) -> A ==> none
+() -> Foo[void] ==> Foo[void]
+() -> Array[void] ==> Array[void]
+() -> [void] ==> none
+() -> (A) ==> A
+() -> ((A)) ==> A
+() -> (A)? ==> (A)?
+() -> (A | B)? ==> (A | B)?
+() -> B # foo ==> B
+() -> interface ==> none
+() -> type ==> none
+() -> type[A] ==> none
+() -> module ==> none
+() -> def ==> none
+() -> end ==> none
+() -> extend ==> none
+() -> include ==> none
+() -> in ==> none
+() -> out ==> none
+() -> alias ==> none
+() -> attr_reader ==> none
+() -> private ==> none
+() -> public ==> none
+() -> prepend ==> none
+() -> unchecked ==> none
+() -> use ==> none
+() -> as ==> none
+() -> skip ==> skip
+() -> return ==> return
+() -> singleton ==> none
+() -> self ==> self
+() -> self? ==> self?
+() -> instance? ==> instance?
+() -> class? ==> class?
+() -> bot ==> bot
+() -> untyped ==> untyped
+() -> __todo__ ==> __todo__
+() -> trues ==> trues
+() -> :+ ==> :+
+() -> :[] ==> :[]
+() -> :[]= ==> :[]=
+() -> :a= ==> :a=
+() -> :a? ==> :a?
+() -> :== ==> :==
+() -> :! ==> :!
+() -> :"a" ==> :"a"
+() -> :` ==> :`
+() -> :<=> ==> :<=>
+() -> :-@ ==> :-@
+() -> :@@a ==> :@@a
+() -> :$a ==> :$a
+() -> :$1 ==> :$1
+() -> :$! ==> :$!
+() -> :A ==> :A
+() -> :é ==> :é
+(_ a) -> B ==> none
+() -> _ ==> none
+(_ a) -> _ ==> none
+() -> _a ==> none
+() -> _A ==> _A
+() -> singleton(self) ==> none
+() -> singleton(A)[B] ==> singleton(A)[B]
+() -> singleton(a) ==> none
+() -> singleton(_A) ==> none
+() -> singleton(::A::B) ==> singleton(::A::B)
+(String é) -> A ==> A
+(é) -> A ==> none
+() -> É ==> none
+() -> Éa ==> none
+() -> aé ==> aé
+() -> { é: A } ==> { é: A }
+(A é, B) -> C ==> C
+() -> { A: B } ==> { A: B }
+() -> { a!: B } ==> { a!: B }
+() -> { a=: B } ==> none
+(A `é`) -> B ==> B
+(void a) -> B ==> none
+(?void) -> B ==> none
+(*void) -> B ==> none
+(a: void) -> B ==> none
+() -> (void | A) ==> none
+() -> void | A ==> none
+() -> ^(void) -> A ==> none
+() -> ^() -> void ==> ^() -> void
+() -> { a: void } ==> none
+() { (void) -> A } -> B ==> none
+() { () -> void } -> B ==> B
+() [self: void] -> B ==> none
+[T < void] () -> B ==> none
+[unchecked T] () -> B ==> none
+[out T] () -> B ==> none
+[T = A] () -> B ==> none
+[T > A] () -> B ==> B
+[T < A = B] () -> B ==> none
+[T < singleton(A)] () -> B ==> B
+[T < _A[B]] () -> B ==> B
+[T < A | B] () -> B ==> B
+[_T] () -> B ==> none
+[] () -> B ==> none
+[T,] () -> B ==> none
+() -> A:: ==> none
+() -> A ::B ==> none
+() -> A:: B ==> none
+() -> :: A ==> none
+() -> foo::Bar ==> none
+() -> Foo::bar ==> Foo::bar
+() -> Foo::_Bar ==> Foo::_Bar
+() -> Foo::Bar::baz ==> Foo::Bar::baz
+() -> foo::bar ==> none
+(A) -> B -> C ==> none
+() -> %a{x} B ==> none
+() -> {} ==> {}
+() -> [A,] ==> [A,]
+() -> [] ==> []
+() -> [A B] ==> none
+() -> 1 ==> 1
+() -> +1 ==> +1
+() -> - 1 ==> none
+() -> 1.0 ==> none
+() -> 1_ ==> 1_
+() -> 1__0 ==> 1__0
+() -> 0x1 ==> none
+() -> 01 ==> 01
+() -> "a ==> none
+() -> 'a\'b' ==> 'a\'b'
+() -> "a\"b" ==> "a\"b"
+() -> '' ==> ''
+() -> true ==> true
+() -> nil? ==> nil?
+() -> A? ==> A?
+() -> A?? ==> none
+() -> A ? ==> A ?
+() -> A & B ==> none
+() -> A | B ==> none
+(A a, ?B, ?C c, *D, E) -> F ==> F
+(?A, B) -> C ==> C
+(*A, ?B) -> C ==> none
+(*A, *B) -> C ==> none
+(a: A, B) -> C ==> none
+(**A, b: B) -> C ==> C
+(**A, **B) -> C ==> C
+(**A, B) -> C ==> none
+(b: A, *B) -> C ==> none
+(?b: A, c: B) -> C ==> C
+(b: A, b: B) -> C ==> none
+(A a, B a) -> C ==> C
+(A a, a: B) -> C ==> C
+(*A a, B b) -> C ==> C
+(*A a, *B b) -> C ==> none
+(a : A) -> B ==> none
+(a:A) -> B ==> none
+(a::A) -> B ==> none
+(a?: A) -> B ==> B
+(a!: A) -> B ==> B
+(A: B) -> C ==> C
+(1: B) -> C ==> none
+("a": B) -> C ==> none
+(self: A) -> B ==> B
+(A self) -> B ==> B
+(A class) -> B ==> B
+(A A) -> B ==> B
+(A _A) -> B ==> B
+(A _) -> B ==> B
+(A _a) -> B ==> B
+(A "a") -> B ==> none
+(A @a) -> B ==> none
+(A type) -> B ==> B
+(A 1) -> B ==> none
+(A true) -> B ==> B
+(untyped) -> B ==> B
+(?) -> B ==> B
+(? ) -> B ==> B
+(?, A) -> B ==> none
+(A) ? { () -> A } -> B ==> B
+(A) ?{ -> A } -> B ==> B
+(A) { A } -> B ==> none
+(A) { (?) -> A } -> B ==> B
+() { () [self: A] -> B } -> C ==> C
+() { [self: A] -> B } -> C ==> C
+[T] -> A ==> A
+-> A ==> A
+A ==> none
+(A) -> ==> none
+(A) ==> none
+() -> ^() { () -> A } -> B ==> ^() { () -> A } -> B
+() -> ^() ?{ () -> A } -> B ==> ^() ?{ () -> A } -> B
+() -> ^(?) -> B ==> ^(?) -> B
+() -> ^A ==> none
+() -> ^(A) ==> none
+() -> ^-> A ==> ^-> A
+() -> ^() -> A | B ==> none
+() -> ^() -> A? ==> ^() -> A?
+() -> (^() -> A)? ==> (^() -> A)?
+() -> ^(A) -> (B | C) ==> ^(A) -> (B | C)
+() -> { a: A, ?b: B } ==> { a: A, ?b: B }
+() -> { "a" => A } ==> { "a" => A }
+() -> { 'a' => A } ==> { 'a' => A }
+() -> { 1 => A } ==> { 1 => A }
+() -> { :a => A } ==> { :a => A }
+() -> { true => A } ==> { true => A }
+() -> { ?"a" => A } ==> { ?"a" => A }
+() -> { a: A, } ==> { a: A, }
+() -> { , } ==> none
+() -> { a: A b: B } ==> none
+() -> { "a": A } ==> none
+() -> { self: A } ==> { self: A }
+() -> { if: A } ==> { if: A }
+() -> { void: A } ==> { void: A }
+() -> { a => A } ==> none
+() -> { a?: A } ==> { a?: A }
+() -> { A => B } ==> none
+() -> { nil => B } ==> none
+() -> {a: A} ==> {a: A}
+() -> A[B C] ==> none
+() -> A[] ==> none
+() -> A[B,] ==> A[B,]
+() -> A[B][C] ==> none
+() -> A [B] ==> A [B]
+() -> A	 ==> A
+() -> A; ==> none
+() -> A, B ==> none
+() -> A) ==> none
+() -> top? ==> top?
+() -> void[] ==> none
+() -> bool[A] ==> none
+() -> self[A] ==> none
+() -> "a"? ==> "a"?
+() -> :a ? ==> :a ?
+() -> `a` ==> none
+(A `a`) -> B ==> B
+() -> "a#{b}" ==> "a#{b}"
+() -> "\u0061" ==> "\u0061"
+() -> A.b ==> none
+() -> @a ==> none
+() -> $a ==> none
+() -> @@a ==> none
+(A)->B ==> B
+()->A ==> A
+() -> (A) | (B) ==> none
+() -> ((A) | (B)) ==> (A) | (B)
+() -> (A | B) & C ==> none
+() -> A | (B & C) ==> none
+() -> [A] | B ==> none
+() -> (A) # x ==> A
+() -> (  A  ) ==> A
+(?A, B, ?C) -> D ==> none
+(?A, ?B, C, D) -> E ==> E
+(A, ?B, C, *D) -> E ==> none
+(?A, B, *C) -> D ==> none
+(a: A,) -> B ==> B
+(A,) -> B ==> B
+(,) -> B ==> none
+(A,,) -> B ==> none
+() -> [ ] ==> [ ]
+() -> A[ ] ==> none
+() -> { } ==> { }
+() -> foo[A] ==> foo[A]
+() -> _Foo[A] ==> _Foo[A]
+() -> Foo::bar[A] ==> Foo::bar[A]
+[T < A > B] () -> C ==> C
+[T > A < B] () -> C ==> C
+[T < bool] () -> C ==> C
+[T < A?] () -> C ==> C
+[T, T] () -> C ==> C
+[Té] () -> C ==> C
+[É] () -> C ==> none
+() [self: A] -> B ==> none
+() -> ^() [self: A] -> B ==> ^() [self: A] -> B
+() -> ^[self: A] -> B ==> ^[self: A] -> B
+() { () [self: A | B] -> B } -> C ==> C
+() { () [self: void] -> B } -> C ==> none
+() { () [self: self] -> B } -> C ==> C
+() -> Foo[(void)] ==> Foo[(void)]
+() -> Foo[void?] ==> none
+() -> Foo[void | A] ==> none
+() -> Foo[A | void] ==> none
+() -> foo[void] ==> foo[void]
+() -> _Foo[void] ==> _Foo[void]
+() -> singleton(A)[void] ==> singleton(A)[void]
+() -> Foo[Foo[void]] ==> Foo[Foo[void]]
+() -> ((void)) ==> void
+() -> (A | void) ==> none
+() -> (void & A) ==> none
+() -> ^() -> (void) ==> ^() -> (void)
+() -> ^() -> void? ==> none
+(self) -> B ==> B
+(instance) -> class ==> class
+() -> Foo[self] ==> Foo[self]
+() -> Foo[instance] ==> Foo[instance]
+() -> [instance] ==> [instance]
+() -> { 1: A } ==> none
+() -> { a : A } ==> none
+() -> { a:A } ==> none
+() -> { a::A } ==> none
+() -> { :a=> A } ==> none
+() -> { "a"=>A } ==> { "a"=>A }
+() -> { false => A } ==> { false => A }
+() -> { a: A, a: B } ==> none
+() -> { _a: A } ==> { _a: A }
+() -> { _: A } ==> { _: A }
+() -> { `a`: A } ==> { `a`: A }
+() -> { @a: A } ==> none
+() -> { ?a?: A } ==> { ?a?: A }
+() -> { ? a: A } ==> { ? a: A }
+() -> { -1 => A } ==> { -1 => A }
+(`a`: A) -> B ==> B
+(@a: A) -> B ==> none
+(A a?) -> B ==> none
+(A a!) -> B ==> B
+(A a=) -> B ==> none
+(A é?) -> B ==> none
+(é: A) -> B ==> B
+(É: A) -> B ==> B
+(é?: A) -> B ==> B
+(A?: B) -> C ==> C
+(_a: B) -> C ==> C
+(_: B) -> C ==> C
+(_A: B) -> C ==> C
+(void: B) -> C ==> C
+(?a?: B) -> C ==> C
+(? a: B) -> C ==> C
+(? A) -> C ==> C
+(* A) -> C ==> C
+(** A) -> C ==> C
+(***A) -> C ==> none
+(A | B a) -> C ==> C
+(A & B | C a) -> D ==> D
+(^() -> A a) -> B ==> B
+(^() -> void) -> B ==> B
+(A | ^() -> B | C) -> D ==> D
+(untyped, *untyped) -> untyped ==> untyped
+(... ) -> B ==> none
+() -> :"a b" ==> :"a b"
+() -> :'a' ==> :'a'
+() -> :a! ==> :a!
+() -> :a!= ==> none
+() -> :é? ==> :é?
+() -> :=~ ==> :=~
+() -> :=== ==> :===
+() -> :!= ==> :!=
+() -> :!~ ==> :!~
+() -> :** ==> :**
+() -> :~ ==> :~
+() -> :>> ==> :>>
+() -> :% ==> :%
+() -> :a::b ==> none
+() -> ::a ==> ::a
+() -> ::_A ==> ::_A
+() -> :: ==> none
+() -> A::B:: ==> none
+() -> singleton (A) ==> singleton (A)
+() -> singleton( A ) ==> singleton( A )
+() -> singleton(A::b) ==> none
+() -> singleton(A)? ==> singleton(A)?
+() -> singleton(A)[] ==> none
+() -> singleton(A)[B][C] ==> none
+() -> a? ==> a?
+() -> a! ==> none
+() -> a= ==> none
+() -> A! ==> none
+() -> A= ==> none
+() -> é ==> none
+() -> voidx ==> voidx
+() -> attr_writer ==> none
+() -> attr_accessor ==> none
+() -> attr ==> attr
+() -> class[A] ==> none
+() -> nil[A] ==> none
+() -> true[A] ==> none
+() -> false ==> false
+() -> untyped[A] ==> none
+() -> Foo [ A ] ==> Foo [ A ]
+(A)?{ -> A } -> B ==> B
+() { -> A } { -> B } -> C ==> none
+() ? -> B ==> none
+() ?{ (A) -> B } -> ==> none
+() { A -> B } -> C ==> none
+() { (A) -> B -> C } -> D ==> none
+() { (A) -> (B | C) } -> D ==> D
+() { (A) -> B | C } -> D ==> none
+() -> 'é' ==> 'é'
+() -> 'a' 'b' ==> none
+() -> -1 ==> -1
+() -> -a ==> none
+() -> 1a ==> none
+() -> 1? ==> 1?
+() -> %a{x} ==> none
+%a{x} () -> B ==> none
+() -> A %a{x} ==> none
+() -> A # é ==> A
+# foo ==> none
+() -> A#foo ==> A
+() -> A -- foo ==> none
+() -> A => B ==> none
+()  ->  ( A | B )  ? ==> ( A | B )  ?
+[A] () -> A ==> A
+[A]() -> A ==> A
+ () -> A ==> A
+() -> A&B ==> none
+() -> (A&B) ==> A&B
+() -> (A|B) ==> A|B
+() -> (A,B) ==> none
+() -> () ==> none
+() -> (A | ) ==> none
+() -> ( | A) ==> none
+() -> Hash[Symbol, untyped]? ==> Hash[Symbol, untyped]?
+() -> Array[{ a: A }] ==> Array[{ a: A }]
+() -> Array[^(A) -> void] ==> Array[^(A) -> void]
+() -> [A, B]? ==> [A, B]?
+() -> { a: A }? ==> { a: A }?
+() -> ^() -> void | A ==> none
+() -> (^() -> void | A) ==> ^() -> void | A
+() -> (^() -> A | B) ==> ^() -> A | B
+() -> Array[^() -> A | B] ==> Array[^() -> A | B]
+() -> Enumerator::Lazy[A] ==> Enumerator::Lazy[A]
+() -> T.untyped ==> none
+() -> a.b ==> none
+() -> A-B ==> none
+() -> 'a ==> none
+() -> :' ==> none
+() -> :" ==> none
+() -> : ==> none
+() -> : a ==> none
+() -> *A ==> none
+() -> ?A ==> none
+() -> A ? ? ==> none
+() -> bool? ==> bool?
+() -> bools ==> bools
+() -> selfish ==> selfish
+() -> top[A] ==> none
+() -> \ ==> none
+() -> A \ ==> none
+() -> :_ ==> :_
+() -> :_a? ==> :_a?
+() -> :@ ==> none
+() -> :é= ==> :é=
+() -> _é ==> none
+() -> _é: A ==> none
+(A _é) -> B ==> B
+() -> Aé ==> Aé
+() -> A::é ==> none
+() -> A::É ==> none
+() -> A?::B ==> none
+(a b: C) -> D ==> none
+(a?: A, a: B) -> C ==> C
+(A end) -> B ==> B
+(end: A) -> B ==> B
+(A bool) -> B ==> B
+() -> $! ==> none
+() -> -> A ==> none
+(a: A b) -> C ==> C
+(A `a b`) -> C ==> C
+(a: A, ?b: B c) -> C ==> C
+(A ``) -> C ==> none
+(a: A b c) -> C ==> none
+(A `:a`) -> B ==> none
+(**A a, b: B) -> C ==> C

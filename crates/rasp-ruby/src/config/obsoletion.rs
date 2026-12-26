@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use super::defaults::OBSOLETION;
+use super::defaults::{OBSOLETION, PLUGIN_OBSOLETION};
 use super::registry::Badge;
 use super::value::{Map, Value};
 
@@ -46,10 +46,17 @@ enum Kind {
     },
 }
 
-static RULES: LazyLock<Vec<Rule>> = LazyLock::new(rules);
+static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| rules(&OBSOLETION));
 
-fn section(name: &str) -> impl Iterator<Item = (&'static String, &'static Value)> {
-    OBSOLETION
+static PLUGIN_RULES: LazyLock<HashMap<&str, Vec<Rule>>> = LazyLock::new(|| {
+    PLUGIN_OBSOLETION
+        .iter()
+        .filter_map(|(gem, changes)| Some((gem.as_str(), rules(changes.as_map()?))))
+        .collect()
+});
+
+fn section<'a>(changes: &'a Map, name: &str) -> impl Iterator<Item = (&'a String, &'a Value)> {
+    changes
         .get(name)
         .and_then(Value::as_map)
         .into_iter()
@@ -75,14 +82,14 @@ fn old_name(full: &str) -> OldName {
     }
 }
 
-fn rules() -> Vec<Rule> {
+fn rules(changes: &Map) -> Vec<Rule> {
     let mut rules = Vec::new();
     let warns = |value: &Value| {
         value
             .get("severity")
             .is_some_and(|level| level.is_str("warning"))
     };
-    for (old, value) in section("renamed") {
+    for (old, value) in section(changes, "renamed") {
         let new = text(value, "new_name").unwrap_or_else(|| value.to_string());
         rules.push(Rule {
             warning: warns(value),
@@ -92,7 +99,7 @@ fn rules() -> Vec<Rule> {
             },
         });
     }
-    for (old, value) in section("removed") {
+    for (old, value) in section(changes, "removed") {
         rules.push(Rule {
             warning: warns(value),
             kind: Kind::Removed {
@@ -102,7 +109,7 @@ fn rules() -> Vec<Rule> {
             },
         });
     }
-    for (old, value) in section("split") {
+    for (old, value) in section(changes, "split") {
         let kind = Kind::Split {
             old: old_name(old),
             alternatives: alternatives(value),
@@ -112,7 +119,7 @@ fn rules() -> Vec<Rule> {
             kind,
         });
     }
-    for (old, value) in section("extracted") {
+    for (old, value) in section(changes, "extracted") {
         let department = old.trim_end_matches("/*").to_owned();
         let kind = Kind::Extracted {
             old: old.clone(),
@@ -128,7 +135,7 @@ fn rules() -> Vec<Rule> {
         ("changed_parameters", false),
         ("changed_enforced_styles", true),
     ] {
-        let entries = OBSOLETION
+        let entries = changes
             .get(name)
             .and_then(Value::as_array)
             .unwrap_or_default();
@@ -211,7 +218,9 @@ pub(super) struct Check<'a> {
 impl Check<'_> {
     pub(super) fn run(&self) -> Messages {
         let mut messages = Messages::default();
-        for rule in RULES.iter() {
+        let plugins = self.extensions.iter();
+        let plugins = plugins.filter_map(|gem| PLUGIN_RULES.get(gem.as_str()));
+        for rule in RULES.iter().chain(plugins.flatten()) {
             if let Some(message) = self.message(&rule.kind) {
                 let list = if rule.warning {
                     &mut messages.warnings

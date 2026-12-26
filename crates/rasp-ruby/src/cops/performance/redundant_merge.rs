@@ -8,6 +8,7 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send],
     methods: &["merge!"],
     autocorrect: true,
+    may_change_code: true,
     make: |_| Box::new(RedundantMerge),
     ..CopDef::new("Performance/RedundantMerge")
 };
@@ -98,9 +99,6 @@ fn check<'a>(node: Node<'a>, cx: &Cx<'a>) -> Option<()> {
         }
     };
     cx.add(node, message, |fix| {
-        if cx.keeps_code() {
-            return;
-        }
         let leading = leading_spaces(node);
         let Some(modifier) = modifier else {
             let text = parent.map_or_else(|| assignments.join("\n"), |_| assigned(leading));
