@@ -71,31 +71,56 @@ pub(crate) fn target() -> String {
     format!("{os}-{arch}")
 }
 
-fn libc(root: &Path, arch: &str) -> &'static str {
-    let glibc = [
-        format!("lib64/ld-linux-{}.so.2", arch.replace('_', "-")),
-        format!("lib/ld-linux-{arch}.so.1"),
+fn loaders(root: &Path, arch: &str) -> [PathBuf; 2] {
+    [
+        root.join(format!("lib64/ld-linux-{}.so.2", arch.replace('_', "-"))),
+        root.join(format!("lib/ld-linux-{arch}.so.1")),
     ]
-    .iter()
-    .any(|loader| is_glibc_loader(&root.join(loader)));
+}
+
+fn libc(root: &Path, arch: &str) -> &'static str {
+    let glibc = loaders(root, arch)
+        .iter()
+        .any(|loader| is_glibc_loader(loader));
     if glibc { "gnu" } else { "musl" }
 }
 
+fn glibc_library(path: &Path) -> Option<PathBuf> {
+    let path = std::fs::canonicalize(path).ok()?;
+    let name = path.to_string_lossy();
+    (!name.contains("musl") && !name.contains("compat")).then_some(path)
+}
+
 fn is_glibc_loader(loader: &Path) -> bool {
-    let library = |path: &Path| {
-        let path = std::fs::canonicalize(path).ok()?;
-        let name = path.to_string_lossy();
-        (!name.contains("musl") && !name.contains("compat")).then_some(path)
-    };
-    library(loader).is_some_and(|loader| {
-        if loader.to_string_lossy().contains("nix-ld") {
-            return true;
-        }
-        let folder = loader.parent().unwrap_or(&loader);
-        [folder.to_path_buf(), folder.with_file_name("lib64")]
-            .iter()
-            .any(|folder| library(&folder.join("libc.so.6")).is_some())
+    glibc_library(loader).is_some_and(|loader| {
+        loader.to_string_lossy().contains("nix-ld") || beside_loader(&loader).is_some()
     })
+}
+
+fn beside_loader(loader: &Path) -> Option<PathBuf> {
+    let folder = loader.parent().unwrap_or(loader);
+    [folder.to_path_buf(), folder.with_file_name("lib64")]
+        .iter()
+        .find_map(|folder| glibc_library(&folder.join("libc.so.6")))
+}
+
+fn has_glibc(version: &'static str) -> bool {
+    static FOUND: Mutex<BTreeMap<&str, bool>> = Mutex::new(BTreeMap::new());
+    *FOUND
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(version)
+        .or_insert_with(|| has_glibc_in(Path::new("/"), std::env::consts::ARCH, version))
+}
+
+fn has_glibc_in(root: &Path, arch: &str, version: &str) -> bool {
+    loaders(root, arch)
+        .iter()
+        .filter_map(|loader| beside_loader(&glibc_library(loader)?))
+        .find_map(|library| std::fs::read(library).ok())
+        .is_none_or(|library| {
+            memchr::memmem::find(&library, format!("GLIBC_{version}\0").as_bytes()).is_some()
+        })
 }
 
 fn chosen_dir() -> Option<std::ffi::OsString> {
@@ -275,9 +300,18 @@ impl Tool {
     fn asset(&self) -> Result<&'static Asset> {
         let target = target();
         let any_libc = target.replace("-gnu-", "-").replace("-musl-", "-");
+        let recent = |needed: &'static str| {
+            let (before, rest) = needed.split_once("-gnu")?;
+            let (version, arch) = rest.split_once('-')?;
+            (format!("{before}-gnu-{arch}") == target).then(|| has_glibc(version))
+        };
         self.assets
             .iter()
-            .find(|asset| asset.target == target || asset.target == any_libc)
+            .find(|asset| {
+                asset.target == target
+                    || asset.target == any_libc
+                    || recent(asset.target) == Some(true)
+            })
             .or_else(|| {
                 let emulated = target == "windows-aarch64";
                 let mut assets = self.assets.iter();
@@ -640,7 +674,7 @@ mod tests {
 
     #[cfg(unix)]
     use super::libc;
-    use super::{Archive, Asset, BUSY_RETRIES, Tool, mirrored, place, retry, target};
+    use super::{Archive, Asset, BUSY_RETRIES, Tool, has_glibc_in, mirrored, place, retry, target};
 
     fn counted<T>(
         attempts: &Cell<u32>,
@@ -684,6 +718,18 @@ mod tests {
             std::fs::write(loader, "").unwrap();
         }
         glibc.starts_on(system.path()).unwrap();
+        for (library, is_recent) in [
+            ("GLIBC_2.17\0GLIBC_2.31\0", false),
+            ("GLIBC_2.17\0GLIBC_2.34\0GLIBC_2.39\0", true),
+        ] {
+            for folder in ["lib64", "lib"] {
+                std::fs::write(system.path().join(folder).join("libc.so.6"), library).unwrap();
+            }
+            assert_eq!(
+                has_glibc_in(system.path(), std::env::consts::ARCH, "2.34"),
+                is_recent
+            );
+        }
     }
 
     #[test]
