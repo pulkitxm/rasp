@@ -76,6 +76,21 @@ fn clang_tidy_that_prints_no_report_is_told() {
 }
 
 #[test]
+fn dart_that_prints_no_report_is_told() {
+    let project = project(&[
+        ("pubspec.yaml", b"name: part\nenvironment:\n  sdk: ^3.0.0\n"),
+        ("lib/part.dart", b"int a = 1;\n"),
+    ]);
+    for printed in [
+        "this is no result",
+        "WARNING|STATIC_WARNING|MARKED|/part.da",
+    ] {
+        stand_in(&project, "dart", &format!("echo '{printed}'"));
+        assert_refused(&rasp(&project, &["lint"]), "dart");
+    }
+}
+
+#[test]
 fn a_source_with_a_zero_byte_is_named() {
     let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
     for command in ["check", "spell"] {
