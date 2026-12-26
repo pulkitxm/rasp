@@ -16,7 +16,56 @@ rasp and its test programs were built for `x86_64-pc-windows-msvc` with the free
 
 Fault 2 could not be shown under Wine with the final code: Wine gives back the name as it was typed where Windows gives the name on the disk. It was checked with a build that looked the names up in the folders; with it the new test passes, without it the same test fails.
 
-## Results (in work)
+## Results
+
+Test programs under Wine (user without administrator rights, 4 cores):
+
+| Tests | Before the fixes | With the fixes |
+| --- | --- | --- |
+| 232 programs of `tests/` and the unit tests of rasp (limit 240 s) | 1389 passed, 37 failed, 15 programs over the limit | see the next line |
+| 31 of them again: all that failed or were over the limit (limit 1500 s) | 37 failed, 15 over the limit | 2107 passed, 11 failed, 2 over the limit, 3 stopped by hand without a failure |
+| 95 programs `fmt_css*`, `fmt_scss*`, `fmt_less*` against prettier for Windows | 211 passed | not repeated |
+| 333 programs: `fmt_*`, `*_parity` and the tests of the crates (limit 420 s) | not run | 3443 passed, 4 failed, 8 over the limit without a failure |
+
+Of the 37 failures 16 were the setup of git (see below), the others are in this table. The 15 failures that remain, each looked at by hand:
+
+| Test | Sorted as |
+| --- | --- |
+| `rasp` unit test `a_job_answers_for_all_that_a_tool_started`, `fmt_php::a_file_that_takes_too_long_costs_the_others_nothing` | Wine: it does not tell the processor time of a job. rasp then counts the time on the clock and stops the slow file all the same, but the message is another one |
+| `hooks::a_list_of_files_that_fits_on_no_command_line_is_named_as_the_reason` | Wine: it refuses no long command line. Passes on Linux |
+| `windows_paths::a_path_named_in_another_case_keeps_its_exclusions` | Wine: it gives a name back as it was typed, see fault 2 |
+| `hooks::skip_env_and_skip_option` | Wine: a warning of MSYS on stderr |
+| `agents::cline_script_for_windows_passes_the_edit_to_rasp`, `honest_acl` | Wine: PowerShell and icacls are empty shells |
+| `ci::an_imported_job_never_writes_after_it_ended_and_keeps_its_last_words`, `proto_import_roots::a_circle_beside_many_errors_is_settled_quickly` | Wine: too slow for the time limit of the test |
+| `go_unchecked`: `a_c_error_in_another_module...`, `a_go_file_beside_a_c_file...`, `a_file_that_is_not_built_here...` | setup: no gcc for Windows. The last one passes alone |
+| `go_unchecked::a_left_out_go_file_stays_named_when_its_comment_is_fixed` | not Windows, see "For others" |
+| `rustfmt_parity::rust_files_match_rustfmt` and `unstable_options_match_nightly_rustfmt` | cross build: they start the `cargo` of the build machine |
+| `grep_parity::errors_and_special_modes` | cross build: the help text has LF where the official Windows build has CRLF |
+
+Not run under Wine: `watch`, `lint_watch` (not my files), `fuzz_fmt`, `ruby*` (7 to 50 s for each start of RuboCop) and the rest of `astro*` outside `fmt_astro*`.
+
+Public projects, from PyPI, npm, RubyGems and crates.io as packed there (no clones, so versions in place of commits). The same commands ran with rasp for Linux and rasp for Windows, and both the output and the files afterwards were compared: `files`, `loc`, `lint`, `check`, `deadcode`, `fmt --check`, `fmt`, `lint --fix`, `fmt --check`.
+
+| Project | Before | With the fixes |
+| --- | --- | --- |
+| Flask 3.1.3, django-debug-toolbar 9.0.0, ansible-core 2.22.1 | `deadcode` named tests as unused (fault 3) | `deadcode` the same |
+| Bootstrap 5.3.9, Rack 3.2.9, date-fns 4.4.0 | the same but for `Layout/EndOfLine` | not repeated |
+| ripgrep 16.0.0, tokio 1.55.0 | the same but for clippy, which my Linux setup did not have | not repeated |
+| Sphinx 9.2.0, JupyterLab 4.7.0 | not run | the same; two messages of ruff keep backslashes |
+| react-native 0.89.1 | the same for `files`, `loc`, `check`, `deadcode`, `fmt --check`; `lint` and `fmt` not compared | not repeated |
+| grpcio-tools 1.86.1 | not run | the same but for `lint`: clang-tidy on more than 1000 headers was over my limit of 900 s on both systems |
+
+ruff's `EXE001` came up on Linux only, 197 times in ansible-core; the official ruff does the same.
+
+By hand, all as on Linux or as they should be:
+
+- Files that another program holds open: every one is named, the run ends with 2, nothing is changed and no temporary file stays.
+- `.bat`, `.cmd` and `.jar` tools with files and folders named with `& % ^ ! ( ) ;`, spaces and letters outside ASCII.
+- A time limit on `rubocop.bat`: stopped after 120 s with its children, and no file is written late.
+- CRLF, BOM and UTF-16 files in 19 languages; output and encoding on a console.
+- Names with a dot at the end, alternate streams, `\\?\` paths, UNC paths, other drives.
+- Hooks with git in `Program Files (x86)` and a project folder with a space, `&` and `'` in its name.
+
 
 ## Known differences and limits, no fault
 
