@@ -134,7 +134,10 @@ pub(crate) fn plan(
 pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<(Value, String)> {
     let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
     let (found, errors) = walk.hidden(false).found();
-    if let Some(error) = errors.into_iter().next() {
+    let mut unread = errors
+        .into_iter()
+        .filter(|error| error.io_error().is_some());
+    if let Some(error) = unread.next() {
         let error = crate::skipped::of_our_walk(error);
         return Err(error).with_context(|| format!("cannot list {}", dir.display()));
     }
