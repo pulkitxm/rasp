@@ -1625,3 +1625,32 @@ fn an_exclude_of_python_files_counts_from_the_folder_of_its_config() {
         assert!(!said.contains("c.py"), "{dir} {args:?}: {said}");
     }
 }
+
+#[test]
+fn the_python_files_of_a_root_true_package_follow_its_own_excludes() {
+    let source = "import os\nx  = 'b'\n";
+    let repo = Repo::new(&[
+        (
+            "rasp.toml",
+            "[files]\nexclude = [\"**/generated/**\", \"parked\"]\n",
+        ),
+        ("packages/web/rasp.toml", "root = true\n"),
+        ("packages/web/generated/a.py", source),
+        ("packages/api/generated/b.py", source),
+        ("parked/rasp.toml", "root = true\n"),
+        ("parked/c.py", source),
+    ]);
+    for (dir, target) in [("", "."), ("", "packages"), ("packages/web", ".")] {
+        for args in [
+            &["lint", target, "--output-format", "concise"][..],
+            &["fmt", "--list-different", target],
+        ] {
+            let run = repo.rasp(dir, args);
+            let said = run.both();
+            assert_eq!(run.code, Some(1), "{dir} {args:?}: {said}");
+            assert!(run.stdout.contains("a.py"), "{dir} {args:?}: {said}");
+            assert!(!run.stdout.contains("b.py"), "{dir} {args:?}: {said}");
+            assert!(!run.stdout.contains("c.py"), "{dir} {args:?}: {said}");
+        }
+    }
+}

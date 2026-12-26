@@ -212,8 +212,8 @@ pub(crate) const fn cache_dir(_: &Config, _: &Path) -> Option<String> {
 }
 
 pub(crate) fn overrides(
-    _: &Config,
-    _: &Path,
+    _: &crate::config::Tree,
+    _: &crate::config::Home,
     _: &[PathBuf],
     _: &[OsString],
     _: &crate::survey::Surveys,
