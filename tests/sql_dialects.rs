@@ -2862,6 +2862,24 @@ fn a_sign_alone_leaves_out_no_finding_of_sql_that_ansi_reads() {
 }
 
 #[test]
+fn a_fix_without_a_dialect_writes_only_what_every_dialect_reads() {
+    let text = "SELECT x.a FROM t x\nUNION\nSELECT y.b c FROM u y;\n\nDELETE FROM t x WHERE x.a = 1;\n\nMERGE INTO t x USING u y ON (x.a = y.b)\nWHEN MATCHED THEN UPDATE SET x.b = y.a;\n";
+    let rules = "[sqruff]\nrules = AL01,AL02,AM02\n";
+    let dir = project(&[("a.sql", text), (".sqruff", rules)]);
+    let output = rasp(dir.path(), &["lint", "--fix", "."]);
+    let after = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    assert_eq!(after, text.replace("y.b c", "y.b AS c"), "{output:?}");
+    for rule in ["AL01", "AM02"] {
+        assert!(stdout(&output).contains(rule), "{rule}: {output:?}");
+    }
+    let known = "[sql]\ndialect = \"mysql\"\n";
+    let dir = project(&[("a.sql", text), (".sqruff", rules), ("rasp.toml", known)]);
+    drop(rasp(dir.path(), &["lint", "--fix", "."]));
+    let after = std::fs::read_to_string(dir.path().join("a.sql")).unwrap();
+    assert!(after.contains("FROM t AS x\nUNION DISTINCT\n"), "{after}");
+}
+
+#[test]
 fn a_string_with_escaped_quotes_is_never_changed() {
     let strings = [
         r"SELECT 'say \'hello\' now';",
