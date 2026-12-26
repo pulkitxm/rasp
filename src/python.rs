@@ -1087,6 +1087,10 @@ fn format_found(files: ruff::Found<'_>, out: &mut (dyn Write + Send)) -> Result<
     })
 }
 
+pub(crate) fn byte_range(start: usize, end: usize) -> OsString {
+    format!("--range={}{start}-{end}", ruff::args::BYTES).into()
+}
+
 pub(crate) fn parse(
     mode: Mode,
     user_args: &[OsString],

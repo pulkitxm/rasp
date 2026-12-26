@@ -23,8 +23,8 @@ fn rubocop() -> Option<&'static PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
         .get_or_init(|| {
-            if let Some(path) = std::env::var_os("RASP_RUBOCOP") {
-                return Some(anywhere(PathBuf::from(path)));
+            if let Some(path) = crate::variables::path("RASP_RUBOCOP") {
+                return Some(anywhere(path));
             }
             let names: &[&str] = if cfg!(windows) {
                 &["rubocop.bat", "rubocop.cmd", "rubocop.exe"]
@@ -93,7 +93,7 @@ pub(crate) fn available() -> bool {
 }
 
 pub(super) fn is_chosen() -> bool {
-    std::env::var_os("RASP_RUBOCOP").is_some()
+    crate::variables::given("RASP_RUBOCOP").is_some()
 }
 
 pub(super) fn version() -> Option<&'static str> {
@@ -332,7 +332,7 @@ pub(super) fn excluded(dir: &Path, files: &[PathBuf], ignores_parents: bool) -> 
         .map(|file| plain_name_from(dir, file))
         .collect();
     let request = serde_json::json!({ "names": names, "ignore_parents": ignores_parents });
-    let cache = std::env::var_os("RUBOCOP_CACHE_ROOT").map(PathBuf::from);
+    let cache = crate::variables::path("RUBOCOP_CACHE_ROOT");
     let mut settings = vec![
         ("RUBOCOP_OPTS", Path::new("")),
         ("RUBOCOP_CACHE_ROOT", own.path()),

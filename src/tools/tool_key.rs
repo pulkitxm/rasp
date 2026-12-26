@@ -45,9 +45,7 @@ impl Key {
     }
 
     pub(crate) fn tool(&mut self, tool: &Tool) -> Option<()> {
-        let path = std::env::var_os(tool.env)
-            .map(PathBuf::from)
-            .or_else(|| tool.installed_path().ok())?;
+        let path = crate::variables::path(tool.env).or_else(|| tool.installed_path().ok())?;
         self.part(stamp(&path))
     }
 
