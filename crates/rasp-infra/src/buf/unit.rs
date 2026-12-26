@@ -295,19 +295,13 @@ fn edition_of(tokens: &Tokens<'_>, syntax: Option<&Syntax>) -> Edition {
 
 impl<'a> Unit<'a> {
     pub(super) fn import_paths(file: &File<'_>) -> Vec<String> {
-        let mut waiting: Vec<&Decl> = file.decls.iter().rev().collect();
-        let mut paths = Vec::new();
-        while let Some(decl) = waiting.pop() {
-            match decl {
-                Decl::Import(import) => {
-                    let path = import.path.as_ref();
-                    paths.extend(path.and_then(|path| string_of(&file.tokens, path)));
-                }
-                Decl::Body(body) => waiting.extend(body.decls.iter().rev()),
-                _ => {}
-            }
-        }
-        paths
+        let imports = file.decls.iter().filter_map(|decl| match decl {
+            Decl::Import(import) => import.path.as_ref(),
+            _ => None,
+        });
+        imports
+            .filter_map(|path| string_of(&file.tokens, path))
+            .collect()
     }
 
     pub(super) fn new(path: &'a str, file: &'a File<'a>) -> Self {
@@ -348,7 +342,11 @@ impl<'a> Unit<'a> {
             unit.package.clear();
         }
         for decl in &file.decls {
-            unit.walk(decl, Parent::File, 0);
+            if let Decl::Import(import) = decl {
+                unit.import(import);
+            } else {
+                unit.walk(decl, Parent::File, 0);
+            }
         }
         unit.visibility = Visibility::of(tokens, unit.edition, &unit.options);
         unit.map_entries();
@@ -414,14 +412,17 @@ impl<'a> Unit<'a> {
             return;
         }
         match decl {
-            Decl::Import(import) => self.import(import),
             Decl::Body(body) => {
                 for decl in &body.decls {
                     self.walk(decl, parent, depth);
                 }
             }
             Decl::Def(def) => self.def(def, parent, depth),
-            Decl::Empty(_) | Decl::Syntax(_) | Decl::Package(_) | Decl::Range(_) => {}
+            Decl::Empty(_)
+            | Decl::Syntax(_)
+            | Decl::Package(_)
+            | Decl::Import(_)
+            | Decl::Range(_) => {}
         }
     }
 
