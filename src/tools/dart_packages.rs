@@ -91,10 +91,18 @@ fn knows(dir: &Path, package: &str) -> bool {
         .is_some_and(|config| config.packages.iter().any(|found| found.name == package))
 }
 
+fn knows_itself(package: &Path, pubspec: &Pubspec) -> bool {
+    package.ancestors().any(|dir| knows(dir, &pubspec.name))
+}
+
+pub(super) fn is_installed(package: &Path) -> Option<bool> {
+    Some(knows_itself(package, &Pubspec::of(package)?))
+}
+
 pub(super) fn missing(package: &Path) -> Option<&'static str> {
     let text = crate::engine::read_text(package.join("pubspec.yaml")).ok()?;
     let pubspec: Pubspec = serde_yaml_ng::from_str(&text).unwrap_or_default();
-    if package.ancestors().any(|dir| knows(dir, &pubspec.name)) {
+    if knows_itself(package, &pubspec) {
         return None;
     }
     let dependencies: serde_yaml_ng::Mapping = pubspec

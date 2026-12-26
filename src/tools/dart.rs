@@ -1074,10 +1074,16 @@ fn kept(
     found
 }
 
+fn has_its_packages(options: &Path) -> bool {
+    package(options)
+        .and_then(|package| super::dart_packages::is_installed(&package))
+        .unwrap_or_else(|| has_packages(options))
+}
+
 fn is_uninstalled(root: &Path, item: &Found) -> bool {
     item.rule == "dart/include_file_not_found"
         && item.message.contains("'package:")
-        && !has_packages(&root.join(&item.path))
+        && !has_its_packages(&root.join(&item.path))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

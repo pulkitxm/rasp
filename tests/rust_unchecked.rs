@@ -2153,3 +2153,32 @@ fn a_crate_that_never_built_does_not_take_back_the_fixes_of_another() {
         assert_eq!(report.code, Some(code), "{path}: {}", report.stderr);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_fix_is_taken_back_when_clippy_stops_checking_its_crate() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let project = good_and_stuck();
+    let tools = tempfile::tempdir().unwrap();
+    let cargo = tools.path().join("cargo.sh");
+    let runs = tools.path().join("runs");
+    let script = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" clippy \"*) ;; *) exec cargo \"$@\" ;; esac\necho >> '{0}'\n[ \"$(wc -l < '{0}')\" -eq 2 ] && exit 101\nexec cargo \"$@\"\n",
+        runs.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let report = project.lint_paths(&["--fix", "."], &[("RASP_CARGO", &cargo)]);
+    let text = std::fs::read_to_string(project.root().join("good/src/lib.rs")).unwrap();
+    assert_eq!(text, RETURNS_ONE, "{}", report.stderr);
+    assert!(
+        report
+            .rules
+            .iter()
+            .any(|rule| rule.ends_with("needless_return")),
+        "{:?}",
+        report.rules
+    );
+    assert_ne!(report.code, Some(0), "{}", report.stderr);
+}

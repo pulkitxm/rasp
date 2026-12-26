@@ -2059,3 +2059,40 @@ fn files_that_the_analyzer_excludes_are_named_and_not_counted() {
         }
     }
 }
+
+#[test]
+fn a_nested_package_that_is_not_installed_gets_a_notice_and_no_error() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let named = |name: &str| PUBSPEC.replace("demo", name);
+    let rules = "include: package:lints/recommended.yaml\n";
+    let (_dir, root) = demo(&[
+        ("pubspec.yaml", PUBSPEC),
+        (
+            ".dart_tool/package_config.json",
+            r#"{"configVersion":2,"packages":[{"name":"demo","rootUri":"../","packageUri":"lib/","languageVersion":"3.10"},{"name":"member","rootUri":"../member/","packageUri":"lib/","languageVersion":"3.10"}]}"#,
+        ),
+        ("lib/a.dart", "int one() => 1;\n"),
+        ("tool/pubspec.yaml", &named("tool")),
+        ("tool/analysis_options.yaml", rules),
+        ("tool/lib/b.dart", "int two() => 2;\n"),
+        ("member/pubspec.yaml", &named("member")),
+        ("member/lib/c.dart", "int three() => 3;\n"),
+    ]);
+    let output = rasp(&root, Some(&dart), &["lint", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stderr.contains("tool/analysis_options.yaml includes the rules of a package"),
+        "{stderr}"
+    );
+    std::fs::write(root.join("member/analysis_options.yaml"), rules).unwrap();
+    let output = rasp(&root, Some(&dart), &["lint", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stdout.contains("member/analysis_options.yaml") && !stdout.contains("tool/"),
+        "{stdout}"
+    );
+}
