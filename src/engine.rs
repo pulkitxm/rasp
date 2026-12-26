@@ -1609,7 +1609,7 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
 
 enum Contents {
     Text(String),
-    Damaged(String),
+    Damaged(String, Option<usize>),
     Binary,
 }
 
@@ -1617,7 +1617,7 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
     let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
     if memchr::memchr(0, probe).is_some() {
         let wide = utf16(&bytes).filter(|text| !text.contains('\0'));
-        return wide.map_or(Contents::Binary, Contents::Damaged);
+        return wide.map_or(Contents::Binary, |text| Contents::Damaged(text, None));
     }
     if is_pdf(&bytes) && Lang::detect(rel) == Lang::Text {
         return Contents::Binary;
@@ -1633,13 +1633,14 @@ fn contents(rel: &str, bytes: Vec<u8>) -> Contents {
             };
             if is_binary {
                 return Contents::Binary;
+            let valid = error.utf8_error().valid_up_to();
             }
             let mut text = String::with_capacity(bytes.len());
             for chunk in bytes.utf8_chunks() {
                 text.push_str(chunk.valid());
                 text.extend(std::iter::repeat_n('?', chunk.invalid().len()));
             }
-            Contents::Damaged(text)
+            Contents::Damaged(text, Some(valid))
         }
     }
 }
@@ -1994,7 +1995,7 @@ fn cached_check(
     let read = results.get_or_compute_known(path, slot, &state, |bytes| {
         let text = match contents(rel, bytes?) {
             Contents::Text(text) => text,
-            Contents::Damaged(text) => return Some(Ok(file.report(rel, &text))),
+            Contents::Damaged(text, at) => return Some(Ok(file.report(rel, &text, at))),
             Contents::Binary => return Some(Err(())),
         };
         let found = file.analyze(rel, &text);
@@ -2073,7 +2074,7 @@ impl FilePlan<'_> {
         })
     }
 
-    fn report(&self, rel: &str, text: &str) -> Vec<Diagnostic> {
+    fn report(&self, rel: &str, text: &str, first_other_byte: Option<usize>) -> Vec<Diagnostic> {
         let mut found = self.analyze(rel, text);
         for (rule, _, finding) in &mut found {
             finding.lose_fix(crate::keep::Keep::Foreign.note());
@@ -2096,6 +2097,15 @@ impl FilePlan<'_> {
             analyzed
         } else {
             let text = decode(read_bytes(path)?)?;
+        if let Some(at) = first_other_byte
+            && let Some((rule, format)) = rules::syntax_rule(rel)
+            && self.level(rule) != Severity::Off
+            && found.iter().all(|(known, _, _)| known != rule)
+        {
+            let message = format!("invalid {format}: a byte that is not UTF-8");
+            let finding = Finding::new(at, at, message);
+            found.push((rule.to_owned(), self.level(rule), finding));
+        }
             let found = self.analyze(rel, &text);
             (text, found)
         };
@@ -2425,7 +2435,7 @@ pub(crate) fn preview_fix(
     };
     let text = match contents(rel, bytes) {
         Contents::Text(text) => text,
-        Contents::Damaged(text) => {
+        Contents::Damaged(text, _) => {
             let found = file.analyze(rel, &text);
             if found.iter().any(|(_, _, finding)| finding.fix.is_some()) {
                 crate::keep::note_left(path, crate::keep::Keep::Foreign);

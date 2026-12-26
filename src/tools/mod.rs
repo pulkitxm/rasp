@@ -1305,7 +1305,10 @@ fn unusable(root: &Path, linter: Linter, file: &Path) -> Option<Skipped> {
     };
     let reason = match is_text {
         Ok(true) => return None,
-        Ok(false) => "not UTF-8 text",
+        Ok(false) => {
+            crate::skipped::unchecked(file, &"it is not UTF-8 text");
+            "not UTF-8 text"
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             "removed while rasp was running"
         }

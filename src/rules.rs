@@ -1270,11 +1270,22 @@ fn is_read_with_comments(path: &str) -> bool {
         .any(|start| name.starts_with(start))
 }
 
-pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if std::path::Path::new(ctx.path)
+pub(crate) fn syntax_rule(path: &str) -> Option<(&'static str, &'static str)> {
+    match Lang::detect(path) {
+        Lang::Json if !holds_json_lines(path) => Some(("json-syntax", "JSON")),
+        Lang::Toml => Some(("toml-syntax", "TOML")),
+        _ => None,
+    }
+}
+
+fn holds_json_lines(path: &str) -> bool {
+    std::path::Path::new(path)
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
-    {
+}
+
+pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
+    if holds_json_lines(ctx.path) {
         return;
     }
     let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
