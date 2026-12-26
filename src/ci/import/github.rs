@@ -53,6 +53,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
             inputs: typed_by_hand(&workflow),
             prefix: String::new(),
             depth: 0,
+            skipped: Vec::new(),
             found: &mut found,
         };
         reader.jobs()?;
@@ -190,6 +191,7 @@ struct Reader<'a> {
     inputs: Values,
     prefix: String,
     depth: usize,
+    skipped: Vec<(String, String)>,
     found: &'a mut Found,
 }
 
@@ -415,6 +417,7 @@ impl Reader<'_> {
         let mut built: Vec<(Values, System, Job)> = Vec::new();
         let mut undecided = None;
         let mut refused = None;
+        let mut never: Option<Vec<(String, String)>> = None;
         for leg in &legs {
             let mut scope = self.scope();
             scope.matrix.clone_from(leg);
@@ -433,6 +436,12 @@ impl Reader<'_> {
             }
             let system = system(job.get("runs-on"), &scope);
             let mut leg_job = self.leg(&shown, job, &mut scope, system)?;
+            let skipped = std::mem::take(&mut self.skipped);
+            if let Some(never) = &mut never {
+                never.retain(|step| skipped.contains(step));
+            } else {
+                never = Some(skipped);
+            }
             leg_job.outside = outside(&services, job, &scope).or(leg_job.outside);
             built.push((leg.clone(), system, leg_job));
         }
@@ -441,6 +450,9 @@ impl Reader<'_> {
                 self.found.leave_out(&shown, "", only_if(&text));
             }
             return Ok(());
+        }
+        for (label, why) in never.unwrap_or_default() {
+            self.found.leave_out(&shown, label, why);
         }
         self.keep(&shown, id, job, built);
         Ok(())
@@ -687,7 +699,11 @@ impl Reader<'_> {
                     text.contains("needs.") && text.contains(".outputs.") && always_fails(&run);
                 match expr::condition(&text, scope).filter(|_| !is_a_verdict) {
                     Some(true) => {}
-                    Some(false) if text.contains("matrix.") || is_quiet => continue,
+                    Some(false) if is_quiet => continue,
+                    Some(false) if text.contains("matrix.") => {
+                        self.skipped.push((label, only_if(&text)));
+                        continue;
+                    }
                     None if only_on.is_some() => {}
                     None if is_quiet => continue,
                     never => {
@@ -1001,6 +1017,7 @@ impl Reader<'_> {
             inputs,
             prefix: format!("{shown}-"),
             depth: self.depth + 1,
+            skipped: Vec::new(),
             found: &mut *self.found,
         };
         let first = reader.found.jobs.len();

@@ -2810,3 +2810,17 @@ fn a_setup_action_that_installs_leaves_its_install_behind() {
         .find(|task| task.contains("bundle install"));
     assert!(install.is_some_and(|task| task.contains("api")), "{config}");
 }
+
+#[test]
+fn a_step_that_no_matrix_run_reaches_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        kind: [fast, slow]\n    steps:\n      - run: echo ${{ matrix.kind }}\n      - name: Only slow\n        if: matrix.kind == 'slow'\n        run: echo slow-only\n      - name: Never\n        if: matrix.kind == 'manual'\n        run: ./frob.sh\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("a / Never: runs only if `matrix.kind == 'manual'`"),
+        "{said}"
+    );
+    assert!(!said.contains("Only slow"), "{said}");
+}
