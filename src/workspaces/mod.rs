@@ -141,7 +141,9 @@ impl Workspace {
             .iter()
             .enumerate()
             .filter(|(_, p)| {
-                p.path == "." || relative == p.path || relative.starts_with(&format!("{}/", p.path))
+                (p.path == "." && !relative.starts_with("../"))
+                    || relative == p.path
+                    || relative.starts_with(&format!("{}/", p.path))
             })
             .max_by_key(|(_, p)| if p.path == "." { 0 } else { p.path.len() + 1 })
             .map(|(index, _)| index)
@@ -278,6 +280,17 @@ pub(crate) struct Affected {
     pub(crate) changed: usize,
 }
 
+fn seen_from(root: &Path, file: &Path) -> String {
+    let mut up = String::new();
+    for folder in root.ancestors() {
+        if let Ok(relative) = file.strip_prefix(folder) {
+            return up + &relative.to_string_lossy().replace('\\', "/");
+        }
+        up.push_str("../");
+    }
+    file.to_string_lossy().into_owned()
+}
+
 pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let top = real_toplevel(&workspace.root)?;
     let root = workspace
@@ -293,10 +306,10 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let mut files = Vec::new();
     let mut all = false;
     for file in &changed {
-        let Ok(relative) = file.strip_prefix(&root) else {
+        let relative = seen_from(&root, file);
+        if relative.starts_with("../") && workspace.owner_of(&relative).is_none() {
             continue;
-        };
-        let relative = relative.to_string_lossy().replace('\\', "/");
+        }
         if is_global(&relative) {
             all = true;
         }

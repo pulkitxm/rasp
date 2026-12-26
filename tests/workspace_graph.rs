@@ -274,3 +274,27 @@ fn a_dependency_on_a_folder_leads_to_that_folder() {
         "{found}"
     );
 }
+
+#[test]
+fn a_module_outside_the_root_that_is_named_is_affected_by_its_files() {
+    let dir = repo(&[
+        ("main/go.work", "go 1.22\nuse (\n\t./app\n\t../lib\n)\n"),
+        ("main/app/go.mod", "module x/app\nrequire x/lib v0.0.0\n"),
+        ("lib/go.mod", "module x/lib\n"),
+        ("lib/lib.go", "package lib\n"),
+        ("other/readme", ""),
+    ]);
+    let root = dir.path().join("main");
+    write(dir.path(), "other/readme", "new");
+    let found = graph(&root, &["--affected"]);
+    assert!(
+        strings(&found["affected"]["packages"]).is_empty(),
+        "{found}"
+    );
+    write(dir.path(), "lib/lib.go", "package lib\n\nvar A = 1\n");
+    let found = graph(&root, &["--affected"]);
+    assert_eq!(strings(&found["affected"]["changed"]), ["x/lib"]);
+    let mut affected = strings(&found["affected"]["packages"]);
+    affected.sort_unstable();
+    assert_eq!(affected, ["x/app", "x/lib"]);
+}
