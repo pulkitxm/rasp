@@ -1,6 +1,7 @@
 pub(crate) mod document;
 pub(crate) mod fetch;
 mod locate;
+mod yaml;
 pub(crate) mod zod;
 
 use std::collections::{BTreeMap, HashMap};
@@ -329,17 +330,7 @@ fn parse_documents(text: &str, syntax: Syntax) -> Result<Vec<Value>> {
         Syntax::Json5 => json5::from_str(text)
             .map(|v| vec![v])
             .map_err(|e| anyhow!("{e}")),
-        Syntax::Yaml => {
-            let mut documents = Vec::new();
-            for document in serde_yaml_ng::Deserializer::from_str(text) {
-                let yaml = serde_yaml_ng::Value::deserialize(document)?;
-                if yaml.is_null() && documents.is_empty() && text.trim().is_empty() {
-                    continue;
-                }
-                documents.push(serde_json::to_value(yaml)?);
-            }
-            Ok(documents)
-        }
+        Syntax::Yaml => yaml::documents(text),
         Syntax::Toml => {
             let table: toml::Value = toml::from_str(text)?;
             Ok(vec![zod::toml_to_json(&table)])

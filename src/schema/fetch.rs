@@ -234,8 +234,7 @@ pub(crate) fn parse_text(text: &str, hint: &str) -> Result<Value> {
         .extension()
         .map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
     if extension == "yaml" || extension == "yml" {
-        let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(text)?;
-        return Ok(serde_json::to_value(yaml)?);
+        return super::yaml::document(text);
     }
     if extension == "toml" {
         let table: toml::Value = toml::from_str(text)?;
