@@ -1,4 +1,6 @@
 #[cfg(unix)]
+mod first_look;
+#[cfg(unix)]
 mod late_events;
 mod random;
 #[cfg(unix)]
