@@ -1,6 +1,5 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -10,6 +9,19 @@ for option in "$@"; do
 done
 [ -n "$report" ] || exit 0
 printf '[{"file":"A.kt","errors":[{"line":3,"column":5,"message":"Internal Error in A.kt\\nRuleException: in /cache/A.kt\\n\\tat rule.Indent.visit(Indent.kt:7)","rule":""}]}]' > "$report"
+exit 1
+"#;
+
+const FORGETS_WHY_A_RULE_FAILED: &str = r#"#!/bin/sh
+why=
+for option in "$@"; do
+  case "$option" in
+    --reporter=json,output=*) report=${option#--reporter=json,output=} ;;
+    -XX:-OmitStackTraceInFastThrow) why=': no indent' ;;
+  esac
+done
+[ -n "$report" ] || exit 0
+printf '[{"file":"A.kt","errors":[{"line":3,"column":5,"message":"Internal Error in A.kt\\nCaused by: NullPointerException%s","rule":""}]}]' "$why" > "$report"
 exit 1
 "#;
 
@@ -27,8 +39,7 @@ fn run(root: &Path, tools: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned()
 }
 
-#[test]
-fn an_error_inside_a_ktlint_rule_is_told_without_its_stack_trace() {
+fn told_with(java_script: &str, look: impl Fn(&str)) {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let write = |path: &Path, text: &str| {
@@ -38,18 +49,35 @@ fn an_error_inside_a_ktlint_rule_is_told_without_its_stack_trace() {
     write(&dir.path().join("A.kt"), "class A\n");
     write(&tools.path().join("ktlint"), "");
     let java = tools.path().join("java");
-    write(&java, FAILS_INSIDE_A_RULE);
-    std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755))
-        .unwrap_or_else(|error| panic!("{error}"));
+    let script = tools.path().join("java.sh");
+    write(&script, java_script);
+    let installed = Command::new("install")
+        .args(["-m", "755"])
+        .args([&script, &java])
+        .status();
+    assert!(installed.is_ok_and(|status| status.success()));
     for args in [
         &["lint", "--output-format", "json", "."][..],
         &["fmt", "--check", "--output-format", "json", "."],
     ] {
-        let told = run(dir.path(), tools.path(), args);
+        look(&run(dir.path(), tools.path(), args));
+    }
+}
+
+#[test]
+fn an_error_inside_a_ktlint_rule_is_told_without_its_stack_trace() {
+    told_with(FAILS_INSIDE_A_RULE, |told| {
         assert!(told.contains("Internal Error in A.kt"), "{told}");
         assert!(
             !told.contains("RuleException") && !told.contains("Indent.kt"),
             "{told}"
         );
-    }
+    });
+}
+
+#[test]
+fn java_never_leaves_out_why_a_rule_failed() {
+    told_with(FORGETS_WHY_A_RULE_FAILED, |told| {
+        assert!(told.contains("NullPointerException: no indent"), "{told}");
+    });
 }
