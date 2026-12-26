@@ -54,8 +54,7 @@ pub(crate) fn render(
             github(out, outcome, root)?;
             let mut shown = Vec::new();
             pretty(&mut shown, outcome, root, Style { color: false })?;
-            let shown = String::from_utf8_lossy(&shown);
-            out.write_all(crate::audit::report::inert(&shown).as_bytes())?;
+            out.write_all(&crate::audit::report::inert(&shown))?;
             Ok(())
         }
         Format::Junit => {

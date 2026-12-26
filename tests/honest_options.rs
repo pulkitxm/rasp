@@ -679,8 +679,11 @@ fn a_variable_that_names_no_program_is_said() {
             .env(name, "soon")
             .output()
             .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{name}: {}", text(&output));
-        assert!(text(&output).contains(name), "{}", text(&output));
+        let has_daemon = cfg!(unix);
+        let expected = if has_daemon { 2 } else { 0 };
+        let shown = text(&output);
+        assert_eq!(output.status.code(), Some(expected), "{name}: {shown}");
+        assert_eq!(shown.contains(name), has_daemon, "{shown}");
     }
 }
 

@@ -1,6 +1,11 @@
 use std::path::Path;
 use std::process::Command;
 
+#[path = "support/work.rs"]
+mod work;
+
+const MOST_SECONDS: u64 = 60;
+
 fn fixed(name: &str, text: &str) -> (String, String) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(name);
@@ -15,14 +20,15 @@ fn fixed(name: &str, text: &str) -> (String, String) {
 }
 
 fn check(dir: &Path) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["check", "--fix", "--format", "compact"])
-        .current_dir(dir)
-        .env("NO_COLOR", "1")
-        .env("RASP_NO_CACHE", "1")
-        .env_remove("GITHUB_ACTIONS")
-        .output()
-        .unwrap();
+    let out = work::output(
+        MOST_SECONDS,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["check", "--fix", "--format", "compact"])
+            .current_dir(dir)
+            .env("NO_COLOR", "1")
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS"),
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -202,15 +208,9 @@ fn prose_comments_and_stray_characters_in_code_are_fixed() {
 #[test]
 fn many_findings_on_one_long_line_are_fixed_in_linear_time() {
     let words = 20_000;
-    let started = std::time::Instant::now();
     let (text, _) = fixed(
         "a.js",
         &format!("/* {}*/\n", "word \u{2014} word ".repeat(words)),
     );
     assert_eq!(text, format!("/* {}*/\n", "word, word ".repeat(words)));
-    assert!(
-        started.elapsed().as_secs() < 60,
-        "took {:?}",
-        started.elapsed()
-    );
 }
