@@ -163,3 +163,9 @@ export { y };
         source
     );
 }
+
+#[test]
+fn a_var_with_a_value_in_a_for_in_loop_stays() {
+    let source = "for (var i = 1 in {}) console.log(i);\n";
+    assert_eq!(fixed_by("no-var", "a.cjs", source), source);
+}
