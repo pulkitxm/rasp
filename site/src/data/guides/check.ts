@@ -222,7 +222,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`json`",
-                "An object with `version`, `root`, `filesChecked`, `durationMs`, a `summary` of errors, warnings, fixable and fixes applied, a `failed` array of what could not be checked, a `skipped` array with the path and reason of each file left out, a `leftOut` array with the folders left out by default, a `partlyLeftOut` array with the folders that were read in part and what was not read (`Python`, `all but Python` or `some`), and a `diagnostics` array with rule, severity, path, line, column, end position, message, source line and `fixable`.",
+                "An object with `version`, `root`, `filesChecked`, `durationMs`, a `summary` of errors, warnings, fixable, `filesFixed`, the files that `--fix` changed, and `fixesApplied`, which is `null` when `rasp lint` changed files and the linters do not say how many fixes they wrote, a `failed` array of what could not be checked, a `skipped` array with the path and reason of each file left out, a `leftOut` array with the folders left out by default, a `partlyLeftOut` array with the folders that were read in part and what was not read (`Python`, `all but Python` or `some`), and a `diagnostics` array with rule, severity, path, line, column, end position, message, source line and `fixable`.",
                 "Your own tooling.",
               ],
               [

@@ -76,12 +76,21 @@ impl ProcessTree {
 }
 
 #[cfg(unix)]
+const KILL_ATTEMPTS: u32 = if cfg!(target_os = "linux") { 1 } else { 250 };
+
+#[cfg(unix)]
 pub(crate) fn kill_group(id: u32) {
-    if let Ok(pid) = i32::try_from(id) {
-        _ = nix::sys::signal::killpg(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGKILL,
-        );
+    let Ok(pid) = i32::try_from(id) else {
+        return;
+    };
+    let group = nix::unistd::Pid::from_raw(pid);
+    for attempt in 0..KILL_ATTEMPTS {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        if nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL).is_err() {
+            return;
+        }
     }
 }
 

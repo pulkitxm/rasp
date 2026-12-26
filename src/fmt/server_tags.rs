@@ -28,7 +28,9 @@ pub(super) fn has_in(variant: HtmlishVariant, html: &str) -> bool {
 
 pub(super) fn is_cms_page(variant: HtmlishVariant, html: &str) -> bool {
     matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml)
-        && !html.trim_start().starts_with('<')
+        && !html
+            .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
+            .starts_with('<')
         && html.lines().any(|line| {
             let line = line.trim_end();
             line.len() > 1 && line.bytes().all(|byte| byte == b'=')
@@ -64,6 +66,7 @@ mod tests {
             "<p>50 % endif</p>",
             "<pre>\nTitle\n=====\n</pre>",
             "a == b\n<p>x</p>",
+            "\u{FEFF}<!doctype html>\n<pre>\nTitle\n=====\n</pre>",
         ] {
             assert!(!has_in(HtmlishVariant::Html, page), "{page}");
         }

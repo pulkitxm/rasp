@@ -116,6 +116,19 @@ fn up(dir: &str) -> String {
     dir.split('/').map(|_| "..").collect::<Vec<_>>().join("/")
 }
 
+const TSCONFIG: &str = r#"{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["src"]
+}
+"#;
+
 fn scaffold_ts(root: &Path, dir: &str, name: &str, created: &mut Vec<String>) -> Result<()> {
     let manifest = json!({
         "name": name,
@@ -128,27 +141,18 @@ fn scaffold_ts(root: &Path, dir: &str, name: &str, created: &mut Vec<String>) ->
     let mut text = serde_json::to_string_pretty(&manifest)?;
     text.push('\n');
     write(root, &format!("{dir}/package.json"), &text, created)?;
-    let tsconfig = ["tsconfig.base.json", "tsconfig.json"]
+    let text = ["tsconfig.base.json", "tsconfig.json"]
         .iter()
         .find(|base| root.join(base).is_file())
         .map_or_else(
-            || {
-                json!({
-                    "compilerOptions": {
-                        "target": "ES2022",
-                        "module": "ESNext",
-                        "moduleResolution": "Bundler",
-                        "strict": true,
-                        "noEmit": true,
-                        "skipLibCheck": true
-                    },
-                    "include": ["src"]
-                })
+            || TSCONFIG.to_owned(),
+            |base| {
+                format!(
+                    "{{\n  \"extends\": \"{}/{base}\",\n  \"include\": [\"src\"]\n}}\n",
+                    up(dir)
+                )
             },
-            |base| json!({ "extends": format!("{}/{base}", up(dir)), "include": ["src"] }),
         );
-    let mut text = serde_json::to_string_pretty(&tsconfig)?;
-    text.push('\n');
     write(root, &format!("{dir}/tsconfig.json"), &text, created)?;
     write(
         root,
