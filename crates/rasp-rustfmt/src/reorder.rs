@@ -9,7 +9,7 @@ use crate::syntax::ast::{self, attr};
 use crate::syntax::span::{BytePos, Span, sym};
 
 use crate::config::StyleEdition;
-use crate::config::{Config, GroupImportsTactic, ImportGranularity};
+use crate::config::{Config, GroupImportsTactic};
 use crate::imports::{UseSegmentKind, UseTree, normalize_use_trees_with_granularity, sort_imports};
 use crate::items::{is_mod_decl, rewrite_extern_crate, rewrite_mod};
 use crate::lists::{ListFormatting, ListItem, itemize_list, write_list};
@@ -82,6 +82,52 @@ fn rewrite_reorderable_item(
     }
 }
 
+fn arrange_imports(
+    context: &RewriteContext<'_>,
+    items: &[&ast::Item],
+    span: Span,
+) -> Vec<Vec<UseTree>> {
+    let mut normalized_items: Vec<_> = items
+        .iter()
+        .filter_map(|item| UseTree::from_ast_with_normalization(context, item))
+        .collect();
+    let cloned = normalized_items.clone();
+    let list_items = itemize_list(
+        context.snippet_provider,
+        cloned.iter(),
+        "\n",
+        ";",
+        |item| item.span().lo(),
+        |item| item.span().hi(),
+        |_item| Ok(String::new()),
+        span.lo(),
+        span.hi(),
+        false,
+    );
+    for (item, list_item) in normalized_items.iter_mut().zip(list_items) {
+        item.list_item = Some(list_item.clone());
+    }
+    normalized_items = normalize_use_trees_with_granularity(
+        normalized_items,
+        context.config.imports_granularity(),
+        context.snippet_provider,
+    );
+
+    let mut regrouped_items = match context.config.group_imports() {
+        GroupImportsTactic::Preserve | GroupImportsTactic::One => {
+            vec![normalized_items]
+        }
+        GroupImportsTactic::StdExternalCrate => group_imports(normalized_items),
+    };
+
+    if context.config.reorder_imports() {
+        for items in &mut regrouped_items {
+            sort_imports(items);
+        }
+    }
+    regrouped_items
+}
+
 fn rewrite_reorderable_or_regroupable_items(
     context: &RewriteContext<'_>,
     reorderable_items: &[&ast::Item],
@@ -89,44 +135,7 @@ fn rewrite_reorderable_or_regroupable_items(
     span: Span,
 ) -> RewriteResult {
     if let Some(ast::ItemKind::Use(..)) = reorderable_items.first().map(|item| &item.kind) {
-        let mut normalized_items: Vec<_> = reorderable_items
-            .iter()
-            .filter_map(|item| UseTree::from_ast_with_normalization(context, item))
-            .collect();
-        let cloned = normalized_items.clone();
-        let list_items = itemize_list(
-            context.snippet_provider,
-            cloned.iter(),
-            "\n",
-            ";",
-            |item| item.span().lo(),
-            |item| item.span().hi(),
-            |_item| Ok(String::new()),
-            span.lo(),
-            span.hi(),
-            false,
-        );
-        for (item, list_item) in normalized_items.iter_mut().zip(list_items) {
-            item.list_item = Some(list_item.clone());
-        }
-        normalized_items = normalize_use_trees_with_granularity(
-            normalized_items,
-            context.config.imports_granularity(),
-            context.snippet_provider,
-        );
-
-        let mut regrouped_items = match context.config.group_imports() {
-            GroupImportsTactic::Preserve | GroupImportsTactic::One => {
-                vec![normalized_items]
-            }
-            GroupImportsTactic::StdExternalCrate => group_imports(normalized_items),
-        };
-
-        if context.config.reorder_imports() {
-            for items in &mut regrouped_items {
-                sort_imports(items);
-            }
-        }
+        let regrouped_items = arrange_imports(context, reorderable_items, span);
 
         let nested_shape = shape.offset_left(4, span)?.sub_width(1, span)?;
         let item_vec: Vec<_> = regrouped_items
@@ -282,21 +291,21 @@ fn is_last_moved(context: &RewriteContext<'_>, items: &[&ast::Item]) -> bool {
         });
         return order.last() != Some(&last);
     }
-    if context.config.imports_granularity() != ImportGranularity::Preserve
-        || context.config.group_imports() != GroupImportsTactic::Preserve
-    {
-        return true;
-    }
-    let trees: Option<Vec<UseTree>> = items
-        .iter()
-        .map(|item| UseTree::from_ast_with_normalization(context, item))
+    let (Some(first), Some(last)) = (items.first(), items.last()) else {
+        return false;
+    };
+    let end = last.span().hi();
+    let span = mk_sp(first.span().lo(), end);
+    let trees: Vec<UseTree> = arrange_imports(context, items, span)
+        .into_iter()
+        .flatten()
         .collect();
-    trees.is_none_or(|trees| {
-        let Some((last, others)) = trees.split_last() else {
-            return false;
-        };
-        others.iter().any(|other| other > last)
-    })
+    let is_from_last = |tree: &UseTree| tree.span().hi() == end;
+    trees
+        .iter()
+        .skip_while(|tree| !is_from_last(tree))
+        .any(|tree| !is_from_last(tree))
+        || !trees.iter().any(is_from_last)
 }
 
 fn line_comment_after(text: &str, end: usize) -> usize {
@@ -343,8 +352,10 @@ impl FmtVisitor<'_> {
 
         if let [first, .., last] | [first @ last] = items {
             let end = last.span().hi();
-            let comment = if is_last_moved(&self.get_context(), items) {
-                line_comment_after(self.snippet_provider.entire_snippet(), end.to_usize())
+            let comment =
+                line_comment_after(self.snippet_provider.entire_snippet(), end.to_usize());
+            let comment = if comment > 0 && is_last_moved(&self.get_context(), items) {
+                comment
             } else {
                 0
             };

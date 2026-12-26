@@ -508,7 +508,10 @@ pub(crate) fn trim_left_preserve_layout(
     config: &Config,
 ) -> Option<String> {
     let mut lines = LineClasses::new(orig);
-    let first_line = lines.next().map(|(_, s)| s.trim_end().to_owned())?;
+    let (first_kind, first_line) = lines
+        .next()
+        .map(|(kind, line)| (kind, line.trim_end().to_owned()))?;
+    let mut is_string_open = first_kind.is_string() && !first_line.ends_with('\\');
     let mut trimmed_lines = Vec::with_capacity(16);
 
     let mut veto_trim = false;
@@ -526,7 +529,12 @@ pub(crate) fn trim_left_preserve_layout(
                 || (config.style_edition() >= StyleEdition::Edition2024
                     && kind == FullCodeCharKind::InStringCommented))
                 && !line.ends_with('\\');
-            let line = if veto_trim || new_veto_trim_value {
+            let is_in_string = is_string_open;
+            is_string_open = kind.is_string() && !line.ends_with('\\');
+            let line = if is_in_string && !veto_trim && !new_veto_trim_value {
+                trimmed = false;
+                line.trim_end().to_owned()
+            } else if veto_trim || new_veto_trim_value {
                 veto_trim = new_veto_trim_value;
                 trimmed = false;
                 line
