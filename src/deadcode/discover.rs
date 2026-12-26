@@ -69,7 +69,8 @@ pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
         };
         let name = name.to_string_lossy();
         for &lang in langs {
-            if dir != base && is_manifest(lang, &name) && !is_hidden(base, path) {
+            let is_loose = lang == Lang::Python && is_hidden(base, path);
+            if dir != base && is_manifest(lang, &name) && !is_loose {
                 found.entry(lang).or_default().push(dir.to_path_buf());
             }
         }

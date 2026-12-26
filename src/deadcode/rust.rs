@@ -17,7 +17,7 @@ struct Dependency {
     line: usize,
 }
 
-fn manifest_root(start: &Path) -> Option<PathBuf> {
+pub(crate) fn manifest_root(start: &Path) -> Option<PathBuf> {
     let mut dir = Some(start);
     let mut found = None;
     while let Some(current) = dir {

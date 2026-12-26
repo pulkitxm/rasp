@@ -216,6 +216,82 @@ fn python_targets(base: &Path, roots: Vec<PathBuf>, files: Vec<PathBuf>) -> Vec<
     projects.chain(loose).collect()
 }
 
+fn projects_of(
+    folder: &Path,
+    requested: &[Lang],
+    named: &[Lang],
+    looks_deeper: bool,
+) -> Vec<Target> {
+    let others = |langs: &[Lang]| -> Vec<Lang> {
+        langs
+            .iter()
+            .copied()
+            .filter(|&lang| lang != Lang::Python)
+            .collect()
+    };
+    let here = |lang: Lang| Target::at(lang, folder.to_path_buf(), false);
+    let own: Vec<Lang> = requested
+        .iter()
+        .copied()
+        .filter(|&lang| discover::has_manifest(folder, lang))
+        .collect();
+    if !own.is_empty() {
+        return others(&own).into_iter().map(here).collect();
+    }
+    if !looks_deeper {
+        return Vec::new();
+    }
+    let mut roots = discover::nested(folder, &others(requested)).roots;
+    let mut found = Vec::new();
+    for lang in others(requested) {
+        match roots.remove(&lang) {
+            Some(roots) => found.extend(roots.into_iter().map(|root| Target::at(lang, root, true))),
+            None if named.contains(&lang) => found.push(here(lang)),
+            None => {}
+        }
+    }
+    found
+}
+
+fn project_root(target: &Target) -> Option<PathBuf> {
+    match target.lang {
+        #[cfg(feature = "js")]
+        Lang::Js if !target.discovered => js::root_of(&target.root).ok(),
+        Lang::Rust => rust::manifest_root(&target.root),
+        _ => Some(target.root.clone()),
+    }
+}
+
+fn once_each(found: Vec<Target>) -> Vec<Target> {
+    let (python, others): (Vec<Target>, Vec<Target>) = found
+        .into_iter()
+        .partition(|target| target.lang == Lang::Python);
+    let (mut projects, nowhere): (Vec<_>, Vec<_>) = others
+        .into_iter()
+        .map(|target| (project_root(&target), target))
+        .partition(|(root, _)| root.is_some());
+    let mut kept: Vec<(Option<PathBuf>, Target)> = Vec::new();
+    projects.sort_by_key(|(root, _)| root.as_ref().map(|root| root.components().count()));
+    for (root, target) in projects.into_iter().chain(nowhere) {
+        let is_known = kept.iter().any(|(known, other)| {
+            other.lang == target.lang
+                && match (&root, known) {
+                    (Some(root), Some(known)) if target.lang == Lang::Js => root.starts_with(known),
+                    (Some(root), Some(known)) => root == known,
+                    (None, _) => true,
+                    (Some(_), None) => false,
+                }
+        });
+        if !is_known {
+            kept.push((root, target));
+        }
+    }
+    let mut all: Vec<Target> = kept.into_iter().map(|(_, target)| target).collect();
+    all.extend(python);
+    all.sort_by(|a, b| a.lang.cmp(&b.lang));
+    all
+}
+
 fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
     let explicit_python = paths
         .iter()
@@ -225,7 +301,24 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
         .map(PathBuf::as_path)
         .filter(|path| path.is_dir())
         .collect();
-    let has_more_folders = folders.len() > 1;
+    let mut found = targets_at(args, base, &folders, explicit_python);
+    let [_, further @ ..] = folders.as_slice() else {
+        return found;
+    };
+    if further.is_empty() {
+        return found;
+    }
+    let requested = requested(args);
+    let looks_deeper = !(explicit_python && requested.contains(&Lang::Python));
+    found.extend(
+        further
+            .iter()
+            .flat_map(|folder| projects_of(folder, &requested, &args.lang, looks_deeper)),
+    );
+    once_each(found)
+}
+
+fn requested(args: &DeadcodeArgs) -> Vec<Lang> {
     let mut requested = if args.lang.is_empty() {
         vec![Lang::Js, Lang::Python, Lang::Rust]
     } else {
@@ -233,6 +326,17 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
     };
     requested.sort();
     requested.dedup();
+    requested
+}
+
+fn targets_at(
+    args: &DeadcodeArgs,
+    base: &Path,
+    folders: &[&Path],
+    explicit_python: bool,
+) -> Vec<Target> {
+    let has_more_folders = folders.len() > 1;
+    let requested = requested(args);
     let wants_python = requested.contains(&Lang::Python);
     let at_base: Vec<Lang> = requested
         .iter()
@@ -246,7 +350,7 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
         if leaves_python && explicit_python {
             found.push(here(Lang::Python));
         } else if leaves_python && has_more_folders {
-            let (roots, files) = python_across(&folders);
+            let (roots, files) = python_across(folders);
             found.extend(python_targets(base, roots, files));
         }
         return found;
@@ -256,7 +360,7 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
     }
     let mut nested = discover::nested(base, &requested);
     if wants_python && has_more_folders {
-        let (roots, files) = python_across(&folders);
+        let (roots, files) = python_across(folders);
         nested.roots.extend([(Lang::Python, roots)]);
         nested.python_files = files;
     }
@@ -279,6 +383,19 @@ fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
         found.extend(python_targets(base, Vec::new(), nested.python_files));
     }
     found
+}
+
+fn searched(base: &Path, paths: &[PathBuf]) -> String {
+    let folders: Vec<String> = paths
+        .iter()
+        .filter(|path| path.is_dir())
+        .map(|path| path.display().to_string())
+        .collect();
+    if folders.len() > 1 {
+        format!("{} or their subfolders", folders.join(", "))
+    } else {
+        format!("{} or its subfolders", base.display())
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -406,9 +523,9 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     if targets.is_empty() {
         drop(writeln!(
             err,
-            "rasp deadcode: found no {} in {} or its subfolders, nothing to analyze",
+            "rasp deadcode: found no {} in {}, nothing to analyze",
             discover::LOOKED_FOR,
-            base.display()
+            searched(&base, &paths)
         ));
     }
     if args.fix && targets.len() > 1 {
