@@ -230,7 +230,11 @@ fn ktlint(args: &[String], stdin: Option<&str>, dir: &Path, limits: Limits) -> R
         Compiler::Quick
     };
     let mut command = jvm(java, compiler);
-    _ = command.arg("-jar").arg(&jar).args(args).current_dir(dir);
+    _ = command
+        .args(["-XX:-OmitStackTraceInFastThrow", "-jar"])
+        .arg(&jar)
+        .args(args)
+        .current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .map_err(|error| crate::child::blame(error, "ktlint", java))
 }
