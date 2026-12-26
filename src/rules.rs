@@ -146,6 +146,20 @@ pub(crate) struct Meta {
     pub(crate) fixable: bool,
 }
 
+impl Meta {
+    pub(crate) fn suppression(&self) -> String {
+        if matches!(self.id, "max-file-size" | "lockfile-conflict") {
+            "A comment cannot suppress this rule. Turn it off for some paths with [[overrides]]."
+                .to_owned()
+        } else {
+            format!(
+                "Suppress one line with a `rasp-ignore {}` comment.",
+                self.id
+            )
+        }
+    }
+}
+
 pub(crate) const CATALOG: &[Meta] = &[
     Meta {
         id: "no-em-dash",
@@ -285,8 +299,21 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "typos",
 ];
 
-pub(crate) fn is_known(id: &str, custom: &[&str]) -> bool {
-    id.contains('/') || meta(id).is_some() || ENGINE_FAMILIES.contains(&id) || custom.contains(&id)
+pub(crate) const CUSTOM: &str = "custom/";
+
+pub(crate) fn names_custom(name: &str, id: &str) -> bool {
+    name == id || name.strip_prefix(CUSTOM) == Some(id)
+}
+
+pub(crate) fn is_built_in(id: &str) -> bool {
+    meta(id).is_some() || ENGINE_FAMILIES.contains(&id)
+}
+
+fn is_known(id: &str, custom: &[&str]) -> bool {
+    let is_of_an_engine = id
+        .split_once('/')
+        .is_some_and(|(family, rule)| !rule.is_empty() && ENGINE_FAMILIES.contains(&family));
+    is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
 }
 
 pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
@@ -302,6 +329,16 @@ pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
 pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<String> {
     if is_known(id, custom) {
         return None;
+    }
+    let own_settings = match id.split('/').next() {
+        Some("ruff") => Some("[lint.python] or ruff.toml"),
+        Some("oxlint") => Some(".oxlintrc.json or oxlint.config.ts"),
+        _ => None,
+    };
+    if let Some(own_settings) = own_settings {
+        return Some(format!(
+            "rule `{id}`{place} is not set by rasp.toml; use {own_settings} for it"
+        ));
     }
     let candidates: Vec<&str> = CATALOG
         .iter()
@@ -322,6 +359,60 @@ pub(crate) fn check_ids<'a>(
         .find_map(|id| unknown_message(id, place, custom))
     {
         anyhow::bail!("{message}");
+    }
+    Ok(())
+}
+
+enum Takes {
+    Count,
+    Patterns,
+    Paths,
+}
+
+fn option_of(rule: &str) -> Option<(&'static str, Takes)> {
+    match rule {
+        "max-lines" => Some(("max", Takes::Count)),
+        "max-file-size" => Some(("max_bytes", Takes::Count)),
+        "no-comments" => Some(("allow", Takes::Patterns)),
+        "debug-leftovers" => Some(("allow_paths", Takes::Paths)),
+        _ => None,
+    }
+}
+
+pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> anyhow::Result<()> {
+    for (key, value) in options {
+        let Some((_, takes)) = option_of(rule).filter(|(name, _)| name == key) else {
+            let known = option_of(rule).map_or_else(
+                || "it takes only `level`".to_owned(),
+                |(name, _)| format!("it takes `level` and `{name}`"),
+            );
+            anyhow::bail!("unknown option `{key}` of rule `{rule}`{place}; {known}");
+        };
+        let texts = || {
+            let values = value.as_array()?;
+            values
+                .iter()
+                .map(toml::Value::as_str)
+                .collect::<Option<Vec<_>>>()
+        };
+        let wanted = match takes {
+            Takes::Count if value.as_integer().is_none_or(|count| count < 0) => {
+                "a whole number that is not negative"
+            }
+            Takes::Patterns | Takes::Paths if texts().is_none() => "a list of strings",
+            Takes::Patterns => {
+                for pattern in texts().unwrap_or_default() {
+                    if Regex::new(pattern).is_err() {
+                        anyhow::bail!(
+                            "`{key}` of rule `{rule}`{place} has an invalid pattern `{pattern}`"
+                        );
+                    }
+                }
+                continue;
+            }
+            Takes::Count | Takes::Paths => continue,
+        };
+        anyhow::bail!("`{key}` of rule `{rule}`{place} must be {wanted}, not `{value}`");
     }
     Ok(())
 }

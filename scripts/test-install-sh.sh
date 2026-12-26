@@ -200,6 +200,17 @@ check "RASP_NO_MODIFY_PATH=1 installs rasp" [ -x "$home/.rasp/bin/rasp" ]
 check "RASP_NO_MODIFY_PATH=1 changes no startup file" only_rasp_files "$home"
 check "RASP_NO_MODIFY_PATH=1 says so" grep -q "RASP_NO_MODIFY_PATH=1" "$home.out"
 
+home="$(new_home opt-out-in-words)"
+install_into "$home" "$shell" RASP_NO_MODIFY_PATH=True RASP_VERSION="${version#rasp }"
+check "RASP_NO_MODIFY_PATH=True changes no startup file" only_rasp_files "$home"
+check "RASP_VERSION without a v installs that release" [ -x "$home/.rasp/bin/rasp" ]
+
+for value in 0 false No off ""; do
+  home="$(new_home "opt-in-$value")"
+  install_into "$home" "$shell" RASP_NO_MODIFY_PATH="$value"
+  check "RASP_NO_MODIFY_PATH=$value changes the startup file" grep -q "^Added ~/.rasp/bin to PATH in" "$home.out"
+done
+
 home="$(new_home on-path)"
 mkdir -p "$home/.rasp/bin"
 TEST_PATH="$home/.rasp/bin" install_into "$home" "$shell"

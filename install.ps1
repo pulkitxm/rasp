@@ -12,7 +12,10 @@
     throw "rasp: unsupported CPU $cpu; use cargo install rasp-cli"
   }
 
-  $base = if ($env:RASP_VERSION) { "https://github.com/$repo/releases/download/$env:RASP_VERSION" } else { "https://github.com/$repo/releases/latest/download" }
+  $keepPath = "$env:RASP_NO_MODIFY_PATH".Trim() -notin @('', '0', 'false', 'no', 'off')
+
+  $tag = if ($env:RASP_VERSION -and $env:RASP_VERSION -cnotlike 'v*') { "v$env:RASP_VERSION" } else { $env:RASP_VERSION }
+  $base = if ($tag) { "https://github.com/$repo/releases/download/$tag" } else { "https://github.com/$repo/releases/latest/download" }
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ("rasp-" + [Guid]::NewGuid())
   New-Item -ItemType Directory -Force -Path $tmp | Out-Null
   try {
@@ -37,6 +40,13 @@
 
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   $entries = @($userPath -split ';' | Where-Object { $_ })
+  if ($keepPath) {
+    if ($entries -notcontains $dir) {
+      Write-Host "$dir is not on your user PATH; RASP_NO_MODIFY_PATH=$env:RASP_NO_MODIFY_PATH, so it was not changed."
+      Write-Host "To use rasp in this terminal, run:  `$env:Path += ';$dir'"
+    }
+    return
+  }
   if ($entries -notcontains $dir) {
     [Environment]::SetEnvironmentVariable('Path', (($entries + $dir) -join ';'), 'User')
     Write-Host "Added $dir to your user PATH."

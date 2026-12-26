@@ -11,7 +11,7 @@ rasp fmt is a median 62.3x faster than prettier and 40.2x faster than Black. ras
 rasp walks your repository in parallel and checks, formats, lints and spell checks every language in it. It also runs your git hooks and your CI pipeline, so one tool replaces a pile of linters, formatters and hook managers.
 
 - Native checks for secrets, conflict markers, invisible Unicode, debug leftovers, whitespace, file budgets and broken JSON or TOML
-- `rasp fmt` and `rasp lint` with Prettier, Biome, gofmt and RuboCop compatible formatting, ruff, oxlint and RuboCop's cops built in, the formatting of Rust, Swift, Dart and Go and the linting of Dockerfiles and GitHub Actions without their toolchains, pinned official tools for shell, Java, Kotlin and more, and your own toolchain for `cargo clippy` and `go vet`
+- `rasp fmt` and `rasp lint` with Prettier, Biome, gofmt and RuboCop compatible formatting, ruff, oxlint and RuboCop's cops built in, the formatting of Rust, Swift, Dart, Go, C and C++ and the linting of Dockerfiles, GitHub Actions and Terraform without their toolchains, pinned official tools for shell, Java, Kotlin and more, and your own toolchain for `cargo clippy`, `go vet` and `dart analyze`
 - `rasp watch` checks again what changed, and what depends on it, after every save
 - `rasp grep`, `rasp files`, `rasp loc` and `rasp spell` with ripgrep, fd, tokei and typos behavior
 - Git hooks, monorepo workspaces and cached, parallel pipelines from one `rasp.toml`
@@ -79,9 +79,9 @@ apk add rasp
 
 </details>
 
-Every [GitHub release](https://github.com/pulkitxm/rasp/releases) also has `.deb`, `.rpm`, `.apk` and Arch packages. The install scripts check the download against the release `SHA256SUMS` and install to `~/.rasp/bin`; set `RASP_INSTALL_DIR` to choose another directory or `RASP_VERSION` to pin a release.
+Every [GitHub release](https://github.com/pulkitxm/rasp/releases) also has `.deb`, `.rpm`, `.apk` and Arch packages. The install scripts check the download against the release `SHA256SUMS` and install to `~/.rasp/bin`; set `RASP_INSTALL_DIR` to choose another directory or `RASP_VERSION`, such as `0.1.6` or `v0.1.6`, to pin a release.
 
-When that directory is not on `PATH`, `install.ps1` adds it to your user `PATH` and `install.sh` adds one line to your shell's startup file, so new terminals find `rasp`: `~/.zshrc` for zsh, `~/.bashrc` for bash (on macOS also `~/.bash_profile`, or the `~/.profile` bash already reads), `~/.config/fish/conf.d/rasp.fish` for fish and `~/.profile` otherwise. It never adds the line twice, and prints the command that adds `rasp` to the current terminal. Set `RASP_NO_MODIFY_PATH=1` to leave startup files alone. To uninstall, delete `~/.rasp` (or your `RASP_INSTALL_DIR`) and that line.
+When that directory is not on `PATH`, `install.ps1` adds it to your user `PATH` and `install.sh` adds one line to your shell's startup file, so new terminals find `rasp`: `~/.zshrc` for zsh, `~/.bashrc` for bash (on macOS also `~/.bash_profile`, or the `~/.profile` bash already reads), `~/.config/fish/conf.d/rasp.fish` for fish and `~/.profile` otherwise. It never adds the line twice, and prints the command that adds `rasp` to the current terminal. Set `RASP_NO_MODIFY_PATH=1` to leave the startup files and your user `PATH` alone. To uninstall, delete `~/.rasp` (or your `RASP_INSTALL_DIR`) and that line.
 
 The macOS binaries need macOS 12 or later. On macOS, a release archive downloaded with a browser is quarantined, and macOS kills the `rasp` it contains as soon as it starts, because the binary is not notarized. Run `xattr -d com.apple.quarantine rasp` once after extracting it, or use the install script, whose download is not quarantined.
 

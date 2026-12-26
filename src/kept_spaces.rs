@@ -85,12 +85,16 @@ impl<'a> Places<'a> {
         match grammars::known(ctx.path, ctx.text) {
             Some(Known::Like(lang)) => Self::of(&FileCtx::new(ctx.path, ctx.text, lang)),
             Some(Known::Plain(plain)) => Self::of_plain(ctx.text, plain),
-            Some(Known::Prose) => Self {
-                prose_values: crate::prose::text_values(ctx.text),
-                ..Self::empty(ctx.text, Place::Prose)
-            },
+            Some(Known::Prose) => Self::of_prose(ctx.text),
             Some(Known::Markup) => Self::of_data(ctx.text),
             None => Self::unknown(ctx.text),
+        }
+    }
+
+    fn of_prose(text: &'a str) -> Self {
+        Self {
+            prose_values: crate::prose::text_values(text),
+            ..Self::empty(text, Place::Prose)
         }
     }
 

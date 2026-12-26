@@ -160,8 +160,7 @@ todo-comments = "error"`}</code></pre>
   <h3>Invalid config</h3>
   <p>
     A config that does not parse, or has a key rasp does not know, stops every
-    command that reads it, which is all but <code>rasp files</code> and{" "}
-    <code>rasp rules</code>, with exit code 2 and names the accepted keys:
+    command that uses its settings with exit code 2 and names the accepted keys:
   </p>
   <pre><code>{unknownKey}</code></pre>
   <p>
@@ -729,20 +728,22 @@ sqruff = "warn"
   </p>
   <Alert warning>
     <p>
-      Rule ids that contain a <code>/</code>, such as{" "}
-      <code>"shellcheck/SC2086"</code>, are not checked against a list, because
-      engine rules can have any name. A misspelled one is ignored without a
-      warning, so compare it with the ids <code>rasp lint</code> prints.
+      An unknown rule, an unknown engine before the <code>/</code> and an
+      unknown option of a rule are errors. Only the part after the engine, as in{" "}
+      <code>"shellcheck/SC2086"</code>, is not checked against a list, because
+      engines can have any name there. A misspelled one has no effect, so
+      compare it with the ids <code>rasp lint</code> prints.
     </p>
   </Alert>
 
   <h2 id="overrides">overrides</h2>
   <p>
     An array of tables that change rule levels for some files. Each needs{" "}
-    <code>files</code>, a list of globs relative to the root, and{" "}
-    <code>rules</code>, a table of rule ids to levels. Entries are applied in
-    order and the last match wins. They work for native rules, engine rules and
-    custom rules; name a custom rule by its bare <code>id</code>.
+    <code>files</code>, a list of globs relative to the folder of this config,
+    which may not be empty, and <code>rules</code>, a table like{" "}
+    <code>[rules]</code>. Entries are applied in order and the last match wins.
+    They work for native rules, engine rules and custom rules; name a custom
+    rule by its <code>id</code>, with or without <code>custom/</code> before it.
   </p>
   <pre><code>{`[[overrides]]
 files = ["tests/**", "**/*.test.ts"]
@@ -752,8 +753,11 @@ rules = { debug-leftovers = "off", max-lines = "off" }
 files = ["scripts/*.bat"]
 rules = { no-crlf = "off" }`}</code></pre>
   <p>
-    Overrides only change levels. Options such as <code>max</code> come from{" "}
-    <code>[rules]</code>.
+    An override can change options too:{" "}
+    <code>
+      max-lines = {"{"} max = 1200 {"}"}
+    </code>{" "}
+    changes the limit for its files and leaves the level as it was.
   </p>
 
   <h2 id="custom">custom</h2>
@@ -766,8 +770,11 @@ rules = { no-crlf = "off" }`}</code></pre>
       <code>id</code> (required)
     </dt>
     <dd>
-      The rule name. Use it with <code>--rule</code>, in{" "}
-      <code>[[overrides]]</code> and in <code>rasp-ignore</code> comments.
+      The rule name. Use it with <code>--rule</code>, in <code>[rules]</code>{" "}
+      and in <code>[[overrides]]</code>, with or without <code>custom/</code>{" "}
+      before it. A <code>rasp-ignore</code> comment needs the reported name,{" "}
+      <code>custom/&lt;id&gt;</code>, so an id with a blank or a comma cannot be
+      named in one.
     </dd>
     <dt>
       <code>pattern</code> (required)
@@ -785,7 +792,8 @@ rules = { no-crlf = "off" }`}</code></pre>
       <code>files</code>
     </dt>
     <dd>
-      Globs that limit the rule to some files. By default it runs on every file.
+      Globs that limit the rule to some files. Without the key it runs on every
+      file.
     </dd>
     <dt>
       <code>level</code>
@@ -962,8 +970,8 @@ level = "warn"`}</code></pre>
         </td>
         <td>
           The typed schema for <code>.env</code> files under{" "}
-          <code>[env.vars]</code>, plus <code>files</code>, <code>example</code>{" "}
-          and <code>allow_extra</code>.
+          <code>[env.vars]</code>, plus <code>files</code>, <code>schema</code>,{" "}
+          <code>example</code> and <code>allow_extra</code>.
         </td>
       </tr>
       <tr>
@@ -1025,8 +1033,9 @@ level = "warn"`}</code></pre>
     When a single line is a deliberate exception, say so in a comment instead of
     weakening the config. <code>rasp-ignore</code> followed by rule ids silences
     those rules on its own line; <code>rasp-ignore-next-line</code> silences
-    them on the next line. Separate several ids with spaces or commas. With no
-    ids, every rule on that line is silenced.
+    them on the next line. Separate several ids with spaces or commas, and put{" "}
+    <code>--</code> before a reason. With no ids, every rule on that line is
+    silenced. An id that rasp does not know silences nothing.
   </p>
   <pre data-lang="text"><code>{`const padded = "  ";  // rasp-ignore trailing-whitespace
 # rasp-ignore-next-line secrets

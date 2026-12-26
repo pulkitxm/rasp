@@ -11,17 +11,17 @@ const S = {
   de: '{\n  "home": {\n    "title": "Willkommen im Shop",\n    "greeting": "Hallo!",\n    "items": "{count, plural, other {# Artikel}}"\n  },\n  "cart": {\n    "empty": "Your cart is empty"\n  },\n  "old": "Alt"\n}',
   page: 'import { useTranslations } from "next-intl";\n\nexport default function Home({ name }: { name: string }) {\n  const t = useTranslations("home");\n  return (\n    <main>\n      <h1>{t("title")}</h1>\n      <p>{t("greeting", { name })}</p>\n      <p>{t("subtitle")}</p>\n    </main>\n  );\n}',
   first:
-    'rasp i18n check\nmessages/de.json\n       1:1  error  de is missing `cart.checkout` (en: "Check out")  i18n/missing-key\n         │  {\n         │  ^\n       4:6  error  `home.greeting`: placeholders differ from the source: missing `{name}`  i18n/placeholder-mismatch\n         │  "greeting": "Hallo!",\n         │   ^^^^^^^^\n       5:6  error  `home.items`: plural `count` lacks `one` required by de  i18n/plural-forms\n         │  "items": "{count, plural, other {# Artikel}}"\n         │   ^^^^^\n       8:6  warn   `cart.empty`: translation is identical to the source text  i18n/untranslated\n         │  "empty": "Your cart is empty"\n         │   ^^^^^\n      10:4  warn   `old` is not in the source locale en  i18n/extra-key\n         │  "old": "Alt"\n         │   ^^^\n\nmessages/en.json\n       5:6  warn   `home.items` is not used in code  i18n/unused-key\n         │  "items": "{count, plural, one {# item} other {# items}}"\n         │   ^^^^^\n       8:6  warn   `cart.empty` is not used in code  i18n/unused-key\n         │  "empty": "Your cart is empty",\n         │   ^^^^^\n       9:6  warn   `cart.checkout` is not used in code  i18n/unused-key\n         │  "checkout": "Check out"\n         │   ^^^^^^^^\n\nsrc/app/page.tsx\n      9:14  error  `home.subtitle` is used here but not defined in any source locale  i18n/undefined-key\n\n✗ 4 errors and 5 warnings in 3 files\nChecked 3 files in 131ms\n\nmessages/{locale}.json (next-intl)  source en\n  de           80.0%  4/5 translated',
+    'rasp i18n check\nmessages/de.json\n       1:1  error  de is missing `cart.checkout` (en: "Check out")  i18n/missing-key\n         │  {\n         │  ^\n       4:6  error  `home.greeting`: placeholders differ from the source: missing `{name}`  i18n/placeholder-mismatch\n         │  "greeting": "Hallo!",\n         │   ^^^^^^^^\n       5:6  error  `home.items`: plural `count` lacks `one` required by de  i18n/plural-forms\n         │  "items": "{count, plural, other {# Artikel}}"\n         │   ^^^^^\n       8:6  warn   `cart.empty`: translation is identical to the source text  i18n/untranslated\n         │  "empty": "Your cart is empty"\n         │   ^^^^^\n      10:4  warn   `old` is not in the source locale en  i18n/extra-key\n         │  "old": "Alt"\n         │   ^^^\n\nmessages/en.json\n       5:6  warn   `home.items` is not used in code  i18n/unused-key\n         │  "items": "{count, plural, one {# item} other {# items}}"\n         │   ^^^^^\n       8:6  warn   `cart.empty` is not used in code  i18n/unused-key\n         │  "empty": "Your cart is empty",\n         │   ^^^^^\n       9:6  warn   `cart.checkout` is not used in code  i18n/unused-key\n         │  "checkout": "Check out"\n         │   ^^^^^^^^\n\nsrc/app/page.tsx\n      9:14  error  `home.subtitle` is used here but not defined in any source locale  i18n/undefined-key\n\nmessages/{locale}.json (next-intl)  source en\n  de           80.0%  4/5 translated\n\n✗ 4 errors and 5 warnings in 3 files\nChecked 3 files in 131ms',
   defix:
     '{\n  "home": {\n    "title": "Willkommen im Shop",\n    "subtitle": "Alles für dein Zuhause",\n    "greeting": "Hallo, {name}!",\n    "items": "{count, plural, one {# Artikel} other {# Artikel}}"\n  },\n  "cart": {\n    "empty": "Warenkorb leer",\n    "checkout": "Zur Kasse"\n  }\n}',
   cart: 'import { useTranslations } from "next-intl";\n\nexport function Cart({ count }: { count: number }) {\n  const t = useTranslations();\n  return (\n    <section>\n      <p>{t("home.items", { count })}</p>\n      <p>{count === 0 ? t("cart.empty") : t("cart.checkout")}</p>\n    </section>\n  );\n}',
-  pass: "rasp i18n check\n✓ no problems\nChecked 4 files in 45ms\n\nmessages/{locale}.json (next-intl)  source en\n  de          100.0%  6/6 translated",
+  pass: "rasp i18n check\nmessages/{locale}.json (next-intl)  source en\n  de          100.0%  6/6 translated\n\n✓ no problems\nChecked 4 files in 45ms",
   login:
     'export function LoginForm({ user }: { user: { name: string } }) {\n  return (\n    <form>\n      <h2>Welcome back, {user.name}!</h2>\n      <input placeholder="Email address" />\n      <button>Sign in</button>\n      <img src="/logo.png" alt="Shop logo" />\n    </form>\n  );\n}',
   extract:
-    'rasp i18n extract\nsrc/app/login.tsx\n      4:11  "Welcome back, {name}!"  -> login.welcomeBack\n      5:26  placeholder="Email address"  -> login.emailAddress\n      6:15  "Sign in"  -> login.signIn\n      7:32  alt="Shop logo"  -> login.shopLogo\n! 4 hardcoded strings in 1 file, run with --write to extract',
+    'rasp i18n extract\nsrc/app/login.tsx\n      4:11  "Welcome back, {name}!"  -> login.welcomeBack\n      5:26  placeholder="Email address"  -> login.emailAddress\n      6:15  "Sign in"  -> login.signIn\n      7:32  alt="Shop logo"  -> login.shopLogo\n! 4 hardcoded strings in 1 file, run with --write to extract\nFound 4 hardcoded strings in 13ms',
   write:
-    'rasp i18n extract --write\nsrc/app/login.tsx\n      4:11  "Welcome back, {name}!"  -> login.welcomeBack\n      5:26  placeholder="Email address"  -> login.emailAddress\n      6:15  "Sign in"  -> login.signIn\n      7:32  alt="Shop logo"  -> login.shopLogo\n✓ rewrote 1 file and added 4 keys to messages/en.json',
+    'rasp i18n extract --write\nsrc/app/login.tsx\n      4:11  "Welcome back, {name}!"  -> login.welcomeBack\n      5:26  placeholder="Email address"  -> login.emailAddress\n      6:15  "Sign in"  -> login.signIn\n      7:32  alt="Shop logo"  -> login.shopLogo\n✓ rewrote 1 file and added 4 keys to messages/en.json\nFound 4 hardcoded strings in 16ms',
   after:
     'export function LoginForm({ user }: { user: { name: string } }) {\n  return (\n    <form>\n      <h2>{t("login.welcomeBack", { name: user.name })}</h2>\n      <input placeholder={t("login.emailAddress")} />\n      <button>{t("login.signIn")}</button>\n      <img src="/logo.png" alt={t("login.shopLogo")} />\n    </form>\n  );\n}',
   endiff:
@@ -33,18 +33,19 @@ const S = {
     'Plural categories by locale (CLDR):\n- de: one, other\n\nReply with only one JSON object in a ```json fenced block, shaped as {"<locale>": {"<key>": "<translation>"}}, covering every key below. Do not edit any files.\n\n```json\n{\n  "de": {\n    "login.emailAddress": {\n      "source": "Email address"\n    },\n    "login.shopLogo": {\n      "source": "Shop logo"\n    },\n    "login.signIn": {\n      "source": "Sign in"\n    },\n    "login.welcomeBack": {\n      "source": "Welcome back, {name}!"\n    }\n  }\n}\n```',
   reply:
     '{\n  "de": {\n    "login.emailAddress": "E-Mail",\n    "login.shopLogo": "Shop-Logo",\n    "login.signIn": "Anmelden",\n    "login.welcomeBack": "Willkommen zurück!"\n  }\n}',
-  dry: "rasp i18n translate --apply reply.json --dry-run\n  rejected de login.welcomeBack  placeholder-mismatch: placeholders differ from the source: missing `{name}`\n✗ validated 3 translations in 1 file",
+  dry: "rasp i18n translate --apply reply.json --dry-run\n  rejected de login.welcomeBack  placeholder-mismatch: placeholders differ from the source: missing `{name}`\n✗ validated 3 translations in 1 file\nChecked the translations in 9ms",
   apply:
-    "rasp i18n translate --apply reply.json\n✓ wrote 4 translations in 1 file\n✓ no problems\nChecked 2 files in 10ms",
+    "rasp i18n translate --apply reply.json\n✓ wrote 4 translations in 1 file\n✓ no problems\nChecked 2 files in 10ms\nChecked the translations in 21ms",
   agent:
     "rasp i18n translate --list-agents\nrasp i18n translate --agent codex --locale de --yes",
   custom:
     '[i18n.translate]\nagent = "translator"\nbatch-size = 50\n\n[i18n.translate.agents.translator]\ncommand = ["./scripts/translate.sh"]\nstdin = true',
-  mock: "rasp i18n translate --yes\n→ asking translator for 4 keys (1/1)\n✓ wrote 4 translations in 1 file\n✓ no problems\nChecked 2 files in 14ms",
+  mock: "rasp i18n translate --yes\n→ asking translator for 4 keys (1/1)\n✓ wrote 4 translations in 1 file\n✓ no problems\nChecked 2 files in 14ms\nChecked the translations in 38ms",
   split:
-    "rasp i18n split messages/en.json --all-locales\nmessages/en.json\n  messages/en/cart.json  2 keys\n  messages/en/home.json  4 keys\n  messages/en/login.json  4 keys\nmessages/de.json\n  messages/de/cart.json  2 keys\n  messages/de/home.json  4 keys\n  messages/de/login.json  4 keys",
+    "rasp i18n split messages/en.json --all-locales\nmessages/en.json\n  messages/en/cart.json  2 keys\n  messages/en/home.json  4 keys\n  messages/en/login.json  4 keys\nmessages/de.json\n  messages/de/cart.json  2 keys\n  messages/de/home.json  4 keys\n  messages/de/login.json  4 keys\nSplit the catalogs in 8ms",
   home: '{\n  "title": "Welcome to the shop",\n  "subtitle": "Everything for your home",\n  "greeting": "Hello, {name}!",\n  "items": "{count, plural, one {# item} other {# items}}"\n}',
-  merge: "rasp i18n merge messages/en\n✓ merged into messages/en.json",
+  merge:
+    "rasp i18n merge messages/en\n✓ merged into messages/en.json\nMerged the catalog in 6ms",
   gha:
     "name: i18n\n\non:\n  pull_request:\n\njobs:\n  i18n:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n      - uses: pulkitxm/rasp@v" +
     version +
@@ -138,8 +139,8 @@ const S = {
     </li>
   </ul>
   <p>
-    The last block is coverage per bundle and locale. Errors make the command
-    exit <code>1</code>. Warnings do not, unless you pass{" "}
+    The block before the summary is coverage per bundle and locale. Errors make
+    the command exit <code>1</code>. Warnings do not, unless you pass{" "}
     <code>--deny-warnings</code>.
   </p>
 
@@ -505,7 +506,8 @@ const S = {
     </dt>
     <dd>
       The source locale. Default: detected as described above, then{" "}
-      <code>en</code>.
+      <code>en</code>. A locale that no file has is an error, here and in{" "}
+      <code>locales</code>.
     </dd>
     <dt>
       <code>locales</code>
@@ -531,7 +533,7 @@ const S = {
       <code>key-separator</code>
     </dt>
     <dd>
-      How nested keys are joined. Default: <code>.</code>.
+      How nested keys are joined. It may not be empty. Default: <code>.</code>.
     </dd>
     <dt>
       <code>allow-untranslated</code>

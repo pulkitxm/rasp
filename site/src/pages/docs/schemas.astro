@@ -1,5 +1,4 @@
 ---
-import Alert from "../../components/ui/Alert.astro";
 import Docs from "../../layouts/Docs.astro";
 ---
 
@@ -207,8 +206,9 @@ tasks = ["check", "schema"]`}</code></pre>
     is not followed.
   </p>
   <p>
-    A file with no schema is skipped. If you named it on the command line, you
-    get a <code>schema-missing</code> warning instead.
+    A file with no schema is skipped. If you named it, or a folder that holds
+    it, on the command line, you get a <code>schema-missing</code> warning
+    instead.
   </p>
 
   <h2>Which files are read</h2>
@@ -428,20 +428,10 @@ schema = "https://json.schemastore.org/github-workflow.json"`}</code></pre>
     Every type also takes <code>optional</code>, <code>nullable</code>,{" "}
     <code>description</code> and <code>default</code>. An unknown type, an
     invalid <code>regex</code>, or an <code>enum</code>, <code>literal</code>,{" "}
-    <code>union</code> or <code>intersection</code> without its required option
-    stops the run with an error that names the rule and the field.
+    <code>union</code>, <code>intersection</code> or <code>tuple</code> without
+    its required option, and an option that the type does not use, stop the run
+    with an error that names the rule and the field.
   </p>
-  <Alert warning>
-    <p>
-      In this release <code>type = "tuple"</code> is rejected with{" "}
-      <code>type tuple needs `of`</code> even when <code>of</code> is set. Write
-      tuples as{" "}
-      <code>
-        {"{"} type = "array", of = ["int", "string"] {"}"}
-      </code>{" "}
-      instead.
-    </p>
-  </Alert>
 
   <h2>Remote schemas and the cache</h2>
   <p>
@@ -532,7 +522,9 @@ schema = "https://json.schemastore.org/github-workflow.json"`}</code></pre>
           <code>schema-missing</code>
         </td>
         <td>warning</td>
-        <td>A file you named that no schema covers.</td>
+        <td>
+          A file that you named, or in a folder you named, without a schema.
+        </td>
       </tr>
     </tbody>
   </table>

@@ -201,7 +201,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--function <FUNCTION>",
-              text: "The translation function to write in JSX. Vue templates always use `$t`.",
+              text: "The translation function to write in JSX. Vue templates always use `$t` and Svelte always uses `$_`.",
               default: "`t`",
             },
             {
@@ -250,6 +250,7 @@ const guide: CommandGuide = {
               text: "Delete the original file after splitting.",
             },
             { flag: "--dry-run", text: "Print the plan and write nothing." },
+            { flag: "--config <CONFIG>", text: "Path to a `rasp.toml`." },
           ],
         },
         { h3: "merge options" },
@@ -269,6 +270,7 @@ const guide: CommandGuide = {
               flag: "--dry-run",
               text: "Print the merged JSON and write nothing.",
             },
+            { flag: "--config <CONFIG>", text: "Path to a `rasp.toml`." },
           ],
         },
       ],
@@ -285,7 +287,7 @@ const guide: CommandGuide = {
             { flag: "--locale <LOCALE>", text: "Only these locales." },
             {
               flag: "--key <GLOB>",
-              text: "Only keys matching these globs, such as `login.*`.",
+              text: "Only keys matching these globs, such as `login.*`. A glob that matches no key is an error.",
             },
             {
               flag: "--include-untranslated",
@@ -338,7 +340,7 @@ const guide: CommandGuide = {
       blocks: [
         "`check` prints findings grouped by file, then a coverage line per bundle and locale:",
         {
-          code: 'messages/de.json\n       1:1  error  de is missing `cart.checkout` (en: "Check out")  i18n/missing-key\n         │  {\n         │  ^\n       4:6  error  `home.greeting`: placeholders differ from the source: missing `{name}`  i18n/placeholder-mismatch\n         │  "greeting": "Hallo!"\n         │   ^^^^^^^^\n\n✗ 2 errors and 0 warnings in 1 file\nChecked 2 files in 61ms\n\nmessages/{locale}.json (next-intl)  source en\n  de           66.7%  2/3 translated',
+          code: 'messages/de.json\n       1:1  error  de is missing `cart.checkout` (en: "Check out")  i18n/missing-key\n         │  {\n         │  ^\n       4:6  error  `home.greeting`: placeholders differ from the source: missing `{name}`  i18n/placeholder-mismatch\n         │  "greeting": "Hallo!"\n         │   ^^^^^^^^\n\nmessages/{locale}.json (next-intl)  source en\n  de           66.7%  2/3 translated\n\n✗ 2 errors and 0 warnings in 1 file\nChecked 2 files in 61ms',
         },
         {
           table: {
@@ -352,9 +354,9 @@ const guide: CommandGuide = {
               ],
               [
                 "`extract`",
-                "Always, unless `--check` finds strings.",
-                "`--check` found hardcoded strings.",
-                "Invalid config or a path that does not exist.",
+                "The strings were listed or extracted, or there were none.",
+                "`--check` found hardcoded strings, or `--write` left out a file it must not change.",
+                "Invalid config, a path that does not exist, or a catalog rasp must not change.",
               ],
               [
                 "`translate`",

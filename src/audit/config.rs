@@ -209,7 +209,17 @@ impl Budgets {
                 bail!("budget `{name}` must be a score between 0 and 1, got {score}");
             }
         }
+        for name in METRICS {
+            if let Some(most) = self.metric(name)
+                && !(most.is_finite() && most >= 0.0)
+            {
+                bail!("budget `{name}` must be a number that is not negative, got {most}");
+            }
+        }
         for nested in [&self.mobile, &self.desktop].into_iter().flatten() {
+            if nested.mobile.is_some() || nested.desktop.is_some() {
+                bail!("the budgets of mobile and desktop cannot hold a mobile or desktop table");
+            }
             nested.validate()?;
         }
         Ok(())
@@ -387,7 +397,7 @@ pub(crate) struct WebConfig {
     #[serde(default = "default_timeout")]
     pub(crate) timeout: NonZeroU64,
     #[serde(default = "default_runs")]
-    pub(crate) runs: usize,
+    pub(crate) runs: NonZeroUsize,
     #[serde(default = "default_form_factors")]
     pub(crate) form_factors: Vec<FormFactor>,
     #[serde(default)]
@@ -450,6 +460,28 @@ impl WebConfig {
         {
             budgets.validate()?;
         }
+        for (name, change) in [
+            ("score", self.regression.score),
+            ("metric", self.regression.metric),
+        ] {
+            if !(change.is_finite() && change >= 0.0) {
+                bail!(
+                    "`{name}` in [audit.web.regression] must be a number that is not negative, got {change}"
+                );
+            }
+        }
+        let known = super::static_audit::RULES.map(|(id, _, _)| id);
+        if let Some(rule) = self
+            .static_audit
+            .rules
+            .keys()
+            .find(|rule| !known.contains(&rule.as_str()))
+        {
+            bail!(
+                "unknown rule `{rule}` in [audit.web.static.rules]; use one of {}",
+                known.join(", ")
+            );
+        }
         if self.form_factors.is_empty() {
             bail!("form-factors under [audit.web] is empty; list mobile, desktop or both");
         }
@@ -464,8 +496,11 @@ const fn default_timeout() -> NonZeroU64 {
     }
 }
 
-const fn default_runs() -> usize {
-    3
+const fn default_runs() -> NonZeroUsize {
+    match NonZeroUsize::new(3) {
+        Some(runs) => runs,
+        None => NonZeroUsize::MIN,
+    }
 }
 
 fn default_form_factors() -> Vec<FormFactor> {
@@ -515,7 +550,7 @@ mod tests {
         )
         .unwrap();
         let web = config.web;
-        assert_eq!(web.runs, 5, "runs");
+        assert_eq!(web.runs.get(), 5, "runs");
         assert_eq!(web.form_factors, vec![FormFactor::Desktop], "form factors");
         assert_eq!(
             web.chrome,
