@@ -1607,6 +1607,47 @@ fn a_key_with_any_name_before_it_is_found() {
     }
 }
 
+#[test]
+fn a_key_in_base64_is_found_and_hidden() {
+    use base64::Engine;
+    let encoded = |text: &str| base64::engine::general_purpose::STANDARD.encode(text);
+    let block = |kind: &str| {
+        format!(
+            "{}\n{}\n-----END {kind}PRIVATE KEY-----\n",
+            header(kind),
+            wrapped_body(&short_key())
+        )
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let certificate = block("").replace("PRIVATE KEY", "CERTIFICATE");
+    let named = encoded(&format!(
+        "{}\n{}",
+        header(""),
+        "write the key here ".repeat(5)
+    ));
+    for (file, value) in [
+        ("plain.yaml", encoded(&block(""))),
+        ("rsa.yaml", encoded(&block("RSA "))),
+        ("openssh.yaml", encoded(&block("OPENSSH "))),
+        ("certificate.yaml", encoded(&certificate)),
+        ("named.yaml", named),
+    ] {
+        let text = format!("data:\n  tls.key: {value} \n");
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for file in ["plain.yaml:2:12", "rsa.yaml:2:12", "openssh.yaml:2:12"] {
+        assert!(report.contains(file), "{file}: {report}");
+    }
+    for file in ["certificate.yaml", "named.yaml"] {
+        assert!(!report.contains(file), "{file}: {report}");
+    }
+    for format in ["pretty", "json", "sarif", "github", "junit", "gitlab"] {
+        let report = check(dir.path(), format);
+        assert!(!report.contains("LS0tLS1C"), "{format}: {report}");
+    }
+}
+
 fn wrapped_body(key: &str) -> String {
     pieces(&key.repeat(2), 64).join("\n")
 }
