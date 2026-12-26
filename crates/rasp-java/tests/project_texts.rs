@@ -35,6 +35,23 @@ fn a_text_for_one_fault_of_a_module_is_not_shown_for_another() {
 }
 
 #[test]
+fn a_number_that_java_cannot_hold_is_refused() {
+    let property = |value: &str| format!("<property name=\"max\" value=\"{value}\"/>");
+    for (value, is_fine) in [("2147483647", true), ("2147483648", false)] {
+        let rules = module(&format!(
+            "<module name=\"FileLength\">{}</module>",
+            property(value)
+        ));
+        assert_eq!(Config::new(&rules).is_ok(), is_fine, "{value}");
+        let rules = ruleset(&format!(
+            "<rule ref=\"category/java/design.xml/NPathComplexity\"><properties><property name=\"reportLevel\" value=\"{value}\"/></properties></rule>"
+        ));
+        let config = pmd::project::Config::new(&rules.expect("the rules"));
+        assert_eq!(config.is_ok(), is_fine, "{value}");
+    }
+}
+
+#[test]
 fn a_message_on_a_whole_category_of_pmd_says_nothing() {
     let texts = |path: &str| -> Vec<String> {
         let rules = ruleset(&format!("<rule ref=\"{path}\" message=\"hello\"/>"));
