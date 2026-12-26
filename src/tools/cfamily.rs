@@ -20,7 +20,7 @@ use super::tidy_sources::{
     is_header, other_languages, starts_as_cpp, twin, unescaped, unknown_to_clang, utf16_sources,
 };
 use super::tool_key::Key;
-use super::{FileFailure, Found, run_bounded, run_tool};
+use super::{FileFailure, Found, run_bounded, run_tool, run_tool_with};
 use crate::cache::{Lookup, ResultCache};
 use crate::child::Stopped;
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -273,6 +273,7 @@ pub(crate) fn lint(
 }
 
 const NOT_ALONE: &str = "does not compile without the file that includes it";
+const CLOCK: &str = "SOURCE_DATE_EPOCH";
 const SDKS: [(&str, &str); 2] = [
     (WITHOUT_CUDA, "the CUDA toolkit"),
     ("cannot find ROCm device library", "ROCm"),
@@ -313,6 +314,7 @@ fn open_cache(
         "OBJC_INCLUDE_PATH",
         "SDKROOT",
         "INCLUDE",
+        CLOCK,
     ]);
     if let Some(dir) = database {
         for above in dir.ancestors() {
@@ -1402,9 +1404,12 @@ impl Tidy<'_> {
         let mut unread = BTreeSet::new();
         let mut learned = Learned::default();
         loop {
-            let output = match run_tool(
+            let clock = [(CLOCK, Path::new("0"))];
+            let is_set = std::env::var_os(CLOCK).is_some();
+            let output = match run_tool_with(
                 &CLANG_TIDY,
                 &self.args(request, config, found, &learned),
+                if is_set { &[] } else { &clock },
                 None,
                 Some(self.root),
                 crate::child::Limits::per_file(1),
