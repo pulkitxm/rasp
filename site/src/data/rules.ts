@@ -96,7 +96,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
     notes: [
       "Every output masks the matched value wherever it shows the source line, in every format, the agent hook, MCP, the result cache and the excerpts `rasp lint` shows for the external linters: the first 4 characters stay and the rest become `*`, so the column and the caret still line up. A line flagged by another rule is masked the same way. After a private key header or the start of such a key, everything up to the end marker or the end of the line is masked. A later line of a key block is not masked when another rule reports it.",
       "Test fixtures that need a key-shaped string can use a `rasp-ignore secrets` comment on the line, or an `[[overrides]]` entry for the fixtures folder.",
-      `A PEM block is reported on its \`${keyHeader}\` line. So is a key with short lines, or one that code joins from several strings. A key that stands apart from its header, as in a constant that code puts between the two markers later, is reported on its own line when the header is in the same file and the text starts like an RSA, EC, Ed25519, PKCS#8, OpenSSH or PGP key or follows a \`DEK-Info\` field, on one line or cut into lines of the same length. The header alone, as in the placeholder of a form or in a sentence, is no secret and is not reported.`,
+      `A PEM block is reported on its \`${keyHeader}\` line. So is a key with short lines, or one that code joins from several strings. A key that stands apart from its header, as in a constant that code puts between the two markers later, is reported on its own line when the header is in the same file and the text starts like an RSA, EC, Ed25519, PKCS#8, OpenSSH or PGP key or follows a \`DEK-Info\` field, on one line or cut into lines of the same length. A PEM block written in base64, as in a Kubernetes Secret, is reported where the base64 starts. The header alone, as in the placeholder of a form or in a sentence, is no secret and is not reported.`,
+      "Documented examples and placeholders are no secrets and are not reported: an AWS key that ends in `EXAMPLE`, the example tokens of the GitHub documentation, a token of words only such as `xoxb-your-bot-token`, and a token filled up with one character. Every output still masks them.",
       "The rule matches fixed patterns. It does not measure entropy, so a random password with no known prefix is not found.",
     ],
   },
@@ -142,7 +143,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
           "Ruby: `binding.pry`, `binding.irb` and `byebug`.",
         ],
       },
-      "`console.error` and `console.warn` are not flagged, since they are often intended.",
+      "`console.error` and `console.warn` are not flagged, since they are often intended. A call in a comment or a string is not flagged either.",
     ],
     example: {
       path: "src/cart.py",
@@ -265,6 +266,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   "json-syntax": {
     flags: [
       "`.json`, `.geojson` and `.webmanifest` files that do not parse as strict JSON. Files that are JSON with comments by convention are not checked, such as `tsconfig.json`, `tsconfig.*.json`, `jsconfig.json`, `settings.json`, `.eslintrc.json`, `devcontainer.json`, `biome.json`, `turbo.json`, `deno.json`, `renovate.json`, `.oxlintrc.json`, `.jsonc` and `.json5`. JSON Lines files (`.jsonl`) are skipped.",
+      "Comments and trailing commas are allowed in files whose tool reads them: `appsettings*.json`, `api-extractor*.json`, `tsconfig-*.json`, `cspell.json`, `.cspell.json`, `cspell.config.json`, `typedoc.json`, `.mocharc.json`, `.oxfmtrc.json`, `asv.conf.json` and `bundleconfig.json`. Any other mistake in them is reported.",
     ],
     example: {
       path: "config/app.json",
@@ -277,7 +279,9 @@ export const ruleDocs: Record<string, RuleDoc> = {
     ],
   },
   "toml-syntax": {
-    flags: ["`.toml` files that do not parse."],
+    flags: [
+      "`.toml` files that do not parse. A template is checked without its `{{ }}` and `{% %}` tags.",
+    ],
     example: {
       path: "Cargo.toml",
       code: "name = ",
