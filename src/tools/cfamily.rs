@@ -269,6 +269,7 @@ pub(crate) fn lint(
         views: Utf8Views::default(),
         includers: Includers::default(),
         whole: Mutex::default(),
+        without_cuda: Mutex::default(),
     };
     let merged = Merged::default();
     let failures = if let Some((results, inputs)) = opened {
@@ -996,9 +997,18 @@ struct Tidy<'a> {
     views: Utf8Views,
     includers: Includers,
     whole: Mutex<Wholes>,
+    without_cuda: Mutex<BTreeSet<PathBuf>>,
 }
 
 impl Tidy<'_> {
+    fn place_of_cuda(&self, request: Request<'_>) -> Option<PathBuf> {
+        (request.flags == Flags::Alone && is_cuda(request.rel)).then(|| {
+            let file = self.root.join(request.config_of.unwrap_or(request.rel));
+            let folder = file.parent().and_then(config_folder);
+            folder.unwrap_or(self.root).to_path_buf()
+        })
+    }
+
     fn check(&self, rel: &str) -> Result<Run> {
         if rel.contains(['\n', '\r']) {
             return Ok(Run::failed(BREAKS_THE_LINE.to_owned()));
@@ -1566,7 +1576,18 @@ impl Tidy<'_> {
         let found = request.reach.map(found_folders).transpose()?;
         let found = found.as_ref().map(tempfile::NamedTempFile::path);
         let mut unread = BTreeSet::new();
-        let mut learned = Learned::default();
+        let place = self.place_of_cuda(request);
+        let without_cuda = || {
+            self.without_cuda
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let mut learned = Learned {
+            no_cuda: place
+                .as_ref()
+                .is_some_and(|place| without_cuda().contains(place)),
+            ..Learned::default()
+        };
         loop {
             let clock = [(CLOCK, Path::new("0"))];
             let is_set = std::env::var_os(CLOCK).is_some();
@@ -1600,6 +1621,7 @@ impl Tidy<'_> {
                     .any(|text| text.contains(CUDA_MISSING))
             {
                 learned.no_cuda = true;
+                without_cuda().extend(place.clone());
                 continue;
             }
             if request.flags == Flags::Listed

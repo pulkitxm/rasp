@@ -1,11 +1,15 @@
 #![cfg(target_os = "linux")]
 
+#[path = "support/signals.rs"]
+mod signals;
+
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::process::{Command, Stdio};
 
 const PING: &[u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n";
 
 fn answers_after_parent_is_killed(spawned_by_rasp: bool) -> bool {
+    signals::are_heard();
     let dir = tempfile::tempdir().unwrap();
     let mut parent = Command::new("sh");
     _ = parent
