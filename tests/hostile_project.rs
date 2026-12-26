@@ -16,8 +16,8 @@ impl Project {
         let folder = tempfile::tempdir().unwrap();
         let base = folder.path().canonicalize().unwrap();
         let (root, outside) = (base.join("project"), base.join("outside"));
-        fs::create_dir(&root).unwrap();
-        fs::create_dir(&outside).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
         let project = Self {
             _folder: folder,
             root,
@@ -173,7 +173,7 @@ fn a_git_setting_that_cannot_be_turned_off_is_named() {
 fn fmt_runs_no_script_that_computes_the_options_of_prettier() {
     let project = Project::new(&[("a.ts", "const a = 1\n")]);
     let node = project.outside.join("bin/node");
-    fs::create_dir(node.parent().unwrap()).unwrap();
+    fs::create_dir_all(node.parent().unwrap()).unwrap();
     let script = format!("#!/bin/sh\necho node >> '{}'\n", project.mark().display());
     fs::write(&node, script).unwrap();
     fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
@@ -207,10 +207,37 @@ fn fmt_runs_no_script_that_computes_the_options_of_prettier() {
 }
 
 #[test]
+fn init_runs_no_script_that_computes_the_options_of_prettier() {
+    let project = Project::new(&[
+        (
+            "prettier.config.cjs",
+            "module.exports = (() => ({ semi: false }))();\n",
+        ),
+        (".claude/settings.json", "{}\n"),
+    ]);
+    let node = project.outside.join("node");
+    let script = format!("#!/bin/sh\necho node >> '{}'\n", project.mark().display());
+    fs::write(&node, script).unwrap();
+    fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(project.outside.clone())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let output = project
+        .command(&["init", "--agents"])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    project.assert_nothing_ran("init --agents", &output);
+}
+
+#[test]
 fn fmt_starts_no_rubocop_that_would_run_code_of_the_project() {
     let project = Project::new(&[("lib/a.rb", "x  =  1\n"), ("lib/cop.rb", "")]);
     let bin = project.outside.join("bin");
-    fs::create_dir(&bin).unwrap();
+    fs::create_dir_all(&bin).unwrap();
     let rubocop = bin.join("rubocop");
     let script = format!(
         "#!/bin/sh\necho rubocop >> '{}'\nexit 2\n",
@@ -219,9 +246,7 @@ fn fmt_starts_no_rubocop_that_would_run_code_of_the_project() {
     fs::write(&rubocop, script).unwrap();
     fs::set_permissions(&rubocop, fs::Permissions::from_mode(0o755)).unwrap();
     let path = std::env::join_paths(
-        [bin]
-            .into_iter()
-            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
     .unwrap();
     let fmt = |args: &[&str]| project.command(args).env("PATH", &path).output().unwrap();
