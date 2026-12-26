@@ -84,6 +84,10 @@ pub(crate) fn is_lintable(_: &Path) -> bool {
     false
 }
 
+pub(crate) const fn has_lintable_extension(_: &Path) -> bool {
+    false
+}
+
 pub(crate) const fn register_barrier_before_threads() {}
 
 pub(crate) fn run(_: Invocation) -> Result<Finished> {

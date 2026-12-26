@@ -1380,20 +1380,14 @@ fn per_language_fmt_sections_and_pragmas_match_prettier_overrides() {
         "const animal = isBird ? \"bird\" : isCat ? \"cat\" : \"unknown creature in the tree\";\n",
     );
     let warned = repo.rasp(&["fmt", "pick.js"], 0);
-    assert!(
-        warned.contains(
-            "option `experimentalTernaries` is not supported by the oxc formatter and was ignored"
-        ),
-        "{warned}"
-    );
+    assert!(!warned.contains("experimentalTernaries"), "{warned}");
     assert!(
         warned.contains("option `insertPragma` is not supported and was ignored"),
         "{warned}"
     );
-    assert!(
-        !repo.read("pick.js").contains("@format"),
-        "{}",
-        repo.read("pick.js")
+    assert_eq!(
+        repo.read("pick.js"),
+        "const animal =\n  isBird ? \"bird\"\n  : isCat ? \"cat\"\n  : \"unknown creature in the tree\";\n"
     );
 }
 

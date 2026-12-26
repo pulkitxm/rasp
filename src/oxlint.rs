@@ -158,6 +158,10 @@ impl Invocation {
 }
 
 pub(crate) fn is_lintable(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name.to_str().is_some()) && has_lintable_extension(path)
+}
+
+pub(crate) fn has_lintable_extension(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| oxc_linter::loader::LINTABLE_EXTENSIONS.contains(&ext))

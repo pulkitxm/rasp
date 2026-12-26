@@ -346,9 +346,10 @@ fn pass_on(args: impl IntoIterator<Item = OsString>) -> Option<Command> {
     let args: Vec<OsString> = args.collect();
     let is_read_here = |arg: &OsString| {
         arg.to_str()
-            .is_none_or(|arg| arg == "--" || arg.starts_with("-V") || arg.starts_with("--version"))
+            .is_none_or(|arg| arg.starts_with("-V") || arg.starts_with("--version"))
     };
-    if args.iter().any(is_read_here) {
+    let options = args.split(|arg| arg == "--").next().unwrap_or_default();
+    if options.iter().any(is_read_here) {
         return None;
     }
     match command.to_str()? {
@@ -1098,7 +1099,8 @@ impl Setup {
     }
 
     fn flag(&self, name: &str) -> bool {
-        self.extras.rest.iter().any(|arg| arg == name)
+        let options = self.extras.rest.split(|arg| arg == "--").next();
+        options.is_some_and(|options| options.iter().any(|arg| arg == name))
     }
 
     fn tell_what_to_name(&self) {
@@ -1407,7 +1409,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     };
     oxlint::register_barrier_before_threads();
     refuse_names_like_options(&raw)?;
-    let setup = match again::lint(&raw, to_file.is_none())? {
+    let mut setup = match again::lint(&raw, to_file.is_none())? {
         ControlFlow::Break(code) => return Ok(code),
         ControlFlow::Continue(setup) => setup,
     };
@@ -1422,6 +1424,10 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         Err(error) if names_input(&setup.extras.rest) => error.exit(),
         parsed => parsed,
     };
+    let mode = python::Mode::Check;
+    setup
+        .unreadable
+        .retain(|config| python::is_reached(config, mode, &ruff_rest, &setup.overrides));
     oxlint::leave_out(setup.home.config.files.vendored);
     let script = oxlint::parse(&script_rest);
     let (ruff, script) = match (ruff, script) {
@@ -1566,7 +1572,8 @@ fn tell_unlintable(setup: &Setup) -> Result<()> {
     let (unlintable, unreadable): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) =
         unlintable.into_iter().partition(|path| {
             path.to_str().is_some()
-                || tools::linter(Path::new(path.to_string_lossy().as_ref())).is_none()
+                || !tools::has_unusable_name(path)
+                    && tools::linter(Path::new(path.to_string_lossy().as_ref())).is_none()
         });
     for path in &unreadable {
         let error = std::io::Error::other(UNUSABLE_NAME);
@@ -2003,7 +2010,9 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
 fn json_for(rest: &[OsString], flag: &str) -> Vec<OsString> {
     let mut args = rest.to_vec();
     if std::env::var_os(LINT_JSON).is_some() {
-        args.extend([OsString::from(flag), OsString::from("json")]);
+        let end = args.iter().position(|arg| arg == "--");
+        let end = end.unwrap_or(args.len());
+        drop(args.splice(end..end, [flag, "json"].map(OsString::from)));
     }
     args
 }
@@ -3444,7 +3453,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
     let mut codes = Vec::new();
-    prepared.unreadable.retain(|config| config.holds_python);
+    let (args, overrides) = (&prepared.ruff_args, &prepared.overrides);
+    let mut unreadable = std::mem::take(&mut prepared.unreadable);
+    unreadable.retain(|config| {
+        stdin || python::is_reached(config, python::Mode::Format, args, overrides)
+    });
+    let holds_python = |config: &&Unreadable| config.holds_python;
+    prepared.unreadable = unreadable.iter().filter(holds_python).cloned().collect();
     if !stdin && !prepared.unreadable.is_empty() {
         say_unformatted(&prepared, &flags)?;
         codes.push(2);
@@ -3484,8 +3499,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     } else {
         match &found {
             Some(Ok((_, found))) if whole => found.blocks(),
-            _ => python::blocks(&prepared.ruff_args, &prepared.overrides).unwrap_or_default(),
+            _ => python::blocks(&prepared.ruff_args, &prepared.overrides)
+                .unwrap_or_else(|error| python::broken_blocks(&error)),
         }
+        .unread(&unreadable, &prepared.root)
     };
     let mut asked = homes::blocks_by_home(&prepared, &mut blocks)?;
     let args = python_args.as_deref().unwrap_or_default();
@@ -4077,7 +4094,7 @@ mod tests {
 
     use clap::Parser as _;
 
-    use super::{CheckArgs, Cli, pass_on};
+    use super::{CheckArgs, Cli, Command, pass_on};
 
     #[test]
     fn arguments_that_are_passed_on_are_the_ones_clap_reads() {
@@ -4111,6 +4128,14 @@ mod tests {
                 let Some(command) = pass_on(args.clone()) else {
                     continue;
                 };
+                if args.get(2).is_some_and(|arg| arg == "--") {
+                    let kept = match command {
+                        Command::Fmt { args } | Command::Lint { args } => Some(args),
+                        _ => None,
+                    };
+                    assert_eq!(kept.as_deref(), args.get(2..), "{line:?}");
+                    continue;
+                }
                 count += 1;
                 let direct = Cli {
                     command: Some(command),
@@ -4123,7 +4148,7 @@ mod tests {
         assert!(count > 300, "{count}");
         for line in [
             &["rasp"][..],
-            &["rasp", "fmt", "--", "a.py"],
+            &["rasp", "fmt", "--version", "--", "a.py"],
             &["rasp", "check"],
         ] {
             assert!(
