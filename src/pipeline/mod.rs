@@ -1226,7 +1226,7 @@ impl Done {
     }
 
     pub(crate) fn report(&self, title: &str, graph: &Graph, options: &RunOptions) -> Result<()> {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             github_report(&mut stdout(), title, graph, &self.outcomes, self.elapsed)?;
         }
         let reports = parse_reports(&options.reports)?;
@@ -1286,7 +1286,7 @@ pub(crate) fn execute(
         printer: Printer {
             style,
             detail,
-            grouped: std::env::var_os("GITHUB_ACTIONS").is_some(),
+            grouped: crate::variables::is_on("GITHUB_ACTIONS"),
         },
         keys: vec![None; graph.nodes.len()],
         hashes: Hashes::new(),
