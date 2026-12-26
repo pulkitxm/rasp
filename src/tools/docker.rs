@@ -43,17 +43,24 @@ pub(crate) fn holds_image(path: &Path) -> bool {
         )
 }
 
-pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
+fn locations() -> Locations {
     let config_home = if cfg!(windows) {
         "LOCALAPPDATA"
     } else {
         "XDG_CONFIG_HOME"
     };
-    let locations = Locations {
+    Locations {
         config_home: std::env::var_os(config_home).map(PathBuf::from),
         home: std::env::home_dir(),
-    };
-    Config::find(root, &locations)
+    }
+}
+
+pub(crate) fn config_places(root: &Path) -> Vec<PathBuf> {
+    Config::places(root, &locations())
+}
+
+pub(crate) fn config_file(root: &Path) -> Option<PathBuf> {
+    Config::find(root, &locations())
 }
 
 fn config(root: &Path) -> Result<Config> {

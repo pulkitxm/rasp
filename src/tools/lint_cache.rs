@@ -10,7 +10,7 @@ use twox_hash::XxHash3_128;
 use super::managed::Tool;
 use super::tool_key::{Key, contents};
 use super::{Found, Linter, docker, java_inputs, kotlin, links, shell, shell_links};
-use crate::cache::{Lookup, Mark, Pending, ResultCache, changed_since, mark};
+use crate::cache::{Lookup, Pending, Quiet, ResultCache, changed_since};
 
 struct Policy {
     tools: Vec<&'static Tool>,
@@ -253,27 +253,23 @@ struct Inputs {
     key: Key,
     linter: Linter,
     namespace: u128,
-    seen: Vec<(PathBuf, Mark)>,
+    quiet: Quiet,
 }
 
 impl Inputs {
     fn of(key: Key, linter: Linter, namespace: u128, files: &[PathBuf]) -> Self {
-        let seen = key
-            .inputs()
-            .chain(files)
-            .map(|path| (path.clone(), mark(path)))
-            .chain(key.watched().iter().cloned())
-            .collect();
+        let quiet = key.quiet(files);
         Self {
             key,
             linter,
             namespace,
-            seen,
+            quiet,
         }
     }
 
-    fn unchanged(&self) -> bool {
-        self.seen.iter().all(|(path, before)| mark(path) == *before)
+    fn unchanged(&mut self) -> bool {
+        self.quiet.held()
+            && self.key.has_the_same_tools()
             && self.key.finish(&name(self.linter), rejects(self.linter)) == Some(self.namespace)
     }
 }
@@ -296,7 +292,7 @@ impl Prepared {
     }
 
     pub(crate) fn finish(self, fresh: &Linted) {
-        let (Some(results), Some(inputs)) = (self.results, self.inputs) else {
+        let (Some(results), Some(mut inputs)) = (self.results, self.inputs) else {
             return;
         };
         if !inputs.unchanged() {
@@ -315,6 +311,7 @@ impl Prepared {
                 slot.push(item);
             }
         }
+        let mut later = inputs.quiet.later();
         for (rel, path, pending) in self.pending {
             let failure = fresh.failed.iter().find(|failure| failure.path == rel);
             let is_lasting = failure.is_none() || fresh.lasting.contains(&rel);
@@ -328,7 +325,10 @@ impl Prepared {
             let failed = failure.map(|failure| failure.reason.as_str());
             let found = by_path.remove(&rel).unwrap_or_default();
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
-            if deps.iter().any(|target| target.state == State::Unsure) {
+            if deps
+                .iter()
+                .any(|target| target.state == State::Unsure || !later.held(&target.path))
+            {
                 continue;
             }
             results.store(
@@ -459,7 +459,7 @@ fn add_inputs(
         return None;
     }
     if linter == Linter::Hadolint {
-        key.files(docker::config_file(root));
+        key.files(docker::config_places(root));
     }
     key.env(policy.env_prefixes);
     Some(())

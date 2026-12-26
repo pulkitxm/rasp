@@ -42,6 +42,14 @@ impl Stamp {
         self.known() && has_settled(self.modified.max(self.changed), since)
     }
 
+    const fn last_change(self) -> i64 {
+        if cfg!(unix) || self.changed > self.modified {
+            self.changed
+        } else {
+            self.modified
+        }
+    }
+
     pub(crate) const fn size(self) -> u64 {
         self.size
     }
@@ -79,6 +87,42 @@ pub(crate) fn mark(path: &Path) -> Mark {
             .ok()
             .and_then(|meta| stamp(path, &meta)),
     )
+}
+
+pub(super) fn link_mark(path: &Path) -> Mark {
+    Mark(
+        path.symlink_metadata()
+            .ok()
+            .and_then(|meta| stamp(path, &meta)),
+    )
+}
+
+pub(super) fn was_after(mark: Mark, time: i64) -> bool {
+    mark.0.is_some_and(|stamp| {
+        let changed = stamp.last_change();
+        let tick = if changed % 1_000_000_000 == 0 {
+            2_000_000_000
+        } else {
+            0
+        };
+        changed.saturating_add(tick) >= time
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn earliest_change_from_now() -> i64 {
+    use nix::time::{ClockId, clock_gettime};
+    clock_gettime(ClockId::CLOCK_REALTIME_COARSE).map_or(i64::MIN, |now| {
+        now.tv_sec()
+            .saturating_mul(1_000_000_000)
+            .saturating_add(now.tv_nsec())
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn earliest_change_from_now() -> i64 {
+    const CLOCK_TICK: i64 = 16_000_000;
+    nanos(SystemTime::now()).saturating_sub(CLOCK_TICK)
 }
 
 pub(crate) fn changed_since(path: &Path, time: SystemTime) -> bool {

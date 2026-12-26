@@ -12,10 +12,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use twox_hash::{XxHash3_64, XxHash3_128};
 
+mod quiet;
 pub(crate) mod removal;
 mod stamp;
 mod table;
 
+pub(crate) use quiet::Quiet;
 use stamp::nanos;
 pub(crate) use stamp::{
     FileState, Mark, Seen, Stamp, changed_since, keeps_folder_times, look_into, mark, names,
