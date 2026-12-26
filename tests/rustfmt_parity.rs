@@ -564,11 +564,11 @@ fn turns_a_fence_beside_a_condition_into_a_comment(
 
 fn end_of_string(text: &str) -> Option<usize> {
     let raw = text.strip_prefix('r').map(|rest| {
-        let hashes = rest.len() - rest.trim_start_matches('#').len();
-        (hashes, rest)
+        let after = rest.trim_start_matches('#');
+        (rest.len() - after.len(), after)
     });
-    if let Some((hashes, rest)) = raw {
-        let inside = rest[hashes..].strip_prefix('"')?;
+    if let Some((hashes, after)) = raw {
+        let inside = after.strip_prefix('"')?;
         let end = format!("\"{}", "#".repeat(hashes));
         return Some(hashes + 2 + inside.find(&end)? + end.len());
     }
@@ -595,7 +595,7 @@ fn lines_in_strings(text: &str) -> HashSet<usize> {
         } else if rest.starts_with("'\\\"'") {
             4
         } else if let Some(end) = end_of_string(rest).filter(|_| first == '"' || !is_in_word) {
-            let breaks = rest[..end].matches('\n').count();
+            let breaks = rest.split_at(end).0.matches('\n').count();
             if breaks > 0 {
                 lines.extend(line..=line + breaks);
             }
@@ -765,7 +765,11 @@ fn comment_words<'a>(lines: &[&'a str]) -> BTreeSet<&'a str> {
 }
 
 fn puts_a_tab_into_shown_text(got: &[&str], expected: &[&str]) -> bool {
-    let indent = |line: &'_ str| line[..line.len() - line.trim_start().len()].to_owned();
+    let has_tab = |line: &str| {
+        line.chars()
+            .take_while(|c| c.is_whitespace())
+            .any(|c| c == '\t')
+    };
     let strings = lines_in_strings(&got.join("\n"));
     let mut language = None;
     let mut is_changed = false;
@@ -785,7 +789,7 @@ fn puts_a_tab_into_shown_text(got: &[&str], expected: &[&str]) -> bool {
                 ]
                 .contains(&language.as_str())
             });
-        is_changed |= is_shown && !indent(kept).contains('\t') && indent(changed).contains('\t');
+        is_changed |= is_shown && !has_tab(kept) && has_tab(changed);
     }
     is_changed
 }

@@ -1268,3 +1268,17 @@ fn a_doc_line_without_a_space_does_not_keep_a_list_open() {
         "/// - a\n///\n/// b\n///\n/// ```rust\n/// let x = 1;\n/// ```\nfn f() {}\n"
     );
 }
+
+#[test]
+fn a_macro_call_that_would_lose_an_import_is_kept_and_the_rest_is_formatted() {
+    let config = nightly("imports_granularity = \"Item\"\n");
+    let kept = "m!(n, |a| {\n    #[cfg(a)]\n    use b::{C, D};\n    #[cfg(b)]\n    use b::C;\n    f( );\n});\n";
+    assert_eq!(
+        format(&format!("{kept}fn  f() {{}}\n"), &config).unwrap(),
+        format!("{kept}fn f() {{}}\n")
+    );
+    assert_eq!(
+        format("m!(n, |a| {\n    use b::{C, D};\n    f( );\n});\n", &config).unwrap(),
+        "m!(n, |a| {\n    use b::C;\n    use b::D;\n    f();\n});\n"
+    );
+}

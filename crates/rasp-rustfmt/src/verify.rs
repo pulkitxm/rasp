@@ -1042,6 +1042,12 @@ fn only_reads_values(call: &str) -> bool {
 pub(crate) fn same_macro_tokens(before: &str, after: &str, config: &Config) -> bool {
     let is_value = only_reads_values(before);
     let allowed = Allowed::new(config);
+    if allowed.imports && before.contains("use ") {
+        let [before, after] = [before, after].map(|call| call.trim_end_matches(';'));
+        if changed_token(before, after, config).is_some() {
+            return false;
+        }
+    }
     let (before, after) = allowed.docs().map_or(
         (Cow::Borrowed(before), Cow::Borrowed(after)),
         |reads_code| {
