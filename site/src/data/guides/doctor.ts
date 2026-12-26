@@ -136,7 +136,7 @@ const guide: CommandGuide = {
           list: [
             "Each rule with findings adds a penalty of severity weight times category weight times `1 + ln(n)`, where `n` is how many findings it has. Errors weigh 3 and warnings 1. The category weights are security 3, correctness 2, state and effects 2, accessibility 1.5, performance 1.5, architecture 1, maintainability 1 and dead code 0.5.",
             "The logarithm means a rule with 10 findings costs 3.3 times one finding, not 10 times, so fixing a whole kind of problem moves the score more than chasing one noisy rule.",
-            "The size factor is the square root of the thousands of lines of code (blank lines and comments do not count), and at least 1.",
+            "The size factor is the square root of the thousands of lines of code (blank lines and comments do not count), and at least 1. It counts JavaScript, TypeScript, Vue, Svelte, Astro, Python and Swift files.",
             "The score is `round(100 * exp(-penalty / (40 * size)))`.",
             "Any security error caps the score at 59, and any correctness error at 89.",
           ],
@@ -364,7 +364,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--config <PATH>",
-              text: "Use this `rasp.toml` instead of searching for one.",
+              text: "Use this `rasp.toml` instead of searching for one. `update` and `packs` take it too.",
             },
             {
               flag: "--locked",
