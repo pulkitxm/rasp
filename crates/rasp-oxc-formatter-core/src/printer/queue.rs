@@ -137,10 +137,19 @@ pub(super) trait Queue<'a> {
     where
         Self: Sized,
     {
-        let iter = self.iter_content(kind);
-
-        for _ in iter {
-            // consume whole iterator until end
+        let mut depth = 1usize;
+        while depth > 0 {
+            // The tags inside of interned content are balanced, it holds no end tag of the skipped content:
+            // entering it would walk content shared by nested conditional branches once per path.
+            if let FormatElement::Tag(tag) = self.pop().expect("Missing end signal.")
+                && tag.kind() == kind
+            {
+                if tag.is_start() {
+                    depth += 1;
+                } else {
+                    depth -= 1;
+                }
+            }
         }
     }
 
