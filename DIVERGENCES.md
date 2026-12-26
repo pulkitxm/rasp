@@ -1972,6 +1972,34 @@ start()
 
 rasp keeps the source.
 
+## Markdown: data between template tags stays as written
+
+A Liquid or Jekyll block can hold YAML that the tag reads, such as the options of a setting. Prettier 3.10.3 reads the lines as text and removes their indentation, so the YAML means something else. rasp keeps everything between `{% name %}` and `{% endname %}` when the first line below the tag is a YAML entry and the lines hold an entry or a block of text below a key, or start with two lower-case keys. In a list item the lines move with the item.
+
+With the source:
+
+```text
+{% configuration %}
+name:
+  description: >
+    The name to show.
+  required: true
+{% endconfiguration %}
+```
+
+Prettier prints:
+
+```text
+{% configuration %}
+name:
+description: >
+The name to show.
+required: true
+{% endconfiguration %}
+```
+
+rasp keeps the source.
+
 ## Markdown: the text between Hugo's `{{< >}}` tags stays as written
 
 Hugo hands the text between `{{< name >}}` and `{{< /name >}}` to the shortcode without reading it as Markdown. It can be code, TOML or a diagram. Prettier 3.10.3 formats it as Markdown: it drops the indentation, turns `*` into `_` and `* one` into `- one`. rasp prints the text as written when the closing tag is on a later line. A tag shown as code is not one, and neither is a pair in two items of a list or two rows of a table. In a list item the text moves with the item. A tag that spans several lines stays as written too, where Prettier prints its end as `> }}`, which Hugo cannot read.

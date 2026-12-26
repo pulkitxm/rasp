@@ -27,8 +27,8 @@ use crate::{
 
 use super::{
     MarkdownFormatter, blockquote, code, column_of, ends_in_closing_hashes, format_with, inline,
-    join_pieces, line_shape, link, list, python_block, table, with_depth, write_indented_lines,
-    write_lines, write_verbatim,
+    join_pieces, line_shape, link, list, python_block, table, tag_data::tag_data_end, with_depth,
+    write_indented_lines, write_lines, write_verbatim,
 };
 
 /// What contains the blocks being written; the gap policy depends on it.
@@ -443,7 +443,9 @@ impl Kept {
 pub fn kept(blocks: &[Block<'_>], index: usize, f: &MarkdownFormatter<'_, '_>) -> Option<Kept> {
     let source = f.context().source_text().as_str();
     definition_list(blocks, index, source).map(Kept::Definition).or_else(|| {
-        let end = directive_end(blocks, index, f).or_else(|| yaml_options_end(blocks, index, f))?;
+        let end = directive_end(blocks, index, f)
+            .or_else(|| yaml_options_end(blocks, index, f))
+            .or_else(|| tag_data_end(blocks, index, f.context()))?;
         Some(Kept::Directive { end })
     })
 }

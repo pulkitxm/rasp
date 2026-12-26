@@ -1,9 +1,12 @@
-use std::cell::{Cell, OnceCell, RefCell};
+use std::{
+    cell::{Cell, OnceCell, RefCell},
+    collections::HashMap,
+};
 
 use oxc_formatter_core::{FormatContext, SourceText};
 use oxc_markdown_parser::Span;
 
-use crate::options::MarkdownFormatOptions;
+use crate::{options::MarkdownFormatOptions, print::liquid_ends};
 
 /// What a line that ends one of the directives around a block looks like.
 #[derive(Clone, Copy, Debug)]
@@ -63,6 +66,7 @@ pub struct MarkdownFormatContext<'a> {
     in_directive: Cell<Option<DirectiveAround>>,
     in_tight_item: Cell<bool>,
     directive_ends: OnceCell<Vec<u32>>,
+    liquid_ends: OnceCell<HashMap<&'a str, Vec<usize>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -125,6 +129,7 @@ impl<'a> MarkdownFormatContext<'a> {
             in_directive: Cell::new(None),
             in_tight_item: Cell::new(false),
             directive_ends: OnceCell::new(),
+            liquid_ends: OnceCell::new(),
         }
     }
 
@@ -299,6 +304,10 @@ impl<'a> MarkdownFormatContext<'a> {
     }
 
     /// Where the source holds a line of only `:::` behind spaces and quote markers, sorted.
+    pub fn liquid_ends(&self) -> &HashMap<&'a str, Vec<usize>> {
+        self.liquid_ends.get_or_init(|| liquid_ends(self.source_text.as_str()))
+    }
+
     pub fn directive_ends(&self) -> &[u32] {
         self.directive_ends.get_or_init(|| {
             let to_u32 = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
