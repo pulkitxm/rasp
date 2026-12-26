@@ -10,6 +10,7 @@ use super::{Files, Removal, Source, ini};
 const BLACK_WIDTH: i64 = 88;
 const PEP8_WIDTH: i64 = 79;
 const OLDEST_TARGET: u32 = 7;
+const UNUSED_GLOBAL: &str = "F824";
 const COMPLEXITY: &str = "C901";
 
 #[derive(Debug, Clone)]
@@ -600,6 +601,12 @@ fn codes(source: &mut Source, key: &str, value: &Raw, ignoring: bool) -> Vec<Str
                             found.all - found.stable,
                             found.all
                         ),
+                    );
+                }
+                if !ignoring && UNUSED_GLOBAL.starts_with(&found.code) {
+                    source.dropped(
+                        format!("{key} {code}"),
+                        format!("ruff does not have {UNUSED_GLOBAL}"),
                     );
                 }
                 if !kept.contains(&found.code) {

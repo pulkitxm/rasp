@@ -495,6 +495,16 @@ fn the_flake8_table_of_pyproject_toml_is_read() {
 }
 
 #[test]
+fn the_flake8_rule_that_ruff_does_not_have_is_named() {
+    let repo = Repo::new(&[(".flake8", "[flake8]\nmax-line-length = 88\n")]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("left out default select F: ruff does not have F824"),
+        "{out}"
+    );
+}
+
+#[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[
         (".flake8", "[flake8]\nmax-line-length = 88\n"),
