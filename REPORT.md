@@ -11,7 +11,7 @@ In the order of the merges, each as one merge commit:
 3. `refused-resources` b54f7ea94 (#987)
 4. `watch-wake-ups` 145d85f70 (#988)
 5. `watch-late-events` 103d40e1c
-6. `main` 2a970346e, which holds #982 as one squash commit. Its content is exactly `train-ci-parts` 4773365a8 (`git diff` is empty), which was already in here, so that merge changes no file.
+6. `main` 2a970346e (#982) and later 0f7815811 (#1007), two squash commits. The first has exactly the content of `train-ci-parts` 4773365a8, the second exactly that of `land-64` f707c7a46 (same tree). Both were in here already, so these merges change no file, and `git diff origin/main...land-65` shows only what this batch adds.
 7. `cache-honest` 259c9552c. Its base f9594ca8e reached main with #982, so the merge took f9594ca8e as the common base: only the 16 commits of the branch count, and 6 files conflicted.
 8. The fixes of this session, named under "Faults".
 
@@ -48,7 +48,6 @@ Both `unread-configs` and `refused-resources` had their own answer for the same 
 - **One rule for "was this file saved?"** in `foreign`: changed and not moved, or new, young and told of as saved; plus what an earlier fix still owes. The simulator of each side checks the rules of both.
 - The explorer of `watch-wake-ups` got two more steps: the last look, and messages that wait.
 
-
 ## Faults found and repaired here
 
 1. **A forgotten text wiped what was known of its file** (merge of the two watch branches). After a lost event `rasp watch` forgot the text of a file and with it the file itself, so a folder that had moved was not seen as moved. `Known.is_forgotten`; `a_text_that_was_forgotten_is_new_and_its_file_is_still_known`.
@@ -58,3 +57,47 @@ Both `unread-configs` and `refused-resources` had their own answer for the same 
 5. **`rasp fmt` panicked when RuboCop was installed and no thread could start**: the question which RuboCop formats a file ran on the shared pool before any pool existed. `ruby_is_formatted_without_other_threads_when_rubocop_is_installed` (fails without the change).
 6. **A formatter panicked on a helper thread when the shared pool could not start** ("the formatter panicked", seen for Java with 8 to 12 processes). `has_workers` answered for the pool of the asking thread, not for a thread it starts. `other_threads_have_workers`, asked in `run_bounded`, `largest_first` and the batches of `rasp fmt`; `crates/rasp-write/tests/workers.rs`.
 7. **Naming many folders to the linter became 30% slower** through `unread-configs`: 1,500 folders with a `.gitignore` of 3,000 lines took 17.9 s instead of 13.4 s, because every folder read and parsed the lists again. `a_matcher_reads_every_list_once`.
+8. **`rasp.toml` that cannot be read counted as empty in the key of a pipeline task** (merge with cache-honest). It is named now.
+9. **Clippy failed for Windows** with eight errors in the stand-ins that cache-honest has for the listener of Linux (`src/cache/quiet.rs`, `src/pipeline/scene.rs`). `scripts/clippy-elsewhere.py` is clean for Windows and macOS now.
+
+## Guarantees of the reports, and how each was checked again
+
+| Report | Guarantee | Checked with |
+|---|---|---|
+| UNREAD.md | a config without permission, with an I/O error or missing: named, exit 2, or an answer; no file is rewritten meanwhile; the wait for a free file | `tests/unreadable_configs.rs` (43 configs) as root and as a normal user, `tests/few_open_files.rs`; a sweep of 28 commands with 8 to 80 open files |
+| UNREAD.md with CACHE.md | an answer given while a config was closed is never stored and repeated | 13 configs closed for `lint`, `fmt --check`, `spell` and `check` as a normal user, then opened and run with the same cache: 52 of 52 equal to a run with an empty cache |
+| REFUSED.md | no abort, panic, hang or silent wrong answer without threads or memory | `tests/refused_threads.rs`; sweeps with the release build over 28 commands: `ulimit -v` 112 to 352 MiB, `ulimit -u` 3 to 29 as a normal user, a stack that no thread can get, `ulimit -n` |
+| WATCH.md (both) | no work stays behind when the loop sleeps; late, merged and lost events end in what fresh runs find | `tests/watch`, the explorer and the simulator, see "Checks" |
+| CACHE.md | no result is kept when an input was another one for a while | `tests/cache_honest`, `tests/ci_record.rs`, `tests/ci.rs`, units of `src/cache` and `src/pipeline` |
+| land-59, land-64 | killed Rust fixes, truthful counts, configs followed | `tests/rust_killed_fix.rs`, `tests/lint_fix_report.rs` and the whole workspace |
+
+What the sweeps show besides right answers and named refusals: with 112 MiB no command starts (nor does `rasp --version` of main); `files -x`, `run` and `ci` with 8 to 12 open files end with 1 and the reason, as on main; with 25 processes the separate program `mago` panics, which rasp reports with exit 2 and an untouched file.
+
+## Test names
+
+The names of all tests of `main`, `land-64`, `unread-configs`, `refused-resources`, `watch-wake-ups`, `watch-late-events` and `cache-honest` were compared with this branch: none is missing, none is newly ignored. The bodies were compared as well. The ones that differ from every side were changed because a function got another name or signature in the merge, and check at least what they checked before.
+
+## Every test that ever failed, and why
+
+- `a_file_that_waits_is_fixed_after_the_project_root_moved`: fault 1.
+- `a_file_that_was_saved_during_a_long_run_is_recent`: its set-up lacked a field that the other side had added (`opened`).
+- The new tests of the faults 3 to 7, before their fixes, as intended.
+- `a_pool_of_its_own_does_not_hide_that_other_threads_have_no_workers` (new here): it took memory away while the thread of its own pool was still starting, so the thread could not set up its signal stack. It waits for that thread now. 300 of 300 idle, 300 of 300 busy after that.
+- `a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it` (from refused-resources): once in the busy rounds. When the daemon first looks at files that are younger than 200 ms, it names them as "maybe changed" to every caller until it looks again, and the caller checks them itself. That is right, but this test forbids the caller its threads. With files made young on purpose it failed 2 of 112 times. The test waited 2.2 s after the daemon's first look, now it waits before it: 80 of 80 on busy cores. No check was changed.
+- Known on main, not from here: `startup.rs::the_fast_commands_do_not_load_the_formatters_and_the_linters` can fail right after a build on a busy machine.
+- A run of the rounds was broken off once because a build removed the test program under it ("No such file"); its 17 complete rounds count.
+
+## Limits that stay
+
+These come with the branches, their reports explain them:
+
+- A pipeline task that itself creates and deletes a file that its inputs match, and that git does not ignore, is not cached any more. rasp names the file; a line in `.gitignore` or a `!pattern` solves it. `rasp ci --record` refuses in the same way.
+- Without file events (macOS, Windows, inotify refused) only times tell that a file was another one for a while.
+- `rasp watch`: after lost events a new file is checked but not fixed until its next save, since watch cannot tell a save from a file that is no longer ignored. A move in the few milliseconds before a child reads a file cannot be seen.
+- Below about 120 MiB of address space the release build does not start.
+- Two or three merge points are worth a look when another batch touches them: `src/engine/walk.rs`, `src/watch/mod.rs`, `crates/rasp-write/src/lib.rs`, `src/tools/rust/unconfirmed.rs`.
+
+## What could not be done here
+
+- Nothing ran on macOS and Windows. The code was compiled and linted for both.
+- `cargo test --workspace` cannot compile the test targets of `rasp-oxc-*` and `rasp-oxlint`, as on main; CI leaves them out too. Their library tests that compile were run.
