@@ -801,3 +801,28 @@ fn a_provider_source_that_terraform_refuses_is_an_error() -> Outcome {
     }
     Ok(())
 }
+
+#[test]
+fn a_provider_without_a_source_and_a_version_names_both() -> Outcome {
+    for (index, (fields, expected)) in [
+        ("", "the provider `p` has no `source` and no `version`"),
+        ("version = \"1\"", "the provider `p` has no `source`"),
+        ("source = \"a/b\"", "the provider `p` has no `version`"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let text = format!(
+            "terraform {{\n  required_version = \"1\"\n  required_providers {{\n    p = {{ {fields} }}\n  }}\n}}\nprovider \"p\" {{}}\n"
+        );
+        let root = directory(&format!("both{index}"), &[("main.tf", &text)])?;
+        let report = run(&root, "")?;
+        let messages: Vec<&str> = report
+            .findings
+            .iter()
+            .map(|finding| finding.message.as_str())
+            .collect();
+        assert_eq!(messages, [*expected]);
+    }
+    Ok(())
+}

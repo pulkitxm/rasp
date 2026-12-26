@@ -70,10 +70,15 @@ fn problem(value: &Expr<'_>, source: bool, version: bool) -> Option<&'static str
     if origin.and_then(quoted).as_deref() == Some(BUILTIN) {
         return None;
     }
-    if source && origin.is_none() {
-        return Some("has no `source`");
+    match (
+        source && origin.is_none(),
+        version && field(items, "version").is_none(),
+    ) {
+        (true, true) => Some("has no `source` and no `version`"),
+        (true, false) => Some("has no `source`"),
+        (false, true) => Some("has no `version`"),
+        (false, false) => None,
     }
-    (version && field(items, "version").is_none()).then_some("has no `version`")
 }
 
 fn is_label(text: &str, may_have_underscore: bool) -> bool {
