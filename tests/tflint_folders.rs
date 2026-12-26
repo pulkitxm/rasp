@@ -227,3 +227,46 @@ fn one_folder_that_hangs_does_not_stop_the_others() {
         "{report}"
     );
 }
+
+#[test]
+fn a_plugin_that_tflint_leaves_running_ends_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = project(dir.path(), &[""]);
+    write(&project, ".tflint.hcl", PLUGIN);
+    let plugin = dir.path().join("plugin");
+    let tool = dir.path().join("tflint");
+    let script = format!(
+        "#!/bin/sh\nsleep 600 >/dev/null 2>&1 </dev/null &\necho $! > '{}'\nprintf '{{\"issues\":[],\"errors\":[]}}'\n",
+        plugin.display()
+    );
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--format", "json"])
+        .current_dir(&project)
+        .env_remove("GITHUB_ACTIONS")
+        .env("RASP_TFLINT", &tool)
+        .env("RASP_CACHE_DIR", dir.path().join("cache"))
+        .output()
+        .unwrap();
+    let id = std::fs::read_to_string(plugin).unwrap();
+    let runs = || {
+        let ps = Command::new("ps")
+            .args(["-o", "stat=", "-p", id.trim()])
+            .output()
+            .unwrap();
+        let state = String::from_utf8_lossy(&ps.stdout).trim().to_owned();
+        !state.is_empty() && !state.starts_with('Z')
+    };
+    for _ in 0..1000 {
+        if !runs() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    drop(Command::new("kill").arg(id.trim()).status());
+    panic!(
+        "the plugin still runs: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

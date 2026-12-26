@@ -399,6 +399,7 @@ pub(crate) struct Limits {
     pub(crate) time: Option<Duration>,
     pub(crate) memory: Option<u64>,
     since_output: bool,
+    leaves_nothing: bool,
 }
 
 static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
@@ -718,6 +719,14 @@ impl Limits {
                 .then(|| Duration::from_secs(configured.timeout).saturating_mul(files)),
             memory: (configured.memory > 0).then_some(configured.memory),
             since_output: false,
+            leaves_nothing: false,
+        }
+    }
+
+    pub(crate) const fn leaves_nothing(self) -> Self {
+        Self {
+            leaves_nothing: true,
+            ..self
         }
     }
 
@@ -1231,7 +1240,7 @@ fn attempt(
     let mut spent = Busy::default();
     let waited = supervise(&mut child, limits, slot, tool, watch, &mut spent);
     let busy = spent.at_most_since(started);
-    if !matches!(waited, Ok(Ok(_))) {
+    if limits.leaves_nothing || !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
     release(slot);

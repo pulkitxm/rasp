@@ -442,7 +442,8 @@ impl Project<'_> {
             args.push(format!("--config={}", path.display()));
         }
         let files = self.selected.iter();
-        let limits = Limits::per_file(files.filter(|file| folder_of(file) == folder).count());
+        let limits = Limits::per_file(files.filter(|file| folder_of(file) == folder).count())
+            .leaves_nothing();
         let mut output = TFLINT.run(binary, &args, &[], &dir, limits)?;
         let mentions = |output: &std::process::Output| {
             String::from_utf8_lossy(&output.stdout).contains(&NOT_INSTALLED.replace('"', "\\\""))
@@ -455,7 +456,7 @@ impl Project<'_> {
                 &init,
                 &[],
                 &dir,
-                Limits::per_file(self.selected.len()),
+                Limits::per_file(self.selected.len()).leaves_nothing(),
             )?;
             if !installed.status.success() {
                 bail!("tflint --init failed: {}", super::reason(&installed));
