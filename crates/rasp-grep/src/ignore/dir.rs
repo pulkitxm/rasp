@@ -739,7 +739,9 @@ pub(crate) fn create_gitignore<T: AsRef<OsStr>>(
     builder.case_insensitive(case_insensitive).unwrap();
     for name in names {
         let gipath = dir_for_ignorefile.join(name.as_ref());
-        if cfg!(windows) || gipath.is_file() || gipath.is_dir() {
+        let can_end =
+            || std::fs::metadata(&gipath).is_ok_and(|found| found.is_file() || found.is_dir());
+        if cfg!(windows) || can_end() {
             errs.maybe_push_ignore_io(builder.add(gipath));
         }
     }

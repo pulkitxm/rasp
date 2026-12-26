@@ -60,11 +60,11 @@ impl Style {
 }
 
 pub(crate) fn visible(text: &str) -> Cow<'_, str> {
-    escaped(text, |c| c.is_control() && c != '\t')
+    escaped(text, b'\t')
 }
 
 pub(crate) fn visible_lines(text: &str) -> Cow<'_, str> {
-    escaped(text, |c| c.is_control() && !matches!(c, '\t' | '\n'))
+    escaped(text, b'\n')
 }
 
 const PAINTS: [&str; 8] = [
@@ -93,10 +93,15 @@ pub(crate) fn visible_but_painted(text: &str) -> String {
     shown
 }
 
-fn escaped(text: &str, is_hidden: fn(char) -> bool) -> Cow<'_, str> {
-    if !text.contains(is_hidden) {
+fn escaped(text: &str, kept: u8) -> Cow<'_, str> {
+    let may_hide = text.bytes().fold(false, |found, byte| {
+        let is_low = (byte < b' ') & (byte != b'\t') & (byte != kept);
+        found | is_low | (byte == 0x7F) | (byte == 0xC2)
+    });
+    if !may_hide {
         return Cow::Borrowed(text);
     }
+    let is_hidden = |c: char| c.is_control() && c != '\t' && c != char::from(kept);
     let mut shown = String::with_capacity(text.len());
     for c in text.chars() {
         if is_hidden(c) {
