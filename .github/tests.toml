@@ -1,0 +1,21 @@
+[profile.dev]
+debug = 0
+opt-level = 1
+
+[profile.dev.package.rasp-cfamily]
+opt-level = 0
+
+[profile.dev.package.rasp-cli]
+opt-level = 0
+
+[profile.dev.package.rasp-infra]
+opt-level = 0
+
+[profile.dev.package.rasp-oxc-language-server]
+opt-level = 0
+
+[profile.dev.package.rasp-oxc-linter]
+opt-level = 0
+
+[profile.dev.package.rasp-oxlint]
+opt-level = 0

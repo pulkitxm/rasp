@@ -70,7 +70,7 @@ jobs:
           tool: cargo-nextest@0.9.154
       - name: Build every test and pack it
         shell: bash
-        run: cargo nextest archive --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --archive-file "$RUNNER_TEMP/tests.tar.zst"
+        run: cargo nextest archive --config .github/tests.toml --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --archive-file "$RUNNER_TEMP/tests.tar.zst"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-${{ runner.os }}
@@ -81,7 +81,7 @@ jobs:
           compression-level: 0
       - name: Run the doc tests
         timeout-minutes: 10
-        run: cargo test --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --doc --no-fail-fast
+        run: cargo test --config .github/tests.toml --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --doc --no-fail-fast
 
   build-macos:
     name: Build the tests (macos-latest)
@@ -302,7 +302,7 @@ jobs:
         with:
           tool: cargo-llvm-cov@0.9.4,cargo-nextest@0.9.154
       - name: Build the integration tests in tests/ with coverage
-        run: cargo llvm-cov nextest --no-report --locked --package rasp-cli --test '*' -E 'none()' --no-tests pass
+        run: cargo llvm-cov nextest --config .github/tests.toml --no-report --locked --package rasp-cli --test '*' -E 'none()' --no-tests pass
       - uses: ./.github/actions/managed-tools
         with:
           binary: target/llvm-cov-target/debug/rasp
@@ -310,7 +310,7 @@ jobs:
         timeout-minutes: 65
         env:
           LLVM_PROFILE_FILE_NAME: rasp-%4m.profraw
-        run: cargo llvm-cov nextest --no-report --locked --package rasp-cli --test '*' --profile parts --partition slice:${{ matrix.part }}/3
+        run: cargo llvm-cov nextest --config .github/tests.toml --no-report --locked --package rasp-cli --test '*' --profile parts --partition slice:${{ matrix.part }}/3
       - name: Collect the counts of this part
         env:
           PART: ${{ matrix.part }}

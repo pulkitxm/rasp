@@ -106,7 +106,7 @@ fn settles(ready: &dyn Fn() -> bool) -> bool {
         if times == 3 {
             return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
     }
     false
 }
