@@ -388,6 +388,9 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
                 self.apply_solution(&mut initial_state, search.path(best));
             }
         }
+        let known = std::mem::take(&mut search.known.0);
+        self.spare_stacks
+            .extend(known.into_iter().flatten().filter_map(Rc::into_inner));
         self.spare_stacks
             .extend(search.nodes.iter_mut().filter_map(StateNode::take_stack));
         let kept = self.spare_stacks.len().min(MAX_EXACT_STATES);
