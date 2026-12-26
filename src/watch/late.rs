@@ -1243,6 +1243,20 @@ fn a_failure_about_a_file_that_moved_during_the_run_is_forgotten() {
 }
 
 #[test]
+fn a_file_that_is_gone_for_a_moment_does_not_take_the_findings_of_others_along() {
+    Script::new(Engine::Check, &[("a.js", "one"), ("b.js", "two")])
+        .at("after check", vec![])
+        .at("check", vec![remove("a.js")])
+        .at("after check", vec![save("a.js", "three")])
+        .then(vec![
+            save("a.js", "three"),
+            save("b.js", "four"),
+            tell(&["a.js", "b.js"]),
+            tell(&["a.js"]),
+        ]);
+}
+
+#[test]
 fn a_tool_that_writes_what_was_there_does_not_run_forever() {
     let mut script = Script::new(Engine::Check, &[("a.js", "one")]);
     let most = 1 + super::MOST_LOOKS_AGAIN;

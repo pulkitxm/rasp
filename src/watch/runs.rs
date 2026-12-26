@@ -21,6 +21,8 @@ use crate::style::plural;
 
 const MOST_LINES_OF_AN_ERROR: usize = 3;
 const MOST_FILES_OF_A_NOTE: usize = 5;
+const MOST_TRIES: usize = 4;
+const NO_SUCH_PATH: &[u8] = b"rasp: no such path ";
 const GO_SCRATCH: &str = "GOTMPDIR";
 
 #[derive(Debug, Clone, Copy)]
@@ -195,19 +197,24 @@ impl Runner<'_> {
                 self.start(args, &paths)
             }
             Target::Files(files) => {
-                let finished = self.on_files(args, files)?;
-                let failed = finished
-                    .as_ref()
-                    .is_some_and(|finished| finished.status.code() == Some(2));
-                if !failed {
-                    return Ok(finished);
+                let mut files = files.clone();
+                let mut tries = 0;
+                loop {
+                    let finished = self.on_files(args, &files)?;
+                    tries += 1;
+                    let Some(failed) = finished
+                        .as_ref()
+                        .filter(|finished| finished.status.code() == Some(2) && tries < MOST_TRIES)
+                    else {
+                        return Ok(finished);
+                    };
+                    let known = files.len();
+                    files.retain(|file| file.exists());
+                    let was_gone = memchr::memmem::find(&failed.stderr, NO_SUCH_PATH).is_some();
+                    if files.is_empty() || (files.len() == known && !was_gone) {
+                        return Ok(finished);
+                    }
                 }
-                let left: BTreeSet<PathBuf> =
-                    files.iter().filter(|file| file.exists()).cloned().collect();
-                if left.is_empty() || left.len() == files.len() {
-                    return Ok(finished);
-                }
-                self.on_files(args, &left)
             }
         }
     }
