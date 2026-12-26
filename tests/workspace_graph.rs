@@ -201,3 +201,46 @@ fn a_yarn_workspace_may_have_workspaces_of_its_own() {
     );
     assert_eq!(dependencies(&found, "packages/tests/specs/a"), ["core"]);
 }
+
+#[test]
+fn a_crate_that_a_member_depends_on_by_its_path_is_a_member() {
+    let dir = repo(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\", \"extra/*\"]\nexclude = [\"extra/old\", \"far\"]\n\n[workspace.dependencies]\nshared = { path = \"libs/shared\" }\n",
+        ),
+        (
+            "app/Cargo.toml",
+            &crate_at(
+                "app",
+                "\n[dependencies]\nshared = { workspace = true }\nfar = { path = \"../far\" }\n\n[target.'cfg(unix)'.dev-dependencies]\nhelp = { path = \"../libs/help\", package = \"helpers\" }\n",
+            ),
+        ),
+        (
+            "libs/shared/Cargo.toml",
+            &crate_at(
+                "shared",
+                "\n[dependencies]\nmacros = { path = \"./macros\" }\n",
+            ),
+        ),
+        ("libs/shared/macros/Cargo.toml", &crate_at("macros", "")),
+        ("libs/help/Cargo.toml", &crate_at("helpers", "")),
+        ("libs/unused/Cargo.toml", &crate_at("unused", "")),
+        ("extra/new/Cargo.toml", &crate_at("new", "")),
+        ("extra/old/Cargo.toml", &crate_at("old", "")),
+        ("far/Cargo.toml", &crate_at("far", "")),
+    ]);
+    let found = graph(dir.path(), &[]);
+    assert_eq!(
+        paths(&found),
+        [
+            "app",
+            "extra/new",
+            "libs/help",
+            "libs/shared",
+            "libs/shared/macros"
+        ]
+    );
+    assert_eq!(dependencies(&found, "app"), ["helpers", "shared"]);
+    assert_eq!(dependencies(&found, "libs/shared"), ["macros"]);
+}

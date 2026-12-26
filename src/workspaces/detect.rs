@@ -395,11 +395,30 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
     Ok(())
 }
 
-fn cargo_deps(manifest: &toml::Table, shared: Option<&toml::Value>) -> Vec<String> {
-    let renamed = |value: &toml::Value| {
-        let name = value.get("package").and_then(toml::Value::as_str);
-        name.map(str::to_owned)
-    };
+struct CargoDependency<'a> {
+    key: &'a str,
+    source: Option<&'a toml::Value>,
+    is_shared: bool,
+}
+
+impl CargoDependency<'_> {
+    fn text(&self, field: &str) -> Option<&str> {
+        self.source?.get(field)?.as_str()
+    }
+
+    fn name(&self) -> String {
+        self.text("package").unwrap_or(self.key).to_owned()
+    }
+
+    fn folder(&self, member: &str) -> Option<String> {
+        below(if self.is_shared { "" } else { member }, self.text("path")?)
+    }
+}
+
+fn cargo_deps<'a>(
+    manifest: &'a toml::Table,
+    shared: Option<&'a toml::Value>,
+) -> Vec<CargoDependency<'a>> {
     let mut deps = Vec::new();
     let mut tables: Vec<&toml::Table> = vec![manifest];
     if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
@@ -416,12 +435,31 @@ fn cargo_deps(manifest: &toml::Table, shared: Option<&toml::Value>) -> Vec<Strin
                     } else {
                         Some(value)
                     };
-                    deps.push(source.and_then(renamed).unwrap_or_else(|| key.clone()));
+                    deps.push(CargoDependency {
+                        key,
+                        source,
+                        is_shared,
+                    });
                 }
             }
         }
     }
     deps
+}
+
+fn below(folder: &str, path: &str) -> Option<String> {
+    if Path::new(path).has_root() {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in folder.split('/').chain(path.split(['/', '\\'])) {
+        match part {
+            "" | "." => {}
+            ".." => _ = parts.pop()?,
+            _ => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
 }
 
 fn cargo(root: &Path, found: &mut Found) -> Result<()> {
@@ -443,14 +481,22 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
                     .collect()
             })
     };
-    let mut patterns = list("members");
-    patterns.extend(list("exclude").into_iter().map(|e| format!("!{e}")));
+    let (members, excluded) = (list("members"), list("exclude"));
+    let is_in = |folders: &[String], path: &str| {
+        let mut folders = folders.iter().map(|folder| normalize(folder));
+        folders.any(|folder| Path::new(path).starts_with(folder))
+    };
+    let is_member = |path: &str| !is_in(&excluded, path) || is_in(&members, path);
+    let shared = workspace.get("dependencies");
     _ = found.kinds.insert(Kind::Cargo);
-    let mut paths = expand(root, &patterns, "Cargo.toml")?;
+    let mut paths = expand(root, &members, "Cargo.toml")?;
+    paths.retain(|path| is_member(path));
     if manifest.contains_key("package") && !paths.iter().any(String::is_empty) {
         paths.insert(0, String::new());
     }
-    for path in paths {
+    let mut known: BTreeSet<String> = paths.iter().cloned().collect();
+    let mut left = std::collections::VecDeque::from(paths);
+    while let Some(path) = left.pop_front() {
         let Some(member) = toml_file(&root.join(&path).join("Cargo.toml"))? else {
             continue;
         };
@@ -461,13 +507,21 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
         else {
             continue;
         };
+        let deps = cargo_deps(&member, shared);
+        for folder in deps.iter().filter_map(|dep| dep.folder(&path)) {
+            if !folder.is_empty() && is_member(&folder) && known.insert(folder.clone()) {
+                left.push_back(folder);
+            }
+        }
         found.members.push(Member {
             path,
             name: name.to_owned(),
             kind: Kind::Cargo,
-            deps: cargo_deps(&member, workspace.get("dependencies")),
+            deps: deps.iter().map(CargoDependency::name).collect(),
         });
     }
+    let mut patterns = members;
+    patterns.extend(excluded.into_iter().map(|path| format!("!{path}")));
     drop(found.patterns.insert(Kind::Cargo, patterns));
     Ok(())
 }
