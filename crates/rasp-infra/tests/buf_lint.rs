@@ -54,6 +54,7 @@ fn compare(name: &str, text: &str) -> Outcome {
     assert_eq!(show(&official), expected, "{name}");
 
     let root = std::env::temp_dir().join(format!("rasp-buf-lint-{}-{name}", std::process::id()));
+    _ = std::fs::remove_dir_all(&root);
     for (path, content) in &files {
         let path = root.join(path);
         std::fs::create_dir_all(path.parent().ok_or("no parent")?)?;
