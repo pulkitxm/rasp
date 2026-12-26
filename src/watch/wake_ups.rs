@@ -5,7 +5,7 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
@@ -44,9 +44,59 @@ use Act::{
     BreakTheTools, Close, Lock, MendTheTools, MoveAway, MoveBack, Open, Save, SaveTheSame, Unlock,
 };
 
+#[derive(Debug, Clone, Copy)]
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % 0xffff).unwrap() % limit
+    }
+
+    fn script(&mut self) -> Vec<Act> {
+        let mut script = Vec::new();
+        let mut ends: Vec<(Act, Act)> = Vec::new();
+        for _ in 0..2 + self.below(6) {
+            let name = [JS, RS][self.below(2)];
+            let is_there = !ends
+                .iter()
+                .any(|(_, end)| *end == Close(name) || *end == MoveBack(name));
+            let (start, end) = [
+                (Save(name), None),
+                (Save(name), None),
+                (Open(name), Some(Close(name))),
+                (MoveAway(name), Some(MoveBack(name))),
+                (Lock, Some(Unlock)),
+                (BreakTheTools, Some(MendTheTools)),
+            ][self.below(6)];
+            let is_known = script
+                .iter()
+                .any(|act| matches!(act, Save(known) if *known == name));
+            if !ends.is_empty() && self.below(2) == 0 {
+                let (_, end) = ends.remove(self.below(ends.len()));
+                script.push(end);
+            } else if start == Save(name) && is_there && is_known && self.below(2) == 0 {
+                script.push(SaveTheSame(name));
+            } else if ends.iter().all(|(known, _)| *known != start)
+                && (is_there || matches!(start, Lock | BreakTheTools))
+                && !(matches!(start, MoveAway(_))
+                    && ends.iter().any(|(_, end)| matches!(end, MoveBack(_))))
+            {
+                script.push(start);
+                ends.extend(end.map(|end| (start, end)));
+            }
+        }
+        script.extend(ends.into_iter().map(|(_, end)| end));
+        script
+    }
+}
+
 #[derive(Debug, Default)]
 struct Events {
     trail: Vec<usize>,
+    random: Option<Random>,
     taken: Vec<(usize, usize)>,
     acts: VecDeque<Act>,
     changed: BTreeSet<PathBuf>,
@@ -112,7 +162,12 @@ fn finished(code: i32, stdout: Vec<u8>, stderr: &str) -> Finished {
 impl Events {
     fn choose(&mut self, options: usize) -> usize {
         let known = self.trail.get(self.taken.len()).copied();
-        let choice = known.unwrap_or_default().min(options - 1);
+        let wanted = known.unwrap_or_else(|| {
+            self.random.as_mut().map_or(0, |random| {
+                random.below(3 * options).saturating_sub(2 * options)
+            })
+        });
+        let choice = wanted.min(options - 1);
         self.taken.push((choice, options));
         choice
     }
@@ -614,6 +669,31 @@ fn no_work_stays_behind_when_the_loop_sleeps() {
             let script = SCRIPTS.get(next.fetch_add(1, Ordering::Relaxed))?;
             if let Some(problem) = first_problem(script, turns) {
                 return Some(problem);
+            }
+        }
+    });
+}
+
+#[test]
+fn no_work_stays_behind_after_random_changes() {
+    let seeds = std::env::var("RASP_WATCH_SEEDS").map_or(400, |seeds| seeds.parse().unwrap());
+    let next = AtomicU64::new(1);
+    on_every_thread(|| {
+        loop {
+            let seed = next.fetch_add(1, Ordering::Relaxed);
+            if seed > seeds {
+                return None;
+            }
+            let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let script = random.script();
+            let lints_late = random.below(2) == 0;
+            let events = Events {
+                random: Some(random),
+                acts: acts(&script),
+                ..Events::default()
+            };
+            if let Some(problem) = explore(events, lints_late).problem {
+                return Some(format!("seed {seed} {script:?} {problem}"));
             }
         }
     });
