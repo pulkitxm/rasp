@@ -39,13 +39,18 @@ pub(super) fn steps(source: &str, is_included: bool) -> Vec<Step> {
 #[derive(Default)]
 struct Reader {
     shell: Option<Shell>,
-    conditions: Vec<bool>,
+    conditions: Vec<Condition>,
     is_included: bool,
     other_shells: HashSet<String>,
     recipes: Vec<Recipe>,
     in_rule: bool,
     defines: usize,
     one_shell: bool,
+}
+
+struct Condition {
+    is_windows: bool,
+    in_rule: bool,
 }
 
 #[derive(Default)]
@@ -67,7 +72,7 @@ impl Reader {
             self.defines -= usize::from(word == "endef");
         } else if first.starts_with('\t') && self.in_rule {
             if let Some(recipe) = self.recipes.last_mut()
-                && !self.conditions.contains(&true)
+                && !self.conditions.iter().any(|condition| condition.is_windows)
             {
                 recipe.lines.push(command(lines));
             }
@@ -75,15 +80,20 @@ impl Reader {
             self.defines = 1;
             self.in_rule = false;
         } else if CONDITIONS.contains(&word) {
-            self.conditions.push(is_windows);
+            self.conditions.push(Condition {
+                is_windows,
+                in_rule: self.in_rule,
+            });
             if let Some(recipe) = self.recipes.last_mut().filter(|_| self.in_rule) {
                 recipe.is_conditional = true;
             }
         } else if word == "endif" {
-            _ = self.conditions.pop();
+            let before = self.conditions.pop();
+            self.in_rule |= before.is_some_and(|condition| condition.in_rule);
         } else if word == "else" {
             if let Some(last) = self.conditions.last_mut() {
-                *last |= is_windows;
+                last.is_windows |= is_windows;
+                self.in_rule = last.in_rule;
             }
         } else if !word.is_empty()
             && !word.starts_with(['#', '.'])
@@ -494,6 +504,8 @@ $(T): %.o: %.c
         assert_eq!(count(&format!(".ONESHELL:\n{branches}")), 1);
         let system = branches.replace("else", "else ifeq ($(OS),Windows_NT)");
         assert_eq!(count(&system), 2);
+        let fails = "a:\nifdef B\n$(error c)\nelse\n\td\nendif\n\te\n";
+        assert_eq!(count(fails), 2);
         assert_eq!(
             count("a\\#b: c\nexport A = to define b\nd:\n\te\n.if x == y\n\tf\n"),
             2
