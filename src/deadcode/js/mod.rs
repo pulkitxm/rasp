@@ -64,6 +64,8 @@ pub(crate) struct Analysis {
     pub(crate) fixes: fix::Plan,
     pub(crate) files: usize,
     pub(crate) workspaces: usize,
+    pub(crate) has_workspace: bool,
+    pub(crate) notes: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -2542,7 +2544,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let config = config::load(root, options.config.as_deref())?;
     let mut workspaces = discover_workspaces(root, &config);
     if workspaces.is_empty() {
-        return Ok(Analysis::default());
+        return Ok(Analysis {
+            has_workspace: options.workspace.is_none(),
+            notes: config.notes,
+            ..Analysis::default()
+        });
     }
     let root_tests = workspaces
         .first()
@@ -3541,7 +3547,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 continue;
             }
             if ws.keeps(dep) {
-                plan.kept.push("dependencies");
+                plan.kept
+                    .push((ws.dir.join("package.json"), "dependencies"));
             } else {
                 plan.dependencies.push((
                     ws.dir.join("package.json"),
@@ -3573,7 +3580,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     continue;
                 }
                 if ws.keeps(dep) {
-                    plan.kept.push("devDependencies");
+                    plan.kept
+                        .push((ws.dir.join("package.json"), "devDependencies"));
                 } else {
                     plan.dependencies.push((
                         ws.dir.join("package.json"),
@@ -3619,13 +3627,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             .find(|ws| ws.name == *w || ws.rel == *w || ws.rel == w.trim_start_matches("./"))
             .map(|ws| rel_path(root, &ws.dir))
     });
+    let has_workspace = options.workspace.is_none() || workspace_filter.is_some();
     let ignore_issues: Vec<(Patterns, Vec<String>)> = config
         .ignore_issues
         .iter()
         .map(|(p, t)| (Patterns::new(std::slice::from_ref(p)), t.clone()))
         .collect();
     issues.retain(|issue| {
-        enabled.contains(&issue.kind)
+        has_workspace
+            && enabled.contains(&issue.kind)
             && workspace_filter
                 .as_ref()
                 .is_none_or(|w| w.is_empty() || issue.file.starts_with(&format!("{w}/")))
@@ -3641,12 +3651,14 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             .is_some_and(|l| l == "warn")
             || (issue.kind == Kind::Cycles && !config.rules.contains_key("cycles"));
     }
-    plan.retain(&issues);
+    plan.retain(root, &issues);
     Ok(Analysis {
         issues,
         fixes: plan,
         files: graph.nodes.len(),
         workspaces: workspaces.len(),
+        has_workspace,
+        notes: config.notes,
     })
 }
 

@@ -173,11 +173,14 @@ add_line() {
   printf '%s\n' "$line" >>"$1"
 }
 
-if [ "${RASP_NO_MODIFY_PATH:-}" = "1" ]; then
-  say "$(tilde "$dir") is not on PATH; RASP_NO_MODIFY_PATH=1, so no startup file was changed"
-  say "To use rasp, add it to PATH:  $now"
-  exit 0
-fi
+case "$(printf '%s' "${RASP_NO_MODIFY_PATH:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+  "" | 0 | false | no | off) ;;
+  *)
+    say "$(tilde "$dir") is not on PATH; RASP_NO_MODIFY_PATH=$RASP_NO_MODIFY_PATH, so no startup file was changed"
+    say "To use rasp, add it to PATH:  $now"
+    exit 0
+    ;;
+esac
 
 pending=""
 printf '%s\n' "$files" >"$tmp/files"

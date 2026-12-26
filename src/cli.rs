@@ -932,7 +932,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
         args.affected.as_deref(),
     )?;
     let format = args.format.unwrap_or_else(|| {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             Format::Github
         } else {
             Format::Pretty
@@ -2545,7 +2545,7 @@ fn lint_format(rest: &[OsString]) -> Format {
         return Format::Json;
     }
     match format_value(rest) {
-        None if std::env::var_os("GITHUB_ACTIONS").is_some() => Format::Github,
+        None if crate::variables::is_on("GITHUB_ACTIONS") => Format::Github,
         named => named
             .and_then(lint_formats::as_rasp)
             .unwrap_or(Format::Pretty),
@@ -3195,6 +3195,9 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             }
         }
     }
+    if let Some(fmt::Span::Bytes(start, end)) = flags.span()? {
+        rest.insert(0, python::byte_range(start, end));
+    }
     if flags.level() < LogLevel::Error {
         crate::keep::hush();
     }
@@ -3499,6 +3502,10 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     let only_plain_files = are_plain_files(&prepared.paths);
     let range = flags.span()?;
+    let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
+    if range.is_some() && !stdin && !single_file {
+        bail!("a range needs exactly one file or --stdin-filepath");
+    }
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
     if !stdin && !prepared.unreadable.is_empty() {
@@ -3858,18 +3865,13 @@ fn native_report(
         return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
     }
-    let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
-    if range.is_some() && !single_file {
-        bail!("--range needs exactly one file or --stdin-filepath");
-    }
     let dry = flags.dry();
     let mode = fmt::Mode {
         saves: (!dry).then(crate::write::formatted),
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
-        unknown: if flags.ignore_unknown
-            || std::env::var_os(crate::skipped::IGNORE_UNKNOWN).is_some()
+        unknown: if flags.ignore_unknown || crate::variables::is_on(crate::skipped::IGNORE_UNKNOWN)
         {
             fmt::Unknown::Ignored
         } else {

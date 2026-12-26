@@ -2,6 +2,7 @@ mod dotenv;
 mod spec;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -335,13 +336,24 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         anyhow::bail!("env schema {} does not exist", schema_path.display());
     }
     for (key, spec) in &config.vars {
+        if key.is_empty() || key.contains(|c: char| c.is_whitespace() || matches!(c, '=' | '#')) {
+            anyhow::bail!("`{key}` under [env.vars] is not the name of a variable");
+        }
         if let Err(problem) = spec.check_definition() {
             anyhow::bail!("[env.vars.{key}] {problem}");
         }
         drop(vars.insert(key.clone(), spec.clone()));
     }
     let files = if args.files.is_empty() {
-        discover(&root, config)?
+        let found = discover(&root, config)?;
+        if let Some(patterns) = config.files.as_ref().filter(|_| found.is_empty()) {
+            writeln!(
+                rasp_write::stderr().lock(),
+                "warning: no file matches `files` in [env]: {}",
+                patterns.join(", ")
+            )?;
+        }
+        found
     } else {
         args.files
             .iter()
@@ -407,6 +419,12 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .example
         .as_ref()
         .map_or_else(|| root.join(".env.example"), |e| root.join(e));
+    if config.example.is_some() && !example_path.is_file() {
+        anyhow::bail!(
+            "env example {} does not exist; it is named by `example` in [env]",
+            example_path.display()
+        );
+    }
     if example_path.is_file() {
         files_checked += 1;
         let example = load_file(&example_path, &mut reporter)?;
@@ -510,7 +528,7 @@ pub(crate) fn finish(
     deny_warnings: bool,
 ) -> Result<ExitCode> {
     let format = format.unwrap_or_else(|| {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             Format::Github
         } else {
             Format::Pretty

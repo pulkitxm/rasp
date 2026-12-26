@@ -139,7 +139,7 @@ pub(crate) struct Translate {
     pub(crate) glossary: BTreeMap<String, String>,
     pub(crate) glossary_file: Option<String>,
     pub(crate) instructions: Option<String>,
-    pub(crate) batch_size: Option<usize>,
+    pub(crate) batch_size: Option<std::num::NonZeroUsize>,
     #[serde(default)]
     pub(crate) agents: BTreeMap<String, AgentDef>,
 }
