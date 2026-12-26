@@ -433,6 +433,12 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
                 && roots.iter().any(|r| path.starts_with(r))
         })
         .collect();
+    if let Some(path) = &i18n.extract.catalog
+        && args.write
+        && args.catalog.is_none()
+    {
+        rasp_write::refuse_outside(&ctx.root, path, "[i18n.extract] catalog")?;
+    }
     let explicit = args.catalog.as_deref().map_or_else(
         || {
             i18n.extract

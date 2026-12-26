@@ -345,6 +345,35 @@ fn a_link_to_nothing_creates_no_file_outside_of_the_project() {
     assert!(said(&output).contains("leads out of the project"));
 }
 
+#[test]
+fn a_path_of_the_config_writes_nothing_outside_of_the_project() {
+    let page = "<!doctype html><html lang=\"en\"><title>a</title><p>a</p></html>\n";
+    let code = "export const Zed = () => <p>Hello big world</p>;\n";
+    let audit = |set: &str| format!("[audit.web]\ndir = \"dist\"\n{set}\n");
+    let extract = "[i18n]\nsource = \"en\"\n[i18n.extract]\ncatalog = \"../outside/en.json\"\n";
+    let run = ["audit", "web", "--static-only"];
+    let update = [&run[..], &["--update-baseline"]].concat();
+    for (config, args) in [
+        (audit("output = \"../outside/reports\""), &run[..]),
+        (audit("baseline = \"../outside/base.json\""), &update),
+        (extract.to_owned(), &["i18n", "extract", "--write"]),
+    ] {
+        let project = Project::new(&[
+            ("dist/index.html", page),
+            ("src/zed.tsx", code),
+            ("rasp.toml", &config),
+        ]);
+        let catalog = project.outside.join("en.json");
+        fs::write(&catalog, "{}\n").unwrap();
+        let output = project.rasp(args);
+        let text = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{text}");
+        assert!(text.contains("leads out of the project"), "{text}");
+        assert_eq!(fs::read_dir(&project.outside).unwrap().count(), 1);
+        assert_eq!(fs::read_to_string(&catalog).unwrap(), "{}\n");
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn an_ignore_file_that_never_ends_is_not_read() {

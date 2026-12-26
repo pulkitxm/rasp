@@ -39,6 +39,31 @@ pub fn stay_in_the_project(path: &Path) -> io::Result<()> {
     )))
 }
 
+pub fn refuse_outside(root: &Path, named: &str, setting: &str) -> io::Result<()> {
+    let root = std::fs::canonicalize(root)?;
+    let mut path = PathBuf::new();
+    for part in root.join(named).components() {
+        match part {
+            Component::ParentDir => _ = path.pop(),
+            _ => path.push(part),
+        }
+    }
+    let project = project_of(&root).unwrap_or_else(|| root.clone());
+    let project = if root.starts_with(&project) {
+        project
+    } else {
+        root
+    };
+    if path.starts_with(&project) {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "{setting} = \"{}\" in the config leads out of the project at {}, where rasp writes nothing; name a path in the project, or give this path on the command line",
+        named.escape_debug(),
+        project.display()
+    )))
+}
+
 fn followed_to(path: &Path) -> Option<WayOut> {
     static NAMED: OnceLock<Vec<WayOut>> = OnceLock::new();
     let named = NAMED.get_or_init(|| {

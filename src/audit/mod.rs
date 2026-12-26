@@ -564,6 +564,18 @@ struct Place {
     named: Option<String>,
 }
 
+fn write_in_the_project(output: &OutputArgs, web: &WebConfig, root: &Path) -> Result<()> {
+    let written = web.output.iter().filter(|_| output.report_dir.is_none());
+    for folder in written {
+        rasp_write::refuse_outside(root, folder, "[audit.web] output")?;
+    }
+    let updated = output.update_baseline && output.baseline.is_none();
+    for file in web.baseline.iter().filter(|_| updated) {
+        rasp_write::refuse_outside(root, file, "[audit.web] baseline")?;
+    }
+    Ok(())
+}
+
 fn baseline_place(output: &OutputArgs, web: &WebConfig, root: &Path) -> Result<Place> {
     let place = Place {
         path: output
@@ -888,6 +900,7 @@ fn audited(args: &WebArgs, headers: Headers) -> Result<ExitCode> {
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let web = configured(args, loaded.config.audit.web, &cwd);
     web.validate()?;
+    write_in_the_project(&args.output, &web, &root)?;
     if args.repair.fix && only_urls(args, &web) {
         bail!("--fix needs the folder the site is built into, not only its URL");
     }
@@ -958,6 +971,7 @@ fn merged(args: &MergeArgs) -> Result<ExitCode> {
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let web = loaded.config.audit.web;
     web.validate()?;
+    write_in_the_project(&args.output, &web, &root)?;
     let place = baseline_place(&args.output, &web, &root)?;
     let mut report = merge::merge(merge::read(&args.reports)?)?;
     let baseline = Baseline::load(&place.path)?;
