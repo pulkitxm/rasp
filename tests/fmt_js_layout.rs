@@ -818,3 +818,20 @@ fn an_htm_template_keeps_the_case_of_its_properties() {
         lit.replace("autoFocus", "autofocus")
     );
 }
+
+#[test]
+fn a_script_end_that_gets_lowercase_in_a_template_stays_escaped() {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    let text = "<script>\nconst a = html`<SCRIPT src=\"a\"><\\/SCRIPT><DIV CLASS=\"b\">a</DIV>`;\n</script>\n";
+    for name in ["a.html", "a.vue", "a.svelte"] {
+        let written = format_stdin(rasp, &["fmt"], name, text);
+        assert!(
+            written.contains("html`<script src=\"a\"><\\/script>"),
+            "{name}: {written}"
+        );
+        assert!(
+            written.contains("<div class=\"b\">a</div>`"),
+            "{name}: {written}"
+        );
+    }
+}
