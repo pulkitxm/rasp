@@ -306,3 +306,17 @@ fn a_private_field_and_a_public_one_of_the_same_name_are_two() {
         "export class A {\n  accessor bar;\n  constructor() {\n    this.bar = 1;\n  }\n}\n";
     assert_eq!(fixed_by(rule, "a.ts", source), source);
 }
+
+#[test]
+fn a_dash_before_a_digit_or_a_dash_stays_in_the_name() {
+    let rule = "unicorn/prefer-dom-node-dataset";
+    let source = "node.setAttribute('data-a-1', x);
+node.setAttribute('data-a--b', x);
+node.setAttribute('data-a-b', x);
+";
+    let expected = "node.dataset[\"a-1\"] = x;
+node.dataset[\"a-B\"] = x;
+node.dataset.aB = x;
+";
+    assert_eq!(fixed_by(rule, "a.js", source), expected);
+}
