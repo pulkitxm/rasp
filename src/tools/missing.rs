@@ -38,7 +38,6 @@ const CARGO: Program = Program {
 pub(super) fn for_linter(linter: Linter) -> Option<&'static Program> {
     let needed = match linter {
         Linter::Ktlint | Linter::Java => &JAVA,
-        Linter::Dart => &DART,
         Linter::Clippy => &CARGO,
         _ => return None,
     };
@@ -88,9 +87,7 @@ pub(crate) enum Unavailable {
 pub(crate) fn formatter(path: &Path) -> Option<Unavailable> {
     let name = path.file_name()?.to_string_lossy();
     let name = name.as_ref();
-    let (formatter, program) = if dart::is_dart(name) {
-        (Formatter::Dart, &DART)
-    } else if kotlin::is_kotlin(name) {
+    let (formatter, program) = if kotlin::is_kotlin(name) {
         (Formatter::Ktlint, &JAVA)
     } else {
         return None;
@@ -157,6 +154,14 @@ impl Absent {
             done: "only ran the checks that need no types on",
             skipped_as: "only partly linted without Go".to_owned(),
             ..Self::new(&GO, files)
+        }
+    }
+
+    pub(super) fn dart(files: Vec<PathBuf>) -> Self {
+        Self {
+            done: "only ran the rules that need no types on",
+            skipped_as: "only partly linted without the Dart SDK".to_owned(),
+            ..Self::new(&DART, files)
         }
     }
 

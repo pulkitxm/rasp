@@ -845,8 +845,13 @@ run = "echo open=${RASP_GITHUB_TOKEN-none}"
 pass_env = ["RASP_GITHUB_TOKEN"]
 cache = false
 
+[tasks.own]
+run = "echo own=${RASP_GITHUB_TOKEN-none}"
+env = { RASP_GITHUB_TOKEN = "set-by-the-task" }
+cache = false
+
 [pipelines.both]
-tasks = ["closed", "open"]
+tasks = ["closed", "open", "own"]
 "#,
     );
     let tokens = [
@@ -858,6 +863,7 @@ tasks = ["closed", "open"]
     assert!(output.status.success(), "{shown}");
     assert!(shown.contains("closed=none own=from-the-job"), "{shown}");
     assert!(shown.contains("open=from-the-action"), "{shown}");
+    assert!(shown.contains("own=set-by-the-task"), "{shown}");
 }
 
 #[cfg(unix)]
@@ -990,7 +996,15 @@ fn the_action_gives_rasp_run_the_token_the_docs_promise() {
     }
     let workflow = yaml(".github/workflows/rasp.yml");
     let call = &workflow["on"]["workflow_call"];
-    let with = &workflow["jobs"]["rasp"]["steps"][1]["with"];
+    let steps = workflow["jobs"]["rasp"]["steps"].as_sequence().unwrap();
+    let with = &steps
+        .iter()
+        .find(|step| {
+            step["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.starts_with("pulkitxm/rasp@"))
+        })
+        .unwrap()["with"];
     assert!(call["inputs"]["app-client-id"].is_mapping());
     assert!(call["secrets"]["app-private-key"].is_mapping());
     assert_eq!(

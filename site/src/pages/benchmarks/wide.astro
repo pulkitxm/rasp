@@ -1,0 +1,17 @@
+---
+import WideResults from "../../components/WideResults.astro";
+import Report from "../../layouts/Report.astro";
+---
+
+<Report
+  title="rasp wide benchmark"
+  description="Every rasp command timed on public repositories, with a cold and a warm cache, on whole repositories, packages and files, next to the tool it replaces."
+>
+  <h1>Wide benchmark</h1>
+  <p class="lead">
+    Every command of rasp next to the tool it replaces, also where it is slower.
+    This is a run of its own, apart from the one behind the{" "}
+    <a href="/benchmarks/">benchmarks</a> page.
+  </p>
+  <WideResults />
+</Report>

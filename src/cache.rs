@@ -137,6 +137,9 @@ fn trim(base: &Path, keep: &Path, max: u64) -> u64 {
 }
 
 pub(crate) fn disabled() -> bool {
+    if rasp_write::is_holding() {
+        return true;
+    }
     std::env::var_os("RASP_NO_CACHE").is_some_and(|value| !value.is_empty() && value != "0")
 }
 
@@ -453,6 +456,7 @@ pub(crate) struct ResultCache {
     dir: Option<PathBuf>,
     root: PathBuf,
     namespace: u128,
+    by_content: bool,
     shared: Arc<Shared>,
 }
 
@@ -506,6 +510,7 @@ impl ResultCache {
             dir,
             root,
             namespace,
+            by_content: false,
             shared: Arc::new(Shared {
                 stored: OnceLock::new(),
                 fresh: (0..FRESH_SHARDS).map(|_| Mutex::default()).collect(),
@@ -513,6 +518,12 @@ impl ResultCache {
                 dirty: AtomicBool::new(false),
             }),
         }
+    }
+
+    #[cfg(unix)]
+    pub(crate) const fn by_content(mut self) -> Self {
+        self.by_content = true;
+        self
     }
 
     pub(crate) fn off() -> Self {
@@ -524,6 +535,7 @@ impl ResultCache {
             dir: self.dir.clone(),
             root: self.root.clone(),
             namespace,
+            by_content: self.by_content,
             shared: Arc::clone(&self.shared),
         }
     }
@@ -700,7 +712,8 @@ impl ResultCache {
         }
         let hash = table::hash(rel);
         let stamp = state.stamp;
-        if stamp.known()
+        if !self.by_content
+            && stamp.known()
             && let Some(found) = self.hit(hash, rel, stamp, |entry| {
                 (entry.stamp == stamp)
                     .then(|| decoded(entry).filter(&valid))
@@ -1113,6 +1126,22 @@ pub(crate) struct Cleaned {
     pub(crate) stale: usize,
 }
 
+fn is_there(path: &Path) -> Result<bool> {
+    match removal::once_settled(|| path.try_exists()) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => Ok(false),
+        found => found.with_context(|| format!("cannot read {}", path.display())),
+    }
+}
+
+fn remove_whole(target: &Path, all: bool) -> Result<bool> {
+    if all && std::fs::symlink_metadata(target).is_ok_and(|found| found.is_dir()) {
+        return Ok(removal::contents(target, |_| false)? || !target.exists());
+    }
+    removal::folder(target, removal::PATIENTLY)
+        .with_context(|| format!("cannot remove {}", target.display()))?;
+    Ok(true)
+}
+
 fn clean_named(
     base: Option<PathBuf>,
     root: &Path,
@@ -1135,26 +1164,25 @@ fn clean_named(
             }
         }
     }
-    let removed = if target.exists() {
-        removal::folder(&target, removal::PATIENTLY)
-            .with_context(|| format!("cannot remove {}", target.display()))?;
-        Some(target)
-    } else {
-        None
-    };
+    let removed = is_there(&target)? && remove_whole(&target, all)?;
     drop(std::fs::remove_dir(&named));
-    Ok(removed)
+    Ok(removed.then_some(target))
 }
 
-pub(crate) fn finish_removals(root: &Path, tasks: &Path) -> Result<()> {
+pub(crate) fn finish_removals(root: &Path, tasks: &Path) -> Result<bool> {
     let results = base_dir(root);
     let caches = [Some(tasks), results.as_deref().and_then(Path::parent)];
-    let mut finished = Ok(());
+    let mut finished = false;
+    let mut stuck = std::collections::BTreeSet::new();
     for cache in caches.into_iter().flatten() {
-        let removed = removal::finish(cache, removal::PATIENTLY);
-        finished = finished.and(removed);
+        match removal::finish(cache, removal::PATIENTLY) {
+            Ok(removed) => finished |= removed,
+            Err(error) => _ = stuck.insert(error.to_string()),
+        }
     }
-    finished
+    let stuck: Vec<String> = stuck.into_iter().collect();
+    anyhow::ensure!(stuck.is_empty(), stuck.join("\n"));
+    Ok(finished)
 }
 
 pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
@@ -1181,9 +1209,7 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
             }
         }
     }
-    if target.exists() {
-        removal::folder(&target, removal::PATIENTLY)
-            .with_context(|| format!("cannot remove {}", target.display()))?;
+    if is_there(&target)? && remove_whole(&target, all)? {
         cleaned.removed = Some(target);
     }
     if repo_dirs(&base).is_empty() {

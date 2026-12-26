@@ -476,11 +476,11 @@ fn a_rust_file_that_is_not_utf8_is_skipped_and_named() {
         std::fs::write(root.join("bad.rs"), &bytes).unwrap();
         std::fs::write(root.join("README.md"), utf16("# a\n")).unwrap();
         for (args, wanted) in [
-            (&["--check"][..], 1),
+            (&["--check"][..], 2),
             (&[], 0),
-            (&["--check"], 0),
+            (&["--check"], 2),
             (&["--check", "--strict"], 2),
-            (&["-l"], 0),
+            (&["-l"], 2),
         ] {
             let (code, printed) = fmt(&root, args);
             assert_eq!(code, Some(wanted), "{args:?} {printed}");
@@ -511,7 +511,7 @@ fn a_rust_file_that_is_not_utf8_is_skipped_and_named() {
 
         std::fs::remove_file(root.join("bad.rs")).unwrap();
         let (code, printed) = fmt(&root, &["--check"]);
-        assert_eq!(code, Some(0), "{printed}");
+        assert_eq!(code, Some(2), "{printed}");
         assert!(printed.contains("warning: README.md"), "{printed}");
     }
 }

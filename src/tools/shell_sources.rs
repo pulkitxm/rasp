@@ -55,7 +55,7 @@ impl Script {
         });
         Self {
             size: text.len(),
-            sourced: named(&mut text.lines().filter(|line| may_source(line))),
+            sourced: named(&mut text.lines().filter(|line| sources_a_file(line))),
             mentioned: named(&mut text.lines().filter(|line| line.contains(['/', '.']))),
             settings,
             rel,
@@ -585,17 +585,44 @@ fn settings_for_editors(text: &str) -> String {
     settings.join("\n")
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn may_source(line: &str) -> bool {
     line.contains("source") || dot_command(line).is_some()
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn dot_command(line: &str) -> Option<usize> {
-    line.match_indices('.').map(|(at, _)| at).find(|at| {
+    lone_dots(line).next()
+}
+
+fn lone_dots(line: &str) -> impl Iterator<Item = usize> {
+    line.match_indices('.').map(|(at, _)| at).filter(|at| {
         let before = line.get(..*at).and_then(|text| text.chars().next_back());
         let after = line.get(at + 1..).and_then(|text| text.chars().next());
         before.is_none_or(|c| c.is_whitespace() || ";&|(){`\"'\\!".contains(c))
             && after.is_none_or(|c| c.is_whitespace() || "\"'\\<>".contains(c))
     })
+}
+
+const BEFORE_A_COMMAND: [&str; 12] = [
+    "then", "do", "else", "elif", "if", "while", "until", "time", "command", "builtin", "exec",
+    "eval",
+];
+
+fn sources_a_file(line: &str) -> bool {
+    line.contains("source")
+        || lone_dots(line).any(|at| {
+            let text = line.get(..at).unwrap_or_default();
+            let before = text.trim_end();
+            before.len() == text.len()
+                || before.is_empty()
+                || before.ends_with(|c| ";&|(){`!".contains(c))
+                || before.split_whitespace().next_back().is_some_and(|word| {
+                    BEFORE_A_COMMAND.contains(&word)
+                        || word.contains(['<', '>'])
+                        || word.contains('=') && !word.starts_with('-')
+                })
+        })
 }
 
 fn skip_expansion(rest: &str) -> &str {
@@ -702,6 +729,9 @@ mod tests {
             "x=`. lib.sh`",
             "'.' lib.sh",
             "true;. lib.sh\r",
+            "if [ -f a ]; then . lib.sh; fi",
+            "FAST=1 . lib.sh",
+            "tar -c . && . lib.sh",
         ] {
             assert!(
                 Script::new(String::new(), line)
@@ -716,6 +746,8 @@ mod tests {
             "./lib.sh",
             "echo 1.5 lib.sh",
             "cp a.b lib.sh",
+            "tar -c . lib.sh",
+            "find . -name lib.sh",
         ] {
             let script = Script::new(String::new(), line);
             assert!(script.sourced.is_empty(), "{line}");
@@ -762,6 +794,119 @@ mod tests {
             let scripts = [("a/run.sh", source), ("a/b.sh", ""), ("c/lib.sh", "")];
             assert_eq!(sources_of_the_first(&scripts), [""; 0], "{source}");
         }
+    }
+
+    fn reached(scripts: &[(&str, &str)], script: &str) -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        for (rel, text) in scripts {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let scripts: Vec<Script> = scripts
+            .iter()
+            .filter(|(rel, _)| !rel.ends_with("shellcheckrc"))
+            .map(|(rel, text)| Script::new((*rel).to_owned(), text))
+            .collect();
+        let asked = scripts.iter().position(|it| it.rel == script).unwrap();
+        let library = Library::new(dir.path(), scripts);
+        let found = library.with_sources([asked]).into_iter();
+        let found = found.filter(|at| *at != asked);
+        let mut found: Vec<String> = found.map(|at| library.scripts[at].rel.clone()).collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn a_path_is_looked_up_from_the_project_root() {
+        for (path, expected) in [
+            ("./lib/a.sh", &["lib/a.sh"][..]),
+            ("lib/a.sh", &["lib/a.sh"]),
+            (".//lib//a.sh", &["lib/a.sh"]),
+            ("./lib/../lib/a.sh", &["lib/a.sh"]),
+            ("x/a.sh", &[]),
+            ("'a b.sh'", &["a b.sh"]),
+            ("SCRIPTDIR/lib/a.sh", &["lib/a.sh"]),
+        ] {
+            let text = format!(". {path}");
+            let scripts = [
+                ("run.sh", text.as_str()),
+                ("lib/a.sh", ""),
+                ("a.sh", ""),
+                ("a b.sh", ""),
+            ];
+            assert_eq!(reached(&scripts, "run.sh"), expected, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_source_path_says_where_a_name_is_looked_up() {
+        let lib = ("lib/v.sh", "");
+        let other = ("other/v.sh", "");
+        let rc = |text| (".shellcheckrc", text);
+        let plain = ("bin/a.sh", ". v.sh");
+        for (scripts, expected) in [
+            (vec![plain], &[][..]),
+            (vec![rc("source-path=lib\n"), plain], &["lib/v.sh"][..]),
+            (vec![rc("source-path=\"lib\"\r\n"), plain], &["lib/v.sh"]),
+            (
+                vec![rc("source-path=SCRIPTDIR/../lib"), plain],
+                &["lib/v.sh"],
+            ),
+            (vec![rc("source-path=../lib"), plain], &[]),
+            (vec![rc("source-path=SCRIPTDIR"), plain], &[]),
+            (
+                vec![("bin/shellcheckrc", "source-path=other"), plain],
+                &["other/v.sh"],
+            ),
+            (
+                vec![(
+                    "bin/a.sh",
+                    "# shellcheck source-path=lib disable=SC2086\n. v.sh",
+                )],
+                &["lib/v.sh"],
+            ),
+        ] {
+            let scripts = [scripts, vec![lib, other]].concat();
+            assert_eq!(reached(&scripts, "bin/a.sh"), expected, "{scripts:?}");
+        }
+        for path in ["SCRIPTDIR/lib", "SCRIPTDIR/./lib/", "./lib"] {
+            let text = format!("# shellcheck source-path={path}\n. ./v.sh");
+            let scripts = [("a.sh", text.as_str()), lib, other];
+            assert_eq!(reached(&scripts, "a.sh"), ["lib/v.sh"], "{path}");
+        }
+    }
+
+    #[test]
+    fn a_script_reads_what_the_scripts_that_it_reads_read() {
+        let scripts = [
+            ("a.sh", ". ./b.sh"),
+            ("b.sh", ". ./c.sh\n. ./a.sh"),
+            ("c.sh", ". ./b.sh"),
+            ("d.sh", ". ./a.sh"),
+        ];
+        assert_eq!(reached(&scripts, "a.sh"), ["b.sh", "c.sh"]);
+        assert_eq!(reached(&scripts, "d.sh"), ["a.sh", "b.sh", "c.sh"]);
+        let scripts = [
+            (".shellcheckrc", "source-path=SCRIPTDIR\n"),
+            ("tools/a.sh", ". lib/b.sh"),
+            ("tools/lib/b.sh", ". d.sh"),
+            ("tools/lib/d.sh", ""),
+        ];
+        let expected = ["tools/lib/b.sh", "tools/lib/d.sh"];
+        assert_eq!(reached(&scripts, "tools/a.sh"), expected);
+    }
+
+    #[test]
+    fn many_scripts_that_read_a_file_of_their_own_name_are_not_linked() {
+        let scripts: Vec<(String, &str)> = (0..300)
+            .map(|at| (format!("p{at}/lib.sh"), ". \"$TOP/build/lib.sh\""))
+            .collect();
+        let scripts: Vec<(&str, &str)> = scripts
+            .iter()
+            .map(|(name, text)| (name.as_str(), *text))
+            .collect();
+        assert_eq!(reached(&scripts, "p1/lib.sh"), [""; 0]);
     }
 
     #[test]

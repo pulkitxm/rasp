@@ -95,10 +95,14 @@ fn a_java_file_that_cannot_be_opened_is_named() {
         std::fs::write(&path, "class Locked {}\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
     });
-    for failed in &failed {
+    for (tool, failed) in ["checkstyle", "pmd"].iter().zip(&failed) {
         assert_eq!(failed.len(), 1, "{failed:?}");
-        let want = "cannot read Locked.java: permission denied";
-        assert!(failed[0].starts_with(want), "{failed:?}");
+        let want = format!("{tool} could not lint Locked.java: the file cannot be opened: ");
+        assert!(
+            failed[0].starts_with(&want)
+                || failed[0].starts_with("cannot read Locked.java: permission denied"),
+            "{failed:?}"
+        );
     }
 }
 

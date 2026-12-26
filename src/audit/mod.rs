@@ -2,6 +2,7 @@ pub(crate) mod budget;
 pub(crate) mod config;
 mod discover;
 mod environment;
+mod fix;
 mod hosts;
 mod html;
 mod judge;
@@ -25,10 +26,10 @@ pub(crate) mod suggest;
 mod summary;
 mod worker;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -227,6 +228,8 @@ pub(crate) struct WebArgs {
     #[arg(long, help = "Skip the offline static audit")]
     pub(crate) no_static: bool,
     #[command(flatten)]
+    pub(crate) repair: fix::FixArgs,
+    #[command(flatten)]
     pub(crate) output: OutputArgs,
 }
 
@@ -273,6 +276,43 @@ fn targets(args: &WebArgs, web: &WebConfig, root: &Path, cwd: &Path) -> Result<V
             Ok(Target::Dir(dir.canonicalize().unwrap_or(dir)))
         })
         .collect()
+}
+
+fn refuse_outside(args: &WebArgs, web: &WebConfig, root: &Path, cwd: &Path) -> Result<()> {
+    let (folders, base): (Vec<&String>, &Path) = if args.targets.is_empty() {
+        (web.dir.iter().collect(), root)
+    } else {
+        (args.targets.iter().collect(), cwd)
+    };
+    let base = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
+    for folder in folders.into_iter().filter(|text| !text.contains("://")) {
+        let dir = Path::new(folder)
+            .components()
+            .fold(base.clone(), |mut dir, part| {
+                match part {
+                    Component::CurDir => {}
+                    Component::ParentDir => _ = dir.pop(),
+                    _ => dir.push(part),
+                }
+                dir
+            });
+        if !dir.canonicalize().unwrap_or(dir).starts_with(root) {
+            bail!(
+                "--fix only changes files of the project at {}, and {folder} is outside; run rasp in the project of the site",
+                root.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn only_urls(args: &WebArgs, web: &WebConfig) -> bool {
+    let is_url = |target: &String| target.contains("://");
+    if args.targets.is_empty() {
+        web.dir.is_none() && !(web.urls.is_empty() && web.urls_from.is_empty())
+    } else {
+        args.targets.iter().all(is_url)
+    }
 }
 
 fn chrome_source(text: &str) -> ChromeSource {
@@ -438,6 +478,7 @@ fn jobs(
     servers: &[Option<(StaticServer, Folder)>],
     web: &WebConfig,
     shard: Option<Shard>,
+    again: Option<&BTreeSet<String>>,
     limits: &PageLimits<'_>,
 ) -> Vec<Job> {
     let form_factors = |page: &pages::Page| {
@@ -456,6 +497,7 @@ fn jobs(
             held.as_ref()
                 .is_none_or(|(shard, held)| held.get(*position) == Some(&shard.index))
         })
+        .filter(|(_, page)| again.is_none_or(|again| again.contains(&page.label)))
         .flat_map(|(_, page)| {
             let served = servers.get(page.site).and_then(Option::as_ref);
             let shown = found
@@ -491,77 +533,6 @@ fn plan_print(jobs: &[Job], runs: usize, runtime: &Runtime) -> String {
         text.push('\n');
     }
     crate::output::hex(&<sha2::Sha256 as sha2::Digest>::digest(text.as_bytes()))
-}
-
-fn lighthouse_pass(
-    report: &mut Report,
-    found: &Found,
-    args: &WebArgs,
-    headers: &Headers,
-    root: &Path,
-    limits: &PageLimits<'_>,
-) -> Result<()> {
-    let web = limits.web;
-    let runtime = Runtime::prepare(&web.chrome, root)?;
-    let mut servers = Vec::new();
-    for site in &found.sites {
-        servers.push(match &site.place {
-            Kindred::Folder(folder) => Some((
-                StaticServer::start(&folder.dir, &folder.mount)?,
-                folder.clone(),
-            )),
-            Kindred::Live { .. } => None,
-        });
-    }
-    let store = Store::open(root, &runtime, web.runs);
-    if args.shard.is_some() {
-        report.plan = Some(plan_print(
-            &jobs(found, &servers, web, None, limits),
-            web.runs,
-            &runtime,
-        ));
-    }
-    let outcome = run::run(
-        &jobs(found, &servers, web, args.shard, limits),
-        &Settings {
-            lighthouse: Options {
-                runtime: &runtime,
-                headers,
-                timeout: Duration::from_secs(web.timeout.get()),
-            },
-            runs: web.runs,
-            workers: web.jobs.map_or_else(default_jobs, NonZeroUsize::get),
-            store: &store,
-            fresh: args.no_cache,
-            allow_redirects: &PathGlobs::new(&web.allow_redirects, "allow-redirects")?,
-        },
-    )?;
-    if outcome.resumed > 0 {
-        report.notes.push(format!(
-            "{} from a run that was interrupted within the last 6 hours; --no-cache starts again",
-            plural(outcome.resumed, "result")
-        ));
-    }
-    report.problems = summary::shared(&outcome.results, &outcome.audits);
-    let homes: BTreeMap<String, Home> = found
-        .pages
-        .iter()
-        .filter_map(|page| {
-            let (_, folder) = servers.get(page.site)?.as_ref()?;
-            let home = Home {
-                folder: folder.clone(),
-                page: page.file.clone(),
-            };
-            Some((page.label.clone(), home))
-        })
-        .collect();
-    locate::locate(&mut report.problems, &homes, root);
-    report.results = outcome.results;
-    report.failed.extend(outcome.failed);
-    report.reused = outcome.reused;
-    report.lighthouse = Some(runtime.lighthouse_label);
-    report.chrome = Some(runtime.chrome_label);
-    Ok(())
 }
 
 fn default_jobs() -> usize {
@@ -685,15 +656,268 @@ fn refuse_partial(args: &WebArgs) -> Result<()> {
     Ok(())
 }
 
+struct Pass<'a> {
+    args: &'a WebArgs,
+    web: &'a WebConfig,
+    headers: &'a Headers,
+    root: &'a Path,
+    targets: &'a [Target],
+    baseline: Option<&'a Path>,
+}
+
+impl Pass<'_> {
+    fn audit(&self, again: Option<&BTreeSet<String>>) -> Result<(Report, Found)> {
+        let (args, web, headers, root) = (self.args, self.web, self.headers, self.root);
+        let mut found = discover(&Request {
+            targets: self.targets,
+            only: &args.pages,
+            web,
+            headers,
+            root,
+        })
+        .map_err(|error| anyhow!(headers.redact(&format!("{error:#}"))))?;
+        for page in &mut found.pages {
+            page.label = headers.redact(&page.label);
+            page.group = headers.redact(&page.group);
+        }
+        let checks_folders = args.static_only
+            && found
+                .sites
+                .iter()
+                .any(|site| matches!(site.place, Kindred::Folder(_)));
+        if found.pages.is_empty() && !checks_folders {
+            bail!(
+                "no page is left to audit; check include and exclude, or whether the site is built"
+            );
+        }
+        let mut report = Report {
+            runs: web.runs,
+            sites: found.sites.iter().map(|site| site.shown.clone()).collect(),
+            sitemaps: std::mem::take(&mut found.sitemaps),
+            notes: std::mem::take(&mut found.notes),
+            shard: args.shard,
+            ..Report::default()
+        };
+        if again.is_none()
+            && !args.no_static
+            && web.static_audit.enabled
+            && args.shard.is_none_or(|shard| shard.index == 1)
+        {
+            static_pass(&mut report, &found, root, web, headers)?;
+        }
+        report.left_out = std::mem::take(&mut found.left_out);
+        if let Some(path) = self.baseline {
+            let baseline = Baseline::load(path)?;
+            let limits = PageLimits::new(web, baseline.as_ref())?;
+            self.lighthouse(&mut report, &found, again, &limits)?;
+            self.judge(&mut report, &found, baseline.as_ref())?;
+            report.baseline = baseline.map(|_| relative(path, root));
+        }
+        Ok((report, found))
+    }
+
+    fn lighthouse(
+        &self,
+        report: &mut Report,
+        found: &Found,
+        again: Option<&BTreeSet<String>>,
+        limits: &PageLimits<'_>,
+    ) -> Result<()> {
+        let (args, web, headers, root) = (self.args, self.web, self.headers, self.root);
+        let runtime = Runtime::prepare(&web.chrome, root)?;
+        let mut servers = Vec::new();
+        for site in &found.sites {
+            servers.push(match &site.place {
+                Kindred::Folder(folder) => Some((
+                    StaticServer::start(&folder.dir, &folder.mount)?,
+                    folder.clone(),
+                )),
+                Kindred::Live { .. } => None,
+            });
+        }
+        let store = Store::open(root, &runtime, web.runs);
+        if args.shard.is_some() {
+            report.plan = Some(plan_print(
+                &jobs(found, &servers, web, None, None, limits),
+                web.runs,
+                &runtime,
+            ));
+        }
+        let outcome = run::run(
+            &jobs(found, &servers, web, args.shard, again, limits),
+            &Settings {
+                lighthouse: Options {
+                    runtime: &runtime,
+                    headers,
+                    timeout: Duration::from_secs(web.timeout.get()),
+                },
+                runs: web.runs,
+                workers: web.jobs.map_or_else(default_jobs, NonZeroUsize::get),
+                store: &store,
+                fresh: args.no_cache || again.is_some(),
+                allow_redirects: &PathGlobs::new(&web.allow_redirects, "allow-redirects")?,
+            },
+        )?;
+        if outcome.resumed > 0 {
+            report.notes.push(format!(
+                "{} from a run that was interrupted within the last 6 hours; --no-cache starts again",
+                plural(outcome.resumed, "result")
+            ));
+        }
+        report.results = outcome.results;
+        report.failed.extend(outcome.failed);
+        report.reused = outcome.reused;
+        report.lighthouse = Some(runtime.lighthouse_label);
+        report.chrome = Some(runtime.chrome_label);
+        report.audits = outcome.audits;
+        self.explain(report, found);
+        Ok(())
+    }
+
+    fn explain(&self, report: &mut Report, found: &Found) {
+        report.problems = summary::shared(&report.results, &report.audits);
+        let homes: BTreeMap<String, Home> = found
+            .pages
+            .iter()
+            .filter_map(|page| {
+                let Kindred::Folder(folder) = &found.sites.get(page.site)?.place else {
+                    return None;
+                };
+                let home = Home {
+                    folder: folder.clone(),
+                    page: page.file.clone(),
+                };
+                Some((page.label.clone(), home))
+            })
+            .collect();
+        locate::locate(&mut report.problems, &homes, self.root);
+    }
+
+    fn judge(&self, report: &mut Report, found: &Found, baseline: Option<&Baseline>) -> Result<()> {
+        report.findings.clear();
+        judge::pages(report, &found.pages, &PageLimits::new(self.web, baseline)?);
+        if self.args.shard.is_none() {
+            judge::whole(report, self.web, baseline)?;
+        }
+        Ok(())
+    }
+
+    fn measured_again(&self, targets: &BTreeSet<String>, first: &Report) -> Result<Report> {
+        let (second, found) = self.audit(Some(targets))?;
+        let mut report = first.clone();
+        for result in second.results {
+            if let Some(slow) = report
+                .results
+                .iter_mut()
+                .find(|old| old.target == result.target && old.form_factor == result.form_factor)
+            {
+                *slow = result;
+            }
+        }
+        report.audits.extend(second.audits);
+        self.explain(&mut report, &found);
+        let baseline = self.baseline.map(Baseline::load).transpose()?.flatten();
+        self.judge(&mut report, &found, baseline.as_ref())?;
+        Ok(report)
+    }
+
+    fn fixed(&self, report: Report, found: &Found, prepared: &fix::Prepared) -> Result<Report> {
+        let folders: Vec<Folder> = found
+            .sites
+            .iter()
+            .filter_map(|site| match &site.place {
+                Kindred::Folder(folder) => Some(folder.clone()),
+                Kindred::Live { .. } => None,
+            })
+            .collect();
+        let shown = |page: &pages::Page| Some(relative(page.file.as_ref()?, self.root));
+        let names: BTreeMap<String, String> = found
+            .pages
+            .iter()
+            .filter_map(|page| Some((shown(page)?, page.label.clone())))
+            .collect();
+        let narrowed = !(self.args.pages.is_empty()
+            && self.web.include.is_empty()
+            && self.web.exclude.is_empty());
+        if !self.args.pages.is_empty() && names.is_empty() {
+            bail!("--page matches no page of the folder, so there is nothing to fix");
+        }
+        fix::treat(
+            &fix::Case {
+                root: self.root,
+                folders: &folders,
+                web: self.web,
+                only: narrowed.then(|| names.keys().cloned().collect()),
+                names: &names,
+                dry_run: self.args.repair.dry_run,
+                allow_unsafe: self.args.repair.allow_unsafe,
+                build: prepared.build.as_deref(),
+                journal: prepared.journal.as_ref(),
+                again: &|slow| match slow {
+                    None => self.audit(None).map(|(report, _)| report),
+                    Some((targets, first)) => self.measured_again(targets, first),
+                },
+            },
+            report,
+        )
+    }
+}
+
 fn web(args: &WebArgs) -> Result<ExitCode> {
     refuse_partial(args)?;
+    let headers = Headers::from_variables(&args.header_env, &|name| std::env::var(name).ok())?;
+    if headers.is_empty() {
+        return audited(args, headers);
+    }
+    audited(args, headers.clone()).map_err(|error| {
+        let text = format!("{error:#}");
+        let hidden = headers.redact(&text);
+        if hidden == text {
+            error
+        } else {
+            anyhow!(hidden)
+        }
+    })
+}
+
+fn audited(args: &WebArgs, headers: Headers) -> Result<ExitCode> {
     let cwd = std::env::current_dir()?;
     let loaded = crate::config::load(&cwd, args.output.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let web = configured(args, loaded.config.audit.web, &cwd);
     web.validate()?;
-    let headers = Headers::from_variables(&args.header_env, &|name| std::env::var(name).ok())?;
-    let targets = targets(args, &web, &root, &cwd)?;
+    if args.repair.fix && only_urls(args, &web) {
+        bail!("--fix needs the folder the site is built into, not only its URL");
+    }
+    if args.repair.fix {
+        refuse_outside(args, &web, &root, &cwd)?;
+    }
+    let prepared = fix::prepare(&args.repair, &web, &root)?;
+    prepared.build_first(&root)?;
+    let mut targets = targets(args, &web, &root, &cwd)?;
+    if args.repair.fix {
+        let mut seen: Vec<Target> = Vec::new();
+        targets.retain(|target| {
+            let new = !seen.contains(target);
+            if new {
+                seen.push(target.clone());
+            }
+            new
+        });
+    }
+    if args.repair.fix && !args.repair.dry_run && prepared.build.is_none() {
+        let folders: Vec<Folder> = targets
+            .iter()
+            .filter_map(|target| match target {
+                Target::Dir(dir) => Some(Folder {
+                    dir: dir.clone(),
+                    mount: String::new(),
+                }),
+                Target::Url(_) => None,
+            })
+            .collect();
+        fix::refuse_without_build(&folders, &root, &web)?;
+    }
     let headers = headers.only_to(targets.iter().filter_map(|target| match target {
         Target::Url(url) => Some(url),
         Target::Dir(_) => None,
@@ -706,61 +930,23 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
     if args.static_only && !web.static_audit.enabled {
         bail!("--static-only has nothing to do, because [audit.web.static] is not enabled");
     }
-    let mut found = discover(&Request {
-        targets: &targets,
-        only: &args.pages,
+    let pass = Pass {
+        args,
         web: &web,
         headers: &headers,
         root: &root,
-    })
-    .map_err(|error| anyhow!(headers.redact(&format!("{error:#}"))))?;
-    for page in &mut found.pages {
-        page.label = headers.redact(&page.label);
-        page.group = headers.redact(&page.group);
-    }
-    let checks_folders = args.static_only
-        && found
-            .sites
-            .iter()
-            .any(|site| matches!(site.place, Kindred::Folder(_)));
-    if found.pages.is_empty() && !checks_folders {
-        bail!("no page is left to audit; check include and exclude, or whether the site is built");
-    }
-    let mut report = Report {
-        runs: web.runs,
-        sites: found.sites.iter().map(|site| site.shown.clone()).collect(),
-        sitemaps: std::mem::take(&mut found.sitemaps),
-        notes: std::mem::take(&mut found.notes),
-        shard: args.shard,
-        ..Report::default()
+        targets: &targets,
+        baseline: place.as_ref().map(|place| place.path.as_path()),
     };
-    if !args.no_static
-        && web.static_audit.enabled
-        && args.shard.is_none_or(|shard| shard.index == 1)
-    {
-        static_pass(&mut report, &found, &root, &web, &headers)?;
-    }
-    report.left_out = std::mem::take(&mut found.left_out);
-    if let Some(place) = &place {
-        let baseline = Baseline::load(&place.path)?;
-        let limits = PageLimits::new(&web, baseline.as_ref())?;
-        lighthouse_pass(&mut report, &found, args, &headers, &root, &limits)?;
-        judge::pages(&mut report, &found.pages, &limits);
-        if args.shard.is_none() {
-            judge::whole(&mut report, &web, baseline.as_ref())?;
-        }
-        report.baseline = baseline.map(|_| relative(&place.path, &root));
+    let (mut report, found) = pass.audit(None)?;
+    if args.repair.fix {
+        report = pass.fixed(report, &found, &prepared)?;
+        report.notes.extend(prepared.notes);
     }
     if !headers.is_empty() {
         report.redact(&|text| headers.redact(text));
     }
-    conclude(
-        report,
-        &args.output,
-        &web,
-        &root,
-        place.as_ref().map(|place| place.path.as_path()),
-    )
+    conclude(report, &args.output, &web, &root, pass.baseline)
 }
 
 fn merged(args: &MergeArgs) -> Result<ExitCode> {

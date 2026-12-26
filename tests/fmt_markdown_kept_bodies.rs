@@ -295,3 +295,239 @@ fn a_body_that_moves_behind_another_one_keeps_its_lines() {
         assert_eq!(formatted_with(config, source), expected);
     }
 }
+
+#[test]
+fn a_tag_line_below_a_list_in_a_kept_directive_stays() {
+    for source in [
+        ":::{code}\n- *a*\n<br>\n  b\n:::\n",
+        ":::{code}\n  - *a*\n<br>\n:::\n",
+        "> :::{code}\n>   - *a*\n> <br>\n>\n>     *b*\n> :::\n",
+        "- x\n\n  :::{code}\n    - *a*\n  <br>\n  :::\n",
+        ":::{code}\n\t- *a*\n<hr>\n:::\n",
+        "::::{tab-item} A\n:::{code}\n- *a*\n<br>\n:::\n::::\n",
+    ] {
+        assert_eq!(formatted(source), source);
+    }
+    assert_eq!(
+        formatted("*   x\n\n    :::{code}\n      - *a*\n    <br>\n    :::\n"),
+        "- x\n\n  :::{code}\n    - *a*\n  <br>\n  :::\n"
+    );
+}
+
+#[test]
+fn a_kept_directive_in_a_footnote_stays() {
+    for source in [
+        "[^1]:\n    :::{code}\n    *a*\n\n      b\n    :::\n\n    _c_\n",
+        "[^1]: text\n\n    :::{code} yaml\n    a:\n      - *b\n    :::\n",
+    ] {
+        assert_eq!(formatted(source), source);
+    }
+}
+
+#[test]
+fn a_definition_and_a_kept_directive_beside_each_other_stay() {
+    let source = "term\n: def\n\n  :::{code} py\n  if a:\n      *b()\n  :::\n\n:::{code} py\nif a:\n    *b()\n:::\n\nterm\n: def\n\n  - item\n  <br>\n";
+    assert_eq!(formatted(source), source);
+}
+
+#[test]
+fn a_kept_directive_behind_a_footnote_label_keeps_its_nesting() {
+    for (source, expected) in [
+        (
+            "[^1]: :::{code} py\n    if a:\n      b()\n    :::\n",
+            "[^1]:\n    :::{code} py\n    if a:\n      b()\n    :::\n",
+        ),
+        (
+            "[^longer-é]: :::{code} yaml\n    a:\n      b:\n        c: *d*\n    :::\n",
+            "[^longer-é]:\n    :::{code} yaml\n    a:\n      b:\n        c: *d*\n    :::\n",
+        ),
+        (
+            "[^1]: - :::{code} py\n      if a:\n        b()\n      :::\n",
+            "[^1]:\n    - :::{code} py\n      if a:\n        b()\n      :::\n",
+        ),
+        (
+            "[^1]: {{< a >}}\n    if a:\n      *b*  c\n    {{< /a >}}\n",
+            "[^1]: {{< a >}}\n    if a:\n      *b*  c\n    {{< /a >}}\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected);
+    }
+}
+
+#[test]
+fn kept_text_takes_the_line_endings_of_the_file() {
+    let unix = "- a\n\n  {{< a >}}\n    *b*\n\n  {{< /a >}}\n\n{% highlight py %}\n  *b*\n{% endhighlight %}\n\n:::{code}\n  *b*\n:::\n";
+    let windows = unix.replace('\n', "\r\n");
+    for (ending, expected) in [("lf", unix), ("crlf", windows.as_str())] {
+        let config = format!("endOfLine: {ending}\n");
+        for source in [unix, windows.as_str()] {
+            assert_eq!(
+                formatted_with(Some((".prettierrc", &config)), source),
+                expected
+            );
+        }
+    }
+    assert_eq!(formatted(&windows), unix);
+}
+
+#[test]
+fn text_between_tags_moves_out_of_tabs() {
+    for (source, expected) in [
+        (
+            "-\ta\n\n\t{{< a >}}\n\t  *b*\n\t\t*c*\n\t{{< /a >}}\n",
+            "- a\n\n  {{< a >}}\n    *b*\n  \t*c*\n  {{< /a >}}\n",
+        ),
+        (
+            "-\ta\n\n\t-\tb\n\n\t\t{{< a >}}\n\t\tk:\n\t\t  *v*\n\t\t{{< /a >}}\n",
+            "- a\n\n  - b\n\n    {{< a >}}\n    k:\n      *v*\n    {{< /a >}}\n",
+        ),
+        (
+            "- a\n\n  {{< a >}}\n\t*b*\n  {{< /a >}}\n",
+            "- a\n\n  {{< a >}}\n\t*b*\n  {{< /a >}}\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected);
+    }
+}
+
+#[test]
+fn a_fence_shown_in_a_code_tag_opens_nothing() {
+    let source = "{{< highlight md >}}\n~~~\n{{< tabs >}}\n{{< /highlight >}}\n\n{{< toml >}}\n[p]\n  x = *a* * b\n{{< /toml >}}\n\n- b\n\n{{< /tabs >}}\n";
+    assert_eq!(formatted(source), source);
+}
+
+#[test]
+fn the_options_of_a_myst_directive_stay_on_their_lines() {
+    for wrap in ["always", "never", "preserve"] {
+        let config = format!("proseWrap: {wrap}\n");
+        let config = Some((".prettierrc", config.as_str()));
+        let long = "word ".repeat(30);
+        for source in [
+            ":::{figure} a.png\n:alt: *one*  two\n:width: 3\n\nText _a_\n:::\n".to_owned(),
+            ":::{note}\n:class: tip\n:name: a\ntext _b_\n:::\n".to_owned(),
+            ":::{tab-item} A\n:sync: a\n:::\n".to_owned(),
+            format!(":::{{figure}} a.png\n:alt: {long}end\n:nosubs:\n:::\n"),
+            "- a\n\n  :::{note}\n  :class: tip\n  :name: a\n\n  - b\n\n  :::\n".to_owned(),
+            "> :::{note}\n> :class: tip\n> :name: a\n> :::\n".to_owned(),
+            ":::{figure} a.png\n---\nalt: *one*\nwidth: 3\n---\n\nText _a_\n:::\n".to_owned(),
+        ] {
+            assert_eq!(formatted_with(config, &source), source, "{wrap}");
+        }
+    }
+    assert_eq!(
+        formatted_with(
+            Some((".prettierrc", "proseWrap: always\n")),
+            ":::{note}\ntext *b*\n:class: tip\n:::\n\nx\n:a: b\n"
+        ),
+        ":::{note}\ntext _b_ :class: tip\n:::\n\nx :a: b\n"
+    );
+}
+
+#[test]
+fn a_pair_that_leaves_its_container_takes_no_text_into_it() {
+    for (source, expected) in [
+        (
+            "1. Step:{{< tab >}}\n   a\n\n{{< /tab >}}\nNext *text* here.\n",
+            "1. Step:{{< tab >}}\n   a\n\n{{< /tab >}}\nNext _text_ here.\n",
+        ),
+        (
+            "> Open with {{< note >}}.\n\nClose with {{< /note >}}.\nThis *line* is outside.\n",
+            "> Open with {{< note >}}.\n\nClose with {{< /note >}}.\nThis _line_ is outside.\n",
+        ),
+        (
+            "- Open {{< note >}}.\n\nClose {{< /note >}}.\nOutside.\n\n    code\n",
+            "- Open {{< note >}}.\n\nClose {{< /note >}}.\nOutside.\n\n    code\n",
+        ),
+        (
+            "- Open {{< note >}}.\n\nClose {{< /note >}}.\n\n    code\n",
+            "- Open {{< note >}}.\n\nClose {{< /note >}}.\n\n    code\n",
+        ),
+        (
+            "[^1]: see {{< a >}}\n\ntext {{< /a >}}\nmore\n",
+            "[^1]: see {{< a >}}\n\ntext {{< /a >}}\nmore\n",
+        ),
+        (
+            "> [^1]: {{< a >}}\nx {{< /a >}} y\nmore\n",
+            "> [^1]: {{< a >}}\n\nx {{< /a >}} y\nmore\n",
+        ),
+        (
+            "1. a {{< x >}}\n\nclose {{< /x >}}\n\n5. b\n6. c\n",
+            "1. a {{< x >}}\n\nclose {{< /x >}}\n\n5. b\n6. c\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected);
+    }
+}
+
+#[test]
+fn text_between_tags_on_their_own_lines_needs_no_indent() {
+    for source in [
+        "1. Do:\n\n   {{< code-toggle >}}\n[params]\n  a = \"*z*\"\n\n[b]\n  c = \"*d*\"\n{{< /code-toggle >}}\n\n2. next\n",
+        "1. Do:\n   {{< x >}}\na: \"*b*\"\n    c\n{{< /x >}}\n2. next\n",
+        "- {{< a >}}\n  x:\n\n y\n  {{< /a >}}\n\n* c\n",
+    ] {
+        assert_eq!(formatted(source), source);
+    }
+}
+
+#[test]
+fn text_between_tags_moves_with_the_mark_of_its_quote() {
+    assert_eq!(
+        formatted(
+            "+  a\n\n   > 1) {{< tab >}}\n   >    x\n   >      y\n   >    {{< /tab >}}\n   > 1) b\n"
+        ),
+        "- a\n\n  > 1.  {{< tab >}}\n  >     x\n  >       y\n  >     {{< /tab >}}\n  > 1.  b\n"
+    );
+}
+
+#[test]
+fn text_between_tags_in_a_footnote_stays_in_it() {
+    for (source, expected) in [
+        (
+            "[^1]:\n    {{< tab >}}\n    a:\n      b\n\n      c\n    {{< /tab >}}\n\n    more\n",
+            "[^1]: {{< tab >}}\n    a:\n      b\n\n      c\n    {{< /tab >}}\n\n    more\n",
+        ),
+        (
+            "[^1]:\n    - {{< tab >}}\n      a:\n        b\n      {{< /tab >}}\n",
+            "[^1]: - {{< tab >}}\n      a:\n        b\n      {{< /tab >}}\n",
+        ),
+        (
+            "[^1]: > {{< tab >}}\n    > a:\n    >   b\n    > {{< /tab >}}\n    >\n    > more\n",
+            "[^1]:\n    > {{< tab >}}\n    > a:\n    >   b\n    > {{< /tab >}}\n    >\n    > more\n",
+        ),
+        (
+            "[^1]: - {{< tab >}}\n      a:\n        b\n      {{< /tab >}}\n    - more\n",
+            "[^1]:\n    - {{< tab >}}\n      a:\n        b\n      {{< /tab >}}\n    - more\n",
+        ),
+        (
+            "[^1]: text {{< tab >}}\n    a:\n      b\n    {{< /tab >}}\n    more\n",
+            "[^1]:\n    text {{< tab >}}\n    a:\n      b\n    {{< /tab >}}\n    more\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected);
+    }
+}
+
+#[test]
+fn a_hard_break_next_to_the_options_of_a_directive_stays() {
+    for (source, expected) in [
+        (
+            ":::{note}\n:class: x  \nfoo\\\nbar\n:::\n",
+            ":::{note}\n:class: x\nfoo\\\nbar\n:::\n",
+        ),
+        (
+            ":::{note}\n:class: x  \nfoo  \nbar *b*\n:::\n",
+            ":::{note}\n:class: x\nfoo  \nbar _b_\n:::\n",
+        ),
+        (
+            ":::{note}\n:class: x\\\ntext *b*\n:::\n",
+            ":::{note}\n:class: x\\\ntext _b_\n:::\n",
+        ),
+        (
+            ":::{note}\n:alt: *a\nb* c\n*d*\n:::\n",
+            ":::{note}\n:alt: *a\nb* c\n_d_\n:::\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected);
+    }
+}

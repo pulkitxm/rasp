@@ -716,15 +716,18 @@ fn a_config_counts_wherever_its_files_are_checked() {
             ("gen/x.py", "import os\n"),
             ("gen/cart.ts", TODO),
         ]);
-        for args in [
-            &["check"][..],
-            &["check", "gen"],
-            &["lint", "--fix"],
-            &["lint", "gen/x.py"],
-        ] {
+        for args in [&["check"][..], &["check", "gen"], &["lint", "--fix"]] {
             let run = repo.rasp("", args);
             assert_eq!(run.code, Some(0), "{exclude} {args:?}: {}", run.both());
         }
+        let leaves_out_the_folder = !exclude.contains("toml");
+        let run = repo.rasp("", &["lint", "gen/x.py"]);
+        assert_eq!(
+            run.code,
+            Some(i32::from(leaves_out_the_folder)),
+            "{exclude}: {}",
+            run.both()
+        );
         let text = std::fs::read_to_string(repo.root.join("gen/x.py")).unwrap();
         assert_eq!(text, "import os\n", "{exclude}");
     }
@@ -858,12 +861,12 @@ fn ruff_globs_match_from_the_folder_of_their_config() {
 }
 
 #[cfg(unix)]
-fn recorder(repo: &Repo, name: &str, report: &str) -> (PathBuf, PathBuf) {
+fn recorder(repo: &Repo, name: &str, reply: &str) -> (PathBuf, PathBuf) {
     use std::os::unix::fs::PermissionsExt as _;
     let folder = repo.root.parent().unwrap();
     let (tool, log) = (folder.join(name), folder.join(format!("{name}.log")));
     let script = format!(
-        "#!/bin/sh\necho \"$@\" >> '{}'\nprintf '{report}'\n",
+        "#!/bin/sh\necho \"$@\" >> '{}'\nprintf '%s' '{reply}'\n",
         log.display()
     );
     std::fs::write(&tool, script).unwrap();

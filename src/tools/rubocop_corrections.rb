@@ -59,3 +59,12 @@ RuboCop::Cop::Team.const_set(:File, Corrections::Target)
 RuboCop::Runner.const_set(:File, Corrections::Target)
 RuboCop::AST::ProcessedSource.const_set(:File, Corrections::Source)
 RuboCop::Util.singleton_class.prepend(Corrections::Util) if RuboCop::Util.respond_to?(:replace_file_contents)
+
+module EveryCop
+  def validate_compatibility
+    @options.delete(:only) if @options.delete(:fix_layout)
+    super
+  end
+end
+
+RuboCop::OptionsValidator.prepend(EveryCop)

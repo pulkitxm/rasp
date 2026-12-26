@@ -10,11 +10,12 @@ use tempfile::{NamedTempFile, TempPath};
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::{Room, Rooms};
-use crate::{beside, clear, deleted, leftover, parent, platform, settle};
+use crate::{Guard, beside, clear, deleted, leftover, parent, platform, settle};
 
 const KEPT: usize = 99;
 const TRADES: usize = 16;
 const PART: usize = 64 * 1024;
+const KNOWS_WHO_WRITES: bool = cfg!(any(target_os = "linux", target_os = "android"));
 
 pub(crate) const CHANGED: &str =
     "the file changed while rasp was running, so it was left alone; run rasp again";
@@ -30,6 +31,7 @@ pub(crate) struct Swap<'a> {
     pub(crate) last_try: bool,
     pub(crate) pause: &'a dyn Fn(Point),
     pub(crate) exchange: Exchanging,
+    pub(crate) guard: Option<Guard>,
 }
 
 #[derive(Debug)]
@@ -113,6 +115,7 @@ impl Swap<'_> {
         for file in self.held.into_iter().chain(new.as_ref()) {
             platform::lock(file);
         }
+        self.ask(self.target)?;
         if let Some(swapped) = self.look_again()? {
             return Ok(Moved::Ended(swapped));
         }
@@ -131,13 +134,39 @@ impl Swap<'_> {
         }
         staged.disable_cleanup(true);
         (self.pause)(Point::Swapped);
-        let swapped = if self.read.is_none() || self.is_untouched(&staged) {
+        if self.read.is_none() {
             throw_away(&staged);
-            Swapped::Done
-        } else {
-            self.give_back(staged)
-        };
+            return Ok(Moved::Ended(Swapped::Done));
+        }
+        let mut allowed = Ok(());
+        let mut is_untouched = self.is_untouched(&staged);
+        if is_untouched && self.guard.is_some() {
+            allowed = self.ask(&staged);
+            is_untouched = allowed.is_ok() && self.is_untouched(&staged);
+        }
+        if is_untouched {
+            throw_away(&staged);
+            return Ok(Moved::Ended(Swapped::Done));
+        }
+        let swapped = self.give_back(staged);
+        if matches!(swapped, Swapped::Touched) {
+            allowed?;
+        }
         Ok(Moved::Ended(swapped))
+    }
+
+    fn ask(&self, at: &Path) -> io::Result<()> {
+        let Some(guard) = self.guard else {
+            return Ok(());
+        };
+        guard(
+            &std::fs::canonicalize(at).unwrap_or_else(|_| at.to_path_buf()),
+            self.target,
+        )
+    }
+
+    fn is_free(&self, new: &Path) -> bool {
+        !KNOWS_WHO_WRITES || self.ask(new).is_ok()
     }
 
     fn look_again(&self) -> io::Result<Option<Swapped>> {
@@ -221,8 +250,12 @@ impl Swap<'_> {
                 }
             }
             (self.pause)(Point::Returned);
-            if platform::open_alone(&edit).is_ok_and(|file| holds(&file, &inside)) {
-                if round > 0 {
+            let holds_the_same =
+                || platform::open_alone(&edit).is_ok_and(|file| holds(&file, &inside));
+            if holds_the_same() {
+                let is_ours = round == 0
+                    && (self.guard.is_none() || (self.is_free(&edit) && holds_the_same()));
+                if !is_ours {
                     break;
                 }
                 throw_away(&edit);
@@ -315,7 +348,7 @@ pub(crate) fn take_out(
 
 pub(crate) fn kept(place: &Path, why: &str) -> io::Error {
     let place = place.display();
-    io::Error::other(format!("{why}; a text that rasp took out is in {place}"))
+    io::Error::other(format!("{why}; {} {place}", crate::KEPT))
 }
 
 pub(crate) fn holds(mut file: &File, text: &[u8]) -> bool {
@@ -420,6 +453,7 @@ mod tests {
                 last_try: self.last_try,
                 pause: &at,
                 exchange: self.exchange,
+                guard: None,
             };
             swap.run(&Rooms::default())
         }

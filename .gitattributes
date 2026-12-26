@@ -2,6 +2,9 @@ tests/fixtures/** -text
 plugin/** text eol=lf
 schema/audit-urls-v1.json text eol=lf
 schema/rasp.schema.json text eol=lf
+crates/rasp-dart/tests/cases/** -text
+crates/rasp-dart/tests/*.txt text eol=lf
+crates/rasp-dart/src/**/*.txt text eol=lf
 scripts/*.sh text eol=lf
 crates/rasp-infra/** text eol=lf
 LICENSE text eol=lf
