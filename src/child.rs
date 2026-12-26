@@ -1293,12 +1293,12 @@ fn attempt(
     if !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
-    release(slot);
     if let Some(writer) = writer {
         drop(writer.join());
     }
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
+    release(slot);
     Ok(Attempted {
         ended: waited?,
         busy,
@@ -2435,6 +2435,7 @@ pub(crate) fn watch_signals() {
                     let written = rasp_write::wait_and_block();
                     let undone = undo_the_unfinished(&written);
                     end_the_rest();
+                    crate::crash::remove_temporary();
                     end_by(signal);
                     drop((undone, written, idle, trials));
                 }

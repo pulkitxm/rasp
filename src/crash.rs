@@ -157,6 +157,10 @@ fn temporary() -> Vec<PathBuf> {
     noted.concat()
 }
 
+pub(crate) fn remove_temporary() {
+    remove_all(&temporary());
+}
+
 fn remove_all(paths: &[PathBuf]) {
     for path in paths {
         if path.is_dir() {
@@ -217,7 +221,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
     let undone = written.as_ref().map(crate::child::undo_the_unfinished);
     crate::progress::stop();
     crate::child::end_the_rest();
-    remove_all(&temporary());
+    remove_temporary();
     if std::io::stderr().is_terminal() {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
     }
@@ -251,7 +255,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
         holder.thread().unpark();
         drop(holder.join());
     }
-    remove_all(&temporary());
+    remove_temporary();
     end(2, idle);
 }
 
@@ -433,7 +437,7 @@ fn replace_with(command: &mut Command, state: &Path) -> std::io::Error {
     match command.status() {
         Ok(status) => {
             remove_state(state);
-            remove_all(&temporary());
+            remove_temporary();
             end(status.code().unwrap_or(2), ())
         }
         Err(error) => error,

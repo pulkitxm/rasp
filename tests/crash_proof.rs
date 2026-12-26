@@ -1642,6 +1642,47 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_signal_ends_the_helper_of_a_tool_and_leaves_nothing_behind() {
+    use std::os::unix::process::ExitStatusExt as _;
+    let project = Project::new(&[("a.md", "[a](https://example.com)\n")]);
+    let tools = Project::new(&[]);
+    let helper = tools.path("helper");
+    let lychee = script(
+        &tools,
+        "lychee",
+        "sleep 60 &\necho $! > \"$TOOL_LOG.new\"; mv \"$TOOL_LOG.new\" \"$TOOL_LOG\"\n",
+    );
+    let mut child = project
+        .command(&["lint", "."])
+        .env("RASP_LYCHEE", lychee)
+        .env("TOOL_LOG", &helper)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    while !helper.exists() {
+        assert!(child.try_wait().unwrap().is_none(), "no helper started");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    send(&child, nix::sys::signal::Signal::SIGTERM);
+    assert_eq!(child.wait().unwrap().signal(), Some(15));
+    let id = std::fs::read_to_string(&helper).unwrap();
+    let state = Command::new("ps")
+        .args(["-o", "stat=", "-p", id.trim()])
+        .output()
+        .unwrap();
+    let state = stdout(&state);
+    assert!(
+        matches!(state.trim().chars().next(), None | Some('Z')),
+        "{id} still runs: {state}"
+    );
+    let left = std::fs::read_dir(project.scratch.path()).unwrap().count();
+    assert_eq!(left, 0);
+}
+
 #[test]
 fn files_of_a_stopped_engine_are_not_counted_as_checked() {
     let files: Vec<(String, &str)> = (0..30).map(|n| (format!("{n}.py"), "x = 1\n")).collect();
