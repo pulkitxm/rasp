@@ -1,3 +1,4 @@
+mod arguments;
 mod commit_msg;
 pub(crate) mod config;
 pub(crate) mod git;

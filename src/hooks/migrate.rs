@@ -9,6 +9,7 @@ use regex::Regex;
 use serde_json::Value as Json;
 use serde_yaml_ng::Value as Yaml;
 
+use super::arguments;
 use super::config::GIT_HOOKS;
 use super::config::{Conventional, HookCommand, HookConfig, Hooks, Skip, SkipWhen};
 use super::git;
@@ -40,9 +41,40 @@ impl Migration {
         self.hook(hook).commands.push(command);
     }
 
-    fn conventional(&mut self, hook: &str) {
-        self.hook(hook).conventional = Some(Conventional::Enabled(true));
+    fn note(&mut self, note: String) {
+        if !self.notes.contains(&note) {
+            self.notes.push(note);
+        }
     }
+
+    fn conventional(&mut self, top: &Path, hook: &str) {
+        if self.hook(hook).conventional.is_none() {
+            self.hook(hook).conventional = Some(Conventional::Enabled(true));
+        }
+        if let Some(config) = commitlint_rules(top) {
+            self.note(format!(
+                "the rules of {config} were not imported; set types, scopes and max_subject under `conventional` in rasp.toml"
+            ));
+        }
+    }
+}
+
+fn commitlint_rules(top: &Path) -> Option<String> {
+    let is_own = |text: &str| text.contains("rules") || !text.contains("config-conventional");
+    let key = package_json(top)
+        .ok()
+        .flatten()
+        .and_then(|package| package.get("commitlint").map(Json::to_string));
+    if key.is_some_and(|config| is_own(&config)) {
+        return Some("the `commitlint` key in package.json".to_owned());
+    }
+    let endings = [
+        "", ".cjs", ".cts", ".js", ".json", ".mjs", ".mts", ".ts", ".yaml", ".yml",
+    ];
+    [".commitlintrc", "commitlint.config"]
+        .iter()
+        .flat_map(|start| endings.iter().map(move |ending| format!("{start}{ending}")))
+        .find(|name| crate::engine::read_text(top.join(name)).is_ok_and(|text| is_own(&text)))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,10 +101,8 @@ const ESLINT_CONFIGS: &[&str] = &[
 const RUNNERS: &[&[&str]] = &[
     &["npm", "exec", "--"],
     &["npm", "exec"],
-    &["npm", "run"],
     &["pnpm", "exec"],
     &["pnpm", "dlx"],
-    &["pnpm", "run"],
     &["pnpm"],
     &["yarn", "run"],
     &["yarn", "dlx"],
@@ -87,7 +117,11 @@ const RUNNERS: &[&[&str]] = &[
     &["pipx", "run"],
 ];
 
-fn strip_runner<'a>(tokens: &'a [&'a str]) -> &'a [&'a str] {
+fn strip_runner<'t, 'a>(tokens: &'t [&'a str]) -> &'t [&'a str] {
+    if let ["npm" | "pnpm", "run", script, ..] = tokens {
+        let is_same = matches!(*script, "commitlint" | "lint-staged");
+        return tokens.get(2..).filter(|_| is_same).unwrap_or(tokens);
+    }
     let mut rest = tokens;
     for runner in RUNNERS {
         if rest.len() > runner.len() && rest.starts_with(runner) {
@@ -107,15 +141,7 @@ fn has(args: &[&str], flags: &[&str]) -> bool {
     args.iter().any(|arg| flags.contains(arg))
 }
 
-fn positional<'a>(args: &[&'a str]) -> Vec<&'a str> {
-    args.iter()
-        .copied()
-        .filter(|arg| !arg.starts_with('-'))
-        .collect()
-}
-
-fn with_files(base: &str, args: &[&str], files: &str) -> String {
-    let paths = positional(args);
+fn with_files(base: &str, paths: &[&str], files: &str) -> String {
     let target = if paths.is_empty() {
         files.to_owned()
     } else {
@@ -129,97 +155,161 @@ fn with_files(base: &str, args: &[&str], files: &str) -> String {
 }
 
 fn map_tool(line: &str, files: &str) -> Mapped {
+    let is_chained = ["&&", "||", ";"].iter().any(|join| line.contains(join));
     let tokens: Vec<&str> = line.split_whitespace().collect();
-    let tokens = strip_runner(&tokens);
-    let Some((tool, args)) = tokens.split_first() else {
+    if is_chained || !arguments::is_plain(&tokens) {
+        return Mapped::Unknown;
+    }
+    map_words(&tokens, files)
+}
+
+fn is_pattern(path: &str) -> bool {
+    path.contains(['*', '?', '['])
+        || (path.contains('{') && !(path.starts_with('{') && path.ends_with('}')))
+}
+
+fn map_words(tokens: &[&str], files: &str) -> Mapped {
+    let Some((tool, args)) = strip_runner(tokens).split_first() else {
         return Mapped::Unknown;
     };
     let tool = tool.rsplit('/').next().unwrap_or(tool);
     match tool {
-        "lint-staged" => Mapped::LintStaged,
-        "commitlint" | "cz" | "commitizen" | "conventional-pre-commit" => Mapped::Conventional,
-        "prettier" => {
-            let check = has(args, &["--check", "-c", "--list-different", "-l"]);
-            let base = if check {
-                "rasp fmt --check"
-            } else {
-                "rasp fmt"
-            };
-            Mapped::Command(with_files(base, args, files))
+        "lint-staged" => return Mapped::LintStaged,
+        "commitlint" if has(args, &["--edit", "-e", "-E", "--env"]) => return Mapped::Conventional,
+        "cz" if args.first() == Some(&"check") => return Mapped::Conventional,
+        _ => {}
+    }
+    let Some(split) = arguments::split(tool, args) else {
+        return Mapped::Unknown;
+    };
+    if split.paths.iter().any(|path| is_pattern(path)) {
+        return Mapped::Unknown;
+    }
+    map_arguments(tool, args, &split.paths, files).map_or(Mapped::Unknown, Mapped::Command)
+}
+
+fn map_arguments(tool: &str, args: &[&str], paths: &[&str], files: &str) -> Option<String> {
+    let inner = paths.get(1..).unwrap_or_default();
+    let writes = |flags: &[&str], base: &'static str, writing: &'static str| {
+        if has(args, flags) { writing } else { base }
+    };
+    Some(match tool {
+        "prettier" if has(args, &["--write", "-w"]) => with_files("rasp fmt", paths, files),
+        "prettier" if has(args, &["--check", "-c", "--list-different", "-l"]) => {
+            with_files("rasp fmt --check", paths, files)
         }
-        "eslint" | "oxlint" => {
-            let base = if has(args, &["--fix"]) {
-                "rasp lint --fix"
-            } else {
-                "rasp lint"
-            };
-            Mapped::Command(with_files(base, args, files))
-        }
+        "eslint" | "oxlint" => with_files(
+            writes(&["--fix"], "rasp lint", "rasp lint --fix"),
+            paths,
+            files,
+        ),
         "biome" => {
-            let (sub, rest) = args
-                .split_first()
-                .map_or(("check", &[][..]), |(s, r)| (*s, r));
-            let applies = has(rest, &["--write", "--apply", "--apply-unsafe", "--fix"]);
-            let lint_cmd = if applies {
-                "rasp lint --fix"
-            } else {
-                "rasp lint"
-            };
-            let fmt_cmd = if applies {
-                "rasp fmt"
-            } else {
-                "rasp fmt --check"
-            };
-            Mapped::Command(match sub {
-                "format" => with_files(fmt_cmd, rest, files),
-                "lint" => with_files(lint_cmd, rest, files),
-                _ => format!(
-                    "{} && {}",
-                    with_files(lint_cmd, rest, files),
-                    with_files(fmt_cmd, rest, files)
+            let flags = ["--write", "--apply", "--apply-unsafe", "--fix"];
+            let mut lints = writes(&flags, "rasp lint", "rasp lint --fix").to_owned();
+            let mut formats = writes(&flags, "rasp fmt --check", "rasp fmt").to_owned();
+            let is_staged = has(args, &["--staged"]);
+            if is_staged {
+                lints.push_str(" --staged");
+                formats.push_str(" --staged");
+            }
+            let files = if is_staged { "" } else { files };
+            let lints = with_files(&lints, inner, files);
+            let formats = with_files(&formats, inner, files);
+            match *paths.first()? {
+                "format" => formats,
+                "lint" => lints,
+                "check" | "ci" => format!("{lints} && {formats}"),
+                _ => return None,
+            }
+        }
+        "ruff" => match *paths.first()? {
+            "format" => with_files(
+                writes(&["--check", "--diff"], "rasp fmt", "rasp fmt --check"),
+                inner,
+                files,
+            ),
+            "check" if !has(args, &["--diff"]) => with_files(
+                writes(&["--fix"], "rasp lint", "rasp lint --fix"),
+                inner,
+                files,
+            ),
+            _ => return None,
+        },
+        "black" => with_files(
+            writes(&["--check"], "rasp fmt", "rasp fmt --check"),
+            paths,
+            files,
+        ),
+        "isort" if !has(args, &["--diff"]) || has(args, &["--check-only", "--check", "-c"]) => {
+            with_files(
+                writes(
+                    &["--check-only", "--check", "-c"],
+                    "rasp lint --fix --select I",
+                    "rasp lint --select I",
                 ),
-            })
+                paths,
+                files,
+            )
         }
-        "ruff" => {
-            let (sub, rest) = match args.split_first() {
-                Some((sub, rest)) if !sub.starts_with('-') => (*sub, rest),
-                _ => ("check", args),
-            };
-            let check = has(rest, &["--check", "--diff"]);
-            Mapped::Command(match sub {
-                "format" if check => with_files("rasp fmt --check", rest, files),
-                "format" => with_files("rasp fmt", rest, files),
-                _ if has(rest, &["--fix"]) => with_files("rasp lint --fix", rest, files),
-                _ => with_files("rasp lint", rest, files),
-            })
-        }
-        "black" => Mapped::Command(with_files(
-            if has(args, &["--check"]) {
-                "rasp fmt --check"
-            } else {
-                "rasp fmt"
-            },
-            args,
-            files,
-        )),
-        "isort" => Mapped::Command(with_files(
-            if has(args, &["--check-only", "--check", "-c", "--diff"]) {
-                "rasp lint --select I"
-            } else {
-                "rasp lint --fix --select I"
-            },
-            args,
-            files,
-        )),
         "flake8" | "pylint" | "shellcheck" | "hadolint" | "actionlint" => {
-            Mapped::Command(with_files("rasp lint", args, files))
+            with_files("rasp lint", paths, files)
         }
-        "typos" | "codespell" | "cspell" => Mapped::Command(with_files("rasp spell", args, files)),
-        _ => Mapped::Unknown,
+        "cspell" if paths.first() == Some(&"lint") => with_files("rasp spell", inner, files),
+        "typos" | "codespell" | "cspell" => with_files(
+            writes(&["-w", "--write-changes"], "rasp spell", "rasp spell --fix"),
+            paths,
+            files,
+        ),
+        _ => return None,
+    })
+}
+
+fn note_dropped(migration: &mut Migration, line: &str) {
+    let tokens: Vec<&str> = line.split_whitespace().collect();
+    note_dropped_words(migration, &tokens);
+}
+
+fn note_dropped_words(migration: &mut Migration, tokens: &[&str]) {
+    let Some((tool, args)) = strip_runner(tokens).split_first() else {
+        return;
+    };
+    let name = tool.rsplit('/').next().unwrap_or(tool);
+    let is_quiet = |arg: &str| {
+        matches!(
+            arg,
+            "--allow-empty" | "--edit" | "--env" | "--quiet" | "-E" | "-e" | "-q"
+        )
+    };
+    let dropped = arguments::split(name, args).map_or_else(
+        || {
+            args.iter()
+                .filter(|arg| arg.starts_with('-') && !is_quiet(arg))
+                .map(|arg| (*arg).to_owned())
+                .collect()
+        },
+        |found| found.dropped,
+    );
+    for option in dropped {
+        migration.note(format!(
+            "`{option}` of {name} was dropped; set the same in rasp.toml, or check that you do not need it"
+        ));
     }
 }
 
+fn is_broken_link(path: &Path) -> bool {
+    path.is_symlink()
+        && path
+            .metadata()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 fn read(path: &Path) -> Result<Option<String>> {
+    if is_broken_link(path) {
+        bail!(
+            "cannot read {}: it is a broken link; fix or remove it",
+            path.display()
+        );
+    }
     match crate::engine::read_text(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -261,92 +351,302 @@ fn lint_staged_config(top: &Path, migration: &mut Migration) -> Result<Option<(J
         "lint-staged.config.ts",
     ] {
         if top.join(name).exists() {
-            migration.notes.push(format!(
-                "{name} is JavaScript, which cannot be read statically; port its tasks by hand"
+            migration.note(format!(
+                "{name} is JavaScript, which cannot be read statically, so the hook still runs lint-staged; port its tasks by hand"
             ));
+            return Ok(None);
         }
     }
+    migration.note(
+        "lint-staged has no config in the top folder, so the hook still runs lint-staged"
+            .to_owned(),
+    );
     Ok(None)
 }
 
-fn lint_staged(top: &Path, migration: &mut Migration, hook: &str) -> Result<()> {
+fn plain_globs(glob: &str) -> Option<Vec<String>> {
+    static GROUP: std::sync::LazyLock<Option<Regex>> =
+        std::sync::LazyLock::new(|| Regex::new(r"([?@])\(([^()]*)\)").ok());
+    let lone_star = glob
+        .split('/')
+        .rev()
+        .skip(1)
+        .any(|step| step != "**" && step.contains('*'))
+        || (glob.contains('/')
+            && !glob.contains("**/")
+            && glob
+                .rsplit('/')
+                .next()
+                .is_some_and(|name| name.contains('*')));
+    if lone_star || glob.starts_with('!') {
+        return None;
+    }
+    let mut globs = vec![glob.to_owned()];
+    while let Some(one) = globs.iter().find(|glob| glob.contains('(')).cloned() {
+        let found = GROUP.as_ref()?.captures(&one)?;
+        let (all, kind, inner) = (found.get(0)?, found.get(1)?, found.get(2)?);
+        let names = inner.as_str().split('|');
+        let empty = (kind.as_str() == "?").then_some("");
+        let (before, after) = (one.get(..all.start())?, one.get(all.end()..)?);
+        let more: Vec<String> = names
+            .chain(empty)
+            .map(|name| format!("{before}{name}{after}"))
+            .collect();
+        globs.retain(|glob| *glob != one);
+        globs.extend(more);
+    }
+    Some(globs)
+}
+
+fn nested_lint_staged(top: &Path) -> Option<String> {
+    let files = git::paths(
+        top,
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
+    )
+    .ok()?;
+    files.into_iter().find(|path| {
+        let Some((_, name)) = path.rsplit_once('/') else {
+            return false;
+        };
+        name.starts_with(".lintstagedrc")
+            || name.starts_with("lint-staged.config.")
+            || (name == "package.json"
+                && crate::engine::read_text(top.join(path)).is_ok_and(|text| {
+                    text.contains("\"lint-staged\":")
+                        && serde_json::from_str::<Json>(&text)
+                            .is_ok_and(|package| package.get("lint-staged").is_some())
+                }))
+    })
+}
+
+fn lint_staged(top: &Path, migration: &mut Migration, hook: &str) -> Result<bool> {
     let Some((config, source)) = lint_staged_config(top, migration)? else {
-        migration
-            .notes
-            .push("lint-staged is called but no lint-staged config was found".to_owned());
-        return Ok(());
+        return Ok(false);
     };
     let Some(map) = config.as_object() else {
-        migration
-            .notes
-            .push("the lint-staged config is not an object of glob to commands".to_owned());
-        return Ok(());
+        migration.note(
+            "the lint-staged config is not an object of glob to commands, so the hook still runs lint-staged".to_owned(),
+        );
+        return Ok(false);
     };
-    for (glob, tasks) in map {
-        let tasks: Vec<&str> = match tasks {
-            Json::String(task) => vec![task.as_str()],
-            Json::Array(items) => items.iter().filter_map(Json::as_str).collect(),
-            _ => {
-                migration.notes.push(format!(
-                    "lint-staged task for `{glob}` is not a command string; port it by hand"
-                ));
-                continue;
-            }
+    if let Some(other) = nested_lint_staged(top) {
+        migration.note(format!(
+            "{other} has lint-staged rules of its own for its folder, so the hook still runs lint-staged; port them by hand"
+        ));
+        return Ok(false);
+    }
+    let mut commands = Vec::new();
+    for (pattern, tasks) in map {
+        let tasks: Option<Vec<&str>> = match tasks {
+            Json::String(task) => Some(vec![task.as_str()]),
+            Json::Array(items) => items.iter().map(Json::as_str).collect(),
+            _ => None,
         };
-        if glob.contains("!(") || glob.contains("+(") || glob.contains("@(") {
-            migration.notes.push(format!(
-                "lint-staged glob `{glob}` uses extglob syntax, which rasp globs do not support"
+        let (Some(tasks), Some(glob)) = (tasks, plain_globs(pattern)) else {
+            migration.note(format!(
+                "lint-staged entry `{pattern}` has a glob or a task that rasp cannot express, so the hook still runs lint-staged; port it by hand"
             ));
-        }
-        for task in tasks {
-            let run = match map_tool(task, "{staged_files}") {
-                Mapped::Command(run) => run,
-                _ => format!("{task} {{staged_files}}"),
-            };
-            migration.command(
-                hook,
-                HookCommand {
-                    run,
-                    glob: vec![glob.clone()],
-                    ..HookCommand::default()
-                },
-            );
-        }
+            return Ok(false);
+        };
+        commands.extend(tasks.into_iter().map(|task| (glob.clone(), task)));
+    }
+    for (glob, task) in commands {
+        let run = match map_tool(task, "{staged_files}") {
+            Mapped::Command(run) => {
+                note_dropped(migration, task);
+                run
+            }
+            _ => format!("{task} {{staged_files}}"),
+        };
+        migration.command(
+            hook,
+            HookCommand {
+                run,
+                glob,
+                ..HookCommand::default()
+            },
+        );
     }
     migration.hook(hook).stage_fixed = Some(true);
     migration.imported.push("lint-staged".to_owned());
     migration.sources.push(source);
-    Ok(())
+    Ok(true)
 }
 
 fn shell_line(top: &Path, migration: &mut Migration, hook: &str, line: &str) -> Result<()> {
     for part in line.split("&&").map(str::trim).filter(|p| !p.is_empty()) {
-        match map_tool(part, "") {
-            Mapped::LintStaged => lint_staged(top, migration, hook)?,
-            Mapped::Conventional => migration.conventional(hook),
-            Mapped::Command(run) => migration.command(
-                hook,
-                HookCommand {
-                    run,
-                    ..HookCommand::default()
-                },
-            ),
-            Mapped::Unknown => migration.command(
-                hook,
-                HookCommand {
-                    run: part.to_owned(),
-                    ..HookCommand::default()
-                },
-            ),
-        }
+        let has_place = part.split_whitespace().any(|word| {
+            ["--config", "-c", "--cwd"].contains(&word)
+                || word.starts_with("--config=")
+                || word.starts_with("--cwd=")
+        });
+        let run = match map_tool(part, "") {
+            Mapped::LintStaged if !has_place => {
+                if lint_staged(top, migration, hook)? {
+                    note_dropped(migration, part);
+                    continue;
+                }
+                part.to_owned()
+            }
+            Mapped::Conventional if hook == "commit-msg" => {
+                note_dropped(migration, part);
+                migration.conventional(top, hook);
+                continue;
+            }
+            Mapped::Command(run) => {
+                note_dropped(migration, part);
+                run
+            }
+            _ => part.to_owned(),
+        };
+        migration.command(
+            hook,
+            HookCommand {
+                run,
+                ..HookCommand::default()
+            },
+        );
     }
     Ok(())
 }
 
-const COMPOUND: &[&str] = &[
-    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
-    "function", "{", "}",
+const STATEFUL: &[&str] = &[
+    ".", "[", "[[", "alias", "case", "cd", "do", "done", "elif", "else", "esac", "eval", "exec",
+    "exit", "export", "fi", "for", "function", "if", "nvm", "popd", "pushd", "read", "return",
+    "set", "shift", "source", "test", "then", "trap", "ulimit", "umask", "unset", "until", "wait",
+    "while", "{", "}",
 ];
+
+fn stands_alone(line: &str) -> bool {
+    let parts: Vec<&str> = line.split("&&").map(str::trim).collect();
+    let is_open =
+        line.ends_with(['\\', '|', '&']) || line.contains([';', '\n']) || line.contains("<<");
+    !is_open
+        && (parts.len() == 1 || !line.contains("||"))
+        && parts.iter().all(|part| {
+            let count = |char: char| part.matches(char).count();
+            let mut words = part.split_whitespace();
+            let first = words.next().unwrap_or_default();
+            let sets = first.contains('=') && (first.contains("$(") || words.next().is_none());
+            ['"', '\'', '`'].iter().all(|quote| count(*quote) % 2 == 0)
+                && count('(') == count(')')
+                && !sets
+                && !first.ends_with("()")
+                && !STATEFUL.contains(&first)
+        })
+}
+
+fn plain_script(text: &str, name: Option<&str>) -> String {
+    let mut quote = None;
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut before = '\n';
+    while let Some(char) = rest.chars().next() {
+        let mut taken = char.len_utf8();
+        let own_name = ["$0", "${0}"].into_iter().find(|own| rest.starts_with(own));
+        match (quote, char) {
+            (None, '#') if before.is_whitespace() => {
+                taken = rest.find('\n').unwrap_or(rest.len());
+            }
+            (None | Some('"'), '\\') => {
+                taken += rest.chars().nth(1).map_or(0, char::len_utf8);
+            }
+            (None | Some('"'), '$') if let (Some(own), Some(name)) = (own_name, name) => {
+                out.push_str(name);
+                rest = rest.get(own.len()..).unwrap_or_default();
+                before = '0';
+                continue;
+            }
+            (None, '"' | '\'') => quote = Some(char),
+            (Some(open), char) if open == char => quote = None,
+            _ => {}
+        }
+        let (piece, after) = rest.split_at_checked(taken).unwrap_or((rest, ""));
+        out.push_str(piece);
+        let mut next = after.chars();
+        let is_number = next.next().is_some_and(|c| c.is_ascii_digit()) && next.next() == Some('}');
+        if piece == "{" && is_number && before != '$' {
+            out.push_str(if quote == Some('\'') { "''" } else { "\"\"" });
+        }
+        before = piece.chars().next_back().unwrap_or(char);
+        rest = after;
+    }
+    out
+}
+
+fn shell_script(
+    top: &Path,
+    migration: &mut Migration,
+    hook: &str,
+    (origin, stops): (&str, &str),
+    text: &str,
+) -> Result<()> {
+    let own = format!(".husky/{hook}");
+    let plain = plain_script(text, (origin == "husky").then_some(own.as_str()));
+    if text.contains("<<") && plain != text {
+        migration.note(format!(
+            "{origin} {hook} has a heredoc and text such as `$0` or `{{1}}`, which rasp hooks also use; check that it does the same"
+        ));
+    }
+    let text = plain;
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.contains("husky.sh") && !line.starts_with("#!"))
+        .collect();
+    let script = kept.join("\n").trim().to_owned();
+    let lines: Vec<&str> = script
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    if ["HUSKY_GIT_STDIN", "HUSKY_GIT_PARAMS"]
+        .iter()
+        .any(|name| script.contains(name))
+    {
+        migration.note(format!(
+            "{origin} {hook} uses a `HUSKY_GIT_` variable, which rasp does not set; read `$1` or the standard input there"
+        ));
+    }
+    let decides = |line: &str| {
+        line.starts_with("! ")
+            || ["&&", "|| exit", "|| return"]
+                .iter()
+                .any(|word| line.contains(word))
+    };
+    let is_guard = |(at, line): (usize, &&str)| at + 1 < lines.len() && decides(line);
+    let has_guard = lines.iter().enumerate().any(is_guard);
+    if !has_guard && lines.iter().all(|line| stands_alone(line)) {
+        for line in lines {
+            shell_line(top, migration, hook, line)?;
+        }
+        return Ok(());
+    }
+    if script.contains("${0") || (origin != "husky" && script.contains("$0")) {
+        migration.notes.push(format!(
+            "{origin} {hook} uses `$0`, which is the name of the hook in rasp and not the path of the script; check that line"
+        ));
+    }
+    let stops = if lines.len() > 1 || script.contains(';') {
+        stops
+    } else {
+        ""
+    };
+    migration.command(
+        hook,
+        HookCommand {
+            name: Some(format!("{origin} {hook}")),
+            run: format!("{stops}{script}"),
+            ..HookCommand::default()
+        },
+    );
+    Ok(())
+}
 
 fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
     let dir = top.join(".husky");
@@ -359,38 +659,11 @@ fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
             continue;
         };
         found = true;
-        let lines: Vec<&str> = text
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .filter(|line| !line.contains("husky.sh"))
-            .collect();
-        let compound = lines.iter().any(|line| {
-            line.ends_with('\\')
-                || line.contains("<<")
-                || line
-                    .split_whitespace()
-                    .next()
-                    .is_some_and(|word| COMPOUND.contains(&word) || word.ends_with("()"))
-        });
-        if compound {
-            migration.command(
-                name,
-                HookCommand {
-                    name: Some(format!("husky {name}")),
-                    run: lines.join("\n"),
-                    ..HookCommand::default()
-                },
-            );
-            continue;
-        }
-        for line in lines {
-            shell_line(top, migration, name, line)?;
-        }
+        shell_script(top, migration, name, ("husky", "set -e\n"), &text)?;
     }
     if found {
         migration.imported.push(".husky".to_owned());
-        migration.sources.push(Source::Path(dir));
+        husky_files(dir, migration)?;
         if git::config(top, "core.hooksPath")
             .is_some_and(|p| p.trim_start_matches("./").starts_with(".husky"))
         {
@@ -402,11 +675,132 @@ fn husky(top: &Path, migration: &mut Migration) -> Result<()> {
                     .and_then(Json::as_str)
                     .map(str::to_owned)
             })
-            .is_some_and(|prepare| prepare.trim().starts_with("husky"))
+            .is_some_and(|prepare| without_husky(&prepare) != prepare)
         {
             migration.sources.push(Source::PrepareScript);
         }
+        note_installers(top, migration)?;
     }
+    Ok(())
+}
+
+fn note_installers(top: &Path, migration: &mut Migration) -> Result<()> {
+    let package = package_json(top)?;
+    let scripts = package
+        .as_ref()
+        .and_then(|package| package.get("scripts")?.as_object());
+    for (name, script) in scripts.into_iter().flatten() {
+        let script = script.as_str().unwrap_or_default();
+        let left = if name == "prepare" {
+            without_husky(script)
+        } else {
+            script.to_owned()
+        };
+        if left.contains("husky") {
+            migration.note(format!(
+                "the `{name}` script in package.json still runs husky, which takes the hooks away from rasp; remove husky from it"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn without_husky(prepare: &str) -> String {
+    let is_husky = |part: &&str| part.split_whitespace().next() == Some("husky");
+    let whole = prepare.trim();
+    let (whole, end) = whole
+        .strip_suffix("|| true")
+        .map_or((whole, ""), |whole| (whole, " || true"));
+    if whole.contains(['|', ';']) {
+        return prepare.to_owned();
+    }
+    let parts: Vec<&str> = whole.split("&&").map(str::trim).collect();
+    if !parts.iter().any(is_husky) || parts.iter().any(|part| part.starts_with("cd ")) {
+        return prepare.to_owned();
+    }
+    let rest: Vec<&str> = parts.into_iter().filter(|part| !is_husky(part)).collect();
+    if rest.is_empty() {
+        return String::new();
+    }
+    format!("{}{end}", rest.join(" && "))
+}
+
+fn old_husky(top: &Path, migration: &mut Migration) -> Result<()> {
+    let mut config = package_json(top)?
+        .and_then(|package| package.get("husky").cloned())
+        .map(|value| (value, Source::PackageKey("husky")));
+    for name in [".huskyrc", ".huskyrc.json", ".huskyrc.yaml", ".huskyrc.yml"] {
+        let path = top.join(name);
+        if config.is_none()
+            && let Some(text) = read(&path)?
+        {
+            let value =
+                serde_yaml_ng::from_str(&text).with_context(|| format!("invalid {name}"))?;
+            config = Some((value, Source::Path(path)));
+        }
+    }
+    for name in [".huskyrc.js", "husky.config.js"] {
+        if top.join(name).exists() {
+            migration.note(format!(
+                "{name} is JavaScript, which cannot be read statically; port its hooks by hand"
+            ));
+        }
+    }
+    let Some((config, source)) = config else {
+        return Ok(());
+    };
+    if migration.imported.iter().any(|name| name == ".husky") {
+        migration.note(
+            "the hooks in package.json or .huskyrc are from husky 4 and were not imported, because husky reads only .husky when that folder exists; delete them".to_owned(),
+        );
+        return Ok(());
+    }
+    let Some(hooks) = config.get("hooks").and_then(Json::as_object) else {
+        return Ok(());
+    };
+    for (hook, script) in hooks {
+        let Some(script) = script
+            .as_str()
+            .filter(|_| GIT_HOOKS.contains(&hook.as_str()))
+        else {
+            migration.note(format!(
+                "husky entry `{hook}` is not a git hook with a command"
+            ));
+            continue;
+        };
+        let script = script.replace("$HUSKY_GIT_PARAMS", "$*");
+        shell_script(top, migration, hook, ("husky", ""), &script)?;
+    }
+    migration.imported.push("husky".to_owned());
+    migration.sources.push(source);
+    Ok(())
+}
+
+fn husky_files(dir: PathBuf, migration: &mut Migration) -> Result<()> {
+    let mut hooks = Vec::new();
+    let mut others = Vec::new();
+    for entry in std::fs::read_dir(&dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if GIT_HOOKS.contains(&name.as_str()) || name == "husky.sh" {
+            hooks.push(entry.path());
+        } else if name != "_" && name != ".gitignore" {
+            others.push(name);
+        }
+    }
+    if others.is_empty() {
+        migration.sources.push(Source::Path(dir));
+        return Ok(());
+    }
+    others.sort();
+    hooks.sort();
+    migration.notes.push(format!(
+        ".husky also holds {}; that stays, because a hook may use it",
+        others.join(", ")
+    ));
+    migration
+        .sources
+        .extend(hooks.into_iter().map(Source::Path));
     Ok(())
 }
 
@@ -456,9 +850,7 @@ fn simple_git_hooks(top: &Path, migration: &mut Migration) -> Result<()> {
                 .push(format!("simple-git-hooks entry `{hook}` is not a git hook"));
             continue;
         }
-        for line in command.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            shell_line(top, migration, hook, line)?;
-        }
+        shell_script(top, migration, hook, ("simple-git-hooks", ""), command)?;
     }
     migration.imported.push("simple-git-hooks".to_owned());
     migration.sources.push(source);
@@ -488,14 +880,119 @@ fn yaml_list(value: &Yaml, key: &str) -> Vec<String> {
     }
 }
 
-fn lefthook_run(run: &str) -> String {
-    match map_tool(run, "{files}") {
-        Mapped::Command(mapped) => mapped,
-        _ => run.to_owned(),
+const LEFTHOOK_COMMAND: &[&str] = &[
+    "description",
+    "env",
+    "exclude",
+    "follow",
+    "glob",
+    "name",
+    "priority",
+    "root",
+    "run",
+    "runner",
+    "script",
+    "skip",
+    "stage_fixed",
+];
+const LEFTHOOK_HOOK: &[&str] = &["commands", "follow", "jobs", "parallel", "piped", "scripts"];
+const LEFTHOOK_TOP: &[&str] = &[
+    "$schema",
+    "assert_lefthook_installed",
+    "colors",
+    "min_version",
+    "no_auto_install",
+    "no_tty",
+    "output",
+    "skip_output",
+    "source_dir",
+];
+
+fn lefthook_run(migration: &mut Migration, run: &str) -> String {
+    if run.contains("<<") {
+        return run.to_owned();
+    }
+    let lines: Vec<String> = run
+        .lines()
+        .map(|line| lefthook_line(migration, line))
+        .collect();
+    lines.join("\n")
+}
+
+fn lefthook_line(migration: &mut Migration, line: &str) -> String {
+    if !stands_alone(line.trim()) {
+        return line.to_owned();
+    }
+    let parts: Vec<String> = line
+        .split("&&")
+        .map(|part| match map_tool(part, "") {
+            Mapped::Command(mapped) => {
+                note_dropped(migration, part);
+                mapped
+            }
+            _ => part.trim().to_owned(),
+        })
+        .collect();
+    parts.join(" && ")
+}
+
+fn note_unknown_keys(migration: &mut Migration, place: &str, spec: &Yaml, known: &[&str]) {
+    let keys = spec
+        .as_mapping()
+        .into_iter()
+        .flat_map(|map| map.keys())
+        .filter_map(Yaml::as_str);
+    for key in keys.filter(|key| !known.contains(key)) {
+        migration.notes.push(format!(
+            "`{key}` of lefthook {place} was dropped; port it by hand"
+        ));
     }
 }
 
+fn looks_like_regex(pattern: &str) -> bool {
+    Regex::new(pattern).is_ok()
+        && (pattern.contains(['^', '$', '(', '|', '\\'])
+            || !pattern.contains('*')
+            || pattern.contains(".*"))
+}
+
+fn lefthook_script(top: &Path, migration: &mut Migration, spec: &Yaml, file: &str) -> String {
+    if let Some(runner) = yaml_str(spec, "runner") {
+        return format!("{runner} {file} {{0}}");
+    }
+    let is_apart = Path::new(file).is_absolute();
+    if !is_executable(&top.join(file)) {
+        migration.note(format!(
+            "{file} has no `runner` and is not executable; run `chmod +x {file}`"
+        ));
+    }
+    let start = if is_apart { "" } else { "./" };
+    format!("{start}{} {{0}}", file.trim_start_matches("./"))
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    path.metadata()
+        .is_ok_and(|file| file.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    path.exists()
+}
+
+fn natural_order(name: &str) -> (u64, String) {
+    let digits = name.len()
+        - name
+            .trim_start_matches(|char: char| char.is_ascii_digit())
+            .len();
+    let number = name.get(..digits).and_then(|number| number.parse().ok());
+    (number.unwrap_or(u64::MAX), name.to_owned())
+}
+
 fn lefthook_command(
+    top: &Path,
     migration: &mut Migration,
     hook: &str,
     name: Option<String>,
@@ -503,14 +1000,15 @@ fn lefthook_command(
     script_dir: &str,
 ) {
     let run = if let Some(run) = yaml_str(spec, "run") {
-        if matches!(map_tool(&run, ""), Mapped::Conventional) {
-            migration.conventional(hook);
+        if hook == "commit-msg" && matches!(map_tool(&run, ""), Mapped::Conventional) {
+            note_dropped(migration, &run);
+            migration.conventional(top, hook);
             return;
         }
-        lefthook_run(&run)
+        lefthook_run(migration, &run)
     } else if let Some(script) = yaml_str(spec, "script") {
-        let runner = yaml_str(spec, "runner").unwrap_or_else(|| "sh".to_owned());
-        format!("{runner} {script_dir}/{hook}/{script} {{0}}")
+        let file = format!("{script_dir}/{hook}/{script}");
+        lefthook_script(top, migration, spec, &file)
     } else {
         migration.notes.push(format!(
             "lefthook {hook} job {} has no run or script; groups need porting by hand",
@@ -518,6 +1016,10 @@ fn lefthook_command(
         ));
         return;
     };
+    let place = name
+        .as_deref()
+        .map_or_else(|| hook.to_owned(), |name| format!("{hook} `{name}`"));
+    note_unknown_keys(migration, &place, spec, LEFTHOOK_COMMAND);
     let mut command = HookCommand {
         name,
         run,
@@ -526,14 +1028,23 @@ fn lefthook_command(
         ..HookCommand::default()
     };
     match spec.get("exclude") {
-        Some(Yaml::String(regex)) => command.exclude_regex = Some(regex.clone()),
+        Some(Yaml::String(regex)) if looks_like_regex(regex) => {
+            command.exclude_regex = Some(regex.clone());
+        }
+        Some(Yaml::String(glob)) => command.exclude = vec![glob.clone()],
         Some(Yaml::Sequence(_)) => command.exclude = yaml_list(spec, "exclude"),
         _ => {}
     }
     if let Some(Yaml::Mapping(env)) = spec.get("env") {
         for (key, value) in env {
-            if let (Some(key), Some(value)) = (key.as_str(), value.as_str()) {
-                drop(command.env.insert(key.to_owned(), value.to_owned()));
+            let value = match value {
+                Yaml::String(value) => value.clone(),
+                Yaml::Number(value) => value.to_string(),
+                Yaml::Bool(value) => value.to_string(),
+                _ => continue,
+            };
+            if let Some(key) = key.as_str() {
+                drop(command.env.insert(key.to_owned(), value));
             }
         }
     }
@@ -583,6 +1094,35 @@ fn lefthook_skip_list(migration: &mut Migration, names: &[String]) -> Option<Ski
     (!when.is_empty()).then_some(Skip::When(when))
 }
 
+fn lefthook_scripts(
+    top: &Path,
+    migration: &mut Migration,
+    hook: &str,
+    scripts: &serde_yaml_ng::Mapping,
+    script_dir: &str,
+) {
+    for (file, spec) in scripts {
+        let Some(file) = file.as_str() else { continue };
+        note_unknown_keys(
+            migration,
+            &format!("{hook} `{file}`"),
+            spec,
+            &["runner", "skip"],
+        );
+        let path = format!("{script_dir}/{hook}/{file}");
+        let mut command = HookCommand {
+            name: Some(file.to_owned()),
+            run: lefthook_script(top, migration, spec, &path),
+            ..HookCommand::default()
+        };
+        command.skip = lefthook_skip(migration, spec);
+        migration.command(hook, command);
+    }
+    migration.notes.push(format!(
+        "lefthook scripts still live in {script_dir}/{hook}; keep that directory"
+    ));
+}
+
 fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
     let names = [
         "lefthook.yml",
@@ -592,11 +1132,25 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
         ".config/lefthook.yml",
         ".config/lefthook.yaml",
     ];
-    let Some((path, text)) = names
-        .iter()
-        .map(|name| top.join(name))
-        .find_map(|path| read(&path).ok().flatten().map(|text| (path, text)))
-    else {
+    let mut found = None;
+    for path in names.iter().map(|name| top.join(name)) {
+        if let Some(text) = read(&path)? {
+            found = Some((path, text));
+            break;
+        }
+    }
+    let Some((path, text)) = found else {
+        let others = [
+            "lefthook.toml",
+            ".lefthook.toml",
+            "lefthook.json",
+            ".lefthook.json",
+        ];
+        for name in others.iter().filter(|name| top.join(name).exists()) {
+            migration.notes.push(format!(
+                "{name} was not imported; only YAML configs of lefthook are, so port it by hand"
+            ));
+        }
         return Ok(());
     };
     let doc: Yaml =
@@ -611,8 +1165,14 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
     for (key, spec) in map {
         let Some(hook) = key.as_str() else { continue };
         if !GIT_HOOKS.contains(&hook) {
+            if !LEFTHOOK_TOP.contains(&hook) {
+                migration.notes.push(format!(
+                    "`{hook}` of the lefthook config was dropped; port it by hand"
+                ));
+            }
             continue;
         }
+        note_unknown_keys(migration, hook, spec, LEFTHOOK_HOOK);
         let parallel = matches!(spec.get("parallel"), Some(Yaml::Bool(true)));
         let piped = matches!(spec.get("piped"), Some(Yaml::Bool(true)));
         {
@@ -620,6 +1180,9 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
             entry.parallel = parallel;
             if parallel || !piped {
                 entry.fail_fast = Some(piped);
+            }
+            if hook == "pre-commit" && entry.stage_fixed.is_none() {
+                entry.stage_fixed = Some(false);
             }
         }
         if let Some(Yaml::Mapping(commands)) = spec.get("commands") {
@@ -630,31 +1193,22 @@ fn lefthook(top: &Path, migration: &mut Migration) -> Result<()> {
                     name.as_str().map(|n| (priority, n.to_owned(), spec))
                 })
                 .collect();
-            ordered.sort_by_key(|(priority, _, _)| priority.unwrap_or(i64::MAX));
+            ordered.sort_by_cached_key(|(priority, name, _)| {
+                let priority = priority.filter(|priority| *priority != 0);
+                (priority.unwrap_or(i64::MAX), natural_order(name))
+            });
             for (_, name, spec) in ordered {
-                lefthook_command(migration, hook, Some(name), spec, &script_dir);
+                lefthook_command(top, migration, hook, Some(name), spec, &script_dir);
             }
         }
         if let Some(Yaml::Sequence(jobs)) = spec.get("jobs") {
             for job in jobs {
-                lefthook_command(migration, hook, yaml_str(job, "name"), job, &script_dir);
+                let name = yaml_str(job, "name");
+                lefthook_command(top, migration, hook, name, job, &script_dir);
             }
         }
         if let Some(Yaml::Mapping(scripts)) = spec.get("scripts") {
-            for (file, spec) in scripts {
-                let Some(file) = file.as_str() else { continue };
-                let runner = yaml_str(spec, "runner").unwrap_or_else(|| "sh".to_owned());
-                let mut command = HookCommand {
-                    name: Some(file.to_owned()),
-                    run: format!("{runner} {script_dir}/{hook}/{file} {{0}}"),
-                    ..HookCommand::default()
-                };
-                command.skip = lefthook_skip(migration, spec);
-                migration.command(hook, command);
-            }
-            migration.notes.push(format!(
-                "lefthook scripts still live in {script_dir}/{hook}; keep that directory"
-            ));
+            lefthook_scripts(top, migration, hook, scripts, &script_dir);
         }
     }
     migration.imported.push(
@@ -938,7 +1492,7 @@ fn known_pre_commit(id: &str, args: &[String]) -> Option<Mapped> {
     }
     let joined = words
         .into_iter()
-        .filter(|word| word.starts_with('-'))
+        .filter(|word| word.starts_with('-') && *word != "--profile")
         .collect::<Vec<_>>()
         .join(" ");
     let line = |tool: &str| format!("{tool} {joined}");
@@ -1109,7 +1663,8 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                 local_entry(spec, &id, &args, pass_filenames).map(Mapped::Command)
             } else {
                 known_pre_commit(&id, &args).filter(|mapped| {
-                    !runs_another_tool(spec)
+                    *mapped != Mapped::Unknown
+                        && !runs_another_tool(spec)
                         && (*mapped == Mapped::Conventional || !adds_to_the_tool(spec, &id))
                 })
             };
@@ -1121,7 +1676,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                     continue;
                 };
                 if mapped == Some(Mapped::Conventional) {
-                    migration.conventional(hook);
+                    migration.conventional(top, hook);
                     continue;
                 }
                 let kept = Kept {
@@ -1332,6 +1887,7 @@ fn pre_commit_scripts_installed(top: &Path) -> bool {
 pub(crate) fn collect(top: &Path) -> Result<Migration> {
     let mut migration = Migration::default();
     husky(top, &mut migration)?;
+    old_husky(top, &mut migration)?;
     lefthook(top, &mut migration)?;
     pre_commit(top, &mut migration)?;
     simple_git_hooks(top, &mut migration)?;
@@ -1339,7 +1895,7 @@ pub(crate) fn collect(top: &Path) -> Result<Migration> {
         && migration.hooks.is_empty()
         && lint_staged_config(top, &mut Migration::default())?.is_some()
     {
-        lint_staged(top, &mut migration, "pre-commit")?;
+        _ = lint_staged(top, &mut migration, "pre-commit")?;
     }
     for hook in migration.hooks.values_mut() {
         if hook.stage_fixed == Some(true) {
@@ -1516,9 +2072,19 @@ fn forget(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Resu
         }
         if prepare
             && let Some(scripts) = map.get_mut("scripts").and_then(Json::as_object_mut)
-            && scripts.shift_remove("prepare").is_some()
+            && let Some(script) = scripts.get("prepare").and_then(Json::as_str)
         {
-            writeln!(out, "removed the husky `prepare` script from package.json")?;
+            let rest = without_husky(script);
+            if rest.is_empty() {
+                drop(scripts.shift_remove("prepare"));
+                writeln!(out, "removed the husky `prepare` script from package.json")?;
+            } else {
+                writeln!(
+                    out,
+                    "removed husky from the `prepare` script in package.json"
+                )?;
+                drop(scripts.insert("prepare".to_owned(), Json::String(rest)));
+            }
         }
     }
     crate::engine::rewrite(&path, &bytes, &serde_json::to_string_pretty(&package)?)
@@ -1702,6 +2268,29 @@ mod tests {
             "shellcheck"
         );
         assert_eq!(cmd("cargo test"), Mapped::Unknown, "other");
+        for (line, expected) in [
+            ("eslint --color src", "rasp lint src"),
+            ("codespell -q 3 src", "rasp spell src"),
+            ("typos -w", "rasp spell --fix {staged_files}"),
+            ("shellcheck -P lib a.sh", "rasp lint a.sh"),
+            ("oxlint --deny correctness", "rasp lint {staged_files}"),
+            ("prettier --write --list-different src", "rasp fmt src"),
+            ("biome lint --write --staged", "rasp lint --fix --staged"),
+            (
+                "biome ci",
+                "rasp lint {staged_files} && rasp fmt --check {staged_files}",
+            ),
+        ] {
+            assert_eq!(cmd(line), Mapped::Command(expected.to_owned()), "{line}");
+        }
+        for line in [
+            "black --diff src",
+            "prettier src",
+            "eslint --who src",
+            "ruff clean",
+        ] {
+            assert_eq!(cmd(line), Mapped::Unknown, "{line}");
+        }
         assert_eq!(
             map_tool("biome check --write", "{files}"),
             Mapped::Command("rasp lint --fix {files} && rasp fmt {files}".to_owned()),

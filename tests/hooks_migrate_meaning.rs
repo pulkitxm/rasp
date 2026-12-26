@@ -1,0 +1,355 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+struct Project {
+    root: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl Project {
+    fn rasp(&self, args: &[&str]) -> (Option<i32>, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(&self.root)
+            .env_remove("GITHUB_ACTIONS")
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .output()
+            .unwrap();
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        let said = format!("{}{}", text(&output.stdout), text(&output.stderr));
+        (output.status.code(), said)
+    }
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn with(files: &[(&str, &str)]) -> Project {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    for (name, text) in files {
+        write(&root.join(name), text);
+    }
+    git(&root, &["init", "-q"]);
+    Project { root, _dir: dir }
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let git = Command::new("git").args(args).current_dir(root).status();
+    assert!(git.unwrap().success());
+}
+
+fn migrated(files: &[(&str, &str)], args: &[&str]) -> (Project, String) {
+    let project = with(files);
+    let all: Vec<&str> = ["hooks", "migrate"].iter().chain(args).copied().collect();
+    let (code, said) = project.rasp(&all);
+    assert_eq!(code, Some(0), "{said}");
+    (project, said)
+}
+
+#[test]
+fn hooks_migrate_keeps_what_the_hooks_call() {
+    let project = with(&[
+        (".husky/pre-commit", "sh .husky/check.sh\n"),
+        (".husky/check.sh", "true\n"),
+    ]);
+    let (code, said) = project.rasp(&["hooks", "migrate", "--remove-sources"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(project.root.join(".husky/check.sh").is_file(), "{said}");
+    assert!(!project.root.join(".husky/pre-commit").exists(), "{said}");
+    assert!(said.contains("check.sh"), "{said}");
+}
+
+#[test]
+fn migrated_hooks_keep_their_meaning_and_name_what_they_lose() {
+    let project = with(&[
+        (
+            "lefthook.yml",
+            "remotes: []\npre-commit:\n  exclude_tags: [a]\n  commands:\n    lint:\n      run: \
+             npx eslint --max-warnings 0 src && npm test\n      only: main\n      env:\n        A: 1\n    \
+             show:\n      run: prettier src\n    pipe:\n      run: eslint src | tee log\n    \
+             many:\n      run: |\n        npx eslint {staged_files}\n        npx prettier --check {staged_files}\n  \
+             scripts:\n    a.sh:\n      stage_fixed: true\n",
+        ),
+        (
+            ".husky/pre-push",
+            "npx eslint --ext .js lib\nbiome migrate\n",
+        ),
+        (
+            "package.json",
+            "{ \"name\": \"a\", \"lint-staged\": { \"*.js\": \"prettier --write --tab-width 4\" } }\n",
+        ),
+    ]);
+    let (code, said) = project.rasp(&["hooks", "migrate", "--dry-run"]);
+    assert_eq!(code, Some(0), "{said}");
+    for expected in [
+        "\"rasp lint src && npm test\"",
+        "\"prettier src\"",
+        "rasp lint {staged_files}\nrasp fmt --check {staged_files}",
+        "`stage_fixed` of lefthook pre-commit `a.sh` was dropped",
+        "\"eslint src | tee log\"",
+        "\"rasp lint lib\"",
+        "\"biome migrate\"",
+        "A = \"1\"",
+        "`--max-warnings 0` of eslint was dropped",
+        "`--ext .js` of eslint was dropped",
+        "`only` of lefthook pre-commit `lint` was dropped",
+        "`exclude_tags` of lefthook pre-commit was dropped",
+        "`remotes` of the lefthook config was dropped",
+    ] {
+        assert!(said.contains(expected), "{expected}: {said}");
+    }
+    let project = with(&[("lefthook.toml", "[pre-commit]\n")]);
+    let (_, said) = project.rasp(&["hooks", "migrate", "--dry-run"]);
+    assert!(said.contains("lefthook.toml was not imported"), "{said}");
+}
+
+#[test]
+fn hooks_that_rasp_cannot_express_stay_as_they_are() {
+    let project = with(&[
+        (".husky/pre-commit", "cd web && npm test\n"),
+        (
+            ".husky/pre-push",
+            "[ -n \"$CI\" ] && exit 0\nexport NODE_ENV=test\nnpm test\n",
+        ),
+        ("package.json", "{ \"name\": \"a\" }\n"),
+    ]);
+    let (code, said) = project.rasp(&["hooks", "migrate", "--dry-run"]);
+    assert_eq!(code, Some(0), "{said}");
+    for expected in [
+        "\"cd web && npm test\"",
+        "set -e\n[ -n \"$CI\" ] && exit 0\nexport NODE_ENV=test\nnpm test",
+    ] {
+        assert!(said.contains(expected), "{expected}: {said}");
+    }
+}
+
+#[test]
+fn common_hooks_keep_what_they_do() {
+    let husky = ".husky/pre-commit";
+    for (name, text, expected) in [
+        (
+            husky,
+            "git diff --name-only | awk '{print $0}'\n".to_owned(),
+            vec!["awk '{print $0}'"],
+        ),
+        (
+            husky,
+            "# don't accept\ngrep -qE '^[A-Z]+-[0-9]{4}' \"${0}\"\n".to_owned(),
+            vec!["[0-9]{''4}", "\".husky/pre-commit\""],
+        ),
+        (
+            husky,
+            "npx lint-staged --config tools/a.json\n".to_owned(),
+            vec!["run = \"npx lint-staged --config tools/a.json\""],
+        ),
+        (
+            husky,
+            "git diff --cached --name-only | grep -q x && echo ruff\necho tests\n".to_owned(),
+            vec!["set -e\ngit diff --cached --name-only | grep -q x && echo ruff\necho tests"],
+        ),
+        (
+            husky,
+            "grep -q x a.txt || exit 0\nnpm test\n".to_owned(),
+            vec!["set -e\ngrep -q x a.txt || exit 0\nnpm test"],
+        ),
+        (
+            husky,
+            ". \"${0%/*}/common.sh\"\n".to_owned(),
+            vec!["uses `$0`"],
+        ),
+        (
+            ".huskyrc.yaml",
+            "hooks:\n  pre-push: npm test\n".to_owned(),
+            vec!["[[hooks.pre-push.commands]]\nrun = \"npm test\""],
+        ),
+        (
+            "package.json",
+            "{ \"commitlint\": { \"rules\": {} }, \"husky\": { \"hooks\": { \"commit-msg\": \"commitlint -E X\" } } }\n"
+                .to_owned(),
+            vec!["the rules of the `commitlint` key in package.json were not imported"],
+        ),
+        (
+            husky,
+            "npx eslint \"src/**/*.{js,ts}\"\nprettier --check \"**/*.md\"\n".to_owned(),
+            vec!["npx eslint \"src/**/*.{js,ts}\"", "prettier --check \"**/*.md\""],
+        ),
+        (
+            husky,
+            "npm run lint; npm test\n".to_owned(),
+            vec!["set -e\nnpm run lint; npm test"],
+        ),
+        (
+            husky,
+            "node \"$(dirname \"$0\")/check.js\" \"$1\"\n".to_owned(),
+            vec!["$(dirname \".husky/pre-commit\")/check.js"],
+        ),
+        (
+            husky,
+            "grep -qE \"^[A-Z]{3}-[0-9]{1,4}: \" \"$1\"\ngrep -E 'a{2}' x\n".to_owned(),
+            vec!["[A-Z]{\"\"3}-[0-9]{1,4}: ", "'a{''2}'"],
+        ),
+        (husky, "npm run eslint\n".to_owned(), vec!["\"npm run eslint\""]),
+        (
+            ".husky/pre-push",
+            "npx commitlint --from origin/main --to HEAD\n".to_owned(),
+            vec!["\"npx commitlint --from origin/main --to HEAD\""],
+        ),
+        (
+            "package.json",
+            "{ \"husky\": { \"hooks\": { \"pre-push\": \"npm test\", \"commit-msg\": \"commitlint -E HUSKY_GIT_PARAMS\" } } }\n"
+                .to_owned(),
+            vec!["[[hooks.pre-push.commands]]\nrun = \"npm test\"", "[hooks.commit-msg]\nconventional = true"],
+        ),
+        (
+            "package.json",
+            "{ \"lint-staged\": { \"*.ts?(x)\": \"stylelint --fix\", \"*.@(a|b)\": \"x\" } }\n".to_owned(),
+            vec!["\"*.tsx\"", "\"*.ts\"", "\"*.a\"", "\"*.b\""],
+        ),
+        (
+            "lefthook.yml",
+            "pre-commit:\n  commands:\n    10_c:\n      run: c\n    2_b:\n      run: b\n      exclude: \"*.snap\"\n      \
+             fail_text: no\n  scripts:\n    a.py: {}\n"
+                .to_owned(),
+            vec![
+                "stage_fixed = false",
+                "exclude = [\"*.snap\"]",
+                "run = \"./.lefthook/pre-commit/a.py {0}\"",
+                "is not executable; run `chmod +x",
+                "`fail_text` of lefthook",
+            ],
+        ),
+    ] {
+        let (_, said) = migrated(&[(name, &text)], &["--dry-run"]);
+        for part in expected {
+            let plain = said.replace("\\\"", "\"").replace("\\n", "\n");
+            if cfg!(windows) && part.contains("chmod") {
+                continue;
+            }
+            assert!(said.contains(part) || plain.contains(part), "{part}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_config_that_was_not_imported_stays() {
+    let (project, said) = migrated(
+        &[
+            (".husky/pre-commit", "npx lint-staged\n"),
+            ("lint-staged.config.mjs", "export default {};\n"),
+            (
+                "package.json",
+                "{ \"scripts\": { \"prepare\": \"husky install && npm run build\" } }\n",
+            ),
+        ],
+        &["--remove-sources"],
+    );
+    let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+    assert!(
+        config.contains("run = \"npx lint-staged\""),
+        "{config}{said}"
+    );
+    assert!(!said.contains("no lint-staged config"), "{said}");
+    assert!(
+        project.root.join("lint-staged.config.mjs").is_file(),
+        "{said}"
+    );
+    let package = std::fs::read_to_string(project.root.join("package.json")).unwrap();
+    assert!(
+        package.contains("\"prepare\": \"npm run build\""),
+        "{package}"
+    );
+}
+
+#[test]
+fn hooks_of_an_old_husky_stay_retired() {
+    let package = "{ \"scripts\": { \"prepare\": \"husky && npm run build || true\" }, \"husky\": { \"hooks\": { \"pre-push\": \"npm run old\" } } }\n";
+    let (project, said) = migrated(
+        &[
+            (".husky/pre-commit", "npm test\n"),
+            ("package.json", package),
+        ],
+        &["--remove-sources"],
+    );
+    let config = std::fs::read_to_string(project.root.join("rasp.toml")).unwrap();
+    assert!(!config.contains("npm run old"), "{config}{said}");
+    assert!(
+        said.contains("are from husky 4 and were not imported"),
+        "{said}"
+    );
+    let package = std::fs::read_to_string(project.root.join("package.json")).unwrap();
+    assert!(package.contains("\"npm run build || true\""), "{package}");
+}
+
+#[test]
+fn lint_staged_stays_when_rasp_would_do_something_else() {
+    for (name, text) in [
+        (
+            "a/package.json",
+            "{ \"lint-staged\": { \"*.css\": \"x\" } }\n",
+        ),
+        ("a/.lintstagedrc.json", "{ \"*.css\": \"x\" }\n"),
+        (
+            "package.json",
+            "{ \"lint-staged\": { \"src/*.js\": \"x\" } }\n",
+        ),
+        (
+            "package.json",
+            "{ \"lint-staged\": { \"!*.css\": \"x\" } }\n",
+        ),
+    ] {
+        let root = "{ \"lint-staged\": { \"*.js\": \"y\", \"src/**/*.js\": \"z\" } }\n";
+        let (_, said) = migrated(
+            &[
+                (".husky/pre-commit", "npx lint-staged\n"),
+                ("package.json", root),
+                (name, text),
+            ],
+            &["--dry-run"],
+        );
+        assert!(said.contains("run = \"npx lint-staged\""), "{text}: {said}");
+        assert!(
+            said.contains("so the hook still runs lint-staged"),
+            "{text}: {said}"
+        );
+    }
+}
+
+#[test]
+fn a_script_that_brings_husky_back_is_told() {
+    for script in [
+        "is-ci || husky install",
+        "npx husky install",
+        "cd .. && husky install web/.husky",
+    ] {
+        let package = format!("{{ \"scripts\": {{ \"prepare\": \"{script}\" }} }}\n");
+        let (project, said) = migrated(
+            &[
+                (".husky/pre-commit", "npm test\n"),
+                ("package.json", &package),
+            ],
+            &["--remove-sources"],
+        );
+        assert!(
+            said.contains("the `prepare` script in package.json still runs husky"),
+            "{script}: {said}"
+        );
+        let now = std::fs::read_to_string(project.root.join("package.json")).unwrap();
+        assert!(now.contains(script), "{now}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_behind_a_broken_link_is_named() {
+    for name in ["lefthook.yml", ".lintstagedrc.json", ".husky/pre-commit"] {
+        let project = with(&[(".husky/.gitignore", "_\n")]);
+        std::os::unix::fs::symlink("nowhere", project.root.join(name)).unwrap();
+        let (code, said) = project.rasp(&["hooks", "migrate", "--dry-run"]);
+        assert_eq!(code, Some(2), "{said}");
+        let named = format!("{name}: it is a broken link");
+        assert!(said.contains(&named), "{said}");
+    }
+}
