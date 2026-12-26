@@ -1344,7 +1344,7 @@ pub(crate) fn kotlin_setup(path: &Path) -> String {
     )
 }
 
-pub(super) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
+pub(crate) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
     let Some(dir) = folder(path) else {
         return Ok(());
     };
