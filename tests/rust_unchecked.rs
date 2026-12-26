@@ -307,7 +307,8 @@ fn a_file_is_checked_when_only_a_test_beside_its_crate_does_not_compile() {
 #[test]
 fn a_shared_file_keeps_the_error_that_one_of_its_crates_asks_for() {
     let shared = "#[path = \"../../shared/s.rs\"]\npub mod s;\n";
-    let strict = format!("#![deny(clippy::len_zero)]\n{shared}");
+    let strict = format!("#![deny(clippy::len_zero)]\npub use a as first;\n{shared}");
+    let last = format!("pub use a as first;\n{shared}");
     let project = Project::new(&[
         (
             "Cargo.toml",
@@ -324,7 +325,7 @@ fn a_shared_file_keeps_the_error_that_one_of_its_crates_asks_for() {
             "c/Cargo.toml",
             &package("c", "[dependencies]\na = { path = \"../a\" }\n"),
         ),
-        ("c/src/lib.rs", shared),
+        ("c/src/lib.rs", &last),
         (
             "shared/s.rs",
             "#[must_use]\npub fn f(v: &[u8]) -> bool {\n    v.len() == 0\n}\n",
@@ -2121,51 +2122,6 @@ fn a_finding_in_included_documentation_is_shown_with_its_crate() {
 }
 
 #[test]
-fn a_file_that_generated_code_only_embeds_is_not_called_checked() {
-    let build = "fn main() {\n    let root = std::env::var(\"CARGO_MANIFEST_DIR\").unwrap();\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n    let file = std::path::Path::new(&root).join(\"exercises/one.rs\");\n    let name = file.to_str().unwrap().escape_default().to_string();\n    let text = [\"include_bytes ! (\\\"\", &name, \"\\\")\"].concat();\n    std::fs::write(std::path::Path::new(&out).join(\"made.rs\"), text).unwrap();\n}\n";
-    let project = Project::of(&[
-        ("Cargo.toml", package("app", "")),
-        ("build.rs", build.to_owned()),
-        (
-            "src/lib.rs",
-            "pub static ONE: &[u8] = include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n"
-                .to_owned(),
-        ),
-        ("exercises/one.rs", GONE.to_owned()),
-    ]);
-    let report = project.lint(&[]);
-    assert_eq!(report.rules, Vec::<String>::new());
-    assert_eq!(
-        report.skipped,
-        ["exercises/one.rs: only read as text by an include_str! or include_bytes!"]
-    );
-}
-
-#[test]
-fn a_dependency_that_cannot_be_chosen_is_told_with_its_cause() {
-    let wants = |rest: &str| {
-        let rest = format!("[dependencies]\nb = {{ path = \"../b\", {rest} }}\n");
-        let project = Project::of(&[
-            ("a/Cargo.toml", package("a", &rest)),
-            ("a/src/lib.rs", "pub fn f() {}\n".to_owned()),
-            ("b/Cargo.toml", package("b", "")),
-            ("b/src/lib.rs", "pub fn f() {}\n".to_owned()),
-        ]);
-        project.lint_paths(&["a"], &[]).stderr
-    };
-    let said = wants("features = [\"fast\"]");
-    assert!(
-        said.contains("`b` with feature `fast` but `b` does not have"),
-        "{said}"
-    );
-    let said = wants("version = \"7\"");
-    assert!(
-        said.contains("candidate versions found which didn't match: 0.1.0"),
-        "{said}"
-    );
-}
-
-#[test]
 fn a_rust_target_that_is_not_installed_is_named_with_the_way_to_install_it() {
     let settings = "[build]\ntarget = \"x86_64-unknown-redox\"\n";
     for source in [EQUAL.to_owned(), format!("#![no_std]\n{EQUAL}")] {
@@ -2205,4 +2161,79 @@ fn a_lint_level_for_an_unknown_lint_is_told() {
         assert_eq!(report.code, Some(code), "{level}: {}", report.stderr);
         assert_eq!(report.skipped, Vec::<String>::new(), "{level}");
     }
+}
+
+#[test]
+fn a_lint_of_cargo_for_a_manifest_is_told() {
+    for (level, code) in [("warn", 0), ("deny", 1)] {
+        let rest = format!(
+            "[dependencies]\nb = {{ path = \"../b\" }}\n\n[lints.cargo]\nunused_dependencies = \"{level}\"\n"
+        );
+        let project = Project::of(&[
+            (
+                "Cargo.toml",
+                "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n".to_owned(),
+            ),
+            ("a/Cargo.toml", package("a", &rest)),
+            ("a/src/lib.rs", "pub fn f() {}\n".to_owned()),
+            ("b/Cargo.toml", package("b", "")),
+            ("b/src/lib.rs", "pub fn f() {}\n".to_owned()),
+        ]);
+        let report = project.lint(&[]);
+        assert_eq!(
+            report.rules,
+            ["a/Cargo.toml:6 cargo/unused_dependencies"],
+            "{level}"
+        );
+        assert_eq!(report.code, Some(code), "{level}: {}", report.stderr);
+        assert_eq!(report.skipped, Vec::<String>::new(), "{level}");
+        let report = project.lint_paths(&["b"], &[]);
+        assert_eq!(report.rules, Vec::<String>::new(), "{level}");
+        assert_eq!(report.code, Some(0), "{level}: {}", report.stderr);
+    }
+}
+
+#[test]
+fn a_dependency_that_cannot_be_chosen_is_told_with_its_cause() {
+    let wants = |rest: &str| {
+        let rest = format!("[dependencies]\nb = {{ path = \"../b\", {rest} }}\n");
+        let project = Project::of(&[
+            ("a/Cargo.toml", package("a", &rest)),
+            ("a/src/lib.rs", "pub fn f() {}\n".to_owned()),
+            ("b/Cargo.toml", package("b", "")),
+            ("b/src/lib.rs", "pub fn f() {}\n".to_owned()),
+        ]);
+        project.lint_paths(&["a"], &[]).stderr
+    };
+    let said = wants("features = [\"fast\"]");
+    assert!(
+        said.contains("`b` with feature `fast` but `b` does not have"),
+        "{said}"
+    );
+    let said = wants("version = \"7\"");
+    assert!(
+        said.contains("candidate versions found which didn't match: 0.1.0"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_file_that_generated_code_only_embeds_is_not_called_checked() {
+    let build = "fn main() {\n    let root = std::env::var(\"CARGO_MANIFEST_DIR\").unwrap();\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n    let file = std::path::Path::new(&root).join(\"exercises/one.rs\");\n    let name = file.to_str().unwrap().escape_default().to_string();\n    let text = [\"include_bytes ! (\\\"\", &name, \"\\\")\"].concat();\n    std::fs::write(std::path::Path::new(&out).join(\"made.rs\"), text).unwrap();\n}\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "")),
+        ("build.rs", build.to_owned()),
+        (
+            "src/lib.rs",
+            "pub static ONE: &[u8] = include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n"
+                .to_owned(),
+        ),
+        ("exercises/one.rs", GONE.to_owned()),
+    ]);
+    let report = project.lint(&[]);
+    assert_eq!(report.rules, Vec::<String>::new());
+    assert_eq!(
+        report.skipped,
+        ["exercises/one.rs: only read as text by an include_str! or include_bytes!"]
+    );
 }

@@ -24,6 +24,7 @@ use trouble::Trouble;
 mod as_text;
 mod compiled;
 mod harness;
+mod manifest_lints;
 mod settings;
 mod trouble;
 
@@ -1040,6 +1041,38 @@ impl Run {
             has_fix,
         });
     }
+
+    fn read_manifest_lints(&mut self, root: &Path, workspace: &Workspace, stderr: &str) {
+        for told in manifest_lints::told(stderr) {
+            let manifest = canonical(&workspace.root.join(told.path));
+            let path = told_path(root, &workspace.root, told.path);
+            let packages = workspace.packages.iter();
+            let targets = packages
+                .filter(|package| canonical(&package.manifest_path) == manifest)
+                .flat_map(|package| &package.targets)
+                .map(|target| target.src_path.clone());
+            self.included
+                .entry(path.clone())
+                .or_default()
+                .extend(targets);
+            self.found.push(Found {
+                rule: told.rule,
+                severity: if told.is_error {
+                    Severity::Error
+                } else {
+                    Severity::Warn
+                },
+                path,
+                line: told.line,
+                column: told.column,
+                end_line: told.line,
+                end_column: told.column,
+                message: told.message.to_owned(),
+                fixes: Vec::new(),
+                has_fix: false,
+            });
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1358,6 +1391,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     if let Some(output) = &untested {
         run.read(root, workspace, output, None);
     }
+    run.read_manifest_lints(root, workspace, &said);
     let has_error = run.has_error();
     run.trouble = no_target
         .or_else(|| trouble::of(&output, has_error || untested.is_some(), online))
