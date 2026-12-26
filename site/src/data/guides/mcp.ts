@@ -62,7 +62,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`ci`",
-                "Runs the project's CI on this machine, as [`rasp ci`](/docs/commands/ci/) does. Returns every task with its status and time, and for those that failed the findings of the built-in checks, what could not be checked, and the end of the output. Tasks that passed on the same files come from the cache.",
+                "Runs the project's CI on this machine, as [`rasp ci`](/docs/commands/ci/) does. Returns every task with its status and time, and for those that failed the findings of the built-in checks, what could not be checked, and the end of the output. A long list is cut short: `omitted` counts the findings that a task leaves out and `failed_omitted` the files that could not be checked. Tasks that passed on the same files come from the cache.",
                 "`jobs` (array of strings: only these tasks, by task name or by the name of the hosted CI job)",
               ],
               [
