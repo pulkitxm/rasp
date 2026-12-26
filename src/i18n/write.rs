@@ -433,6 +433,35 @@ fn po_msgstr(message: &Message) -> String {
     }
 }
 
+static ANDROID_TAG: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    super::message::pattern(
+        r#"<(/?)([A-Za-z][\w.:-]*)(?:\s+[A-Za-z_][\w.:-]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'))*\s*(/?)>"#,
+    )
+});
+
+fn android_tags(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut open: Vec<(&str, std::ops::Range<usize>)> = Vec::new();
+    let mut whole = Vec::new();
+    for tag in ANDROID_TAG.captures_iter(text) {
+        let part = |at: usize| tag.get(at).map_or("", |part| part.as_str());
+        let place = tag.get(0).map_or(0..0, |tag| tag.range());
+        let name = part(2);
+        match (part(1), part(3)) {
+            ("", "") => open.push((name, place)),
+            ("", _) => whole.push(place),
+            (_, "") => {
+                if let Some(at) = open.iter().rposition(|(opened, _)| *opened == name) {
+                    whole.extend(open.drain(at..).next().map(|(_, start)| start));
+                    whole.push(place);
+                }
+            }
+            _ => {}
+        }
+    }
+    whole.sort_by_key(|place| place.start);
+    whole
+}
+
 fn android_escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     let plain = |part: &str| {
@@ -446,10 +475,15 @@ fn android_escape(text: &str) -> String {
         escaped.push('\\');
     }
     let mut from = 0;
-    for tag in super::message::TAG.find_iter(text) {
-        escaped.push_str(&plain(text.get(from..tag.start()).unwrap_or_default()));
-        escaped.push_str(tag.as_str());
-        from = tag.end();
+    for tag in android_tags(text) {
+        escaped.push_str(&plain(text.get(from..tag.start).unwrap_or_default()));
+        escaped.push_str(
+            &text
+                .get(tag.clone())
+                .unwrap_or_default()
+                .replace('&', "&amp;"),
+        );
+        from = tag.end;
     }
     escaped.push_str(&plain(text.get(from..).unwrap_or_default()));
     escaped
