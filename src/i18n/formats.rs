@@ -621,11 +621,34 @@ pub(crate) fn json_lines(text: &str, separator: &str) -> HashMap<String, Vec<usi
     out
 }
 
+pub(crate) fn open_quote(value: &str, inside: Option<char>) -> Option<char> {
+    let mut chars = value.chars().peekable();
+    let quote = match inside {
+        Some(quote) => quote,
+        None => chars.next().filter(|c| matches!(c, '"' | '\''))?,
+    };
+    while let Some(c) = chars.next() {
+        let is_escaped =
+            c == '\\' && quote == '"' || c == quote && c == '\'' && chars.peek() == Some(&c);
+        if is_escaped {
+            _ = chars.next();
+        } else if c == quote {
+            return None;
+        }
+    }
+    Some(quote)
+}
+
 pub(crate) fn yaml_lines(text: &str, separator: &str) -> HashMap<String, Vec<usize>> {
     let mut out: HashMap<String, Vec<usize>> = HashMap::new();
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut block_indent: Option<usize> = None;
+    let mut quote = None;
     for (index, raw) in text.lines().enumerate() {
+        if quote.is_some() {
+            quote = open_quote(raw, quote);
+            continue;
+        }
         let trimmed = raw.trim_start();
         let indent = raw.len() - trimmed.len();
         if let Some(block) = block_indent {
@@ -651,6 +674,7 @@ pub(crate) fn yaml_lines(text: &str, separator: &str) -> HashMap<String, Vec<usi
         path.push(&key);
         out.entry(path.join(separator)).or_default().push(index + 1);
         let value = rest.trim();
+        quote = open_quote(value, None);
         if value.is_empty() || value.starts_with('&') {
             stack.push((indent, key));
         } else if value.starts_with('|') || value.starts_with('>') {

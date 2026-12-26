@@ -170,3 +170,24 @@ fn the_last_of_two_equal_keys_counts() {
         "{found:?}"
     );
 }
+
+#[test]
+fn a_quoted_text_over_several_lines_has_no_keys() {
+    let en = "en:\n  a: 'One\n    b: two'\n  b: Three\n  c: Four and five\n";
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        ("config/locales/en.yml", en),
+        (
+            "config/locales/de.yml",
+            "de:\n  a: Eins\n  c: Four and five\n",
+        ),
+        ("app/a.rb", "I18n.t('a')\n"),
+    ]);
+    let found = check(folder.path());
+    let unused = of(&found, "unused-key");
+    assert_eq!(unused.len(), 2, "{found:?}");
+    assert!(
+        unused[0].starts_with("config/locales/en.yml:4 "),
+        "{found:?}"
+    );
+}
