@@ -179,3 +179,19 @@ fn an_android_array_gets_its_items() {
         "<resources>\n    <string-array name=\"days\">\n        <item>Montag</item>\n        <item>Dienstag</item>\n        <item>Freitag</item>\n    </string-array>\n    <string-array name=\"sizes\">\n        <item>Klein</item>\n        <item>Groß</item>\n    </string-array>\n</resources>\n"
     );
 }
+
+#[test]
+fn a_yaml_list_of_maps_keeps_its_comments() {
+    let en = "en:\n  steps:\n  - key: one\n    title: Title one\n    note: Note one\n  - title: Title two\n    note: Note two\n    votes:\n      - who: First voter\n        why: First reason\n  last: Last one\n";
+    let de = "# kept\nde:\n  steps:\n  - key: eins # one\n    title: \"Titel \\u00dc\"\n  - title: |\n      Titel\n      - zwei: x\n    votes:\n      - who: Er\n  last: Ende\n";
+    let reply = "{\"de\": {\"steps.0.note\": \"Notiz eins\", \"steps.1.note\": \"Notiz zwei\", \"steps.1.votes.0.why\": \"Darum\"}}";
+    let found = written(
+        &[("config/locales/en.yml", en), ("config/locales/de.yml", de)],
+        reply,
+        "config/locales/de.yml",
+    );
+    assert_eq!(
+        found,
+        "# kept\nde:\n  steps:\n  - key: eins # one\n    title: \"Titel \\u00dc\"\n    note: Notiz eins\n  - title: |\n      Titel\n      - zwei: x\n    votes:\n      - who: Er\n        why: Darum\n    note: Notiz zwei\n  last: Ende\n"
+    );
+}
