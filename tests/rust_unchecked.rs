@@ -2119,3 +2119,37 @@ fn a_finding_in_included_documentation_is_shown_with_its_crate() {
     .unwrap();
     assert_eq!(found(&["."]), [""; 0]);
 }
+
+const RETURNS_ONE: &str = "pub fn one() -> u8 {\n    return 1;\n}\n";
+const RETURNED_ONE: &str = "pub fn one() -> u8 {\n    1\n}\n";
+
+fn good_and_stuck() -> Project {
+    Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"good\", \"stuck\"]\nresolver = \"2\"\n",
+        ),
+        ("good/Cargo.toml", &package("good", "")),
+        ("good/src/lib.rs", RETURNS_ONE),
+        ("stuck/Cargo.toml", &package("stuck", "")),
+        (
+            "stuck/build.rs",
+            "fn main() {\n    std::process::exit(1);\n}\n",
+        ),
+        ("stuck/src/lib.rs", "pub fn two() {}\n"),
+    ])
+}
+
+#[test]
+fn a_crate_that_never_built_does_not_take_back_the_fixes_of_another() {
+    for path in ["good", "."] {
+        let project = good_and_stuck();
+        let report = project.lint_paths(&["--fix", path], &[]);
+        let text = std::fs::read_to_string(project.root().join("good/src/lib.rs")).unwrap();
+        assert_eq!(text, RETURNED_ONE, "{path}: {}", report.stderr);
+        let told = report.failed.iter().any(|told| told.contains("stuck"));
+        assert_eq!(told, path == ".", "{path}: {:?}", report.failed);
+        let code = if told { 2 } else { 0 };
+        assert_eq!(report.code, Some(code), "{path}: {}", report.stderr);
+    }
+}

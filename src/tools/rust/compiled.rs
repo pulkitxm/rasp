@@ -133,6 +133,12 @@ fn dep_infos(artifact: &Path) -> Vec<PathBuf> {
     if own.is_file() {
         return vec![own];
     }
+    if ["deps", "examples"]
+        .iter()
+        .any(|shared| folder.ends_with(shared))
+    {
+        return Vec::new();
+    }
     entries(folder)
         .filter(|path| path.extension().is_some_and(|extension| extension == "d"))
         .collect()
@@ -434,7 +440,28 @@ mod tests {
     use std::path::PathBuf;
 
     use super::super::harness::Lacking;
-    use super::{Compiled, NOT_COMPILED, NOT_REACHED, Stop, sources};
+    use super::{Compiled, NOT_COMPILED, NOT_REACHED, Stop, dep_infos, sources};
+
+    #[test]
+    fn a_target_is_asked_for_its_own_dependency_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let place = |rel: &str| {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            path
+        };
+        let script = place("build/app-3/build_script_build-3.d");
+        for folder in ["deps", "examples"] {
+            let good = place(&format!("{folder}/good-1.d"));
+            drop(place(&format!("{folder}/bad-2.d")));
+            let named = |name: &str| dep_infos(&dir.path().join(folder).join(name));
+            assert_eq!(named("libgood-1.rmeta"), [good]);
+            assert_eq!(named("libgone-4.rmeta"), Vec::<PathBuf>::new());
+        }
+        let built = dir.path().join("build/app-3/build-script-build");
+        assert_eq!(dep_infos(&built), [script]);
+    }
 
     #[test]
     fn an_error_covers_the_files_below_its_target_and_no_other_program() {
