@@ -177,6 +177,34 @@ const RISKS: &[Risk] = &[
         why: PUBLISHES,
     },
     Risk {
+        programs: &["rebar3"],
+        any: &["publish", "cut", "retire", "owner"],
+        why: PUBLISHES,
+    },
+    Risk {
+        programs: &[
+            "ng",
+            "astro",
+            "asv",
+            "conftest",
+            "nuxi",
+            "nuxt",
+            "promtool",
+            "semgrep",
+            "svelte-kit",
+            "xcrun",
+        ],
+        any: &[
+            "deploy",
+            "publish",
+            "push",
+            "gh-pages",
+            "notarytool",
+            "altool",
+        ],
+        why: PUBLISHES,
+    },
+    Risk {
         programs: &[
             "codecov",
             "coveralls",
@@ -2086,6 +2114,8 @@ fn risk_of_a_tool(
             Some(WORK_TREE)
         }
         _ if pushes_an_image(name, rest) => Some(PUBLISHES),
+        "goreleaser" if !known::only_builds_a_release(rest) => Some(PUBLISHES),
+        "yarn" if known::changes_a_package(rest) => Some(PUBLISHES),
         _ => known_risk(name, rest)
             .or_else(|| risk_in_a_container(name, rest))
             .or_else(|| risk_of_files(name, rest, project)),

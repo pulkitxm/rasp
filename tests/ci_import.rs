@@ -2462,3 +2462,73 @@ fn a_bare_make_runs_the_goal_that_the_makefile_names() {
         assert_eq!(read(root, "rasp.toml").contains("make"), is_in, "{file}");
     }
 }
+
+fn taken_over<'a>(root: &Path, runs: &[&'a str]) -> Vec<&'a str> {
+    let mut file = "on: [push]\njobs:\n".to_owned();
+    for (at, run) in runs.iter().chain(&["cargo test"]).enumerate() {
+        let run = run.replace('\n', "\n          ");
+        let job = format!(
+            "  j{at}x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          {run}\n"
+        );
+        file.push_str(&job);
+    }
+    write(root, CI, &file);
+    drop(git(root, &["add", "-A"]));
+    drop(ok(root, &["ci", "import", "--from", "github"]));
+    let config = read(root, "rasp.toml");
+    let is_in = |at: usize| config.contains(&format!("#j{at}x\""));
+    assert!(is_in(runs.len()), "{config}");
+    let found = runs.iter().enumerate();
+    found
+        .filter(|(at, _)| is_in(*at))
+        .map(|(_, run)| *run)
+        .collect()
+}
+
+fn takes_over(files: &[(&str, &str)], fine: &[&str], refused: &[&str]) {
+    let dir = project(".");
+    let root = dir.path();
+    for (path, content) in files {
+        write(root, path, content);
+    }
+    assert_eq!(taken_over(root, refused), Vec::<&str>::new(), "refused");
+    std::fs::remove_file(root.join("rasp.toml")).unwrap();
+    assert_eq!(taken_over(root, fine), fine, "taken over");
+}
+
+#[test]
+fn a_tool_that_publishes_without_the_usual_word_is_left_out() {
+    takes_over(
+        &[],
+        &[
+            "goreleaser check",
+            "goreleaser release --snapshot --clean",
+            "goreleaser build --single-target",
+            "rebar3 eunit",
+            "rebar3 release",
+            "yarn npm audit",
+            "mix run priv/seeds_check.exs",
+            "./gradlew flywayValidate",
+            "ng build",
+            "promtool check rules a.yml",
+            "semgrep scan --config auto",
+            "conftest test a.yml",
+        ],
+        &[
+            "goreleaser",
+            "goreleaser --clean",
+            "goreleaser continue --merge",
+            "rebar3 hex publish --yes",
+            "rebar3 hex cut",
+            "yarn npm tag add shop@1.0.0 latest",
+            "mix run priv/deploy.exs",
+            "./gradlew flywayClean",
+            "ng deploy",
+            "asv gh-pages",
+            "promtool push metrics http://x a.txt",
+            "semgrep publish rules",
+            "conftest push example.com/x",
+            "xcrun notarytool submit a.zip",
+        ],
+    );
+}
