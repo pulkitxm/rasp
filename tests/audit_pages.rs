@@ -9,6 +9,8 @@ use serde_json::Value;
 
 #[path = "support/running.rs"]
 mod running;
+#[path = "support/signals.rs"]
+mod signals;
 #[path = "support/time_limit.rs"]
 mod time_limit;
 
@@ -1051,6 +1053,7 @@ fn a_page_budget_can_name_one_of_several_sites() {
 
 #[test]
 fn a_timeout_and_a_signal_end_everything_the_audit_started() {
+    signals::are_heard();
     let site = Site::new(ONE, &["/hang/"]);
     let marker = site.root().join("fake").display().to_string();
     let running = || {

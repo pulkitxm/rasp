@@ -2,6 +2,10 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
+
 struct Case {
     args: &'static [&'static str],
     name: &'static str,
@@ -159,6 +163,8 @@ fn a_file_with_links_over_the_size_limit_is_named_and_unchanged() {
 #[test]
 fn an_interrupt_leaves_no_temporary_files() {
     use std::time::{Duration, Instant};
+
+    signals::are_heard();
 
     let case = &CASES[1];
     let project = project(case, 20);

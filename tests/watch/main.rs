@@ -3,6 +3,9 @@ mod random;
 #[path = "../support/running.rs"]
 mod running;
 #[cfg(unix)]
+#[path = "../support/signals.rs"]
+mod signals;
+#[cfg(unix)]
 mod unix;
 #[cfg(unix)]
 mod unseen_states;

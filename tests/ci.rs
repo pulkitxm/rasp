@@ -1,6 +1,9 @@
 #[cfg(unix)]
 #[path = "support/running.rs"]
 mod running;
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -850,6 +853,7 @@ fn what_an_imported_job_leaves_running_is_stopped() {
 #[cfg(unix)]
 #[test]
 fn stopping_rasp_stops_an_imported_job_and_all_it_started() {
+    signals::are_heard();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let run = "sleep 60 & echo $! > server.id; sleep 60";
