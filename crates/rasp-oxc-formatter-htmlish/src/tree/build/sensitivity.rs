@@ -242,10 +242,10 @@ impl Builder<'_> {
         } else if let Some(neighbor) = neighbor {
             self.display_of(neighbor).sides_sensitive()
         } else {
-            // An HTML `pre`'s own edges, not those of all pre-like content.
+            // An HTML `pre`'s own edges, not those of all pre-like content, nor a `textarea`'s, which sits in a line.
             // An Astro expression's markup chunk renders where the expression is, inline: its edges are an inline element's
             !(parent_id == NodeId::DOCUMENT
-                || t.element(id).is_some_and(is_pre_like)
+                || t.element(id).is_some_and(|el| is_pre_like(el) && el.key != "textarea")
                 || parent.script_like
                 || !(parent.display.edges_sensitive()
                     // Unless whitespace is ignored (comments are blocks then)

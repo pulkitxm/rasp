@@ -1574,6 +1574,14 @@ Whether white space in a page can be seen depends on the styles of an element. P
 
 In HTML files, rasp keeps the content of an element as written when its `style` attribute sets `white-space` to `pre`, `pre-wrap`, `pre-line` or `break-spaces`. When it sets `display` to `inline`, `inline-block`, `inline-flex`, `inline-grid` or `inline-table`, rasp adds no space around an element such as `<div>`, because that space would be visible. Vue, Angular and Astro remove or join such white space when they compile a template, so nothing changes there. Styles from a class or a style sheet are not known, as in Prettier.
 
+## HTML: the edges of an inline element with a `<textarea>` keep their spaces
+
+```html
+<p><b>Text<textarea></textarea> </b><i>more</i></p>
+```
+
+A `<textarea>` stands in the line like a word. Prettier 3.10.3 treats it as a block when it is the first or the last child of an inline element. It drops the space before `</b>` here, and it puts a line break, which the browser shows as a space, between `<b>` and a `<textarea>` with several lines. rasp keeps the space where there is one and adds none.
+
 ## HTML: Markdown inside an element stays as written
 
 Python-Markdown (`md_in_html`), kramdown and PHP Markdown Extra read the content of an element with the attribute `markdown` as Markdown. Prettier 3.10.3 formats that content as HTML text and joins its lines, also in the HTML code blocks of a Markdown page, so an example of a list no longer holds a list.
