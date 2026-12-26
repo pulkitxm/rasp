@@ -416,12 +416,16 @@ jobs:
           private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
           permission-checks: write
       - run: sudo gem install rubocop -v 1.93.0 --no-document
-      - run: cargo run --locked -- --deny-warnings
+      - name: Build rasp from the crates that the tests share
+        run: cargo build --locked --bin rasp --test deadcode_workspaces
+      - run: target/debug/rasp --deny-warnings
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
-      - run: cargo run --locked -- fmt --check
+          RASP_NO_DAEMON: "1"
+      - run: target/debug/rasp fmt --check
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          RASP_NO_DAEMON: "1"
 
   action:
     name: The action with the rasp-cli app
@@ -644,7 +648,8 @@ jobs:
         with:
           shared-key: test
           save-if: false
-      - run: cargo build --locked
+      - name: Build rasp from the crates that the tests share
+        run: cargo build --locked --bin rasp --test deadcode_workspaces
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 24
