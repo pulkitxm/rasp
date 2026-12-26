@@ -1204,17 +1204,10 @@ fn never_opened(
     rules: &Prepared,
 ) -> Result<Vec<FileFailure>> {
     let seen: HashSet<&String> = reported.values().collect();
-    let (plain, other): (Vec<&String>, Vec<&String>) = sources
-        .iter()
-        .filter(|source| !seen.contains(source))
-        .partition(|source| source.is_ascii());
-    let other: Vec<String> = other.into_iter().cloned().collect();
-    let lost = plain
-        .into_iter()
-        .filter(|source| !root.join(source).exists())
-        .cloned()
-        .chain(out_of_reach(root, other, rules)?);
+    let unseen = sources.iter().filter(|source| !seen.contains(source));
+    let lost = out_of_reach(root, unseen.cloned().collect(), rules)?;
     Ok(lost
+        .into_iter()
         .map(|path| FileFailure {
             tool: CHECKSTYLE.name,
             path,

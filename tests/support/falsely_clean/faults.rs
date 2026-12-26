@@ -114,6 +114,17 @@ exit 1"#;
 }
 
 #[test]
+fn a_file_that_checkstyle_leaves_out_is_named() {
+    let project = project(&[
+        ("Main.java", b"class Main {}\n"),
+        ("Other.java", b"class Other {}\n"),
+    ]);
+    let body = "echo \"<?xml version='1.0'?>\n<checkstyle version='14.5.0'>\n<file name='$PWD/Other.java'>\n</file>\n</checkstyle>\"";
+    stand_in(&project, "java", body);
+    assert_named(&rasp(&project, &["lint"]), "Main.java");
+}
+
+#[test]
 fn a_source_with_a_zero_byte_is_named() {
     let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
     for command in ["check", "spell"] {
