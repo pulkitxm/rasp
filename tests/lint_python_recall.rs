@@ -290,3 +290,57 @@ fn a_syntax_error_keeps_its_rule_below_a_nested_preview_config() {
     assert_eq!(found(&same_as_fresh(dir.path())), after);
     assert_ne!(after, first);
 }
+
+#[test]
+fn a_remembered_run_names_the_same_left_out_folders_and_counts_the_same_files() {
+    let dir = project(&[
+        ("a.py", "import os\n"),
+        ("dist/b.py", "import os\n"),
+        ("site-packages/c.py", "import os\n"),
+        ("vendor/d.py", "import os\n"),
+    ]);
+    let warm = same_as_fresh(dir.path());
+    let fresh = rasp(dir.path(), &["--no-cache"]);
+    let report = |output: &Output| -> Value { serde_json::from_slice(&output.stdout).unwrap() };
+    let (warm, fresh) = (report(&warm), report(&fresh));
+    for key in ["filesChecked", "leftOut", "partlyLeftOut", "skipped"] {
+        assert_eq!(warm[key], fresh[key], "{key}");
+    }
+    assert_eq!(warm["filesChecked"], 1);
+    assert_eq!(
+        warm["leftOut"],
+        serde_json::json!(["site-packages", "vendor"])
+    );
+    assert_eq!(warm["partlyLeftOut"][0]["path"], "dist");
+}
+
+#[test]
+fn a_remembered_format_check_names_the_same_left_out_folders() {
+    let dir = project(&[
+        ("a.py", "x = 1\n"),
+        ("dist/b.py", "y = 1\n"),
+        ("vendor/d.py", "z = 1\n"),
+    ]);
+    settle();
+    let check = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check"])
+            .current_dir(dir.path())
+            .env("RASP_CACHE_DIR", dir.path().join(".cache"))
+            .env("NO_COLOR", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        text.lines()
+            .filter(|line| !line.starts_with("Scanned "))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let first = check();
+    assert!(
+        first.iter().any(|line| line.contains("dist, vendor")),
+        "{first:?}"
+    );
+    assert_eq!(check(), first);
+}

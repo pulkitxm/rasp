@@ -207,7 +207,18 @@ fn in_head(element: &ElementRef<'_>) -> bool {
         .any(|parent| parent.value().name() == "head")
 }
 
-fn exempt_from_alt(element: &ElementRef<'_>) -> bool {
+pub(crate) fn blocks_zoom(content: &str) -> bool {
+    let compact: String = content.chars().filter(|c| !c.is_whitespace()).collect();
+    compact.split([',', ';']).any(|part| {
+        matches!(part, "user-scalable=no" | "user-scalable=0")
+            || part
+                .strip_prefix("maximum-scale=")
+                .and_then(|scale| scale.parse::<f64>().ok())
+                .is_some_and(|scale| scale < 5.0)
+    })
+}
+
+pub(crate) fn exempt_from_alt(element: &ElementRef<'_>) -> bool {
     matches!(attr(element, "role"), Some("presentation" | "none"))
         || attr(element, "aria-hidden") == Some("true")
         || attr(element, "aria-label").is_some_and(|label| !label.trim().is_empty())
@@ -294,16 +305,7 @@ fn document_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
                     "the viewport meta tag has no width; use content=\"width=device-width, initial-scale=1\"".to_owned(),
                 );
             }
-            let compact: String = content.chars().filter(|c| !c.is_whitespace()).collect();
-            let blocks_zoom = compact.split([',', ';']).any(|part| {
-                part == "user-scalable=no"
-                    || part == "user-scalable=0"
-                    || part
-                        .strip_prefix("maximum-scale=")
-                        .and_then(|v| v.parse::<f64>().ok())
-                        .is_some_and(|v| v < 5.0)
-            });
-            if blocks_zoom {
+            if blocks_zoom(&content) {
                 emitter.emit(
                     "viewport-zoom",
                     line,
@@ -332,7 +334,8 @@ fn image_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
                 format!("<img src=\"{short}\"> has no alt attribute"),
             );
         }
-        if attr(&image, "width").is_none() || attr(&image, "height").is_none() {
+        let missing = |name: &str| attr(&image, name).is_none_or(|value| value.trim().is_empty());
+        if missing("width") || missing("height") {
             emitter.emit(
                 "image-dimensions",
                 line,
@@ -355,6 +358,7 @@ fn blocking_rules(
         };
         let deferred = attr(&script, "async").is_some()
             || attr(&script, "defer").is_some()
+            || attr(&script, "nomodule").is_some()
             || attr(&script, "type").is_some_and(|t| t.eq_ignore_ascii_case("module"));
         if !deferred && in_head(&script) {
             emitter.emit(
@@ -446,6 +450,7 @@ pub(crate) fn audit_dir(
     let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(site)
         .standard_filters(false)
         .hidden(false)
+        .filter_entry(super::discover::is_served)
         .build()
         .filter_map(std::result::Result::ok)
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
@@ -548,7 +553,7 @@ mod tests {
 
     #[test]
     fn clean_page_has_no_findings() {
-        let html = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Home</title>\n<script src=\"/a.js\" defer></script>\n</head>\n<body><img src=\"a.png\" alt=\"\" width=\"1\" height=\"1\"></body></html>\n";
+        let html = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Home</title>\n<script src=\"/a.js\" defer></script>\n<script src=\"/old.js\" nomodule></script>\n</head>\n<body><img src=\"a.png\" alt=\"\" width=\"1\" height=\"1\"></body></html>\n";
         assert!(rules(html).is_empty(), "{:?}", rules(html));
     }
 

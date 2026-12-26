@@ -87,10 +87,38 @@ fn run(
         .map_err(|error| crate::child::blame(error, "rubocop", rubocop))
 }
 
-fn asks_for_a_server(dir: &Path) -> bool {
+fn options_of_the_project(dir: &Path) -> String {
     let options = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-    let options = options + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
-    options.contains("--server")
+    options + "\n" + &std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default()
+}
+
+fn asks_for_a_server(dir: &Path) -> bool {
+    options_of_the_project(dir).contains("--server")
+}
+
+const WRITES_OR_HIDES: [&str; 9] = [
+    "--autocorrect",
+    "--auto-correct",
+    "--auto-gen-config",
+    "--disable-uncorrectable",
+    "--display-only",
+    "--fail-fast",
+    "--fix-layout",
+    "--regenerate-todo",
+    "--safe-auto-correct",
+];
+
+fn writes_or_hides(options: &str) -> bool {
+    let options = options.replace(['"', '\'', '\\'], "");
+    options.split_whitespace().any(|option| {
+        if option.starts_with("--") {
+            WRITES_OR_HIDES.iter().any(|known| {
+                option.starts_with(known) || (option.len() > 2 && known.starts_with(option))
+            })
+        } else {
+            option.starts_with('-') && option.contains(['a', 'A', 'x', 'F'])
+        }
+    })
 }
 
 const CONFIGS: [&str; 3] = [CONFIG, ".config/.rubocop.yml", ".config/rubocop/config.yml"];
@@ -275,15 +303,27 @@ pub(super) fn format_from(dir: &Path, path: &Path, text: &str) -> Result<String>
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
     }
-    if let Some(error) = String::from_utf8_lossy(&output.stderr)
+    let said = String::from_utf8_lossy(&output.stderr);
+    if let Some(error) = said
         .lines()
         .find_map(|line| line.strip_prefix(SYNTAX_ERROR))
     {
         return Err(syntax_error(error));
     }
+    if !said.lines().any(|line| line == BEFORE_THE_SOURCE) {
+        bail!("{}", super::reason(&output));
+    }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
 }
 
+pub(super) fn leaves_out(path: &Path) -> bool {
+    matches!(
+        answers(&[(path, "")], true).as_slice(),
+        [Answer::LeftOut(true)]
+    )
+}
+
+const BEFORE_THE_SOURCE: &str = "====================";
 const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
 
 fn syntax_error(error: &str) -> anyhow::Error {
@@ -491,6 +531,8 @@ enum Answer {
     Settled(String),
     TimedOut(bool),
     Broken(String),
+    Overspent(bool),
+    LeftOut(bool),
     Refused { config: PathBuf, reason: String },
 }
 
@@ -503,8 +545,11 @@ fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
             results.par_extend(rest.par_iter().map(|(path, text)| format(path, text)));
             break;
         }
-        let died =
-            answers.len() < rest.len() && !matches!(answers.last(), Some(Answer::TimedOut(_)));
+        let died = answers.len() < rest.len()
+            && !matches!(
+                answers.last(),
+                Some(Answer::TimedOut(_) | Answer::Overspent(_))
+            );
         results.par_extend(
             answers
                 .into_par_iter()
@@ -516,8 +561,9 @@ fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
                         settled: true,
                         passes: 1,
                     }),
-                    Answer::Text(None) => format(path, text),
-                    Answer::TimedOut(_) => Err(timed_out()),
+                    Answer::Text(None) | Answer::LeftOut(_) => format(path, text),
+                    Answer::TimedOut(_) => Err(stopped(crate::child::Limits::timed_out)),
+                    Answer::Overspent(_) => Err(stopped(crate::child::Limits::overspent)),
                     Answer::Broken(error) => Err(syntax_error(&error)),
                     Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
                 }),
@@ -529,9 +575,9 @@ fn format_chunk(files: &[Source<'_>]) -> Results<Formatted> {
     results
 }
 
-fn timed_out() -> anyhow::Error {
+fn stopped(reason: fn(crate::child::Limits, &Path) -> anyhow::Error) -> anyhow::Error {
     let program = rubocop().map_or_else(|| Path::new("rubocop"), PathBuf::as_path);
-    crate::child::Limits::per_file(1).timed_out(program)
+    reason(crate::child::Limits::per_file(1), program)
 }
 
 fn refusal(config: PathBuf, reason: String) -> ConfigError {
@@ -581,9 +627,13 @@ fn failure(root: &Path, output: &Output) -> String {
 }
 
 fn together(files: &[Source<'_>]) -> Vec<Answer> {
+    answers(files, false)
+}
+
+fn answers(files: &[Source<'_>], only_asks: bool) -> Vec<Answer> {
     let answers = || {
         let dir = crate::crash::folder().ok()?;
-        ask(files, dir.path())?;
+        ask(files, only_asks, dir.path())?;
         std::fs::read_to_string(dir.path().join("answers")).ok()
     };
     answers()
@@ -593,7 +643,7 @@ fn together(files: &[Source<'_>]) -> Vec<Answer> {
         .collect()
 }
 
-fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
+fn ask(files: &[Source<'_>], only_asks: bool, dir: &Path) -> Option<()> {
     let (first, _) = files.first()?;
     let sources: Vec<(&str, &str, &str, String)> = files
         .iter()
@@ -603,7 +653,8 @@ fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
         })
         .collect::<Option<_>>()?;
     let seconds = crate::child::Limits::per_file(1).seconds();
-    let request = serde_json::json!({ "seconds": seconds, "files": sources }).to_string();
+    let request =
+        serde_json::json!({ "seconds": seconds, "files": sources, "asks": only_asks }).to_string();
     let driver = dir.join("batch.rb");
     std::fs::write(&driver, DRIVER).ok()?;
     let args = [
@@ -622,6 +673,7 @@ fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
 }
 
 const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
+const READS_ONLY: &str = include_str!("rubocop_reads_only.rb");
 
 fn run_correction(
     args: &[String],
@@ -629,16 +681,28 @@ fn run_correction(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    let cache = crate::crash::folder()?;
+    let own_cache = [("RUBOCOP_CACHE_ROOT", cache.path())];
+    run_with(KEEP_LITERALS, args, stdin, dir, &own_cache, limits)
+}
+
+fn run_with(
+    code: &str,
+    args: &[String],
+    stdin: Option<&str>,
+    dir: &Path,
+    settings: &[(&str, &Path)],
+    limits: crate::child::Limits,
+) -> Result<Output> {
     let own = crate::crash::folder()?;
-    let script = own.path().join("literals.rb");
-    std::fs::write(&script, KEEP_LITERALS)?;
+    let script = own.path().join("script.rb");
+    std::fs::write(&script, code)?;
     let mut guarded = vec!["--require".to_owned(), script.display().to_string()];
     if asks_for_a_server(dir) {
         guarded.push("--no-server".to_owned());
     }
     guarded.extend_from_slice(args);
-    let no_server = [("RUBOCOP_CACHE_ROOT", own.path())];
-    run(&guarded, stdin, dir, &no_server, limits)
+    run(&guarded, stdin, dir, settings, limits)
 }
 
 #[derive(Deserialize)]
@@ -872,13 +936,12 @@ fn lint_chunk(root: &Path, dir: &Path, chunk: &[String]) -> Result<Vec<Found>> {
         "--force-exclusion".to_owned(),
     ];
     args.extend_from_slice(chunk);
-    let output = run(
-        &args,
-        None,
-        dir,
-        &[],
-        crate::child::Limits::per_file(chunk.len()),
-    )?;
+    let limits = crate::child::Limits::per_file(chunk.len());
+    let output = if writes_or_hides(&options_of_the_project(dir)) {
+        run_with(READS_ONLY, &args, None, dir, &[], limits)?
+    } else {
+        run(&args, None, dir, &[], limits)?
+    };
     let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
         bail!("rubocop {}", failure(dir, &output));
     };
@@ -1017,12 +1080,12 @@ mod tests {
             .map(|result| {
                 result
                     .map(|formatted| formatted.text)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| format!("{error:#}"))
             })
             .collect();
         let alone: Vec<Result<String, String>> = files
             .par_iter()
-            .map(|(path, text)| format(path, text).map_err(|error| error.to_string()))
+            .map(|(path, text)| format(path, text).map_err(|error| format!("{error:#}")))
             .collect();
         for (index, (batched, alone)) in batched.iter().zip(&alone).enumerate() {
             if (5..7).contains(&index) {

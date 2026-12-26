@@ -256,6 +256,13 @@ impl AddAssign for FixMap {
     }
 }
 
+fn read_source(path: &Path, source_type: SourceType) -> Result<Option<SourceKind>, SourceError> {
+    if !rasp_write::is_held(path) {
+        return SourceKind::from_path(path, source_type);
+    }
+    SourceKind::from_source_code(rasp_write::read_to_string(path)?, source_type)
+}
+
 /// Lint the source code at the given `Path`.
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn lint_path(
@@ -275,7 +282,7 @@ pub(crate) fn lint_path(
     let script_mode = ScriptCacheMode::new(project.settings.preview, source_type, overrides);
     // Check the cache.
     let mut caching = match cache {
-        Some(cache) if noqa.is_enabled() => {
+        Some(cache) if noqa.is_enabled() && !rasp_write::is_holding() => {
             let relative_path = cache
                 .relative_path(path)
                 .expect("wrong package cache for file");
@@ -322,7 +329,7 @@ pub(crate) fn lint_path(
                 .iter_enabled()
                 .any(|rule_code| rule_code.lint_source().is_toml())
             {
-                let contents = match std::fs::read_to_string(path).map_err(SourceError::from) {
+                let contents = match rasp_write::read_to_string(path).map_err(SourceError::from) {
                     Ok(contents) => contents,
                     Err(err) => {
                         return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
@@ -378,7 +385,7 @@ pub(crate) fn lint_path(
 
     let notebook = crate::unchanged::notebook(path, SourceType::Python(source_type));
     // Extract the sources from the file.
-    let source_kind = match SourceKind::from_path(path, SourceType::Python(source_type)) {
+    let source_kind = match read_source(path, SourceType::Python(source_type)) {
         Ok(Some(source_kind)) => match source_kind {
             SourceKind::Markdown(_) => return Ok(Diagnostics::default()), // skip linting markdown
             _ => source_kind,

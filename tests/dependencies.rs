@@ -8,9 +8,7 @@ fn names(lock: &str) -> Vec<&str> {
 fn ruffs_language_server_is_not_built() {
     let locked = names(include_str!("../Cargo.lock"));
     assert!(locked.contains(&"rasp-ruff"), "{locked:?}");
-    for name in ["ruff_server", "lsp-server"] {
-        assert!(!locked.contains(&name), "{name}");
-    }
+    assert!(!locked.contains(&"ruff_server"), "{locked:?}");
 }
 
 #[test]

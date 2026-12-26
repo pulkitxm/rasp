@@ -20,6 +20,7 @@ use clap::Args;
 use serde_json::json;
 
 use self::cache::{Cache, KeyParts, Record};
+use self::config::Step;
 use self::exec::Finished;
 use self::graph::{Graph, Node};
 use crate::cli::git_toplevel;
@@ -210,23 +211,28 @@ fn node_key(
     let Some(dep_keys) = dep_keys else {
         return Ok(None);
     };
-    let inputs_hash = if inputs.is_empty() {
-        String::new()
+    let (inputs_hash, files) = if inputs.is_empty() {
+        Default::default()
     } else {
-        cache::hash_inputs(&node.dir, &inputs, &node.spec.outputs)?.0
+        cache::hash_inputs(&node.dir, &inputs, &node.spec.outputs)?
     };
+    let reads_sql = matches!(node.spec.step, Some(Step::Lint | Step::Fmt));
+    let signs = reads_sql
+        .then(|| crate::tools::signs_of_sql_dialects(&node.dir, &files))
+        .flatten();
     Ok(Some(cache::key(&KeyParts {
         node,
         dep_keys,
         inputs: inputs_hash,
         config: loaded.config_text.clone(),
-        extra: base.into_iter().cloned().collect(),
+        extra: base.cloned().into_iter().chain(signs).collect(),
     })?))
 }
 
 fn compute_keys(graph: &Graph, loaded: &Loaded) -> Result<Keys> {
     let base = affected_base(graph, loaded);
     let mut keys: Vec<Option<String>> = vec![None; graph.nodes.len()];
+    crate::tools::forget_sql_folders();
     for level in &graph.levels {
         for index in level {
             let key = node_key(graph, *index, &keys, loaded, base.as_ref())?;
@@ -451,6 +457,13 @@ struct Scheduler<'a> {
     started: Vec<bool>,
     stopped: bool,
     running: usize,
+    files: Files,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Files {
+    Known,
+    Changed,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -563,6 +576,12 @@ impl Scheduler<'_> {
         if deps.iter().any(Option::is_none) || self.running >= graph.parallel {
             return Ok(Next::Wait);
         }
+        if self.files == Files::Changed {
+            crate::tools::forget_sql_folders();
+        }
+        if self.running == 0 {
+            self.files = Files::Known;
+        }
         let key = if self.use_cache {
             node_key(graph, index, &self.keys, self.loaded, self.base.as_ref())?
         } else {
@@ -570,6 +589,9 @@ impl Scheduler<'_> {
         };
         if let Some(slot) = self.keys.get_mut(index) {
             slot.clone_from(&key);
+        }
+        if !node.spec.outputs.is_empty() {
+            self.files = Files::Changed;
         }
         if let Some(key) = &key
             && let Some(outcome) = self.cached(node, key, out)?
@@ -581,6 +603,7 @@ impl Scheduler<'_> {
             *slot = true;
         }
         self.running += 1;
+        self.files = Files::Changed;
         Ok(Next::Start)
     }
 
@@ -749,6 +772,7 @@ pub(crate) fn run(args: &RunArgs) -> Result<ExitCode> {
         started: vec![false; graph.nodes.len()],
         stopped: false,
         running: 0,
+        files: Files::Changed,
     };
     let mut out = std::io::stdout().lock();
     writeln!(

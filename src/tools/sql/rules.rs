@@ -434,11 +434,16 @@ impl Rule for Guarded {
             }
         }
         let verbatim = verbatim_parts(context);
-        results.retain(|result| {
+        let measures_lines = self.code() == "LT05" && context.dialect.name() != DialectKind::Exasol;
+        results.retain_mut(|result| {
             let anchors = result.fixes.iter().map(LintFix::anchor);
-            !anchors
+            let is_verbatim = anchors
                 .chain(&result.anchor)
-                .any(|anchor| verbatim.contains(&anchor.id()))
+                .any(|anchor| verbatim.contains(&anchor.id()));
+            if is_verbatim && measures_lines {
+                result.fixes.clear();
+            }
+            measures_lines || !is_verbatim
         });
         if matches!(self.code(), "LT01" | "LT14") {
             let postgres = joins_operators(context.dialect.name());

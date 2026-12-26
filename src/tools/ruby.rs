@@ -626,6 +626,15 @@ fn excludes(configs: &Configs, file: &Path) -> bool {
     rasp_crash::working(TOOL, file).is_some_and(|_working| configs.excludes(file))
 }
 
+pub(crate) fn leaves_out(path: &Path) -> bool {
+    let path = absolute(path);
+    let configs = Configs::new(Path::new("."), true, RubySettings::default());
+    match configs.choose(&path) {
+        Ok(Engine::Installed(_)) => rubocop::leaves_out(&path),
+        _ => configs.leaves_out(&path),
+    }
+}
+
 pub(crate) fn has_result_options(files: &[PathBuf]) -> bool {
     let configs = Configs::new(Path::new("."), true, RubySettings::default());
     files

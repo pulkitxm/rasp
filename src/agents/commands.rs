@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 use super::changed_files;
 use super::mcp::{
-    CANCELLED, FILES, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema, limited,
-    path_args, paths_schema, project, read_only, shorten, skipped_schema,
+    CANCELLED, FILES, LEFT_OUT, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema,
+    limited, path_args, paths_schema, project, read_only, shorten, skipped_schema,
 };
 use crate::{child, engine};
 
@@ -29,9 +29,10 @@ pub(super) fn tools() -> Vec<Value> {
             "files_checked": { "type": "integer" },
             "fixed": { "type": "integer", "description": "Fixes written to files" },
             "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" },
-            "skipped": skipped_schema()
+            "skipped": skipped_schema(),
+            "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT }
         },
-        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped"]
+        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped", "left_out"]
     });
     vec![
         json!({
@@ -265,12 +266,19 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     let (diagnostics, omitted) = limited(items(report.get("diagnostics")));
     let failed = items(report.get("failed"));
     let skipped = limited(items(report.get("skipped"))).0;
+    let mut left_out = items(report.get("leftOut"));
+    left_out.extend(
+        items(report.get("partlyLeftOut"))
+            .iter()
+            .filter_map(|part| part.get("path").cloned()),
+    );
     let mut answer = json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
         "errors": count("/summary/errors"),
         "warnings": count("/summary/warnings"),
-        "files_checked": count("/filesChecked")
+        "files_checked": count("/filesChecked"),
+        "left_out": limited(left_out).0
     });
     if let Some(answer) = answer.as_object_mut() {
         if command == "check" {

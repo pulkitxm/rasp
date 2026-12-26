@@ -4,7 +4,7 @@ use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError, RwLockWriteGuard};
+use std::sync::{Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -138,7 +138,10 @@ fn note<T>(
 }
 
 pub(crate) fn may_restart(may: bool) {
-    RESTARTS.store(may, Ordering::Release);
+    RESTARTS.store(
+        may && !crate::child::stops_whole_projects(),
+        Ordering::Release,
+    );
 }
 
 fn temporary() -> Vec<PathBuf> {
@@ -199,10 +202,14 @@ fn crashed(info: &PanicHookInfo<'_>) {
     crate::child::watch_signals();
     let quiet = restarts.then(stop_printing).flatten();
     rasp_crash::stop_working();
+    let trials = crate::write::no_more_trials(LONGEST_WRITE);
     let idle = crate::child::stop_starting();
+    crate::child::end_the_children(idle.is_some());
+    crate::write::take_back_all(&trials);
     let written = rasp_write::block_within(LONGEST_WRITE);
+    let undone = written.as_ref().map(crate::child::undo_the_unfinished);
     crate::progress::stop();
-    crate::child::end_all(idle.is_some());
+    crate::child::end_the_rest();
     remove_all(&temporary());
     if std::io::stderr().is_terminal() {
         drop(write!(std::io::stderr().lock(), "\r\x1b[K"));
@@ -212,7 +219,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
     } else if quiet.is_none() {
         ", and rasp cannot start again without it: something else is still printing".to_owned()
     } else if let Some(written) = written {
-        restart(written).map_or_else(
+        restart((undone, written, trials)).map_or_else(
             |error| format!(", and rasp cannot start again without it: {error}"),
             |()| String::new(),
         )
@@ -295,7 +302,7 @@ fn reason(info: &PanicHookInfo<'_>) -> String {
     }
 }
 
-fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
+fn restart(blocked: impl Sized) -> Result<()> {
     let mut crashes = rasp_crash::crashes().to_vec();
     for crash in CRASHED
         .lock()
@@ -328,7 +335,7 @@ fn restart(written: RwLockWriteGuard<'_, ()>) -> Result<()> {
     crate::child::hold_signals();
     if crate::child::interrupted() {
         drop(folder);
-        drop(written);
+        drop(blocked);
         stay_here();
     }
     let error = replace_with(&mut command, folder.path());

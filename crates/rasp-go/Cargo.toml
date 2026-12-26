@@ -5,7 +5,7 @@ edition = "2024"
 description = "A Go parser, formatter and vet checks with the exact output of gofmt and go vet"
 repository = "https://github.com/pulkitxm/rasp"
 license = "MIT AND BSD-3-Clause"
-rust-version = "1.98"
+rust-version = "1.100"
 keywords = ["go", "gofmt", "formatter", "parser", "vet"]
 categories = ["development-tools", "parser-implementations"]
 

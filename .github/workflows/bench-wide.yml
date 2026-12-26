@@ -1,0 +1,128 @@
+name: Wide benchmark
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        description: Runners with their repos and shards, such as linux=300/20,macos=60/5,windows=60/6
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      targets: ${{ steps.plan.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          PLAN: ${{ inputs.plan }}
+        run: python3 eval/wide.py plan "$PLAN" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan.outputs.targets) }}
+    uses: ./.github/workflows/build.yml
+    with:
+      target: ${{ matrix.target }}
+
+  bench:
+    name: ${{ matrix.job.system }} ${{ matrix.job.shard }}
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ${{ matrix.job.image }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      RASP_EVAL_CACHE: ${{ github.workspace }}/../wide-cache
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rasp-${{ matrix.job.target }}
+          path: ${{ runner.temp }}/rasp
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install rasp and the pinned reference tools
+        run: |
+          cd "$RUNNER_TEMP/rasp"
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z x -y ./*.zip > /dev/null
+            echo "RASP_BIN=$(cygpath -m "$PWD/rasp.exe")" >> "$GITHUB_ENV"
+            export RASP_BIN="$PWD/rasp.exe"
+          else
+            tar xf ./*.tar.xz
+            echo "RASP_BIN=$PWD/rasp" >> "$GITHUB_ENV"
+            export RASP_BIN="$PWD/rasp"
+          fi
+          cd "$GITHUB_WORKSPACE"
+          python eval/wide.py tools
+      - name: Measure this shard
+        timeout-minutes: 300
+        env:
+          COUNT: ${{ matrix.job.count }}
+          SHARD: ${{ matrix.job.shard }}
+        run: python eval/wide.py bench --count "$COUNT" --shard "$SHARD" --rasp-commit "$GITHUB_SHA" --out "$RUNNER_TEMP/results/$(python -c 'import sys; sys.path.insert(0, "eval"); import wide_tools; print(wide_tools.runner())')"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wide-${{ matrix.job.id }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
+          retention-days: 30
+
+  report:
+    needs: bench
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wide-*
+          path: bench-wide/results
+          merge-multiple: true
+      - env:
+          PLAN: ${{ inputs.plan }}
+        run: |
+          python3 eval/wide.py report --planned "$PLAN" --results bench-wide/results --summary bench-wide/wide.json --markdown bench-wide/WIDE.md
+          head -c 900000 bench-wide/WIDE.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-wide
+          path: bench-wide
+          retention-days: 90

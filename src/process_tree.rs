@@ -40,6 +40,30 @@ impl ProcessTree {
         self.leader.try_wait()
     }
 
+    pub(crate) fn try_wait_unless_asked(&mut self) -> Result<Option<ExitStatus>> {
+        use std::os::unix::process::ExitStatusExt as _;
+
+        use nix::sys::signal::Signal;
+        use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
+        let Ok(pid) = i32::try_from(self.leader.id()) else {
+            return self.leader.try_wait();
+        };
+        let flags = WaitPidFlag::WNOHANG | WaitPidFlag::WUNTRACED;
+        match waitpid(nix::unistd::Pid::from_raw(pid), Some(flags)) {
+            Ok(WaitStatus::Exited(_, code)) => Ok(Some(ExitStatus::from_raw(code << 8))),
+            Ok(WaitStatus::Signaled(_, signal, _)) => Ok(Some(ExitStatus::from_raw(signal as i32))),
+            Ok(WaitStatus::Stopped(_, Signal::SIGTTIN | Signal::SIGTTOU)) => {
+                self.kill();
+                Err(std::io::Error::other(
+                    "it waits for an answer on the terminal, and rasp cannot pass one on",
+                ))
+            }
+            Ok(_) | Err(nix::errno::Errno::EINTR) => Ok(None),
+            Err(nix::errno::Errno::EINVAL) => Err(std::io::Error::other("a signal ended it")),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub(crate) fn wait(&mut self) -> Result<ExitStatus> {
         self.leader.wait()
     }
@@ -162,6 +186,10 @@ impl ProcessTree {
             self.keep_background_processes();
         }
         Ok(status)
+    }
+
+    pub(crate) fn try_wait_unless_asked(&mut self) -> Result<Option<ExitStatus>> {
+        self.try_wait()
     }
 
     pub(crate) fn wait(&mut self) -> Result<ExitStatus> {

@@ -6,6 +6,7 @@ mod js;
 mod python;
 mod report;
 mod rust;
+mod units;
 
 use std::collections::BTreeSet;
 use std::io::Write as _;
@@ -17,6 +18,7 @@ use anyhow::{Context as _, Result};
 use clap::{Args, ValueEnum};
 
 use self::report::{Report, Reporter};
+pub(crate) use self::units::{Unit, units};
 use crate::style::plural;
 
 const ENGINE: &str = "deadcode";

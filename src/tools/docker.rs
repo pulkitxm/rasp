@@ -37,7 +37,7 @@ pub(crate) fn is_image(path: &Path, text: &str) -> bool {
 
 pub(crate) fn holds_image(path: &Path) -> bool {
     path.is_file()
-        && std::fs::read(path).map_or_else(
+        && rasp_write::read(path).map_or_else(
             |error| error.kind() != ErrorKind::NotFound,
             |bytes| is_image(path, &String::from_utf8_lossy(&bytes)),
         )

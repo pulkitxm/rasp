@@ -5,12 +5,18 @@ use std::str::FromStr as _;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use self::project::{Evidence, Rank};
+use self::syntax::Scores;
+use super::apart::Name;
+use super::config;
 use crate::config::{Config, Tree};
 use crate::tools::SqlConfig;
 
+mod hash;
 mod misread;
 mod names;
 mod project;
@@ -20,12 +26,15 @@ mod syntax;
 mod tests;
 mod text;
 
-pub(super) use self::misread::misread;
+pub(super) use self::hash::hides_an_operator;
+pub(super) use self::misread::{Guess, Hash, misread};
 
 const MOST_NEIGHBOURS: usize = 200;
 const LARGEST_NEIGHBOUR: u64 = 64 * 1024;
 const MOST_FOLDERS: usize = 64;
 const MOST_FOLDERS_BESIDE: usize = 1000;
+const FILES_AGAINST_A_NAME: usize = 5;
+const FOLDERS_AROUND: usize = 2;
 const MOST_REASONS: usize = 2;
 const MOST_TRIES: usize = 4;
 const FOLDERS_WITHOUT_A_PROJECT: usize = 3;
@@ -49,7 +58,7 @@ const MANIFESTS: &[&str] = &[
     "dbt_project.yml",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Sign {
     Proof,
     Driver,
@@ -57,7 +66,53 @@ pub(super) enum Sign {
     Parser,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub(super) struct Named(pub(super) DialectKind);
+
+impl From<Named> for String {
+    fn from(Named(dialect): Named) -> Self {
+        dialect.as_ref().to_owned()
+    }
+}
+
+impl TryFrom<String> for Named {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        DialectKind::from_str(&name).map_or(Err(name), |dialect| Ok(Self(dialect)))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Sent {
+    dialect: Named,
+    sign: Sign,
+    why: String,
+}
+
+impl From<Choice> for Sent {
+    fn from(choice: Choice) -> Self {
+        Self {
+            dialect: Named(choice.dialect),
+            sign: choice.sign,
+            why: choice.why,
+        }
+    }
+}
+
+impl From<Sent> for Choice {
+    fn from(sent: Sent) -> Self {
+        Self {
+            dialect: sent.dialect.0,
+            sign: sent.sign,
+            why: sent.why,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Sent", into = "Sent")]
 pub(super) struct Choice {
     pub(super) dialect: DialectKind,
     pub(super) sign: Sign,
@@ -66,14 +121,22 @@ pub(super) struct Choice {
 
 #[derive(Debug)]
 pub(super) struct Signs {
-    settled: bool,
+    names_a_database: bool,
+    is_of_a_project: bool,
+    pub(super) shows_mysql: bool,
+    drivers: Vec<DialectKind>,
+    pub(super) shown: Option<DialectKind>,
     pub(super) choices: Vec<Choice>,
 }
 
 impl Signs {
     pub(super) const fn none() -> Self {
         Self {
-            settled: true,
+            names_a_database: false,
+            is_of_a_project: true,
+            shows_mysql: false,
+            drivers: Vec::new(),
+            shown: None,
             choices: Vec::new(),
         }
     }
@@ -90,8 +153,28 @@ type Lazy<T> = LazyLock<T, Box<dyn FnOnce() -> T + Send>>;
 
 type SetDialect = Result<Option<DialectKind>, String>;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Place {
+    root: Name,
+    only: Option<SqlConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Told {
+    run: u64,
+    place: Option<Place>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct Learned {
+    chosen: Option<Choice>,
+    tried: Option<Choice>,
+}
+
 #[derive(Default)]
 struct Run {
+    number: u64,
+    place: Option<Place>,
     tree: Option<Arc<Tree>>,
     sqlfluff: HashMap<PathBuf, SetDialect>,
     folders: HashMap<PathBuf, Arc<Folder>>,
@@ -105,20 +188,90 @@ fn run() -> MutexGuard<'static, Run> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+impl Place {
+    fn tree(&self) -> Option<Arc<Tree>> {
+        let root = self.root.path();
+        let tree = self.only.as_ref().map_or_else(
+            || Tree::new(&root, None),
+            |sql| {
+                let mut config = Config::default();
+                config.sql.clone_from(sql);
+                Tree::single(&root, config)
+            },
+        );
+        tree.ok().map(Arc::new)
+    }
+}
+
 pub(crate) fn configure(root: &Path, only: Option<&SqlConfig>) {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let tree = only.map_or_else(
-        || Tree::new(&root, None),
-        |sql| {
-            let mut config = Config::default();
-            config.sql.clone_from(sql);
-            Tree::single(&root, config)
-        },
-    );
-    *run() = Run {
-        tree: tree.ok().map(Arc::new),
+    let place = Place {
+        root: Name::of(&root),
+        only: only.cloned(),
+    };
+    let tree = place.tree();
+    let mut run = run();
+    *run = Run {
+        number: run.number + 1,
+        place: Some(place),
+        tree,
         ..Run::default()
     };
+}
+
+pub(crate) fn forget_all() {
+    let mut run = run();
+    *run = Run {
+        number: run.number + 1,
+        ..Run::default()
+    };
+}
+
+pub(crate) fn configure_below(root: &Path) {
+    let known = run().place.as_ref().map(|place| place.root.path());
+    let real = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    if known != Some(real) {
+        configure(root, None);
+    }
+}
+
+pub(super) fn told() -> Told {
+    let run = run();
+    Told {
+        run: run.number,
+        place: run.place.clone(),
+    }
+}
+
+pub(super) fn follow(told: &Told) {
+    let mut run = run();
+    if run.number != told.run {
+        *run = Run {
+            number: told.run,
+            tree: told.place.as_ref().and_then(Place::tree),
+            place: told.place.clone(),
+            ..Run::default()
+        };
+    }
+}
+
+pub(super) fn learned(file: &Path) -> Learned {
+    let run = run();
+    Learned {
+        chosen: run.chosen.get(file).cloned(),
+        tried: run.tried.get(file).cloned(),
+    }
+}
+
+pub(super) fn learn(file: &Path, learned: Learned) {
+    forget(file);
+    let mut run = run();
+    if let Some(choice) = learned.chosen {
+        drop(run.chosen.insert(file.to_path_buf(), choice));
+    }
+    if let Some(choice) = learned.tried {
+        drop(run.tried.insert(file.to_path_buf(), choice));
+    }
 }
 
 pub(super) fn configured(file: &Path) -> Result<Option<DialectKind>> {
@@ -131,7 +284,15 @@ pub(super) fn configured(file: &Path) -> Result<Option<DialectKind>> {
     Ok(dialect.and_then(|name| DialectKind::from_str(name).ok()))
 }
 
-const CONFIGS_OF_SQLFLUFF: [&str; 3] = ["pep8.ini", "tox.ini", "setup.cfg"];
+const CONFIGS_OF_SQLFLUFF: [&str; 5] = [".sqruff", ".sqlfluff", "pep8.ini", "tox.ini", "setup.cfg"];
+
+pub(crate) fn may_choose(path: &Path) -> bool {
+    let is_named = path.file_name().is_some_and(|name| {
+        let mut names = MANIFESTS.iter().chain(&CONFIGS_OF_SQLFLUFF);
+        names.any(|known| name == *known)
+    });
+    is_named || project::may_be_read(path)
+}
 
 fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {
     let mut paths = CONFIGS_OF_SQLFLUFF.iter().map(|name| folder.join(name));
@@ -142,7 +303,7 @@ fn dialect_of_sqlfluff(folder: &Path) -> SetDialect {
     let known = DialectKind::from_str(&name).map(Some);
     known.map_err(|_| {
         let path = crate::skipped::shown(&path);
-        format!("{path} names the unknown dialect {name:?} under [sqlfluff]")
+        format!("{path} names the unknown dialect {name:?}")
     })
 }
 
@@ -197,8 +358,8 @@ pub(super) fn remember_failure(file: &Path, tried: Option<DialectKind>, first: O
     drop(run().tried.insert(file.to_path_buf(), choice));
 }
 
-pub(super) fn remembered(file: &Path) -> Option<DialectKind> {
-    run().chosen.get(file).map(|choice| choice.dialect)
+pub(super) fn remembered(file: &Path) -> Option<Choice> {
+    run().chosen.get(file).cloned()
 }
 
 pub(crate) fn take_note() -> Option<String> {
@@ -323,10 +484,18 @@ fn votes(folder: &Path) -> BTreeMap<DialectKind, usize> {
     votes
 }
 
-fn neighbours(votes: &BTreeMap<DialectKind, usize>) -> Option<DialectKind> {
-    let all: usize = votes.values().sum();
-    let (dialect, most) = votes.iter().max_by_key(|(_, files)| **files)?;
-    (most * 4 > all * 3).then_some(*dialect)
+fn neighbours(
+    votes: &BTreeMap<DialectKind, usize>,
+    own: Option<DialectKind>,
+) -> Option<(DialectKind, usize)> {
+    let of_others = votes.iter().map(|(dialect, files)| {
+        let own = usize::from(own == Some(*dialect));
+        (*dialect, files.saturating_sub(own))
+    });
+    let of_others: Vec<_> = of_others.filter(|(_, files)| *files > 0).collect();
+    let all: usize = of_others.iter().map(|(_, files)| files).sum();
+    let (dialect, most) = of_others.into_iter().max_by_key(|(_, files)| *files)?;
+    (most * 4 > all * 3).then_some((dialect, most))
 }
 
 struct Project {
@@ -368,6 +537,14 @@ impl Project {
     fn nearest(&self, fits: impl Fn(&Evidence) -> bool) -> Option<&Evidence> {
         let found = self.evidence().find(|found| found.iter().any(&fits))?;
         agreed(found.iter().filter(|known| fits(known)))
+    }
+
+    fn drivers(&self) -> Vec<DialectKind> {
+        let is_a_driver = |known: &&Evidence| known.rank == Rank::Driver;
+        let mut found = self.evidence();
+        let found = found.find(|found| found.iter().any(|known| is_a_driver(&known)));
+        let found = found.into_iter().flatten().filter(is_a_driver);
+        found.map(|known| known.dialect).collect()
     }
 
     fn because(&self, evidence: &Evidence) -> Choice {
@@ -427,30 +604,121 @@ const COMMON: &[DialectKind] = &[
     DialectKind::Snowflake,
     DialectKind::Bigquery,
     DialectKind::Mariadb,
+    DialectKind::Sparksql,
     DialectKind::Clickhouse,
     DialectKind::Duckdb,
-    DialectKind::Sparksql,
     DialectKind::Hive,
     DialectKind::Trino,
 ];
 
+fn are_kin(one: DialectKind, other: DialectKind) -> bool {
+    let mut kin = KIN.iter();
+    one == other || kin.any(|kin| kin.contains(&one) && kin.contains(&other))
+}
+
 pub(super) fn is_postgres_of_sqlc(file: &Path) -> bool {
     let (file, project) = place(file);
-    let covers = |known: &Evidence| known.rank == Rank::Sqlc && known.covers(&file);
+    is_postgres_of_sqlc_in(&project, &file)
+}
+
+fn is_postgres_of_sqlc_in(project: &Project, file: &Path) -> bool {
+    let covers = |known: &Evidence| known.rank == Rank::Sqlc && known.covers(file);
     let found = project.nearest(covers);
     found.is_some_and(|known| known.dialect == DialectKind::Postgres)
 }
 
-fn place(file: &Path) -> (PathBuf, Project) {
+fn placed(file: &Path) -> PathBuf {
     let absolute = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
-    let file = project::normal(dunce::simplified(&absolute));
+    project::normal(dunce::simplified(&absolute))
+}
+
+fn place(file: &Path) -> (PathBuf, Project) {
+    let file = placed(file);
     let project = Project::of(&file);
     (file, project)
+}
+
+const IGNORE_FILES: [&str; 2] = [".sqruffignore", ".sqlfluffignore"];
+
+pub(crate) fn signs_of(folder: &Path, files: &[String]) -> Option<String> {
+    let files = files.iter().filter(|file| super::is_sql(file));
+    let files: Vec<_> = files.map(|name| (name, folder.join(name))).collect();
+    if files.is_empty() {
+        return None;
+    }
+    let (_, project) = place(&folder.join("a.sql"));
+    let top = project.top.to_string_lossy().escape_debug().to_string();
+    let folders: BTreeSet<_> = files
+        .iter()
+        .flat_map(|(_, file)| dunce::simplified(file).ancestors().skip(1))
+        .filter(|folder| folder.starts_with(&project.top))
+        .collect();
+    let ignored: Vec<_> = folders
+        .into_iter()
+        .flat_map(|folder| IGNORE_FILES.map(|name| project::config(&folder.join(name))))
+        .collect();
+    let parents: BTreeMap<_, _> = files
+        .iter()
+        .map(|(_, file)| (file.parent(), file))
+        .collect::<BTreeMap<_, _>>()
+        .into_par_iter()
+        .map(|(parent, file)| (parent, (config::settings(file).ok(), place(file).1)))
+        .collect();
+    let signs = files.par_iter().map(|(name, file)| {
+        let Some((settings, project)) = parents.get(&file.parent()) else {
+            return String::new();
+        };
+        let file = placed(file);
+        let is_set = settings.as_ref().is_none_or(config::sets_dialect);
+        let signs = (!is_set).then(|| choices_in(project, &file, ""));
+        let near = signs.as_ref().map(|signs| near_in(project, "", signs));
+        let around = project.folders.iter().take(FOLDERS_AROUND);
+        let votes = around.filter(|_| !is_set).map(|folder| &*folder.votes);
+        let votes: Vec<_> = votes.collect();
+        let is_of_sqlc = is_postgres_of_sqlc_in(project, &file);
+        format!("{name} {is_of_sqlc} {signs:?} {near:?} {votes:?}\n")
+    });
+    let signs: String = signs.collect();
+    let mut seen = BTreeSet::new();
+    let evidence: Vec<_> = parents
+        .values()
+        .filter(|(settings, _)| !settings.as_ref().is_none_or(config::sets_dialect))
+        .flat_map(|(_, project)| &project.folders)
+        .filter(|folder| seen.insert(Arc::as_ptr(folder)))
+        .map(|folder| (&folder.evidence, &*folder.beside))
+        .collect();
+    let evidence = format!("{evidence:?}").replace(&top, "");
+    let settings: Vec<_> = parents
+        .values()
+        .map(|(settings, _)| settings.as_ref().map(config::sorted))
+        .collect();
+    Some(format!("{ignored:?}\n{settings:?}\n{evidence}\n{signs}"))
+}
+
+pub(super) fn has_no_comments_with_a_hash(signs: &Signs) -> bool {
+    let shown = signs
+        .shown
+        .filter(|_| signs.names_a_database && !signs.shows_mysql);
+    shown.is_some_and(|shown| !hash::WITH_COMMENTS.contains(&shown))
+}
+
+pub(super) fn may_be_postgres(signs: &Signs) -> bool {
+    let first = signs.choices.first();
+    first.is_some_and(|first| first.dialect == DialectKind::Postgres)
+}
+
+pub(super) fn may_be_clickhouse(signs: &Signs) -> bool {
+    let mut choices = signs.choices.iter();
+    choices.any(|choice| choice.dialect == DialectKind::Clickhouse)
 }
 
 pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     let is_tried =
         |dialect: &DialectKind| signs.choices.iter().any(|sign| sign.dialect == *dialect);
+    let is_shown = |dialect: &DialectKind| {
+        let mut choices = signs.choices.iter();
+        choices.any(|choice| choice.dialect == *dialect && choice.sign != Sign::Parser)
+    };
     let because = |sign| {
         move |dialect| Choice {
             dialect,
@@ -460,12 +728,18 @@ pub(super) fn others(signs: &Signs) -> impl Iterator<Item = Choice> {
     };
     let kin = KIN
         .iter()
-        .filter(move |kin| kin.iter().any(is_tried))
+        .filter(move |kin| kin.iter().any(is_shown))
         .copied()
         .flatten();
     let mut seen = BTreeSet::new();
-    let is_known = signs.settled || signs.choices.iter().any(|sign| sign.sign == Sign::Proof);
-    let common = COMMON.iter().filter(move |_| !is_known).copied();
+    let may_be = |dialect: &DialectKind| {
+        let mut drivers = signs.drivers.iter();
+        signs.drivers.is_empty() || drivers.any(|driver| are_kin(*driver, *dialect))
+    };
+    let common = COMMON
+        .iter()
+        .filter(move |dialect| !signs.is_of_a_project && may_be(dialect))
+        .copied();
     kin.copied()
         .map(because(Sign::Syntax))
         .chain(common.map(because(Sign::Parser)))
@@ -489,11 +763,14 @@ fn has_slash_comments(text: &str) -> bool {
 }
 
 pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
+    near_in(&place(file).1, text, signs)
+}
+
+fn near_in(project: &Project, text: &str, signs: &Signs) -> Vec<Choice> {
     let mut seen: BTreeSet<_> = signs.choices.iter().map(|choice| choice.dialect).collect();
     if has_slash_comments(text) {
         _ = seen.insert(DialectKind::Duckdb);
     }
-    let (_, project) = place(file);
     if project.evidence().any(|found| !found.is_empty()) {
         return Vec::new();
     }
@@ -514,6 +791,10 @@ pub(super) fn near(file: &Path, text: &str, signs: &Signs) -> Vec<Choice> {
 
 pub(super) fn choices(file: &Path, text: &str) -> Signs {
     let (file, project) = place(file);
+    choices_in(&project, &file, text)
+}
+
+fn choices_in(project: &Project, file: &Path, text: &str) -> Signs {
     let of = |dialect, sign, why: &str| Choice {
         dialect,
         sign,
@@ -521,19 +802,24 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
     };
     let covering = RANKS
         .iter()
-        .filter_map(|rank| project.nearest(|known| known.rank == *rank && known.covers(&file)));
+        .filter_map(|rank| project.nearest(|known| known.rank == *rank && known.covers(file)));
     let mut choices = Vec::new();
     for evidence in covering {
         let choice = project.because(evidence);
         if evidence.rank.settles() {
             return Signs {
-                settled: true,
+                names_a_database: true,
+                is_of_a_project: true,
+                shows_mysql: false,
+                drivers: Vec::new(),
+                shown: Some(choice.dialect),
                 choices: vec![choice],
             };
         }
         choices.push(choice);
     }
-    let inside = file.strip_prefix(&project.top).unwrap_or(&file);
+    let is_covered = !choices.is_empty();
+    let inside = file.strip_prefix(&project.top).unwrap_or(file);
     choices.extend(names::dialects(inside).into_iter().map(|(dialect, name)| {
         of(
             dialect,
@@ -541,25 +827,80 @@ pub(super) fn choices(file: &Path, text: &str) -> Signs {
             &format!("the name `{}`", on_one_line(&name)),
         )
     }));
-    let (clear, others) = syntax::dialects(text);
-    let syntax = |dialect| of(dialect, Sign::Syntax, SYNTAX);
-    choices.extend(clear.map(syntax));
-    let mut near = project.folders.iter().take(2);
-    let around = near.find_map(|folder| neighbours(&folder.votes));
-    choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
-    choices.extend(RANKS.iter().filter_map(|rank| {
-        let hint = project.nearest(|known| known.rank == *rank)?;
+    let names_a_database = !choices.is_empty();
+    let nearest = RANKS.iter().filter_map(|rank| {
+        let nearest = project.nearest(|known| known.rank == *rank)?;
         Some(Choice {
             sign: Sign::Driver,
-            ..project.because(hint)
+            ..project.because(nearest)
         })
-    }));
-    choices.extend(others.into_iter().map(syntax));
+    });
+    let nearest: Vec<_> = nearest.collect();
+    let named = choices.first().map(|choice| choice.dialect);
+    let Scores { clear, all } = syntax::dialects(text);
+    let mut near = project.folders.iter().take(FOLDERS_AROUND);
+    let around = near.find_map(|folder| neighbours(&folder.votes, clear));
+    let speaks_against_the_name = |dialect| named.is_some_and(|named| !are_kin(named, dialect));
+    let (against, around): (Vec<_>, Vec<_>) = around
+        .into_iter()
+        .partition(|(dialect, _)| speaks_against_the_name(*dialect));
+    let around = around.first().map(|(dialect, _)| *dialect);
+    let of_the_project = nearest.first().map(|choice| choice.dialect);
+    let known = named.or(of_the_project);
+    let shown = named.or(around).or(of_the_project);
+    let drivers = project.drivers();
+    let speaks_for = |dialect: DialectKind| {
+        let is_known = known.is_some_and(|known| are_kin(known, dialect));
+        let is_open = known.is_none() && drivers.is_empty();
+        is_known || is_open || drivers.iter().any(|driver| are_kin(*driver, dialect))
+    };
+    let syntax = |dialect| {
+        let is_unsure = |score: &syntax::Score| score.dialect == dialect && !score.is_sure();
+        let needs_proof =
+            !speaks_for(dialect) && around != Some(dialect) && all.iter().any(is_unsure);
+        let sign = if needs_proof {
+            Sign::Parser
+        } else {
+            Sign::Syntax
+        };
+        of(dialect, sign, SYNTAX)
+    };
+    choices.extend(clear.map(syntax));
+    choices.extend(around.map(|dialect| of(dialect, Sign::Syntax, AROUND)));
+    choices.extend(
+        against
+            .iter()
+            .filter(|_| !is_covered)
+            .map(|(dialect, files)| {
+                let sign = if *files < FILES_AGAINST_A_NAME {
+                    Sign::Parser
+                } else {
+                    Sign::Syntax
+                };
+                of(*dialect, sign, AROUND)
+            }),
+    );
+    choices.extend(nearest);
+    let of_known = all
+        .iter()
+        .filter(|score| known.is_some_and(|known| are_kin(known, score.dialect)));
+    let least = of_known.map(|score| score.points).max().unwrap_or(0);
+    let others = all.iter().filter(|score| score.points > least);
+    choices.extend(others.map(|score| syntax(score.dialect)));
+    let is_mysql = |dialect: &DialectKind| are_kin(DialectKind::Mysql, *dialect);
+    let mut of_mysql = all.iter().filter(|score| is_mysql(&score.dialect));
+    let is_clearly_mysql =
+        clear.as_ref().is_some_and(is_mysql) && of_mysql.all(syntax::Score::is_sure);
+    let shows_mysql = is_clearly_mysql || (!drivers.is_empty() && drivers.iter().all(is_mysql));
     let mut seen = BTreeSet::from([DialectKind::Ansi]);
     choices.retain(|choice| seen.insert(choice.dialect));
     choices.truncate(MOST_TRIES);
     Signs {
-        settled: false,
+        names_a_database,
+        is_of_a_project: known.is_some(),
+        shows_mysql,
+        drivers,
+        shown,
         choices,
     }
 }

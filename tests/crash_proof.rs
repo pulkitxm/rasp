@@ -1292,22 +1292,26 @@ fn a_crash_inside_a_linter_of_folders_leaves_the_other_folders_checked() {
 }
 
 #[test]
-fn a_file_that_a_finished_fixer_skipped_is_still_named_after_a_crash() {
+fn a_file_that_a_finished_fixer_could_not_read_is_still_named_after_a_crash() {
     let project = Project::new(&[
         ("a.py", "import os\n"),
         ("b.sql", "SELECT (((\n"),
         ("c.py", "x = 1\n"),
     ]);
     let arguments = ["lint", "--fix", "--output-format", "json", "."];
-    let skipped = |output: &Output| json(output)["skipped"].clone();
+    let failed = |output: &Output| -> Vec<serde_json::Value> {
+        let report = json(output);
+        let failed = report["failed"].as_array().unwrap().iter();
+        failed
+            .filter(|failure| failure.to_string().contains("b.sql"))
+            .cloned()
+            .collect()
+    };
     let output = project.rasp(&arguments, "ruff=a.py");
     assert_left_out(&output, "ruff", "a.py");
-    let after_a_crash = skipped(&output);
-    assert!(
-        after_a_crash.to_string().contains("b.sql"),
-        "{after_a_crash}"
-    );
-    assert_eq!(after_a_crash, skipped(&project.rasp(&arguments, "")));
+    let after_a_crash = failed(&output);
+    assert_eq!(after_a_crash.len(), 1, "{after_a_crash:?}");
+    assert_eq!(after_a_crash, failed(&project.rasp(&arguments, "")));
 }
 
 #[test]
@@ -1429,9 +1433,55 @@ fn no_rust_file_is_formatted_when_the_modules_to_leave_alone_are_unknown() {
 }
 
 #[test]
+fn a_crash_in_the_dart_rules_leaves_the_other_files_checked_and_fixed() {
+    let before = "var a = \"b\";\n";
+    let options = "linter:\n  rules:\n    - prefer_single_quotes\n";
+    let project = Project::new(&[
+        ("analysis_options.yaml", options),
+        ("bad.dart", before),
+        ("good.dart", before),
+    ]);
+    let run = |arguments: &[&str]| {
+        project
+            .command(arguments)
+            .env("RASP_CRASH_ON", "the Dart rules=bad.dart")
+            .env("PATH", "")
+            .env_remove("RASP_DART")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let output = run(&["lint", "--output-format", "json", "."]);
+    assert_left_out(&output, "the Dart rules", "bad.dart");
+    let quotes = (
+        "good.dart".to_owned(),
+        "dart/prefer_single_quotes".to_owned(),
+    );
+    assert_eq!(findings(&json(&output)), [quotes]);
+    let output = run(&["lint", "--fix", "."]);
+    assert_left_out(&output, "the Dart rules", "bad.dart");
+    assert_eq!(project.read("bad.dart"), before);
+    assert_eq!(project.read("good.dart"), "var a = 'b';\n");
+}
+
+#[test]
 fn a_crash_in_a_formatter_inside_rasp_leaves_the_other_files_formatted() {
     for (engine, bad, good, before, after) in [
         ("rustfmt", "bad.rs", "good.rs", "fn a( ){}\n", "fn a() {}\n"),
+        (
+            "dart format",
+            "bad.dart",
+            "good.dart",
+            "int  a=1;\n",
+            "int a = 1;\n",
+        ),
+        (
+            "mago format",
+            "bad.php",
+            "good.php",
+            "<?php\n$a=1;\n",
+            "<?php\n\n$a = 1;\n",
+        ),
         (
             "rubocop",
             "bad.rb",
@@ -1534,14 +1584,14 @@ fn script(project: &Project, name: &str, text: &str) -> PathBuf {
 #[cfg(unix)]
 #[test]
 fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
-    let slow = "SELECT a  from b\n".repeat(400);
+    let slow = "func a(b: Int) -> Int {\n  return b as! Int\n}\n".repeat(1500);
     for flags in [&["lint", "."][..], &["lint", "--online", "."][..]] {
         let overtaken = (0..10).any(|_| {
             let project = Project::new(&[
                 ("Cargo.toml", "[package]\nname = \"a\"\n"),
                 ("src/lib.rs", "\n"),
-                ("a.sql", &slow),
-                ("z.sql", "SELECT a from b\n"),
+                ("a.swift", &slow),
+                ("z.swift", "let a = 1\n"),
             ]);
             let tools = Project::new(&[("log", "")]);
             let log = tools.path("log");
@@ -1559,7 +1609,7 @@ fn a_tool_that_runs_during_a_crash_is_ended_and_leaves_nothing_behind() {
             );
             let output = project
                 .command(flags)
-                .env("RASP_CRASH_ON", "sqruff=z.sql")
+                .env("RASP_CRASH_ON", "swiftlint=z.swift")
                 .env("RASP_LINT_JOBS", "2")
                 .env("RAYON_NUM_THREADS", "1")
                 .env("RASP_CARGO", cargo)

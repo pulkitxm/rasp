@@ -555,7 +555,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if let Some((source, _)) = &settings.source
         && ignored(&config, source, path)?
     {
-        return Ok(text.to_owned());
+        return crate::fmt::LeftAlone::because(crate::skipped::RUSTFMT_IGNORE);
     }
     let formatted = rasp_rustfmt::format(text, &config).map_err(anyhow::Error::msg)?;
     let unmarked = text.strip_prefix('\u{feff}').unwrap_or(text);

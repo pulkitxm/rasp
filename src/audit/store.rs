@@ -14,7 +14,7 @@ use super::problem::Audits;
 use super::runtime::{Engine, Runtime};
 use crate::output::hex;
 
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 const RESUME_FOR: Duration = Duration::from_hours(6);
 const FILE_CLOCK_LAG: Duration = Duration::from_millis(20);
 const KEEP_FOR: Duration = Duration::from_hours(24 * 30);
@@ -56,7 +56,7 @@ fn now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-fn digest(parts: &[&str]) -> String {
+pub(crate) fn digest(parts: &[&str]) -> String {
     let mut hasher = Sha256::new();
     for part in parts {
         hasher.update(part.as_bytes());

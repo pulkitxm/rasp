@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use sqruff_lib_core::dialects::init::DialectKind;
 
+use super::super::fixed::BYTE_ORDER_MARK;
 use super::text::{Piece, lines, pieces, values};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -166,6 +167,10 @@ const LARGEST_YAML_WITH_ALIASES: usize = 16 * 1024;
 const LARGEST_YAML: usize = 128 * 1024;
 
 pub(super) fn read(path: &Path, most: u64) -> Option<String> {
+    if let Some(held) = rasp_write::held(path) {
+        let is_small = u64::try_from(held.len()).is_ok_and(|length| length <= most);
+        return is_small.then(|| String::from_utf8_lossy(&held).into_owned());
+    }
     let known = std::fs::metadata(path).ok()?;
     if !known.is_file() || known.len() > most {
         return None;
@@ -189,11 +194,33 @@ fn nests_deeply(text: &str) -> bool {
 }
 
 fn aliases(text: &str) -> usize {
-    let starts = |byte: &u8| byte.is_ascii_whitespace() || b"[,{:".contains(byte);
-    let pairs = text.as_bytes().windows(2);
-    pairs
-        .filter(|pair| matches!(pair, [before, b'*'] if starts(before)))
-        .count()
+    let may_precede = |byte: u8| byte.is_ascii_whitespace() || b"[,{:".contains(&byte);
+    let is_a_name = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+    text.lines()
+        .map(|line| {
+            let code = without_a_comment(line).as_bytes();
+            let stars = memchr::memchr_iter(b'*', code);
+            stars
+                .filter(|at| {
+                    let before = at.checked_sub(1).and_then(|before| code.get(before));
+                    before.is_none_or(|before| may_precede(*before))
+                        && code.get(at + 1).is_some_and(|next| is_a_name(*next))
+                })
+                .count()
+        })
+        .sum()
+}
+
+fn without_a_comment(line: &str) -> &str {
+    if line.contains(['"', '\'', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
+        return line;
+    }
+    let comment = line.char_indices().find(|(at, letter)| {
+        let before = line.get(..*at).unwrap_or_default();
+        *letter == '#' && (before.is_empty() || before.ends_with(char::is_whitespace))
+    });
+    let end = comment.map_or(line.len(), |(at, _)| at);
+    line.get(..end).unwrap_or(line)
 }
 
 fn repeats_too_much(text: &str) -> bool {
@@ -215,11 +242,14 @@ fn yaml(text: &str) -> Option<serde_yaml_ng::Value> {
 
 pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     let text = config(path)?;
+    let name = path.file_name().and_then(|name| name.to_str());
+    let is_of_sqruff = matches!(name, Some(".sqruff" | ".sqlfluff"));
     let mut inside = false;
     let mut found = None;
     for line in text.lines() {
         if line.starts_with('[') {
-            inside = line.trim_end() == "[sqlfluff]";
+            let section = line.trim_end();
+            inside = section == "[sqlfluff]" || is_of_sqruff && section == "[sqruff]";
         } else if inside
             && !line.starts_with(char::is_whitespace)
             && let Some((key, value)) = line.split_once(['=', ':'])
@@ -231,8 +261,9 @@ pub(super) fn dialect_of_sqlfluff(path: &Path) -> Option<String> {
     found.filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
 }
 
-fn config(path: &Path) -> Option<String> {
-    read(path, LARGEST_CONFIG)
+pub(super) fn config(path: &Path) -> Option<String> {
+    let text = read(path, LARGEST_CONFIG)?;
+    Some(text.trim_start_matches(BYTE_ORDER_MARK).to_owned())
 }
 
 struct Folder<'a> {
@@ -478,7 +509,7 @@ impl Folder<'_> {
             .flat_map(|(path, text)| {
                 known
                     .iter()
-                    .filter(|(name, _)| has_word(text, name))
+                    .filter(|(name, _)| depends_on(text, name))
                     .map(move |(_, dialect)| (*dialect, path.clone()))
             })
             .collect();
@@ -671,6 +702,21 @@ const DRIVERS: &[(&str, DialectKind)] = &[
     ("'sqlite3'", DialectKind::Sqlite),
     ("tokio-postgres", DialectKind::Postgres),
     ("rusqlite", DialectKind::Sqlite),
+    ("cloud.google.com/go/bigquery", DialectKind::Bigquery),
+    ("\"@google-cloud/bigquery\"", DialectKind::Bigquery),
+    ("google-cloud-bigquery", DialectKind::Bigquery),
+    ("sqlalchemy-bigquery", DialectKind::Bigquery),
+    ("github.com/snowflakedb/gosnowflake", DialectKind::Snowflake),
+    ("\"snowflake-sdk\"", DialectKind::Snowflake),
+    ("snowflake-connector-python", DialectKind::Snowflake),
+    ("snowflake-sqlalchemy", DialectKind::Snowflake),
+    ("github.com/marcboeker/go-duckdb", DialectKind::Duckdb),
+    ("github.com/duckdb/duckdb-go", DialectKind::Duckdb),
+    ("\"@duckdb/node-api\"", DialectKind::Duckdb),
+    ("\"@duckdb/duckdb-wasm\"", DialectKind::Duckdb),
+    ("duckdb", DialectKind::Duckdb),
+    ("github.com/trinodb/trino-go-client", DialectKind::Trino),
+    ("trino", DialectKind::Trino),
 ];
 
 const JVM_DRIVERS: &[(&str, DialectKind)] = &[
@@ -689,13 +735,49 @@ const JVM_DRIVERS: &[(&str, DialectKind)] = &[
     ("snowflake-jdbc", DialectKind::Snowflake),
 ];
 
-fn has_word(text: &str, word: &str) -> bool {
+const PLAIN_WORDS: &[&str] = &["duckdb", "trino"];
+
+fn depends_on(text: &str, name: &str) -> bool {
     let is_name = |letter: char| letter.is_alphanumeric() || matches!(letter, '_' | '-');
-    text.match_indices(word).any(|(at, _)| {
+    let is_quoted = name.starts_with(['"', '\'']);
+    text.match_indices(name).any(|(at, _)| {
         let before = text.get(..at).unwrap_or_default();
-        let after = text.get(at + word.len()..).unwrap_or_default();
-        !before.ends_with(is_name) && !after.starts_with(is_name)
+        let after = text.get(at + name.len()..).unwrap_or_default();
+        if before.ends_with(is_name) || after.starts_with(is_name) {
+            return false;
+        }
+        if is_quoted {
+            let before = before.trim_end().trim_end_matches('(').trim_end();
+            return after.trim_start().starts_with(':') || before.ends_with("gem");
+        }
+        !PLAIN_WORDS.contains(&name) || has_a_version(before, after)
     })
+}
+
+fn has_a_version(before: &str, after: &str) -> bool {
+    let blanks = [' ', '\t', '\r'];
+    let line = before.trim_end_matches(blanks);
+    let is_first = line.is_empty() || line.ends_with('\n');
+    if !is_first && !before.ends_with(['"', '\'']) {
+        return false;
+    }
+    let is_of_an_extra = |letter: char| letter.is_alphanumeric() || "-_,. ".contains(letter);
+    let extras = after.strip_prefix('[').and_then(|rest| {
+        let end = rest.trim_start_matches(is_of_an_extra);
+        end.strip_prefix(']')
+    });
+    let rest = extras.unwrap_or(after).trim_start_matches(blanks);
+    if is_first && (rest.is_empty() || rest.starts_with(['#', ';', '\n'])) {
+        return true;
+    }
+    let rest = rest
+        .trim_start_matches(['"', '\''])
+        .trim_start_matches(blanks);
+    let is_sign = |letter: char| "=<>~!:^ \"'".contains(letter);
+    let version = rest.trim_start_matches(is_sign);
+    let is_given = version.starts_with(|first: char| first.is_ascii_digit() || first == '*')
+        || rest.starts_with('=') && version.starts_with('{');
+    rest.starts_with('@') || rest.starts_with(is_sign) && is_given
 }
 
 const SETTINGS: [&str; 3] = ["base.py", "common.py", "production.py"];
@@ -774,6 +856,49 @@ fn names_in(folder: &Path) -> BTreeSet<String> {
         .flatten()
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
         .collect()
+}
+
+pub(super) fn may_be_read(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let ends = |endings: &[&str]| endings.iter().any(|ending| name.ends_with(ending));
+    let is_in = |folder: &str| path.parent().is_some_and(|parent| parent.ends_with(folder));
+    matches!(
+        name,
+        "migration_lock.toml"
+            | "snapshot.json"
+            | "sqlc.yaml"
+            | "sqlc.yml"
+            | "sqlc.json"
+            | "dbt_project.yml"
+            | "profiles.yml"
+            | "pyproject.toml"
+            | "Pipfile"
+            | "flyway.conf"
+            | "flyway.toml"
+            | "liquibase.properties"
+            | "pom.xml"
+            | "build.gradle"
+            | "build.gradle.kts"
+            | "go.mod"
+            | "package.json"
+            | "Gemfile"
+            | "Cargo.toml"
+            | "alembic.ini"
+            | "manage.py"
+            | "Makefile"
+            | "GNUmakefile"
+            | "makefile"
+    ) || ends(&[".prisma", ".control"])
+        || name.starts_with("requirements")
+        || (name.starts_with("drizzle") && name.contains(".config."))
+        || (name.starts_with("application") && ends(&[".properties", ".yml", ".yaml"]))
+        || (name.starts_with("database") && name.contains(".yml") && is_in("config"))
+        || (name == "_journal.json" && is_in("meta"))
+        || (name == "config.toml" && is_in("supabase"))
+        || SETTINGS.contains(&name)
+        || (ends(&[".py"]) && path.to_string_lossy().contains("settings"))
 }
 
 pub(super) fn evidence(folder: &Path) -> Vec<Evidence> {

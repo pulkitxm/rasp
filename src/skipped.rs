@@ -2,12 +2,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::engine::Problem;
 
 const MIB: u64 = 1024 * 1024;
-const MAX_MIB: u64 = 10;
+pub(crate) const MAX_MIB: u64 = 10;
+const OVER_THE_LIMIT: &str = "is over the 10 MiB limit";
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
 static ANY: AtomicBool = AtomicBool::new(false);
@@ -23,7 +24,11 @@ static LEFT_OUT: Ledger = Mutex::new(BTreeMap::new());
 static WALK: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
 static UNSAVED: Ledger = Mutex::new(BTreeMap::new());
-static EXCLUDED: Mutex<BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>> =
+static ASKED: Ledger = Mutex::new(BTreeMap::new());
+type Excluded = BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>;
+
+static EXCLUDED: Mutex<Excluded> = Mutex::new(BTreeMap::new());
+static RULES: Mutex<BTreeMap<PathBuf, Option<Arc<ignore::gitignore::Gitignore>>>> =
     Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
@@ -33,6 +38,8 @@ pub(crate) struct Skipped {
     pub(crate) reason: String,
     #[serde(skip)]
     pub(crate) said: bool,
+    #[serde(skip)]
+    pub(crate) was_named: bool,
     #[serde(
         default,
         rename = "byDesign",
@@ -48,7 +55,19 @@ pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
 pub(crate) const TURNED_OFF: &str = "turned off in the config";
 pub(crate) const IGNORE_UNKNOWN: &str = "RASP_IGNORE_UNKNOWN";
 
-const BY_DESIGN: [&str; 8] = [
+pub(crate) const OWNED: &str = "belongs to ";
+pub(crate) const STAGED: &str = "it is staged ";
+
+pub(crate) const NO_PRAGMA: &str = "has no `@format` comment, which `requirePragma` asks for";
+pub(crate) const XML: &str = "holds XML, not TypeScript";
+pub(crate) const MACHINE_DESCRIPTION: &str = "is a GCC machine description, not Markdown";
+pub(crate) const SHADER: &str = "is a shader, not a shell script";
+pub(crate) const DOCKERFILE: &str = "is a Dockerfile, which rasp does not format";
+pub(crate) const RUSTFMT_IGNORE: &str = "is listed under `ignore` in the rustfmt config";
+const RASPIGNORE: &str = "is listed in .raspignore";
+const RUFF_SETTINGS: &str = "is left out by the settings of ruff";
+
+const BY_DESIGN: [&str; 20] = [
     "lock file",
     "minified",
     "generated",
@@ -57,6 +76,18 @@ const BY_DESIGN: [&str; 8] = [
     REMOVED,
     LEFT_OUT_BY_TYPOS,
     TURNED_OFF,
+    NO_PRAGMA,
+    XML,
+    MACHINE_DESCRIPTION,
+    SHADER,
+    DOCKERFILE,
+    RUSTFMT_IGNORE,
+    RASPIGNORE,
+    RUFF_SETTINGS,
+    NO_LINTER,
+    EXCLUDED_FILE,
+    EXCLUDED_FOLDER,
+    EXCLUDED_PYTHON,
 ];
 
 impl Skipped {
@@ -67,8 +98,13 @@ impl Skipped {
             path: path.to_owned(),
             reason,
             said: false,
+            was_named: false,
             by_design,
         }
+    }
+
+    pub(crate) fn passes_a_check(&self) -> bool {
+        self.reason.starts_with(OWNED) || self.reason.starts_with(STAGED)
     }
 
     pub(crate) fn by_design(path: &str, reason: impl Into<String>) -> Self {
@@ -99,27 +135,48 @@ fn entries(ledger: &Ledger) -> Vec<(PathBuf, String)> {
 }
 
 pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
+    let named = |path: &Path| crate::engine::relative(root, path);
     let said = entries(&REPORTED)
         .into_iter()
         .map(|(path, reason)| Skipped {
             said: true,
-            ..Skipped::new(&crate::engine::relative(root, &path), reason)
+            ..Skipped::new(&named(&path), reason)
         });
     let left_out = entries(&LEFT_OUT)
         .into_iter()
         .map(|(path, reason)| Skipped {
             said: true,
-            ..Skipped::by_design(&crate::engine::relative(root, &path), reason)
+            ..Skipped::by_design(&named(&path), reason)
         });
-    said.chain(left_out).collect()
+    let asked = entries(&ASKED).into_iter().map(|(path, reason)| Skipped {
+        was_named: true,
+        ..Skipped::new(&named(&path), reason)
+    });
+    said.chain(left_out).chain(asked).collect()
 }
 
 pub(crate) fn leave_out(path: &Path, reason: &str) {
     _ = enter(&LEFT_OUT, path, &reason);
 }
 
+pub(crate) const NO_LINTER: &str = "has no linter in rasp";
+pub(crate) const EXCLUDED_FILE: &str = "is left out by `files.exclude`";
+pub(crate) const EXCLUDED_FOLDER: &str = "is a folder left out by `files.exclude`";
+pub(crate) const EXCLUDED_PYTHON: &str =
+    "is a folder whose Python files are left out by `files.exclude`";
+
+pub(crate) fn of_linted(skipped: &[Skipped]) -> usize {
+    skipped.iter().filter(|file| !file.was_named).count()
+}
+
+pub(crate) fn asked(path: &Path, reason: &str) {
+    _ = enter(&ASKED, path, &reason);
+}
+
 pub(crate) fn start_afresh() {
-    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNSAVED] {
+    crate::left_out::start_afresh();
+    RULES.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    for ledger in [&REPORTED, &LEFT_OUT, &WALK, &UNREAD, &UNSAVED, &ASKED] {
         ledger
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -187,7 +244,7 @@ pub(crate) fn unread_so_far() -> Vec<String> {
 }
 
 pub(crate) fn exclude(folder: &Path, base: &Path, globs: globset::GlobSet) {
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let real = |dir: &Path| dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     drop(
         EXCLUDED
             .lock()
@@ -215,30 +272,58 @@ fn is_wanted(path: &Path) -> bool {
     selected && !is_excluded(path)
 }
 
-fn is_excluded(path: &Path) -> bool {
+pub(crate) fn passed_over_by_ruff(path: &Path) -> &'static str {
+    if is_in_raspignore(path) {
+        RASPIGNORE
+    } else if is_excluded(path) {
+        EXCLUDED_FILE
+    } else {
+        RUFF_SETTINGS
+    }
+}
+
+pub(crate) fn is_excluded(path: &Path) -> bool {
     let configs = EXCLUDED.lock().unwrap_or_else(PoisonError::into_inner);
     if configs.is_empty() {
         return false;
     }
-    let by_config = path
-        .ancestors()
-        .find_map(|folder| configs.get(folder))
-        .is_some_and(|(base, globs)| {
-            let rel = crate::engine::relative(base, path);
-            globs.is_match(&rel) || globs.is_match(format!("{rel}/any-file-of-this-folder"))
+    let by_config = configs
+        .iter()
+        .filter(|(folder, _)| path.starts_with(folder))
+        .max_by_key(|(folder, _)| folder.components().count())
+        .is_some_and(|(_, (root, globs))| {
+            let rel = crate::engine::relative(root, path);
+            let above = path.parent().filter(|dir| dir.starts_with(root));
+            globs.is_match(&rel)
+                || above.is_some_and(|dir| {
+                    crate::config::covers_folder(globs, &crate::engine::relative(root, dir))
+                })
+                || (path.is_dir() && crate::config::covers_folder(globs, &rel))
         });
     drop(configs);
     by_config || is_in_raspignore(path)
 }
 
+fn rules_of(dir: &Path) -> Option<Arc<ignore::gitignore::Gitignore>> {
+    let mut known = RULES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(rules) = known.get(dir) {
+        return rules.clone();
+    }
+    let file = dir.join(".raspignore");
+    let rules = file
+        .is_file()
+        .then(|| Arc::new(ignore::gitignore::Gitignore::new(file).0));
+    drop(known.insert(dir.to_path_buf(), rules.clone()));
+    rules
+}
+
 fn is_in_raspignore(path: &Path) -> bool {
+    let is_dir = path.is_dir();
     path.ancestors()
         .skip(1)
-        .map(|dir| dir.join(".raspignore"))
-        .filter(|rules| rules.is_file())
+        .filter_map(rules_of)
         .map(|rules| {
-            let (rules, _) = ignore::gitignore::Gitignore::new(rules);
-            let matched = rules.matched_path_or_any_parents(path, true);
+            let matched = rules.matched_path_or_any_parents(path, is_dir);
             (!matched.is_none()).then(|| matched.is_ignore())
         })
         .find_map(std::convert::identity)
@@ -272,16 +357,26 @@ pub(crate) fn tell_that_it_waits() {
 }
 
 pub(crate) fn line(skipped: &[Skipped]) -> String {
-    format!(
-        "Skipped {}: {}",
-        crate::style::plural(skipped.len(), "file"),
-        by_reason(skipped)
-    )
+    format!("Skipped {}: {}", count(skipped), by_reason(skipped))
+}
+
+pub(crate) fn count(skipped: &[Skipped]) -> String {
+    let folders = skipped
+        .iter()
+        .filter(|entry| [EXCLUDED_FOLDER, EXCLUDED_PYTHON].contains(&entry.reason.as_str()))
+        .count();
+    let files = skipped.len() - folders;
+    let said: Vec<String> = [(files, "file"), (folders, "folder")]
+        .into_iter()
+        .filter(|(number, _)| *number > 0)
+        .map(|(number, noun)| crate::style::plural(number, noun))
+        .collect();
+    said.join(" and ")
 }
 
 pub(crate) fn kind(reason: &str) -> &str {
     let reason = reason.strip_prefix("is ").unwrap_or(reason);
-    let end = [" (", "; "]
+    let end = [" (", "; ", " at line "]
         .iter()
         .filter_map(|sign| reason.find(sign))
         .min();
@@ -294,7 +389,13 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
         let reason = if file.said && !file.by_design {
             "named in a warning"
         } else {
-            kind(&file.reason)
+            let reason = match file.reason.as_str() {
+                NO_LINTER => "without a linter in rasp",
+                EXCLUDED_FOLDER => "left out by `files.exclude`",
+                EXCLUDED_PYTHON => "with Python files left out by `files.exclude`",
+                whole => whole,
+            };
+            kind(reason)
         };
         *counts.entry(reason).or_default() += 1;
     }
@@ -344,11 +445,9 @@ pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
 pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
     rasp_crash::wait_if_stopped();
     if enter(&REPORTED, path, reason) && crate::crash::first_time("skipped", path) {
-        drop(writeln!(
-            std::io::stderr().lock(),
-            "warning: skipped {}: {reason}",
-            shown(path)
-        ));
+        let note = format!("skipped {}: {reason}", shown(path));
+        drop(writeln!(std::io::stderr().lock(), "warning: {note}"));
+        crate::lsp::details::unchecked(note, true);
     }
 }
 
@@ -391,12 +490,13 @@ pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
 pub(crate) fn too_large(path: &Path, len: u64) -> bool {
     let large = len > MAX_BYTES;
     if large {
-        report(
-            path,
-            &format!("{} MiB is over the {MAX_MIB} MiB limit", len.div_ceil(MIB)),
-        );
+        report(path, &format!("{} MiB {OVER_THE_LIMIT}", len.div_ceil(MIB)));
     }
     large
+}
+
+pub(crate) fn is_over_the_limit(reason: &str) -> bool {
+    reason.ends_with(OVER_THE_LIMIT)
 }
 
 fn reason(error: &ignore::Error) -> String {

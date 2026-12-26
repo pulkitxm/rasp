@@ -1,10 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::cell::LazyCell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{IsTerminal, Read, Write};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -12,10 +13,12 @@ use clap::{Args, Parser, Subcommand};
 use crate::agents::{self, hook};
 use crate::config;
 use crate::crash;
+use crate::daemon;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
 use crate::fmt;
+use crate::fmt_output;
 use crate::hooks;
 use crate::i18n;
 use crate::loc::{self, LocArgs};
@@ -29,13 +32,14 @@ use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
 use crate::skipped::Skipped;
 use crate::spell;
-use crate::strict;
+use crate::strict::{self, Gate};
 use crate::style::{Style, plural, thousands};
 use crate::survey::{Follow, Languages, Survey, Surveys, Trail};
 use crate::tools;
 use crate::workspaces;
 
 mod again;
+mod homes;
 
 use again::Python;
 
@@ -99,6 +103,10 @@ enum Command {
     },
     #[command(about = "Run an MCP server over stdio for coding agents")]
     Mcp,
+    #[command(
+        about = "Run a language server over stdio: findings, formatting and fixes as you type, in any editor"
+    )]
+    Lsp(crate::lsp::LspArgs),
     #[command(about = "Run as a coding agent hook, reading the hook payload on stdin")]
     Hook {
         #[arg(value_enum)]
@@ -216,6 +224,17 @@ enum Command {
         args_conflicts_with_subcommands = true
     )]
     Doctor(Box<crate::doctor::DoctorArgs>),
+    #[command(
+        about = "Watch the project and check what changed, and what depends on it, after every save"
+    )]
+    Watch(crate::watch::WatchArgs),
+    #[command(
+        about = "Show or stop the background process that keeps this project's results in memory"
+    )]
+    Daemon {
+        #[command(subcommand)]
+        command: daemon::DaemonCommand,
+    },
     #[command(about = "Inspect or clear the task cache and the per-file result cache")]
     Cache {
         #[command(subcommand)]
@@ -249,6 +268,8 @@ enum CacheCommand {
 pub(crate) struct CheckArgs {
     #[arg(help = "Files or directories to check, defaults to the project root")]
     paths: Vec<PathBuf>,
+    #[arg(long, hide = true, value_name = "LIST", conflicts_with = "paths")]
+    files_from: Option<PathBuf>,
     #[arg(long, help = "Apply safe fixes in place")]
     fix: bool,
     #[arg(
@@ -304,19 +325,35 @@ pub(crate) fn run() -> Result<Finished> {
     dispatch(cli).map(|code| Finished { code, gate })
 }
 
+pub(crate) fn run_with(args: impl IntoIterator<Item = OsString>) -> Result<ExitCode> {
+    match Cli::try_parse_from(args)? {
+        Cli {
+            command: Some(Command::Lint { args }),
+            ..
+        } => lint_files(crate::watch::expand(args)?),
+        cli => dispatch(cli),
+    }
+}
+
+pub(crate) fn warm() {
+    <Cli as clap::CommandFactory>::command().build();
+}
+
 fn dispatch(cli: Cli) -> Result<ExitCode> {
     match cli.command {
-        None => diagnose(&cli.check, "checking files", Gone::Check, engine::run),
-        Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, engine::run),
+        None => diagnose(&cli.check, "checking files", Gone::Check, daemon::check),
+        Some(Command::Check(args)) => diagnose(&args, "checking files", Gone::Check, daemon::check),
         Some(Command::Lint { args }) => {
+            let args = crate::watch::expand(args)?;
             crate::slash::relay("lint", &args)?.map_or_else(|| lint_files(args), Ok)
         }
         Some(Command::Spell(args)) => diagnose(&args, "spell checking", Gone::Spell, spell::run),
-        Some(Command::Fmt { args }) => format_files(args),
+        Some(Command::Fmt { args }) => format_files(crate::watch::expand(args)?),
         Some(Command::Rules { json }) => list_rules(json),
         Some(Command::Explain { rule }) => explain(&rule),
         Some(Command::Licenses) => print_licenses(),
         Some(Command::Mcp) => agents::mcp_server::serve(),
+        Some(Command::Lsp(args)) => crate::lsp::run(args),
         Some(Command::Hook { agent, event }) => hook::run(agent, event),
         Some(Command::Init {
             agents,
@@ -369,12 +406,14 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Some(Command::Tasks) => pipeline::list(),
         Some(Command::Deadcode(args)) => crate::deadcode::run(&args),
         Some(Command::Doctor(args)) => crate::doctor::run(&args),
+        Some(Command::Watch(args)) => crate::watch::run(&args),
         Some(Command::Cache {
             command: CacheCommand::Clean { all },
         }) => cache_clean(all),
         Some(Command::Cache {
             command: CacheCommand::Stats { all, json },
         }) => cache_stats(all, json),
+        Some(Command::Daemon { command }) => daemon::command(&command),
         Some(Command::I18n { command }) => i18n::command(command),
         Some(Command::Audit { command }) => crate::audit::command(command),
     }
@@ -409,13 +448,23 @@ fn project_root() -> Result<PathBuf> {
 
 fn cache_clean(all: bool) -> Result<ExitCode> {
     let root = project_root()?;
+    _ = daemon::stop(&root);
     let left = crate::cache::finish_removals(&root, &pipeline::cache_dir(&root));
-    let (tasks, tasks_removed) = pipeline::clean(&root)?;
-    let cleaned = crate::cache::clean(&root, all)?;
+    let cleaned =
+        pipeline::clean(&root).and_then(|tasks| Ok((tasks, crate::cache::clean(&root, all)?)));
+    let ((tasks, tasks_removed), cleaned) = match (cleaned, &left) {
+        (Err(error), Err(left)) => bail!("{error:#}\n{left:#}"),
+        (cleaned, _) => cleaned?,
+    };
+    let nothing = match left {
+        Ok(true) => "removed what a stopped clean left in",
+        Ok(false) => "no cache at",
+        Err(_) => "could not empty",
+    };
     let mut out = std::io::stdout().lock();
     if crate::cache::configured_dir(&root).is_some() {
         if !tasks_removed && cleaned.removed.is_none() {
-            writeln!(out, "no cache at {}", tasks.display())?;
+            writeln!(out, "{nothing} {}", tasks.display())?;
         } else if tasks.exists() {
             writeln!(
                 out,
@@ -429,7 +478,7 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
         if tasks_removed {
             writeln!(out, "removed {}", tasks.display())?;
         } else {
-            writeln!(out, "no cache at {}", tasks.display())?;
+            writeln!(out, "{nothing} {}", tasks.display())?;
         }
         match cleaned.removed {
             Some(dir) => writeln!(out, "removed {}", dir.display())?,
@@ -445,7 +494,7 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
     if cleaned.stale > 0 {
         writeln!(out, "removed results of {}", gone_projects(cleaned.stale))?;
     }
-    left?;
+    _ = left?;
     crate::footer::say("Cleaned the cache");
     Ok(ExitCode::SUCCESS)
 }
@@ -634,6 +683,10 @@ impl Gone {
     }
 }
 
+pub(crate) fn is_formattable(path: &Path) -> bool {
+    Gone::Format.covers(path)
+}
+
 fn is_file_of(top: &Path, file: &Path) -> bool {
     file.symlink_metadata().is_ok_and(|found| found.is_file())
         && !file
@@ -690,11 +743,11 @@ fn staged_on_disk(
         }
         let replaced = file.symlink_metadata().is_ok();
         let reason = if replaced {
-            "is staged as a file, but a link or a folder is in its place"
+            "as a file, but a link or a folder is in its place"
         } else {
-            "is staged but not on disk"
+            "but not on disk"
         };
-        crate::skipped::report(&file, &format!("it {reason}"));
+        crate::skipped::report(&file, &format!("{}{reason}", crate::skipped::STAGED));
         let certain = missed.is_none()
             && matches!(command, Gone::Check)
             && !entry.absent_on_purpose
@@ -702,7 +755,10 @@ fn staged_on_disk(
             && !hooks::git::ignored_or_filtered(&top, &file)?
             && hooks::git::staged(&top, &file).is_ok_and(|bytes| engine::decode(bytes).is_some());
         if certain {
-            missed = Some(format!("{} {reason}", crate::skipped::shown(&file)));
+            missed = Some(format!(
+                "{} is staged {reason}",
+                crate::skipped::shown(&file)
+            ));
         }
     }
     if let Some(file) = missed {
@@ -806,10 +862,15 @@ type Engine = fn(&Request<'_>, &(dyn Fn(usize) + Sync)) -> Result<engine::Outcom
 fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<ExitCode> {
     crash::may_restart(true);
     refuse_special(&args.paths)?;
+    let listed = args
+        .files_from
+        .as_deref()
+        .map(crate::watch::read)
+        .transpose()?;
     let scope = scope(
         gone,
         args.config.as_deref(),
-        &args.paths,
+        listed.as_ref().unwrap_or(&args.paths),
         args.staged,
         args.changed.as_deref(),
         args.affected.as_deref(),
@@ -849,13 +910,12 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     }
     out.flush()?;
     let home = scope.tree.home(&scope.root)?;
-    let config = &home.config;
     let configured = match gone {
-        Gone::Spell => config.spell.strict,
-        _ => config.check.strict,
+        Gone::Spell => home.config.spell.strict,
+        _ => home.config.check.strict,
     };
     let strict = strict::requested(args.strict, configured);
-    let unchecked = strict::conclude(&outcome.skipped, strict, args.quiet)?;
+    let unchecked = strict::conclude(&outcome.skipped, Gate::of(strict, false), args.quiet)?;
     if unchecked || !outcome.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
@@ -921,6 +981,7 @@ fn extras(raw: Vec<OsString>) -> Extras {
 struct Prepared {
     root: PathBuf,
     tree: Arc<config::Tree>,
+    home: Arc<config::Home>,
     paths: Vec<PathBuf>,
     only: Option<HashSet<PathBuf>>,
     invocation: Option<python::Invocation>,
@@ -928,10 +989,21 @@ struct Prepared {
     overrides: Vec<String>,
     unreadable: Vec<Unreadable>,
     memory: Option<(Arc<Memory>, Trail)>,
-    home: Arc<config::Home>,
 }
 
 impl Prepared {
+    fn reads_stdin(&self) -> bool {
+        self.invocation
+            .as_ref()
+            .is_some_and(|invocation| invocation.stdin)
+    }
+
+    fn ask(&mut self, folders: Option<&[PathBuf]>) {
+        if let Some((_, trail)) = &mut self.memory {
+            trail.ask(folders.unwrap_or_default());
+        }
+    }
+
     fn typed(&self) -> &[PathBuf] {
         if self.only.is_some() {
             &[]
@@ -959,7 +1031,8 @@ struct Opened {
     extras: Extras,
     cwd: PathBuf,
     root: PathBuf,
-    config: config::Config,
+    tree: Arc<config::Tree>,
+    home: Arc<config::Home>,
 }
 
 impl Setup {
@@ -988,7 +1061,8 @@ impl Setup {
 
     fn refuses(&self, skipped: &[Skipped]) -> Result<bool> {
         let strict = strict::requested(self.extras.strict, self.home.config.lint.strict);
-        strict::conclude(skipped, strict, self.flag("-q") || self.flag("--quiet"))
+        let gate = Gate::of(strict, false);
+        strict::conclude(skipped, gate, self.flag("-q") || self.flag("--quiet"))
     }
 
     fn forgiven(&self, code: u8) -> u8 {
@@ -1008,67 +1082,52 @@ impl Setup {
     }
 }
 
-fn subject(rest: &[OsString], cwd: &Path) -> Option<PathBuf> {
-    const STDIN: &str = "--stdin-filename";
-    let mut args = rest.iter();
-    let mut path = None;
-    while let Some(arg) = args.next() {
-        let text = arg.to_str().unwrap_or_default();
-        if text == STDIN {
-            path = args.next().map(PathBuf::from);
-        } else if let Some(value) = text.strip_prefix(STDIN).and_then(|t| t.strip_prefix('=')) {
-            path = Some(PathBuf::from(value));
-        } else if text == "--range" || text.starts_with("--range=") {
-            path = path.or_else(|| named(rest, cwd).pop());
-        }
-    }
-    let dir = engine::without_parents(&cwd.join(path?))
-        .parent()?
-        .to_path_buf();
-    Some(dir.canonicalize().unwrap_or(dir))
-}
-
 fn open(raw: Vec<OsString>) -> Result<Opened> {
     let extras = extras(raw);
     let cwd = crate::canonical::working_folder()?;
     let loaded = config::load(&cwd, None)?;
+    let root = loaded.root.canonicalize().unwrap_or(loaded.root);
+    let tree = Arc::new(config::Tree::new(&root, None)?);
+    let home = tree.home(&root)?;
     Ok(Opened {
         extras,
         cwd,
-        root: loaded.root.canonicalize().unwrap_or(loaded.root),
-        config: loaded.config,
+        root,
+        tree,
+        home,
     })
 }
 
 impl Opened {
-    fn known(self) -> Result<Setup> {
-        let tree = Arc::new(config::Tree::new(&self.root, None)?);
-        Ok(Setup {
+    fn known(self) -> Setup {
+        Setup {
             extras: self.extras,
             cwd: self.cwd,
-            home: tree.home(&self.root)?,
             root: self.root,
-            tree,
+            tree: self.tree,
+            home: self.home,
             overrides: Vec::new(),
             unreadable: Vec::new(),
             surveys: Surveys::default(),
             memory: None,
             stdin: false,
-        })
+        }
     }
 }
 
 fn set_up(opened: Opened, gone: Gone, memory: Option<Memory>) -> Result<Setup> {
     let Opened {
-        extras, cwd, root, ..
+        extras,
+        cwd,
+        root,
+        tree,
+        home,
     } = opened;
     let mut canonical = crate::canonical::Canonical::default();
     let scope: Vec<PathBuf> = targets(&extras.rest, &cwd)
         .into_iter()
         .map(|path| canonical.path(&path).unwrap_or(path))
         .collect();
-    let tree = Arc::new(config::Tree::new(&root, None)?);
-    let home = tree.home(&root)?;
     if extras.staged {
         let named: Vec<PathBuf> = named(&extras.rest, &cwd)
             .into_iter()
@@ -1081,7 +1140,8 @@ fn set_up(opened: Opened, gone: Gone, memory: Option<Memory>) -> Result<Setup> {
         memory.watch();
         drop(surveys.of(&scope, home.config.files.vendored));
     }
-    let own = tree.home(&subject(&extras.rest, &cwd).unwrap_or_else(|| root.clone()))?;
+    let own = homes::subject(&extras.rest, &cwd)
+        .map_or_else(|| Ok(Arc::clone(&home)), |folder| tree.home(&folder))?;
     let (overrides, mut unreadable) =
         python::overrides(&own.config, &own.base, &scope, &extras.rest, &surveys)?;
     if !unreadable.is_empty()
@@ -1236,6 +1296,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
     Ok(Prepared {
         root,
         tree,
+        home,
         paths,
         only,
         invocation,
@@ -1243,7 +1304,6 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         overrides,
         unreadable,
         memory,
-        home,
     })
 }
 
@@ -1255,6 +1315,7 @@ const DENY_WARNINGS: &str = "--deny-warnings";
 
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     crash::may_restart(true);
+    let raw = fmt_output::apart(raw, fmt_output::LINT_LETTERS);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
         let Some(rule) = raw.get(at + 1).and_then(|r| r.to_str()) else {
             bail!("--explain needs a rule code, like `rasp lint --explain F401`");
@@ -1292,11 +1353,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         Err(error) if names_input(&setup.extras.rest) => error.exit(),
         parsed => parsed,
     };
-    if !setup.home.config.files.vendored {
-        oxlint::skip_vendored();
-    }
+    oxlint::leave_out(setup.home.config.files.vendored);
     let script = oxlint::parse(&script_rest);
-    let (ruff, mut script) = match (ruff, script) {
+    let (ruff, script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let found = setup.languages(std::slice::from_ref(&setup.cwd));
             if found.scripts && !found.python {
@@ -1336,6 +1395,8 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         bail!("no such path {}", path.display());
     }
+    tell_unlintable(&setup)?;
+    let mut script = script.map(|script| script.inside(&setup.root));
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
@@ -1377,11 +1438,86 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
 
 fn refuse_special(paths: &[PathBuf]) -> Result<()> {
     for path in paths {
-        if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file() && !meta.is_dir()) {
+        if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file() && !meta.is_dir())
+            && !engine::is_stream(path)
+        {
             bail!(
                 "{} is not a regular file, so rasp cannot check it",
                 crate::skipped::shown(path)
             );
+        }
+    }
+    Ok(())
+}
+
+fn note_python_read(setup: &Setup, paths: &[PathBuf], only: Option<&HashSet<PathBuf>>) {
+    crate::left_out::linted_by_ruff();
+    let mut canonical = crate::canonical::Canonical::default();
+    let here = [setup.cwd.clone()];
+    for path in if paths.is_empty() { &here } else { paths } {
+        let path = canonical
+            .path(&setup.cwd.join(path))
+            .unwrap_or_else(|_| path.clone());
+        let expected = path.is_file()
+            && python::is_python(&path)
+            && only.is_none_or(|only| only.contains(&path));
+        if expected && !crate::left_out::was_read(&path) {
+            crate::skipped::asked(&path, crate::skipped::passed_over_by_ruff(&path));
+        }
+        if path.is_dir()
+            && path != setup.root
+            && crate::skipped::is_excluded(&path)
+            && !crate::left_out::holds_read(&path)
+            && tools::paths(std::slice::from_ref(&path), |_| {})
+                .any(|file| python::is_python(&file))
+        {
+            crate::skipped::asked(&path, crate::skipped::EXCLUDED_PYTHON);
+        }
+    }
+}
+
+const NAMED_AT_ONCE: usize = 3;
+
+fn tell_unlintable(setup: &Setup) -> Result<()> {
+    let unlintable: BTreeSet<PathBuf> = named(&setup.extras.rest, &setup.cwd)
+        .into_iter()
+        .filter(|path| !python::is_python(path) && !oxlint::is_lintable(path))
+        .filter(|path| path.is_file() && !engine::is_stream(path))
+        .filter(|path| {
+            tools::linter(path).is_none()
+                && !python::is_named(path, python::Mode::Check)
+                && matches!(python_script(path), Ok(false))
+        })
+        .collect();
+    for path in &unlintable {
+        crate::skipped::asked(path, crate::skipped::NO_LINTER);
+    }
+    if setup.flag("--quiet") || setup.flag("-q") {
+        return Ok(());
+    }
+    let names: Vec<String> = unlintable
+        .iter()
+        .take(NAMED_AT_ONCE)
+        .map(|path| engine::relative(&setup.root, path))
+        .collect();
+    let names = names.join(", ");
+    let mut err = std::io::stderr().lock();
+    match unlintable.len() {
+        0 => {}
+        1 => writeln!(
+            err,
+            "warning: {names} {}, so it was not linted",
+            crate::skipped::NO_LINTER
+        )?,
+        many => {
+            let more = match many.saturating_sub(NAMED_AT_ONCE) {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            writeln!(
+                err,
+                "warning: {many} files have no linter in rasp, so they were not linted: {names}{more}"
+            )?;
         }
     }
     Ok(())
@@ -1476,7 +1612,12 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
                         .unwrap_or(false));
             continue;
         }
-        targets.push(cwd.join(text));
+        let target = cwd.join(text);
+        targets.push(if !cfg!(windows) && engine::is_plain(Path::new(text)) {
+            target
+        } else {
+            target.components().collect()
+        });
     }
     if targets.is_empty() {
         targets.push(cwd.to_path_buf());
@@ -1485,110 +1626,35 @@ fn named(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 }
 
 fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
-    Ok(scan(setup, false, false)?.external)
+    Ok(scan(setup, false)?.external)
 }
 
 pub(crate) struct Scan {
     pub(crate) external: Vec<PathBuf>,
-    pub(crate) checked: usize,
-    pub(crate) python: usize,
+    pub(crate) beside_python: usize,
     pub(crate) scripts: usize,
     pub(crate) nested: bool,
 }
 
 impl Scan {
-    fn checked(&self, found: &engine::Outcome, unread: usize) -> usize {
-        let did_not_run = |tool: &str| {
-            found
-                .failed
-                .iter()
-                .any(|failure| failure.tool == tool && failure.problem == engine::Problem::Failed)
-        };
-        let mut left = found.skipped.len() + found.files_failed + unread;
-        if did_not_run("oxlint") {
-            left += self.scripts;
-        }
-        if did_not_run("ruff") {
-            left += self.python;
-        }
-        self.checked.saturating_sub(left)
+    fn checked(&self, found: &engine::Outcome, python: usize) -> usize {
+        let scripts_did_not_run = found
+            .failed
+            .iter()
+            .any(|failure| failure.tool == "oxlint" && failure.problem == engine::Problem::Failed);
+        let not_read = crate::skipped::of_linted(&found.skipped)
+            + found.files_failed
+            + crate::skipped::unread_files()
+            + if scripts_did_not_run { self.scripts } else { 0 };
+        (self.beside_python + python).saturating_sub(not_read)
     }
 }
 
-struct Folders<'a> {
-    root: &'a Path,
-    last: PathBuf,
-    typed: PathBuf,
-    seen: HashSet<PathBuf>,
-}
-
-impl<'a> Folders<'a> {
-    fn below(root: &'a Path) -> Self {
-        Self {
-            root,
-            last: PathBuf::new(),
-            typed: PathBuf::new(),
-            seen: HashSet::new(),
-        }
-    }
-
-    fn nests(&self, dir: &Path) -> bool {
-        dir != self.root && dir.starts_with(self.root)
-    }
-
-    fn holds_a_config(&mut self, folder: &Path) -> bool {
-        for dir in folder.ancestors() {
-            if !self.nests(dir) || !self.seen.insert(dir.to_path_buf()) {
-                return false;
-            }
-            if config::has_file(dir) {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn hold_a_config_above(&mut self, path: &Path) -> bool {
-        let Some(parent) = path.parent() else {
-            return false;
-        };
-        if parent.as_os_str() == self.last.as_os_str() {
-            return false;
-        }
-        parent.clone_into(&mut self.last);
-        self.holds_a_config(parent)
-    }
-
-    fn may_differ_for(&mut self, target: &Path) -> bool {
-        let Ok(meta) = std::fs::symlink_metadata(target) else {
-            return true;
-        };
-        if meta.is_symlink() {
-            return true;
-        }
-        let Some(folder) = (if meta.is_dir() {
-            Some(target)
-        } else {
-            target.parent()
-        }) else {
-            return true;
-        };
-        if folder.as_os_str() == self.typed.as_os_str() {
-            return false;
-        }
-        folder.clone_into(&mut self.typed);
-        !folder.starts_with(self.root)
-            || folder.canonicalize().map_or(true, |real| real != folder)
-            || self.holds_a_config(folder)
-    }
-}
-
-fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
+fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     if setup.stdin {
         return Ok(Scan {
             external: Vec::new(),
-            checked: 1,
-            python: 1,
+            beside_python: 0,
             scripts: 0,
             nested: false,
         });
@@ -1600,13 +1666,19 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         setup.extras.affected.as_deref(),
     )?;
     let targets = lint_targets(setup);
+    let starts = LazyCell::new(|| targets.iter().map(PathBuf::as_path).collect::<HashSet<_>>());
     let resolve = only.is_some() || targets.len() > 1;
     let mut external = Vec::new();
     let mut checked = HashSet::new();
-    let (mut python_files, mut script_files) = (0, 0);
+    let mut script_files = 0;
     let mut crashed = 0;
     let mut canonical = crate::canonical::Canonical::default();
-    let mut folders = Folders::below(&setup.root);
+    let survey = setup.survey(&targets);
+    let found = survey.files_within_reach().map(Path::to_path_buf);
+    let mut installed = BTreeSet::new();
+    let (mut last_parent, mut install) = (PathBuf::new(), None);
+    let mut last_folder = crate::left_out::LastFolder::default();
+    let mut folders = homes::Folders::below(&setup.root);
     let mut nested = python::may_list_ignored(&setup.cwd, &setup.home.config, &setup.extras.rest)
         || targets.iter().any(|target| folders.may_differ_for(target))
         || only
@@ -1614,22 +1686,42 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
             .flatten()
             .any(|path| !path.starts_with(&setup.root) || folders.hold_a_config_above(path));
     let walks = targets.iter().any(|target| target.is_dir());
-    let survey = setup.survey(&targets);
-    let named: HashSet<PathBuf> = targets.iter().cloned().collect();
-    let found = survey
-        .files_within_reach()
-        .filter(|path| !tools::is_left_out(&named, path))
-        .map(Path::to_path_buf);
     for path in found.chain(tools::workflows(&targets).filter(|path| path.is_file())) {
         nested = nested
             || config::is_file_name(&path) && path.parent().is_some_and(|dir| folders.nests(dir))
             || folders.hold_a_config_above(&path)
             || walks && path.is_symlink();
+        let parent = path.parent().unwrap_or_else(|| Path::new(""));
+        if parent.as_os_str() != last_parent.as_os_str() {
+            parent.clone_into(&mut last_parent);
+            install = if parent.ancestors().any(engine::is_installed) {
+                parent
+                    .ancestors()
+                    .take_while(|dir| !starts.contains(dir))
+                    .filter(|dir| engine::is_installed(dir))
+                    .last()
+                    .map(Path::to_path_buf)
+            } else {
+                None
+            };
+        }
+        if let Some(folder) = &install {
+            _ = installed.insert(folder.clone());
+            continue;
+        }
         let linted = tools::linter(&path).is_some();
-        let is_python = python && python::is_python(&path);
-        let lintable = linted || is_python || (scripts && oxlint::is_lintable(&path));
+        let lintable = linted || (scripts && oxlint::is_lintable(&path));
+        if python::is_python(&path)
+            && last_folder.is_below_a_left_out_name(&path)
+            && only.as_ref().is_none_or(|only| {
+                only.contains(&canonical.path(&path).unwrap_or_else(|_| path.clone()))
+            })
+        {
+            crate::left_out::python_file(&starts, &path);
+        }
         if !lintable
             || !path.is_file()
+            || tools::is_left_out(&starts, &path)
             || (path.is_symlink() && tools::ruby::excludes_link(&setup.root, &path))
         {
             continue;
@@ -1659,24 +1751,22 @@ fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
         if linted {
             external.push(path.clone());
         }
-        let engine = if is_python { "ruff" } else { "oxlint" };
-        let was_read = linted || crash::was_read(engine, &path);
+        let was_read = linted || crash::was_read("oxlint", &path);
         if checked.insert(path) && !linted {
-            *if !was_read {
-                &mut crashed
-            } else if is_python {
-                &mut python_files
-            } else {
+            *if was_read {
                 &mut script_files
+            } else {
+                &mut crashed
             } += 1;
         }
     }
+    installed.extend(survey.left_out().iter().cloned());
+    crate::left_out::of_lint(installed, &targets);
     external.sort();
     external.dedup();
     Ok(Scan {
         external,
-        checked: checked.len() - crashed,
-        python: python_files,
+        beside_python: checked.len() - crashed,
         scripts: script_files,
         nested,
     })
@@ -1854,7 +1944,8 @@ struct Reports {
     external: Option<engine::Outcome>,
     python: Option<engine::Found>,
     python_code: u8,
-    recall: Option<Recall>,
+    python_checked: usize,
+    recall: Option<(Arc<Memory>, Trail, python::Reach)>,
     json: String,
 }
 
@@ -1904,7 +1995,12 @@ impl Reports {
 }
 
 fn is_unread(root: &Path, found: &Diagnostic) -> bool {
-    if !matches!(found.rule.as_str(), "ruff/E902" | "oxlint/oxlint") {
+    let may_be = match found.rule.as_str() {
+        "ruff/E902" => true,
+        "oxlint/oxlint" => found.message.starts_with("Failed to open file"),
+        _ => false,
+    };
+    if !may_be {
         return false;
     }
     let path = root.join(&found.path);
@@ -1947,15 +2043,43 @@ fn engine_reports(
             codes.push(setup.forgiven(script_report(setup, script, &mut json)?));
         }
     }
-    let (python, recall) = lint_python(setup, scan, ruff)?;
-    let python::Linted {
-        code: python_code,
-        found: python,
-        ..
-    } = python;
+    let mut recall = None;
+    let mut python_checked = 0;
+    let (python_code, python) = match ruff {
+        Python::Nothing => (0, None),
+        Python::Known(known) => {
+            again::say(&known.said)?;
+            python_checked = known.checked;
+            known.left_out.restore();
+            (known.code, Some((known.found, Vec::new())))
+        }
+        Python::Fresh(first) => {
+            let named_python = first.files.clone();
+            let mut ruff_setup = setup.clone();
+            ruff_setup.extras.rest = engine_args(&setup.extras.rest).0;
+            let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, *first)?;
+            if let Some(invocation) = prepared.invocation.take() {
+                let linted = lint_python(invocation, scan, &prepared)?;
+                if linted.ran {
+                    note_python_read(setup, &named_python, only.as_ref());
+                    python_checked = python::linted_files();
+                }
+                recall = prepared.memory.zip(linted.reach).zip(linted.asked).map(
+                    |(((memory, mut trail), reach), asked)| {
+                        trail.ask(&asked);
+                        (memory, trail, reach)
+                    },
+                );
+                (linted.code, linted.found)
+            } else {
+                (0, None)
+            }
+        }
+    };
     codes.push(python_code);
     Ok(Reports {
         python_code,
+        python_checked,
         recall,
         code: codes.into_iter().max().unwrap_or(0),
         external: external.map(|external| external.outcome),
@@ -1965,55 +2089,52 @@ fn engine_reports(
     })
 }
 
-type Recall = (Arc<Memory>, Trail, python::Reach);
+#[derive(Default)]
+struct LintedPython {
+    ran: bool,
+    code: u8,
+    found: Option<engine::Found>,
+    reach: Option<python::Reach>,
+    asked: Option<Vec<PathBuf>>,
+}
 
 fn lint_python(
-    setup: &Setup,
+    invocation: python::Invocation,
     scan: &Scan,
-    ruff: Python,
-) -> Result<(python::Linted, Option<Recall>)> {
-    let first = match ruff {
-        Python::Nothing => return Ok((python::Linted::default(), None)),
-        Python::Known(code, found, said) => {
-            again::say(&said)?;
-            let known = python::Linted {
-                code,
-                found: Some((found, Vec::new())),
-                reach: None,
-            };
-            return Ok((known, None));
-        }
-        Python::Fresh(first) => *first,
+    prepared: &Prepared,
+) -> Result<LintedPython> {
+    let files = if scan.nested {
+        homes::ruff_files(&invocation)
+    } else {
+        Vec::new()
     };
-    let mut ruff_setup = setup.clone();
-    ruff_setup.extras.rest = engine_args(&setup.extras.rest).0;
-    let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, first)?;
-    let Some(invocation) = prepared.invocation.take() else {
-        return Ok((python::Linted::default(), None));
+    let (runs, asked) = homes::ruff_runs(python::Mode::Check, invocation, &files, prepared)?;
+    let is_whole = runs.len() == 1;
+    let mut all = LintedPython {
+        asked,
+        ..LintedPython::default()
     };
-    let (runs, asked) = check_runs(invocation, scan, &prepared)?;
-    let mut all = python::Linted::default();
     for run in runs {
-        match python::lint(run, &setup.root) {
-            Ok(linted) => all.add(linted),
+        let (code, found) = match python::lint(run, &prepared.root) {
+            Ok(linted) => {
+                all.ran = true;
+                all.reach = linted.reach.filter(|_| is_whole);
+                (linted.code, linted.found)
+            }
             Err(error) => {
                 crash::say_once(&format!("rasp: {error:#}"));
                 let failed = vec![engine::ToolFailure::new("ruff", &error)];
-                all.add(python::Linted {
-                    code: 2,
-                    found: Some((Vec::new(), failed)),
-                    reach: None,
-                });
+                (2, Some((Vec::new(), failed)))
             }
+        };
+        all.code = all.code.max(code);
+        if let Some((diagnostics, failed)) = found {
+            let joined = all.found.get_or_insert_default();
+            joined.0.extend(diagnostics);
+            joined.1.extend(failed);
         }
     }
-    let recall = prepared.memory.zip(all.reach.take()).zip(asked).map(
-        |(((memory, mut trail), reach), asked)| {
-            trail.ask(&asked);
-            (memory, trail, reach)
-        },
-    );
-    Ok((all, recall))
+    Ok(all)
 }
 
 fn script_report(setup: &Setup, script: oxlint::Invocation, out: &mut Vec<u8>) -> Result<u8> {
@@ -2055,13 +2176,17 @@ fn add_unread(failed: &mut Vec<engine::ToolFailure>, code: u8) -> Result<u8> {
     Ok(code)
 }
 
+fn is_silent(arg: &OsString) -> bool {
+    arg == "-s" || arg == "--silent"
+}
+
 fn merged_lint(
     setup: &Setup,
     ruff: Option<python::Invocation>,
     script: Option<oxlint::Invocation>,
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
-    let scan = scan(setup, ruff.is_some(), script.is_some())?;
+    let scan = scan(setup, script.is_some())?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
     let scripts = script.is_some();
     let mut reports = engine_reports(setup, &scan, ruff.into(), script)?;
@@ -2081,6 +2206,7 @@ fn show_lint(
     if reports.is_empty() {
         return Ok(ExitCode::from(code));
     }
+    let python_checked = reports.python_checked;
     let mut found = match reports.outcome(setup) {
         Ok(found) => found,
         Err(unread) => {
@@ -2091,8 +2217,7 @@ fn show_lint(
     };
     found.failed.extend(unreadable);
     setup.add_reported(&mut found.skipped);
-    let unread = crate::skipped::unread_files();
-    let files_checked = scan.checked(&found, unread);
+    let files_checked = scan.checked(&found, python_checked);
     let code = add_unread(&mut found.failed, code)?;
     found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
@@ -2110,12 +2235,16 @@ fn show_lint(
         .iter()
         .any(|arg| arg == "-q" || arg == "--quiet");
     let root = setup.root.to_string_lossy();
+    let is_text = matches!(format, Format::Pretty | Format::Compact);
+    if is_text && setup.extras.rest.iter().any(is_silent) {
+        return Ok(ExitCode::from(code));
+    }
     match format {
         _ if quiet => output::render_quiet(&mut out, format, &outcome, &root)?,
         Format::Pretty => {
             output::findings(&mut out, &outcome, Style::stdout())?;
             output::counts(&mut out, &outcome, Style::stdout())?;
-            output::skipped(&mut out, &outcome, Style::stdout())?;
+            output::skipped(&mut out, &outcome, &root, Style::stdout())?;
             crate::footer::say(format!("Linted {}", plural(outcome.files_checked, "file")));
         }
         _ => output::render(&mut out, format, &outcome, &root)?,
@@ -2174,13 +2303,11 @@ fn lint_to_file(
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
     let found = setup.languages(&lint_targets(setup));
-    let mut scan = scan(setup, found.python, found.scripts)?;
-    if ruff.as_ref().is_some_and(|python| python.stdin) {
-        scan.external.clear();
-    }
+    let scan = scan(setup, found.scripts)?;
     let unreadable = unreadable_failures(setup, ruff.as_ref());
     let reports = engine_reports(setup, &scan, ruff.into(), script)?;
     let code = reports.code;
+    let python_checked = reports.python_checked;
     let mut found = match reports.outcome(setup) {
         Ok(found) => found,
         Err(unread) => {
@@ -2190,8 +2317,7 @@ fn lint_to_file(
     };
     found.failed.extend(unreadable);
     setup.add_reported(&mut found.skipped);
-    let unread = crate::skipped::unread_files();
-    let files_checked = scan.checked(&found, unread);
+    let files_checked = scan.checked(&found, python_checked);
     let code = add_unread(&mut found.failed, code)?;
     found.failed.extend(crash::failures());
     let outcome = engine::Outcome {
@@ -2203,16 +2329,22 @@ fn lint_to_file(
         ..engine::Outcome::default()
     };
     let target = setup.cwd.join(path);
+    let root = setup.root.to_string_lossy();
     let mut report = Vec::new();
     if matches!(format, Format::Pretty) {
-        output::pretty(&mut report, &outcome, Style { color: false })?;
+        output::pretty(&mut report, &outcome, &root, Style { color: false })?;
     } else {
-        output::render(&mut report, format, &outcome, &setup.root.to_string_lossy())?;
+        output::render(&mut report, format, &outcome, &root)?;
     }
     crate::write::replace(&target, report)
         .with_context(|| format!("cannot write {}", path.display()))?;
     if std::env::var_os(ruff_capture::CHILD).is_none() {
-        output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
+        output::summary(
+            &mut std::io::stdout().lock(),
+            &outcome,
+            &root,
+            Style::stdout(),
+        )?;
     }
     let code = if setup.refuses(&outcome.skipped)? {
         2
@@ -2249,7 +2381,12 @@ fn external_into(
     };
     let unread = add_unread(&mut external.outcome.failed, 0)?;
     let outcome = &external.outcome;
-    output::render(out, format, outcome, &setup.root.to_string_lossy())?;
+    let root = setup.root.to_string_lossy();
+    if setup.flag("--quiet") || setup.flag("-q") {
+        output::render_quiet(out, format, outcome, &root)?;
+    } else {
+        output::render(out, format, outcome, &root)?;
+    }
     let incomplete = (!outcome.failed.is_empty()
         && matches!(format, Format::Pretty | Format::Compact | Format::Github))
     .then(|| engine::describe(&outcome.failed));
@@ -2296,12 +2433,6 @@ fn run_external(setup: &Setup, files: &[PathBuf]) -> Result<Option<External>> {
     }))
 }
 
-fn is_fatal(failure: &anyhow::Error) -> bool {
-    failure
-        .downcast_ref::<tools::Unusable>()
-        .is_none_or(|unusable| unusable.fatal)
-}
-
 impl External {
     fn settle(&self, setup: &Setup) -> Result<u8> {
         if !setup.extras.rest.iter().any(|arg| is_quiet(arg)) {
@@ -2313,31 +2444,41 @@ impl External {
         }
         for (linter, failure) in &self.failures {
             let said = first_line(&format!("{failure:#}"));
-            if !is_fatal(failure) {
+            if is_only_a_warning(failure) {
                 writeln!(err, "warning: {said}")?;
                 continue;
             }
             let named = failure.is::<tools::FileFailure>()
+                || failure.is::<tools::Unusable>()
                 || failure.is::<tools::missing::MissingProgram>()
                 || failure.is::<tools::FixFailure>()
                 || failure.is::<tools::ScriptsUnchecked>()
-                || failure.is::<tools::Unusable>()
                 || failure.is::<engine::Unsaved>()
                 || tools::is_refused_fix(failure)
                 || said.starts_with(linter.tool());
             if named {
                 writeln!(err, "rasp: {said}")?;
             } else {
-                writeln!(err, "rasp: {}: {said}", linter.tool())?;
+                writeln!(err, "rasp: {}: {said}", linter.runner())?;
             }
         }
-        if self.failures.iter().any(|(_, failure)| is_fatal(failure)) {
+        if self
+            .failures
+            .iter()
+            .any(|(_, failure)| !is_only_a_warning(failure))
+        {
             return Ok(2);
         }
         let failing = self.outcome.count(Severity::Error) > 0
             || (setup.flag(DENY_WARNINGS) && self.outcome.count(Severity::Warn) > 0);
         Ok(setup.forgiven(u8::from(failing)))
     }
+}
+
+fn is_only_a_warning(failure: &anyhow::Error) -> bool {
+    failure
+        .downcast_ref::<tools::Unusable>()
+        .is_some_and(|unusable| !unusable.fatal)
 }
 
 fn is_quiet(arg: &OsStr) -> bool {
@@ -2456,6 +2597,27 @@ fn lint_with(
     {
         return lint_to_file(&path, format, &setup, ruff, script);
     }
+    if ruff.is_none() && script.is_none() && external_files(&setup)?.is_empty() {
+        let skipped = crate::skipped::reported(&setup.root);
+        if !skipped.is_empty() {
+            let outcome = engine::Outcome {
+                skipped,
+                ..engine::Outcome::default()
+            };
+            let render = if setup.flag("--quiet") || setup.flag("-q") {
+                output::render_quiet
+            } else {
+                output::render
+            };
+            render(
+                &mut std::io::stdout().lock(),
+                lint_format(&setup.extras.rest),
+                &outcome,
+                &setup.root.to_string_lossy(),
+            )?;
+            return Ok(ExitCode::SUCCESS);
+        }
+    }
     let merging = merges(&setup.extras.rest)
         && ruff
             .as_ref()
@@ -2468,12 +2630,12 @@ fn lint_with(
     {
         return merged_lint(&setup, ruff, script);
     }
-    let found = scan(&setup, false, false)?;
+    let found = scan(&setup, false)?;
     let engines = [!found.external.is_empty(), script.is_some(), ruff.is_some()];
     if merging
         && (engines.into_iter().filter(|used| *used).count() > 1
             || (format_value(&setup.extras.rest) != Some("json-lines")
-                && splits(&setup, &found, ruff.as_ref())?))
+                && homes::splits(&setup, &found, ruff.as_ref())?))
     {
         return merged_lint(&setup, ruff, script);
     }
@@ -2483,8 +2645,10 @@ fn lint_with(
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
+    let only_shows = ruff.as_ref().is_some_and(|python| python.only_shows);
+    let script = script.filter(|_| !only_shows);
     let is_piped = ruff.as_ref().is_some_and(|python| python.stdin);
-    let (external, incomplete) = if is_piped {
+    let (external, incomplete) = if only_shows || is_piped {
         (0, None)
     } else {
         crash::once("external", || {
@@ -2504,24 +2668,14 @@ fn lint_with(
         ))
     .then(|| {
         let found = setup.languages(&lint_targets(&setup));
-        scan(&setup, found.python, found.scripts).map(|scan| scan.checked)
+        scan(&setup, found.scripts).map(|scan| scan.beside_python)
     })
     .transpose()?;
     let mut codes = vec![external];
     if let Some(mut script) = script
         && pick_scripts(&setup, only.as_ref(), &mut script)
     {
-        codes.push(if std::env::var_os(LINT_JSON).is_some() {
-            script.accept_no_files();
-            crash::once("oxlint", || {
-                let mut json = Vec::new();
-                let code = setup.forgiven(script_report(&setup, script, &mut json)?);
-                std::io::stdout().lock().write_all(&json)?;
-                Ok(code)
-            })?
-        } else {
-            crash::once("oxlint", || Ok(setup.settle(oxlint::run(script)?)))?
-        });
+        codes.push(crash::once("oxlint", || lint_scripts(&setup, script))?);
     }
     if let Some(first) = ruff {
         let mut setup = setup;
@@ -2529,7 +2683,12 @@ fn lint_with(
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
             crash::may_restart(!invocation.stdin && !invocation.standalone);
-            let (runs, _) = check_runs(invocation, &found, &prepared)?;
+            let files = if found.nested {
+                homes::ruff_files(&invocation)
+            } else {
+                Vec::new()
+            };
+            let (runs, _) = homes::ruff_runs(python::Mode::Check, invocation, &files, &prepared)?;
             codes.push(report_ruff(runs, &prepared.ruff_args)?);
         }
     }
@@ -2538,9 +2697,23 @@ fn lint_with(
         writeln!(out, "{} lint incomplete: {text}", Style::stdout().red("✗"))?;
     }
     if let Some(linted) = linted.filter(|_| codes.len() > 1) {
-        crate::footer::say_beside_data(format!("Linted {}", plural(linted, "file")));
+        crate::footer::say_beside_data(format!(
+            "Linted {}",
+            plural(linted + python::linted_files(), "file")
+        ));
     }
     Ok(combine(&codes))
+}
+
+fn lint_scripts(setup: &Setup, mut script: oxlint::Invocation) -> Result<u8> {
+    if std::env::var_os(LINT_JSON).is_none() {
+        return Ok(setup.settle(oxlint::run(script)?));
+    }
+    script.accept_no_files();
+    let mut json = Vec::new();
+    let code = setup.forgiven(script_report(setup, script, &mut json)?);
+    std::io::stdout().lock().write_all(&json)?;
+    Ok(code)
 }
 
 fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
@@ -2554,20 +2727,33 @@ fn report_ruff(runs: Vec<python::Invocation>, args: &[OsString]) -> Result<u8> {
                 Ok(worst.max(code))
             });
     };
-    let folder = crash::folder()?;
-    let file = folder.path().join("report");
     let mut worst = 0;
-    let mut reports = Vec::with_capacity(runs.len());
+    let mut texts = Vec::with_capacity(runs.len());
     for run in runs {
-        let mut args = vec!["--output-file".into(), file.clone().into_os_string()];
+        let report = crash::file()?;
+        let mut args: Vec<OsString> =
+            vec!["--output-file".into(), report.path().as_os_str().to_owned()];
         args.extend(run.user_args.iter().cloned());
         worst = worst.max(python::run(run.with_args(&args)?)?);
-        reports.push(std::fs::read_to_string(&file)?);
+        texts.push(std::fs::read_to_string(report.path())?);
     }
-    let texts: Vec<&str> = reports.iter().map(String::as_str).collect();
-    let report = crate::ruff_reports::join(format, &texts).unwrap_or_else(|| reports.concat());
-    std::io::stdout().lock().write_all(report.as_bytes())?;
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let joined = crate::ruff_reports::join(format, &texts).unwrap_or_else(|| texts.concat());
+    std::io::stdout().lock().write_all(joined.as_bytes())?;
     Ok(worst)
+}
+
+pub(crate) fn output_format(args: &[OsString]) -> Option<&str> {
+    let mut value = None;
+    let mut iter = args.iter().filter_map(|arg| arg.to_str());
+    while let Some(arg) = iter.next() {
+        if arg == "--output-format" {
+            value = iter.next();
+        } else if let Some(v) = arg.strip_prefix("--output-format=") {
+            value = Some(v);
+        }
+    }
+    value
 }
 
 fn languages(targets: &[PathBuf]) -> Languages {
@@ -2575,9 +2761,19 @@ fn languages(targets: &[PathBuf]) -> Languages {
     let mut scripts = false;
     let (present, missing): (Vec<PathBuf>, Vec<PathBuf>) =
         targets.iter().cloned().partition(|target| target.exists());
+    let starts = LazyCell::new(|| targets.iter().map(PathBuf::as_path).collect::<HashSet<_>>());
+    let is_below = |path: &Path, leaves_out: fn(&Path) -> bool| {
+        path.ancestors().skip(1).any(leaves_out)
+            && path
+                .ancestors()
+                .take_while(|dir| !starts.contains(dir))
+                .skip(1)
+                .any(leaves_out)
+    };
     for path in missing.into_iter().chain(tools::walk_sources(&present)) {
-        python |= python::is_python(&path);
-        scripts |= oxlint::is_lintable(&path);
+        python = python
+            || (python::is_python(&path) && !is_below(&path, crate::left_out::is_hidden_from_ruff));
+        scripts = scripts || (oxlint::is_lintable(&path) && !is_below(&path, engine::is_installed));
         if python && scripts {
             break;
         }
@@ -2682,7 +2878,7 @@ fn parse_offset(flag: &str, value: &str) -> Result<usize> {
 fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
     let mut flags = WebFlags::default();
     let mut rest = Vec::with_capacity(raw.len());
-    let mut args = raw.into_iter();
+    let mut args = fmt_output::apart(raw, fmt_output::FMT_LETTERS).into_iter();
     while let Some(arg) = args.next() {
         let Some(text) = arg.to_str().map(str::to_owned) else {
             rest.push(arg);
@@ -2721,8 +2917,14 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             "--log-level" => flags.log_level = Some(parse_log_level(&value(&name)?)?),
             "--range" => {
                 let range = value(&name)?;
-                flags.range = Some(parse_line_range(&range)?);
-                rest.push(format!("--range={range}").into());
+                let span = parse_line_range(&range)?;
+                flags.range = Some(span);
+                rest.push(match span {
+                    fmt::Span::Lines(start, end) if !range.contains(':') => {
+                        format!("--range={start}:1-{}:1", end.saturating_add(1)).into()
+                    }
+                    _ => format!("--range={range}").into(),
+                });
             }
             "--config" => {
                 let config = value(&name)?;
@@ -2789,7 +2991,7 @@ fn is_plain_name(path: &Path) -> bool {
         && path
             .file_name()
             .is_some_and(|name| !name.as_encoded_bytes().starts_with(b"."))
-        && (engine::is_stream(path) || !interpreter(path).is_ok_and(|name| name.is_some()))
+        && (engine::is_stream(path) || !matches!(interpreter(path), Ok(Some(_))))
 }
 
 fn is_other_language(path: &Path) -> bool {
@@ -2799,6 +3001,13 @@ fn is_other_language(path: &Path) -> bool {
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| fmt::Kind::detect(name).is_some())
+}
+
+pub(crate) fn formats_as_python(path: &Path) -> bool {
+    python::is_python(path)
+        || cfg!(feature = "python")
+            && (python::is_named(path, python::Mode::Format)
+                || path.is_file() && python_script(path).unwrap_or(false))
 }
 
 pub(crate) fn python_script(path: &Path) -> std::io::Result<bool> {
@@ -2879,340 +3088,33 @@ fn say_too_deep(paths: &[PathBuf], level: LogLevel) -> Result<()> {
     Ok(())
 }
 
-struct RuffHome {
-    home: Arc<config::Home>,
-    typed: bool,
-    files: Vec<PathBuf>,
-}
-
-enum Homes {
-    One,
-    Alike(Vec<PathBuf>),
-    Several(Vec<RuffHome>),
-}
-
-impl Homes {
-    fn asked(&self) -> Option<Vec<PathBuf>> {
-        match self {
-            Self::One => Some(Vec::new()),
-            Self::Alike(folders) => Some(folders.clone()),
-            Self::Several(_) => None,
-        }
-    }
-}
-
-struct Split {
-    runs: Option<Vec<python::Invocation>>,
-    asked: Option<Vec<PathBuf>>,
-}
-
-fn one_home(tree: &config::Tree, root: &Path, cwd: &Path, files: &[PathBuf]) -> Result<bool> {
-    let at_root = tree.home(root)?;
-    let mut canonical = crate::canonical::Canonical::default();
-    let mut last = PathBuf::new();
-    for file in files {
-        let given = cwd.join(file);
-        let Ok(path) = canonical.path(&given) else {
-            return Ok(false);
-        };
-        if path != given {
-            return Ok(false);
-        }
-        let dir = path.parent().unwrap_or(root);
-        if dir.as_os_str() == last.as_os_str() {
-            continue;
-        }
-        dir.clone_into(&mut last);
-        if !Arc::ptr_eq(&tree.home(dir)?, &at_root) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-fn ruff_homes(
-    tree: &config::Tree,
-    root: &Path,
-    files: &[PathBuf],
-    named: &[PathBuf],
-) -> Result<Homes> {
-    if files.is_empty() {
-        return Ok(Homes::One);
-    }
-    let cwd = std::env::current_dir()?.canonicalize()?;
-    if one_home(tree, root, &cwd, files)? {
-        return Ok(Homes::One);
-    }
-    let simple = dunce::simplified(root);
-    let mut canonical = crate::canonical::Canonical::default();
-    let mut absolute = |file: &PathBuf| {
-        let path: PathBuf = cwd.join(file).components().collect();
-        let path = canonical.path(&path).unwrap_or(path);
-        match path.strip_prefix(simple) {
-            Ok(rel) if simple != root => root.join(rel),
-            _ => path,
-        }
-    };
-    let named: HashSet<PathBuf> = named
-        .iter()
-        .map(|file| absolute(&engine::without_parents(&cwd.join(file))))
-        .collect();
-    let mut given: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-    for file in files {
-        given.entry(absolute(file)).or_default().push(file.clone());
-    }
-    let at_root = python::settings(&tree.home(root)?.config);
-    let mut keyed: BTreeMap<(Vec<String>, bool), RuffHome> = BTreeMap::new();
-    let mut kept = 0;
-    for group in tree.partition(given.keys().cloned().collect())? {
-        let settings = python::settings(&group.home.config);
-        let guarded = python::sets_excludes(&group.home.config);
-        for path in &group.files {
-            let named = named.contains(path);
-            if !named && group.home.excludes(path) {
-                continue;
-            }
-            let typed = named && guarded;
-            let run = keyed
-                .entry((settings.clone(), typed))
-                .or_insert_with(|| RuffHome {
-                    home: Arc::clone(&group.home),
-                    typed,
-                    files: Vec::new(),
-                });
-            let paths = given.get(path).map_or(&[][..], Vec::as_slice);
-            run.files.extend_from_slice(paths);
-            kept += paths.len();
-        }
-    }
-    if kept == files.len() && keyed.keys().all(|(settings, _)| *settings == at_root) {
-        let folders: BTreeSet<&Path> = given.keys().filter_map(|path| path.parent()).collect();
-        return Ok(Homes::Alike(
-            folders.into_iter().map(Path::to_path_buf).collect(),
-        ));
-    }
-    for run in keyed.values_mut() {
-        run.files.sort();
-    }
-    Ok(Homes::Several(keyed.into_values().collect()))
-}
-
-fn check_runs(
-    invocation: python::Invocation,
-    scan: &Scan,
-    prepared: &Prepared,
-) -> Result<(Vec<python::Invocation>, Option<Vec<PathBuf>>)> {
-    let files = if scan.nested {
-        ruff_files(&invocation)
-    } else {
-        Vec::new()
-    };
-    let split = ruff_runs(python::Mode::Check, &invocation.user_args, &files, prepared)?;
-    let runs = split.runs.unwrap_or_else(|| vec![invocation]);
-    Ok((runs, split.asked))
-}
-
-fn ruff_runs(
-    mode: python::Mode,
-    user_args: &[OsString],
-    files: &[PathBuf],
-    prepared: &Prepared,
-) -> Result<Split> {
-    let forced = python::forces_excludes(user_args);
-    let named = if forced { &[] } else { prepared.typed() };
-    let homes = ruff_homes(&prepared.tree, &prepared.root, files, named)?;
-    let asked = homes.asked();
-    let Homes::Several(mut homes) = homes else {
-        return Ok(Split { runs: None, asked });
-    };
-    let invocation = python::parse(mode, user_args, &prepared.overrides)?;
-    let options = python::without_files(mode, &invocation);
-    if !forced {
-        typed_folders(mode, &options, &mut homes, prepared)?;
-    }
-    if homes.is_empty() && mode == python::Mode::Check {
-        let mut args = options;
-        force_excludes(&mut args);
-        args.extend(["--exclude".into(), "*".into()]);
-        args.extend(named.iter().map(|path| path.as_os_str().to_owned()));
-        return Ok(Split {
-            runs: Some(vec![python::parse(mode, &args, &prepared.overrides)?]),
-            asked,
-        });
-    }
-    let runs = homes
-        .into_iter()
-        .map(|RuffHome { home, typed, files }| {
-            let mut args = options.clone();
-            if !typed && !forced && python::sets_excludes(&home.config) {
-                force_excludes(&mut args);
-            }
-            args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
-            let overrides = home_overrides(&home, &prepared.root);
-            parse_for(mode, &args, &overrides, &home)
-        })
-        .collect::<Result<_>>()?;
-    Ok(Split {
-        runs: Some(runs),
-        asked,
-    })
-}
-
-fn force_excludes(args: &mut Vec<OsString>) {
-    args.retain(|arg| arg != "--no-force-exclude" && arg != "--force-exclude");
-    args.insert(0, "--force-exclude".into());
-}
-
-fn parse_for(
-    mode: python::Mode,
-    args: &[OsString],
-    overrides: &[String],
-    home: &config::Home,
-) -> Result<python::Invocation> {
-    python::parse(mode, args, overrides).map_err(|error| {
-        let reason = error.to_string();
-        let reason = reason.trim_start_matches("error: ").trim_end();
-        anyhow::anyhow!("invalid [lint.python] in {}: {reason}", home.shown_file())
-    })
-}
-
-fn typed_folders(
-    mode: python::Mode,
-    options: &[OsString],
-    homes: &mut Vec<RuffHome>,
-    prepared: &Prepared,
-) -> Result<()> {
-    let folders: Vec<&PathBuf> = prepared
-        .typed()
-        .iter()
-        .filter(|path| path.is_dir())
-        .collect();
-    if folders.is_empty() {
-        return Ok(());
-    }
-    let mut lifted = Vec::new();
-    for run in &mut *homes {
-        if run.typed || !python::sets_excludes(&run.home.config) {
-            continue;
-        }
-        let overrides = home_overrides(&run.home, &prepared.root);
-        for folder in &folders {
-            let resolve = |force: bool| -> Result<Vec<PathBuf>> {
-                let mut args = options.to_vec();
-                if force {
-                    force_excludes(&mut args);
-                }
-                args.push(folder.as_os_str().to_owned());
-                python::resolved(mode, &parse_for(mode, &args, &overrides, &run.home)?)
-            };
-            if !run.files.iter().any(|file| below(folder, file)) || !resolve(true)?.is_empty() {
-                continue;
-            }
-            let real = |file: &PathBuf| file.canonicalize().unwrap_or_else(|_| file.clone());
-            let kept: HashSet<PathBuf> = resolve(false)?.iter().map(real).collect();
-            let (inside, outside) = std::mem::take(&mut run.files)
-                .into_iter()
-                .partition(|file| below(folder, file));
-            run.files = outside;
-            let inside: Vec<PathBuf> = inside;
-            let files: Vec<PathBuf> = inside
-                .into_iter()
-                .filter(|file| kept.contains(&real(file)))
-                .collect();
-            if !files.is_empty() {
-                lifted.push(RuffHome {
-                    home: Arc::clone(&run.home),
-                    typed: true,
-                    files,
-                });
-            }
-        }
-    }
-    homes.append(&mut lifted);
-    homes.retain(|run| !run.files.is_empty());
-    Ok(())
-}
-
-fn below(folder: &Path, file: &Path) -> bool {
-    file.starts_with(folder)
-        || std::path::absolute(file).is_ok_and(|file| {
-            file.starts_with(folder)
-                || file
-                    .canonicalize()
-                    .is_ok_and(|file| file.starts_with(folder))
-        })
-}
-
-fn home_overrides(home: &config::Home, root: &Path) -> Vec<String> {
-    let mut overrides = python::settings(&home.config);
-    overrides.extend(python::cache_dir(&home.config, root));
-    overrides
-}
-
-fn blocks_by_home(
-    prepared: &Prepared,
-    blocks: &mut python::Blocks,
-) -> Result<Option<Vec<PathBuf>>> {
-    let homes = ruff_homes(&prepared.tree, &prepared.root, &blocks.files(), &[])?;
-    let asked = homes.asked();
-    let Homes::Several(homes) = homes else {
-        return Ok(asked);
-    };
-    let mode = python::Mode::Format;
-    let invocation = python::parse(mode, &prepared.ruff_args, &prepared.overrides)?;
-    let options = python::without_files(mode, &invocation);
-    for RuffHome { home, files, .. } in homes {
-        let mut args = options.clone();
-        args.extend(files.into_iter().map(PathBuf::into_os_string));
-        blocks.extend(python::blocks(
-            &args,
-            &home_overrides(&home, &prepared.root),
-        )?);
-    }
-    Ok(asked)
-}
-
-fn format_homes(
-    runs: Vec<python::Invocation>,
-    (summarized, terse): (bool, bool),
-    format: Option<&str>,
-) -> Result<(Option<ruff_capture::Captured>, Vec<PathBuf>)> {
-    let mut captured = Vec::with_capacity(runs.len());
-    let mut too_deep = Vec::new();
-    for (place, run) in runs.into_iter().enumerate() {
-        let (more, mut deep) = crash::once(&format!("ruff format {place}"), || {
-            let run = ruff_capture::Run::start(run, summarized, terse)?;
-            run.format(run.find()?)
-        })?;
-        captured.extend(more);
-        too_deep.append(&mut deep);
-    }
-    too_deep.sort_unstable();
-    Ok((ruff_capture::merge(captured, format), too_deep))
-}
-
-fn splits(setup: &Setup, found: &Scan, ruff: Option<&python::Invocation>) -> Result<bool> {
-    let files = ruff
-        .filter(|_| found.nested)
-        .map_or_else(Vec::new, ruff_files);
-    let named = ruff
-        .filter(|_| !setup.extras.scoped())
-        .map_or(&[][..], |invocation| &invocation.files);
-    let homes = ruff_homes(&setup.tree, &setup.root, &files, named)?;
-    Ok(matches!(homes, Homes::Several(_)))
-}
-
-fn ruff_files(invocation: &python::Invocation) -> Vec<PathBuf> {
-    if invocation.stdin || invocation.one_config {
-        return Vec::new();
-    }
-    python::resolved(python::Mode::Check, invocation).unwrap_or_default()
-}
-
 struct Ruff {
     captured: Option<ruff_capture::Captured>,
     others: Option<output::Others>,
     unexplained: bool,
+}
+
+impl Ruff {
+    const STOPPED: Self = Self {
+        captured: None,
+        others: Some(output::Others {
+            changed: 0,
+            failed: 1,
+            files: 1,
+            duration: std::time::Duration::ZERO,
+        }),
+        unexplained: false,
+    };
+
+    fn of(captured: Option<ruff_capture::Captured>, too_deep: usize) -> Self {
+        Self {
+            others: python_tally(captured.as_ref(), too_deep),
+            unexplained: captured
+                .as_ref()
+                .is_some_and(|captured| captured.code >= 2 && captured.failed == 0),
+            captured,
+        }
+    }
 }
 
 enum Native {
@@ -3233,8 +3135,9 @@ fn python_tally(
         });
     };
     let tally = match captured.tally {
-        None if captured.code >= 2 => ruff_capture::Tally::default(),
-        tally => tally?,
+        Some(tally) => tally,
+        None if captured.code >= 2 => captured.counted(),
+        None => return None,
     };
     let accounted = tally.changed + tally.unchanged;
     let failed = if captured.code >= 2 {
@@ -3265,51 +3168,77 @@ fn ruff_flags(flags: &WebFlags, rest: &mut Vec<OsString>) {
     }
 }
 
-fn ruff_report(
-    formatted: Result<(Option<ruff_capture::Captured>, Vec<PathBuf>)>,
-    level: LogLevel,
+fn stay_here(prepared: &mut Prepared) -> Result<()> {
+    if prepared.only.is_none() && prepared.paths.is_empty() {
+        let here = crate::canonical::Canonical::default().path(&std::env::current_dir()?)?;
+        if here != prepared.root {
+            prepared.paths.push(here);
+        }
+    }
+    Ok(())
+}
+
+fn start_ruff(
+    python: python::Invocation,
+    flags: &WebFlags,
     summarized: bool,
-    codes: &mut Vec<u8>,
-) -> Result<Option<Ruff>> {
-    Ok(match formatted {
-        Ok((captured, too_deep)) => {
-            say_too_deep(&too_deep, level)?;
-            if !too_deep.is_empty() {
-                codes.push(2);
-            }
-            codes.extend(captured.as_ref().map(|captured| captured.code));
-            if summarized {
-                Some(Ruff {
-                    others: python_tally(captured.as_ref(), too_deep.len()),
-                    unexplained: captured
-                        .as_ref()
-                        .is_some_and(|captured| captured.code >= 2 && captured.failed == 0),
-                    captured,
-                })
-            } else {
-                if let Some(captured) = captured {
-                    crash::once("ruff output", || captured.print(false))?;
-                }
-                None
-            }
-        }
-        Err(error) => {
-            codes.push(2);
-            if level >= LogLevel::Error {
-                crash::say_once(&format!("error: {error:#}"));
-            }
-            summarized.then_some(Ruff {
-                captured: None,
-                others: Some(output::Others {
-                    changed: 0,
-                    failed: 1,
-                    files: 1,
-                    duration: std::time::Duration::ZERO,
-                }),
-                unexplained: false,
-            })
-        }
-    })
+) -> Result<ruff_capture::Run> {
+    let own_format = if summarized && flags.dry() {
+        fmt_output::for_ruff(&python.user_args)
+    } else {
+        None
+    };
+    let python = match own_format {
+        Some(own) => python.with_args(&own)?,
+        None => python,
+    };
+    let terse = summarized && (flags.list_different || flags.level() < LogLevel::Log);
+    ruff_capture::Run::start(python, summarized, terse)
+}
+
+fn say_unformatted(prepared: &Prepared, flags: &WebFlags) -> Result<()> {
+    if flags.level() >= LogLevel::Error {
+        say_unreadable(&prepared.unreadable, &prepared.root, "formatted")?;
+    }
+    Ok(())
+}
+
+fn format_apart(
+    runs: Vec<python::Invocation>,
+    flags: &WebFlags,
+    prepared: &Prepared,
+    summarized: bool,
+) -> Result<(Option<ruff_capture::Captured>, Vec<PathBuf>)> {
+    let mut all = Vec::with_capacity(runs.len());
+    let mut too_deep = Vec::new();
+    let mut format = None;
+    for (place, python) in runs.into_iter().enumerate() {
+        let run = start_ruff(python, flags, summarized)?;
+        let found = run.find()?;
+        crate::left_out::read_by_ruff(&found.sources(), &prepared.ruff_args);
+        let (captured, deep) = crash::once(&format!("ruff format {place}"), || run.format(found))?;
+        all.extend(captured);
+        too_deep.extend(deep);
+        format = format.or(run.output_format);
+    }
+    Ok((ruff_capture::merge(all, format.as_deref()), too_deep))
+}
+
+fn format_piped(python: python::Invocation) -> Result<u8> {
+    crash::may_restart(false);
+    python::run(python)
+}
+
+fn say_stopped(error: &anyhow::Error, level: LogLevel) {
+    if level >= LogLevel::Error {
+        crash::say_once(&format!("error: {error:#}"));
+    }
+}
+
+fn name_crashed_files(level: LogLevel) {
+    if level < LogLevel::Error {
+        crash::name_every_file();
+    }
 }
 
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
@@ -3324,32 +3253,29 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         ControlFlow::Continue(setup) => setup,
     };
     let mut prepared = prepare(python::Mode::Format, setup)?;
-    let stdin = flags.stdin_filepath.is_some()
-        || prepared
-            .invocation
-            .as_ref()
-            .is_some_and(|invocation| invocation.stdin);
+    let stdin = flags.stdin_filepath.is_some() || prepared.reads_stdin();
+    if !stdin {
+        stay_here(&mut prepared)?;
+    }
     let only_plain_files = !prepared.paths.is_empty()
         && prepared
             .paths
             .iter()
             .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
     let range = flags.span()?;
-    if flags.level() < LogLevel::Error {
-        crash::name_every_file();
-    }
+    name_crashed_files(flags.level());
     let mut codes = Vec::new();
     prepared.unreadable.retain(|config| config.holds_python);
     if !stdin && !prepared.unreadable.is_empty() {
-        if flags.level() >= LogLevel::Error {
-            say_unreadable(&prepared.unreadable, &prepared.root, "formatted")?;
-        }
+        say_unformatted(&prepared, &flags)?;
         codes.push(2);
     }
-    let python = match prepared.invocation.take() {
-        Some(invocation) => python_targets(invocation, has_dash, &rest, &prepared.overrides)?,
-        None => None,
-    };
+    let python = prepared
+        .invocation
+        .take()
+        .map(|invocation| python_targets(invocation, has_dash, &rest, &prepared.overrides))
+        .transpose()?
+        .flatten();
     let native = python
         .as_ref()
         .is_none_or(|python| !python.stdin && python.range.is_none());
@@ -3357,25 +3283,20 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let whole = python
         .as_ref()
         .is_some_and(|python| python.user_args == prepared.ruff_args);
-    let terse = summarized && (flags.list_different || flags.level() < LogLevel::Log);
-    let user_args = python
-        .as_ref()
-        .map_or_else(Vec::new, |python| python.user_args.clone());
+    let python_args = python.as_ref().map(|python| python.user_args.clone());
     let mut run = None;
     match python {
-        Some(python) if python.stdin => {
-            crash::may_restart(false);
-            codes.push(python::run(python)?);
-        }
-        Some(python) => {
-            run = Some(ruff_capture::Run::start(python, summarized, terse));
-        }
+        Some(python) if python.stdin => codes.push(format_piped(python)?),
+        Some(python) => run = Some(start_ruff(python, &flags, summarized)),
         None => {}
     }
     let found = run.as_ref().map(|run| match run {
         Ok(run) => run.find().map(|found| (run, found)),
         Err(error) => Err(anyhow::anyhow!("{error:#}")),
     });
+    if let Some(Ok((_, found))) = &found {
+        crate::left_out::read_by_ruff(&found.sources(), &prepared.ruff_args);
+    }
     let mut blocks = if stdin || only_plain_files {
         python::Blocks::default()
     } else {
@@ -3384,19 +3305,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             _ => python::blocks(&prepared.ruff_args, &prepared.overrides).unwrap_or_default(),
         }
     };
-    let mut asked = blocks_by_home(&prepared, &mut blocks)?;
-    let mut runs = None;
-    if let Some(Ok((_, found))) = found.as_ref().filter(|_| native) {
-        let split = ruff_runs(python::Mode::Format, &user_args, &found.files(), &prepared)?;
-        runs = split.runs;
-        asked = asked.zip(split.asked).map(|(mut folders, more)| {
-            folders.extend(more);
-            folders
-        });
-    }
-    if let Some((_, trail)) = &mut prepared.memory {
-        trail.ask(asked.as_deref().unwrap_or_default());
-    }
+    let mut asked = homes::blocks_by_home(&prepared, &mut blocks)?;
+    let args = python_args.as_deref().unwrap_or_default();
+    let apart = match &found {
+        Some(Ok((_, found))) => homes::formats_apart(args, &found.sources(), &prepared, &mut asked),
+        _ => Ok(None),
+    };
+    prepared.ask(asked.as_deref());
     let known = match &found {
         Some(Ok((_, found)))
             if whole && summarized && asked.is_some() && prepared.memory.is_some() =>
@@ -3405,21 +3320,35 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         _ => None,
     };
-    let ruff = if let Some(found) = found {
+    let mut ruff = None;
+    if let Some(found) = found {
         let formatted = found.and_then(|(run, found)| {
-            crash::once("ruff format", || match runs {
-                Some(runs) => format_homes(
-                    runs,
-                    (summarized, terse),
-                    output_format(&prepared.ruff_args),
-                ),
-                None => run.format(found),
-            })
+            apart?.map_or_else(
+                || crash::once("ruff format", || run.format(found)),
+                |runs| format_apart(runs, &flags, &prepared, summarized),
+            )
         });
-        ruff_report(formatted, flags.level(), summarized, &mut codes)?
-    } else {
-        None
-    };
+        match formatted {
+            Ok((captured, too_deep)) => {
+                note_python_left(&prepared);
+                say_too_deep(&too_deep, flags.level())?;
+                if !too_deep.is_empty() {
+                    codes.push(2);
+                }
+                codes.extend(captured.as_ref().map(|captured| captured.code));
+                if summarized {
+                    ruff = Some(Ruff::of(captured, too_deep.len()));
+                } else if let Some(captured) = captured {
+                    crash::once("ruff output", || captured.print(false))?;
+                }
+            }
+            Err(error) => {
+                codes.push(2);
+                say_stopped(&error, flags.level());
+                ruff = summarized.then_some(Ruff::STOPPED);
+            }
+        }
+    }
     if native {
         let files = Files {
             selected: None,
@@ -3434,8 +3363,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     Ok(combine(&codes))
 }
 
+struct Picked {
+    files: Vec<PathBuf>,
+    passed_by: Vec<PathBuf>,
+}
+
 struct Files {
-    selected: Option<Vec<PathBuf>>,
+    selected: Option<Picked>,
     blocks: python::Blocks,
 }
 
@@ -3448,16 +3382,12 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
             writeln!(err, "warning: {note}")?;
         }
         let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
-        for file in report
-            .skipped
-            .iter()
-            .filter(|file| !file.said && !fmt::is_partly_formatted(file))
-        {
-            let kind = file
-                .reason
-                .split_once(" (")
-                .map_or(file.reason.as_str(), |(kind, _)| kind);
-            by_reason.entry(kind).or_default().push(file);
+        let to_say = |file: &&Skipped| !file.said && !fmt::is_partly_formatted(file);
+        for file in report.skipped.iter().filter(to_say) {
+            by_reason
+                .entry(crate::skipped::kind(&file.reason))
+                .or_default()
+                .push(file);
         }
         for files in by_reason.into_values() {
             let named = if files.len() > MANY_SKIPPED {
@@ -3483,13 +3413,28 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
     Ok(())
 }
 
+fn note_python_left(prepared: &Prepared) {
+    if prepared.only.is_some() {
+        return;
+    }
+    for path in &prepared.paths {
+        if path.is_file()
+            && python::is_python(path)
+            && !prepared.unreadable.iter().any(|config| config.covers(path))
+            && !crate::left_out::was_read(path)
+        {
+            crate::skipped::asked(path, crate::skipped::passed_over_by_ruff(path));
+        }
+    }
+}
+
 fn format_web(
     prepared: &Prepared,
     flags: &WebFlags,
     range: Option<fmt::Span>,
     ruff: Option<&Ruff>,
     files: Files,
-) -> Result<(u8, Option<Vec<PathBuf>>)> {
+) -> Result<(u8, Option<Picked>)> {
     let mut selected = None;
     let native = native_report(prepared, flags, range, files, &mut selected);
     let code = web_code(prepared, flags, ruff, native)?;
@@ -3512,7 +3457,9 @@ fn web_code(
         }
         native => native,
     });
-    if let Some(style) = ruff_json(&prepared.ruff_args).filter(|_| flags.dry() && !flags.diff) {
+    if let Some(style) =
+        fmt_output::style(&prepared.ruff_args).filter(|_| flags.dry() && !flags.diff)
+    {
         return match native? {
             Native::Stdin(code) => {
                 if let Some(captured) = captured {
@@ -3522,7 +3469,15 @@ fn web_code(
             }
             Native::Report(report) => {
                 warn_notes(&report, flags.level())?;
-                let code = fmt_json(&prepared.root, captured, &report, style)?;
+                let python = fmt_output::Python {
+                    captured,
+                    files: captured.map_or(0, |captured| captured.attempted),
+                    stopped: captured.is_none()
+                        && ruff
+                            .and_then(|ruff| ruff.others)
+                            .is_some_and(|others| others.failed > 0),
+                };
+                let code = fmt_output::write(&prepared.root, &python, &report, style)?;
                 Ok(if refuses(prepared, flags, &report)? {
                     2
                 } else {
@@ -3585,10 +3540,13 @@ fn web_code(
         output::fmt_report(
             &mut out,
             &report,
+            &prepared.root.to_string_lossy(),
             others.unwrap_or_default(),
             dry,
             Style::stdout(),
         )?;
+    } else if !flags.diff {
+        output::left_out(&mut out, &prepared.root.to_string_lossy(), Style::stdout())?;
     }
     let unchecked = refuses(prepared, flags, &report)?;
     Ok(if report.failed.is_empty() && !unchecked {
@@ -3600,124 +3558,8 @@ fn web_code(
 
 fn refuses(prepared: &Prepared, flags: &WebFlags, report: &fmt::Report) -> Result<bool> {
     let strict = strict::requested(flags.strict, prepared.home.config.fmt.strict);
-    strict::conclude(&report.skipped, strict, flags.level() < LogLevel::Error)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum JsonStyle {
-    Array,
-    Lines,
-}
-
-fn output_format(args: &[OsString]) -> Option<&str> {
-    let mut value = None;
-    let mut iter = args.iter().filter_map(|arg| arg.to_str());
-    while let Some(arg) = iter.next() {
-        if arg == "--output-format" {
-            value = iter.next();
-        } else if let Some(v) = arg.strip_prefix("--output-format=") {
-            value = Some(v);
-        }
-    }
-    value
-}
-
-fn ruff_json(args: &[OsString]) -> Option<JsonStyle> {
-    match output_format(args) {
-        Some("json") => Some(JsonStyle::Array),
-        Some("json-lines") => Some(JsonStyle::Lines),
-        _ => None,
-    }
-}
-
-fn unformatted(root: &Path, path: &str, code: &str, message: &str) -> serde_json::Value {
-    let start = serde_json::json!({ "column": 1, "row": 1 });
-    serde_json::json!({
-        "cell": null,
-        "code": code,
-        "end_location": start,
-        "filename": crate::slash::path(&dunce::simplified(root).join(path)),
-        "fix": null,
-        "location": start,
-        "message": message,
-        "name": code,
-        "noqa_row": null,
-        "severity": "error",
-        "url": null,
-    })
-}
-
-fn fmt_json(
-    root: &Path,
-    captured: Option<&ruff_capture::Captured>,
-    report: &fmt::Report,
-    style: JsonStyle,
-) -> Result<u8> {
-    let mut items: Vec<serde_json::Value> = captured.map_or_else(Vec::new, |captured| {
-        serde_json::Deserializer::from_str(&captured.stdout)
-            .into_iter::<serde_json::Value>()
-            .map_while(Result::ok)
-            .flat_map(|value| match value {
-                serde_json::Value::Array(found) => found,
-                other => vec![other],
-            })
-            .collect()
-    });
-    if report.failed.iter().any(|failed| failed.unread) {
-        items.retain(|item| item["code"] != "io" || !item["filename"].is_null());
-    }
-    for changed in &report.changed {
-        items.push(unformatted(
-            root,
-            &changed.path,
-            "unformatted",
-            "File would be reformatted",
-        ));
-    }
-    let mut err = std::io::stderr().lock();
-    for failed in &report.failed {
-        writeln!(err, "error: {}: {}", failed.path, failed.message)?;
-        items.push(unformatted(
-            root,
-            &failed.path,
-            "failed-to-format",
-            &failed.message,
-        ));
-    }
-    let base = dunce::simplified(root);
-    items.sort_by_cached_key(|item| {
-        let filename = Path::new(item["filename"].as_str().unwrap_or_default());
-        let simple = dunce::simplified(filename);
-        simple
-            .strip_prefix(base)
-            .unwrap_or(simple)
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-    });
-    let mut out = std::io::stdout().lock();
-    match style {
-        JsonStyle::Array => {
-            let whole = serde_json::json!({ "diagnostics": items, "skipped": report.skipped });
-            serde_json::to_writer_pretty(&mut out, &whole)?;
-            writeln!(out)?;
-        }
-        JsonStyle::Lines => {
-            let skipped = report
-                .skipped
-                .iter()
-                .map(|file| serde_json::json!({ "skipped": file }));
-            for item in items.into_iter().chain(skipped) {
-                serde_json::to_writer(&mut out, &item)?;
-                writeln!(out)?;
-            }
-        }
-    }
-    Ok(if report.failed.is_empty() {
-        u8::from(!report.changed.is_empty())
-    } else {
-        2
-    })
+    let gate = Gate::of(strict, flags.dry());
+    strict::conclude(&report.skipped, gate, flags.level() < LogLevel::Error)
 }
 
 fn native_report(
@@ -3725,7 +3567,7 @@ fn native_report(
     flags: &WebFlags,
     range: Option<fmt::Span>,
     files: Files,
-    picked: &mut Option<Vec<PathBuf>>,
+    picked: &mut Option<Picked>,
 ) -> Result<Native> {
     let level = flags.level();
     let discovery = if flags.no_config {
@@ -3742,6 +3584,12 @@ fn native_report(
         &flags.ignore_path,
     )?;
     if let Some(path) = flags.stdin_filepath.as_ref() {
+        let blocks = if path.extension().is_some_and(|ext| ext == "md") {
+            python::blocks_for(path, &prepared.ruff_args, &prepared.overrides)
+        } else {
+            python::Blocks::default()
+        };
+        let resolver = resolver.with_blocks(blocks);
         let configured = prepared.home.config.fmt.strict;
         return format_stdin(flags, &resolver, &prepared.root, path, range, configured)
             .map(Native::Stdin);
@@ -3773,12 +3621,30 @@ fn native_report(
         fix: false,
         rule_filter: Vec::new(),
     };
-    let selected = if let Some(selected) = files.selected {
-        selected
+    let known = files.selected.filter(|known| {
+        let mut passed_by = known.passed_by.iter();
+        passed_by.all(|folder| resolver.is_listed(folder, true))
+    });
+    let selected = if let Some(known) = known {
+        prepared.tree.one_group(known.files)?
     } else {
-        let selected = fmt::select(&request, &resolver)?;
+        let passed_by = Mutex::new(Vec::new());
+        let selected = engine::select_groups_past(&request, &|folder| {
+            let passes = resolver.is_listed(folder, true);
+            if passes {
+                let mut passed_by = passed_by.lock().unwrap_or_else(PoisonError::into_inner);
+                passed_by.push(folder.to_path_buf());
+            }
+            passes
+        })?;
         if prepared.memory.is_some() {
-            *picked = Some(selected.clone());
+            let files = selected.iter().flat_map(|group| &group.files);
+            *picked = Some(Picked {
+                files: files.cloned().collect(),
+                passed_by: passed_by
+                    .into_inner()
+                    .unwrap_or_else(PoisonError::into_inner),
+            });
         }
         selected
     };
@@ -3801,11 +3667,12 @@ fn format_stdin(
 ) -> Result<u8> {
     crash::may_restart(false);
     let level = flags.level();
-    let strict = strict::requested(flags.strict, strict);
+    let gate = Gate::of(strict::requested(flags.strict, strict), flags.dry());
     let quiet = level < LogLevel::Error;
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let absolute = crate::canonical::named(path)?;
+    rasp_write::hold(rasp_write::names_of(&absolute), bytes.clone());
     let rel = engine::relative(root, &absolute);
     let written = engine::without_parents(&crate::canonical::as_written(root, path)?);
     let ignored = is_left_out(resolver, root, &absolute, &bytes)?
@@ -3816,17 +3683,22 @@ fn format_stdin(
         if !flags.dry() {
             std::io::stdout().lock().write_all(&bytes)?;
         }
-        if ignored || engine::skip_by_name(&rel) || tools::rustfmt::is_left_out(&absolute) {
+        if ignored || engine::skip_by_name(&rel) || fmt::left_out(root, &rel, resolver) {
             return Ok(0);
         }
-        if level >= LogLevel::Warn {
+        let (needed, label) = if flags.dry() {
+            (LogLevel::Error, "error")
+        } else {
+            (LogLevel::Warn, "warning")
+        };
+        if level >= needed {
             writeln!(
                 std::io::stderr().lock(),
-                "warning: {}",
+                "{label}: {}",
                 fmt::left_unformatted(&path.display().to_string(), reason)
             )?;
         }
-        let fails = strict::conclude(&[Skipped::new(&rel, reason)], strict, quiet)?;
+        let fails = strict::conclude(&[Skipped::new(&rel, reason)], gate, quiet)?;
         return Ok(if fails { 2 } else { 0 });
     }
     let text = String::from_utf8(bytes)?;
@@ -3857,11 +3729,16 @@ fn format_stdin(
             }
         }
     };
+    let unread = resolver.blocks.problem(&text).filter(|_| !ignored);
+    let unread = unread.map(|problem| format!("its Python code was left as written: {problem}"));
+    if let Some(reason) = &unread {
+        resolver.warn(format!("{rel}: {reason}"));
+    }
     if level >= LogLevel::Log && resolver.unchecked().is_some() {
         tools::say_sql_dialects();
     }
     if flags.dry()
-        && let Some(reason) = resolver.unchecked()
+        && let Some(reason) = resolver.unchecked().or(unread)
     {
         if level >= LogLevel::Error {
             writeln!(
@@ -3898,7 +3775,7 @@ fn format_stdin(
         out.write_all(formatted.as_bytes())?;
     }
     drop(out);
-    if strict::conclude(&skipped, strict, quiet)? {
+    if strict::conclude(&skipped, gate, quiet)? {
         return Ok(2);
     }
     Ok(u8::from(flags.dry() && differs))

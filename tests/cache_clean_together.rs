@@ -6,8 +6,13 @@ const AT_ONCE: usize = 8;
 const KINDS: [&str; 3] = ["results", "cargo-target", "ruff"];
 
 fn clean(project: &Path, cache: &Path) -> std::process::Child {
+    clean_with(project, cache, &[])
+}
+
+fn clean_with(project: &Path, cache: &Path, args: &[&str]) -> std::process::Child {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["cache", "clean"])
+        .args(args)
         .current_dir(project)
         .env("RASP_CACHE_DIR", cache)
         .env_remove("GITHUB_ACTIONS")
@@ -17,7 +22,7 @@ fn clean(project: &Path, cache: &Path) -> std::process::Child {
         .unwrap()
 }
 
-fn clean_together(tasks: bool) {
+fn clean_together(tasks: bool, all: &[&str]) {
     let home = tempfile::tempdir().unwrap();
     let cache = home.path().join("cache");
     for gone in 0..GONE {
@@ -44,7 +49,11 @@ fn clean_together(tasks: bool) {
         .collect();
     let started: Vec<_> = projects
         .iter()
-        .map(|project| clean(project.path(), &cache))
+        .enumerate()
+        .map(|(at, project)| {
+            let args = if at % 2 == 0 { all } else { &[] };
+            clean_with(project.path(), &cache, args)
+        })
         .collect();
     for child in started {
         let output = child.wait_with_output().unwrap();
@@ -68,12 +77,17 @@ fn clean_together(tasks: bool) {
 
 #[test]
 fn projects_that_clean_the_cache_together_do_not_disturb_each_other() {
-    clean_together(false);
+    clean_together(false, &[]);
 }
 
 #[test]
 fn projects_that_clean_task_results_together_do_not_disturb_each_other() {
-    clean_together(true);
+    clean_together(true, &[]);
+}
+
+#[test]
+fn projects_that_clean_everything_do_not_disturb_those_that_clean_their_own() {
+    clean_together(true, &["--all"]);
 }
 
 #[test]
@@ -117,6 +131,21 @@ fn what_a_stopped_clean_left_is_gone_after_the_next() {
     }
 }
 
+#[test]
+fn a_clean_tells_that_it_removed_what_another_left() {
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("cache");
+    std::fs::create_dir_all(cache.join("results/.rasp-removed-stopped/folder")).unwrap();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    for told in ["removed what a stopped clean left in ", "no cache at "] {
+        let output = clean(project.path(), &cache).wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{said}");
+        assert!(said.starts_with(told), "{said}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn what_cannot_be_removed_is_named_after_all_else_is_gone() {
@@ -156,4 +185,29 @@ fn what_cannot_be_removed_is_named_after_all_else_is_gone() {
     assert!(!gone.exists());
     assert!(!task.exists());
     assert!(locked.join("leaf").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn results_that_cannot_be_read_are_not_taken_for_none() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("cache");
+    let results = cache.join("results");
+    std::fs::create_dir_all(results.join("project")).unwrap();
+    let allow = |mode| {
+        std::fs::set_permissions(&results, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o000);
+    if std::fs::read_dir(&results).is_ok() {
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("rasp.toml"), "").unwrap();
+    let output = clean(project.path(), &cache).wait_with_output().unwrap();
+    allow(0o700);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains(results.to_str().unwrap()), "{said}");
 }

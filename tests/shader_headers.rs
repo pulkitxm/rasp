@@ -19,6 +19,18 @@ const SHADERS: &[(&str, &str)] = &[
         "#include \"common.sh\"\n\nLight  sun = u_sun;\nBEGIN_X\nvec4  x;\n",
     ),
     (
+        "shaders/fs_blur.sh",
+        "#pragma include \"common.sh\"\n#define PI   3.14\nuniform  vec4 u_a;\n",
+    ),
+    (
+        "shaders/shift.sh",
+        "const  uint k = 1u << 3; // x\n#define A 1\nvoid main()\n{\n}\n",
+    ),
+    (
+        "shaders/quote.sh",
+        "uniform  vec4 u_a; /* x */\n/*\n * Say \"hi\"\n */\n#define A 1\nvec4 b;\n",
+    ),
+    (
         "shaders/noise.sh",
         "\n// Value noise.\nuniform vec4 u_seed;\n",
     ),
@@ -56,6 +68,9 @@ fn shader_headers_named_like_shell_scripts_are_left_alone() {
         .collect();
     found.dedup();
     assert_eq!(found, ["probe.sh"], "{report}");
+    assert_eq!(report["filesChecked"], 1, "{report}");
+    let skipped = report["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), SHADERS.len(), "{report}");
     let fmt = rasp(root, &["fmt"]);
     assert!(
         fmt.status.success(),
@@ -85,6 +100,10 @@ fn a_script_that_writes_c_code_is_checked() {
         (
             "comment.sh",
             "#define the folder\nroot=/tmp\nls $root/*.$NAME".to_owned(),
+        ),
+        (
+            "argument.sh",
+            "try_compile \"int x;\n#define A 1\nint a;\nint b;\nint c;\n\"\n".to_owned(),
         ),
         (
             "attached.sh",

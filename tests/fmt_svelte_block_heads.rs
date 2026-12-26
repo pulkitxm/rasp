@@ -3,16 +3,20 @@
 use std::path::Path;
 use std::process::Command;
 
+#[path = "support/work.rs"]
+mod work;
+
 fn rasp(dir: &Path, text: &str) -> String {
     let path = dir.join("a.svelte");
     std::fs::write(&path, text).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["fmt", "."])
-        .current_dir(dir)
-        .env("NO_COLOR", "1")
-        .env("RASP_NO_CACHE", "1")
-        .output()
-        .unwrap();
+    let output = work::output(
+        20,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "."])
+            .current_dir(dir)
+            .env("NO_COLOR", "1")
+            .env("RASP_NO_CACHE", "1"),
+    );
     assert!(
         output.status.success(),
         "{}",
@@ -105,13 +109,11 @@ fn a_deeply_nested_head_takes_no_more_time_for_each_level() {
     ] {
         let head = format!("{}c{}", open.repeat(40), close.repeat(40));
         let dir = tempfile::tempdir().unwrap();
-        let start = std::time::Instant::now();
         assert_eq!(
             rasp(dir.path(), &format!("{{#if {head}}}x{{/if}}\n"))
                 .matches("f(")
                 .count(),
             40
         );
-        assert!(start.elapsed().as_secs() < 20, "{open}");
     }
 }

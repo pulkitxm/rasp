@@ -1,19 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::Output;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use rayon::prelude::*;
 use regex::Regex;
 use serde::Deserialize;
 
-use super::batches::{self, Results, Source};
+use super::batches;
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::mirror::{Mirror, Probe};
 use super::{Corrected, Crashed, FileFailure, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
-use crate::fmt::discover::ConfigError;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -87,7 +84,7 @@ pub(crate) const CONFIG_NAMES: [&str; 8] = [
     "mago.dist.json",
 ];
 
-const OLDEST_PHP: &str = "7.4";
+pub(super) const OLDEST_PHP: &str = "7.4";
 
 fn oldest_allowed(constraint: &str) -> Option<(u32, u32)> {
     let version = Regex::new(r"(<=?|!=)?\s*v?(\d+)(?:\.(\d+))?[\d.*x]*").ok()?;
@@ -115,22 +112,24 @@ fn project_php(dir: &Path) -> Option<String> {
     })
 }
 
-fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
+pub(super) fn project_version(dir: &Path, fallback: Option<&str>) -> Option<String> {
     let configured = std::env::var_os("MAGO_PHP_VERSION").is_some()
         || dir
             .ancestors()
             .any(|dir| CONFIG_NAMES.iter().any(|name| dir.join(name).is_file()));
     if configured {
-        return Vec::new();
+        return None;
     }
-    project_php(dir)
-        .or_else(|| fallback.map(str::to_owned))
-        .map_or_default(|version| {
-            vec![
-                format!("--php-version={version}"),
-                "--allow-unsupported-php-version".to_owned(),
-            ]
-        })
+    project_php(dir).or_else(|| fallback.map(str::to_owned))
+}
+
+fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
+    project_version(dir, fallback).map_or_default(|version| {
+        vec![
+            format!("--php-version={version}"),
+            "--allow-unsupported-php-version".to_owned(),
+        ]
+    })
 }
 
 fn workspace(root: &Path, file: &Path) -> PathBuf {
@@ -140,306 +139,6 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .find(|dir| dir.join("mago.toml").is_file() || dir.join("composer.json").is_file())
         .unwrap_or(root)
         .to_path_buf()
-}
-
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let root = dir
-        .ancestors()
-        .find(|d| d.join("mago.toml").is_file())
-        .unwrap_or(dir);
-    let mut args = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
-    args.extend([
-        "fmt".to_owned(),
-        "--stdin-input".to_owned(),
-        format!("--stdin-filepath={}", path.display()),
-    ]);
-    let output = run_tool(
-        &MAGO,
-        &args,
-        Some(text),
-        Some(root),
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        if let Some(error) = config_in(root).and_then(|config| refusal(&output, config)) {
-            return Err(error.into());
-        }
-        bail!("{}", super::reason_from(&output, "ERROR"));
-    }
-    Ok(String::from_utf8(output.stdout)?)
-}
-
-const BAD_CONFIG: i32 = 2;
-
-fn refusal(output: &Output, config: PathBuf) -> Option<ConfigError> {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let about_a_file = stderr.lines().any(|line| {
-        line.split_once("Failed to parse ")
-            .is_some_and(|(_, rest)| !rest.starts_with("configuration file `"))
-    });
-    (output.status.code() == Some(BAD_CONFIG) && !about_a_file)
-        .then(|| ConfigError::new(config, super::reason_from(output, "ERROR")))
-}
-
-fn config_in(dir: &Path) -> Option<PathBuf> {
-    CONFIG_NAMES
-        .iter()
-        .map(|name| dir.join(name))
-        .find(|config| config.is_file())
-}
-
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Settings {
-    folder: Option<PathBuf>,
-    config: Option<PathBuf>,
-    version: Vec<String>,
-    shared: bool,
-}
-
-fn is_same_for_named_files(exclude: &str) -> bool {
-    if let Some(name) = exclude.strip_prefix("**/*") {
-        return is_php(name) && !name.contains(['/', '\\', '*', '?', '[', '{']);
-    }
-    exclude.contains('*')
-        && exclude.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && !exclude.contains([':', '\\'])
-        && !exclude.contains("/.")
-}
-
-fn allows_shared_runs(config: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(config) else {
-        return false;
-    };
-    if ["workspace", "extends", "extension-hosts", "includes", "\\"]
-        .iter()
-        .any(|key| text.contains(key))
-    {
-        return false;
-    }
-    if !text.contains("excludes") {
-        return true;
-    }
-    let Ok(table) = text.parse::<toml::Table>() else {
-        return false;
-    };
-    let plain = |section: &str| {
-        let excludes = table
-            .get(section)
-            .and_then(|section| section.get("excludes"));
-        excludes.is_none_or(|excludes| {
-            excludes.as_array().is_some_and(|excludes| {
-                excludes
-                    .iter()
-                    .all(|exclude| exclude.as_str().is_some_and(is_same_for_named_files))
-            })
-        })
-    };
-    plain("source") && plain("formatter")
-}
-
-const HARMLESS: [&str; 7] = [
-    "MAGO_PHP_VERSION",
-    "MAGO_ALLOW_UNSUPPORTED_PHP_VERSION",
-    "MAGO_NO_VERSION_CHECK",
-    "MAGO_EDITOR_URL",
-    "MAGO_THREADS",
-    "MAGO_STACK_SIZE",
-    "MAGO_LOG",
-];
-
-fn is_set_up_by_the_environment() -> bool {
-    std::env::vars_os().any(|(name, _)| {
-        name.to_str()
-            .is_some_and(|name| name.starts_with("MAGO_") && !HARMLESS.contains(&name))
-    })
-}
-
-pub(crate) fn has_a_base(config: &Path, text: &[u8]) -> bool {
-    config
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| CONFIG_NAMES.contains(&name))
-        && memchr::memmem::find(text, b"extends").is_some()
-}
-
-pub(crate) fn user_configs() -> Vec<PathBuf> {
-    let home = std::env::home_dir();
-    let folders = [
-        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
-        home.as_ref().map(|home| home.join(".config")),
-        home,
-    ];
-    folders
-        .iter()
-        .flatten()
-        .filter_map(|dir| config_in(dir))
-        .collect()
-}
-
-fn settings(dir: &Path, users: &[PathBuf]) -> Result<Settings> {
-    let dir = std::path::absolute(dir)?;
-    let root = dir
-        .ancestors()
-        .find(|dir| dir.join("mago.toml").is_file())
-        .unwrap_or(&dir);
-    let config = config_in(root);
-    let per_folder = config.is_some() || !users.is_empty();
-    Ok(Settings {
-        folder: per_folder.then(|| root.to_path_buf()),
-        shared: !is_set_up_by_the_environment()
-            && config
-                .iter()
-                .chain(users)
-                .all(|config| allows_shared_runs(config)),
-        config,
-        version: version_args(&dir, Some(OLDEST_PHP)),
-    })
-}
-
-const MOST_SOURCES: usize = if cfg!(windows) { 128 } else { 256 };
-
-pub(crate) fn format_all(files: &[Source<'_>]) -> Result<Results> {
-    let users = user_configs();
-    let mut folders: HashMap<&Path, usize> = HashMap::new();
-    let mut groups: BTreeMap<Settings, usize> = BTreeMap::new();
-    let mut members: Vec<Vec<usize>> = Vec::new();
-    let mut results: Results = files
-        .iter()
-        .map(|(_, text)| Ok((*text).to_owned()))
-        .collect();
-    for (index, (path, _)) in files
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, text))| !text.is_empty())
-    {
-        let dir = path.parent().unwrap_or_else(|| Path::new("."));
-        let group = if let Some(group) = folders.get(dir) {
-            *group
-        } else {
-            let next = members.len();
-            let group = *groups.entry(settings(dir, &users)?).or_insert(next);
-            if group == next {
-                members.push(Vec::new());
-            }
-            _ = folders.insert(dir, group);
-            group
-        };
-        if let Some(group) = members.get_mut(group) {
-            group.push(index);
-        }
-    }
-    let groups: Vec<(Settings, usize)> = groups.into_iter().collect();
-    let formatted: Vec<(usize, Result<String>)> = groups
-        .par_iter()
-        .filter_map(|(settings, group)| Some((settings, members.get(*group)?)))
-        .flat_map_iter(|(settings, members)| {
-            let sources: Vec<Source<'_>> = members
-                .iter()
-                .filter_map(|index| files.get(*index).copied())
-                .collect();
-            let formatted = batches::format(
-                &sources,
-                if settings.shared { MOST_SOURCES } else { 1 },
-                &|files| format_together(files, settings),
-                &format,
-            );
-            members.iter().copied().zip(formatted)
-        })
-        .collect();
-    for (index, result) in formatted {
-        if let Some(slot) = results.get_mut(index) {
-            *slot = result;
-        }
-    }
-    Ok(results)
-}
-
-fn format_together(files: &[Source<'_>], settings: &Settings) -> Result<Option<Results>> {
-    let mirror = Mirror::new(files)?;
-    let workspace = match &settings.folder {
-        Some(folder) => mirror.place(folder)?,
-        None => mirror.cwd(),
-    };
-    let mut names = Vec::with_capacity(files.len());
-    for target in &mirror.targets {
-        let target = mirror.root().join(target);
-        let Some(name) = target.strip_prefix(&workspace)?.to_str() else {
-            return Ok(None);
-        };
-        names.push(name.to_owned());
-    }
-    let mut args = settings.version.clone();
-    args.push(format!("--workspace={}", workspace.display()));
-    if let Some(config) = &settings.config {
-        args.push(format!("--config={}", config.display()));
-    }
-    args.push("fmt".to_owned());
-    args.extend(names.iter().map(|name| format!("./{name}")));
-    let probe = Probe::new(&workspace, "rasp-probe.php", "<?php\necho   1;\n")?;
-    args.push("./rasp-probe.php".to_owned());
-    let limits = crate::child::Limits::per_batch(files.len());
-    let output = run_tool(&MAGO, &args, None, Some(&workspace), limits)?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if let Some(config) = &settings.config
-        && let Some(error) = refusal(&output, config.clone())
-    {
-        return Ok(Some(
-            files.iter().map(|_| Err(error.clone().into())).collect(),
-        ));
-    }
-    let Some(failed) = failures(&stderr).filter(|_| probe.was_formatted()) else {
-        return Ok(None);
-    };
-    if output.status.success() != failed.is_empty() {
-        return Ok(None);
-    }
-    let failed: HashMap<String, &str> = failed.into_iter().collect();
-    let names: Vec<String> = names.iter().map(|name| name.replace('\\', "/")).collect();
-    if names
-        .iter()
-        .filter(|name| failed.contains_key(*name))
-        .count()
-        != failed.len()
-    {
-        return Ok(None);
-    }
-    let results = files
-        .par_iter()
-        .zip(&names)
-        .zip(&mirror.targets)
-        .map(|(((path, _), name), target)| {
-            failed.get(name).map_or_else(
-                || mirror.read(target),
-                |reason| {
-                    let shown = settings
-                        .folder
-                        .as_deref()
-                        .and_then(|folder| path.strip_prefix(folder).ok())
-                        .or_else(|| path.file_name().map(Path::new))
-                        .unwrap_or(path);
-                    Err(anyhow!(
-                        "ERROR Failed to parse {}: {reason}",
-                        shown.display()
-                    ))
-                },
-            )
-        })
-        .collect();
-    Ok(Some(results))
-}
-
-const UNPARSED: &str = "Failed to parse file '";
-
-fn failures(stderr: &str) -> Option<Vec<(String, &str)>> {
-    stderr
-        .lines()
-        .filter(|line| line.contains("ERROR") || line.contains("will be skipped"))
-        .map(|line| {
-            let (name, reason) = line.split_once(UNPARSED)?.1.split_once("': ")?;
-            Some((name.replace('\\', "/"), reason))
-        })
-        .collect()
 }
 
 #[derive(Deserialize)]
@@ -819,36 +518,7 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{Edit, accept, is_same_for_named_files, oldest_allowed};
-
-    #[test]
-    fn only_globs_that_mean_the_same_for_a_named_file_allow_shared_runs() {
-        for shared in ["cache/**", "lib/*.php", "**/*Test.php", "a/**/b/*", "g*"] {
-            assert!(is_same_for_named_files(shared), "{shared}");
-        }
-        for alone in [
-            "gen",
-            "gen/",
-            "gen/a.php",
-            "./gen/**",
-            "/srv/gen/**",
-            "C:/gen/**",
-            "**/tmp/**",
-            "**/*",
-            "**/t*",
-            "**/.*",
-            "*/tmp/*",
-            "src/../gen/*",
-            "**/project/gen/*.php",
-            "**/gen",
-            "../gen/**",
-            "**",
-            "*.php",
-            "**/**",
-        ] {
-            assert!(!is_same_for_named_files(alone), "{alone}");
-        }
-    }
+    use super::{Edit, accept, oldest_allowed};
 
     fn fix(start: usize, end: usize) -> Edit {
         Edit {

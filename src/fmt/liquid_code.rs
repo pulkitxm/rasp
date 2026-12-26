@@ -2,8 +2,10 @@ use std::cmp::Reverse;
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use anyhow::Result;
 use regex::Regex;
 
+use super::LeftAlone;
 use super::markdown_lines::{FenceTracker, code_spans};
 use super::shortcodes;
 
@@ -16,9 +18,8 @@ struct Block {
 
 struct Kept<'a> {
     code: &'a str,
-    line: &'a str,
+    moves_from: Option<&'a str>,
     placeholder: String,
-    moves: bool,
 }
 
 static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -27,16 +28,18 @@ static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static CLOSE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\{%-?\s*end(\w+)\s*-?%\}|\{\{[<%]\s*/\s*(\w+)\s*[>%]\}\}").ok());
 
-pub(super) fn format_markdown<E>(
+const BREAKS: &str = "holds Liquid code blocks that formatting would break";
+
+pub(super) fn format_markdown(
     text: &str,
-    format: impl Fn(&str) -> Result<String, E>,
-) -> Result<String, E> {
+    format: impl Fn(&str) -> Result<String>,
+) -> Result<String> {
     let blocks = blocks(text);
     if blocks.is_empty() {
         return format(text);
     }
     let Some(mark) = ('\u{E000}'..='\u{F8FF}').find(|mark| !text.contains(*mark)) else {
-        return Ok(text.to_owned());
+        return LeftAlone::because(BREAKS);
     };
     let mut hidden = String::with_capacity(text.len());
     let mut kept = Vec::with_capacity(blocks.len());
@@ -49,20 +52,19 @@ pub(super) fn format_markdown<E>(
         hidden.push_str(&placeholder);
         kept.push(Kept {
             code,
-            line: last_line(text.get(..range.start).unwrap_or_default()),
+            moves_from: moves.then(|| last_line(text.get(..range.start).unwrap_or_default())),
             placeholder,
-            moves,
         });
         at = range.end;
     }
     hidden.push_str(text.get(at..).unwrap_or_default());
     let formatted = format(&hidden)?;
-    Ok(restore(&formatted, &kept, mark).unwrap_or_else(|| text.to_owned()))
+    restore(&formatted, &kept, mark).map_or_else(|| LeftAlone::because(BREAKS), Ok)
 }
 
 fn blocks(text: &str) -> Vec<Block> {
     let code = code_blocks(text);
-    let shortcodes = shortcodes::blocks(text);
+    let shortcodes = shortcodes::blocks(text, &code);
     let mut blocks: Vec<Block> = [(code, false), (shortcodes, true)]
         .into_iter()
         .flat_map(|(ranges, moves)| ranges.into_iter().map(move |range| Block { range, moves }))
@@ -102,7 +104,10 @@ fn code_blocks(text: &str) -> Vec<Range<usize>> {
         let block = open
             .captures(line)
             .and_then(|tag| Some((tag.get(0)?.start(), tag.get(1)?)))
-            .filter(|(at, _)| !code_spans(line).iter().any(|span| span.contains(at)))
+            .filter(|(at, _)| {
+                !line.get(..*at).unwrap_or_default().contains('`')
+                    || !code_spans(line).iter().any(|span| span.contains(at))
+            })
             .and_then(|(at, name)| {
                 let after = start + name.end();
                 close
@@ -139,20 +144,36 @@ fn placeholder(code: &str, mark: char) -> String {
 }
 
 fn last_line(text: &str) -> &str {
-    text.rsplit('\n').next().unwrap_or_default()
+    text.rsplit(['\n', '\r']).next().unwrap_or_default()
+}
+
+fn line_ending(text: &str) -> &'static str {
+    if text.contains("\r\n") {
+        "\r\n"
+    } else if text.contains('\r') && !text.contains('\n') {
+        "\r"
+    } else {
+        "\n"
+    }
 }
 
 fn restore(formatted: &str, kept: &[Kept<'_>], mark: char) -> Option<String> {
     let mut out = String::with_capacity(formatted.len());
     let mut rest = formatted;
+    let ending = line_ending(formatted);
     for block in kept {
         let (before, after) = rest.split_once(block.placeholder.as_str())?;
         out.push_str(before);
-        let moved = block
-            .moves
-            .then(|| shortcodes::moved(block.code, block.line, last_line(&out)))
-            .flatten();
-        out.push_str(moved.as_deref().unwrap_or(block.code));
+        let mut code = block.code.replace("\r\n", "\n");
+        if let Some(from) = block.moves_from
+            && let Some(moved) = shortcodes::moved(&code, from, last_line(&out))
+        {
+            code = moved;
+        }
+        if ending != "\n" {
+            code = code.replace('\n', ending);
+        }
+        out.push_str(&code);
         rest = after;
     }
     out.push_str(rest);

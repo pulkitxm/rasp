@@ -297,7 +297,12 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     } else if format == Format::Pretty {
         output::findings(&mut out, &report.outcome, style)?;
         print_stats(&mut out, &report, style)?;
-        output::summary(&mut out, &report.outcome, style)?;
+        output::summary(
+            &mut out,
+            &report.outcome,
+            &ctx.root.to_string_lossy(),
+            style,
+        )?;
     } else {
         output::render(
             &mut out,
@@ -803,7 +808,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
     };
     let mut items = translate::collect(&report.bundles, &i18n, &ctx.root, scope);
     if !args.keys.is_empty() {
-        let keys = crate::config::globset(
+        let keys = crate::config::key_globset(
             &args
                 .keys
                 .iter()
@@ -1036,7 +1041,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
         )?;
         if !args.dry_run && total.written > 0 {
             let after = check::run(&ctx.root, &ctx.config, false)?;
-            output::summary(&mut out, &after.outcome, style)?;
+            output::summary(&mut out, &after.outcome, &ctx.root.to_string_lossy(), style)?;
         }
     }
     Ok(if total.rejected.is_empty() {

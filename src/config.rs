@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
-use globset::{Glob, GlobSet, GlobSetBuilder};
+use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
@@ -213,11 +213,34 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) limits: Limits,
     #[serde(default)]
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "the daemon needs a unix socket")
+    )]
+    pub(crate) daemon: Daemon,
+    #[serde(default)]
     pub(crate) ruby: crate::tools::RubySettings,
     #[serde(default)]
     pub(crate) check: Gate,
     #[serde(default)]
     pub(crate) spell: Gate,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Daemon {
+    #[serde(default = "default_true")]
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "the daemon needs a unix socket")
+    )]
+    pub(crate) enabled: bool,
+}
+
+impl Default for Daemon {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
@@ -520,6 +543,10 @@ impl Home {
                 .is_match(path.strip_prefix(&self.base).unwrap_or(path))
     }
 
+    pub(crate) fn excludes_folder(&self, folder: &Path) -> bool {
+        !self.excludes.is_empty() && covers_folder(&self.excludes, &self.rel(folder))
+    }
+
     pub(crate) fn shown(&self, root: &Path, rel: &str) -> String {
         if self.base == root {
             rel.to_owned()
@@ -663,7 +690,7 @@ impl Tree {
             table,
         });
         let home = Home::new(base, layers)?;
-        crate::skipped::exclude(dir, &home.base, home.excludes.clone());
+        crate::skipped::exclude(home.key(), &home.base, home.excludes.clone());
         Ok(home)
     }
 
@@ -741,22 +768,34 @@ pub(crate) fn anchored(prefix: &str, pattern: &str) -> String {
     }
 }
 
+fn below(prefix: &str, pattern: &str) -> String {
+    if let Some(rest) = from_its_folder(pattern) {
+        return format!("/{prefix}/{rest}");
+    }
+    let name = pattern.trim_end_matches('/');
+    if name.contains('/') || name.starts_with("**") {
+        format!("{prefix}/{pattern}")
+    } else {
+        format!("{prefix}/**/{pattern}")
+    }
+}
+
 fn anchor(table: &mut toml::Table, prefix: &str) {
     if prefix.is_empty() {
         return;
     }
     if let Some(toml::Value::Table(files)) = table.get_mut("files") {
-        anchor_list(files, "exclude", prefix);
+        anchor_list(files, "exclude", prefix, below);
     }
     for key in ["overrides", "custom"] {
         for entry in entries(table, key) {
-            anchor_list(entry, "files", prefix);
+            anchor_list(entry, "files", prefix, below);
         }
     }
     if let Some(toml::Value::Table(fmt)) = table.get_mut("fmt") {
         for entry in entries(fmt, "overrides") {
-            anchor_list(entry, "files", prefix);
-            anchor_list(entry, "exclude_files", prefix);
+            anchor_list(entry, "files", prefix, anchored);
+            anchor_list(entry, "exclude_files", prefix, anchored);
         }
     }
     allow_below(table, prefix);
@@ -875,11 +914,11 @@ fn entries<'a>(table: &'a mut toml::Table, key: &str) -> impl Iterator<Item = &'
     items.iter_mut().filter_map(toml::Value::as_table_mut)
 }
 
-fn anchor_list(table: &mut toml::Table, key: &str, prefix: &str) {
+fn anchor_list(table: &mut toml::Table, key: &str, prefix: &str, place: fn(&str, &str) -> String) {
     if let Some(toml::Value::Array(patterns)) = table.get_mut(key) {
         for pattern in patterns {
             if let toml::Value::String(text) = pattern {
-                *text = anchored(prefix, text);
+                *text = place(prefix, text);
             }
         }
     }
@@ -890,13 +929,22 @@ pub(crate) fn schema_settings(
     explicit: Option<&Path>,
 ) -> Result<(crate::schema::SchemaConfig, PathBuf)> {
     let Layers { root, files } = layers(start, explicit)?;
-    let tables = merged(files.into_iter().filter_map(|(_, table)| table.ok()));
-    let settings = tables
-        .get("schema")
-        .cloned()
-        .and_then(|schema| schema.try_into().ok())
-        .unwrap_or_default();
-    Ok((settings, root))
+    Ok((section(files, "schema"), root))
+}
+
+#[cfg(feature = "sql")]
+pub(crate) fn root_of(start: &Path) -> PathBuf {
+    layers(start, None).map_or_else(|_| start.to_path_buf(), |layers| layers.root)
+}
+
+fn section<T: Default + serde::de::DeserializeOwned>(
+    files: Vec<(PathBuf, Result<toml::Table>)>,
+    name: &str,
+) -> T {
+    merged(files.into_iter().filter_map(|(_, table)| table.ok()))
+        .remove(name)
+        .and_then(|section| section.try_into().ok())
+        .unwrap_or_default()
 }
 
 fn one_line(error: &toml::de::Error) -> String {
@@ -1027,25 +1075,75 @@ pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
 fn compile_globset(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for pattern in patterns {
+        let stays_in_folder = from_its_folder(pattern).is_some();
         for glob in exclude_globs(pattern) {
-            _ = builder.add(Glob::new(&glob).with_context(|| format!("bad glob `{pattern}`"))?);
+            let glob = GlobBuilder::new(&glob)
+                .literal_separator(stays_in_folder)
+                .build()
+                .with_context(|| format!("bad glob `{pattern}`"))?;
+            _ = builder.add(glob);
         }
     }
     Ok(builder.build()?)
 }
 
-pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
-    let normalized = if pattern.contains('/') || pattern.starts_with("**") {
-        pattern.trim_start_matches("./").to_owned()
-    } else {
-        format!("**/{pattern}")
-    };
-    if normalized.ends_with("/**") || normalized.replace("[*]", "").contains('*') {
-        vec![normalized]
-    } else {
-        let below = format!("{normalized}/**");
-        vec![normalized, below]
+pub(crate) fn covers_folder(globs: &GlobSet, folder: &str) -> bool {
+    let probe = "\u{1}".repeat(64);
+    if matches!(folder, "" | ".") {
+        return globs.is_match(probe);
     }
+    globs.is_match(format!("{folder}/{probe}"))
+}
+
+fn from_its_folder(pattern: &str) -> Option<&str> {
+    pattern
+        .strip_prefix("./")
+        .or_else(|| pattern.strip_prefix('/'))
+        .map(|rest| rest.trim_start_matches("./"))
+}
+
+pub(crate) fn has_anchored_star(pattern: &str) -> bool {
+    from_its_folder(pattern).is_some_and(|rest| rest.contains(['*', '?', '[', '{']))
+}
+
+pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
+    let anchored = from_its_folder(pattern);
+    let folder = anchored.unwrap_or(pattern).trim_end_matches('/');
+    if matches!(folder, "" | ".") {
+        return Vec::new();
+    }
+    let whole = if anchored.is_some() || folder.contains('/') || folder.starts_with("**") {
+        folder.to_owned()
+    } else {
+        format!("**/{folder}")
+    };
+    let is_folder = pattern.ends_with('/');
+    let ends_open = whole.ends_with('*') && !whole.ends_with("[*]");
+    if whole.ends_with("**") || (anchored.is_none() && !is_folder && ends_open) {
+        vec![whole]
+    } else if is_folder {
+        vec![format!("{whole}/**")]
+    } else {
+        let below = format!("{whole}/**");
+        vec![whole, below]
+    }
+}
+
+pub(crate) fn key_globset(patterns: &[String]) -> Result<GlobSet> {
+    let mut builder = GlobSetBuilder::new();
+    for pattern in patterns {
+        let whole = if pattern.contains('/') || pattern.starts_with("**") {
+            pattern.trim_start_matches("./").to_owned()
+        } else {
+            format!("**/{pattern}")
+        };
+        let glob = Glob::new(&whole).with_context(|| format!("bad glob `{pattern}`"))?;
+        _ = builder.add(glob);
+        if !whole.contains('*') {
+            _ = builder.add(Glob::new(&format!("{whole}/**"))?);
+        }
+    }
+    Ok(builder.build()?)
 }
 
 #[cfg(test)]
@@ -1115,6 +1213,74 @@ mod tests {
         assert!(super::is_config_name("Rasp.toml", true));
         assert!(super::is_config_name(".RASP.TOML", true));
         assert!(!super::is_config_name("rasp.json", true));
+    }
+
+    #[test]
+    fn an_excluded_folder_takes_its_files_along_however_it_is_written() {
+        let hits = |pattern: &str, path: &str| {
+            super::globset(&[pattern.to_owned()])
+                .unwrap()
+                .is_match(path)
+        };
+        for (pattern, path, wanted) in [
+            ("data", "data/a.txt", true),
+            ("data", "lib/data/deep/a.txt", true),
+            ("data", "data", true),
+            ("data", "mydata/a.txt", false),
+            ("data", "data.txt", false),
+            ("data/", "data/a.txt", true),
+            ("data/", "lib/data/a.txt", true),
+            ("/data", "data/a.txt", true),
+            ("/data/", "lib/data/a.txt", false),
+            ("./src/gen/", "src/gen/a.txt", true),
+            ("./data", "data/a.txt", true),
+            ("./data", "lib/data/a.txt", false),
+            ("./a.js", "a.js", true),
+            ("./a.js", "lib/a.js", false),
+            ("test*/", "tests.txt", false),
+            ("test*/", "tests/a.txt", true),
+            ("test*/", "b/tests/a.txt", true),
+            ("src/*/", "src/a.txt", false),
+            ("src/*/", "src/a/b.txt", true),
+            ("*.txt/", "a.txt", false),
+            ("/*/", "a.txt", false),
+            ("./*/", "a.txt", false),
+            ("/*/", "a/b.txt", true),
+            ("data/", "data", false),
+            ("/*.js", "a.js", true),
+            ("/*.js", "lib/a.js", false),
+            ("./*.js", "lib/a.js", false),
+            ("/lib/*.js", "lib/a.js", true),
+            ("/lib/*.js", "lib/deep/a.js", false),
+            ("/lib/*", "lib/deep/a.js", true),
+            ("/lib/**", "lib/deep/a.js", true),
+            ("/lib/**", "a/lib/a.js", false),
+            ("/", "a.js", false),
+            ("./", "a.js", false),
+            (".", "a.js", false),
+            ("*/", "a.js", false),
+            ("*/", "lib/a.js", true),
+            ("src/gen", "lib/src/gen/a.txt", false),
+            ("**/legacy", "a/legacy/b.txt", true),
+            ("*.egg-info", "x.egg-info/PKG", true),
+            ("*.gen.ts", "src/a.gen.ts", true),
+            ("*.gen.ts", "src/a.ts", false),
+            ("fixtures/**", "fixtures/a/b.txt", true),
+        ] {
+            assert_eq!(hits(pattern, path), wanted, "{pattern} on {path}");
+        }
+    }
+
+    #[test]
+    fn a_key_with_a_slash_in_front_is_no_path() {
+        let hits = |pattern: &str, key: &str| {
+            super::key_globset(&[pattern.to_owned()])
+                .unwrap()
+                .is_match(key)
+        };
+        assert!(hits("/about", "/about"));
+        assert!(hits("about", "about"));
+        assert!(!hits("/about", "/contact"));
     }
 
     #[test]

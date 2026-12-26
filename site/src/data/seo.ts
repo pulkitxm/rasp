@@ -36,6 +36,7 @@ export const commandTitles: Record<string, string> = {
   spell: "find misspellings in code and docs",
   schema: "validate JSON, YAML and TOML files",
   env: "validate .env files against a schema",
+  lsp: "a language server for every editor",
   mcp: "an MCP server for coding agents",
   hook: "hooks for coding agents",
   init: "set up tools, CI and coding agents",
@@ -53,6 +54,7 @@ export const commandTitles: Record<string, string> = {
   deadcode: "unused files, exports and dependencies",
   doctor: "a health score with strict rule packs",
   cache: "inspect and clear the caches",
+  daemon: "answers kept warm between runs",
   licenses: "the notices of the code inside rasp",
 };
 
@@ -61,7 +63,10 @@ export const commandDescriptions: Record<string, string> = {
     "rasp files finds files and directories by name. It is a port of fd built into rasp, with every fd flag and the same results.",
   cache:
     "rasp cache shows and clears the task cache that rasp run keeps and the per-file result cache that lets check, spell and fmt skip unchanged files.",
+  daemon:
+    "rasp keeps the answer of rasp check in a background process that starts and stops by itself. rasp daemon shows and stops it.",
   hook: "rasp hook is the command a coding agent runs as a hook. It checks what the agent just changed and answers in the format that agent reads.",
+  lsp: "rasp lsp runs a language server over stdio, so any editor shows findings as you type, formats with rasp fmt and offers every fix.",
   mcp: "rasp mcp runs a Model Context Protocol server over stdio, so coding agents and editors can check files, apply safe fixes and explain rules as tools.",
 };
 

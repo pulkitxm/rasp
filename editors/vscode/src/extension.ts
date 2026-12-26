@@ -1,0 +1,93 @@
+import {
+  commands,
+  env,
+  type ExtensionContext,
+  Uri,
+  window,
+  workspace,
+} from "vscode";
+import { LanguageClient, State } from "vscode-languageclient/node";
+
+const INSTALL_GUIDE = "https://rasp.pulkit.page/docs/";
+
+const log = window.createOutputChannel("rasp", { log: true });
+let client: LanguageClient | undefined;
+let last: Promise<void> = Promise.resolve();
+
+export function activate(context: ExtensionContext): Promise<void> {
+  context.subscriptions.push(
+    log,
+    commands.registerCommand("rasp.restart", restart),
+    commands.registerCommand("rasp.showLog", () => log.show()),
+    workspace.onDidChangeConfiguration((event) =>
+      event.affectsConfiguration("rasp.path") ? restart() : undefined,
+    ),
+  );
+  return restart();
+}
+
+export function deactivate(): Promise<void> {
+  return next(stop);
+}
+
+function restart(): Promise<void> {
+  return next(async () => {
+    await stop();
+    await start();
+  });
+}
+
+function next(step: () => Promise<void>): Promise<void> {
+  last = last.then(step, step);
+  return last;
+}
+
+async function start(): Promise<void> {
+  const command = workspace.getConfiguration("rasp").get("path", "rasp");
+  const started = new LanguageClient(
+    "rasp",
+    "rasp",
+    { command, args: ["lsp"] },
+    {
+      documentSelector: [{ scheme: "file" }, { scheme: "untitled" }],
+      outputChannel: log,
+      initializationFailedHandler: () => false,
+    },
+  );
+  client = started;
+  try {
+    await started.start();
+  } catch (error) {
+    client = undefined;
+    log.error(String(error));
+    void explain(command);
+  }
+}
+
+async function stop(): Promise<void> {
+  const running = client;
+  client = undefined;
+  try {
+    if (running?.state === State.Running) {
+      await running.stop();
+    }
+    await running?.dispose();
+  } catch (error) {
+    log.warn(String(error));
+  }
+}
+
+async function explain(command: string): Promise<void> {
+  const install = "Install rasp";
+  const settings = "Set the path";
+  const choice = await window.showErrorMessage(
+    `rasp could not start "${command} lsp". Install rasp, or set rasp.path to the program.`,
+    install,
+    settings,
+  );
+  if (choice === install) {
+    await env.openExternal(Uri.parse(INSTALL_GUIDE));
+  } else if (choice === settings) {
+    await commands.executeCommand("workbench.action.openSettings", "rasp.path");
+  }
+}

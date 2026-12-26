@@ -12,9 +12,11 @@ rasp walks your repository in parallel and checks, formats, lints and spell chec
 
 - Native checks for secrets, conflict markers, invisible Unicode, debug leftovers, whitespace, file budgets and broken JSON or TOML
 - `rasp fmt` and `rasp lint` with Prettier, Biome, gofmt and RuboCop compatible formatting, ruff, oxlint and RuboCop's cops built in, a rustfmt-compatible Rust formatter that needs no toolchain, pinned official tools for shell, Docker, Java, C and more, and your own toolchain for `cargo clippy` and `go vet`
+- `rasp watch` checks again what changed, and what depends on it, after every save
 - `rasp grep`, `rasp files`, `rasp loc` and `rasp spell` with ripgrep, fd, tokei and typos behavior
 - Git hooks, monorepo workspaces and cached, parallel pipelines from one `rasp.toml`
 - Dead code, env and schema validation, translations, and a Lighthouse report for every page of a site
+- A language server, `rasp lsp`, for findings, formatting and fixes as you type in any editor
 - Hooks and an MCP server so coding agents run rasp as they edit
 
 ## Install

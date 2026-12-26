@@ -206,6 +206,29 @@ const summary = `### rasp pipeline \`ci\` failed
 | \`fmt\` | **failed** | 93ms | 0 |
 | \`lint\` | **failed** | 150ms | 1 |`;
 
+const appStep = `permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+steps:
+  - uses: actions/checkout@v5
+    with:
+      fetch-depth: 2
+  - uses: pulkitxm/rasp@vX.Y.Z
+    with:
+      doctor: true
+      app-client-id: \${{ vars.RASP_APP_CLIENT_ID }}
+      app-private-key: \${{ secrets.RASP_APP_PRIVATE_KEY }}`;
+
+const appReusable = `jobs:
+  rasp:
+    uses: pulkitxm/rasp/.github/workflows/rasp.yml@vX.Y.Z
+    with:
+      app-client-id: \${{ vars.RASP_APP_CLIENT_ID }}
+    secrets:
+      app-private-key: \${{ secrets.RASP_APP_PRIVATE_KEY }}`;
+
 const doctorStep = `permissions:
   contents: read
   pull-requests: write
@@ -366,7 +389,9 @@ const annotations = `::group::check failed
     <code>RASP_GITHUB_TOKEN</code>) is set and the token may write checks, rasp
     instead creates a check run on the pull request's head commit with every
     finding as an annotation, up to 1,000, and the job summary as its summary.
-    The rasp action passes the token for you; give the job the permission:
+    The rasp action passes the token for you, or the token of{" "}
+    <a href="#your-github-app">your own GitHub App</a>; give the job the
+    permission:
   </p>
   <pre data-title=".github/workflows/rasp.yml"><code>{checksPermissions}</code></pre>
   <p>
@@ -595,8 +620,8 @@ const annotations = `::group::check failed
         </td>
         <td>empty</td>
         <td>
-          Write as this GitHub App instead. When its token cannot be created,
-          rasp uses <code>github-token</code>.
+          Write as <a href="#your-github-app">your own GitHub App</a> instead.
+          When its token cannot be created, rasp uses <code>github-token</code>.
         </td>
       </tr>
     </tbody>
@@ -717,10 +742,11 @@ const annotations = `::group::check failed
         </td>
         <td>empty</td>
         <td>
-          Client id of a GitHub App that writes the{" "}
-          <a href="#check-runs">check run</a>. Pass its private key as the{" "}
-          <code>app-private-key</code> secret. The workflow's own token can only
-          read, so without an app the findings are annotations of the job log.
+          Client ID of <a href="#your-github-app">your GitHub App</a>, which
+          writes the <a href="#check-runs">check run</a>. Pass its private key
+          as the <code>app-private-key</code> secret. The workflow's own token
+          can only read, so without an app the findings are annotations of the
+          job log.
         </td>
       </tr>
     </tbody>
@@ -728,6 +754,74 @@ const annotations = `::group::check failed
   <p>
     Use the action when you need extra steps in the same job, such as uploading
     a report. Use the reusable workflow when rasp is the whole job.
+  </p>
+
+  <h3 id="your-github-app">Post as your own GitHub App</h3>
+  <p>
+    You need nothing here to use rasp. The action writes with the workflow's{" "}
+    <code>GITHUB_TOKEN</code>, so its comments and check runs come from{" "}
+    <code>github-actions[bot]</code>. To have rasp post under your team's own
+    name, give the action a GitHub App that your team owns. This needs a rasp
+    release newer than 0.1.6: replace <code>vX.Y.Z</code> below with one.
+  </p>
+  <ol>
+    <li>
+      Register an app. For an organization this is under its Settings, Developer
+      settings, GitHub Apps, New GitHub App, and takes an organization owner or
+      a GitHub App manager; for your own account it is under your Settings,
+      Developer settings. Give it a name that is free on all of GitHub, since
+      comments show it followed by <code>[bot]</code>, and any homepage URL.
+      Under Webhook, clear Active. Under Repository permissions set Checks to
+      read and write, and Pull requests to read and write if you use doctor or
+      audit.
+    </li>
+    <li>
+      On the app's General page, note the Client ID (not the App ID) and
+      generate a private key, which downloads as a <code>.pem</code> file.
+    </li>
+    <li>
+      Open Install App in the app's sidebar and install it on the repositories
+      that run rasp. An organization owner has to do or approve this.
+    </li>
+    <li>
+      In Settings, Secrets and variables, Actions, add the Client ID as the
+      variable <code>RASP_APP_CLIENT_ID</code> and the whole content of the{" "}
+      <code>.pem</code> file as the secret <code>RASP_APP_PRIVATE_KEY</code>.
+      Organization secrets do not reach private repositories on the Free plan,
+      so set them on the repository there.
+    </li>
+    <li>Pass both to the action or to the reusable workflow:</li>
+  </ol>
+  <pre data-title=".github/workflows/rasp.yml"><code>{appStep}</code></pre>
+  <pre data-title=".github/workflows/rasp.yml"><code>{appReusable}</code></pre>
+  <p>
+    Check the names: when the variable and the secret are both missing or
+    misspelled, both inputs are empty, and the action cannot tell that from not
+    using an app at all, so it says nothing. With the inputs filled, an app that
+    is not installed, lacks a permission or has a wrong key does not fail the
+    job: a warning annotation and the job summary say so, and the job goes on
+    without it. The action then writes with <code>github-token</code>, and the
+    reusable workflow annotates the findings. An app token lasts one hour: a{" "}
+    <code>rasp run</code> that takes longer annotates the findings instead of
+    posting a check run. The action needs Node.js 18 or newer on{" "}
+    <code>PATH</code> for this, which GitHub's runners have. Runs for forks and
+    Dependabot get no secrets.
+  </p>
+  <p>
+    The app named <code>rasp-cli</code> belongs to rasp's own repository.
+    Installing it on your organization does nothing for your workflows: they
+    cannot sign as it without its private key, which is not shared.
+  </p>
+  <p>
+    <code>rasp run</code> gets the token as <code>RASP_GITHUB_TOKEN</code> and
+    leaves it out of the environment of the pipeline's tasks, except the
+    built-in <code>audit</code> step, which can post with it, and a task that
+    names it in <code>pass_env</code>. The app's token can only write check
+    runs, so a task that comments needs a token you give it yourself, for
+    example <code>GITHUB_TOKEN</code> in the step's <code>env</code>. This is
+    not a barrier against hostile code: a task runs as the same user as rasp and
+    can read what rasp was given. Grant the app no more than the two permissions
+    above.
   </p>
 
   <h2>Check only what a pull request changes</h2>

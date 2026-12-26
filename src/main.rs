@@ -3,6 +3,7 @@
         feature = "python",
         feature = "js",
         feature = "markup",
+        feature = "php",
         feature = "spell",
         feature = "sql"
     )),
@@ -26,6 +27,7 @@ mod confined;
 #[cfg(windows)]
 mod cradle;
 mod crash;
+mod daemon;
 mod deadcode;
 mod diagnostic;
 mod doctor;
@@ -34,13 +36,16 @@ mod env;
 mod files;
 mod first_look;
 mod fmt;
+mod fmt_output;
 mod footer;
 mod github;
 mod hooks;
 mod i18n;
 mod jvm_package;
 mod lang;
+mod left_out;
 mod loc;
+mod lsp;
 mod memory;
 mod migrate;
 mod output;
@@ -72,6 +77,7 @@ mod style;
 mod survey;
 mod timings;
 mod tools;
+mod watch;
 mod workspaces;
 mod write;
 
@@ -87,24 +93,51 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
-    crash::watch();
-    crash::settle(run())
-}
-
-fn run() -> ExitCode {
     child::end_with_parent();
     if std::process::id() == 1 {
         child::watch_signals();
     }
+    #[cfg(any(feature = "php", feature = "sql"))]
+    if let Some(code) = help() {
+        return code;
+    }
+    crash::watch();
+    crash::settle(run())
+}
+
+#[cfg(any(feature = "php", feature = "sql"))]
+fn help() -> Option<ExitCode> {
+    let command = std::env::args_os().nth(1)?;
+    #[cfg(feature = "php")]
+    if command == tools::php_format::CHILD {
+        return Some(match tools::php_format::serve() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                drop(writeln!(std::io::stderr().lock(), "rasp: {error:#}"));
+                ExitCode::from(2)
+            }
+        });
+    }
+    #[cfg(feature = "sql")]
+    if command == tools::SQL_HELPER {
+        return Some(tools::serve_sql());
+    }
+    None
+}
+
+fn run() -> ExitCode {
     footer::start();
     let mut args = std::env::args_os();
-    if args.nth(1).is_some_and(|command| command == "grep") {
+    let command = args.nth(1);
+    if command.as_ref().is_some_and(|command| command == "grep") {
         return cli::grep(args.collect());
     }
     if cfg!(windows) {
         enter_real_folder();
     }
     let ran = cli::run();
+    #[cfg(feature = "sql")]
+    tools::end_sql_helpers();
     write::name_left_texts();
     match ran {
         Ok(finished) => {

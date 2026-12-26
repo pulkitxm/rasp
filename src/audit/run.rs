@@ -169,6 +169,7 @@ fn measure(
             moved,
             warnings,
             problems: typical.problems,
+            hints: typical.hints,
             ..TargetResult::default()
         },
         samples,

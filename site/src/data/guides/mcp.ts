@@ -36,6 +36,11 @@ const guide: CommandGuide = {
                 "`target` (a folder in the project or a URL, default `[audit.web]`), `pages`, `include`, `exclude` (arrays), `sitemap`, `static_only` (booleans), `sample`, `runs` (integers), `form_factor` (`mobile` or `desktop`)",
               ],
               [
+                "`audit_fix`",
+                "Fixes what `audit` finds in the source files of the site, as [`rasp audit web --fix`](/docs/audit/#fix) does: it builds, applies the fixes, builds and audits again, and undoes a fix that does not help. The build command comes from `build` under `[audit.web]`. Returns the fixes, the findings left with the reason, the scores that changed and, with `dry_run`, the diff.",
+                "`target` (a folder in the project), `pages` (array), `static_only`, `dry_run`, `unsafe` (booleans)",
+              ],
+              [
                 "`explain`",
                 "Describes one rule: what it flags, its levels in each preset and whether it autofixes.",
                 "`rule` (required, a rule id such as `no-em-dash`)",

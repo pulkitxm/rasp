@@ -131,6 +131,28 @@ const guide: CommandGuide = {
             },
           ],
         },
+        { h3: "Fixes" },
+        {
+          options: [
+            {
+              flag: "--fix",
+              text: "Fix what the audit finds in the files the pages are built from, build and audit again, and undo a fix that does not help. See [fix the findings](/docs/audit/#fix).",
+            },
+            {
+              flag: "--dry-run",
+              text: "With `--fix`: show the diff of every fix, change no file of the site and run no build.",
+            },
+            {
+              flag: "--unsafe",
+              text: "With `--fix`: also apply fixes that can change how a page behaves.",
+            },
+            {
+              flag: "--build <COMMAND>",
+              text: "With `--fix`: the command that builds the site, run before and after the fixes. Needed when the folder is built from other files.",
+              default: "`build` under `[audit.web]`",
+            },
+          ],
+        },
         { h3: "Baselines" },
         {
           options: [
@@ -194,6 +216,14 @@ const guide: CommandGuide = {
               "`allow-redirects`",
               "Pages that may end on another page, as globs. Any other page that does has failed, because its scores would be those of the other page.",
             ],
+            [
+              "`build`",
+              "The command that builds the site. Only `--fix` runs it.",
+            ],
+            [
+              "`built`",
+              "Whether `--fix` takes the folder for built from other files. Without it, rasp looks for itself.",
+            ],
             ["`jobs`, `timeout`", "Like the options above."],
             ["`runs`", "Runs per page and form factor. Default `3`."],
             [
@@ -231,6 +261,14 @@ const guide: CommandGuide = {
             {
               command: "rasp audit web dist --static-only",
               text: "Check the HTML and assets of a build without a browser.",
+            },
+            {
+              command: "rasp audit web dist --fix --dry-run",
+              text: "Show the changes that would fix the findings in the source of the site.",
+            },
+            {
+              command: 'rasp audit web dist --fix --build "npm run build"',
+              text: "Fix the findings, build and audit again, and keep only what helps.",
             },
             {
               command: "rasp audit web dist",

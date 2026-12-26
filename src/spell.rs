@@ -450,9 +450,6 @@ mod checker {
         let repairs = Fixes::default();
         let too_big = std::sync::Mutex::new(Vec::new());
         let left_out = std::sync::Mutex::new(Vec::new());
-        let leave_out = |rel: &str, reason: &str| {
-            push(&left_out, Skipped::new(rel, reason));
-        };
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
             .flat_map_iter(|(scope, path)| {
@@ -467,27 +464,30 @@ mod checker {
                 };
                 let home = &scope.group.home;
                 let rel = home.rel(path);
-                let shown = home.shown(request.root, &rel);
                 let level = scope.plan.engine_level(RULE, &rel);
+                let leave_out = |reason: &str| {
+                    let shown = home.shown(request.root, &rel);
+                    push(&left_out, Skipped::new(&shown, reason));
+                };
                 let mut found = (|| {
                     let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off)
                     else {
-                        leave_out(&shown, crate::skipped::TURNED_OFF);
+                        leave_out(crate::skipped::TURNED_OFF);
                         return Vec::new();
                     };
                     let policy = &resolved.policy;
                     let size = std::fs::metadata(path).map(|meta| meta.len());
                     if size.as_ref().is_err_and(is_gone) {
-                        leave_out(&shown, crate::skipped::REMOVED);
+                        leave_out(crate::skipped::REMOVED);
                         return Vec::new();
                     }
                     if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
-                        push(&too_big, too_large(&shown, size));
-                        leave_out(&shown, "over the size limit");
+                        push(&too_big, too_large(&home.shown(request.root, &rel), size));
+                        leave_out("over the size limit");
                         return Vec::new();
                     }
                     if let Some(reason) = unread_kind(&rel, policy) {
-                        leave_out(&shown, reason);
+                        leave_out(reason);
                         return diagnose(path, &rel, level, &resolved, None);
                     }
                     let (left, cached): (Option<String>, Vec<Diagnostic>) = scope
@@ -504,7 +504,7 @@ mod checker {
                         })
                         .unwrap_or_default();
                     if let Some(reason) = left {
-                        leave_out(&shown, &reason);
+                        leave_out(&reason);
                     }
                     if !request.fix || !cached.iter().any(|d| d.fixable) {
                         return cached;
@@ -514,7 +514,11 @@ mod checker {
                     };
                     diagnose(path, &rel, level, &resolved, Some(fixed))
                 })();
-                engine::show_from(request.root, scope, &mut found);
+                if !scope.at_root {
+                    for diagnostic in &mut found {
+                        diagnostic.path = home.shown(request.root, &diagnostic.path);
+                    }
+                }
                 found
             })
             .collect();
@@ -529,6 +533,7 @@ mod checker {
         failed.extend(unlocked(repairs.unsaved));
         skipped.extend(crate::skipped::reported(request.root));
         skipped.sort();
+        crate::lsp::details::notes(&notes);
         Ok(Outcome {
             notes,
             failed,
