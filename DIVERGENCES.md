@@ -2982,6 +2982,18 @@ uniform vec4 u_params[2]
 
 rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any line with `<<<`, with `<<` and no `;` at its end, with a quote at its end or with a text such as `src="` or `echo "` that it opens and does not close (lines that start with `#` do not count). A file of the second kind is still checked as a script when it has a here-document or a `# shellcheck` comment, when it has more lines that only a shell script has, such as `fi`, `echo hello`, `name=value`, a `$variable` or a `# comment`, than statements that end in `;` (such a line counts as a script line only when it starts with a command such as `cd`, or holds a `$(`, a backtick, `=$` or a `$variable` and no `=`), or when none of its lines looks like C code.
 
+## Files named `.sh` in another language are left alone
+
+A file can be named `.sh` and start with `#!/usr/bin/perl` or `#!/usr/bin/expect -f`. shfmt 3.15.0 reads it as bash and removes the semicolons of the Perl script:
+
+```perl
+#!/usr/bin/perl
+my $x = 1;
+print $x;
+```
+
+rasp does not format a file whose `#!` line runs a program for another language, such as `perl`, `python3`, `node`, `expect`, `tclsh`, `awk`, `csh` or `fish`, and `lint --fix` does not change it. `rasp lint` still reports SC1071 or SC1008 for it, as ShellCheck does.
+
 ## HTML: expressions of a Fluid template stay as written
 
 TYPO3 templates are HTML files with `<f:if>` elements and expressions such as `{f:translate(key: 'title')}`. Prettier 3.10.3 refuses a page with an expression between the attributes of an element, reads an expression in a `style` attribute as CSS and breaks others over several lines. rasp writes every expression back exactly as it was and lays out the page around it. It does so for files named `*.fluid.html` and for HTML files that use the `f:` namespace. In a `<script>`, a pair of braces with only a name or a call of a namespace in it counts as an expression.

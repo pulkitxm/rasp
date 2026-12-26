@@ -1,3 +1,4 @@
+mod other;
 mod shader;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -66,7 +67,8 @@ impl Dialect {
     }
 }
 use crate::diagnostic::{Fix, LineIndex, Severity};
-use crate::skipped::{SHADER, Skipped};
+use crate::fmt::LeftAlone;
+use crate::skipped::{OTHER_LANGUAGE, SHADER, Skipped};
 
 pub(crate) static SHFMT: Tool = Tool {
     name: "shfmt",
@@ -186,9 +188,16 @@ fn shfmt_args(options: &ShellFormat) -> Vec<String> {
     args
 }
 
-pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
+fn no_shell_script(text: &str) -> Option<&'static str> {
     if shader::is_shader(text) {
-        return crate::fmt::LeftAlone::because(SHADER);
+        return Some(SHADER);
+    }
+    other::is_other_language(text).then_some(OTHER_LANGUAGE)
+}
+
+pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
+    if let Some(reason) = no_shell_script(text) {
+        return LeftAlone::because(reason);
     }
     let formatted = run_shfmt(path, text, options, true)?;
     if !formatted.is_empty() || text.trim().is_empty() {
@@ -219,13 +228,13 @@ fn format_together(
     let scripts: Vec<Source<'_>> = files
         .iter()
         .copied()
-        .filter(|(_, text)| !shader::is_shader(text))
+        .filter(|(_, text)| no_shell_script(text).is_none())
         .collect();
     if scripts.is_empty() {
         return Ok(Some(
             files
                 .iter()
-                .map(|(_, text)| Ok((*text).to_owned().into()))
+                .filter_map(|(_, text)| no_shell_script(text).map(LeftAlone::because))
                 .collect(),
         ));
     }
@@ -302,11 +311,10 @@ fn format_together(
     Ok(files
         .iter()
         .map(|(_, text)| {
-            if shader::is_shader(text) {
-                Some(Ok((*text).to_owned().into()))
-            } else {
-                formatted.next()
-            }
+            no_shell_script(text).map_or_else(
+                || formatted.next(),
+                |reason| Some(LeftAlone::because(reason)),
+            )
         })
         .collect())
 }
@@ -1028,7 +1036,8 @@ fn found(source: &Indexed, comment: Comment) -> Found {
     let safe = source
         .text
         .get(start..end)
-        .is_some_and(|text| keeps_meaning(comment.code, text));
+        .is_some_and(|text| keeps_meaning(comment.code, text))
+        && !other::is_other_language(&source.text);
     let fixes = comment.fix.filter(|_| safe).map_or_else(Vec::new, |fix| {
         fix.replacements
             .into_iter()
