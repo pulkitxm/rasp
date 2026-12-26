@@ -122,6 +122,7 @@ pub(crate) struct Input {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Role {
+    Pages,
     Setup,
     Other,
 }
@@ -1646,10 +1647,14 @@ const ENTRY_KEYS: &[&str] = &[
 
 const ENTRY_MAPS: &[&str] = &["entry", "entries", "entryPoints", "input"];
 
+const PAGE_KEYS: &[&str] = &["dirs", "pagesDir", "routesFolder"];
+
 fn role(keys: &[String]) -> Role {
     let has = |names: &[&str]| keys.iter().any(|key| names.contains(&key.as_str()));
     if has(SETUP_KEYS) {
         Role::Setup
+    } else if has(PAGE_KEYS) {
+        Role::Pages
     } else {
         Role::Other
     }

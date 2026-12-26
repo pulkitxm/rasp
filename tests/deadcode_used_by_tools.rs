@@ -503,3 +503,22 @@ fn a_separate_project_and_a_linked_folder_use_what_they_import() {
     ]);
     assert_eq!(found, ["exports c"]);
 }
+
+#[test]
+fn a_folder_of_pages_or_components_that_a_plugin_reads_is_used() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","scripts":{"build":"vite build"},"devDependencies":{"vite":"7","vue":"3","vite-plugin-pages":"0.33","unplugin-vue-components":"29"}}"#,
+        ),
+        (
+            "vite.config.js",
+            "import Pages from 'vite-plugin-pages';\nimport Components from 'unplugin-vue-components/vite';\nexport default { plugins: [Pages({ dirs: 'client/pages' }), Components({ dirs: ['client/parts'] })] };\n",
+        ),
+        ("index.js", "import 'vue';\n"),
+        ("client/pages/start.vue", "<template><Box /></template>\n"),
+        ("client/parts/Box.vue", "<template><p /></template>\n"),
+        ("client/Idle.vue", "<template><p /></template>\n"),
+    ]);
+    assert_eq!(found, ["files client/Idle.vue"]);
+}

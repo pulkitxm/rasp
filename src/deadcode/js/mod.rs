@@ -1748,6 +1748,7 @@ fn module_inputs(
         patterns
     };
     let mut patterns = vec![placed(module.patterns.iter().chain(loaded).collect())];
+    patterns.push(placed(page_patterns(source, module).iter().collect()));
     if runs_tasks {
         let named = |source: &&String| {
             source.starts_with('!')
@@ -1765,6 +1766,29 @@ fn module_inputs(
     }
     (files, patterns)
 }
+
+const PAGE_PLUGINS: &[&str] = &[
+    "unplugin-vue-components",
+    "unplugin-vue-router",
+    "vite-plugin-pages",
+    "vue-router/vite",
+];
+
+fn page_patterns(source: &str, module: &Module) -> Vec<String> {
+    if !PAGE_PLUGINS.iter().any(|name| source.contains(name)) {
+        return Vec::new();
+    }
+    let folders = module
+        .inputs
+        .iter()
+        .filter(|input| input.role == Role::Pages);
+    folders
+        .map(|input| input.text.trim_end_matches('/'))
+        .map(|folder| format!("{folder}/**/*.{PAGE_EXTENSIONS}"))
+        .collect()
+}
+
+const PAGE_EXTENSIONS: &str = "{js,jsx,md,ts,tsx,vue}";
 
 fn karma_files(root: &Path, dir: &Path, config: &Json) -> Patterns {
     let base = config.get("basePath").and_then(Json::as_str);
