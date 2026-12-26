@@ -204,10 +204,12 @@ impl Key {
             .map(Path::to_path_buf)
             .filter(|folder| own.as_ref().is_none_or(|own| !own.starts_with(folder)));
         let beside: Vec<PathBuf> = folder.as_ref().map_or_default(|folder| {
-            let mut walk = ignore::WalkBuilder::new(folder);
-            rasp_write::own_walk(walk.standard_filters(false).follow_links(true))
+            let mut walk = rasp_grep::ignore::WalkBuilder::new(folder);
+            walk.standard_filters(false)
+                .follow_links(true)
+                .own()
                 .into_iter()
-                .map(ignore::DirEntry::into_path)
+                .map(rasp_grep::ignore::DirEntry::into_path)
                 .collect()
         });
         let is = |path: &PathBuf, wanted: &str| path.extension().is_some_and(|ext| ext == wanted);

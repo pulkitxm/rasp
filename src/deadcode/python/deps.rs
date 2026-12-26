@@ -285,12 +285,12 @@ fn notebook_code(raw: &str) -> String {
 }
 
 fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -> Vec<ImportSite> {
-    let mut walk = ignore::WalkBuilder::new(root);
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
     _ = walk.hidden(false).require_git(false);
     let files: Vec<PathBuf> = crate::skipped::walked(&walk)
         .into_iter()
         .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
-        .map(ignore::DirEntry::into_path)
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|p| {
             p.extension()
                 .is_some_and(|e| e == "py" || (notebooks && e == "ipynb"))

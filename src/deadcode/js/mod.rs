@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
-use ignore::gitignore::Gitignore;
 use oxc_resolver::{ResolveError, ResolveOptions, Resolver, TsconfigDiscovery};
+use rasp_grep::ignore::gitignore::Gitignore;
 use rayon::prelude::*;
 use serde_json::Value as Json;
 
@@ -1172,7 +1172,7 @@ fn is_own_project(manifest: &Path) -> bool {
 }
 
 fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> (Vec<PathBuf>, HashSet<PathBuf>) {
-    let mut walk = ignore::WalkBuilder::new(root);
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
     _ = walk
         .hidden(false)
         .git_ignore(true)
@@ -1184,7 +1184,7 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> (Vec<PathBuf>, HashSe
             let name = e.file_name();
             name != "node_modules" && name != ".git"
         });
-    let is_wanted = |entry: &ignore::DirEntry| {
+    let is_wanted = |entry: &rasp_grep::ignore::DirEntry| {
         entry.file_type().is_some_and(|t| !t.is_dir())
             && (is_script(entry.path()) || entry.file_name() == "package.json")
     };
@@ -1195,31 +1195,31 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> (Vec<PathBuf>, HashSe
             let error = entry
                 .as_ref()
                 .ok()
-                .and_then(ignore::DirEntry::error)
+                .and_then(rasp_grep::ignore::DirEntry::error)
                 .cloned();
-            if let Some(error) = error.filter(ignore::Error::is_io) {
+            if let Some(error) = error.filter(rasp_grep::ignore::Error::is_io) {
                 drop(tx.send(Err(error)));
             }
             if entry.as_ref().map_or(true, is_wanted) {
-                drop(tx.send(entry.map(ignore::DirEntry::into_path)));
+                drop(tx.send(entry.map(rasp_grep::ignore::DirEntry::into_path)));
             }
-            ignore::WalkState::Continue
+            rasp_grep::ignore::WalkState::Continue
         })
     });
     drop(tx);
     let (found, errors): (Vec<_>, Vec<_>) = rx.into_iter().partition(Result::is_ok);
-    let errors: Vec<ignore::Error> = errors.into_iter().filter_map(Result::err).collect();
-    let found: Vec<PathBuf> = if errors
-        .iter()
-        .any(|e| rasp_write::refusal_in_walk(e).is_some())
-    {
+    let errors: Vec<rasp_grep::ignore::Error> =
+        errors.into_iter().filter_map(Result::err).collect();
+    let found: Vec<PathBuf> = if errors.iter().any(|e| e.refusal().is_some()) {
         crate::skipped::walked(&walk)
             .into_iter()
             .filter(is_wanted)
-            .map(ignore::DirEntry::into_path)
+            .map(rasp_grep::ignore::DirEntry::into_path)
             .collect()
     } else {
-        errors.iter().for_each(crate::skipped::walk_error);
+        for error in errors {
+            crate::skipped::walk_error(&crate::skipped::of_our_walk(error));
+        }
         found.into_iter().flatten().collect()
     };
     let (mut files, manifests): (Vec<PathBuf>, Vec<PathBuf>) =
@@ -1293,7 +1293,7 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
     ) else {
         return (files, packages);
     };
-    let mut walk = ignore::WalkBuilder::new(dir);
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = walk.filter_entry(|e| e.file_name() != "node_modules");
     for entry in crate::skipped::walked(&walk) {
         let path = entry.path();
@@ -1331,7 +1331,7 @@ fn css_dependencies(dir: &Path) -> Vec<String> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    let mut walk = ignore::WalkBuilder::new(dir);
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = walk.filter_entry(|e| e.file_name() != "node_modules");
     for entry in crate::skipped::walked(&walk) {
         let path = entry.path();
@@ -1723,7 +1723,7 @@ fn find_configs(dir: &Path, lists: &[&[String]]) -> Vec<Vec<PathBuf>> {
         return out;
     }
     let top = dir.to_path_buf();
-    let enters = move |entry: &ignore::DirEntry| {
+    let enters = move |entry: &rasp_grep::ignore::DirEntry| {
         if entry.file_name() == "node_modules" || entry.file_name() == ".git" {
             return false;
         }
@@ -1741,7 +1741,7 @@ fn find_configs(dir: &Path, lists: &[&[String]]) -> Vec<Vec<PathBuf>> {
                 || (above(base, &rel) && depth.is_none_or(|depth| entry.depth() <= depth))
         })
     };
-    let mut walk = ignore::WalkBuilder::new(dir);
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = walk.hidden(false).filter_entry(enters);
     for entry in crate::skipped::walked(&walk) {
         if entry.file_type().is_none_or(|kind| kind.is_dir()) {

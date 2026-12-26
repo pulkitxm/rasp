@@ -105,62 +105,6 @@ pub fn may_exist(path: &Path) -> bool {
     std::fs::metadata(path).map_or_else(|error| !is_out_of_reach(path, &error), |_| true)
 }
 
-pub fn walk(walk: &ignore::WalkBuilder) -> (Vec<ignore::DirEntry>, Vec<ignore::Error>) {
-    let mut found = Vec::new();
-    let mut errors = Vec::new();
-    drop(once_a_file_is_free(|| {
-        found.clear();
-        errors.clear();
-        for entry in walk.build() {
-            match entry {
-                Ok(entry) => {
-                    errors.extend(unread_rules(&entry));
-                    found.push(entry);
-                }
-                Err(error) => errors.push(error),
-            }
-        }
-        let refused = errors.iter().find_map(crate::refusal_in_walk);
-        refused.map_or(Ok(()), Err)
-    }));
-    (found, errors)
-}
-
-fn unread_rules(entry: &ignore::DirEntry) -> Option<ignore::Error> {
-    let rules = [".gitignore", ".ignore", ".raspignore"];
-    if !rules.iter().any(|name| entry.file_name() == *name) {
-        return None;
-    }
-    let path = entry.path().to_path_buf();
-    let error = std::fs::File::open(&path).err()?;
-    let err = Box::new(ignore::Error::Io(error));
-    Some(ignore::Error::WithPath { path, err })
-}
-
-pub fn own_walk(builder: &ignore::WalkBuilder) -> Vec<ignore::DirEntry> {
-    let (found, errors) = walk(builder);
-    for error in &errors {
-        name_in_walk(Path::new("."), error);
-    }
-    found
-}
-
-pub fn name_in_walk(path: &Path, error: &ignore::Error) {
-    match error {
-        ignore::Error::Partial(errors) => {
-            for error in errors {
-                name_in_walk(path, error);
-            }
-        }
-        ignore::Error::WithPath { path, err } => name_in_walk(path, err),
-        ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
-            name_in_walk(path, err);
-        }
-        ignore::Error::Io(error) => name(path, error),
-        _ => {}
-    }
-}
-
 pub fn folder_if_allowed(folder: &Path) -> Vec<DirEntry> {
     match list(folder) {
         Err(error) if error.kind() == ErrorKind::PermissionDenied => Vec::new(),

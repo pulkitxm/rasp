@@ -19,7 +19,7 @@ pub struct Reach {
 
 impl Reach {
     pub(crate) fn of(
-        paths: &[Result<ResolvedFile, ignore::Error>],
+        paths: &[Result<ResolvedFile, rasp_grep::ignore::Error>],
         resolver: &Resolver<'_>,
     ) -> Self {
         let root = std::env::current_dir().unwrap_or_default();

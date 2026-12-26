@@ -70,7 +70,7 @@ static ASKED: Ledger = Mutex::new(BTreeMap::new());
 type Excluded = BTreeMap<PathBuf, (PathBuf, globset::GlobSet)>;
 
 static EXCLUDED: Mutex<Excluded> = Mutex::new(BTreeMap::new());
-static RULES: Mutex<BTreeMap<PathBuf, Option<Arc<ignore::gitignore::Gitignore>>>> =
+static RULES: Mutex<BTreeMap<PathBuf, Option<Arc<rasp_grep::ignore::gitignore::Gitignore>>>> =
     Mutex::new(BTreeMap::new());
 static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
@@ -388,7 +388,7 @@ pub(crate) fn is_excluded(path: &Path) -> bool {
     by_config || is_in_raspignore(path)
 }
 
-fn rules_of(dir: &Path) -> Option<Arc<ignore::gitignore::Gitignore>> {
+fn rules_of(dir: &Path) -> Option<Arc<rasp_grep::ignore::gitignore::Gitignore>> {
     let mut known = RULES.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(rules) = known.get(dir) {
         return rules.clone();
@@ -396,7 +396,7 @@ fn rules_of(dir: &Path) -> Option<Arc<ignore::gitignore::Gitignore>> {
     let file = dir.join(".raspignore");
     let rules = file
         .is_file()
-        .then(|| Arc::new(ignore::gitignore::Gitignore::new(file).0));
+        .then(|| Arc::new(rasp_grep::ignore::gitignore::Gitignore::new(file).0));
     drop(known.insert(dir.to_path_buf(), rules.clone()));
     rules
 }
@@ -558,9 +558,11 @@ pub(crate) fn or_walk_error<T>(entry: Result<T, ignore::Error>) -> Option<T> {
     entry.map_err(|error| walk_error(&error)).ok()
 }
 
-pub(crate) fn walked(walk: &ignore::WalkBuilder) -> Vec<ignore::DirEntry> {
-    let (found, errors) = rasp_write::walk(walk);
-    errors.iter().for_each(walk_error);
+pub(crate) fn walked(walk: &rasp_grep::ignore::WalkBuilder) -> Vec<rasp_grep::ignore::DirEntry> {
+    let (found, errors) = walk.found();
+    for error in errors {
+        walk_error(&of_our_walk(error));
+    }
     found
 }
 

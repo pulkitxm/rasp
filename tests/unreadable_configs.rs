@@ -263,6 +263,27 @@ const CASES: &[Case] = &[
         ],
     ),
     case(
+        "a/.gitignore",
+        &["lint", "a", "b"],
+        &[
+            ("a/.gitignore", "b.py\nb.js\n"),
+            ("a/a.py", "print(1)\n"),
+            ("a/b.js", "debugger;\n"),
+            ("a/b.py", "import os\n"),
+            ("b/a.py", "print(1)\n"),
+        ],
+    ),
+    case(
+        "a/.gitignore",
+        &["deadcode"],
+        &[
+            ("package.json", "{\"name\":\"p\",\"main\":\"index.js\"}\n"),
+            ("index.js", "console.log(1);\n"),
+            ("a/.gitignore", "unused.js\n"),
+            ("a/unused.js", "console.log(2);\n"),
+        ],
+    ),
+    case(
         ".raspignore",
         LINT,
         &[
@@ -464,6 +485,7 @@ impl Project {
             .env("RUSTUP_HOME", self.home.path())
             .env("NO_COLOR", "1")
             .env("RASP_NO_CACHE", "1")
+            .env_remove("RUSTUP_TOOLCHAIN")
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("GITHUB_ACTIONS")
             .env_remove("CI");

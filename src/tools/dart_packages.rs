@@ -34,8 +34,10 @@ pub(super) struct Members(Vec<(PathBuf, Pubspec)>);
 
 impl Members {
     pub(super) fn under(root: &Path) -> Self {
-        let mut walk = ignore::WalkBuilder::new(root);
-        let pubspecs = rasp_write::own_walk(walk.require_git(false))
+        let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+        let pubspecs = walk
+            .require_git(false)
+            .own()
             .into_iter()
             .filter(|entry| entry.file_name() == "pubspec.yaml");
         let members = pubspecs.filter_map(|entry| {

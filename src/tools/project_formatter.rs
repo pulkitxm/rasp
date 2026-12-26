@@ -109,13 +109,13 @@ fn is_script(path: &Path) -> bool {
 }
 
 fn scripts_below(dir: &Path) -> Vec<PathBuf> {
-    let mut walk = ignore::WalkBuilder::new(dir);
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = walk
         .filter_entry(|entry| entry.file_name() != "build")
-        .sort_by_file_path(Path::cmp);
-    rasp_write::own_walk(&walk)
+        .sort_by_file_name(Ord::cmp);
+    walk.own()
         .into_iter()
-        .map(ignore::DirEntry::into_path)
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|path| is_script(path) && path.is_file())
         .collect()
 }

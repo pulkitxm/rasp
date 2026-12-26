@@ -34,7 +34,7 @@ pub(crate) struct Nested {
 
 pub(crate) fn nested(base: &Path, langs: &[Lang]) -> Nested {
     let start = base.to_path_buf();
-    let mut walk = ignore::WalkBuilder::new(base);
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(base);
     _ = walk
         .add_custom_ignore_filename(".raspignore")
         .git_global(false)

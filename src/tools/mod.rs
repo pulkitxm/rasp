@@ -2188,9 +2188,9 @@ pub(crate) fn walk_sources(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     })
 }
 
-fn walk_builder(dirs: &[PathBuf]) -> Option<ignore::WalkBuilder> {
+fn walk_builder(dirs: &[PathBuf]) -> Option<rasp_grep::ignore::WalkBuilder> {
     let (first, rest) = dirs.split_first()?;
-    let mut builder = ignore::WalkBuilder::new(first);
+    let mut builder = rasp_grep::ignore::WalkBuilder::new(first);
     for dir in rest {
         _ = builder.add(dir);
     }
@@ -2214,7 +2214,7 @@ pub(crate) fn workflows(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
 
 pub(crate) fn paths(
     roots: &[PathBuf],
-    configure: impl FnOnce(&mut ignore::WalkBuilder),
+    configure: impl FnOnce(&mut rasp_grep::ignore::WalkBuilder),
 ) -> impl Iterator<Item = PathBuf> {
     let (files, dirs): (Vec<PathBuf>, Vec<PathBuf>) =
         roots.iter().cloned().partition(|root| root.is_file());
@@ -2222,9 +2222,11 @@ pub(crate) fn paths(
         configure(&mut builder);
         crate::skipped::walked(&builder)
     });
-    files
-        .into_iter()
-        .chain(walked.into_iter().map(ignore::DirEntry::into_path))
+    files.into_iter().chain(
+        walked
+            .into_iter()
+            .map(rasp_grep::ignore::DirEntry::into_path),
+    )
 }
 
 pub(crate) fn detect(root: &Path) -> Vec<&'static str> {

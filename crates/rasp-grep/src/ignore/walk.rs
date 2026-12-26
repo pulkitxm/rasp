@@ -720,7 +720,7 @@ impl WalkBuilder {
         result.as_ref().ok().map(|path| &**path)
     }
 
-    fn build_ignore(&self) -> Ignore {
+    pub(super) fn build_ignore(&self) -> Ignore {
         self.get_or_set_current_dir()
             .map(|cwd| self.ig_builder.build_with_cwd(Some(cwd.to_path_buf())))
             .unwrap_or_else(|| self.ig_builder.build())

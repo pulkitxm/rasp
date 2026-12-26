@@ -339,7 +339,7 @@ fn check_ignore_files(root: &Path, file: &Path, readable: &mut HashSet<PathBuf>)
         }
         let path = directory.join(".sqlfluffignore");
         if path.is_file()
-            && let (_, Some(error)) = ignore::gitignore::Gitignore::new(&path)
+            && let (_, Some(error)) = rasp_grep::ignore::gitignore::Gitignore::new(&path)
         {
             return Err(error)
                 .with_context(|| format!("cannot read {}", crate::skipped::shown(&path)));
@@ -358,7 +358,7 @@ fn in_ignore_files(root: &Path, file: &Path) -> bool {
         .map(|directory| directory.join(".sqlfluffignore"))
         .filter(|path| path.is_file())
         .any(|path| {
-            ignore::gitignore::Gitignore::new(path)
+            rasp_grep::ignore::gitignore::Gitignore::new(path)
                 .0
                 .matched_path_or_any_parents(file, false)
                 .is_ignore()

@@ -256,7 +256,7 @@ fn lib_name(key: &str) -> String {
 
 fn sources(dir: &Path, nested: &[PathBuf]) -> String {
     let mut text = String::new();
-    let mut walk = ignore::WalkBuilder::new(dir);
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
     _ = walk
         .hidden(false)
         .filter_entry(|e| e.file_name() != "target" && e.file_name() != ".git");

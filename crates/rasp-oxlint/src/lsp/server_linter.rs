@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, OnceLock};
 
-use ignore::gitignore::Gitignore;
+use rasp_grep::ignore::gitignore::Gitignore;
 use rustc_hash::{FxHashMap, FxHashSet};
 use tower_lsp_server::{
     gen_lsp_types::{
@@ -395,12 +395,12 @@ impl ServerLinterBuilder {
 
     #[expect(clippy::filetype_is_file)]
     fn create_ignore_glob(root_path: &Path) -> Vec<Gitignore> {
-        let mut walk = ignore::WalkBuilder::new(root_path);
+        let mut walk = rasp_grep::ignore::WalkBuilder::new(root_path);
         walk.ignore(true).hidden(false).git_global(false).filter_entry(|entry| {
             !(entry.file_name() == ".git"
                 && entry.file_type().is_some_and(|file_type| file_type.is_dir()))
         });
-        let (entries, errors) = rasp_write::walk(&walk);
+        let (entries, errors) = walk.found();
         for error in errors {
             warn!("ignore files may be missing, because a folder cannot be read: {error}");
         }
@@ -419,11 +419,15 @@ impl ServerLinterBuilder {
                 continue;
             }
             if let Some(ignore_file_dir) = ignore_file_path.parent() {
-                let mut builder = ignore::gitignore::GitignoreBuilder::new(ignore_file_dir);
+                let mut builder =
+                    rasp_grep::ignore::gitignore::GitignoreBuilder::new(ignore_file_dir);
                 let added = rasp_write::once_a_file_is_free(|| {
-                    builder = ignore::gitignore::GitignoreBuilder::new(ignore_file_dir);
+                    builder = rasp_grep::ignore::gitignore::GitignoreBuilder::new(ignore_file_dir);
                     let error = builder.add(ignore_file_path);
-                    error.as_ref().and_then(rasp_write::refusal_in_walk).map_or(Ok(error), Err)
+                    error
+                        .as_ref()
+                        .and_then(rasp_grep::ignore::Error::refusal)
+                        .map_or(Ok(error), Err)
                 });
                 if let Ok(Some(error)) = added {
                     warn!("a part of {} is not used: {error}", ignore_file_path.display());

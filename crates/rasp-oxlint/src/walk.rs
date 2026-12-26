@@ -6,9 +6,9 @@ use std::{
     sync::mpsc,
 };
 
-use ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use oxc_config::{all_paths_have_vcs_boundary, configure_walk_builder};
 use oxc_linter::LINTABLE_EXTENSIONS;
+use rasp_grep::ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use rayon::prelude::*;
 
 use crate::cli::IgnoreOptions;
@@ -50,7 +50,7 @@ impl Default for Extensions {
 }
 
 pub struct Walk {
-    inner: ignore::WalkBuilder,
+    inner: rasp_grep::ignore::WalkBuilder,
     only_files: bool,
     /// The file extensions to include during the traversal.
     extensions: Extensions,
@@ -65,8 +65,8 @@ struct WalkBuilder {
     skip_folder: Option<SkipFolder>,
 }
 
-impl<'s> ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
-    fn build(&mut self) -> Box<dyn ignore::ParallelVisitor + 's> {
+impl<'s> rasp_grep::ignore::ParallelVisitorBuilder<'s> for WalkBuilder {
+    fn build(&mut self) -> Box<dyn rasp_grep::ignore::ParallelVisitor + 's> {
         Box::new(WalkCollector {
             paths: vec![],
             refused: None,
@@ -92,11 +92,14 @@ impl Drop for WalkCollector {
     }
 }
 
-impl ignore::ParallelVisitor for WalkCollector {
-    fn visit(&mut self, entry: Result<ignore::DirEntry, ignore::Error>) -> ignore::WalkState {
+impl rasp_grep::ignore::ParallelVisitor for WalkCollector {
+    fn visit(
+        &mut self,
+        entry: Result<rasp_grep::ignore::DirEntry, rasp_grep::ignore::Error>,
+    ) -> rasp_grep::ignore::WalkState {
         match entry {
             Ok(entry) => {
-                if let Some(refused) = entry.error().and_then(rasp_write::refusal_in_walk) {
+                if let Some(refused) = entry.error().and_then(rasp_grep::ignore::Error::refusal) {
                     self.refused = Some(refused);
                 }
                 // Skip VCS metadata directories because they are not special cases for `.hidden(false)`.
@@ -104,29 +107,29 @@ impl ignore::ParallelVisitor for WalkCollector {
                 if entry.file_type().is_some_and(|ty| ty.is_dir())
                     && (entry.file_name() == ".git" || entry.file_name() == ".jj")
                 {
-                    return ignore::WalkState::Skip;
+                    return rasp_grep::ignore::WalkState::Skip;
                 }
                 if entry.depth() > 0
                     && entry.file_type().is_some_and(|ty| ty.is_dir())
                     && self.skip_folder.is_some_and(|skip| skip(entry.path()))
                 {
-                    return ignore::WalkState::Skip;
+                    return rasp_grep::ignore::WalkState::Skip;
                 }
                 if Walk::is_wanted_entry(&entry, &self.extensions) {
                     self.paths.push(entry.path().as_os_str().into());
                 }
-                ignore::WalkState::Continue
+                rasp_grep::ignore::WalkState::Continue
             }
             Err(error) => {
-                if let Some(refused) = rasp_write::refusal_in_walk(&error) {
+                if let Some(refused) = error.refusal() {
                     self.refused = Some(refused);
                 } else if error
                     .io_error()
                     .is_some_and(|error| error.kind() != std::io::ErrorKind::PermissionDenied)
                 {
-                    rasp_write::name_in_walk(Path::new("."), &error);
+                    error.name_unread(Path::new("."));
                 }
-                ignore::WalkState::Skip
+                rasp_grep::ignore::WalkState::Skip
             }
         }
     }
@@ -142,7 +145,7 @@ impl Walk {
     ) -> Self {
         assert!(!paths.is_empty(), "At least one path must be provided to Walk::new");
 
-        let mut inner = ignore::WalkBuilder::new(
+        let mut inner = rasp_grep::ignore::WalkBuilder::new(
             paths
                 .iter()
                 .next()
@@ -240,7 +243,7 @@ impl Walk {
 mod test {
     use std::{env, ffi::OsString, fs, path::Path, slice};
 
-    use ignore::overrides::OverrideBuilder;
+    use rasp_grep::ignore::overrides::OverrideBuilder;
 
     use super::{Extensions, Walk};
     use crate::cli::{IgnoreOptions, NoIgnoreKinds};

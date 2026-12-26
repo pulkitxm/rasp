@@ -48,13 +48,13 @@ fn script_names(path: &Path) -> Vec<String> {
 
 impl Pages {
     pub(crate) fn read(root: &Path) -> Self {
-        let mut walk = ignore::WalkBuilder::new(root);
+        let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
         _ = walk.hidden(false).require_git(false).filter_entry(|entry| {
             entry.file_name() != "node_modules" && entry.file_name() != ".git"
         });
         let pages: Vec<_> = crate::skipped::walked(&walk)
             .into_iter()
-            .map(ignore::DirEntry::into_path)
+            .map(rasp_grep::ignore::DirEntry::into_path)
             .filter(|path| {
                 has_extension(path, TEMPLATES)
                     || path

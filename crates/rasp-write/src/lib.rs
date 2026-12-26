@@ -52,8 +52,8 @@ pub use crate::spare::can_start;
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
 pub use crate::unread::{
-    folder_if_allowed, is_absent, is_closed, is_there, list, may_exist, name, name_in_walk, named,
-    on_unread, own_file, own_folder, own_text, own_utf8, own_walk, walk,
+    folder_if_allowed, is_absent, is_closed, is_there, list, may_exist, name, named, on_unread,
+    own_file, own_folder, own_text, own_utf8,
 };
 pub use crate::workers::start_workers;
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};

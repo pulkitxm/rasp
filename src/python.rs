@@ -1417,7 +1417,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Mutex;
 
-    use ignore::{WalkBuilder, WalkState};
+    use rasp_grep::ignore::{WalkBuilder, WalkState};
     use ruff::removed::was_removed;
 
     use super::{may_list_ignored, relayed};

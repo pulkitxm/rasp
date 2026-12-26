@@ -20,7 +20,7 @@ pub struct Project {
 
 pub struct Found<'a> {
     project: &'a Project,
-    paths: Vec<Result<ResolvedFile, ignore::Error>>,
+    paths: Vec<Result<ResolvedFile, rasp_grep::ignore::Error>>,
     resolver: Resolver<'a>,
 }
 
