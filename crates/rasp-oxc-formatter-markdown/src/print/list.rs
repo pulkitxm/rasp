@@ -179,6 +179,7 @@ fn write_list_item<'a>(
             let width = if kept.is_some() { 0 } else { checkbox.len() };
             write!(f, space_align(width, &body));
         } else {
+            let alignment = if is_outside_python_item(item, child, f) { 0 } else { alignment };
             f.context().child_offset().set(alignment);
             write!(f, [token(&"   "[..alignment]), space_align(alignment, &body)]);
             f.context().child_offset().set(0);
@@ -195,6 +196,18 @@ fn write_list_item<'a>(
         write!(f, hard_line_break());
         super::write_verbatim(closing, f);
     }
+}
+
+fn is_outside_python_item(
+    item: &ListItem<'_>,
+    child: &Block<'_>,
+    f: &MarkdownFormatter<'_, '_>,
+) -> bool {
+    let source = f.context().source_text().as_str();
+    f.options().python_markdown
+        && matches!(child, Block::Definition(_))
+        && column_of(source, child.span().start)
+            < column_of(source, item.span.start) + python_block::CONTENT_INDENT
 }
 
 /// Loose: spread, or a blank line before the next item.

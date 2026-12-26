@@ -288,3 +288,13 @@ fn the_body_of_a_block_below_a_blank_line_moves_with_the_list_item() {
         assert_eq!(format(files, "docs/a.md"), expected);
     }
 }
+
+#[test]
+fn a_link_definition_below_a_list_item_leaves_the_item_tight() {
+    let page = "* a [b]\n\n  [b]: c\n\n* d\n    * e [f]\n\n        [f]: g\n";
+    let files = [("mkdocs.yml", "site_name: a\n"), ("docs/a.md", page)];
+    assert_eq!(
+        format(&files, "docs/a.md"),
+        "- a [b]\n\n  [b]: c\n\n- d\n    - e [f]\n\n        [f]: g\n"
+    );
+}
