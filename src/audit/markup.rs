@@ -1,6 +1,13 @@
 use std::borrow::Cow;
 
 const SOON: u64 = 10;
+const CODE: [&str; 2] = ["script", "style"];
+const TEXT: [&str; 9] = [
+    "script", "style", "noscript", "textarea", "title", "iframe", "xmp", "noembed", "noframes",
+];
+const INERT: [&str; 7] = [
+    "script", "style", "noscript", "template", "textarea", "title", "iframe",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Tag {
@@ -103,10 +110,14 @@ fn from_closing<'a>(rest: &'a str, name: &str) -> &'a str {
 }
 
 pub(crate) fn tags(source: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Tag> {
-    scan(source, wanted, true)
+    scan(source, wanted, &CODE)
 }
 
-fn scan(source: &str, wanted: &dyn Fn(&str) -> bool, without_scripts: bool) -> Vec<Tag> {
+pub(crate) fn parsed_tags(source: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Tag> {
+    scan(source, wanted, &TEXT)
+}
+
+fn scan(source: &str, wanted: &dyn Fn(&str) -> bool, skipped: &[&str]) -> Vec<Tag> {
     let mut found = Vec::new();
     let mut line = 1;
     let mut rest = source;
@@ -118,12 +129,7 @@ fn scan(source: &str, wanted: &dyn Fn(&str) -> bool, without_scripts: bool) -> V
         } else if let Some(mut tag) = tag(tail) {
             let after = tail.get(1 + tag_end(tail.get(1..).unwrap_or_default())..);
             let after = after.unwrap_or_default();
-            let next = if matches!(tag.name.as_str(), "script" | "style")
-                || (!without_scripts
-                    && matches!(
-                        tag.name.as_str(),
-                        "noscript" | "template" | "textarea" | "title" | "iframe"
-                    )) {
+            let next = if skipped.contains(&tag.name.as_str()) {
                 from_closing(after, &tag.name)
             } else {
                 after
@@ -230,7 +236,7 @@ fn leaves(tags: &[Tag], path: &str) -> bool {
 
 pub(crate) fn redirect(source: &str, page: &url::Url) -> Option<url::Url> {
     let wanted = |name: &str| matches!(name, "meta" | "base");
-    landing(&scan(source, &wanted, false), page)
+    landing(&scan(source, &wanted, &INERT), page)
 }
 
 fn starts_whole(source: &str) -> bool {
@@ -249,7 +255,7 @@ pub(crate) fn kind(source: &str, path: &str) -> Kind {
             "html" | "head" | "body" | "meta" | "link" | "title" | "base"
         )
     };
-    let head = scan(source, &wanted, false);
+    let head = scan(source, &wanted, &INERT);
     if !whole
         && !head
             .iter()
