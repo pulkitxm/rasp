@@ -881,6 +881,15 @@ impl Reader<'_> {
             );
             return Ok(());
         }
+        if is_checkout
+            && let Some(commit) =
+                actions::with(step, "ref").filter(|commit| !commit.contains("${{"))
+        {
+            self.found.note(format!(
+                "{} checks out {commit} on hosted CI; here it runs on the files you have",
+                place.job
+            ));
+        }
         let action = match actions::of(uses, &with) {
             Action::Prepare(tool, version, steps) => {
                 self.found

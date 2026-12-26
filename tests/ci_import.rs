@@ -2888,3 +2888,23 @@ fn an_action_with_cache_or_checkout_in_its_name_is_not_passed_over() {
     );
     assert!(said.contains("graphviz"), "{said}");
 }
+
+#[test]
+fn a_job_that_checks_out_one_branch_says_that_it_runs_on_your_files() {
+    let dir = project(".");
+    let root = dir.path();
+    let steps = |commit: &str| {
+        format!(
+            "      - uses: actions/checkout@v4\n        with: {{ref: '{commit}'}}\n      - run: cargo test\n"
+        )
+    };
+    write(root, CI, &job(&steps("stable-1")));
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("docs checks out stable-1 on hosted CI"),
+        "{said}"
+    );
+    write(root, CI, &job(&steps("${{ github.head_ref }}")));
+    let said = ok(root, &["ci", "import"]);
+    assert!(!said.contains("checks out"), "{said}");
+}
