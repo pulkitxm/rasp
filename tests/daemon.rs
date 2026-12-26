@@ -586,7 +586,8 @@ fn what_was_not_checked_is_named_as_in_a_cold_run() {
 #[test]
 fn a_project_moved_away_and_replaced_is_not_answered_for_the_old_one() {
     let project = Project::warmed(&["check"]);
-    let moved = project.home.path().join("moved");
+    let apart = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let moved = apart.path().join("moved");
     std::fs::create_dir_all(&moved).unwrap();
     for name in ["src", "rasp.toml", ".git"] {
         std::fs::rename(project.path(name), moved.join(name)).unwrap();
