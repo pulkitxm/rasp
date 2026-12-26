@@ -223,7 +223,7 @@ pub(crate) fn in_scope(
         let verdict = if is_sql(&file) { verdicts.next() } else { None };
         match verdict.unwrap_or(Verdict::In) {
             Verdict::In => kept.push(file),
-            Verdict::Out => crate::skipped::leave_out(&file, "is listed in .sqruffignore"),
+            Verdict::Out => _ = crate::skipped::leave_out(&file, "is listed in .sqruffignore"),
             Verdict::Skipped(reason) => crate::skipped::report(&file, &reason),
         }
     }
