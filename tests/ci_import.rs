@@ -2730,3 +2730,19 @@ fn an_install_whose_scripts_publish_is_left_out() {
     assert!(said.contains("package.json / npm ci: "), "{said}");
     assert!(!read(root, "rasp.toml").contains("npm ci"));
 }
+
+#[test]
+fn an_action_named_from_the_root_is_the_one_of_the_project() {
+    let dir = project(".");
+    let root = dir.path();
+    let action = "runs:\n  using: composite\n  steps:\n    - run: echo from-action\n      shell: bash\n    - uses: actions/upload-artifact@v4\n      with: {path: dist}\n";
+    write(root, ".github/actions/build/action.yml", action);
+    let called = "on: workflow_call\njobs:\n  inner:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo from-workflow\n";
+    write(root, ".github/workflows/inner.yml", called);
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: $/.github/actions/build\n  b:\n    uses: $/.github/workflows/inner.yml\n";
+    write(root, CI, file);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    assert!(config.contains("echo from-action"), "{config}");
+    assert!(config.contains("echo from-workflow"), "{config}");
+}

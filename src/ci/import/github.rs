@@ -278,11 +278,15 @@ fn in_folder(folder: &str, file: &str) -> String {
     }
 }
 
+fn of_the_repository(uses: &str) -> Option<&str> {
+    uses.strip_prefix("./").or_else(|| uses.strip_prefix("$/"))
+}
+
 fn gives_artifacts(root: &Root, steps: Option<&Yaml>, depth: usize) -> bool {
     let steps = steps.and_then(Yaml::as_sequence);
     steps.into_iter().flatten().any(|step| {
         let uses = yaml::text(step, "uses").unwrap_or_default();
-        let Some(folder) = uses.strip_prefix("./").filter(|_| depth < DEEPEST) else {
+        let Some(folder) = of_the_repository(&uses).filter(|_| depth < DEEPEST) else {
             return uses.contains("upload-artifact");
         };
         ["action.yml", "action.yaml"].iter().any(|file| {
@@ -799,8 +803,8 @@ impl Reader<'_> {
                 .and_then(|text| expr::fill(&text, scope).ok())
                 .map(|text| script::in_script(&text))
         };
-        if uses.starts_with("./") {
-            return self.composite(uses, step, label, place, built);
+        if let Some(folder) = of_the_repository(uses) {
+            return self.composite((uses, folder), step, label, place, built);
         }
         if uses.starts_with("actions/upload-artifact@") {
             let paths = with("path").unwrap_or_default();
@@ -887,14 +891,14 @@ impl Reader<'_> {
 
     fn composite(
         &mut self,
-        uses: &str,
+        (uses, folder): (&str, &str),
         step: &Yaml,
         label: &str,
         place: &Place<'_>,
         built: &mut Built,
     ) -> Result<()> {
         let scope = place.scope;
-        let dir = uses.trim_start_matches("./").trim_end_matches('/');
+        let dir = folder.trim_start_matches("./").trim_end_matches('/');
         let mut action = None;
         for file in ["action.yml", "action.yaml"] {
             let shown = in_folder(dir, file);
@@ -945,7 +949,7 @@ impl Reader<'_> {
                 .leave_out(shown, "", "runs a whole workflow for each matrix entry");
             return Ok(());
         }
-        let file = uses.strip_prefix("./").filter(|_| self.depth < DEEPEST);
+        let file = of_the_repository(uses).filter(|_| self.depth < DEEPEST);
         let text = file
             .map(|file| yaml::read(self.root, file))
             .transpose()?
