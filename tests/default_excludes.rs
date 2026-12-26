@@ -315,3 +315,30 @@ fn python_packages_named_like_output_folders_are_checked() {
     assert_only(dir.path(), &[], &sources);
     assert_only(dir.path(), &["tool"], &sources);
 }
+
+#[test]
+fn a_submodule_named_like_an_output_folder_is_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sources = ["build/tool.js", "index.js", "tools/out/tool.js"];
+    tree(root, &[&sources[..], &["dist/tool.js"]].concat());
+    let git = |dir: &Path, args: &[&str]| {
+        let status = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(dir)
+            .status();
+        assert!(status.unwrap().success(), "{args:?}");
+    };
+    for folder in ["build", "tools/out", "dist"] {
+        let folder = root.join(folder);
+        git(&folder, &["init", "-q"]);
+        git(&folder, &["add", "."]);
+        git(&folder, &["commit", "-qm", "x"]);
+    }
+    assert_only(root, &[], &["index.js"]);
+    git(root, &["-c", "advice.addEmbeddedRepo=false", "add", "."]);
+    assert_only(root, &[], &sources);
+    git(root, &["update-index", "--index-version", "4"]);
+    assert_only(root, &[], &sources);
+}
