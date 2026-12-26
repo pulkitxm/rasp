@@ -848,3 +848,26 @@ fn a_folder_without_permission_stops_the_search_for_dead_code() {
         set(0o755);
     }
 }
+
+#[test]
+fn a_folder_named_like_a_file_is_no_unread_file() {
+    let dir = project(&[
+        (
+            "Cargo.toml",
+            b"[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[dependencies]\nlost-crate = \"1\"\n",
+        ),
+        ("src/main.rs", b"fn main() {}\n"),
+        ("src/base.rs/note.txt", b"a\n"),
+        (
+            "package.json",
+            b"{ \"main\": \"index.js\", \"dependencies\": { \"lost-package\": \"1\" } }\n",
+        ),
+        ("index.js", b"console.log(1);\n"),
+        ("page.php", b"<?php\n"),
+        ("site.html/note.txt", b"a\n"),
+        ("block.json/note.txt", b"a\n"),
+    ]);
+    let said = heard(dir.path(), &["deadcode"], 1, "lost-crate");
+    assert!(said.contains("lost-package"), "{said}");
+    assert!(!said.contains("cannot"), "{said}");
+}
