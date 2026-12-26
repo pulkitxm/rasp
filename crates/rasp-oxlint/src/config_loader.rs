@@ -1322,7 +1322,7 @@ mod test {
         std::fs::write(nested_dir.join(".oxlintrc.json"), r#"{ "rules": {} }"#).unwrap();
 
         let discovered: Vec<_> =
-            discover_configs_in_tree(root_dir.path(), &base_config).into_iter().collect();
+            discover_configs_in_tree(root_dir.path(), &base_config).0.into_iter().collect();
 
         // Should find the nested config but NOT the one inside node_modules
         assert_eq!(discovered.len(), 1, "Expected only 1 config (not the node_modules one)");
@@ -1354,7 +1354,7 @@ mod test {
         std::fs::write(nested_dir.join(".oxlintrc.json"), r#"{ "rules": {} }"#).unwrap();
 
         let discovered: Vec<_> =
-            discover_configs_in_tree(root_dir.path(), &base_config).into_iter().collect();
+            discover_configs_in_tree(root_dir.path(), &base_config).0.into_iter().collect();
 
         assert_eq!(discovered.len(), 1, "Expected only 1 config (not the .git one)");
         let path = match &discovered[0] {
