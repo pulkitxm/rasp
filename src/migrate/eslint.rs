@@ -88,6 +88,13 @@ fn rule_value(value: &Json) -> Option<(&'static str, Json)> {
     }
 }
 
+fn known(name: &str) -> Option<(String, Option<&'static str>)> {
+    crate::oxlint::rule(name).or_else(|| {
+        let base = name.strip_prefix("@typescript-eslint/")?;
+        crate::oxlint::rule(base).filter(|(_, plugin)| plugin.is_none())
+    })
+}
+
 fn rules(
     rules: &Map<String, Json>,
     scope: &str,
@@ -102,7 +109,11 @@ fn rules(
             source.lost(what, "not a valid ESLint rule setting");
             continue;
         };
-        match crate::oxlint::rule(name) {
+        match known(name) {
+            Some((canonical, _)) if level == "off" && converted.contains_key(&canonical) => {}
+            Some((canonical, _))
+                if canonical == *name
+                    && converted.get(&canonical).is_some_and(|twin| *twin != "off") => {}
             Some((canonical, plugin)) => {
                 if let Some(plugin) = plugin
                     && !DEFAULT_PLUGINS.contains(&plugin)
@@ -110,7 +121,9 @@ fn rules(
                 {
                     plugins.push(plugin);
                 }
-                imported.push(canonical.clone());
+                if !imported.contains(&canonical) {
+                    imported.push(canonical.clone());
+                }
                 drop(converted.insert(canonical, value));
             }
             None if level == "off" => {

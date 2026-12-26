@@ -12,7 +12,7 @@ const guide: CommandGuide = {
         "rasp reads `.eslintrc.yaml`, `.eslintrc.yml`, `.eslintrc.json`, `.eslintrc` or the `eslintConfig` key in `package.json`, in the order ESLint itself prefers them, and writes `.oxlintrc.json`:",
         {
           list: [
-            "Rule levels (`0`, `1`, `2`, `off`, `warn`, `error`) and options. Rule names are resolved the way oxlint resolves them, so `@typescript-eslint/no-explicit-any` becomes `typescript/no-explicit-any` and `react-hooks/exhaustive-deps` becomes `react/exhaustive-deps`.",
+            "Rule levels (`0`, `1`, `2`, `off`, `warn`, `error`) and options. Rule names are resolved the way oxlint resolves them, so `@typescript-eslint/no-explicit-any` becomes `typescript/no-explicit-any` and `react-hooks/exhaustive-deps` becomes `react/exhaustive-deps`. When a typescript-eslint rule replaces a rule that ESLint has too, oxlint has one rule for both, and the level of the typescript-eslint rule counts.",
             "`plugins`, mapped to oxlint's built-in plugins, and the plugins that imported rules need. When any are needed, oxlint's default plugins are listed too, because a `plugins` list replaces them.",
             "`env`, `globals`, `ignorePatterns`, and `overrides` with their `files`, `excludedFiles`, `rules`, `env`, `globals` and `plugins`.",
             "`settings` for `react`, `jsx-a11y`, `next`, `jsdoc` and `vitest`, the plugins oxlint reads settings for.",

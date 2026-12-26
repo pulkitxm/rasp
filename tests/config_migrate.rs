@@ -366,6 +366,27 @@ fn package_json_keeps_its_layout_and_its_numbers() {
 }
 
 #[test]
+fn a_typescript_rule_that_replaces_a_rule_of_eslint_stays_on() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "plugins": ["@typescript-eslint"], "rules": { "no-unused-vars": "off", "@typescript-eslint/no-unused-vars": ["error", { "args": "none" }], "@typescript-eslint/no-redeclare": "error", "no-redeclare": "off" } }"#,
+        ),
+        ("src/app.ts", "const total = 1;\nexport {};\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(!out.contains("not imported rule"), "{out}");
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(
+        written["rules"],
+        serde_json::json!({ "no-unused-vars": ["error", { "args": "none" }], "no-redeclare": "error" })
+    );
+    let (code, out) = repo.rasp_with(&["lint", "src"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("no-unused-vars"), "{out}");
+}
+
+#[test]
 fn deleting_the_old_configs_is_offered_only_when_one_can_go() {
     let hint = "rerun with --remove-sources";
     let partly = Repo::new(&[(
