@@ -4743,6 +4743,7 @@ dependencies = [
  "dunce",
  "globset",
  "indexmap",
+ "nix 0.32.0",
  "regex",
  "serde",
  "serde_json",

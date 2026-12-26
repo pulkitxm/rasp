@@ -1392,15 +1392,25 @@ fn check(cases: &[Case]) {
     assert!(different.is_empty(), "{}", different.join("\n"));
 }
 
-fn quickly(source: &str) {
+#[cfg(unix)]
+fn work_of(work: impl FnOnce()) -> Duration {
+    let clock = nix::time::ClockId::CLOCK_THREAD_CPUTIME_ID;
+    let start = clock.now().unwrap();
+    work();
+    Duration::from(clock.now().unwrap() - start)
+}
+
+#[cfg(not(unix))]
+fn work_of(work: impl FnOnce()) -> Duration {
     let start = Instant::now();
-    let _ = findings("", source);
+    work();
+    start.elapsed()
+}
+
+fn quickly(source: &str) {
+    let work = work_of(|| drop(findings("", source)));
     let shown: String = source.chars().take(40).collect();
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{shown:?} took {:?}",
-        start.elapsed()
-    );
+    assert!(work < Duration::from_secs(5), "{shown:?} took {work:?}");
 }
 
 #[test]
