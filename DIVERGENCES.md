@@ -709,6 +709,32 @@ event.type.startsWith("touch");
 
 rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
 
+## JavaScript: `lint --fix` leaves out repairs that change what the code does
+
+`oxlint --fix` 1.98.0 also applies the repairs below. rasp reports the same findings and leaves the code as it is:
+
+| Rule | Code | What the repair of oxlint does |
+| --- | --- | --- |
+| `unicorn/no-useless-spread` | `[...x.slice(1)]` | `x.slice(1)`, which may be a string, a typed array or an iterator. rasp removes the copy where the value is always a new array, such as `Object.keys(x)` |
+| `unicorn/no-useless-spread` | `f(...[], x)` | `f(, x)`, a syntax error |
+| `unicorn/no-unnecessary-await` | `await 0;` | `0;`, so the code after it runs too early. `await await x` is repaired |
+| `unicorn/require-module-specifiers` | `const a = 1; export {};` | removes the `export {}` that makes the file a module |
+| `unicorn/prefer-class-fields` | `declare a: number;` | gives the field a value, a syntax error |
+| `unicorn/prefer-string-raw` | `with { type: 'a\\b' }` | writes a template, a syntax error |
+| `eslint/no-var` | `for (var i = 1 in x)` | writes `let`, a syntax error |
+| `unicorn/text-encoding-identifier-case` | `charset === 'utf-8'`, `<p>UTF-8</p>` | `'utf8'`, and `<p>Uutf88</p>`. rasp repairs the encoding of `readFile`, `readFileSync`, `TextDecoder`, `<meta>` and `<form>` |
+| `unicorn/prefer-query-selector` | `getElementById('a.b')` | `querySelector('#a.b')`, another element |
+| `unicorn/prefer-single-call` | `router.push(a); router.push(b);` | `router.push(a, b);`. rasp joins the calls on a variable that starts as an array |
+| `unicorn/prefer-dom-node-dataset` | `x.getAttribute('data-a')` | `x.dataset.a`, `undefined` in place of `null` |
+| `unicorn/prefer-dom-node-text-content` | `x.innerText` | `x.textContent`, which has the hidden text as well |
+| `vitest/prefer-expect-resolves` | `expect(await x, 'reason')` | drops the reason |
+
+A repair that would delete a comment together with code is left out as well. Two repairs get the parentheses that oxlint forgets: `[...await x].length` becomes `(await x).length`, and `await Promise.all([a ? b : c])` becomes `await (a ? b : c)`. `unicorn/prefer-at` does not report `x[x.length - 1]! += 1`, which `at` cannot write to.
+
+## JavaScript: rules of `jsPlugins` do not run
+
+The npm package of oxlint 1.98.0 runs the ESLint plugins that `jsPlugins` names. rasp runs every built-in rule, names the rules of `jsPlugins` that it left out in a warning, and exits as if they had found nothing. It reports no unused disable comment then and does not change `oxlint-suppressions.json`, because either may belong to a rule that did not run. A rule of a plugin that is neither built in nor in `jsPlugins` is an error, as in the npm package.
+
 ## JavaScript: a template tag that is a statement stays on its line
 
 A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript reads the tag as a block inside a block, and Prettier 3.10.3 writes it over five lines:
