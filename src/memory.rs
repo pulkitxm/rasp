@@ -131,6 +131,7 @@ struct Evidence {
 }
 
 const MANY: usize = 64;
+const AT_ONCE: usize = 32;
 
 impl Evidence {
     fn hold(&self) -> bool {
@@ -148,7 +149,7 @@ impl Evidence {
                 .iter()
                 .all(|(dir, was)| engine::is_virtualenv(dir) == *was)
             && if self.folders.len() >= MANY && rasp_write::has_workers() {
-                self.folders.par_iter().with_min_len(MANY / 2).all(is_same)
+                self.folders.par_iter().with_min_len(AT_ONCE).all(is_same)
             } else {
                 self.folders.iter().all(is_same)
             }

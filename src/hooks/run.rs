@@ -768,7 +768,9 @@ fn run_parallel(
                 let (child, readers) = match spawn_heard(ctx, &prepared) {
                     Ok(started) => started,
                     Err(error) => {
-                        running.iter_mut().for_each(|job| job.child.kill());
+                        for job in &mut running {
+                            job.child.kill();
+                        }
                         return Err(error);
                     }
                 };

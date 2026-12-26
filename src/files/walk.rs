@@ -369,7 +369,8 @@ impl WorkerState {
                         let job = || exec::job(rx.into_iter().flatten(), cmd, config);
                         thread::Builder::new().spawn_scoped(scope, job).ok()
                     };
-                    let handles: Vec<_> = (1..config.threads).map_while(start).collect();
+                    let mut handles = Vec::with_capacity(config.threads);
+                    handles.extend((1..config.threads).map_while(start));
                     let own = exec::job(rx.into_iter().flatten(), cmd, config);
                     let exit_codes = handles
                         .into_iter()

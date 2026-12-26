@@ -72,7 +72,7 @@ impl<R: Send + 'static> Pool<R> {
         let (orders, waiting) = unbounded();
         let attendant = thread::Builder::new()
             .spawn(move || attend(&waiting, done))
-            .map_err(refused)?;
+            .map_err(|error| refused(&error))?;
         Ok(Self { orders, attendant })
     }
 
@@ -134,7 +134,7 @@ struct Desk<R> {
     pause: Duration,
 }
 
-fn refused(error: io::Error) -> io::Error {
+fn refused(error: &io::Error) -> io::Error {
     io::Error::other(format!("cannot start a thread that checks files: {error}"))
 }
 
@@ -258,7 +258,7 @@ impl<R: Send + 'static> Desk<R> {
         };
         if let Err(error) = thread::Builder::new().spawn(work) {
             child.kill();
-            let ended = Ended::Failed(refused(error).to_string());
+            let ended = Ended::Failed(refused(&error).to_string());
             drop(self.done.send((order.digest)(ended)));
             return;
         }
@@ -340,7 +340,7 @@ fn follow(
         Ok(heard) => heard,
         Err(error) => {
             child.kill();
-            return Ended::Failed(refused(error).to_string());
+            return Ended::Failed(refused(&error).to_string());
         }
     };
     let limit = after(limit);

@@ -34,12 +34,14 @@ pub(super) fn connect() -> io::Result<(Connection, Wires)> {
             .try_for_each(|message| message.write(&mut output));
         drop(ended.send(result));
     };
-    drop(thread::Builder::new().spawn(write).map_err(refused)?);
-    let reader = thread::Builder::new().spawn(read).map_err(refused)?;
+    let writer = thread::Builder::new().spawn(write);
+    drop(writer.map_err(|error| refused(&error))?);
+    let reader = thread::Builder::new().spawn(read);
+    let reader = reader.map_err(|error| refused(&error))?;
     Ok((Connection { sender, receiver }, Wires { reader, written }))
 }
 
-fn refused(error: io::Error) -> io::Error {
+fn refused(error: &io::Error) -> io::Error {
     io::Error::other(format!(
         "cannot start the threads that talk to the editor: {error}"
     ))

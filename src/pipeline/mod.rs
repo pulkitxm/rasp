@@ -1329,14 +1329,15 @@ pub(crate) fn execute(
                 for index in 0..graph.nodes.len() {
                     let next = scheduler.next(index, &mut out)?;
                     progressed |= !matches!(next, Next::Wait);
-                    if matches!(next, Next::Start) {
-                        let node = graph.nodes.get(index).context("missing task")?;
-                        work.before(node.spec.source.as_deref(), &mut out)?;
-                        let work = || worker(index, node, &ctx, sender.clone());
-                        let started = std::thread::Builder::new().spawn_scoped(scope, work());
-                        if started.is_err() {
-                            work()();
-                        }
+                    if !matches!(next, Next::Start) {
+                        continue;
+                    }
+                    let node = graph.nodes.get(index).context("missing task")?;
+                    work.before(node.spec.source.as_deref(), &mut out)?;
+                    let work = || worker(index, node, &ctx, sender.clone());
+                    let thread = std::thread::Builder::new();
+                    if thread.spawn_scoped(scope, work()).is_err() {
+                        work()();
                     }
                 }
             }

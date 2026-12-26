@@ -794,6 +794,10 @@ pub(crate) struct Options<'a> {
     pub(crate) writes: bool,
 }
 
+fn read(path: &Path, rel: &str) -> Result<String> {
+    rasp_write::read_to_string(path).with_context(|| format!("cannot read {rel}"))
+}
+
 pub(crate) fn plan(
     files: &[(PathBuf, String)],
     existing: &BTreeMap<String, String>,
@@ -817,8 +821,7 @@ pub(crate) fn plan(
         let Some(syntax) = syntax_of(path) else {
             continue;
         };
-        let source =
-            rasp_write::read_to_string(path).with_context(|| format!("cannot read {rel}"))?;
+        let source = read(path, rel)?;
         _ = digests.insert(path.clone(), crate::cache::content(source.as_bytes()));
         let candidates = match collect(path, &source, &options.attributes, &options.ignore) {
             Ok(c) => c,
