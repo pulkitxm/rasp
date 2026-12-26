@@ -109,3 +109,15 @@ fn an_empty_export_that_makes_the_file_a_module_stays() {
         "export const a = 1;"
     );
 }
+
+#[test]
+fn an_element_that_is_written_to_is_not_read_with_at() {
+    let source = "export function a(x: number[], y: number[]) {
+  x[x.length - 1]! += 1;
+  (x[x.length - 1] as number) = 2;
+  [x[x.length - 1]] = y;
+  for (x[x.length - 1] of y) y.push(1);
+}
+";
+    assert_eq!(fixed_by("unicorn/prefer-at", "a.ts", source), source);
+}
