@@ -234,6 +234,10 @@ struct Walk<'a> {
     rooted: Option<&'a Path>,
 }
 
+fn is_special(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|about| !about.is_file() && !about.is_dir())
+}
+
 fn refusal(error: &anyhow::Error) -> Option<std::io::Error> {
     let mut causes = error.chain().filter_map(|cause| cause.downcast_ref());
     causes.find_map(rasp_write::refusal)
@@ -337,6 +341,7 @@ impl ParallelVisitor for Visitor<'_, '_> {
                     return self.enter(&entry);
                 }
             }
+            Some(kind) if entry.depth() > 0 && !kind.is_file() && is_special(entry.path()) => {}
             Some(_) => self.keep(entry),
             None => {}
         }

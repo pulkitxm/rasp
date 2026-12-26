@@ -338,6 +338,7 @@ fn walk(root: &Path, excluded: &globset::GlobSet) -> Vec<(PathBuf, String)> {
                 }
             };
             if entry.file_type().is_some_and(|t| !t.is_dir())
+                && !crate::engine::is_special(&entry)
                 && entry.file_name() != super::split::ORDER_FILE
             {
                 let path = entry.into_path();

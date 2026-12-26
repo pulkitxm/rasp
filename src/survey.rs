@@ -229,6 +229,7 @@ struct Visitor<'a> {
 impl ignore::ParallelVisitor for Visitor<'_> {
     fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
         match entry {
+            Ok(entry) if engine::is_special(&entry) => {}
             Ok(entry) => {
                 if let Some(error) = entry
                     .error()

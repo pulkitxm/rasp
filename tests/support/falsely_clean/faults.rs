@@ -52,6 +52,49 @@ fn a_skipped_file_is_named_when_nothing_else_is_wrong() {
 }
 
 #[test]
+fn a_named_pipe_holds_no_command_up() {
+    let project = project(&[
+        (
+            "package.json",
+            b"{ \"name\": \"web\", \"main\": \"index.js\" }\n",
+        ),
+        ("index.js", b"console.log(1);\n"),
+        (
+            "pyproject.toml",
+            b"[project]\nname = \"app\"\nversion = \"1\"\n",
+        ),
+        ("main.py", b"print(1)\n"),
+        ("locales/en.json", b"{ \"title\": \"Title\" }\n"),
+        (
+            "rasp.toml",
+            b"[[schema.mappings]]\nfiles = [\"services/*\"]\nschema = \"schema.json\"\n",
+        ),
+        ("schema.json", b"{ \"type\": \"object\" }\n"),
+    ]);
+    for name in [
+        "extra.js",
+        "extra.py",
+        "locales/de.json",
+        "services/first.json",
+    ] {
+        pipe(&project, name);
+    }
+    for args in [
+        ["deadcode"].as_slice(),
+        &["i18n", "check"],
+        &["schema", "validate"],
+    ] {
+        assert_ne!(
+            rasp(&project, args).code,
+            Some(crate::run::STUCK_CODE),
+            "{args:?}"
+        );
+    }
+    let named = rasp(&project, &["schema", "validate", "services/first.json"]);
+    assert_refused(&named, "services/first.json");
+}
+
+#[test]
 fn the_static_audit_names_a_page_that_it_cannot_read() {
     let project = project(&[("rasp.toml", b"[audit.web]\ndir = \"dist\"\n")]);
     pipe(&project, "dist/pipe.html");

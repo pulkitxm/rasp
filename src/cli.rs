@@ -1520,7 +1520,7 @@ fn refuse_missing(given: &[PathBuf], cwd: &Path, left_to_oxlint: bool) -> Result
     Ok(())
 }
 
-fn refuse_special(paths: &[PathBuf]) -> Result<()> {
+pub(crate) fn refuse_special(paths: &[PathBuf]) -> Result<()> {
     for path in paths {
         if std::fs::metadata(path).is_ok_and(|meta| !meta.is_file() && !meta.is_dir())
             && !engine::is_stream(path)
