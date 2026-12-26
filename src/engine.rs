@@ -1212,7 +1212,7 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
     {
         return rel.to_owned();
     }
-    let rel = below(root, path).unwrap_or(path);
+    let rel = below(root, path).unwrap_or_else(|| dunce::simplified(path));
     let text = rel.to_string_lossy();
     if std::path::MAIN_SEPARATOR == '/' {
         text.into_owned()

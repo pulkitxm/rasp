@@ -193,6 +193,30 @@ fn a_patch_keeps_the_backslashes_of_the_code() {
 }
 
 #[test]
+fn a_project_outside_the_working_folder_is_named_like_a_user_writes_it() {
+    let here = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for folder in [here.path(), root] {
+        std::fs::create_dir_all(folder.join(".git")).unwrap();
+    }
+    write(root, "src/shop.ts", "x=1 \ndebugger;\n");
+    write(root, "src/shop.sh", "echo $1 \n");
+    let folder = dunce::canonicalize(root).unwrap();
+    let file = format!("{}/src/shop.ts", folder.display()).replace('\\', "/");
+    for arguments in [
+        &["fmt", "-l"][..],
+        &["lint", "--output-format", "concise"],
+        &["check", "--format", "compact"],
+    ] {
+        let named = [arguments, &[root.to_str().unwrap()]].concat();
+        let text = output(here.path(), &named);
+        assert!(text.contains(&file), "{arguments:?}: {text}");
+        assert!(!text.contains("//?/"), "{arguments:?}: {text}");
+    }
+}
+
+#[test]
 fn a_path_named_in_another_case_keeps_its_exclusions() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
