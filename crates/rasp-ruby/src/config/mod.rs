@@ -199,6 +199,10 @@ impl CopConfig {
         self.get(key).map(Value::strings).unwrap_or_default()
     }
 
+    pub fn includes(&self, key: &str, text: &str) -> bool {
+        self.get(key).is_some_and(|value| value.includes(text))
+    }
+
     pub fn map(&self, key: &str) -> Option<&Map> {
         self.get(key)?.as_map()
     }

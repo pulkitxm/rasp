@@ -1096,6 +1096,20 @@ fn the_paths_of_a_cop_count_from_the_folder_of_a_project_below() {
     assert_eq!(project.read("part/lib/other.rb"), long);
 }
 
+#[test]
+fn a_list_of_names_that_is_written_as_one_text_allows_each_name_in_it() {
+    let config = format!(
+        "{PLAIN}  DisabledByDefault: true\nNaming/MethodParameterName:\n  AllowedNames: e, ip\n"
+    );
+    let project = Project::new(&[
+        (".rubocop.yml", &config),
+        ("a.rb", "def a(e, ip, xy)\n  e || ip || xy\nend\n"),
+    ]);
+    let output = project.rasp(&JSON);
+    let rule = "rubocop/Naming/MethodParameterName";
+    assert_eq!(count(&output, rule), 1, "{}", shown(&output));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_script_that_cannot_be_executed_is_reported_in_every_folder() {
