@@ -1164,7 +1164,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place, rules: Rules<'_>) -> Vec<No
             Leaf(":") if is_one_of(next, &[",", ">", "=", "where"]) || is_group(next, "{") => {}
             Leaf("where")
                 if next.is_none() || is_one_of(next, &[";", "="]) || is_group(next, "{") => {}
-            Leaf(">") if out.last() == Some(&Leaf("<")) => {
+            Leaf(">") if out.last() == Some(&Leaf("<")) && !is_call => {
                 let _ = out.pop();
                 opened = opened.saturating_sub(1);
                 if out.last() == Some(&Leaf("for")) {
@@ -1888,6 +1888,7 @@ mod tests {
             ("fn f() { a <= b }", "fn f() { a < = b }"),
             ("fn f() { a(b[0]) }", "fn f() { a(b[0)] }"),
             ("m!(a, {b});", "m!(a {b});"),
+            ("m!(F<>);", "m!(F);"),
             ("#[a(b:)] fn f() {}", "#[a(b)] fn f() {}"),
             ("fn f() { a::<b>((c, d)) }", "fn f() { a::<b>(c, d) }"),
             ("fn f() { a::<b>(()) }", "fn f() { a::<b>() }"),
