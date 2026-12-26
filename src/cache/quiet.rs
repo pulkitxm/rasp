@@ -120,7 +120,9 @@ impl Quiet {
     pub(crate) fn held_since(&self, later: &mut Later) -> bool {
         self.folders.iter().all(|(folder, known)| {
             let names = known.names.iter();
-            names.map(|name| folder.join(name)).all(|path| later.held(&path))
+            names
+                .map(|name| folder.join(name))
+                .all(|path| later.held(&path))
         })
     }
 
@@ -161,13 +163,20 @@ impl Later {
         std::path::absolute(path).is_ok_and(|path| self.look(&path, 0))
     }
 
+    pub(crate) fn holds_the_same_names(&mut self, folder: &Path) -> bool {
+        self.held(folder)
+            && (is_shared(folder)
+                || std::fs::canonicalize(folder)
+                    .is_ok_and(|folder| !was_after(mark(&folder), self.since)))
+    }
+
     fn look(&mut self, path: &Path, links: usize) -> bool {
         if let Some(held) = self.known.get(path) {
             return *held;
         }
-        let held = path
-            .parent()
-            .is_none_or(|folder| self.look(folder, links) && self.looks_the_same(path, folder, links));
+        let held = path.parent().is_none_or(|folder| {
+            self.look(folder, links) && self.looks_the_same(path, folder, links)
+        });
         _ = self.known.insert(path.to_path_buf(), held);
         held
     }

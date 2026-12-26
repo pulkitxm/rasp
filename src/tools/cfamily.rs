@@ -21,7 +21,7 @@ use super::tidy_sources::{
 };
 use super::tool_key::Key;
 use super::{FileFailure, Found, run_bounded, run_tool};
-use crate::cache::{Lookup, ResultCache};
+use crate::cache::{Later, Lookup, ResultCache};
 use crate::child::Stopped;
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -226,10 +226,11 @@ pub(crate) fn lint(
     let database = compile_commands(root, options)?;
     let flags = flags_file(root);
     let given = Given::read(root, files, database.as_deref(), &flags);
-    let results = if cache {
+    let since = Later::from_now();
+    let opened = if cache {
         open_cache(root, files, database.as_deref(), &(&base, &flags), &given)
     } else {
-        ResultCache::off()
+        None
     };
     let tidy = Tidy {
         root,
@@ -237,15 +238,15 @@ pub(crate) fn lint(
         given,
         flags,
         database: Database::new(database),
-        watching: results.enabled(),
+        watching: opened.is_some(),
         searching: files.len() <= SEARCHED,
         views: Utf8Views::default(),
         includers: Includers::default(),
         whole: Mutex::default(),
     };
     let merged = Merged::default();
-    let failures = if results.enabled() {
-        lint_cached(&tidy, files, &results, &merged)?
+    let failures = if let Some((results, inputs)) = opened {
+        lint_cached(&tidy, files, (&results, &inputs, since), &merged)?
     } else {
         let mut all: Vec<(usize, &PathBuf)> = files.iter().enumerate().collect();
         all.sort_by_cached_key(|(_, file)| largest_first(file));
@@ -293,7 +294,7 @@ fn open_cache(
     database: Option<&Path>,
     settings: &(&Vec<String>, &Vec<String>),
     given: &Given,
-) -> ResultCache {
+) -> Option<(ResultCache, Inputs)> {
     let mut key = Key::new(format!(
         "{settings:?}{database:?}{DEFAULT_CHECKS}{:?}",
         sysroot()
@@ -304,7 +305,7 @@ fn open_cache(
             .ancestors(files, &[".clang-tidy", "_clang-tidy", FLAGS])
             .is_none()
     {
-        return ResultCache::off();
+        return None;
     }
     key.env(&[
         "CPATH",
@@ -319,10 +320,25 @@ fn open_cache(
             key.files([above.join(DATABASE), above.join(FLAGS)]);
         }
     }
-    key.finish("lint-clang-tidy", |_, _| false)
-        .map_or_else(ResultCache::off, |namespace| {
-            ResultCache::open(root, "lint-clang-tidy", namespace)
-        })
+    let namespace = key.finish(CACHE, |_, _| false)?;
+    let results = ResultCache::open(root, CACHE, namespace);
+    results
+        .enabled()
+        .then_some((results, Inputs { key, namespace }))
+}
+
+const CACHE: &str = "lint-clang-tidy";
+
+struct Inputs {
+    key: Key,
+    namespace: u128,
+}
+
+impl Inputs {
+    fn are_the_same(&self) -> bool {
+        self.key.has_the_same_tools()
+            && self.key.finish(CACHE, |_, _| false) == Some(self.namespace)
+    }
 }
 
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
@@ -406,6 +422,20 @@ impl Watched {
         Some(watched)
     }
 
+    fn held(&self, later: &mut Later) -> bool {
+        self.deps.iter().all(|dep| later.held(dep))
+            && self.run_in.iter().all(|folder| later.held(folder))
+            && self.bases.iter().all(|base| {
+                let mut inner = self.inner.iter().map(|inner| base.join(inner));
+                (!base.is_dir() && later.held(base) || later.holds_the_same_names(base))
+                    && inner.all(|folder| !folder.is_dir() || later.holds_the_same_names(&folder))
+                    && self
+                        .missing
+                        .iter()
+                        .all(|missing| later.held(&base.join(missing)))
+            })
+    }
+
     fn join(self, other: Self) -> Self {
         let mut all = self;
         all.deps.extend(other.deps);
@@ -461,7 +491,7 @@ struct Cached {
 fn lint_cached(
     tidy: &Tidy<'_>,
     files: &[PathBuf],
-    results: &ResultCache,
+    (results, inputs, mut later): (&ResultCache, &Inputs, Later),
     merged: &Merged,
 ) -> Result<Vec<Option<FileFailure>>> {
     let root = tidy.root;
@@ -502,6 +532,8 @@ fn lint_cached(
         }
     }
     misses.sort_by_cached_key(|(_, rel, _)| largest_first(&root.join(rel)));
+    let quiet = (!misses.is_empty()).then(|| inputs.key.quiet(files));
+    let fresh = Mutex::new(Vec::new());
     let failures = bounded(misses, |(at, rel, pending)| {
         let run = tidy.check(&rel)?;
         let failure = run.file_failure(&rel);
@@ -512,8 +544,8 @@ fn lint_cached(
         let found = match (pending, run.watched) {
             (Some(pending), Some(watched)) => {
                 let cached = Cached {
-                    digest: stamps.digest(&watched),
-                    found: run.found,
+                    digest: String::new(),
+                    found: run.found.clone(),
                     watched,
                     tree: (run.includers.is_some() || run.cpp.is_some() || !run.reach.is_empty())
                         .then(|| tidy.includers.tree(root).to_owned()),
@@ -524,14 +556,33 @@ fn lint_cached(
                     twin: twin(&root.join(&rel)),
                     incomplete: run.failure,
                 };
-                results.store(pending, &cached);
-                cached.found
+                fresh.lock().unwrap_or_else(PoisonError::into_inner).push((
+                    root.join(&rel),
+                    pending,
+                    cached,
+                ));
+                run.found
             }
             _ => run.found,
         };
         merged.add(at, found);
         Ok(failure)
     })?;
+    if quiet.is_some_and(|mut quiet| quiet.held()) && inputs.are_the_same() {
+        let fresh = fresh.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let same_tree = fresh.iter().all(|(.., cached)| cached.tree.is_none())
+            || tidy.includers.held(root, &mut later);
+        for (file, pending, mut cached) in fresh {
+            if pending.still_holds(&file)
+                && cached.twin == twin(&file)
+                && cached.watched.held(&mut later)
+                && (cached.tree.is_none() || same_tree)
+            {
+                cached.digest = stamps.digest(&cached.watched);
+                results.store(pending, &cached);
+            }
+        }
+    }
     drop(results.save());
     known.extend(failures);
     Ok(known)

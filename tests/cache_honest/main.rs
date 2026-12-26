@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+mod clang_tidy;
 mod formatters;
 mod linters;
 mod stage;

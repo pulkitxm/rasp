@@ -179,11 +179,7 @@ impl Caches {
         let Some((group, key)) = self.get(tool, path).zip(entry(tool, path, rel)) else {
             return Cached::Miss(None);
         };
-        group.found(
-            group
-                .results
-                .lookup_covering(path, &key, &Settled::covers),
-        )
+        group.found(group.results.lookup_covering(path, &key, &Settled::covers))
     }
 
     pub(super) fn lookup_text(
@@ -423,18 +419,33 @@ mod tests {
         let mut cases = vec![(
             Formatter::Rustfmt,
             "a.rs",
-            ["rustfmt.toml", "../.rustfmt.toml", "Cargo.toml", "rust-toolchain"],
+            [
+                "rustfmt.toml",
+                "../.rustfmt.toml",
+                "Cargo.toml",
+                "rust-toolchain",
+            ],
         )];
         cases.push((
             Formatter::ClangFormat,
             "a.c",
-            [".clang-format", "../_clang-format", "../.clang-format", ".clang-format-ignore"],
+            [
+                ".clang-format",
+                "../_clang-format",
+                "../.clang-format",
+                ".clang-format-ignore",
+            ],
         ));
         #[cfg(feature = "php")]
         cases.push((
             Formatter::Mago,
             "a.php",
-            ["mago.toml", "../mago.toml", "composer.json", "../composer.json"],
+            [
+                "mago.toml",
+                "../mago.toml",
+                "composer.json",
+                "../composer.json",
+            ],
         ));
         for (formatter, file, configs) in cases {
             assert!(is_stored(formatter, file, &|_| {}), "{file}");

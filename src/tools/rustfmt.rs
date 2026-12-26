@@ -471,7 +471,11 @@ pub(crate) fn places(files: &[PathBuf]) -> BTreeSet<PathBuf> {
             let names = CONFIG.iter().chain(TOOLCHAIN).chain(MANIFEST);
             names.map(|name| dir.join(name))
         })
-        .chain(user_dirs().iter().flat_map(|dir| CONFIG.iter().map(|name| dir.join(name))))
+        .chain(
+            user_dirs()
+                .iter()
+                .flat_map(|dir| CONFIG.iter().map(|name| dir.join(name))),
+        )
         .chain(Rustup::places())
         .collect();
     places.extend(project.tables.borrow().keys().cloned());
