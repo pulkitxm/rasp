@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use regex::Regex;
 
 static HEADER: LazyLock<Option<Regex>> = LazyLock::new(|| {
@@ -93,6 +95,9 @@ static CERTIFICATE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
     .ok()
 });
+static ENCODED: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(&format!("{ENCODED_START}[A-Za-z0-9+/]{{60,}}={{0,2}}")).ok());
+pub(super) const ENCODED_START: &str = "LS0tLS1CRUdJTi";
 const HEADER_NAME: &str = "PRIVATE KEY";
 const FENCE: &str = "-----";
 const END: &str = "END";
@@ -375,6 +380,25 @@ pub(super) fn to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {
         .filter(|block| block.body.contains(is_key_char))
         .map(|block| block.header.start..block.end())
         .chain(keys_to_hide(text))
+        .chain(encoded_with(text, |plain| plain.contains(HEADER_NAME)))
+}
+
+pub(super) fn find_encoded(text: &str) -> impl Iterator<Item = Range<usize>> {
+    encoded_with(text, |plain| !find(plain).is_empty())
+}
+
+fn encoded_with(text: &str, holds: fn(&str) -> bool) -> impl Iterator<Item = Range<usize>> {
+    let runs = text.contains(ENCODED_START).then_some(ENCODED.as_ref());
+    let runs = runs.flatten().into_iter();
+    runs.flat_map(move |run| run.find_iter(text))
+        .filter(move |run| {
+            let run = run.as_str().trim_end_matches('=');
+            let whole = run.get(..run.len() - run.len() % 4).unwrap_or(run);
+            STANDARD
+                .decode(whole)
+                .is_ok_and(|plain| holds(&String::from_utf8_lossy(&plain)))
+        })
+        .map(|run| run.range())
 }
 
 fn keys_to_hide(text: &str) -> impl Iterator<Item = Range<usize>> {

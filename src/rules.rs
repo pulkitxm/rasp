@@ -753,6 +753,7 @@ const SECRET_LITERALS: &[&str] = &[
     "AIza",
     "npm_",
     "PRIVATE KEY",
+    private_key::ENCODED_START,
 ];
 
 const EXAMPLES: &[&str] = &[
@@ -799,6 +800,7 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     out.extend(
         private_key::find(ctx.text)
             .into_iter()
+            .chain(private_key::find_encoded(ctx.text))
             .map(|key| Finding::new(key.start, key.end, "possible private key committed")),
     );
 }
