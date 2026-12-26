@@ -21,7 +21,6 @@ use crate::style::{self, Style};
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
-const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
 const STDIN_HOOKS: &[&str] = &["pre-push", "post-rewrite", "reference-transaction"];
 const STAGED_HOOKS: &[&str] = &[
     "pre-commit",
@@ -29,6 +28,10 @@ const STAGED_HOOKS: &[&str] = &[
     "prepare-commit-msg",
     "commit-msg",
 ];
+
+fn is_zero(sha: &str) -> bool {
+    sha.bytes().all(|byte| byte == b'0')
+}
 
 #[derive(Debug)]
 pub(crate) struct Options {
@@ -169,10 +172,10 @@ impl Context<'_> {
                 continue;
             };
             any = true;
-            if *local == ZERO_SHA {
+            if is_zero(local) {
                 continue;
             }
-            if *remote != ZERO_SHA && git::succeeds(self.top, &["cat-file", "-e", remote]) {
+            if !is_zero(remote) && git::succeeds(self.top, &["cat-file", "-e", remote]) {
                 files.extend(git::names(
                     self.top,
                     &["diff", "--name-only", "-z", remote, local, "--"],
@@ -204,7 +207,7 @@ impl Context<'_> {
             .lines()
             .filter_map(|line| line.split_whitespace().nth(1))
             .peekable();
-        pushed.peek().is_some() && pushed.all(|local| local == ZERO_SHA)
+        pushed.peek().is_some() && pushed.all(is_zero)
     }
 
     fn natural(&self, lists: &mut Lists) -> Result<Vec<PathBuf>> {
@@ -220,7 +223,7 @@ impl Context<'_> {
         } else if self.hook == "post-checkout" {
             match self.args {
                 [previous, next, flag, ..] if flag == "1" && previous != next => {
-                    if previous == ZERO_SHA {
+                    if is_zero(previous) {
                         self.all(lists)?
                     } else {
                         let changed = git::names(

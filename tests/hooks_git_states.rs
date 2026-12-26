@@ -255,3 +255,21 @@ fn a_linked_worktree_of_a_folder_that_is_not_unicode_leaves_no_folder() {
     names.sort_unstable();
     assert_eq!(names, [odd, std::ffi::OsStr::new("linked")]);
 }
+
+#[test]
+fn a_repository_with_long_object_names_can_delete_a_branch() {
+    let room = tempfile::tempdir().unwrap();
+    let there = room.path().join("there.git");
+    let sha256 = "--object-format=sha256";
+    start(&there, &["--bare", sha256]);
+    let config = "[[hooks.pre-push.commands]]\nrun = 'echo files: {push_files}'\n";
+    let project = project_with(config, &[sha256]);
+    let there = there.to_string_lossy().replace('\\', "/");
+    drop(project.git(&["remote", "add", "origin", &there]));
+    let pushed = run(project.path(), "git", &["push", "origin", "HEAD:x"]);
+    let said = passes(&pushed);
+    assert!(said.contains("files: rasp.toml"), "{said}");
+    let deleted = run(project.path(), "git", &["push", "origin", ":x"]);
+    let said = passes(&deleted);
+    assert!(said.contains("no matching files"), "{said}");
+}
