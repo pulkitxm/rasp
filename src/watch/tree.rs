@@ -146,15 +146,25 @@ pub(super) struct Delta {
     pub(super) changed: BTreeSet<PathBuf>,
     pub(super) created: BTreeSet<PathBuf>,
     pub(super) removed: BTreeSet<PathBuf>,
+    pub(super) unseen: BTreeSet<PathBuf>,
 }
 
 impl Delta {
     pub(super) fn is_empty(&self) -> bool {
+        self.unseen.is_empty() && self.is_only_unseen()
+    }
+
+    pub(super) fn is_only_unseen(&self) -> bool {
         self.changed.is_empty() && self.created.is_empty() && self.removed.is_empty()
     }
 
     pub(super) fn present(&self) -> BTreeSet<PathBuf> {
-        self.changed.union(&self.created).cloned().collect()
+        let written = self.changed.iter().chain(&self.created);
+        written.chain(&self.unseen).cloned().collect()
+    }
+
+    pub(super) fn may_have_come_or_gone(&self, path: &Path) -> bool {
+        !self.changed.contains(path) || self.unseen.contains(path)
     }
 
     pub(super) fn every(&self) -> impl Iterator<Item = &PathBuf> {
@@ -162,9 +172,11 @@ impl Delta {
             .iter()
             .chain(&self.created)
             .chain(&self.removed)
+            .chain(&self.unseen)
     }
 
     pub(super) fn merge(&mut self, later: Self) {
+        self.unseen.extend(later.unseen);
         for path in later.changed {
             if !self.created.contains(&path) {
                 _ = self.changed.insert(path);
@@ -200,7 +212,6 @@ pub(super) struct Tree {
     output_files: BTreeSet<PathBuf>,
     standard_output: Vec<Stamp>,
     just_left_out: Vec<PathBuf>,
-    written_again: BTreeSet<PathBuf>,
     folders: BTreeSet<PathBuf>,
     debouncer: Debouncer<Listening>,
     pub(super) python: Arc<PythonFiles>,
@@ -356,7 +367,6 @@ impl Tree {
             output_files: BTreeSet::new(),
             standard_output: standard_output(),
             just_left_out: Vec::new(),
-            written_again: BTreeSet::new(),
             folders: BTreeSet::new(),
             debouncer,
             python: Arc::default(),
@@ -584,8 +594,8 @@ impl Tree {
             match known {
                 None => _ = delta.created.insert(file),
                 Some(known) if known.holds_the_same(&now) => {
-                    if !Stamp::are_same(known.stamp, now.stamp) {
-                        _ = self.written_again.insert(file);
+                    if known.stamp != now.stamp {
+                        _ = delta.unseen.insert(file);
                     }
                 }
                 Some(_) => _ = delta.changed.insert(file),
@@ -644,10 +654,6 @@ impl Tree {
         })
     }
 
-    pub(super) fn written_again(&mut self) -> BTreeSet<PathBuf> {
-        std::mem::take(&mut self.written_again)
-    }
-
     pub(super) fn just_left_out(&mut self) -> Vec<PathBuf> {
         std::mem::take(&mut self.just_left_out)
     }
@@ -688,7 +694,11 @@ impl Tree {
                     _ = self.ignored.insert(path.clone(), now);
                     match known {
                         None => _ = delta.created.insert(path.clone()),
-                        Some(known) if known.holds_the_same(&now) => {}
+                        Some(known) if known.holds_the_same(&now) => {
+                            if known.stamp != now.stamp {
+                                _ = delta.unseen.insert(path.clone());
+                            }
+                        }
                         Some(_) => _ = delta.changed.insert(path.clone()),
                     }
                 }
@@ -710,12 +720,12 @@ impl Tree {
             let Look::Now(now) = look(&path, known, true) else {
                 continue;
             };
-            let changed = known.is_none_or(|known| known.content != now.content);
             _ = self.outside.insert(path.clone(), now);
-            if changed && known.is_some() {
-                _ = delta.changed.insert(path);
-            } else if changed {
-                _ = delta.created.insert(path);
+            match known {
+                None => _ = delta.created.insert(path),
+                Some(known) if known.content != now.content => _ = delta.changed.insert(path),
+                Some(known) if known.stamp != now.stamp => _ = delta.unseen.insert(path),
+                Some(_) => {}
             }
         }
     }
@@ -788,6 +798,7 @@ mod tests {
             changed: paths(changed),
             created: paths(created),
             removed: paths(removed),
+            ..Delta::default()
         }
     }
 

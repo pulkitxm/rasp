@@ -542,7 +542,7 @@ impl Search<'_> {
     }
 
     fn follow_sources(&mut self, delta: &Delta) {
-        let shape_changed = |path: &PathBuf| !delta.changed.contains(path);
+        let shape_changed = |path: &PathBuf| delta.may_have_come_or_gone(path);
         let mut units: BTreeSet<(PathBuf, usize)> = BTreeSet::new();
         let mut scripts = Vec::new();
         let whole = [
@@ -700,11 +700,12 @@ impl Search<'_> {
         let mut names = Vec::new();
         for path in delta.every().filter(|path| !is_exclude(path)) {
             let is_page = language(path) == Some(Language::Other(Linter::Lychee));
-            if delta.changed.contains(path) && !is_page {
+            let may_be_new = delta.may_have_come_or_gone(path);
+            if !may_be_new && !is_page {
                 continue;
             }
             names.extend(path.file_name().map(|n| n.to_string_lossy().into_owned()));
-            if !delta.changed.contains(path) {
+            if may_be_new {
                 names.extend(
                     path.ancestors()
                         .skip(1)
@@ -796,6 +797,7 @@ mod tests {
                 changed: paths(changed),
                 created: BTreeSet::new(),
                 removed: paths(removed),
+                ..Delta::default()
             };
             dependents(&self.root, &self.files, &delta)
         }

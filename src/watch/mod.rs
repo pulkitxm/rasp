@@ -663,9 +663,9 @@ impl<'a> Session<'a> {
         if is_revived {
             self.dead_links.clear();
         }
-        let is_awaited = !delta.is_empty() || !gone.is_empty() || is_revived;
-        let again = self.look_again_at(is_awaited);
-        if !is_awaited && again.is_empty() {
+        let is_awaited = !delta.is_only_unseen() || !gone.is_empty() || is_revived;
+        self.limit_looks_again(&mut delta, is_awaited);
+        if !is_awaited && delta.is_empty() {
             return Ok(());
         }
         if let Some(running) = &self.running {
@@ -689,11 +689,12 @@ impl<'a> Session<'a> {
         for name in &gone {
             self.findings.forget_file(name, &mut difference);
         }
-        let is_watched = |path: &PathBuf| self.tree.is_watched(path);
-        let saved = delta.present().into_iter().filter(is_watched).collect();
-        let foreign = self.foreign(&saved, &delta, &arrived);
-        delta.changed.extend(again);
-        let present: BTreeSet<PathBuf> = delta.present().into_iter().filter(is_watched).collect();
+        let present: BTreeSet<PathBuf> = delta
+            .present()
+            .into_iter()
+            .filter(|path| self.tree.is_watched(path))
+            .collect();
+        let foreign = self.foreign(&present, &delta, &arrived);
         if self.args.writes() && !foreign.is_empty() {
             let Some(failed) = self.write(&foreign, &mut delta) else {
                 return Ok(());
@@ -761,17 +762,15 @@ impl<'a> Session<'a> {
         }
     }
 
-    fn look_again_at(&mut self, something_changed: bool) -> BTreeSet<PathBuf> {
+    fn limit_looks_again(&mut self, delta: &mut Delta, something_changed: bool) {
         if something_changed {
             self.looks_again.clear();
         }
-        let mut again = self.tree.written_again();
-        again.retain(|path| {
+        delta.unseen.retain(|path| {
             let looks = self.looks_again.entry(path.clone()).or_default();
             *looks += 1;
             *looks <= MOST_LOOKS_AGAIN
         });
-        again
     }
 
     fn foreign(
@@ -785,7 +784,9 @@ impl<'a> Session<'a> {
             .iter()
             .filter(|path| {
                 delta.changed.contains(*path)
-                    || (self.tree.is_recent(path) && self.is_saved(path, arrived))
+                    || (delta.created.contains(*path)
+                        && self.tree.is_recent(path)
+                        && self.is_saved(path, arrived))
             })
             .filter(|path| {
                 let content = self.tree.content(path);

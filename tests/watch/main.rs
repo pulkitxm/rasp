@@ -1,6 +1,8 @@
 mod random;
 #[cfg(unix)]
 mod unix;
+#[cfg(unix)]
+mod unseen_states;
 mod watching;
 
 use std::time::Duration;
