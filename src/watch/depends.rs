@@ -139,7 +139,7 @@ fn governs(path: &Path) -> Option<Governs> {
             return other(Linter::ClangTidy);
         }
         "pom.xml" | "build.gradle" | "build.gradle.kts" => return other(Linter::Java),
-        ".tflint.hcl" | ".terraform.lock.hcl" => return other(Linter::Tflint),
+        ".tflint.hcl" | ".tflint.json" | ".terraform.lock.hcl" => return other(Linter::Tflint),
         "lychee.toml" | ".lycheeignore" => return other(Linter::Lychee),
         #[cfg(feature = "sql")]
         ".sqruff" | ".sqlfluff" | ".sqlfluffignore" | ".sqruffignore" => {
@@ -388,10 +388,6 @@ pub(super) fn is_made_by_a_linter(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == "Cargo.lock")
 }
 
-pub(super) fn is_fixed_in_place(path: &Path) -> bool {
-    extension_in(path, &["swift"])
-}
-
 pub(super) fn is_fixed_at_once(file: &Path) -> bool {
     language(file).is_some_and(is_built_in)
 }
@@ -448,6 +444,7 @@ pub(super) fn dependents(root: &Path, files: &[PathBuf], delta: &Delta) -> Depen
     for config in search.configs(delta) {
         search.follow_config(&config);
     }
+    search.follow_lists(delta);
     search.follow_sources(delta);
     #[cfg(feature = "sql")]
     search.follow_sql(delta);
@@ -531,6 +528,17 @@ impl Search<'_> {
             _ => reach,
         };
         self.add(|file, language| governs.holds(language) && file.starts_with(&folder));
+    }
+
+    fn follow_lists(&mut self, delta: &Delta) {
+        let names_files = |path: &PathBuf| {
+            let name = path.file_name().unwrap_or_default();
+            crate::keep::speaks_of_others(name.as_encoded_bytes())
+        };
+        if delta.every().any(names_files) {
+            self.found.check.extend(self.files.iter().cloned());
+            self.add(|_, _| true);
+        }
     }
 
     fn follow_sources(&mut self, delta: &Delta) {
@@ -815,6 +823,21 @@ mod tests {
         ]);
         assert_eq!(project.lint(&["api/ruff.toml"], &[]), ["api/a.py"]);
         assert_eq!(project.lint(&["api/a.py"], &[]), [""; 0]);
+    }
+
+    #[test]
+    fn every_config_of_tflint_is_followed() {
+        let project = project(&[
+            ("infra/main.tf", ""),
+            ("infra/a.md", ""),
+            ("other/main.tf", ""),
+        ]);
+        for name in [".tflint.hcl", ".tflint.json"] {
+            let config = format!("infra/{name}");
+            let linted = project.lint(&[&config], &[]);
+            assert!(linted.contains(&"infra/main.tf".to_owned()), "{linted:?}");
+            assert!(!linted.contains(&"infra/a.md".to_owned()), "{linted:?}");
+        }
     }
 
     #[test]

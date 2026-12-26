@@ -5,8 +5,10 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::Builder;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use ignore::WalkState;
 use nix::libc::{dev_t, ino_t, off_t};
 use nix::sys::stat::{FileStat, SFlag, lstat, stat};
 use nix::sys::time::TimeSpec;
@@ -21,6 +23,7 @@ const MOST_READ: u64 = 8 << 20;
 const SETTLE: Duration = Duration::from_millis(220);
 const MAX_ENTRIES: usize = 500_000;
 const MAX_THREADS: usize = 8;
+const MOST_WALKERS: usize = 12;
 const PER_THREAD: usize = 2_000;
 const PER_TURN: usize = 256;
 const BUILD_ATTEMPTS: usize = 4;
@@ -364,7 +367,7 @@ impl Tree {
         if own_rules {
             _ = builder.add_custom_ignore_filename(".raspignore");
         }
-        builder
+        _ = builder
             .hidden(false)
             .ignore(own_rules)
             .git_ignore(true)
@@ -374,45 +377,49 @@ impl Tree {
             .require_git(false)
             .filter_entry(|entry| {
                 entry.file_name() != ".git" || !entry.file_type().is_some_and(|t| t.is_dir())
-            })
-            .build_parallel()
-            .run(|| {
-                Box::new(|entry| {
-                    let entry = match entry {
-                        Ok(entry) => entry,
-                        Err(error) => {
-                            fail(error.to_string());
-                            return ignore::WalkState::Quit;
-                        }
-                    };
-                    let Ok(rel) = entry.path().strip_prefix(top) else {
-                        fail(format!("{} is outside", entry.path().display()));
-                        return ignore::WalkState::Quit;
-                    };
-                    let path = if rel.as_os_str().is_empty() {
-                        base.to_path_buf()
-                    } else {
-                        base.join(rel)
-                    };
-                    let Some(file_type) = entry.file_type() else {
-                        return ignore::WalkState::Continue;
-                    };
-                    let Ok(mut tree) = tree.lock() else {
-                        return ignore::WalkState::Quit;
-                    };
-                    match kind(file_type) {
-                        b'd' => tree.dirs.push(path),
-                        b'f' => tree.files.push(path),
-                        _ => {}
-                    }
-                    if tree.files.len() + tree.dirs.len() > MAX_ENTRIES {
-                        drop(tree);
-                        fail(format!("more than {MAX_ENTRIES} files"));
-                        return ignore::WalkState::Quit;
-                    }
-                    ignore::WalkState::Continue
-                })
             });
+        let visit = |entry: Result<ignore::DirEntry, ignore::Error>| {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    fail(error.to_string());
+                    return WalkState::Quit;
+                }
+            };
+            let Ok(rel) = entry.path().strip_prefix(top) else {
+                fail(format!("{} is outside", entry.path().display()));
+                return WalkState::Quit;
+            };
+            let path = if rel.as_os_str().is_empty() {
+                base.to_path_buf()
+            } else {
+                base.join(rel)
+            };
+            let Some(file_type) = entry.file_type() else {
+                return WalkState::Continue;
+            };
+            let Ok(mut tree) = tree.lock() else {
+                return WalkState::Quit;
+            };
+            match kind(file_type) {
+                b'd' => tree.dirs.push(path),
+                b'f' => tree.files.push(path),
+                _ => {}
+            }
+            if tree.files.len() + tree.dirs.len() > MAX_ENTRIES {
+                drop(tree);
+                fail(format!("more than {MAX_ENTRIES} files"));
+                return WalkState::Quit;
+            }
+            WalkState::Continue
+        };
+        if rasp_write::can_start(MOST_WALKERS).is_ok() {
+            builder.build_parallel().run(|| Box::new(visit));
+        } else {
+            _ = builder
+                .build()
+                .find_map(|entry| matches!(visit(entry), WalkState::Quit).then_some(()));
+        }
         if let Some(reason) = failure.into_inner().unwrap_or_default() {
             return Err(Refusal::Never(reason));
         }
@@ -428,6 +435,7 @@ pub(super) struct World {
     version: u64,
     files: Vec<File>,
     dirs: Vec<Dir>,
+    apart: Vec<Dir>,
     links: Vec<Link>,
     rules: Vec<Rules>,
     indexes: Vec<Rules>,
@@ -462,6 +470,7 @@ impl World {
         let mut dirs = Vec::with_capacity(tree.dirs.len());
         let mut pruned = Vec::new();
         let mut links = Vec::new();
+        let mut apart = Vec::new();
         for path in &tree.dirs {
             let mut named = Vec::new();
             let mut git = false;
@@ -473,8 +482,16 @@ impl World {
                 if PROBED_FILES.iter().any(|known| name == *known) {
                     watched.push(path.join(name));
                 }
-                if IGNORE_FILES.iter().any(|known| name == *known) {
+                if IGNORE_FILES.iter().any(|known| name == *known)
+                    || crate::keep::speaks_of_others(name.as_bytes())
+                {
                     named.push(path.join(name));
+                }
+                if let Some((below, lists)) =
+                    crate::keep::often_ignored_in(here(path), name.as_bytes())
+                {
+                    apart.extend(Dir::read(&below, clock, &mut |_| {}));
+                    named.extend(lists);
                 }
             });
             let Some(dir) = dir else {
@@ -529,6 +546,7 @@ impl World {
             version,
             files,
             dirs,
+            apart,
             links,
             rules,
             indexes: indexes
@@ -566,7 +584,8 @@ impl World {
             .rules
             .iter_mut()
             .all(|rules| rules.sweep(clock, version))
-            && self.links.iter().all(Link::sweep);
+            && self.links.iter().all(Link::sweep)
+            && self.apart.iter_mut().all(|dir| dir.sweep(clock, version));
         if !still {
             return false;
         }
@@ -604,7 +623,9 @@ impl World {
         };
         std::thread::scope(|scope| {
             for _ in 1..threads {
-                drop(scope.spawn(run));
+                if Builder::new().spawn_scoped(scope, run).is_err() {
+                    break;
+                }
             }
             run();
         });
@@ -641,7 +662,10 @@ impl World {
     }
 
     pub(super) fn moved_since(&self, version: u64) -> bool {
-        self.dirs.iter().any(|dir| dir.moved > version)
+        self.dirs
+            .iter()
+            .chain(&self.apart)
+            .any(|dir| dir.moved > version)
             || self
                 .rules
                 .iter()

@@ -15,8 +15,10 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result};
 use clap::{ArgAction, Args, ValueEnum};
-use ignore::overrides::OverrideBuilder;
-use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState};
+use rasp_grep::ignore::overrides::OverrideBuilder;
+use rasp_grep::ignore::{
+    DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState,
+};
 
 use crate::config;
 use crate::style::Style;
@@ -218,7 +220,7 @@ impl Visitor<'_> {
             return;
         }
         let _ = self.found.inaccurate.entry(lang).or_default();
-        match std::fs::read(path) {
+        match rasp_write::once_a_file_is_free(|| std::fs::read(path)) {
             Ok(bytes) => {
                 let text = syntax::decode(bytes);
                 let report = Report {
@@ -241,10 +243,13 @@ impl Visitor<'_> {
 }
 
 impl ParallelVisitor for Visitor<'_> {
-    fn visit(&mut self, entry: std::result::Result<DirEntry, ignore::Error>) -> WalkState {
+    fn visit(
+        &mut self,
+        entry: std::result::Result<DirEntry, rasp_grep::ignore::Error>,
+    ) -> WalkState {
         match entry {
             Ok(entry) => self.visit_entry(&entry),
-            Err(error) => crate::skipped::walk_error(&error),
+            Err(error) => crate::skipped::walk_error(&reported(error)),
         }
         WalkState::Continue
     }
@@ -270,6 +275,34 @@ impl<'s> ParallelVisitorBuilder<'s> for Spawner<'s> {
             found: Found::default(),
             sink: self.sink,
         })
+    }
+}
+
+fn reported(error: rasp_grep::ignore::Error) -> ignore::Error {
+    use rasp_grep::ignore::Error;
+
+    let boxed = |error: Box<Error>| Box::new(reported(*error));
+    match error {
+        Error::Partial(errors) => {
+            ignore::Error::Partial(errors.into_iter().map(reported).collect())
+        }
+        Error::WithLineNumber { line, err } => ignore::Error::WithLineNumber {
+            line,
+            err: boxed(err),
+        },
+        Error::WithPath { path, err } => ignore::Error::WithPath {
+            path,
+            err: boxed(err),
+        },
+        Error::WithDepth { depth, err } => ignore::Error::WithDepth {
+            depth,
+            err: boxed(err),
+        },
+        Error::Loop { ancestor, child } => ignore::Error::Loop { ancestor, child },
+        Error::Io(error) => ignore::Error::Io(error),
+        Error::Glob { glob, err } => ignore::Error::Glob { glob, err },
+        Error::UnrecognizedFileType(name) => ignore::Error::UnrecognizedFileType(name),
+        Error::InvalidDefinition => ignore::Error::InvalidDefinition,
     }
 }
 

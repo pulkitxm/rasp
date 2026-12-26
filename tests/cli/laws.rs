@@ -25,7 +25,7 @@ const GENTLE: &str =
 
 fn markdown(extra: &str) -> String {
     format!(
-        "# Notes\n\nOne \u{2014} two.\nSay\u{200b} hi.\nT{}h word{extra}\n",
+        "# Notes\n\nOne \u{2014} two.\nSay\u{200b} hi.\nT{}h word is what we use{extra}\n",
         'e'
     )
 }

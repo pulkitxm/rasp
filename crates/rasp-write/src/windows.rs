@@ -4,7 +4,7 @@ use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::Path;
 use std::time::Duration;
 
-use tempfile::TempPath;
+use tempfile::{NamedTempFile, TempPath};
 use winapi_util::file::{Information, information};
 
 use crate::swap::Exchange;
@@ -60,11 +60,29 @@ pub(crate) struct Seen {
     found: Information,
 }
 
+pub(crate) type Identity = (u64, u64);
+
 impl Seen {
+    pub(crate) fn identity(&self) -> Identity {
+        (self.found.volume_serial_number(), self.found.file_index())
+    }
+
+    pub(crate) fn has_other_names(&self) -> bool {
+        self.found.number_of_links() > 1
+    }
+
     pub(crate) fn at(path: &Path) -> io::Result<Self> {
         let file = OpenOptions::new()
             .access_mode(READ_ATTRIBUTES)
             .custom_flags(OPEN_REPARSE_POINT | BACKUP_SEMANTICS)
+            .open(path)?;
+        Self::of(&file)
+    }
+
+    pub(crate) fn behind(path: &Path) -> io::Result<Self> {
+        let file = OpenOptions::new()
+            .access_mode(READ_ATTRIBUTES)
+            .custom_flags(BACKUP_SEMANTICS)
             .open(path)?;
         Self::of(&file)
     }
@@ -86,12 +104,17 @@ impl Seen {
     }
 
     pub(crate) fn same_file(&self, other: &Self) -> bool {
-        let place = |found: &Information| (found.volume_serial_number(), found.file_index());
-        place(&self.found) == place(&other.found) && self.same_rights(other)
+        self.identity() == other.identity() && self.same_rights(other)
     }
 
     pub(crate) fn same_state(&self, other: &Self) -> bool {
-        let state = |found: &Information| (found.file_size(), found.last_write_time());
+        let state = |found: &Information| {
+            (
+                found.file_size(),
+                found.last_write_time(),
+                found.number_of_links(),
+            )
+        };
         state(&self.found) == state(&other.found)
     }
 }
@@ -125,6 +148,14 @@ pub(crate) fn patient<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     insist(is_busy, act)
 }
 
+pub(crate) const fn within_limit(_: usize) -> io::Result<()> {
+    Ok(())
+}
+
+pub(crate) fn is_in_use(error: &io::Error) -> bool {
+    error.raw_os_error().is_some_and(is_busy)
+}
+
 pub(crate) fn hold(_: File) -> Option<File> {
     None
 }
@@ -135,6 +166,32 @@ pub(crate) fn open_alone(path: &Path) -> io::Result<File> {
     patient(|| {
         OpenOptions::new()
             .read(true)
+            .share_mode(SHARE_READ_AND_DELETE)
+            .open(path)
+    })
+}
+
+pub(crate) struct Rights;
+
+impl Rights {
+    pub(crate) fn of(_: &File, _: Seen) -> Self {
+        Self
+    }
+
+    pub(crate) fn try_on(&self, _: &Path, _: &NamedTempFile) -> io::Result<()> {
+        Ok(())
+    }
+
+    pub(crate) fn keep(&self, _: &File) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(crate) fn open_to_rewrite(path: &Path) -> io::Result<File> {
+    patient(|| {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
             .share_mode(SHARE_READ_AND_DELETE)
             .open(path)
     })

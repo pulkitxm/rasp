@@ -248,7 +248,7 @@ struct Known {
 }
 
 static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
-const MOST_KNOWN: usize = 64;
+const MOST_KNOWN: usize = 512;
 
 type Plain = Arc<OnceLock<Option<Arc<Setup>>>>;
 

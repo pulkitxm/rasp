@@ -5,10 +5,11 @@ use std::path::PathBuf;
 use anyhow::{Result, bail};
 use itertools::Itertools;
 
-use ruff_workspace::resolver::{ResolvedFile, RootProject, project_files_in_path};
+use ruff_workspace::resolver::{ResolvedFile, RootProject};
 use ruff_workspace::script::{ScriptSettingsError, script, should_read_script_metadata};
 
 use crate::args::ConfigArguments;
+use crate::discover::project_files_in_path;
 
 /// Print the user-facing configuration settings.
 pub(crate) fn show_settings(

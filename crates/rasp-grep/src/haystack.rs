@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use crate::ignore;
+
 #[derive(Clone, Debug)]
 pub(crate) struct HaystackBuilder {
     strip_dot_prefix: bool,

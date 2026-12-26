@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -16,8 +16,11 @@ use crate::child::{self, Finished};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::ToolFailure;
 use crate::python;
+use crate::skipped::Skipped;
+use crate::style::plural;
 
 const MOST_LINES_OF_AN_ERROR: usize = 3;
+const MOST_FILES_OF_A_NOTE: usize = 5;
 const GO_SCRATCH: &str = "GOTMPDIR";
 
 #[derive(Debug, Clone, Copy)]
@@ -32,6 +35,8 @@ pub(super) struct Answer {
     pub(super) covered: Covered,
     pub(super) found: Vec<Diagnostic>,
     pub(super) failed: Vec<Failure>,
+    pub(super) left_out: Vec<Failure>,
+    pub(super) not_reached: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Answer {
@@ -72,6 +77,8 @@ struct Report {
     diagnostics: Vec<Diagnostic>,
     #[serde(default)]
     failed: Vec<ToolFailure>,
+    #[serde(default)]
+    skipped: Vec<Skipped>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,6 +116,11 @@ fn said(stderr: &[u8]) -> Said {
             } else {
                 said.notes.push(note.to_owned());
             }
+        } else if let Some(left) = line
+            .strip_prefix("note: ")
+            .filter(|note| note.starts_with(crate::keep::NOT_CHANGED))
+        {
+            said.notes.push(left.to_owned());
         } else if let Some(error) = line
             .strip_prefix("rasp: ")
             .or_else(|| line.strip_prefix("error: "))
@@ -250,6 +262,8 @@ impl Runner<'_> {
             covered: covered.clone(),
             found,
             failed,
+            left_out: Vec::new(),
+            not_reached: BTreeMap::new(),
         };
         let failure = |message: String, certain: bool| Failure {
             message,
@@ -291,28 +305,40 @@ impl Runner<'_> {
             ));
             return Some(answer(Vec::new(), failed));
         };
+        let not_reached = not_reached(&report, self.root);
         failed.extend(
             report
                 .failed
                 .into_iter()
                 .map(|tool| failure(tool.message, true)),
         );
-        if failed.is_empty() && finished.status.code().is_none_or(|code| code > 1) {
+        let refused = said
+            .errors
+            .iter()
+            .any(|error| error.starts_with(crate::strict::REFUSED));
+        let left_out = left_out(&report.skipped, &failed, refused);
+        let is_told = failed.iter().chain(&left_out).any(|told| told.certain);
+        if !is_told && finished.status.code().is_none_or(|code| code > 1) {
             failed.push(failure(
                 broken(engine.name(), &finished, &said.errors),
                 true,
             ));
         }
-        Some(answer(report.diagnostics, failed))
+        Some(Answer {
+            left_out,
+            not_reached,
+            ..answer(report.diagnostics, failed)
+        })
     }
 
     pub(super) fn format(&self, files: &BTreeSet<PathBuf>) -> Option<Vec<Failure>> {
         let covered = covers(Target::Files(files), self.root);
-        let failure = |message: String| Failure {
+        let told = |message: String, certain: bool| Failure {
             message,
-            certain: true,
+            certain,
             files: covered.clone(),
         };
+        let failure = |message: String| told(message, true);
         let picked = self.picked(files)?;
         if picked.is_empty() {
             return Some(Vec::new());
@@ -326,13 +352,23 @@ impl Runner<'_> {
             Ok(finished) => {
                 let finished = finished?;
                 let said = said(&finished.stderr);
-                if finished.status.success() {
+                let left: Vec<Failure> = said
+                    .notes
+                    .into_iter()
+                    .filter(|note| note.starts_with(crate::keep::NOT_CHANGED))
+                    .map(|note| told(note, false))
+                    .collect();
+                let has_left = finished.status.code() == Some(1) && !left.is_empty();
+                let failed: Vec<Failure> = if finished.status.success() {
                     said.unread.into_iter().map(failure).collect()
-                } else if said.errors.is_empty() {
-                    vec![failure(broken("fmt", &finished, &[]))]
-                } else {
+                } else if !said.errors.is_empty() {
                     said.errors.into_iter().map(failure).collect()
-                }
+                } else if has_left {
+                    Vec::new()
+                } else {
+                    vec![failure(broken("fmt", &finished, &[]))]
+                };
+                failed.into_iter().chain(left).collect()
             }
         })
     }
@@ -362,6 +398,8 @@ impl Runner<'_> {
                     files: Covered::Everything,
                 })
                 .collect(),
+            left_out: Vec::new(),
+            not_reached: BTreeMap::new(),
         };
         let finished = match self.start(&args, &folder) {
             Ok(finished) => finished?,
@@ -379,6 +417,72 @@ impl Runner<'_> {
             ),
         })
     }
+}
+
+fn not_reached(report: &Report, root: &Path) -> BTreeMap<String, BTreeSet<String>> {
+    let broken = report
+        .diagnostics
+        .iter()
+        .filter(|found| {
+            found.severity == Severity::Error && crate::tools::stops_the_build(&found.rule)
+        })
+        .map(|found| &found.path);
+    let paths: BTreeSet<&String> = report
+        .skipped
+        .iter()
+        .filter(|file| crate::tools::waits_for_the_build(&file.reason))
+        .map(|file| &file.path)
+        .chain(broken)
+        .collect();
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(root.join(path)).ok()?;
+            let lines = text
+                .lines()
+                .map(|line| crate::rules::shown_line(line).trim().to_owned())
+                .collect();
+            Some((path.clone(), lines))
+        })
+        .collect()
+}
+
+fn left_out(skipped: &[Skipped], told: &[Failure], certain: bool) -> Vec<Failure> {
+    let mut reasons: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for file in skipped.iter().filter(|file| !file.by_design) {
+        let start = format!("skipped {}: ", file.path);
+        if !told.iter().any(|told| told.message.starts_with(&start)) {
+            reasons
+                .entry(crate::skipped::kind(&file.reason))
+                .or_default()
+                .push(&file.path);
+        }
+    }
+    reasons
+        .into_iter()
+        .map(|(reason, files)| {
+            let rest = files.len().saturating_sub(MOST_FILES_OF_A_NOTE);
+            let named = files
+                .iter()
+                .take(MOST_FILES_OF_A_NOTE)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let more = if rest == 0 {
+                String::new()
+            } else {
+                format!(" and {rest} more")
+            };
+            Failure {
+                message: format!(
+                    "{} not checked: {named}{more} ({reason})",
+                    plural(files.len(), "file")
+                ),
+                certain,
+                files: Covered::Files(files.into_iter().map(str::to_owned).collect()),
+            }
+        })
+        .collect()
 }
 
 fn diagnostic(unused: Unused) -> Diagnostic {

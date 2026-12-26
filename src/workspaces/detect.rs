@@ -211,7 +211,10 @@ fn js_member(root: &Path, path: &str, kind: Kind) -> Result<Option<Member>> {
         "optionalDependencies",
     ] {
         if let Some(map) = manifest.get(field).and_then(Json::as_object) {
-            deps.extend(map.keys().cloned());
+            for (key, wanted) in map {
+                deps.push(key.clone());
+                deps.extend(real_js_name(root, path, wanted));
+            }
         }
     }
     Ok(Some(Member {
@@ -220,6 +223,32 @@ fn js_member(root: &Path, path: &str, kind: Kind) -> Result<Option<Member>> {
         kind,
         deps,
     }))
+}
+
+fn real_js_name(root: &Path, path: &str, wanted: &Json) -> Option<String> {
+    let wanted = wanted.as_str()?;
+    let named = |folder: PathBuf| {
+        let manifest = json(&folder.join("package.json")).ok()??;
+        Some(manifest.get("name")?.as_str()?.to_owned())
+    };
+    let (protocol, target) = match wanted.split_once(':') {
+        Some(parts) => parts,
+        None if wanted.starts_with('.') => ("file", wanted),
+        None => return None,
+    };
+    let without_version = || {
+        let end = target.rfind('@').filter(|at| *at > 0);
+        end.and_then(|end| target.get(..end))
+    };
+    match protocol {
+        "file" | "link" | "portal" => named(root.join(path).join(target)),
+        "npm" => Some(without_version().unwrap_or(target).to_owned()),
+        "workspace" => without_version()
+            .map(str::to_owned)
+            .or_else(|| named(root.join(path).join(target)))
+            .or_else(|| named(root.join(target)).filter(|_| target.contains('/'))),
+        _ => None,
+    }
 }
 
 fn last_segment(path: &str) -> String {
@@ -290,7 +319,11 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
     Ok(())
 }
 
-fn cargo_deps(manifest: &toml::Table) -> Vec<String> {
+fn cargo_deps(manifest: &toml::Table, shared: Option<&toml::Value>) -> Vec<String> {
+    let renamed = |value: &toml::Value| {
+        let name = value.get("package").and_then(toml::Value::as_str);
+        name.map(str::to_owned)
+    };
     let mut deps = Vec::new();
     let mut tables: Vec<&toml::Table> = vec![manifest];
     if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
@@ -300,11 +333,14 @@ fn cargo_deps(manifest: &toml::Table) -> Vec<String> {
         for field in ["dependencies", "dev-dependencies", "build-dependencies"] {
             if let Some(map) = table.get(field).and_then(toml::Value::as_table) {
                 for (key, value) in map {
-                    let real = value
-                        .get("package")
-                        .and_then(toml::Value::as_str)
-                        .unwrap_or(key);
-                    deps.push(real.to_owned());
+                    let is_shared =
+                        value.get("workspace").and_then(toml::Value::as_bool) == Some(true);
+                    let source = if is_shared {
+                        shared.and_then(|shared| shared.get(key))
+                    } else {
+                        Some(value)
+                    };
+                    deps.push(source.and_then(renamed).unwrap_or_else(|| key.clone()));
                 }
             }
         }
@@ -353,7 +389,7 @@ fn cargo(root: &Path, found: &mut Found) -> Result<()> {
             path,
             name: name.to_owned(),
             kind: Kind::Cargo,
-            deps: cargo_deps(&member),
+            deps: cargo_deps(&member, workspace.get("dependencies")),
         });
     }
     drop(found.patterns.insert(Kind::Cargo, patterns));

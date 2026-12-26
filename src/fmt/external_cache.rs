@@ -173,7 +173,7 @@ fn namespace(
         }
         Formatter::Ktlint => {
             key.tool(&tools::kotlin::KTLINT)?;
-            key.binary(tools::kotlin::java()?)?;
+            key.java()?;
             key.ancestors(files, &[".editorconfig"])?;
             key.part(Some(project_formatter::identity(files, |path| {
                 format!("{:?}", project_formatter::kotlin_by_ktlint(path))
@@ -201,7 +201,7 @@ fn namespace(
             {
                 return None;
             }
-            tools::rubocop::format_identity(&mut key, root)?;
+            tools::rubocop::format_identity(&mut key, root, files)?;
             key.ancestors(files, RUBOCOP_FILES)?;
             key.files(tools::rubocop::gemspecs_above(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
@@ -210,6 +210,7 @@ fn namespace(
                 return None;
             }
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
+            return key.finish(&name(formatter), tools::rubocop::options_load_more);
         }
         Formatter::Dart => return Some(crate::cache::namespace(&name(formatter), &[])),
         #[cfg(feature = "sql")]

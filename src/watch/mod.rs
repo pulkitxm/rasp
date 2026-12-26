@@ -25,6 +25,8 @@ use clap::Args;
 use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch};
 
 pub(crate) use self::handover::{expand, read};
+#[cfg(unix)]
+pub(crate) use self::stop::answers;
 
 use self::findings::{Difference, Engine, Failure, Findings};
 use self::gate::Gate;
@@ -83,7 +85,7 @@ impl WatchArgs {
 
 enum Message {
     Disk(DebounceEventResult),
-    Fixed,
+    Fixed(Vec<Failure>),
     Done(Option<Outcome>),
     Stop,
 }
@@ -175,6 +177,7 @@ struct Session<'a> {
     again: Batch,
     again_at: Instant,
     echo: Echo,
+    untold: Vec<Failure>,
     gate: Arc<Gate>,
     last_run: Option<Instant>,
     screen: Screen,
@@ -191,9 +194,15 @@ pub(crate) fn run(args: &WatchArgs) -> Result<ExitCode> {
         let end = session.follow(&receive);
         let finished = session.is_finished();
         session.end_job(&receive);
+        for failure in std::mem::take(&mut session.untold) {
+            session.screen.say(&failure.message)?;
+        }
         match end? {
             End::Moved => {}
-            End::Stopped => return Ok(session.exit_code(finished)),
+            End::Stopped => {
+                crate::skipped::start_afresh();
+                return Ok(session.exit_code(finished));
+            }
         }
     }
 }
@@ -251,6 +260,7 @@ impl<'a> Session<'a> {
             again: Batch::default(),
             again_at: Instant::now(),
             echo: Echo::default(),
+            untold: Vec::new(),
             gate: Arc::default(),
             last_run: None,
             screen: Screen::new(),
@@ -277,7 +287,8 @@ impl<'a> Session<'a> {
             };
             match message {
                 Message::Stop => return Ok(End::Stopped),
-                Message::Fixed => {
+                Message::Fixed(failed) => {
+                    self.untold.extend(failed);
                     if let Some(running) = &mut self.running {
                         running.end_of_fixes();
                     }
@@ -794,7 +805,11 @@ impl<'a> Session<'a> {
                     writer.format(files)?;
                 }
                 failed.retain(Failure::must_be_told);
-                failed.extend(writer.failed);
+                for failure in writer.failed {
+                    if failed.iter().all(|told| told.message != failure.message) {
+                        failed.push(failure);
+                    }
+                }
                 Some(writer.untouched)
             },
         )?;
@@ -846,6 +861,7 @@ impl<'a> Session<'a> {
         let job = running.join();
         let nothing = outcome.answers.is_empty() && outcome.failed.is_empty();
         let mut difference = Difference::default();
+        difference.failures.append(&mut self.untold);
         difference.failures.extend(outcome.failed);
         self.apply(outcome.answers, &touched, &mut difference);
         if let Some(units) = &outcome.units {
@@ -875,8 +891,15 @@ impl<'a> Session<'a> {
         running.cancel();
         drop(running.join());
 
-        let left: Vec<Message> = self.waiting.drain(..).chain(receive.try_iter()).collect();
-        if left.iter().any(|message| matches!(message, Message::Stop)) {
+        let mut stops = false;
+        for message in self.waiting.drain(..).chain(receive.try_iter()) {
+            match message {
+                Message::Stop => stops = true,
+                Message::Fixed(failed) => self.untold.extend(failed),
+                Message::Disk(_) | Message::Done(_) => {}
+            }
+        }
+        if stops {
             drop(self.send.send(Message::Stop));
         }
     }
@@ -884,6 +907,7 @@ impl<'a> Session<'a> {
     fn is_finished(&self) -> bool {
         self.running.is_none()
             && self.pending.is_empty()
+            && self.untold.is_empty()
             && self.held.is_empty()
             && self.unwritten.is_empty()
             && self.again.is_empty()

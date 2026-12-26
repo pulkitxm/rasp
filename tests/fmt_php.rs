@@ -54,6 +54,47 @@ fn php_formats_without_the_mago_binary() {
 }
 
 #[test]
+fn php_stays_as_it_is_when_its_formatter_is_off() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a.php", MESSY);
+    write(dir.path(), "rasp.toml", "[fmt]\noff = [\"mago\"]\n");
+    for args in [&["fmt", "."][..], &["fmt", "--check", "--strict", "a.php"]] {
+        let output = rasp(dir.path(), args);
+        let shown = text(&output);
+        assert!(output.status.success(), "{args:?}: {shown}");
+        assert!(shown.contains("1 file skipped"), "{args:?}: {shown}");
+        assert_eq!(read(dir.path(), "a.php"), MESSY);
+    }
+}
+
+#[test]
+fn many_files_share_a_process() {
+    let dir = tempfile::tempdir().unwrap();
+    for at in 0..120 {
+        write(dir.path(), &format!("{at}.php"), MESSY);
+    }
+    let timings = tempfile::NamedTempFile::new().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--no-cache", "."])
+        .current_dir(dir.path())
+        .env("HOME", dir.path().join("home"))
+        .env("USERPROFILE", dir.path().join("home"))
+        .env("RASP_TIMINGS", timings.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    for at in 0..120 {
+        assert_eq!(read(dir.path(), &format!("{at}.php")), TIDY);
+    }
+    let runs = std::fs::read_to_string(timings.path())
+        .unwrap()
+        .lines()
+        .filter(|line| line.contains(r#""kind":"tool""#))
+        .count();
+    assert!((1..=60).contains(&runs), "{runs} processes");
+}
+
+#[test]
 fn a_changed_config_is_not_hidden_by_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -286,7 +327,9 @@ fn a_file_that_takes_too_long_costs_the_others_nothing() {
     }
     assert!(read(dir.path(), "f30-slow.php") == slow, "{shown}");
     assert!(
-        shown.contains("failed f30-slow.php  mago's formatter used more than 3s of processor time"),
+        shown.contains(
+            "failed f30-slow.php  mago's formatter used more than 3s of processor time; raise `[limits]`"
+        ),
         "{shown}"
     );
     let output = rasp(dir.path(), &["fmt", "--check", "."]);
@@ -460,6 +503,32 @@ fn piped_php_does_not_need_a_large_stack() {
 }
 
 #[test]
+fn piped_php_may_name_a_folder_that_does_not_exist() {
+    use std::io::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filepath", "new/deep/a.php"])
+        .current_dir(dir.path())
+        .env("HOME", dir.path())
+        .env("USERPROFILE", dir.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(MESSY.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), TIDY);
+}
+
+#[test]
 fn plain_calls_inside_each_other_are_formatted() {
     let source = format!("<?php\n$a={}1{};\n", "f(".repeat(200), ")".repeat(200));
     let dir = tempfile::tempdir().unwrap();
@@ -608,6 +677,12 @@ fn code_that_mago_reads_wrong_is_not_changed() {
         ("power.php", "<?php\n$a=$b instanceof $c ** $d;\n"),
         ("number.php", "<?php\n(1.5)->a();\n"),
         ("exit.php", "<?php\n(exit)(1);\n"),
+        ("isset.php", "<?php\n(isset($a))->b;\n"),
+        ("empty.php", "<?php\n((empty($a)))::B;\n"),
+        ("eval.php", "<?php\n(eval('return 1;'))('x');\n"),
+        ("function.php", "<?php\n$a=(eval('1'))(...);\n"),
+        ("method.php", "<?php\n$a=(eval('1'))->b(...);\n"),
+        ("static.php", "<?php\n$a=(eval('1'))::b(...);\n"),
     ];
     let dir = tempfile::tempdir().unwrap();
     write(

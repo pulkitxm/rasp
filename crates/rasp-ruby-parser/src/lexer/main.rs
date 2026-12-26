@@ -76,6 +76,7 @@ pub struct Lexer {
 
     pub(crate) version: u16,
     pub(crate) is_binary: bool,
+    pub(crate) heredocs_like_ruby: bool,
     leading_dots: Option<usize>,
     pub(crate) heredoc_newline: Option<(usize, usize)>,
 }

@@ -20,6 +20,7 @@ mod audit;
 mod cache;
 mod canonical;
 mod child;
+mod ci;
 mod cli;
 mod comments;
 mod config;
@@ -38,13 +39,20 @@ mod fmt;
 mod fmt_output;
 mod footer;
 mod github;
+mod glance;
+mod grammars;
 mod hooks;
 mod i18n;
+#[cfg(feature = "js")]
+mod js_tokens;
 mod jvm_package;
+mod keep;
+mod kept_spaces;
 mod lang;
 mod left_out;
 mod loc;
 mod lsp;
+mod markup;
 mod memory;
 mod migrate;
 mod output;
@@ -54,13 +62,16 @@ mod oxlint;
 #[path = "oxlint_lean.rs"]
 mod oxlint;
 mod pipeline;
+mod plain;
 mod process_tree;
 mod progress;
+mod prose;
 #[cfg(feature = "python")]
 mod python;
 #[cfg(not(feature = "python"))]
 #[path = "python_lean.rs"]
 mod python;
+mod quoting;
 mod ruff_capture;
 #[cfg(feature = "python")]
 mod ruff_excludes;
@@ -79,6 +90,7 @@ mod tools;
 mod watch;
 mod workspaces;
 mod write;
+mod yaml_quotes;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -92,6 +104,9 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    if let Some(code) = child::enter_own_session() {
+        return code;
+    }
     child::end_with_parent();
     if std::process::id() == 1 {
         child::watch_signals();
@@ -131,9 +146,12 @@ fn main() -> ExitCode {
             footer::finish();
             with_unread(finished.code, finished.gate)
         }
-        Err(error) if closed_stdout(&error) => write::name_unsaved(),
+        Err(error) if closed_stdout(&error) => {
+            let code = write::name_unsaved();
+            with_unread(code, true)
+        }
         Err(error) => {
-            let mut err = std::io::stderr().lock();
+            let mut err = rasp_write::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));
             drop(err);
             with_unread(ExitCode::from(2), true)
@@ -142,11 +160,12 @@ fn main() -> ExitCode {
 }
 
 fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
+    let code = keep::settle(&mut rasp_write::stderr().lock(), code);
     let unread = skipped::failures("rasp");
-    if unread.is_empty() {
+    if unread.is_empty() && !(gate && python::has_unread()) {
         return code;
     }
-    let mut err = std::io::stderr().lock();
+    let mut err = rasp_write::stderr().lock();
     for failure in &unread {
         drop(writeln!(
             err,

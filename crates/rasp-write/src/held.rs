@@ -2,6 +2,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
+use crate::free::once_a_file_is_free;
 use crate::turns::Turn;
 
 struct Held {
@@ -73,14 +74,14 @@ pub fn held(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    held(path).map_or_else(|| std::fs::read(path), Ok)
+    held(path).map_or_else(|| once_a_file_is_free(|| std::fs::read(path)), Ok)
 }
 
 pub fn read_to_string(path: &Path) -> io::Result<String> {
     match held(path) {
         Some(contents) => String::from_utf8(contents)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
-        None => std::fs::read_to_string(path),
+        None => once_a_file_is_free(|| std::fs::read_to_string(path)),
     }
 }
 
@@ -108,7 +109,7 @@ pub(crate) fn put(
         return Ok(());
     };
     let now = held.contents().clone();
-    if let Some((now, new)) = crate::onto(&turn, now, read, contents, merges)? {
+    if let Some((now, new)) = crate::join(&turn, now, read, contents, merges)? {
         turn.saved(read, &now, &new);
         held.keep(new.into_owned());
     }

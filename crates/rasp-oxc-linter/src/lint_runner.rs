@@ -6,13 +6,14 @@ use std::{
 
 use rustc_hash::FxHashMap;
 
-use oxc_diagnostics::{DiagnosticSender, DiagnosticService, OxcDiagnostic};
+use oxc_diagnostics::{DiagnosticSender, DiagnosticService};
 use oxc_span::SourceType;
 
+use crate::service::may_fix;
 use crate::{
     AllowWarnDeny, DisableDirectives, FixKind, Fixer, LintService, LintServiceOptions, Linter,
-    Message, OsFileSystem, RuleTimingStore, RuntimeFileSystem, TsGoLintState,
-    create_unused_directives_messages, suppression::DiffManager,
+    Message, OsFileSystem, RuleTimingStore, TsGoLintState, create_unused_directives_messages,
+    service::not_written, suppression::DiffManager,
 };
 
 /// Unified runner that orchestrates both regular (oxc) and type-aware (tsgolint) linting
@@ -76,6 +77,19 @@ impl DirectivesStore {
         tx_error: &DiagnosticSender,
     ) {
         let map = self.map.lock().expect("DirectivesStore mutex poisoned in report_unused");
+        let report = |path: &Path, source_text: &str, messages: Vec<Message>| {
+            if !messages.is_empty() {
+                let wrapped = DiagnosticService::wrap_diagnostics(
+                    cwd,
+                    path,
+                    source_text,
+                    messages.into_iter().map(Into::into).collect(),
+                );
+                tx_error.send(wrapped).expect("failed to send unused directive diagnostics");
+            }
+        };
+        let mut fixes = Vec::new();
+        let mut held = Vec::new();
         for (path, directives) in map.iter() {
             let mut messages = create_unused_directives_messages(directives, severity, None);
             if messages.is_empty() {
@@ -89,36 +103,35 @@ impl DirectivesStore {
                     severity,
                     Some((fix_kind, &source_text)),
                 );
+                let _ = may_fix(path, &source_text, &mut messages);
                 let source_type = SourceType::from_path(path)
                     .ok()
                     .map(|st| if st.is_javascript() { st.with_jsx(true) } else { st });
+                let unfixed = messages.clone();
                 let fix_result = Fixer::new(&source_text, messages, source_type).fix();
-                if fix_result.fixed
-                    && let Err(error) =
-                        OsFileSystem.write_file(path, &source_text, &fix_result.fixed_code)
-                {
-                    tx_error
-                        .send(vec![
-                            OxcDiagnostic::error(format!(
-                                "Failed to write file {} with error \"{error}\"",
-                                path.display()
-                            ))
-                            .into(),
-                        ])
-                        .expect("failed to send unused directive diagnostics");
+                if fix_result.fixed {
+                    let fixed_code = fix_result.fixed_code.as_ref();
+                    fixes.push(rasp_write::Fix::new(path, source_text.as_str(), fixed_code));
+                    held.push((unfixed, fix_result.messages));
+                    continue;
                 }
                 messages = fix_result.messages;
             }
-
-            if !messages.is_empty() {
-                let wrapped = DiagnosticService::wrap_diagnostics(
-                    cwd,
-                    path.clone(),
-                    &source_text,
-                    messages.into_iter().map(Into::into).collect(),
-                );
-                tx_error.send(wrapped).expect("failed to send unused directive diagnostics");
-            }
+            report(path, &source_text, messages);
+        }
+        let checked = map.keys().map(PathBuf::as_path);
+        let written = rasp_write::update_all(&fixes, checked);
+        for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
+            let messages = match written {
+                Ok(()) => left,
+                Err(error) => {
+                    tx_error
+                        .send(vec![not_written(&fix.path, &error)])
+                        .expect("failed to send unused directive diagnostics");
+                    unfixed
+                }
+            };
+            report(&fix.path, &String::from_utf8_lossy(&fix.read), messages);
         }
     }
 

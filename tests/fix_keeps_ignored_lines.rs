@@ -30,12 +30,12 @@ fn check_fix_keeps_lines_with_an_ignore_comment() {
         "check",
         &[(
             "a.txt",
-            "a   rasp-ignore trailing-whitespace  \nrasp-ignore-next-line\nb  \nc  \n",
+            "a rasp-ignore trailing-whitespace  \nrasp-ignore-next-line\nb  \nc  \n",
         )],
     );
     assert_eq!(
         read(dir.path(), "a.txt"),
-        "a   rasp-ignore trailing-whitespace  \nrasp-ignore-next-line\nb  \nc\n"
+        "a rasp-ignore trailing-whitespace  \nrasp-ignore-next-line\nb  \nc\n"
     );
 }
 
@@ -61,11 +61,14 @@ fn check_fix_keeps_a_custom_match_with_an_ignore_comment() {
 fn spell_fix_keeps_lines_with_an_ignore_comment() {
     let dir = fix(
         "spell",
-        &[("a.txt", "t\u{65}h cat # rasp-ignore typos\nt\u{65}h dog\n")],
+        &[(
+            "a.md",
+            "This is t\u{65}h cat that sat on the mat. <!-- rasp-ignore typos -->\n\nThis is t\u{65}h dog that sat on the mat.\n",
+        )],
     );
     assert_eq!(
-        read(dir.path(), "a.txt"),
-        "t\u{65}h cat # rasp-ignore typos\nthe dog\n"
+        read(dir.path(), "a.md"),
+        "This is t\u{65}h cat that sat on the mat. <!-- rasp-ignore typos -->\n\nThis is the dog that sat on the mat.\n"
     );
 }
 
@@ -75,12 +78,12 @@ fn check_fix_keeps_ignored_lines_in_a_file_with_a_bom_and_windows_line_ends() {
         "check",
         &[(
             "a b.txt",
-            "\u{feff}\u{e4}  # rasp-ignore\r\n# rasp-ignore-next-line trailing-whitespace, final-newline\r\n\u{1f600}\t\r\nc  \r\nlast  # rasp-ignore final-newline",
+            "\u{feff}\u{e4} rasp-ignore\r\nrasp-ignore-next-line trailing-whitespace, final-newline\r\n\u{1f600} x  \r\nc  \r\nlast rasp-ignore final-newline",
         )],
     );
     assert_eq!(
         read(dir.path(), "a b.txt"),
-        "\u{feff}\u{e4}  # rasp-ignore\r\n# rasp-ignore-next-line trailing-whitespace, final-newline\r\n\u{1f600}\t\r\nc\r\nlast  # rasp-ignore final-newline"
+        "\u{feff}\u{e4} rasp-ignore\r\nrasp-ignore-next-line trailing-whitespace, final-newline\r\n\u{1f600} x  \r\nc\r\nlast rasp-ignore final-newline"
     );
 }
 
@@ -102,15 +105,18 @@ fn a_fix_keeps_the_rule_names_in_an_ignore_comment() {
     assert!(left.contains("a.txt:1:"), "{left}");
     assert!(!left.contains("fixable"), "{left}");
     assert_eq!(read(dir.path(), "a.txt"), checked);
-    let dir = fix("spell", &[("a.txt", text)]);
-    let spelled = "# rasp-ignore-next-line custom/no-old, custom/t\u{65}h -- old the\nold\n";
-    assert_eq!(read(dir.path(), "a.txt"), spelled);
+    let text = "This is t\u{65}h old name of it. rasp-ignore custom/no-old, custom/t\u{65}h\n";
+    let dir = fix("spell", &[("a.md", text)]);
+    assert_eq!(
+        read(dir.path(), "a.md"),
+        text.replace("is t\u{65}h", "is the")
+    );
 }
 
 #[test]
 fn the_mcp_fix_tool_keeps_lines_with_an_ignore_comment() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.txt"), "a  # rasp-ignore  \nb  \n").unwrap();
+    std::fs::write(dir.path().join("a.txt"), "a # rasp-ignore  \nb  \n").unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("mcp")
         .current_dir(dir.path())
@@ -134,5 +140,5 @@ fn the_mcp_fix_tool_keeps_lines_with_an_ignore_comment() {
     let out = child.wait_with_output().unwrap();
     let answers = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(answers.contains(r#""id":2"#), "{answers}");
-    assert_eq!(read(dir.path(), "a.txt"), "a  # rasp-ignore  \nb\n");
+    assert_eq!(read(dir.path(), "a.txt"), "a # rasp-ignore  \nb\n");
 }

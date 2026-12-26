@@ -528,10 +528,10 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if rest.starts_with("/*") {
-                let Some(end) = rest.find("*/") else {
+                let Some(end) = rest.get(2..).and_then(|inside| inside.find("*/")) else {
                     return self.error(start, "this comment is not closed");
                 };
-                self.at += end + 2;
+                self.at += end + 4;
                 element.comments.push(TagComment {
                     start,
                     end: self.at,

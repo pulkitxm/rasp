@@ -12,13 +12,25 @@ categories = ["command-line-utilities", "text-processing"]
 [dependencies]
 anyhow = "1.0.75"
 bstr = "1.7.0"
+crossbeam-deque = "0.8.3"
+globset = "0.4.22"
 grep = "0.4.2"
-ignore = "0.4.35"
 lexopt = "0.3.0"
 log = "0.4.5"
+memchr = "2.6.3"
+rasp-write = { version = "=0.1.6", path = "../rasp-write" }
+regex-automata = { version = "0.4.18", default-features = false, features = ["std", "perf", "syntax", "meta", "nfa", "hybrid", "dfa-onepass"] }
+same-file = "1.0.6"
 serde_json = "1.0.23"
 termcolor = "1.4.0"
 textwrap = { version = "0.16.0", default-features = false }
+walkdir = "2.4.0"
+
+[target."cfg(windows)".dependencies]
+winapi-util = "0.1.2"
+
+[dev-dependencies]
+crossbeam-channel = "0.5.15"
 
 [features]
 default = ["pcre2"]

@@ -1,0 +1,25 @@
+set shell := ["bash", "-c"]
+
+crate := "orchard"
+
+default: lint test
+
+# what a pull request must pass
+check: fmt-check lint
+    cargo check --all-targets
+
+lint *flags:
+    cargo clippy {{flags}}
+
+test filter="":
+    cargo test {{filter}}
+
+test-one name:
+    cargo test {{name}}
+
+fmt-check:
+    cargo fmt --check
+
+[confirm]
+publish:
+    cargo publish

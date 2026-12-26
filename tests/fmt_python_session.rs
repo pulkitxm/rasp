@@ -261,3 +261,58 @@ fn a_file_that_the_layout_would_break_stays_as_written() {
         );
     }
 }
+
+#[test]
+fn a_file_that_the_formatter_would_break_stays_as_written() {
+    let reason = "The formatted text would not parse, so the source stays as written: ";
+    for text in [
+        "do_a() if (  # why\n    cond\n) else do_b()\n",
+        "for (  # why\n    (k, v)) in d.items():\n  pass\n",
+        "try:\n  while a:\n        b\n    # fmt: off\nfinally:  # fmt: skip\n  c\nz=1\n",
+        "do_a() if (  # why\n    cond\n) else do_b()\ny = 2 * 3\n",
+        "try:\n    pass\nexcept (A := B, C):\n    pass\n",
+    ] {
+        let place = project(&[
+            ("a.py", text),
+            ("ruff.toml", "target-version = \"py314\"\n"),
+        ]);
+        let checked = rasp(place.path(), &["fmt", "--check"]);
+        assert_eq!(checked.status.code(), Some(2), "{}", said(&checked));
+        assert!(said(&checked).contains(reason), "{}", said(&checked));
+        let output = rasp(place.path(), &["fmt"]);
+        let said = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{said}");
+        assert!(
+            said.contains(&format!("Failed to parse a.py:1:1: {reason}")),
+            "{said}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(place.path().join("a.py")).unwrap(),
+            text
+        );
+    }
+}
+
+#[test]
+fn a_notebook_that_the_formatter_would_break_stays_as_written() {
+    let cell = |source: &str| {
+        format!(
+            r#"{{"cell_type":"code","execution_count":null,"id":"a{}","metadata":{{}},"outputs":[],"source":{source:?}}}"#,
+            source.len()
+        )
+    };
+    let text = format!(
+        r#"{{"cells":[{},{}],"metadata":{{"language_info":{{"name":"python"}}}},"nbformat":4,"nbformat_minor":5}}"#,
+        cell("x  = 1\n"),
+        cell("do_a() if (  # why\n    cond\n) else do_b()"),
+    );
+    let place = project(&[("a.ipynb", &text)]);
+    let output = rasp(place.path(), &["fmt"]);
+    let said = said(&output);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("Failed to parse a.ipynb"), "{said}");
+    assert_eq!(
+        std::fs::read_to_string(place.path().join("a.ipynb")).unwrap(),
+        text
+    );
+}

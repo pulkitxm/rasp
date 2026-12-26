@@ -8,6 +8,7 @@ pub struct Source {
     pub raw: String,
     pub text: String,
     pub(crate) has_standard_directives: bool,
+    pub(crate) heredocs_like_ruby: bool,
     binary: Option<Vec<u8>>,
     is_byte_text: bool,
     offsets: Option<Vec<u32>>,
@@ -83,11 +84,28 @@ impl Source {
             raw,
             text,
             has_standard_directives: false,
+            heredocs_like_ruby: false,
             is_byte_text: bytes.is_some(),
             binary: bytes.filter(|bytes| std::str::from_utf8(bytes).is_ok()),
             offsets,
             line_starts,
             len,
+        }
+    }
+
+    #[must_use]
+    pub fn with_heredocs_like_ruby(self) -> Self {
+        Self {
+            heredocs_like_ruby: true,
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn read_alike(&self, raw: String) -> Self {
+        Self {
+            heredocs_like_ruby: self.heredocs_like_ruby,
+            ..Self::new(&self.path, raw)
         }
     }
 

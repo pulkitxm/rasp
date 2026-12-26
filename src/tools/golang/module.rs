@@ -11,13 +11,29 @@ use super::vet_output::{self, Missing, Placed, place};
 use crate::diagnostic::Severity;
 
 pub(super) struct Module<'a> {
-    pub(super) go: &'a Path,
+    go: &'a Path,
     pub(super) dir: &'a Path,
     pub(super) online: bool,
     pub(super) outside_workspace: AtomicBool,
 }
 
-impl Module<'_> {
+pub(super) fn stay_offline(command: &mut Command) {
+    _ = command
+        .env("GOPROXY", "off")
+        .env("GONOPROXY", "none")
+        .env("GOTOOLCHAIN", "local");
+}
+
+impl<'a> Module<'a> {
+    pub(super) const fn new(go: &'a Path, dir: &'a Path, online: bool) -> Self {
+        Self {
+            go,
+            dir,
+            online,
+            outside_workspace: AtomicBool::new(false),
+        }
+    }
+
     pub(super) fn run(&self, args: &[&str]) -> Result<Output> {
         self.run_with(&[], args)
     }
@@ -47,7 +63,7 @@ impl Module<'_> {
             _ = command.env("GOWORK", "off");
         }
         if !self.online {
-            _ = command.env("GOPROXY", "off").env("GOTOOLCHAIN", "local");
+            stay_offline(&mut command);
         }
         command
     }
@@ -80,6 +96,7 @@ fn compile_error(root: &Path, module: &Path, error: Placed) -> Found {
         end_line: error.line,
         end_column: error.column,
         message: error.message,
+        has_fix: false,
         fixes: Vec::new(),
     }
 }
@@ -95,6 +112,7 @@ fn finding(root: &Path, module: &Path, analyzer: &str, item: &serde_json::Value)
         end_line: line,
         end_column: column,
         message: item["message"].as_str().unwrap_or_default().to_owned(),
+        has_fix: false,
         fixes: Vec::new(),
     })
 }
@@ -103,6 +121,7 @@ fn finding(root: &Path, module: &Path, analyzer: &str, item: &serde_json::Value)
 pub(super) struct Vetted {
     pub(super) found: Vec<Found>,
     pub(super) problems: Vec<String>,
+    beyond: Vec<String>,
     pub(super) missing: BTreeMap<Missing, String>,
     pub(super) left: Left,
     pub(super) all_left: Option<&'static str>,
@@ -143,7 +162,7 @@ impl Vetted {
         for error in said.errors {
             let found = compile_error(root, module, error);
             if Path::new(&found.path).is_absolute() {
-                self.problems.push(format!(
+                self.beyond.push(format!(
                     "{}:{}:{}: {}",
                     found.path, found.line, found.column, found.message
                 ));
@@ -162,7 +181,24 @@ impl Vetted {
     }
 
     fn is_silent(&self) -> bool {
-        self.found.is_empty() && self.problems.is_empty() && self.missing.is_empty()
+        self.found.is_empty()
+            && self.problems.is_empty()
+            && self.beyond.is_empty()
+            && self.missing.is_empty()
+    }
+
+    pub(super) fn why_left(&self, file: &Path) -> Option<&'static str> {
+        let file = dunce::simplified(file);
+        let left = |path| self.left.get(path).copied();
+        self.all_left
+            .or_else(|| left(file).or_else(|| left(file.parent()?)))
+    }
+
+    pub(super) fn take_errors_above_the_root(&mut self, is_needed: bool) {
+        let beyond = std::mem::take(&mut self.beyond);
+        if is_needed {
+            self.problems.extend(beyond);
+        }
     }
 }
 
@@ -235,7 +271,31 @@ pub(super) fn vet(module: &Module<'_>, root: &Path) -> Result<Vetted> {
             vetted.add(root, module.dir, said);
         }
     }
+    let without = packages.with_unloadable_tests();
+    let mut checked = HashSet::new();
+    if !without.names.is_empty() {
+        let hidden = without.tests.keys().map(|test| (test, "")).collect();
+        let replaced: BTreeMap<&str, BTreeMap<&PathBuf, &str>> =
+            BTreeMap::from([("Replace", hidden)]);
+        let overlay = tempfile::NamedTempFile::new()?;
+        serde_json::to_writer(&overlay, &replaced)?;
+        let overlay = overlay.path().to_string_lossy();
+        for names in without.names.chunks(PACKAGES_PER_RUN) {
+            let output = module.run(&[&["vet", "-json", "-overlay", &*overlay], names].concat())?;
+            let mut said = read(&output);
+            broken.append(&mut said.broken);
+            if output.status.success() || said.reached_packages {
+                checked.extend(names.iter().filter_map(|name| packages.folder(name)));
+            }
+            vetted.add(root, module.dir, said);
+        }
+    }
+    vetted.left.retain(|folder, _| !checked.contains(&**folder));
+    vetted.left.extend(without.tests);
     vetted.left.extend(packages.behind(&broken));
+    if packages.is_empty() {
+        vetted.problems.append(&mut vetted.beyond);
+    }
     Ok(vetted)
 }
 

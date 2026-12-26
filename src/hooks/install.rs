@@ -87,6 +87,32 @@ fn shown(top: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
+pub(crate) struct Shared {
+    pub(crate) folder: PathBuf,
+    pub(crate) own: PathBuf,
+}
+
+fn resolved(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|there| {
+            let rest = path.strip_prefix(there).ok()?;
+            Some(there.canonicalize().ok()?.join(rest))
+        })
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+pub(crate) fn shared_folder(top: &Path) -> Result<Option<Shared>> {
+    let folder = top.join(git::hooks_dir(top)?);
+    let common = top.join(git::text(top, &["rev-parse", "--git-common-dir"])?);
+    let is_ours = [top, &common]
+        .iter()
+        .any(|own| resolved(&folder).starts_with(resolved(own)));
+    Ok((!is_ours).then(|| Shared {
+        folder,
+        own: git::real(&common).join("hooks"),
+    }))
+}
+
 pub(crate) fn install(force: bool) -> Result<ExitCode> {
     let top = git::toplevel(&std::env::current_dir()?)?;
     let hooks = load(&top)?;
@@ -136,17 +162,7 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
         make_executable(&path)?;
         writeln!(out, "installed {name} -> {}", shown(&top, &path))?;
     }
-    for name in GIT_HOOKS {
-        let path = dir.join(name);
-        if !hooks.contains_key(*name)
-            && let Some(text) = managed_text(&path)
-        {
-            crate::write::take_away(&path, text)
-                .with_context(|| format!("cannot remove {}", path.display()))?;
-            writeln!(out, "removed {name}, it is no longer configured")?;
-            restore_backup(&path, &mut out, &top)?;
-        }
-    }
+    _ = remove_unconfigured(&top, &dir, &hooks, &mut out)?;
     crate::footer::say(format!(
         "Installed {}",
         crate::style::plural(hooks.len() - blocked.len(), "hook")
@@ -156,11 +172,42 @@ pub(crate) fn install(force: bool) -> Result<ExitCode> {
     } else {
         writeln!(
             out,
-            "kept existing hooks not written by rasp: {}; rerun with --force to back them up and replace them, or `rasp hooks migrate` to import them",
+            "kept existing hooks not written by rasp: {}; run `rasp hooks install --force` to back them up and replace them, or `rasp hooks migrate` to import them",
             blocked.join(", ")
         )?;
         Ok(ExitCode::from(1))
     }
+}
+
+fn remove_unconfigured(
+    top: &Path,
+    dir: &Path,
+    hooks: &Hooks,
+    out: &mut impl std::io::Write,
+) -> Result<usize> {
+    let mut removed = 0;
+    for name in GIT_HOOKS {
+        let path = dir.join(name);
+        if !hooks.contains_key(*name)
+            && let Some(text) = managed_text(&path)
+        {
+            crate::write::take_away(&path, text)
+                .with_context(|| format!("cannot remove {}", path.display()))?;
+            removed += 1;
+            writeln!(out, "removed {name}, it is no longer configured")?;
+            restore_backup(&path, out, top)?;
+        }
+    }
+    Ok(removed)
+}
+
+pub(crate) fn prune() -> Result<ExitCode> {
+    let top = git::toplevel(&std::env::current_dir()?)?;
+    let hooks = load(&top)?;
+    let dir = git::hooks_dir(&top)?;
+    let removed = remove_unconfigured(&top, &dir, &hooks, &mut std::io::stdout().lock())?;
+    crate::footer::say(format!("Removed {}", crate::style::plural(removed, "hook")));
+    Ok(ExitCode::SUCCESS)
 }
 
 fn restore_backup(path: &Path, out: &mut impl std::io::Write, top: &Path) -> Result<()> {

@@ -72,6 +72,15 @@ const agents = [
   },
 ];
 
+const instructions = [
+  ["Claude Code", "`CLAUDE.md`, or `.claude/CLAUDE.md` when only that exists"],
+  ["Codex, Cursor, Windsurf, Zed, opencode", "`AGENTS.md`"],
+  ["Gemini CLI", "`GEMINI.md`"],
+  ["Qwen Code", "`QWEN.md`"],
+  ["GitHub Copilot", "`.github/copilot-instructions.md`"],
+  ["Cline", "`.clinerules/rasp.md`"],
+];
+
 const markers = [
   ["Codex", "`.codex`"],
   ["Cursor", "`.cursor`"],
@@ -153,6 +162,41 @@ rasp init --agents=all`}</code></pre>
       ))}
     </tbody>
   </table>
+
+  <h2 id="local-ci">Run CI before a commit</h2>
+  <p>
+    <code>rasp init --agents</code> also adds a short section to the file each
+    agent reads its instructions from. It tells the agent to run{" "}
+    <a href="/docs/local-ci/">
+      <code>rasp ci</code>
+    </a>{" "}
+    before every commit, push and release, and what to do when it fails.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Agent</th>
+        <th>File</th>
+      </tr>
+    </thead>
+    <tbody>
+      {instructions.map(([name, file]) => (
+        <tr>
+          <td>{name}</td>
+          <td set:html={inline(file)} />
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p>
+    The section stands between two comments, <code>rasp:ci:start</code> and{" "}
+    <code>rasp:ci:end</code>. The rest of the file is not touched, and{" "}
+    <code>rasp init --agents --undo</code> takes the section out again, unless
+    you changed it. A file that already includes <code>@AGENTS.md</code>, or
+    that is a link to it, gets the section only once, in <code>AGENTS.md</code>.
+    A file rasp cannot edit, such as a link that leads outside the project, is
+    named and left as it is.
+  </p>
 
   <h2>What happens while the agent works</h2>
   <p>

@@ -5,13 +5,11 @@ use std::io::{self, BufWriter, Write, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::channel;
 
 use anyhow::Result;
 use clap::CommandFactory;
 use colored::Colorize;
 use log::error;
-use notify::{RecursiveMode, Watcher, recommended_watcher};
 
 use args::GlobalConfigArgs;
 use logging::set_up_logging;
@@ -25,8 +23,11 @@ use ruff_workspace::Settings;
 use crate::args::{
     AnalyzeCommand, AnalyzeGraphCommand, Args, CheckCommand, Command, FormatCommand,
 };
+pub use crate::discover::{Listing, expect_files, walkers};
 pub use crate::findings::{Finding, Position, Repair, Replacement};
+pub use crate::linked::rehearse;
 pub use crate::logging::repeatable_warnings;
+use crate::poll::{ChangeKind, Poll};
 use crate::printer::{Flags as PrinterFlags, Printer};
 pub use crate::reach::Reach;
 pub use crate::session::{DepthLimit, Formatted, Found, Project};
@@ -35,15 +36,23 @@ pub mod args;
 mod cache;
 mod commands;
 mod diagnostics;
+mod diffs;
+mod discover;
 mod findings;
+mod linked;
 mod logging;
 pub mod notebook;
+pub use diagnostics::{has_unread, unread};
+mod poll;
 mod printer;
 mod reach;
 mod recall;
+pub mod removed;
 pub mod resolve;
 mod session;
+mod spread;
 mod stdin;
+mod tokens;
 mod unchanged;
 pub mod undone;
 mod version;
@@ -68,46 +77,6 @@ impl From<ExitStatus> for ExitCode {
             ExitStatus::Error => ExitCode::from(2),
         }
     }
-}
-
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-enum ChangeKind {
-    Configuration,
-    SourceFile,
-}
-
-/// Return the [`ChangeKind`] based on the list of modified file paths.
-///
-/// Returns `None` if no relevant changes were detected.
-fn change_detected(event: &notify::Event) -> Option<ChangeKind> {
-    // If any `.toml` files were modified, return `ChangeKind::Configuration`. Otherwise, return
-    // `ChangeKind::SourceFile` if any `.py`, `.pyi`, `.pyw`, or `.ipynb` files were modified.
-    let mut source_file = false;
-
-    // On queue overflow, inotify sends a rescan request as a pathless `Other` event.
-    if event.need_rescan() {
-        return Some(ChangeKind::Configuration);
-    }
-
-    if event.kind.is_access() || event.kind.is_other() {
-        return None;
-    }
-
-    for path in &event.paths {
-        if let Some(suffix) = path.extension() {
-            match suffix.to_str() {
-                Some("toml") => {
-                    return Some(ChangeKind::Configuration);
-                }
-                Some("py" | "pyi" | "pyw" | "ipynb") => source_file = true,
-                _ => {}
-            }
-        }
-    }
-    if source_file {
-        return Some(ChangeKind::SourceFile);
-    }
-    None
 }
 
 /// Returns true if the command should read from standard input.
@@ -143,6 +112,11 @@ fn resolve_default_files(files: Vec<PathBuf>, is_stdin: bool) -> Vec<PathBuf> {
     }
 }
 
+pub fn warm_up() {
+    std::sync::LazyLock::force(&ruff_linter::settings::DUMMY_VARIABLE_RGX);
+    std::sync::LazyLock::force(&ruff_linter::rules::flake8_copyright::settings::COPYRIGHT);
+}
+
 pub fn run(args: Args) -> Result<ExitStatus> {
     set_up(&args)?;
     run_command(args)
@@ -175,7 +149,7 @@ pub fn set_up(args: &Args) -> Result<()> {
         let default_panic_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             writeln!(
-                io::stderr().lock(),
+                rasp_write::stderr().lock(),
                 r#"
 {}{} {} If you could open an issue at:
 
@@ -286,6 +260,7 @@ fn check_with(
     let root_project = resolve::resolve(&config_arguments, cli.stdin_filename.as_deref())?;
 
     let mut writer: Box<dyn Write> = match cli.output_file {
+        _ if linked::is_rehearsing() => Box::new(io::sink()),
         Some(path) if !cli.watch => {
             colored::control::set_override(false);
             if let Some(parent) = path.parent() {
@@ -294,12 +269,12 @@ fn check_with(
             let file = File::create(path)?;
             Box::new(BufWriter::new(file))
         }
-        _ => Box::new(BufWriter::new(io::stdout())),
+        _ => Box::new(BufWriter::new(rasp_write::stdout())),
     };
     if hooks.findings.is_some() {
         colored::control::set_override(false);
     }
-    let stderr_writer = Box::new(BufWriter::new(io::stderr()));
+    let stderr_writer = Box::new(BufWriter::new(rasp_write::stderr()));
 
     let is_stdin = is_stdin(&cli.files, cli.stdin_filename.as_deref());
     let files = resolve_default_files(cli.files, is_stdin);
@@ -391,16 +366,34 @@ fn check_with(
             reason_opt,
             suppression_kind,
         )?;
-        if modifications > 0 && config_arguments.log_level >= LogLevel::Default {
+        if modifications > 0
+            && config_arguments.log_level >= LogLevel::Default
+            && !linked::is_rehearsing()
+        {
             let s = if modifications == 1 { "" } else { "s" };
             let suppression = match suppression_kind {
                 SuppressionKind::Noqa => "noqa directive",
                 SuppressionKind::Ignore => "ignore comment",
             };
-            #[expect(clippy::print_stderr)]
-            {
-                eprintln!("Added {modifications} {suppression}{s}.");
+            writeln!(
+                rasp_write::stderr().lock(),
+                "Added {modifications} {suppression}{s}."
+            )?;
+        }
+        if diagnostics::has_unread() {
+            if config_arguments.log_level == LogLevel::Quiet {
+                for (path, reason) in diagnostics::unread() {
+                    writeln!(
+                        rasp_write::stderr().lock(),
+                        "error: Failed to lint {}: {reason}",
+                        path.display()
+                    )?;
+                }
             }
+            return Ok(ExitStatus::Error);
+        }
+        if diagnostics::has_refused() {
+            return Ok(ExitStatus::Failure);
         }
         return Ok(ExitStatus::Success);
     }
@@ -421,14 +414,9 @@ fn check_with(
 
     if cli.watch {
         // Configure the file watcher.
-        let (tx, rx) = channel();
-        let mut watcher = recommended_watcher(tx)?;
-        for file in &files {
-            watcher.watch(file, RecursiveMode::Recursive)?;
-        }
-        if let Some(file) = root_project.project.config_path() {
-            watcher.watch(file, RecursiveMode::Recursive)?;
-        }
+        let mut watched = files.clone();
+        watched.extend(root_project.project.config_path().map(Path::to_path_buf));
+        let mut poll = Poll::start(watched)?;
 
         // Perform an initial run instantly.
         Printer::clear_screen()?;
@@ -451,9 +439,7 @@ fn check_with(
         let mut root_project = root_project;
 
         loop {
-            let Some(change_kind) = change_detected(&rx.recv()??) else {
-                continue;
-            };
+            let change_kind = poll.next_change();
 
             if matches!(change_kind, ChangeKind::Configuration) {
                 root_project = resolve::resolve(&config_arguments, cli.stdin_filename.as_deref())?;
@@ -525,6 +511,31 @@ fn check_with(
         )?;
     }
 
+    let is_unreported = fix_only || cli.diff;
+    if is_unreported || cli.exit_zero {
+        for diagnostic in &diagnostics.inner {
+            let span = diagnostic.primary_span();
+            let file = span.as_ref().and_then(|span| span.as_ruff_file());
+            let name = file.map_or("-", |file| file.name());
+            if diagnostic.name() == "io-error"
+                || diagnostic.is_invalid_syntax() && diagnostics::is_unparsed(name)
+            {
+                diagnostics::mark_unread();
+                if is_unreported && config_arguments.log_level > LogLevel::Silent {
+                    writeln!(
+                        rasp_write::stderr().lock(),
+                        "error: Failed to lint {}: {}",
+                        name,
+                        diagnostic.concise_message()
+                    )?;
+                }
+            }
+        }
+    }
+    if diagnostics::has_unread() {
+        return Ok(ExitStatus::Error);
+    }
+
     if !cli.exit_zero {
         let max_severity = diagnostics
             .inner
@@ -550,9 +561,11 @@ https://github.com/astral-sh/ruff/issues/new?title=%5BLinter%20panic%5D
             // If we're printing a diff, we always want to exit non-zero if there are
             // any fixable violations (since we've printed the diff, but not applied the
             // fixes).
-            if !diagnostics.fixed.is_empty() {
+            if !diagnostics.fixed.is_empty() || diagnostics::has_refused() {
                 return Ok(ExitStatus::Failure);
             }
+        } else if fix_only && diagnostics::has_refused() {
+            return Ok(ExitStatus::Failure);
         } else if fix_only {
             // If we're only fixing, we want to exit zero (since we've fixed all fixable
             // violations), unless we're explicitly asked to exit non-zero on fix.

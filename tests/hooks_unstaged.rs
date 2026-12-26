@@ -623,3 +623,41 @@ fn a_fix_in_a_file_with_an_id_is_not_taken_for_a_save() {
     assert!(git(dir, &["show", ":a.txt"]).contains("line fixed"));
     nothing_left(dir);
 }
+
+#[test]
+fn a_fix_next_to_unstaged_work_reaches_every_name_of_the_file() {
+    let check = "run = 'rasp check --fix {staged_files}'\n";
+    let command = "[[hooks.pre-commit.commands]]\n";
+    for (settings, code) in [
+        (format!("{command}{check}"), 0),
+        (format!("{command}{check}stage_fixed = false\n"), 0),
+        (format!("{command}{check}{command}run = 'exit 3'\n"), 1),
+    ] {
+        let dir = project("", &[], "");
+        let dir = dir.path();
+        put(dir, "rasp.toml", &settings);
+        put(dir, "a.txt", &lines());
+        commit_all(dir);
+        let other = tempfile::tempdir_in(dir.parent().unwrap()).unwrap();
+        let link = other.path().join("link.txt");
+        std::fs::hard_link(dir.join("a.txt"), &link).unwrap();
+        let staged = lines().replace("line 1\n", "line 1   \n");
+        put(dir, "a.txt", &staged);
+        stage(dir, "a.txt");
+        put(
+            dir,
+            "a.txt",
+            &staged.replace("line 12\n", "line 12 unstaged\n"),
+        );
+        let out = hook(dir);
+        let expected = lines().replace("line 12\n", "line 12 unstaged\n");
+        assert_eq!(out.status.code(), Some(code), "{settings}: {out:?}");
+        assert_eq!(get(dir, "a.txt"), expected, "{settings}: {out:?}");
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), expected);
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("next to"),
+            "{settings}: {out:?}"
+        );
+        nothing_left(dir);
+    }
+}

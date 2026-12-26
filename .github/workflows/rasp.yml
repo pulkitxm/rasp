@@ -35,6 +35,14 @@ on:
         description: Fail when fmt, lint, check or spell did not check a file it was expected to
         type: boolean
         default: true
+      trust-local:
+        description: Skip the pipeline when `rasp ci --record` recorded a pass for exactly these files; true, same-os or false
+        type: string
+        default: "false"
+      trusted-users:
+        description: With trust-local, accept only results from these GitHub users, separated by commas
+        type: string
+        default: ""
       app-client-id:
         description: Client id of your own GitHub App; with the app-private-key secret, rasp run posts its check run as that app
         type: string
@@ -100,5 +108,7 @@ jobs:
           args: ${{ inputs.args }}
           working-directory: ${{ inputs.working-directory }}
           cache: ${{ inputs.cache }}
+          trust-local: ${{ inputs.trust-local }}
+          trusted-users: ${{ inputs.trusted-users }}
           app-client-id: ${{ inputs.app-client-id }}
           app-private-key: ${{ secrets.app-private-key }}

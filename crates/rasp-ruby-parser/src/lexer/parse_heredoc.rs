@@ -127,7 +127,7 @@ impl Lexer {
         let eos = self.buffer.input.line_at(here.lastline).start + here.offset;
         let len = here.length;
         let func = here.func;
-        let indent = if self.version < 33 {
+        let indent = if self.version < 33 && !self.heredocs_like_ruby {
             1
         } else {
             here.func & STR_FUNC_INDENT
@@ -345,7 +345,10 @@ impl Lexer {
     }
 
     pub(crate) fn resume_literal(&mut self, literal: Option<Box<StrTerm>>) {
-        if self.version < 33 && matches!(literal.as_deref(), Some(StrTerm::HeredocLiteral(_))) {
+        if self.version < 33
+            && !self.heredocs_like_ruby
+            && matches!(literal.as_deref(), Some(StrTerm::HeredocLiteral(_)))
+        {
             self.buffer.reread_heredocs();
         }
         self.strterm = literal;

@@ -218,6 +218,93 @@ fn an_import_that_is_nowhere_or_in_several_places_is_named() {
 }
 
 #[test]
+fn every_build_that_can_add_an_import_makes_its_files_wait() {
+    let user = part(
+        "t",
+        &["lib/base.proto"],
+        "message User { lib.Base base = 1; }",
+    );
+    let file = "java/src/main/proto/t/user.proto";
+    for build in [
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "build.sbt",
+        "MODULE.bazel",
+        "WORKSPACE",
+        "WORKSPACE.bazel",
+    ] {
+        let (_dir, root) = project(&[(build, ""), (file, &user)]);
+        let (code, found, failed) = lint(&root, &["java"]);
+        assert_eq!((code, found, failed), (Some(0), vec![], vec![]), "{build}");
+        let left = skipped(&root, &["java"]);
+        assert!(
+            matches!(&left[..], [left] if left.contains("line 3 imports lib/base.proto, which is not in the project")),
+            "{build}: {left:?}"
+        );
+    }
+    let (_dir, root) = project(&[("BUILD.txt", ""), (file, &user)]);
+    let (code, found, _) = lint(&root, &["."]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        named(&found, "COMPILE"),
+        [format!("{file}:3"), format!("{file}:4")],
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_build_file_counts_for_the_files_below_it() {
+    let far = part("y", &["far/away.proto"], "message Y { far.Away a = 1; }");
+    let near = part("x", &["a/y.proto"], "message X { y.Y y = 1; }");
+    let (_dir, root) = project(&[("a/pom.xml", ""), ("a/y.proto", &far), ("b/x.proto", &near)]);
+    let (code, found, failed) = lint(&root, &["."]);
+    assert_eq!((code, found, failed), (Some(0), vec![], vec![]));
+    let left = skipped(&root, &["."]);
+    let [first, second] = &left[..] else {
+        panic!("{left:?}")
+    };
+    assert!(
+        first.starts_with("a/y.proto: waiting for ")
+            && first.contains("line 3 imports far/away.proto, which is not in the project"),
+        "{first}"
+    );
+    assert!(
+        second.starts_with("b/x.proto: waiting for ")
+            && second.contains("it needs a/y.proto, where line 3 imports far/away.proto"),
+        "{second}"
+    );
+}
+
+#[test]
+fn an_import_of_a_file_that_git_ignores_is_found_in_another_source_root() {
+    let user = part("a.v1", &["gen/v1/h.proto"], "message A { gen.v1.H h = 1; }");
+    let made = part("gen.v1", &["xx/v1/x.proto"], "message H { xx.v1.X x = 1; }");
+    let (_dir, root) = project(&[
+        (".gitignore", "gen/\n"),
+        ("proto/a/v1/a.proto", &user),
+        ("proto/gen/v1/h.proto", &made),
+    ]);
+    let (code, _, failed) = lint(&root, &["."]);
+    assert_eq!(code, Some(2), "{failed:?}");
+    assert!(
+        matches!(&failed[..], [failed] if failed.contains("proto/a/v1/a.proto") && failed.contains("imported file does not exist")),
+        "{failed:?}"
+    );
+    std::fs::create_dir_all(root.join("other/xx/v1")).unwrap();
+    std::fs::write(
+        root.join("other/xx/v1/x.proto"),
+        proto("xx.v1", "message X {}"),
+    )
+    .unwrap();
+    for target in [".", "proto/a/v1/a.proto"] {
+        let (code, found, failed) = lint(&root, &[target]);
+        assert_eq!((code, found, failed), (Some(0), vec![], vec![]), "{target}");
+        assert_eq!(skipped(&root, &[target]), Vec::<String>::new());
+    }
+}
+
+#[test]
 fn a_message_set_and_the_files_that_need_it_are_checked() {
     let (_dir, root) = project(&[
         (
