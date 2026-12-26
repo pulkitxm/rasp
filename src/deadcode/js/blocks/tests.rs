@@ -267,6 +267,17 @@ fn a_script_that_does_not_parse_is_told() {
 }
 
 #[test]
+fn an_import_in_an_html_comment_of_mdx_is_no_code() {
+    let source = "import t from \"./side\";\n\n<!-- Assume:\nimport 'package:a/a.dart' as b;\n\nimport c from \"./lost\";\n-->\n\nimport d from \"./last\";\n";
+    for text in [source.to_owned(), source.replace('\n', "\r\n")] {
+        assert_eq!(read("a.mdx", &text).broken, None);
+        assert_eq!(imports("a.mdx", &text), ["./last", "./side"]);
+    }
+    let open = "<!-- a\n\nimport t from \"./side\";\n";
+    assert_eq!(imports("a.mdx", open), ["./side"]);
+}
+
+#[test]
 fn an_mdx_block_goes_on_over_blank_lines() {
     let lazy = "export const Lazy = lazy(async () => {\n  const a = 1;\n\n  return import(\"./side\");\n});\n";
     let prose = "import it (see below) first.\n\nexport settings to a file.\n\n";
