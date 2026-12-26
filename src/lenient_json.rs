@@ -11,7 +11,7 @@ pub(crate) fn parse(text: &str) -> Option<Value> {
     })
 }
 
-pub(crate) fn is_too_deep(text: &str) -> bool {
+fn is_too_deep(text: &str) -> bool {
     let mut depth = 0_usize;
     let mut quote = None;
     let mut rest = text;
