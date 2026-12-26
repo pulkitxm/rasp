@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -11,6 +12,8 @@ use serde_json::Value;
 mod running;
 #[path = "support/time_limit.rs"]
 mod time_limit;
+
+const OLDER_THAN_THE_CLOCK_LAG: Duration = Duration::from_millis(50);
 
 const FAKE: &str = r#"#!/bin/sh
 . "$0.env"
@@ -127,6 +130,7 @@ impl Site {
         for page in pages {
             site.page(page, "");
         }
+        std::thread::sleep(OLDER_THAN_THE_CLOCK_LAG);
         site
     }
 
@@ -161,6 +165,7 @@ impl Site {
 
     fn run_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
         self.tell(env);
+        std::thread::sleep(OLDER_THAN_THE_CLOCK_LAG);
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         for name in [
             "GITHUB_ACTIONS",

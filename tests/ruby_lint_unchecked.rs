@@ -403,26 +403,33 @@ fn a_config_whose_rubocop_never_ends_leaves_the_others_checked() {
     let Some(rubocop) = official() else {
         return;
     };
+    let rubocop = rubocop.as_path();
+    std::thread::scope(|scope| {
+        for gemfile in ["Gemfile", "none.txt"] {
+            drop(scope.spawn(move || leaves_the_others_checked(rubocop, gemfile)));
+        }
+    });
+}
+
+fn leaves_the_others_checked(rubocop: &Path, gemfile: &str) {
     let slow = format!("require: ./slow.rb\n{QUIET}");
-    for gemfile in ["Gemfile", "none.txt"] {
-        let project = Project::new(&[
-            ("rasp.toml", "[limits]\ntimeout = 25\n"),
-            ("p/.rubocop.yml", &slow),
-            (&format!("p/{gemfile}"), ""),
-            ("p/slow.rb", "sleep 300\n"),
-            ("q/.rubocop.yml", QUIET),
-            (&format!("q/{gemfile}"), ""),
-            ("q/b.rb", "puts 1  \n"),
-        ]);
-        let report = project.lint(&[("RASP_RUBOCOP", &rubocop)]);
-        let below = "q/b.rb:1 rubocop/Layout/TrailingWhitespace".to_owned();
-        assert!(report.rules.contains(&below), "{:?}", report.rules);
-        assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
-        assert_eq!(report.code, Some(2), "{}", report.stderr);
-        let failure = "rasp: rubocop could not lint p/.rubocop.yml: ";
-        assert!(report.stderr.contains(failure), "{}", report.stderr);
-        assert!(report.stderr.contains("timed out"), "{}", report.stderr);
-    }
+    let project = Project::new(&[
+        ("rasp.toml", "[limits]\ntimeout = 25\n"),
+        ("p/.rubocop.yml", &slow),
+        (&format!("p/{gemfile}"), ""),
+        ("p/slow.rb", "sleep 300\n"),
+        ("q/.rubocop.yml", QUIET),
+        (&format!("q/{gemfile}"), ""),
+        ("q/b.rb", "puts 1  \n"),
+    ]);
+    let report = project.lint(&[("RASP_RUBOCOP", rubocop)]);
+    let below = "q/b.rb:1 rubocop/Layout/TrailingWhitespace".to_owned();
+    assert!(report.rules.contains(&below), "{:?}", report.rules);
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    assert_eq!(report.code, Some(2), "{}", report.stderr);
+    let failure = "rasp: rubocop could not lint p/.rubocop.yml: ";
+    assert!(report.stderr.contains(failure), "{}", report.stderr);
+    assert!(report.stderr.contains("timed out"), "{}", report.stderr);
 }
 
 #[test]

@@ -47,8 +47,59 @@ jobs:
       - run: python3 scripts/test_test_parts.py
       - run: python3 scripts/test_clippy_elsewhere.py
 
+  build-ubuntu:
+    name: Build the tests (ubuntu-latest)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: &build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-nextest@0.9.154
+      - name: Build every test and pack it
+        shell: bash
+        run: cargo nextest archive --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --archive-file "$RUNNER_TEMP/tests.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ runner.os }}
+          path: ${{ runner.temp }}/tests.tar.zst
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+      - name: Run the doc tests
+        timeout-minutes: 10
+        run: cargo test --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --doc --no-fail-fast
+
+  build-macos:
+    name: Build the tests (macos-latest)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps: *build
+
+  build-windows:
+    name: Build the tests (windows-latest)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps: *build
+
   tests-ubuntu:
     name: Tests (ubuntu-latest, part ${{ matrix.part }} of 3)
+    needs: build-ubuntu
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -65,30 +116,33 @@ jobs:
           components: clippy, rustfmt
       - if: runner.os == 'Windows'
         run: git config --global core.longpaths true
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: test
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 1 }}
       - uses: ./.github/actions/parity-tools
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
         with:
           tool: cargo-nextest@0.9.154
-      - run: cargo nextest run --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --no-run
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-${{ runner.os }}
+          path: ${{ runner.temp }}
+      - name: Unpack the build of this commit and list every test
+        shell: bash
+        run: |
+          mkdir -p target/part target/tmp
+          cargo nextest list --archive-file "$RUNNER_TEMP/tests.tar.zst" --extract-to . --extract-overwrite --workspace-remap . --message-format json > target/part/tests.json
+          rm "$RUNNER_TEMP/tests.tar.zst"
+      - name: Download the sources that the rustfmt parity tests read
+        env:
+          CARGO_NET_RETRY: "4"
+        run: cargo fetch --locked
       - uses: ./.github/actions/managed-tools
         with:
           binary: target/debug/rasp
-      - name: List every test
-        shell: bash
-        run: |
-          mkdir -p target/part
-          cargo nextest list --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --message-format json > target/part/tests.json
       - name: Run the tests of this part
         timeout-minutes: 65
-        run: cargo nextest run --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --profile parts --partition slice:${{ matrix.part }}/3
-      - name: Run the doc tests
-        if: matrix.part == 1
-        timeout-minutes: 10
-        run: cargo test --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --doc --no-fail-fast
+        run: >-
+          cargo nextest run --cargo-metadata target/nextest/cargo-metadata.json --binaries-metadata target/nextest/binaries-metadata.json
+          --workspace-remap . --target-dir-remap target
+          --profile parts --partition slice:${{ matrix.part }}/3
       - name: Test the GitHub App token step
         if: matrix.part == 1
         shell: bash
@@ -97,7 +151,10 @@ jobs:
         if: matrix.part == 1 && runner.os == 'Linux'
         env:
           PROPTEST_CASES: 400
-        run: cargo nextest run --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint --profile alone -E 'package(rasp-cli) & binary(fuzz_fmt)'
+        run: >-
+          cargo nextest run --cargo-metadata target/nextest/cargo-metadata.json --binaries-metadata target/nextest/binaries-metadata.json
+          --workspace-remap . --target-dir-remap target
+          --profile alone -E 'package(rasp-cli) & binary(fuzz_fmt)'
       - name: The action installs a verified release
         if: matrix.part == 1
         id: release
@@ -163,6 +220,7 @@ jobs:
 
   tests-macos:
     name: Tests (macos-latest, part ${{ matrix.part }} of 3)
+    needs: build-macos
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: macos-latest
     timeout-minutes: 90
@@ -171,6 +229,7 @@ jobs:
 
   tests-windows:
     name: Tests (windows-latest, part ${{ matrix.part }} of 3)
+    needs: build-windows
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: windows-latest
     timeout-minutes: 90
