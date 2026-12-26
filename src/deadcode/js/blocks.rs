@@ -742,13 +742,23 @@ fn mdx(source: &str) -> (Vec<Range>, Vec<Range>) {
             })
         });
         if !is_esm {
-            let brace = line.find("{/*").into_iter().chain(line.find("{`")).min();
-            if let Some(brace) = brace
+            let is_comment = trimmed.starts_with("<!--");
+            let begin = if is_comment {
+                Some(line.len() - trimmed.len())
+            } else {
+                line.find("{/*").into_iter().chain(line.find("{`")).min()
+            };
+            if let Some(begin) = begin
                 && patience > 0
             {
-                let rest = source.as_bytes().get(here + brace..).unwrap_or(&[]);
-                match braces_length(rest) {
-                    Some(length) => at = next.max(here + brace + length),
+                let rest = source.as_bytes().get(here + begin..).unwrap_or(&[]);
+                let length = if is_comment {
+                    memchr::memmem::find(rest, b"-->").map(|end| end + 3)
+                } else {
+                    braces_length(rest)
+                };
+                match length {
+                    Some(length) => at = next.max(here + begin + length),
                     None => patience = patience.saturating_sub(rest.len()),
                 }
             }
