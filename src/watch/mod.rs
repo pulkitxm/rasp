@@ -620,11 +620,13 @@ impl<'a> Session<'a> {
         what: String,
         took: Duration,
     ) -> Result<()> {
+        let moves = difference.moves_findings();
         let summary = Summary {
             failures: std::mem::take(&mut difference.failures),
             changes: difference.changes(),
             first: false,
             follows,
+            moves,
             what,
             took,
         };
