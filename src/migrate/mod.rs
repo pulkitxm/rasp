@@ -14,6 +14,9 @@ use clap::Subcommand;
 use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::CstRootNode;
 
+use crate::ci::import::shown_diff;
+use crate::style::visible_lines;
+
 const UNREAD: usize = 5;
 const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
@@ -329,9 +332,9 @@ fn biome_rules(files: &Files) -> Option<String> {
 
 fn report(out: &mut impl std::io::Write, sources: &[Source]) -> Result<()> {
     for source in sources {
-        writeln!(out, "{} -> {}", source.name, source.target)?;
+        let mut lines = vec![format!("{} -> {}", source.name, source.target)];
         if !source.imported.is_empty() {
-            writeln!(out, "  imported {}", source.imported.join(", "))?;
+            lines.push(format!("  imported {}", source.imported.join(", ")));
         }
         for skip in &source.skipped {
             let label = if skip.lost {
@@ -339,8 +342,19 @@ fn report(out: &mut impl std::io::Write, sources: &[Source]) -> Result<()> {
             } else {
                 "left out"
             };
-            writeln!(out, "  {label} {}: {}", skip.what, skip.why)?;
+            lines.push(format!("  {label} {}: {}", skip.what, skip.why));
         }
+        say(out, &lines)?;
+    }
+    Ok(())
+}
+
+fn say<'a>(
+    out: &mut impl std::io::Write,
+    lines: impl IntoIterator<Item = &'a String>,
+) -> Result<()> {
+    for line in lines {
+        writeln!(out, "{}", visible_lines(line))?;
     }
     Ok(())
 }
@@ -355,13 +369,12 @@ fn diff(files: &Files, out: &mut impl std::io::Write) -> Result<()> {
         };
         let after = after.clone().unwrap_or_default();
         let text = similar::TextDiff::from_lines(&before, &after);
-        write!(
-            out,
-            "{}",
-            text.unified_diff()
-                .context_radius(3)
-                .header(&format!("a/{shown}"), &format!("b/{shown}"))
-        )?;
+        let text = text
+            .unified_diff()
+            .context_radius(3)
+            .header(&format!("a/{shown}"), &format!("b/{shown}"))
+            .to_string();
+        write!(out, "{}", shown_diff(&text))?;
     }
     Ok(())
 }
@@ -377,9 +390,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         .chain(biome_rules(&files))
         .collect();
     if sources.is_empty() {
-        for note in notes {
-            writeln!(std::io::stdout().lock(), "{note}")?;
-        }
+        say(&mut std::io::stdout().lock(), &notes)?;
         crate::footer::say("Found no ESLint, Black, isort or Flake8 config to migrate");
         return Ok(ExitCode::SUCCESS);
     }
@@ -410,17 +421,13 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
         diff(&files, &mut out)?;
         let mut err = std::io::stderr().lock();
         report(&mut err, &sources)?;
-        for note in notes {
-            writeln!(err, "{note}")?;
-        }
+        say(&mut err, &notes)?;
         crate::footer::say_beside_data(format!("Read {configs}"));
         return Ok(ExitCode::SUCCESS);
     }
     files.save()?;
     report(&mut out, &sources)?;
-    for line in notes.iter().chain(&removed).chain(&kept) {
-        writeln!(out, "{line}")?;
-    }
+    say(&mut out, notes.iter().chain(&removed).chain(&kept))?;
     let can_remove = |source: &Source| source.removal.is_some() && source.complete();
     if !remove_sources && sources.iter().any(can_remove) {
         writeln!(
