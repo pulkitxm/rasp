@@ -2312,6 +2312,41 @@ fn a_rust_fix_keeps_what_only_conditional_code_uses() {
     assert_eq!(left, wanted);
 }
 
+#[test]
+fn a_rust_fix_keeps_an_import_that_conditional_code_uses_after_a_bracket_in_a_string() {
+    let source = "use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};\n#[cfg(feature = \"x\")]\npub fn a() -> usize {\n    let close = ['}', '\\''];\n    println!(\"}}\"); // }\n    HashMap::<char, char>::new().len() + close.len()\n}\npub fn b(_: BTreeMap<u8, u8>) {}\nmacro_rules! cfg_if {\n    ($($all:tt)*) => {};\n}\ncfg_if! {\n    if #[cfg(unix)] {\n        pub fn c() {}\n    } else {\n        pub fn c(_: HashSet<u8>) {}\n    }\n}\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "[features]\nx = []\n")),
+        ("src/lib.rs", source.to_owned()),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    assert_eq!(left, source, "{}", report.stderr);
+    let without = "use std::collections::{BTreeMap, VecDeque};\npub fn b(_: BTreeMap<u8, u8>) {}\n";
+    std::fs::write(project.root().join("src/lib.rs"), without).unwrap();
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    let wanted = "use std::collections::BTreeMap;\npub fn b(_: BTreeMap<u8, u8>) {}\n";
+    assert_eq!(left, wanted, "{}", report.stderr);
+}
+
+#[test]
+fn a_rust_fix_keeps_the_imports_of_a_file_with_a_conditional_module_in_another() {
+    let source = "use std::collections::HashMap;\n#[cfg(feature = \"x\")]\npub mod far;\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "[features]\nx = []\n")),
+        ("src/lib.rs", source.to_owned()),
+        (
+            "src/far.rs",
+            "pub fn a(_: super::HashMap<u8, u8>) {}\n".to_owned(),
+        ),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    assert_eq!(left, source, "{}", report.stderr);
+    assert_eq!(report.rules, ["src/lib.rs:1 rustc/unused_imports"]);
+}
+
 const RETURNS_ONE: &str = "pub fn one() -> u8 {\n    return 1;\n}\n";
 const RETURNED_ONE: &str = "pub fn one() -> u8 {\n    1\n}\n";
 
