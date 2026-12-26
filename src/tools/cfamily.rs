@@ -734,7 +734,17 @@ impl Run {
         });
     }
 
+    fn reads_an_import_as_a_type_library(&self) -> bool {
+        self.found
+            .iter()
+            .any(|item| item.rule == COMPILE_ERROR && item.message.starts_with(TYPE_LIBRARY))
+    }
+
     fn is_worse(&self, other: &Self, likely: bool) -> bool {
+        let of_a_library = self.reads_an_import_as_a_type_library();
+        if of_a_library != other.reads_an_import_as_a_type_library() {
+            return of_a_library;
+        }
         let (missing, other_missing) = (self.missing().is_some(), other.missing().is_some());
         if missing != other_missing {
             return missing;
@@ -1573,6 +1583,8 @@ const OUTSIDE_HEADER: [&str; 2] = [
     "-Wno-pragma-once-outside-header",
     "-Wno-pragma-system-header-outside-header",
 ];
+
+const TYPE_LIBRARY: &str = "#import of type library";
 
 const REGISTER: [&str; 2] = [
     "clang-tidy/clang-diagnostic-register",
