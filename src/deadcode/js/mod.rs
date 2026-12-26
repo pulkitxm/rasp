@@ -1634,7 +1634,7 @@ fn config_words(path: &Path, text: &str) -> Vec<String> {
         );
         return runs.iter().flat_map(|(_, run)| tokens(run)).collect();
     }
-    let value = json5::from_str::<Json>(text)
+    let value = crate::deep_json::from_str::<Json>(text)
         .ok()
         .or_else(|| serde_yaml_ng::from_str(text).ok())
         .filter(|value| value.is_object() || value.is_array());

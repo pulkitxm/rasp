@@ -21,6 +21,17 @@ pub(crate) fn is_too_deep(text: &str, syntax: Syntax) -> bool {
     text.len() > MAX_NESTING && nesting(text, syntax) > MAX_NESTING
 }
 
+#[cfg(feature = "js")]
+pub(crate) fn is_script_too_deep(path: &std::path::Path, text: &str) -> bool {
+    let syntax = match super::extension(&path.to_string_lossy()).as_str() {
+        "vue" | "svelte" => Syntax::Markup { expressions: true },
+        "astro" => Syntax::Astro,
+        "ts" | "mts" | "cts" => Syntax::Script { jsx: false },
+        _ => Syntax::Script { jsx: true },
+    };
+    is_too_deep(text, syntax)
+}
+
 fn nesting(text: &str, syntax: Syntax) -> usize {
     let bytes = text.as_bytes();
     match syntax {

@@ -1,0 +1,96 @@
+use serde::de::DeserializeOwned;
+
+const DEEPEST: usize = 500;
+
+pub(crate) fn from_str<T: DeserializeOwned>(text: &str) -> Result<T, json5::Error> {
+    if is_too_deep(text.as_bytes()) {
+        return Err(serde::de::Error::custom(format!(
+            "nested more than {DEEPEST} levels deep"
+        )));
+    }
+    json5::from_str(text)
+}
+
+fn is_too_deep(bytes: &[u8]) -> bool {
+    let (mut depth, mut at) = (0_usize, 0_usize);
+    while let Some(&byte) = bytes.get(at) {
+        let rest = bytes.get(at..).unwrap_or_default();
+        let next = rest.get(1);
+        at += match byte {
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > DEEPEST {
+                    return true;
+                }
+                1
+            }
+            b']' | b'}' => {
+                depth = depth.saturating_sub(1);
+                1
+            }
+            b'"' | b'\'' => string(rest, byte),
+            b'/' if next == Some(&b'/') => {
+                memchr::memchr2(b'\n', b'\r', rest).unwrap_or(rest.len())
+            }
+            b'/' if next == Some(&b'*') => {
+                memchr::memmem::find(rest, b"*/").map_or(rest.len(), |end| end + 2)
+            }
+            _ => 1,
+        };
+    }
+    false
+}
+
+fn string(rest: &[u8], quote: u8) -> usize {
+    let mut at = 1;
+    while let Some(found) = rest
+        .get(at..)
+        .and_then(|rest| memchr::memchr2(quote, b'\\', rest))
+    {
+        at += found;
+        if rest.get(at) == Some(&quote) {
+            return at + 1;
+        }
+        at += 2;
+    }
+    rest.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::{DEEPEST, from_str};
+
+    fn nested(levels: usize) -> [String; 3] {
+        [("[", "]"), ("{a:", "}"), ("[/* [ */", "]")]
+            .map(|(open, close)| format!("{}1{}", open.repeat(levels), close.repeat(levels)))
+    }
+
+    #[test]
+    fn only_text_beyond_the_limit_is_refused() {
+        for text in nested(DEEPEST) {
+            assert!(from_str::<Value>(&text).is_ok(), "{text}");
+        }
+        for text in nested(DEEPEST + 1).into_iter().chain(nested(200_000)) {
+            let error = from_str::<Value>(&text).unwrap_err().to_string();
+            assert!(
+                error.contains("nested more than 500 levels deep"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn brackets_in_strings_and_comments_do_not_count() {
+        let brackets = "[".repeat(DEEPEST * 3);
+        for text in [
+            format!("[\"{brackets}\"]"),
+            format!("['\\'{brackets}']"),
+            format!("[1]//{brackets}\n"),
+            format!("/*{brackets}*/[1]"),
+        ] {
+            assert!(from_str::<Value>(&text).is_ok(), "{text}");
+        }
+    }
+}

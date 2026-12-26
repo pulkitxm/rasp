@@ -644,6 +644,12 @@ pub(crate) fn scan_blocks(
     functions: &HashSet<String>,
     segments: Option<&HashSet<String>>,
 ) -> Option<Vec<Usage>> {
+    if blocks
+        .iter()
+        .any(|block| crate::deadcode::is_too_deep(block.source))
+    {
+        return None;
+    }
     let index = LineIndex::new(text);
     let mut found = Vec::new();
     for block in blocks {

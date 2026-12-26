@@ -442,8 +442,8 @@ fn parse_legacy(name: &str, text: &str) -> Result<Json> {
     let yaml = || serde_yaml_ng::from_str::<Json>(text).with_context(|| format!("invalid {name}"));
     match name {
         ".eslintrc.yaml" | ".eslintrc.yml" => yaml(),
-        ".eslintrc" => json5::from_str(text).or_else(|_| yaml()),
-        _ => json5::from_str(text).with_context(|| format!("invalid {name}")),
+        ".eslintrc" => crate::deep_json::from_str(text).or_else(|_| yaml()),
+        _ => crate::deep_json::from_str(text).with_context(|| format!("invalid {name}")),
     }
 }
 
@@ -486,7 +486,7 @@ fn existing_target(files: &Files) -> Result<Map<String, Json>> {
     match serde_json::from_str::<Json>(&text) {
         Ok(Json::Object(map)) => Ok(map),
         Ok(_) => bail!("{TARGET} is not a JSON object"),
-        Err(_) if json5::from_str::<Json>(&text).is_ok() => bail!(
+        Err(_) if crate::deep_json::from_str::<Json>(&text).is_ok() => bail!(
             "{TARGET} has comments, which writing it would lose; merge by hand (see `rasp config migrate --dry-run` after moving it aside)"
         ),
         Err(error) => Err(error).with_context(|| format!("invalid {TARGET}")),
