@@ -74,7 +74,8 @@ impl Place {
             Data::Variable(variable) if variable.init == Some(child) => {
                 Self::Result { switches: true }
             }
-            Data::Assignment { .. } | Data::Variable(_) => Self::Plain,
+            Data::Assignment { .. } => Self::Result { switches: false },
+            Data::Variable(_) => Self::Plain,
             Data::ArrayAccess { index, .. } if *index == child => Self::Plain,
             _ => self,
         }
