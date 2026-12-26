@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 fn mago() -> bool {
     let found = std::env::var_os("RASP_PARITY_MAGO").is_some();
@@ -26,15 +26,19 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn fix(root: &Path) {
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+fn run_fix(root: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--fix", "."])
         .current_dir(root)
         .env_remove("RASP_MAGO")
         .env_remove("MAGO_PHP_VERSION")
         .env_remove("GITHUB_ACTIONS")
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn fix(root: &Path) {
+    let output = run_fix(root);
     assert_eq!(
         output.status.code(),
         Some(1),
@@ -67,6 +71,11 @@ fn a_fix_that_can_change_what_the_program_does_is_not_applied() {
         "<?php\n$list[next($keys)] = $list[next($keys)] + 1;\n",
         "<?php\necho $user?->{$user->key()} ?? 'none';\n",
         "<?php\nfinal class Post {\n    use HasName;\n    protected $name = 'x';\n}\n",
+        "<?php\nif ($first) $a = $a;\nsave($a);\n",
+        "<?php\nforeach ($all as $one) // each;\n    $a = $a;\nsave($a);\n",
+        "<?php\nreadonly class Point\n{\n    public function __construct(readonly int $x) {}\n}\n",
+        "<?php\nif (isset($a) // the user\n    && isset($b)) {\n    save($a, $b);\n}\n",
+        "<?php\nif (isset($a, /* the name */ $a->b)) {\n    save($a->b);\n}\n",
         "<?if ($user) { ?>\n<b><?$name = 1?></b>\n<?}?>\n",
     ] {
         assert_eq!(fixed("a.php", source), source);
@@ -156,4 +165,33 @@ fn a_file_with_a_syntax_error_is_left_alone() {
         let after = std::fs::read_to_string(root.join(name)).unwrap();
         assert_eq!(after, "<?php\n$a = [1];\n", "{name}");
     }
+}
+
+#[test]
+fn arrays_stay_long_where_php_reads_no_short_ones() {
+    if !mago() {
+        return;
+    }
+    let source = "<?php\n$list = array(1);\n";
+    for (constraint, wanted) in [
+        ("^5.3.2 || ^7.0 || ^8.0", source),
+        ("^5.4 || ^8.0", "<?php\n$list = [1];\n"),
+    ] {
+        let manifest = format!("{{\"require\": {{\"php\": \"{constraint}\"}}}}");
+        let (_dir, root) = project(&[("composer.json", &manifest), ("a.php", source)]);
+        let output = run_fix(&root);
+        let text = std::fs::read_to_string(root.join("a.php")).unwrap();
+        assert_eq!(text, wanted, "{constraint}: {output:?}");
+    }
+}
+
+#[test]
+fn an_import_that_only_the_page_of_a_blade_template_uses_stays() {
+    if !mago() {
+        return;
+    }
+    let source =
+        "<?php\nuse App\\Models\\User;\n$a = 1;\n?>\n@if ($user instanceof User)\n@endif\n";
+    assert_eq!(fixed("page.blade.php", source), source);
+    assert!(!fixed("page.php", source).contains("use App"));
 }

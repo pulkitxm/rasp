@@ -9,7 +9,7 @@ const guide: CommandGuide = {
       blocks: [
         "The command takes two arguments: the agent and the event.",
         {
-          code: "rasp hook <claude|codex|cursor|gemini|windsurf|cline|copilot> <post-tool|stop|session-start>",
+          code: "rasp hook <claude|codex|cursor|gemini|windsurf|cline|copilot|qwen> <post-tool|stop|session-start>",
         },
         "rasp reads the whole of stdin as JSON. It finds the project from the `cwd` field, or the first entry of `workspace_roots` or `workspaceRoots`, and falls back to the current directory. Then it loads the nearest `rasp.toml`, as `rasp check` does, and runs the event.",
         { h3: "post-tool" },
@@ -39,7 +39,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`codex`",
-                "`decision: block` plus `hookSpecificOutput.additionalContext`",
+                "`hookSpecificOutput.additionalContext`",
                 '`{"decision":"block","reason":...}`',
                 "`hookSpecificOutput.additionalContext`",
               ],
@@ -73,10 +73,16 @@ const guide: CommandGuide = {
                 '`{"decision":"block","reason":...}`',
                 '`{"additionalContext":...}`',
               ],
+              [
+                "`qwen`",
+                "`hookSpecificOutput.additionalContext`",
+                '`{"decision":"block","reason":...}`',
+                "`hookSpecificOutput.additionalContext`",
+              ],
             ],
           },
         },
-        "Zed is not in this list because Zed has no hooks. It uses [`rasp mcp`](/docs/commands/mcp/) instead.",
+        "Zed and opencode are not in this list: Zed has no hooks, and rasp writes none for opencode. Both use [`rasp mcp`](/docs/commands/mcp/) instead.",
       ],
     },
     {
@@ -93,7 +99,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "<AGENT>",
-              text: "The agent that runs the hook: `claude`, `codex`, `cursor`, `gemini`, `windsurf`, `cline` or `copilot`. It decides the reply format.",
+              text: "The agent that runs the hook: `claude`, `codex`, `cursor`, `gemini`, `windsurf`, `cline`, `copilot` or `qwen`. It decides the reply format.",
             },
             {
               flag: "<EVENT>",
@@ -126,7 +132,7 @@ const guide: CommandGuide = {
         {
           code: "config.json:1:18 json-syntax invalid JSON: key must be a string at line 1 column 18",
         },
-        "The stop hook for Claude Code, Codex and Copilot prints one JSON line:",
+        "The stop hook for Claude Code, Codex, Copilot and Qwen Code prints one JSON line:",
         {
           code: '{"decision":"block","reason":"rasp found 1 error(s) in changed files. Fix them before finishing (run `rasp explain <rule>` for details):\\nconfig.json:1:18 json-syntax invalid JSON: key must be a string at line 1 column 18\\n"}',
         },

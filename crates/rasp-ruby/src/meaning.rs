@@ -1,8 +1,8 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use crate::ast::{Child, Node};
-use crate::cops::shared::heredoc::other_readings;
+use crate::ast::{Child, LocKey, Node};
+use crate::cops::shared::heredoc::{joins_a_literal, other_readings};
 use crate::kind::Kind;
 
 #[must_use]
@@ -28,16 +28,32 @@ fn hash(root: Option<Node<'_>>, folds: bool) -> u64 {
     hasher.finish()
 }
 
+fn may_hold_heredocs(text: &str) -> bool {
+    text.match_indices("<<").any(|(at, _)| {
+        let next = text.as_bytes().get(at + 2);
+        next.is_some_and(|next| !matches!(next, b' ' | b'\n' | b'='))
+    })
+}
+
 fn add_heredocs_with_two_readings(root: Node<'_>, folds: bool, hasher: &mut DefaultHasher) {
-    if !root.src().heredocs_like_ruby || !root.source().contains("<<~") {
+    if !root.src().heredocs_like_ruby || !may_hold_heredocs(root.source()) {
         return;
     }
-    root.each_node()
-        .filter(|node| node.is_heredoc() && node.source().starts_with("<<~"))
-        .filter(|node| !(folds && node.parent().is_some_and(is_squished)))
-        .map(other_readings)
-        .filter(|readings| !readings.is_empty())
-        .for_each(|readings| readings.hash(hasher));
+    for node in root.each_node().filter(|node| node.is_heredoc()) {
+        if joins_a_literal(node) {
+            node.source().hash(hasher);
+            node.loc(LocKey::HeredocBody)
+                .map(|body| body.source())
+                .hash(hasher);
+        }
+        let is_folded = folds && node.parent().is_some_and(is_squished);
+        if node.source().starts_with("<<~") && !is_folded {
+            let readings = other_readings(node);
+            if !readings.is_empty() {
+                readings.hash(hasher);
+            }
+        }
+    }
 }
 
 fn text_parts<'a>(node: Node<'a>, out: &mut Vec<Child<'a>>) {
@@ -172,7 +188,7 @@ mod tests {
     use crate::source::Source;
 
     fn meaning(text: &str) -> u64 {
-        let src = Source::new("a.rb", text.to_owned());
+        let src = Source::new("a.rb", text.to_owned()).with_heredocs_like_ruby();
         let parsed = parse(&src, 31);
         assert!(parsed.is_valid());
         fingerprint(parsed.tree.root())
@@ -229,5 +245,45 @@ mod tests {
             assert_eq!(loose(before) == loose(after), is_same, "{before}");
             assert_ne!(meaning(before), meaning(after), "{before}");
         }
+    }
+
+    #[test]
+    fn an_escaped_tab_that_ruby_takes_for_indentation_changes_the_meaning() {
+        let tab = |margin: &str, less: &str| {
+            meaning(&format!("p <<~T\n{margin}b\n{margin} \n{less}\\ty\nT\n"))
+        };
+        assert_ne!(tab(" ", ""), tab("        ", "       "));
+    }
+
+    #[test]
+    fn blank_lines_that_ruby_counts_as_indentation_change_the_meaning() {
+        for (before, after) in [
+            ("p <<~T\n    \n  a\nT\n", "p <<~T\n  #{'  '}\n  a\nT\n"),
+            ("p <<~T\n    \nT\n", "p <<~T\n#{'    '}\nT\n"),
+            ("p <<~T\n  a\n  \nb\nT\n", "p <<~T\n  a\n#{'  '}\nb\nT\n"),
+            (
+                "p <<~T\n    \n  \\s \nT\n",
+                "p <<~T\n    \n  \\s#{' '}\nT\n",
+            ),
+            (
+                "p(<<~T \"x\")\n  #{a} \nT\n",
+                "p(<<~T \"x\")\n  #{a}#{' '}\nT\n",
+            ),
+        ] {
+            assert_ne!(meaning(before), meaning(after), "{before}");
+        }
+        assert_eq!(
+            meaning("p <<~T\n  a\n    \n  b\nT\n"),
+            meaning("p <<~T\n    a\n    #{'  '}\n    b\nT\n"),
+        );
+        assert_eq!(
+            meaning("p <<~T\n a\n  \u{3000}\nT\n"),
+            meaning("p <<~T\n a\n #{' \u{3000}'}\nT\n"),
+        );
+        assert_eq!(meaning("p <<~T\n  \\#\nT\n"), meaning("p <<~T\n  #\nT\n"),);
+        assert_eq!(
+            meaning("p <<-T\na\n  b\n  T\n"),
+            meaning("p <<~T\n  a\n    b\nT\n"),
+        );
     }
 }

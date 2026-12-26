@@ -32,11 +32,11 @@ const guide: CommandGuide = {
             },
             {
               flag: "--push",
-              text: "Check what a push sends: read git's refs from stdin, or compare with the upstream branch, and limit the run to what changed since then. A pushed tag runs the `release` pipeline when there is one, and the whole `ci` pipeline otherwise. The pre-push hook runs this.",
+              text: "Check what a push sends: read git's refs from stdin, or compare with the upstream branch, and limit the run to what changed since then. A pushed tag runs the `release` pipeline when there is one, and the whole `ci` pipeline otherwise. The pre-push hook runs this. Not together with `--job`, `--affected` or `--report`.",
             },
             {
               flag: "--record",
-              text: "After a pass of the whole pipeline on a clean commit, write a commit status on GitHub that hosted CI can trust. It needs a token in `RASP_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN`. `record = true` under `[ci]` does the same on every run. [Read this first](/docs/local-ci/#record).",
+              text: "After a pass of the whole pipeline on a clean commit, write a commit status on GitHub that hosted CI can trust. It needs a token in `RASP_GITHUB_TOKEN`, `GITHUB_TOKEN` or `GH_TOKEN`. `record = true` under `[ci]` does the same on every run. Not together with `--job` or `--affected`. [Read this first](/docs/local-ci/#record).",
             },
             {
               flag: "--verbose",
@@ -98,6 +98,10 @@ const guide: CommandGuide = {
             {
               flag: "--same-os",
               text: "Count only results from the operating system and processor this runs on.",
+            },
+            {
+              flag: "--config <CONFIG>",
+              text: "Read this `rasp.toml` instead of searching for one.",
             },
           ],
         },

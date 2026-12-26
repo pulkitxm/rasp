@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::free::once_a_file_is_free;
 use crate::platform::{Identity, Seen};
 use crate::room::Rooms;
 use crate::writers::{lock, most_threads};
@@ -48,14 +49,9 @@ pub fn update_unless_linked(
     read: impl AsRef<[u8]>,
     contents: impl AsRef<[u8]>,
 ) -> io::Result<bool> {
-    put_unless_linked(
-        &Rooms::default(),
-        path,
-        read.as_ref(),
-        contents.as_ref(),
-        true,
-    )
-    .inspect_err(|_| note_unsaved(path))
+    let (read, contents) = (read.as_ref(), contents.as_ref());
+    once_a_file_is_free(|| put_unless_linked(&Rooms::default(), path, read, contents, true))
+        .inspect_err(|_| note_unsaved(path))
 }
 
 pub(crate) fn put_unless_linked(

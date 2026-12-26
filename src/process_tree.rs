@@ -2,9 +2,13 @@ use std::io::Result;
 use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus};
 
 #[cfg(unix)]
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, WaitIdStatus};
+
+#[cfg(unix)]
 #[derive(Debug)]
 pub(crate) struct ProcessTree {
     leader: std::process::Child,
+    ended: Option<ExitStatus>,
 }
 
 #[cfg(unix)]
@@ -17,6 +21,7 @@ impl ProcessTree {
     pub(crate) fn foreground(command: &mut Command) -> Result<Self> {
         Ok(Self {
             leader: command.spawn()?,
+            ended: None,
         })
     }
 
@@ -37,61 +42,140 @@ impl ProcessTree {
     }
 
     pub(crate) fn try_wait(&mut self) -> Result<Option<ExitStatus>> {
-        self.leader.try_wait()
+        if self.ended.is_none() {
+            self.ended = seen(self.id(), WaitIdOptions::NOHANG)?.and_then(|seen| status(&seen));
+        }
+        Ok(self.ended)
     }
 
     pub(crate) fn try_wait_unless_asked(&mut self) -> Result<Option<ExitStatus>> {
-        use std::os::unix::process::ExitStatusExt as _;
-
-        use nix::sys::signal::Signal;
-        use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
-        let Ok(pid) = i32::try_from(self.leader.id()) else {
-            return self.leader.try_wait();
+        const ASKS: [Signal; 2] = [Signal::TTIN, Signal::TTOU];
+        let Some(seen) = seen(self.id(), WaitIdOptions::NOHANG | WaitIdOptions::STOPPED)? else {
+            return Ok(None);
         };
-        let flags = WaitPidFlag::WNOHANG | WaitPidFlag::WUNTRACED;
-        match waitpid(nix::unistd::Pid::from_raw(pid), Some(flags)) {
-            Ok(WaitStatus::Exited(_, code)) => Ok(Some(ExitStatus::from_raw(code << 8))),
-            Ok(WaitStatus::Signaled(_, signal, _)) => Ok(Some(ExitStatus::from_raw(signal as i32))),
-            Ok(WaitStatus::Stopped(_, Signal::SIGTTIN | Signal::SIGTTOU)) => {
-                self.kill();
-                Err(std::io::Error::other(
-                    "it waits for an answer on the terminal, and rasp cannot pass one on",
-                ))
-            }
-            Ok(_) | Err(nix::errno::Errno::EINTR) => Ok(None),
-            Err(nix::errno::Errno::EINVAL) => Err(std::io::Error::other("a signal ended it")),
-            Err(error) => Err(error.into()),
+        let stopped_by = seen.stopping_signal();
+        if ASKS.iter().any(|ask| stopped_by == Some(ask.as_raw())) {
+            self.kill();
+            return Err(std::io::Error::other(
+                "it waits for an answer on the terminal, and rasp cannot pass one on",
+            ));
         }
+        Ok(status(&seen))
     }
 
     pub(crate) fn wait(&mut self) -> Result<ExitStatus> {
-        self.leader.wait()
+        drop(self.leader.stdin.take());
+        loop {
+            if let Some(status) = seen(self.id(), WaitIdOptions::empty())?
+                .as_ref()
+                .and_then(status)
+            {
+                return Ok(status);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     pub(crate) fn kill(&mut self) {
-        kill_group(self.leader.id());
-        drop(self.leader.kill());
-        drop(self.leader.wait());
+        if is_a_child(self.id()) {
+            kill_group(self.id());
+            drop(self.leader.kill());
+            drop(self.wait());
+        }
     }
 }
 
 #[cfg(unix)]
-pub(crate) fn kill_group(id: u32) {
-    if let Ok(pid) = i32::try_from(id) {
-        _ = nix::sys::signal::killpg(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGKILL,
-        );
+impl Drop for ProcessTree {
+    fn drop(&mut self) {
+        drop(self.leader.try_wait());
     }
 }
 
 #[cfg(unix)]
-pub(crate) fn ask_to_end(id: u32) {
-    if let Ok(pid) = i32::try_from(id) {
-        _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGTERM,
-        );
+fn number(id: u32) -> Result<Pid> {
+    let id = i32::try_from(id).ok().and_then(Pid::from_raw);
+    id.ok_or_else(|| std::io::ErrorKind::InvalidInput.into())
+}
+
+#[cfg(unix)]
+fn seen(id: u32, how: WaitIdOptions) -> Result<Option<WaitIdStatus>> {
+    let how = how | WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+    let child = WaitId::Pid(number(id)?);
+    Ok(rustix::io::retry_on_intr(|| {
+        rustix::process::waitid(child.clone(), how)
+    })?)
+}
+
+#[cfg(unix)]
+fn status(seen: &WaitIdStatus) -> Option<ExitStatus> {
+    use std::os::unix::process::ExitStatusExt as _;
+    const DUMPED: i32 = 0x80;
+    let raw = seen
+        .exit_status()
+        .map(|code| (code & 0xff) << 8)
+        .or_else(|| {
+            let dumped = if seen.dumped() { DUMPED } else { 0 };
+            seen.terminating_signal().map(|signal| signal | dumped)
+        })?;
+    Some(ExitStatus::from_raw(raw))
+}
+
+#[cfg(unix)]
+fn is_a_child(id: u32) -> bool {
+    seen(id, WaitIdOptions::NOHANG).is_ok()
+}
+
+#[cfg(unix)]
+pub(crate) fn runs(child: u32) -> bool {
+    seen(child, WaitIdOptions::NOHANG)
+        .is_ok_and(|seen| seen.is_none_or(|seen| status(&seen).is_none()))
+}
+
+#[cfg(windows)]
+pub(crate) fn runs(child: u32) -> bool {
+    let pid = sysinfo::Pid::from_u32(child);
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[pid]),
+        true,
+        sysinfo::ProcessRefreshKind::nothing().without_tasks(),
+    );
+    system.process(pid).is_some()
+}
+
+#[cfg(unix)]
+const KILL_ATTEMPTS: u32 = if cfg!(target_os = "linux") { 1 } else { 250 };
+
+#[cfg(unix)]
+pub(crate) fn kill_group(child: u32) {
+    let Ok(group) = number(child) else {
+        return;
+    };
+    if !is_a_child(child) {
+        return;
+    }
+    for attempt in 0..KILL_ATTEMPTS {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        if rustix::process::kill_process_group(group, Signal::KILL).is_err() {
+            return;
+        }
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn kill_own_group() {
+    _ = rustix::process::kill_process_group(rustix::process::getpid(), Signal::KILL);
+}
+
+#[cfg(unix)]
+pub(crate) fn ask_to_end(child: u32) {
+    if is_a_child(child)
+        && let Ok(child) = number(child)
+    {
+        _ = rustix::process::kill_process(child, Signal::TERM);
     }
 }
 
@@ -199,6 +283,23 @@ impl ProcessTree {
     pub(crate) fn kill(&mut self) {
         drop(self.leader.start_kill());
         drop(self.leader.inner_mut().wait());
+    }
+
+    pub(crate) fn hold(mut self) -> Result<ExitStatus> {
+        let status = self.leader.inner_mut().wait();
+        drop(self.leader.start_kill());
+        status
+    }
+
+    pub(crate) fn members(&self) -> Option<Vec<sysinfo::Pid>> {
+        let members = self.ends_with_rasp.query_process_id_list().ok()?;
+        Some(members.into_iter().map(sysinfo::Pid::from).collect())
+    }
+
+    pub(crate) fn processor_time(&self) -> Option<std::time::Duration> {
+        let used = self.ends_with_rasp.query_basic_and_io_accounting_info();
+        used.ok()
+            .map(|used| used.total_user_time.saturating_add(used.total_kernel_time))
     }
 
     pub(crate) fn outlive_rasp(&self) {

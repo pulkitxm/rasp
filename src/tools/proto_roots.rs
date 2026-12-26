@@ -167,7 +167,7 @@ impl Group {
                 BORROWED
             };
             _ = folders.insert(folder);
-            let text = std::fs::read(file).map_err(|error| (file.as_path(), error))?;
+            let text = rasp_write::read(file).map_err(|error| (file.as_path(), error))?;
             memory.add(format!("{folder}/{name}"), text);
         }
         let folders: Vec<&str> = folders.into_iter().collect();

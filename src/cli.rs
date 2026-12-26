@@ -69,13 +69,16 @@ enum Command {
     Check(CheckArgs),
     #[command(about = "List every rule with its default levels")]
     Rules {
-        #[arg(long)]
+        #[arg(long, help = "Print the rules as JSON")]
         json: bool,
     },
     #[command(about = "Explain one rule")]
-    Explain { rule: String },
+    Explain {
+        #[arg(help = "Rule id, such as trailing-whitespace")]
+        rule: String,
+    },
     #[command(
-        about = "Format files: Python through ruff format with full parity, everything else with the bundled formatters",
+        about = "Format files: Python through ruff format with full parity, other languages with built-in formatters and official tools",
         disable_help_flag = true
     )]
     Fmt {
@@ -83,7 +86,7 @@ enum Command {
         args: Vec<OsString>,
     },
     #[command(
-        about = "Lint files: Python through ruff check with full parity, JS and TS through oxlint",
+        about = "Lint files: Python through ruff check with full parity, JS and TS through oxlint, other languages with built-in linters and official tools",
         disable_help_flag = true
     )]
     Lint {
@@ -127,7 +130,7 @@ enum Command {
             value_delimiter = ',',
             num_args = 0..,
             value_name = "AGENT",
-            help = "Wire hooks, MCP and the rasp skill into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config directory exists"
+            help = "Wire hooks, MCP, the rasp skills and a section about `rasp ci` into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config directory exists"
         )]
         agents: Option<Vec<agents::setup::Target>>,
         #[arg(
@@ -265,7 +268,7 @@ enum CacheCommand {
     Stats {
         #[arg(long, help = "Report every repository, not just this one")]
         all: bool,
-        #[arg(long)]
+        #[arg(long, help = "Print the numbers as JSON")]
         json: bool,
     },
     #[command(about = "Delete cached task results and per-file results")]
@@ -2079,6 +2082,7 @@ struct Reports {
     python_checked: usize,
     recall: Option<(Arc<Memory>, Trail, python::Reach)>,
     json: String,
+    files_fixed: usize,
 }
 
 impl Reports {
@@ -2096,6 +2100,10 @@ impl Reports {
             return Err(Box::new(self));
         };
         let mut outcome = self.external.unwrap_or_default();
+        if self.files_fixed > 0 {
+            outcome.files_fixed += self.files_fixed;
+            outcome.fixes_applied = 0;
+        }
         pipeline::resolve_links(&mut outcome.diagnostics, &setup.root);
         for (found, failed) in [scripts, self.python.unwrap_or_default()] {
             outcome.diagnostics.extend(found);
@@ -2162,6 +2170,7 @@ fn engine_reports(
     )?;
     let mut json = Vec::new();
     let external = run_external(setup, &scan.external)?;
+    let updated_before = rasp_write::updated_files();
     let mut codes = Vec::new();
     if let Some(external) = &external {
         codes.push(external.settle(setup)?);
@@ -2214,6 +2223,7 @@ fn engine_reports(
         python_code,
         python_checked,
         recall,
+        files_fixed: rasp_write::updated_files() - updated_before,
         code: codes.into_iter().max().unwrap_or(0),
         external: external.map(|external| external.outcome),
         python,
@@ -2374,6 +2384,8 @@ fn show_lint(
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked,
+        files_fixed: found.files_fixed,
+        fixes_applied: found.fixes_applied,
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,
@@ -2474,6 +2486,8 @@ fn lint_to_file(
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked,
+        files_fixed: found.files_fixed,
+        fixes_applied: found.fixes_applied,
         duration: started.elapsed(),
         failed: found.failed,
         skipped: found.skipped,
@@ -4057,8 +4071,9 @@ fn explain(rule: &str) -> Result<ExitCode> {
     )?;
     writeln!(
         out,
-        "\nConfigure in rasp.toml:\n\n[rules]\n{} = \"error\"\n\nSuppress one line with a `rasp-ignore {}` comment.",
-        meta.id, meta.id
+        "\nConfigure in rasp.toml:\n\n[rules]\n{} = \"error\"\n\n{}",
+        meta.id,
+        meta.suppression()
     )?;
     crate::footer::say(format!("Explained {}", meta.id));
     Ok(ExitCode::SUCCESS)
