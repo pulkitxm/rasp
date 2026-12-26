@@ -80,20 +80,27 @@ The binaries were built from this branch: static musl for x86_64 and aarch64, an
 
 ## Checks
 
+Main moved to ca7944c (#1017) while the branch was finished. It is merged without a conflict, and all checks below ran on the merged code unless another state is named.
+
 - `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`: clean.
 - `scripts/clippy-elsewhere.py` (clippy for x86_64-pc-windows-msvc and aarch64-apple-darwin, all targets, with a stand-in for the C compiler; it includes what `cargo check` finds): clean.
-- All tests of the workspace, 713 programs, built by `cargo test --workspace --no-run` and run three at a time from the folder of their crate: 8875 passed, 97 failed in 16 programs. The 97 need the tools that CI installs (knip, oxlint, ripgrep, Ruff, Prettier). With the tools of `.github/actions/parity-tools` all 16 programs pass.
-- The tests of the areas touched (Java, PHP, Python, C and C++, links, Dockerfiles, shell, Kotlin, proto, hooks, tools) once more with the tools of CI: 56 programs, all pass.
-- `cargo check --no-default-features --bin rasp --tests`, typos 1.53.0, `scripts/licenses.py --check`: clean.
+- All tests of the workspace, 722 programs, built by `cargo test --workspace --no-run`, run three programs at a time from the folder of their crate with the tools of `.github/actions/parity-tools`: 9060 passed, 1 failed. The one is about dnf and passes with a dnf that starts, see below.
+- typos 1.53.0, `scripts/licenses.py --check`, `scripts/test_test_parts.py`: clean.
+- The tests of tests/odd_folders.rs and tests/dumb_terminal.rs and the new one of tests/lsp.rs 30 times with two endless loops beside them: no failure.
+- As a user that is not root: agents, cache_clean_together, ci_linters, ci_unchecked, daemon, fmt_unchecked, honest_files, hostile_trees, java_closed_files, left_files_fail, lint_locked_folder, mcp_unread, odd_folders, proto_bare_system, ruby_built_in, rust_killed_fix, scoped_files, sql_dialects, unchecked_files, unprepared_system and watch pass, lsp too. In rust_unchecked 69 of 70 pass, see below.
+- With a binary of main before the merge, 11 of the new tests of tests/odd_folders.rs and tests/unprepared_system.rs fail, each with the message of its fault. `files_below_a_long_path_are_checked_and_formatted` passes there too: it guards what works already. The unit tests for glibc and for the message of the loader test functions that main does not have.
+
+Before the merge, on the same changes of this branch:
+
+- The instructions above, `cargo check --no-default-features --bin rasp --tests` (clean) and the runs on the systems of the table.
 - `scripts/test-install-sh.sh sh bash` with a stand-in for curl that serves release 0.1.6: 42 passed. zsh and fish are not installed here; CI runs them.
-- Each new test 30 times with four endless loops beside it: no failure (before small rewrites that clippy asked for; the full run came after them, and tests/odd_folders.rs ran 30 times again at the end). `scripts/test-install-sh.sh sh` and `scripts/check-recipes.sh` 30 times, four at a time: no failure.
-- As a user that is not root: tests/honest_files.rs (26), tests/unprepared_system.rs, tests/odd_folders.rs and tests/dumb_terminal.rs pass. In tests/lsp.rs two tests failed for that user, because it had no cargo; they pass as root with cargo.
-- Each new test fails with the binary of main and passes with this one. The unit tests for glibc and for the loader's message test functions that main does not have.
+- `scripts/test-install-sh.sh sh` and `scripts/check-recipes.sh` 30 times, four at a time, and the new tests of tests/unprepared_system.rs and src/tools/managed.rs 30 times with four endless loops beside them: no failure.
 
 ## Tests that ever failed, and why
 
-- The 97 above: tools of CI not installed.
-- Two tests of tests/lsp.rs as a user without cargo.
+- 97 tests in 16 programs (knip, oxlint, ripgrep, Ruff and Prettier compared with rasp) in the first full run: the tools that CI installs were missing. With them all pass.
+- `the_installed_programs_name_the_same_options` of rasp-ci: the dnf of this machine stops with an ImportError, because python3 here is not the 3.12 that its library was built for. With dnf started by python3.12 it passes. Its code is not touched here.
+- As a user that is not root, all from the setup of that user: tests of daemon could not write to target/tmp, which was root's; tests of rust_killed_fix, rust_unchecked and lsp had no cargo; `a_mark_on_disk_changes_no_finding_and_no_place` and `a_finding_in_included_documentation_is_shown_with_its_crate` could not read the certificates that SSL_CERT_FILE names. With these repaired they pass. `rustup_installs_no_toolchain_unless_asked` still fails there, because the path of root's cargo is compiled into the test; it passes as root.
 - While being written: the test for PHP (mago resolves links, so the first fix, a link, was replaced by a copy of the files), the test for short paths (a second place, the pipeline, also shortened paths) and the test for the language server (paths of findings were compared in two forms).
 
 ## What could not be tried
@@ -102,4 +109,4 @@ The binaries were built from this branch: static musl for x86_64 and aarch64, an
 - The build of the Nix flake (CI does it) and the native packages that the brief lists as done.
 - `a_path_in_the_wrong_case_names_the_same_file` runs only on macOS and Windows, so CI runs it for the first time. The same commands gave the wanted answers with rasp 0.1.6 for Windows under Wine.
 
-FIX READY 698a61a31dfab2f02da187fe5226e767bb1c4e8d
+FIX READY e01ecd172f94e94c996568640f82785c4b181634
