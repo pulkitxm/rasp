@@ -146,16 +146,25 @@ fn counts_match_tokei_on_every_fixture() {
 fn filters_match_tokei() {
     let Some(tokei) = tokei() else { return };
     let dir = fixture_copy();
-    let cases: [&[&str]; 6] = [
+    let cases: [&[&str]; 5] = [
         &["-t", "Rust,Python"],
         &["-t", "Markdown", "-t", "C++"],
         &["-e", "*.md"],
         &["-e", "data", "-e", "*.vue"],
         &["--types=javascript,html"],
-        &["-t", "NotALanguage"],
     ];
     for args in cases {
         assert_same_json(&tokei, args, dir.path());
+    }
+    for name in ["NotALanguage", "Rust,NotALanguage"] {
+        let args = ["-t", name];
+        let counted = text(&run(&tokei, &args, dir.path()));
+        assert!(!counted.contains("NotALanguage"), "{counted}");
+        let refused = rasp(&args, dir.path());
+        assert_eq!(refused.status.code(), Some(2), "{name}");
+        assert!(refused.stdout.is_empty(), "{name}");
+        let told = String::from_utf8_lossy(&refused.stderr);
+        assert!(told.contains("unknown language `NotALanguage`"), "{told}");
     }
 }
 

@@ -281,7 +281,7 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
     let mut ctx = context(args.config.as_deref())?;
     pick_locales(&mut ctx, &args.locales)?;
     let format = default_format(args.format);
-    let mut report = check::run(&ctx.root, &ctx.config, !args.no_usage)?;
+    let mut report = check::report(&ctx.root, &ctx.config, !args.no_usage, true)?;
     let unread = check::unread_locales(&report.bundles, &ctx.config.i18n);
     if !unread.is_empty() && !report.bundles.is_empty() {
         writeln!(
@@ -405,7 +405,7 @@ pub(crate) fn source_catalog(
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();
     let bundles = check::load(&project, &config.i18n, &mut errors);
-    check::refuse_unknown_locales(root, config, &bundles)?;
+    check::refuse_unknown_locales(root, config, &bundles, false)?;
     for bundle in &bundles {
         if !bundle.bundle.kind.key_based() {
             continue;

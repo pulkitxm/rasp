@@ -562,6 +562,38 @@ fn options_that_name_nothing_are_refused() {
 }
 
 #[test]
+fn a_locale_without_a_file_is_told_from_a_name_that_is_none() {
+    let refuses = |files: &[(&str, &str)], locales: &str, args: &[&str]| {
+        let config = format!("[i18n]\nlocales = [{locales}]\n");
+        let dir = project(&[files, &[("rasp.toml", config.as_str())]].concat());
+        let output = rasp(dir.path(), args);
+        let shown = text(&output);
+        let is_refused = output.status.code() == Some(2);
+        assert_eq!(is_refused, shown.contains("no locale file has"), "{shown}");
+        (is_refused, shown.contains("warning: found no file for fr"))
+    };
+    let web = [
+        ("locales/en.json", "{\"a\": \"Hello\"}\n"),
+        ("locales/de.json", "{\"a\": \"Hallo\"}\n"),
+    ];
+    let strings = "<resources>\n    <string name=\"a\">Shop</string>\n</resources>\n";
+    let app = [
+        ("res/values/strings.xml", strings),
+        ("res/values-de/strings.xml", strings),
+    ];
+    let check: &[&str] = &["i18n", "check"];
+    let translate: &[&str] = &["i18n", "translate", "--print-prompt"];
+    let both = "\"fr\", \"de\"";
+    assert_eq!(refuses(&web, both, check), (false, true));
+    assert_eq!(refuses(&web, both, translate), (true, false));
+    assert_eq!(refuses(&web, "\"fr\"", check), (true, false));
+    assert_eq!(refuses(&web, "\"zz\", \"de\"", check), (true, false));
+    assert_eq!(refuses(&app, both, check), (false, false));
+    assert_eq!(refuses(&app, both, translate), (false, false));
+    assert_eq!(refuses(&app, "\"zz\", \"de\"", check), (true, false));
+}
+
+#[test]
 fn an_env_list_that_matches_no_file_is_said() {
     let dir = project(&[("rasp.toml", "[env]\nfiles = [\".env.prodction\"]\n")]);
     let output = rasp(dir.path(), &["env", "check"]);

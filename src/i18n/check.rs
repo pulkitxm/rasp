@@ -868,22 +868,30 @@ pub(crate) fn refuse_unknown_locales(
     root: &std::path::Path,
     config: &crate::config::Config,
     bundles: &[LoadedBundle],
+    warns: bool,
 ) -> Result<()> {
     let i18n = &config.i18n;
     let plain = |locale: &str| locale.replace('_', "-").to_ascii_lowercase();
-    let unknown = |found: &BTreeSet<&str>| -> Option<(&str, String)> {
+    let unknown = |bundles: &[LoadedBundle]| -> Option<(&str, String)> {
+        let found = named_locales(bundles);
         let has_no_name = found.contains(SOURCE_MARKER) || found.contains(TEMPLATE_MARKER);
         let source = i18n.source.as_ref().filter(|source| {
             !has_no_name && !found.iter().any(|locale| plain(locale) == plain(source))
         });
+        let unread = unread_locales(bundles, i18n);
         let mut locales = i18n.locales.iter();
         locales
-            .find(|locale| !found.contains(locale.as_str()))
+            .find(|locale| {
+                let is_a_language = plural::is_locale(locale);
+                !found.contains(locale.as_str())
+                    && i18n.source.as_ref() != Some(locale)
+                    && (!is_a_language || (!warns && unread.contains(&locale.as_str())))
+            })
             .map(|locale| ("locales", locale.clone()))
             .or_else(|| source.map(|source| ("source", source.clone())))
     };
     let is_nowhere = bundles.is_empty() && !i18n.paths.is_empty();
-    if !is_nowhere && unknown(&named_locales(bundles)).is_none() {
+    if !is_nowhere && unknown(bundles).is_none() {
         return Ok(());
     }
     let mut every = config.clone();
@@ -900,7 +908,7 @@ pub(crate) fn refuse_unknown_locales(
         }
         return Ok(());
     }
-    let Some((key, locale)) = unknown(&found) else {
+    let Some((key, locale)) = unknown(&all) else {
         return Ok(());
     };
     let known: Vec<&str> = found
@@ -918,12 +926,21 @@ pub(crate) fn run(
     config: &crate::config::Config,
     scan_usage: bool,
 ) -> Result<Report> {
+    report(root, config, scan_usage, false)
+}
+
+pub(crate) fn report(
+    root: &std::path::Path,
+    config: &crate::config::Config,
+    scan_usage: bool,
+    warns: bool,
+) -> Result<Report> {
     let started = Instant::now();
     let i18n = &config.i18n;
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();
     let bundles = load(&project, i18n, &mut errors);
-    refuse_unknown_locales(root, config, &bundles)?;
+    refuse_unknown_locales(root, config, &bundles, warns && !bundles.is_empty())?;
     let level_map = levels(i18n)?;
     let texts: HashMap<String, String> = bundles
         .iter()
