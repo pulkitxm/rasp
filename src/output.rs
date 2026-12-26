@@ -110,6 +110,7 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
             .or_default()
             .push(diagnostic);
     }
+    let bar = style.dim("│");
     for (path, diagnostics) in &by_file {
         writeln!(out, "{}", style.underline(&style.bold(&visible(path))))?;
         for d in diagnostics {
@@ -122,23 +123,19 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
             writeln!(
                 out,
                 "  {:>8}  {}  {}{}  {}",
-                style.dim(&position),
+                style.dimmed(position.into()),
                 severity_word(style, d.severity),
                 visible_lines(&d.message),
                 fix,
-                style.dim(&visible(&d.rule))
+                style.dimmed(visible(&d.rule))
             )?;
             if let Some(source) = d.source.as_deref().filter(|s| !s.trim().is_empty()) {
                 let trimmed = source.trim_start();
                 let before = source.get(..source.len() - trimmed.len()).unwrap_or("");
                 let indent = before.chars().count();
                 let shown = first_chars(trimmed, 100);
-                writeln!(
-                    out,
-                    "  {:>8}  {}",
-                    style.dim("│"),
-                    style.dim(&visible(shown))
-                )?;
+                let shown = style.dimmed(visible(shown));
+                writeln!(out, "  {bar:>8}  {shown}")?;
                 let caret_at = d.column.saturating_sub(1).saturating_sub(indent);
                 let width = if d.end_line == d.line {
                     d.end_column.saturating_sub(d.column).clamp(1, 60)
@@ -148,8 +145,7 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
                 if caret_at < 100 {
                     writeln!(
                         out,
-                        "  {:>8}  {}{}",
-                        style.dim("│"),
+                        "  {bar:>8}  {}{}",
                         " ".repeat(caret_at),
                         style.red(&"^".repeat(width))
                     )?;
