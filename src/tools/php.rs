@@ -12,6 +12,7 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{Corrected, Crashed, FileFailure, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
+use crate::skipped::Skipped;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -465,6 +466,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             Ok(run) => {
                 linted.found.extend(run.found);
                 linted.failed.extend(run.failed);
+                linted.skipped.extend(run.skipped);
             }
             Err(error) if is_only_one => return Err(error),
             Err(error) => {
@@ -487,26 +489,46 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 fn lint_folder(root: &Path, dir: &Path, names: Vec<String>) -> Result<Linted> {
     let version = version_args(&std::path::absolute(dir)?, None);
     let chunks = batches::within_args(names, MOST_LINTED);
+    let left_out = std::sync::Mutex::new(Vec::new());
     let mut linted = super::lint_chunks(MAGO.name, 1, chunks, |names| {
-        check(root, dir, &version, names)
+        let found = check(root, dir, &version, names)?;
+        if found.is_none()
+            && let Ok(mut left_out) = left_out.lock()
+        {
+            left_out.extend(names.iter().map(|name| {
+                let path = crate::engine::relative(root, &dir.join(name));
+                Skipped::by_design(&path, "left out by mago.toml")
+            }));
+        }
+        Ok(found.unwrap_or_default())
     })?;
+    linted.skipped = left_out.into_inner().unwrap_or_default();
     for failed in &mut linted.failed {
         failed.path = crate::engine::relative(root, &dir.join(&failed.path));
     }
     Ok(linted)
 }
 
-fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {
+const NOTHING_TO_LINT: &str = "No files found to lint";
+
+fn check(
+    root: &Path,
+    dir: &Path,
+    version: &[String],
+    names: &[String],
+) -> Result<Option<Vec<Found>>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
     args.extend(names.iter().cloned());
     let limits = crate::child::Limits::per_batch(names.len());
-    let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+    let settings = [("MAGO_LOG", Path::new("info"))];
+    let output = super::run_tool_with(&MAGO, &args, &settings, None, Some(dir), limits)?;
     if output.status.code().is_none() {
         return Err(Crashed(super::reason(&output)).into());
     }
-    if output.status.success() && output.stdout.trim_ascii().is_empty() {
-        return Ok(Vec::new());
+    let is_silent = output.status.success() && output.stdout.trim_ascii().is_empty();
+    if is_silent && String::from_utf8_lossy(&output.stderr).contains(NOTHING_TO_LINT) {
+        return Ok(None);
     }
     let report: Report = super::report("mago lint", &output)?;
     let mut found = Vec::new();
@@ -540,7 +562,7 @@ fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Resul
             fixes: Vec::new(),
         });
     }
-    Ok(found)
+    Ok(Some(found))
 }
 
 #[cfg(test)]
