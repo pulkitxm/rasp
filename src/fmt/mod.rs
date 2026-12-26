@@ -506,7 +506,12 @@ fn format_kind(
                 _ => None,
             };
             if page.is_some_and(|page| server_tags::has_in(page, text)) {
-                return Ok(leave());
+                let format = |text: &str| oxc::format(options, language, text);
+                let formatted = match language {
+                    oxc::Language::Html(variant) => server_tags::format(variant, text, format),
+                    _ => None,
+                };
+                return Ok(formatted.unwrap_or_else(leave));
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);

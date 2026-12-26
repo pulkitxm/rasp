@@ -137,7 +137,7 @@ fn directives_in_a_tag_or_right_after_one_are_found() {
 
 #[test]
 fn a_page_with_server_code_is_named() {
-    let page = "<p>a   b</p>\n<%= name %>\n";
+    let page = "<p>a   b</p>\n<%! name %>\n";
     let (kept, notes) = fmt_with_notes("the page.html", page);
     assert_eq!(kept, page);
     assert!(

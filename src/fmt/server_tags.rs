@@ -9,7 +9,7 @@ fn pattern(text: &str) -> Option<Regex> {
 
 static NOT_SERVER_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(
-        r#"(?is)<!--.*?-->|<script\s[^>]*?\btype\s*=\s*["']?[^"'\s>]*(?:template|tmpl|html|ejs|underscore)[^>]*>.*?</script\s*>"#,
+        r#"(?is)<!--(?:[^\[>].*?)?-->|<script\s[^>]*?\btype\s*=\s*["']?[^"'\s>]*(?:template|tmpl|html|ejs|underscore)[^>]*>.*?</script\s*>"#,
     )
 });
 static MAKO_LINE: LazyLock<Option<Regex>> =
@@ -24,6 +24,19 @@ fn has(html: &str) -> bool {
 
 pub(super) fn has_in(variant: HtmlishVariant, html: &str) -> bool {
     has(html) || is_cms_page(variant, html)
+}
+
+pub(super) fn format<E>(
+    variant: HtmlishVariant,
+    html: &str,
+    format: impl Fn(&str) -> Result<String, E>,
+) -> Option<String> {
+    let is_page = matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml);
+    if !is_page || is_cms_page(variant, html) {
+        return None;
+    }
+    super::template::format_server_html(html, format)
+        .filter(|formatted| !is_cms_page(variant, formatted))
 }
 
 pub(super) fn is_cms_page(variant: HtmlishVariant, html: &str) -> bool {
@@ -50,6 +63,7 @@ mod tests {
             "<%inherit file=\"main.html\" />\n<p>x</p>",
             "<script>\nvar a = JSON.parse('<%- data %>');\n</script>",
             "<ul>\n  % for item in items:\n  <li>x</li>\n  % endfor\n</ul>",
+            "<!--[if IE]><script src=<%= url %>></script><![endif]-->",
             "url = \"/blog\"\n\n[posts]\n==\n<p>x</p>",
             "==\r\n<p>x</p>",
         ] {
