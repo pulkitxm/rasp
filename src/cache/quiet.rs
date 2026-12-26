@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::stamp::{Mark, earliest_change_from_now, link_mark, mark, was_after, was_moved_after};
 
@@ -9,6 +10,7 @@ const MOST_LINKS: usize = 40;
 #[derive(Debug)]
 struct Folder {
     before: Mark,
+    modified: Option<SystemTime>,
     names: HashSet<OsString>,
 }
 
@@ -17,6 +19,7 @@ pub(crate) struct Quiet {
     since: i64,
     files: Vec<(PathBuf, Mark)>,
     folders: BTreeMap<PathBuf, Folder>,
+    inside: HashSet<PathBuf>,
     listener: Option<listen::Listener>,
     is_lost: bool,
 }
@@ -26,6 +29,7 @@ struct Places {
     seen: HashSet<PathBuf>,
     named: BTreeMap<PathBuf, HashSet<OsString>>,
     files: BTreeSet<PathBuf>,
+    inside: HashSet<PathBuf>,
     links: usize,
 }
 
@@ -44,6 +48,7 @@ impl Places {
             return;
         };
         if meta.is_dir() {
+            _ = self.inside.insert(path.to_path_buf());
             return;
         }
         _ = self.files.insert(path.to_path_buf());
@@ -70,6 +75,9 @@ impl Quiet {
         }
         let listener = listen::Listener::to(places.named.keys());
         let since = earliest_change_from_now();
+        if listener.is_none() {
+            rasp_write::note_own_changes();
+        }
         Self {
             since,
             files: places
@@ -85,9 +93,16 @@ impl Quiet {
                 .into_iter()
                 .map(|(path, names)| {
                     let before = mark(&path);
-                    (path, Folder { before, names })
+                    let modified = modified(&path);
+                    let folder = Folder {
+                        before,
+                        modified,
+                        names,
+                    };
+                    (path, folder)
                 })
                 .collect(),
+            inside: places.inside,
             listener,
             is_lost,
         }
@@ -111,10 +126,42 @@ impl Quiet {
         self.files
             .iter()
             .all(|(_, before)| !was_after(*before, self.since))
-            && self.folders.iter().all(|(path, folder)| {
-                mark(path) == folder.before && !was_after(folder.before, self.since)
-                    || is_shared(path)
+            && self
+                .folders
+                .iter()
+                .all(|(path, folder)| self.kept_its_names(path, folder))
+    }
+
+    fn kept_its_names(&self, path: &Path, folder: &Folder) -> bool {
+        if mark(path) == folder.before && !was_after(folder.before, self.since) || is_shared(path) {
+            return true;
+        }
+        let since = moment(self.since.saturating_sub(1));
+        let from = folder.modified.map_or(since, |at| at.min(since));
+        let mut is_explained = None;
+        folder.names.iter().all(|name| {
+            let inside = path.join(name);
+            if cfg!(unix) && self.is_a_known_file(&inside) {
+                return true;
+            }
+            if self.inside.contains(&inside) {
+                return cfg!(unix)
+                    && inside.is_dir()
+                    && !inside.is_symlink()
+                    && !was_moved_after(link_mark(&inside), self.since);
+            }
+            *is_explained.get_or_insert_with(|| {
+                mark(path).is_of_the_same_file(folder.before)
+                    && rasp_write::is_explained(path, from)
             })
+        })
+    }
+
+    fn is_a_known_file(&self, path: &Path) -> bool {
+        let at = self
+            .files
+            .binary_search_by(|(file, _)| file.as_path().cmp(path));
+        at.is_ok_and(|at| self.files.get(at).is_some_and(|(_, mark)| mark.is_known()))
     }
 
     pub(crate) fn held_since(&self, later: &mut Later) -> bool {
@@ -153,6 +200,9 @@ pub(crate) struct Later {
 
 impl Later {
     pub(crate) fn from_now() -> Self {
+        if cfg!(not(target_os = "linux")) {
+            rasp_write::note_own_changes();
+        }
         Self {
             since: earliest_change_from_now(),
             known: HashMap::new(),
@@ -166,8 +216,11 @@ impl Later {
     pub(crate) fn holds_the_same_names(&mut self, folder: &Path) -> bool {
         self.held(folder)
             && (is_shared(folder)
-                || std::fs::canonicalize(folder)
-                    .is_ok_and(|folder| !was_after(mark(&folder), self.since)))
+                || std::fs::canonicalize(folder).is_ok_and(|folder| self.kept_its_names(&folder)))
+    }
+
+    fn kept_its_names(&self, folder: &Path) -> bool {
+        !was_after(mark(folder), self.since) || rasp_write::is_explained(folder, moment(self.since))
     }
 
     fn look(&mut self, path: &Path, links: usize) -> bool {
@@ -183,7 +236,7 @@ impl Later {
 
     fn looks_the_same(&mut self, path: &Path, folder: &Path, links: usize) -> bool {
         let Ok(meta) = path.symlink_metadata() else {
-            return is_shared(folder) || !was_after(mark(folder), self.since);
+            return is_shared(folder) || self.kept_its_names(folder);
         };
         if meta.is_dir() {
             return !was_moved_after(link_mark(path), self.since);
@@ -196,6 +249,14 @@ impl Later {
             || std::fs::read_link(path)
                 .is_ok_and(|target| self.look(&folder.join(target), links + 1))
     }
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
+
+fn moment(nanos: i64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_nanos(u64::try_from(nanos).unwrap_or_default())
 }
 
 #[cfg(unix)]
@@ -341,7 +402,8 @@ mod tests {
             fs::remove_file(top.join("config")).unwrap();
         };
         assert_eq!(held(&["config"], |_| {}, during), [false; 2]);
-        assert_eq!(held(&["other"], |_| {}, during).first(), Some(&true));
+        let others = held(&["other"], |_| {}, during);
+        assert_eq!(others.first(), Some(&cfg!(target_os = "linux")));
     }
 
     #[test]
@@ -410,6 +472,7 @@ mod tests {
         assert_eq!(held(&["a/config", "b"], before, |_| {}), [true; 2]);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_change_in_the_tick_of_the_clock_of_the_first_look_is_in_doubt() {
         let dir = tempfile::tempdir().unwrap();

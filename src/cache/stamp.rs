@@ -81,6 +81,18 @@ impl FileState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Mark(Option<Stamp>);
 
+impl Mark {
+    pub(super) const fn is_known(self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(super) fn is_of_the_same_file(self, other: Self) -> bool {
+        self.0
+            .zip(other.0)
+            .is_some_and(|(one, other)| one.file == other.file)
+    }
+}
+
 pub(crate) fn mark(path: &Path) -> Mark {
     Mark(
         std::fs::metadata(path)

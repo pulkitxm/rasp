@@ -2,6 +2,8 @@ use std::fs::Metadata;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use crate::own::Spans;
+
 const TICK: Duration = Duration::from_millis(16);
 const COARSE: Duration = Duration::from_secs(2);
 
@@ -15,43 +17,47 @@ fn is_after(time: SystemTime, other: SystemTime) -> bool {
     time.checked_add(tick).is_none_or(|latest| latest >= other)
 }
 
+fn is_close(one: SystemTime, other: SystemTime) -> bool {
+    is_after(one, other) && is_after(other, one)
+}
+
 #[cfg(unix)]
-fn changed(meta: &Metadata) -> Option<SystemTime> {
+fn renamed(meta: &Metadata) -> Option<SystemTime> {
     use std::os::unix::fs::MetadataExt as _;
     let seconds = Duration::from_secs(u64::try_from(meta.ctime()).ok()?);
     let nanos = Duration::from_nanos(u64::try_from(meta.ctime_nsec()).ok()?);
-    SystemTime::UNIX_EPOCH.checked_add(seconds + nanos)
+    let changed = SystemTime::UNIX_EPOCH.checked_add(seconds + nanos)?;
+    (meta.modified().ok()? != changed).then_some(changed)
 }
 
 #[cfg(not(unix))]
-const fn changed(_: &Metadata) -> Option<SystemTime> {
+const fn renamed(_: &Metadata) -> Option<SystemTime> {
     None
 }
 
 #[must_use]
-pub fn names_changed_since(folder: &Path, since: SystemTime) -> bool {
-    std::fs::metadata(folder)
-        .and_then(|meta| meta.modified())
-        .is_ok_and(|modified| is_after(modified, since))
+pub fn kept_its_names(folder: &Path, since: SystemTime) -> bool {
+    let modified = std::fs::metadata(folder).and_then(|meta| meta.modified());
+    modified.is_ok_and(|modified| !is_after(modified, since) || is_explained(folder, since))
 }
 
 #[must_use]
-pub fn was_filled_since(folder: &Path, since: SystemTime) -> bool {
-    let filled = std::fs::metadata(folder).and_then(|meta| meta.modified());
-    let Some((filled, entries)) = filled.ok().zip(std::fs::read_dir(folder).ok()) else {
+pub fn is_explained(folder: &Path, since: SystemTime) -> bool {
+    let Some(own) = Spans::of(folder) else {
         return false;
     };
-    entries.filter_map(Result::ok).any(|entry| {
-        let Ok(meta) = entry.metadata() else {
-            return false;
-        };
-        let was_named = || {
-            let changed = changed(&meta)?;
-            Some(is_after(changed, filled) && !is_after(meta.modified().ok()?, filled))
-        };
-        meta.created().is_ok_and(|created| is_after(created, since))
-            || was_named().unwrap_or_default()
-    })
+    if own.reach(since) {
+        return true;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return false;
+    };
+    entries
+        .filter_map(|entry| entry.ok()?.metadata().ok())
+        .flat_map(|meta| [meta.created().ok(), renamed(&meta)])
+        .flatten()
+        .filter(|named| is_after(*named, since) && !own.hold(*named))
+        .any(|named| is_close(named, own.end()) || own.reach(named))
 }
 
 #[cfg(test)]
@@ -60,38 +66,55 @@ mod tests {
     use std::path::Path;
     use std::time::{Duration, SystemTime};
 
-    use super::{names_changed_since, was_filled_since};
+    use super::kept_its_names;
 
-    fn after(during: impl Fn(&Path)) -> (bool, bool) {
+    fn kept(during: impl Fn(&Path)) -> bool {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("old"), "").unwrap();
+        for name in ["old", "log"] {
+            fs::write(dir.path().join(name), "").unwrap();
+        }
         std::thread::sleep(Duration::from_millis(60));
         let since = SystemTime::now();
         during(dir.path());
-        (
-            names_changed_since(dir.path(), since),
-            was_filled_since(dir.path(), since),
-        )
+        kept_its_names(dir.path(), since)
+    }
+
+    fn come_and_go(top: &Path) {
+        fs::write(top.join("new"), "").unwrap();
+        fs::remove_file(top.join("new")).unwrap();
+    }
+
+    fn later() {
+        std::thread::sleep(Duration::from_millis(60));
     }
 
     #[test]
     fn only_a_name_that_is_still_there_explains_a_change_of_a_folder() {
-        assert_eq!(after(|_| {}), (false, false));
-        let come_and_go = |top: &Path| {
+        assert!(kept(|_| {}));
+        assert!(!kept(come_and_go));
+        assert!(kept(|top| fs::write(top.join("new"), "").unwrap()));
+        assert!(kept(|top| {
             fs::write(top.join("new"), "").unwrap();
-            fs::remove_file(top.join("new")).unwrap();
-        };
-        assert_eq!(after(come_and_go), (true, false));
-        assert_eq!(
-            after(|top| fs::write(top.join("new"), "").unwrap()),
-            (true, true)
-        );
-        assert_eq!(
-            after(|top| {
-                come_and_go(top);
-                fs::write(top.join("old"), "text").unwrap();
-            }),
-            (true, false)
-        );
+            later();
+            fs::write(top.join("new"), "text").unwrap();
+        }));
+        assert!(!kept(|top| {
+            fs::write(top.join("left"), "").unwrap();
+            later();
+            come_and_go(top);
+            later();
+            fs::write(top.join("left"), "text").unwrap();
+            fs::write(top.join("log"), "text").unwrap();
+        }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_was_given_to_another_file_explains_a_change_too() {
+        assert!(kept(|top| {
+            fs::write(top.join("new"), "text").unwrap();
+            later();
+            fs::rename(top.join("new"), top.join("old")).unwrap();
+        }));
     }
 }

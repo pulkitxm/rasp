@@ -6,6 +6,7 @@ mod leftover;
 mod linked;
 mod names;
 mod output;
+mod own;
 mod pause;
 mod room;
 mod spare;
@@ -34,7 +35,7 @@ use std::time::Duration;
 use tempfile::{NamedTempFile, TempPath};
 
 pub use crate::address_space::{claim_stack, has_space_for};
-pub use crate::filled::{names_changed_since, was_filled_since};
+pub use crate::filled::{is_explained, kept_its_names};
 pub use crate::free::{once_a_file_is_free, once_a_program_can_start};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
 pub use crate::leftover::left_texts;
@@ -44,6 +45,7 @@ pub use crate::names::{
     update_unless_linked,
 };
 pub use crate::output::{Output, stderr, stdout};
+pub use crate::own::{changing, note_own_changes};
 use crate::pause::Point;
 pub use crate::pause::pause_at;
 use crate::platform::Seen;
@@ -209,7 +211,7 @@ pub fn put_while_blocked(
 pub fn replace_without_gap(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     held::leave_disk()?;
     create(path, contents.as_ref(), |mut staged, path| {
-        platform::patient(|| std::fs::rename(&staged, path))?;
+        platform::patient(|| changing(&[&staged, path], || std::fs::rename(&staged, path)))?;
         staged.disable_cleanup(true);
         Ok(())
     })
@@ -357,7 +359,7 @@ fn put_now(
             return match read {
                 Some(_) => Err(deleted()),
                 None => create(path, contents, |staged, path| {
-                    staged.persist(path).map_err(|error| error.error)
+                    changing(&[path], || staged.persist(path)).map_err(|error| error.error)
                 })
                 .map(|()| Put::Done),
             };
@@ -562,7 +564,7 @@ fn clear(folder: &Path) {
 }
 
 pub fn discard(path: &Path) -> io::Result<()> {
-    platform::discard(path)
+    changing(&[path], || platform::discard(path))
 }
 
 pub fn forget(staged: &Path) {
@@ -606,7 +608,7 @@ fn staged_in(
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
             prepare(&mut options);
-            options.open(path)
+            changing(&[path], || options.open(path))
         })
 }
 

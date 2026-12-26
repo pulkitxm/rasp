@@ -66,6 +66,7 @@ impl Surroundings {
     ) -> Self {
         let mut hasher = CacheKeyHasher::new();
         settings.cache_key(&mut hasher);
+        rasp_write::note_own_changes();
         let mut run = FxHasher::default();
         (preview.is_enabled(), directory).hash(&mut run);
         Self {
@@ -83,10 +84,11 @@ impl Surroundings {
 
     pub(crate) fn held(&self) -> bool {
         let modules = self.modules().unwrap_or_default();
-        self.src.iter().chain(&modules).all(|folder| {
-            !rasp_write::names_changed_since(folder, self.since)
-                || rasp_write::was_filled_since(folder, self.since)
-        })
+        self.src
+            .iter()
+            .chain(&modules)
+            .filter(|folder| folder.exists())
+            .all(|folder| rasp_write::kept_its_names(folder, self.since))
     }
 
     pub(crate) fn lose_sight(&self) {

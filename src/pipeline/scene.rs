@@ -293,7 +293,7 @@ fn unexplained(scene: &Scene, now: &Content) -> Option<String> {
         .iter()
         .filter(|(folder, _)| scene.reads.may_be_below(folder))
         .filter(|(folder, before)| known.get(folder) != Some(&before))
-        .find(|(folder, _)| !rasp_write::was_filled_since(&scene.dir.join(folder), scene.since))
+        .find(|(folder, _)| !rasp_write::is_explained(&scene.dir.join(folder), scene.since))
         .map(|(folder, _)| {
             if folder.is_empty() {
                 ".".to_owned()
