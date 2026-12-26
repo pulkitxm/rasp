@@ -303,9 +303,11 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 type Texts = BTreeMap<PathBuf, (PathBuf, Vec<u8>)>;
 
 fn reads_short_arrays(dir: &Path) -> bool {
-    project_version(dir, None)
-        .and_then(|version| oldest_allowed(&version))
-        .is_none_or(|version| version >= (5, 4))
+    project_version(dir, None).is_ok_and(|version| {
+        version
+            .and_then(|version| oldest_allowed(&version))
+            .is_none_or(|version| version >= (5, 4))
+    })
 }
 
 fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
