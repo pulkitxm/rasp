@@ -53,6 +53,32 @@ pub(crate) fn temporary_index() -> Option<PathBuf> {
     std::path::absolute(named).ok()
 }
 
+pub(crate) fn index_behind_a_partial_commit() -> Option<PathBuf> {
+    let temporary = temporary_index()?;
+    let name = temporary.file_name()?.to_str()?;
+    let is_partial = name.starts_with("next-index-") && name.ends_with(".lock");
+    let index = temporary.with_file_name("index.lock");
+    (is_partial && index.is_file()).then_some(index)
+}
+
+pub(crate) fn add(top: &Path, index: Option<&Path>, files: &[PathBuf]) -> Result<()> {
+    let mut command = git(top);
+    _ = command
+        .args(["--literal-pathspecs", "add", "--"])
+        .args(files);
+    if let Some(index) = index {
+        _ = command.env("GIT_INDEX_FILE", index);
+    }
+    let out = command.output().context("cannot run git")?;
+    if !out.status.success() {
+        bail!(
+            "git cannot stage the fixes of the hook: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn finds_the_same(dir: &Path) -> bool {
     std::env::var_os("GIT_DIR").is_none_or(|named| {
         let named = Path::new(&named).canonicalize().ok();
