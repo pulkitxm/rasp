@@ -249,7 +249,7 @@ impl OxlintRules {
                     }
                 } else {
                     // Plugin name is not a built-in plugin. If external plugins are enabled,
-                    // try to resolve it as an external JS plugin; otherwise ignore it.
+                    // try to resolve it as an external JS plugin.
                     if external_plugin_store.is_enabled() {
                         match external_plugin_store.lookup_rule_id(plugin_name, rule_name) {
                             Ok(external_rule_id) => {
@@ -274,6 +274,15 @@ impl OxlintRules {
                     } else if external_plugin_store.has_unloaded_plugins() {
                         if severity.is_warn_deny() {
                             external_plugin_store.leave_out_rule(plugin_name, rule_name);
+                        }
+                    } else {
+                        let error = OverrideRulesError::ExternalRuleLookup(
+                            ExternalRuleLookupError::PluginNotFound {
+                                plugin: plugin_name.to_string(),
+                            },
+                        );
+                        if !errors.contains(&error) {
+                            errors.push(error);
                         }
                     }
                 }

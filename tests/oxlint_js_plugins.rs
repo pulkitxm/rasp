@@ -105,3 +105,16 @@ fn the_suppressions_of_rules_that_did_not_run_stay() {
         );
     }
 }
+
+#[test]
+fn a_rule_of_an_unknown_plugin_is_an_error() {
+    for config in [
+        r#"{ "rules": { "reactt/jsx-key": "error" } }"#,
+        r#"{ "overrides": [{ "files": ["*.js"], "rules": { "reactt/jsx-key": "error" } }] }"#,
+    ] {
+        let dir = project(config, "export const a = 1;\n");
+        let (code, text) = lint(dir.path(), &["a.js"]);
+        assert!(text.contains("Plugin 'reactt' not found"), "{text}");
+        assert_eq!(code, Some(2), "{text}");
+    }
+}
