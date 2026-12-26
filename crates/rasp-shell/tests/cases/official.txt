@@ -1,0 +1,431 @@
+=== if and for|
+if [ $1 = prod ];then
+echo   deploying `date`
+fi
+for f in *.txt ; do cat $f|wc -l; done
+---
+if [ $1 = prod ]; then
+	echo deploying $(date)
+fi
+for f in *.txt; do cat $f | wc -l; done
+=== function keyword|
+function greet ( ) {
+  local name=$1
+    echo "hi $name"
+}
+---
+function greet() {
+	local name=$1
+	echo "hi $name"
+}
+=== function next line|-fn -i 2
+greet() { echo hi; }
+function bye { echo bye; }
+---
+greet()
+{
+  echo hi
+}
+function bye
+{
+  echo bye
+}
+=== block next line|-bl -i 2
+greet() { echo hi; }
+if a; then b; fi
+{ a; b; }
+---
+greet() { echo hi; }
+if a; then b; fi
+{
+  a
+  b
+}
+=== case|
+case "$1" in
+start) greet world;;
+stop|halt) a
+b ;;
+*) exit 1 ;&
+x) ;;&
+esac
+---
+case "$1" in
+start) greet world ;;
+stop | halt)
+	a
+	b
+	;;
+*) exit 1 ;&
+x) ;;&
+esac
+=== case indent|-ci -i 2
+case x in
+a) b;;
+# note
+c)
+d
+;;
+esac
+---
+case x in
+  a) b ;;
+  # note
+  c)
+    d
+    ;;
+esac
+=== arrays|
+arr=( a b   c )
+declare -A m=([x]=1   [y]=2
+[z]=3 # last
+)
+echo ${arr[@]:1:2} ${#m[@]}
+arr[ 1 + 2 ]=x
+---
+arr=(a b c)
+declare -A m=([x]=1 [y]=2
+	[z]=3 # last
+)
+echo ${arr[@]:1:2} ${#m[@]}
+arr[1 + 2]=x
+=== heredocs|
+foo() {
+cat <<EOF
+  keep   this $x
+EOF
+  cat <<-'END' | sort
+	one
+		two
+	END
+}
+---
+foo() {
+	cat <<EOF
+  keep   this $x
+EOF
+	cat <<-'END' | sort
+		one
+			two
+	END
+}
+=== redirects|
+read line
+echo $line >  out.txt 2>&1
+foo &> x <<< "$y" >&2
+>f <g cmd
+---
+read line
+echo $line >out.txt 2>&1
+foo &>x <<<"$y" >&2
+>f <g cmd
+=== space redirects|-sr
+echo >out <in 2>&1 >>log <<<word
+---
+echo > out < in 2>&1 >> log <<< word
+=== binary next line|-bn -i 2
+a &&
+b ||
+c |
+d
+if a &&
+ b; then c; fi
+---
+a \
+  && b \
+  || c \
+  | d
+if a \
+  && b; then c; fi
+=== binary chain|
+a \
+&& b \
+|| c
+foo | # first
+bar |
+baz
+---
+a &&
+	b ||
+	c
+foo | # first
+	bar |
+	baz
+=== arithmetic|
+echo $(( a+b*2 )) $((  x ? y:z ))
+((i++,j--))
+for ((i=0;i<5;i++)) ; do :; done
+let i=i+1  j++
+((x = y,
+  z))
+---
+echo $((a + b * 2)) $((x ? y : z))
+((i++, j--))
+for ((i = 0; i < 5; i++)); do :; done
+let i=i+1 j++
+((x = y,
+z))
+=== tests|
+[[ $x -lt 3 &&   -f $y || ! ( $a == b* ) ]]
+[[ $x =~ ^(a|b)$ ]]
+[[ a &&
+b ]]
+---
+[[ $x -lt 3 && -f $y || ! ($a == b*) ]]
+[[ $x =~ ^(a|b)$ ]]
+[[ a &&
+	b ]]
+=== comments align|
+a # one
+bbbbbb # two
+ccc    # three
+
+# alone
+foo() { # start
+  bar # x
+   bazzz # y
+}
+---
+a      # one
+bbbbbb # two
+ccc    # three
+
+# alone
+foo() { # start
+	bar   # x
+	bazzz # y
+}
+=== blank lines|
+
+
+a
+
+
+
+b
+if x; then
+
+
+c
+
+fi
+
+
+---
+a
+
+b
+if x; then
+
+	c
+
+fi
+=== substitutions|
+x=`echo \`date\` "\$y"`
+diff <( a ) >( b )
+y=$( ls;pwd )
+z=$(<file)
+w=$( # note
+foo
+)
+---
+x=$(echo $(date) "$y")
+diff <(a) >(b)
+y=$(
+	ls
+	pwd
+)
+z=$(<file)
+w=$( # note
+	foo
+)
+=== mksh forms|-ln=mksh
+x=${ foo; }
+y=${|bar;}
+coproc=1
+select a in b c; do d; done
+foo |&
+---
+x=${ foo;}
+y=${|bar;}
+coproc=1
+select a in b c; do d; done
+foo |&
+=== parameters|
+echo ${a:-b} ${a#*x} ${a//x/y} ${!a} ${a^^} ${a@Q} ${a: -1} ${#a} "${a[@]}" $a $1 ${10}
+---
+echo ${a:-b} ${a#*x} ${a//x/y} ${!a} ${a^^} ${a@Q} ${a: -1} ${#a} "${a[@]}" $a $1 ${10}
+=== loops|
+while a;do b;done
+until a
+do
+b
+done
+select x in a b;do c;done
+for x;do a;done
+for x in a \
+ b; do c; done
+---
+while a; do b; done
+until a; do
+	b
+done
+select x in a b; do c; done
+for x; do a; done
+for x in a \
+	b; do c; done
+=== nested|-i 4
+if a; then if b; then c; elif d; then e; else f; fi; fi
+( a; b )
+( ( a ) )
+{ a; } | b
+! a
+time b
+coproc c { d; }
+---
+if a; then if b; then c; elif d; then e; else f; fi; fi
+(
+    a
+    b
+)
+( (a) )
+{ a; } | b
+! a
+time b
+coproc c { d; }
+=== bats|-ln=bats
+@test "adds"   {
+  run a
+    [ "$status" -eq 0 ]
+}
+---
+@test "adds" {
+	run a
+	[ "$status" -eq 0 ]
+}
+=== zsh|-ln=zsh
+print ${(U)x} ${x:h}
+for x (a b) print $x
+foreach x (a b); print $x; end
+repeat 3 { a }
+---
+print ${(U)x} ${x:h}
+for x (a b); do print $x; done
+for x (a b); do print $x; done
+repeat 3; do a; done
+=== simplify|-s
+echo $(( ${a} + $b ))
+[[ ! ( -n $x ) ]]
+[[ ! $a == b ]]
+x=$( (foo) )
+echo "fo\'o"
+---
+echo $((a + b))
+[[ ! (-n $x) ]]
+[[ $a != b ]]
+x=$(foo)
+echo "fo\'o"
+=== minify|-mn
+#!/bin/sh
+# gone
+if a; then
+  b
+else
+  c # gone
+fi
+foo() {
+  a
+}
+case x in
+a) b;;
+esac
+while a; do b; done
+cat <<EOF
+x
+EOF
+a && b
+---
+#!/bin/sh
+if a;then
+b
+else
+c
+fi
+foo(){
+a
+}
+case x in
+a)b
+esac
+while a;do b;done
+cat <<EOF
+x
+EOF
+a&&b
+=== keep padding|-kp
+a   b    c
+x=1       y=2 cmd
+foo    && bar
+---
+a   b    c
+x=1       y=2 cmd
+foo    && bar
+=== line continuation|
+foo bar \
+  baz \
+      qux
+foo \
+
+bar
+x="a \
+b"
+---
+foo bar \
+	baz \
+	qux
+foo
+
+bar
+x="a \
+b"
+=== quotes|
+echo 'a  b' "c  d" $'e\tf' $"g h" "$(  a  )" "${x:-"y"}"
+---
+echo 'a  b' "c  d" $'e\tf' $"g h" "$(a)" "${x:-"y"}"
+=== only comment|
+   # hi
+---
+# hi
+=== background|
+a & b &
+wait
+a && b &
+---
+a &
+b &
+wait
+a && b &
+=== decl|
+export A=1   B=2
+local -r x=( 1 2 )
+readonly y
+typeset -i z=1
+---
+export A=1 B=2
+local -r x=(1 2)
+readonly y
+typeset -i z=1
+=== coproc and time|
+time -p a | b
+coproc x
+time
+---
+time -p a | b
+coproc x
+time
+=== unicode|
+echo 'héé'   # é
+echo 'a'   # b
+---
+echo 'héé' # é
+echo 'a'   # b

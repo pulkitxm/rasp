@@ -684,8 +684,7 @@ fn format_halves(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 4] = [
-    Formatter::Shfmt,
+pub(crate) const BATCHED: [Formatter; 3] = [
     Formatter::Ktlint,
     Formatter::GoogleJavaFormat,
     Formatter::Rubocop,
@@ -703,7 +702,6 @@ pub(crate) fn format_all(
             .collect()
     };
     let output = match formatter {
-        Formatter::Shfmt => shell::format_all(files, &config.shell),
         #[cfg(feature = "php")]
         Formatter::Mago => unsettled(php_format::format_all(files)?),
         Formatter::Ktlint => unsettled(kotlin::format_all(files)?),
@@ -1593,13 +1591,6 @@ fn linter_tools(
     }
 }
 
-pub(crate) const fn formatter_tool(formatter: Formatter) -> Option<&'static managed::Tool> {
-    match formatter {
-        Formatter::Shfmt => Some(&shell::SHFMT),
-        _ => None,
-    }
-}
-
 type Fixer<'a> = &'a dyn Fn(&Path, &[PathBuf]) -> Fixed;
 
 fn without_kept(mut shares: Shares) -> Shares {
@@ -2094,7 +2085,7 @@ struct Ecosystem {
 const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "shell",
-        tools: &[&shell::SHFMT, &shell::SHELLCHECK],
+        tools: &[&shell::SHELLCHECK],
     },
     Ecosystem {
         name: "dockerfile",

@@ -43,7 +43,7 @@ mod template;
 mod yaml_quotes;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1304,7 +1304,6 @@ pub(crate) fn run(
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, view);
     let (files, batched) = split_batched(files);
-    fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
     let (php, files) = split_php(files);
     let (sql, files) = split_sql(files);
@@ -1875,26 +1874,6 @@ fn external_with(
             missing: None,
             unread: false,
         })),
-    }
-}
-
-fn fetch_ahead(files: &[(PathBuf, String, Kind)], caches: &external_cache::Caches) {
-    let mut wanted = BTreeMap::new();
-    for (path, rel, kind) in files {
-        if let Kind::External(formatter) = kind
-            && let Some(tool) = crate::tools::formatter_tool(*formatter)
-            && !*wanted
-                .entry(tool.name)
-                .or_insert_with(|| tool.is_installed())
-            && matches!(
-                caches.lookup(*formatter, path, rel),
-                external_cache::Cached::Miss(_)
-            )
-            && source(*formatter, path, rel).is_some()
-        {
-            _ = wanted.insert(tool.name, true);
-            crate::tools::managed::prefetch([tool]);
-        }
     }
 }
 

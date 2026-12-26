@@ -17,23 +17,6 @@ pub(crate) struct Mirror {
     pub(crate) relative: Vec<String>,
 }
 
-pub(crate) struct Probe {
-    pub(crate) path: PathBuf,
-    text: &'static str,
-}
-
-impl Probe {
-    pub(crate) fn new(dir: &Path, name: &str, text: &'static str) -> Result<Self> {
-        let path = dir.join(name);
-        std::fs::File::create_new(&path)?.write_all(text.as_bytes())?;
-        Ok(Self { path, text })
-    }
-
-    pub(crate) fn was_formatted(&self) -> bool {
-        std::fs::read_to_string(&self.path).is_ok_and(|text| !text.is_empty() && text != self.text)
-    }
-}
-
 impl Mirror {
     pub(crate) fn new(files: &[(&Path, &str)]) -> Result<Self> {
         let dir = crate::child::private_temp_folder()?;
