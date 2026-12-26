@@ -11,7 +11,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::confined::Confined;
+mod heavy;
 mod listen;
+pub(crate) use heavy::patience;
 
 use crate::process_tree::{ProcessTree, runs};
 #[cfg(unix)]
@@ -1033,6 +1035,7 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let largest = heavy::largest_ended();
     let mut child = rasp_write::once_a_program_can_start(|| {
         let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
         let child = crate::tools::managed::spawn_now(command)?;
@@ -1053,6 +1056,10 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
     _ = running.remove(&child.id());
     drop(running);
+    let now = heavy::largest_ended();
+    if now > largest {
+        heavy::say_if_heavy(&tool_name(Path::new(command.get_program())), now);
+    }
     output
 }
 
@@ -1789,6 +1796,7 @@ fn fits(
 }
 
 fn record(slot: u64, tool: &str, rss: u64) {
+    heavy::say_if_heavy(tool, rss);
     if let Some(running) = RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
