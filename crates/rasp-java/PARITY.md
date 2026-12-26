@@ -71,6 +71,8 @@ official tool keeps. rasp keeps the same ones in all 574 cases.
 
 After formatting, the tokens, the values of the strings and the text of all comments are compared
 with the input. A file that fails this check is left as it is. No file of the corpus fails it.
+The two known cases: a character reference in a code fence of a `///` comment, which the official tool
+replaces, and a file that holds nothing but unused imports, which the official tool empties.
 71,940 randomly changed files gave no crash, no output that a second run changes and no output that
 a second run rejects.
 
@@ -228,8 +230,12 @@ A file goes to the official tool, with a note, when it has something that is not
 
 None of these is in a real file of the comparison. They come from generated and changed code.
 
-- A `message` with a `{0}` in a Checkstyle file or a PMD ruleset: rasp prints its own text. Line, column
-  and rule are the same.
+- A `message` with a `{0}` in a Checkstyle file or a PMD ruleset, and a `message` for a Checkstyle module
+  that has a text for more than one fault: rasp prints its own text. Line, column and rule are the same.
+- Only `.java` files are checked. OrderedProperties, UniqueProperties and Translation, and modules whose
+  `fileExtensions` leave `java` out, find nothing, where the Maven plugin also checks `.properties` files.
+- PMD LawOfDemeter in Java code that uses the libraries of PMD's own `lib` folder other than Groovy, such as
+  the Kotlin standard library: PMD knows their types and rasp does not. 4 more findings in 36,652.
 - Checkstyle LeftCurlyEol before the `{` of a method with brackets after its parameters, as in
   `int[] a()[] {`, and Indentation of explicit type arguments such as `a.<A>b()` on a line of their own.
 - Checkstyle FallThrough with a `reliefPattern` that matches the name of a syntax node such as `EXPR`
