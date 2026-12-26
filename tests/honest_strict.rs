@@ -75,7 +75,7 @@ const UNREADABLE_TEXT: &[u8] = b"const a = '\0';\n";
 
 #[test]
 fn a_skipped_file_gets_no_green_tick_and_fails_a_format_check_or_a_strict_run() {
-    let project = Project::new(&[("nul.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
+    let project = Project::new(&[("null.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
     for (command, code) in [(&["fmt", "--check"][..], 2), (&["fmt"], 0), (&["check"], 0)] {
         let lenient = project.rasp(command);
         assert_eq!(lenient.code, Some(code), "{command:?} {}", lenient.both());
@@ -186,12 +186,12 @@ fn strict_fmt_fails_for_piped_sql_over_the_limit_of_sqruff() {
 
 #[test]
 fn a_strict_run_names_the_files_that_failed_it() {
-    let project = Project::new(&[("nul.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
+    let project = Project::new(&[("null.ts", UNREADABLE_TEXT), ("ok.ts", b"const a = 1;\n")]);
     for command in [&["fmt", "--check"][..], &["check"]] {
         let strict = project.rasp(&[command, &["--strict"]].concat());
         assert_eq!(strict.code, Some(2), "{command:?} {}", strict.both());
         assert!(
-            strict.stderr.contains("\n  nul.ts: "),
+            strict.stderr.contains("\n  null.ts: "),
             "{command:?} {}",
             strict.both()
         );
@@ -207,7 +207,7 @@ fn every_command_reads_strict_from_its_own_table() {
         ("check", &["check"]),
         ("lint", &["lint"]),
     ] {
-        let project = Project::new(&[("nul.ts", UNREADABLE_TEXT)]);
+        let project = Project::new(&[("null.ts", UNREADABLE_TEXT)]);
         if command == ["check"] {
             project.write("big.js", &big);
         }
@@ -374,7 +374,7 @@ fn a_broken_ignore_pattern_is_not_counted_as_a_skipped_file() {
 #[test]
 fn a_pipeline_that_passed_without_strict_runs_again_with_it() {
     let project = Project::new(&[
-        ("nul.ts", UNREADABLE_TEXT),
+        ("null.ts", UNREADABLE_TEXT),
         (
             "rasp.toml",
             b"[tasks.look]\nrun = \"rasp fmt\"\ninputs = [\"*.ts\"]\n",

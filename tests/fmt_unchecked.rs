@@ -79,8 +79,8 @@ fn check_fails_for_a_file_that_is_not_utf8() {
 #[test]
 fn check_fails_for_a_file_with_a_nul_byte() {
     check_fails_for(
-        &[("nul.js", b"const a = '\0';\n")],
-        "nul.js",
+        &[("null.js", b"const a = '\0';\n")],
+        "null.js",
         "contains a NUL byte",
     );
 }

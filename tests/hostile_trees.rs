@@ -186,7 +186,7 @@ fn encodings(root: &Path) {
     write(root, "src/utf16.py", &utf16_py);
     write(
         root,
-        "src/nul.ts",
+        "src/null.ts",
         b"export const a = 1;\0\0\0\nexport const b = 2;\n",
     );
 }
