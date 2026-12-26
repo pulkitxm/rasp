@@ -64,7 +64,7 @@ pub(crate) struct HookConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, expecting = "expected true, false, or a table with `types`")]
 pub(crate) enum Conventional {
     Enabled(bool),
     Rules(ConventionalRules),
@@ -137,7 +137,10 @@ pub(crate) struct HookCommand {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected true, false, or a list of \"merge\" and \"rebase\""
+)]
 pub(crate) enum Skip {
     Always(bool),
     When(Vec<SkipWhen>),

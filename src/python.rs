@@ -255,15 +255,17 @@ pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
 }
 
 pub(crate) fn overrides(
-    config: &Config,
-    root: &Path,
+    homes: &crate::config::Tree,
+    home: &crate::config::Home,
     targets: &[PathBuf],
     user_args: &[OsString],
     surveys: &crate::survey::Surveys,
 ) -> Result<(Vec<String>, Vec<Unreadable>)> {
+    let (config, root) = (&home.config, home.base.as_path());
     let mut values = settings(config);
+    let nested_configs = !fixed_config(user_args);
     let excluded =
-        crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args), surveys)?;
+        crate::ruff_excludes::excluded(homes, root, config, targets, nested_configs, surveys)?;
     if !excluded.globs.is_empty() {
         let globs = toml::Value::Array(
             excluded

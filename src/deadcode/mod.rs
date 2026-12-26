@@ -176,6 +176,30 @@ fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
     Ok(all)
 }
 
+#[cfg(feature = "js")]
+fn say_named(
+    err: &mut dyn std::io::Write,
+    args: &DeadcodeArgs,
+    named: &[PathBuf],
+    cwd: &Path,
+) -> Result<()> {
+    let is_asked = args.fix_type.is_empty() || args.fix_type.iter().any(|kind| kind == "files");
+    if named.is_empty() || !args.allow_remove_files || !is_asked {
+        return Ok(());
+    }
+    let paths: Vec<String> = named
+        .iter()
+        .map(|path| crate::engine::relative(cwd, path))
+        .collect();
+    writeln!(
+        err,
+        "rasp deadcode: kept {} that other files name: {}",
+        plural(named.len(), "unused file"),
+        paths.join(", ")
+    )?;
+    Ok(())
+}
+
 fn targets(args: &DeadcodeArgs, base: &Path, paths: &[PathBuf]) -> Vec<Target> {
     let explicit_python = paths
         .iter()
@@ -457,6 +481,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     #[cfg(feature = "js")]
     if let Some(mut removals) = removals {
         removals.checked.extend(unsure);
+        let named = js::named::hold(&mut removals, &cwd)?;
         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
         let applied = removals.apply(&types, args.allow_remove_files)?;
         writeln!(
@@ -471,6 +496,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 applied.kept
             )?;
         }
+        say_named(&mut err, args, &named, &cwd)?;
         unsaved.extend(applied.unsaved);
         left = applied.left;
     }
