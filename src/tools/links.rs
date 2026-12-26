@@ -180,7 +180,7 @@ static NAMED_IN_COMMENT: LazyLock<Option<Regex>> =
 static MARKUP: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)|<[^>]*>|\{[^}]*\}").ok());
 
-fn heading_ids(text: &str, mdx: bool) -> HashSet<String> {
+fn heading_ids(text: &str, every: bool) -> HashSet<String> {
     let mut ids = HashSet::new();
     let mut slugs = HashMap::new();
     let mut fence: Option<&str> = None;
@@ -207,7 +207,7 @@ fn heading_ids(text: &str, mdx: bool) -> HashSet<String> {
             .and_then(|found| found.get(1))
         {
             _ = ids.insert(named.as_str().to_lowercase());
-        } else if mdx && let Some(markup) = MARKUP.as_ref() {
+        } else if every && let Some(markup) = MARKUP.as_ref() {
             let slug: String = markup
                 .replace_all(title, "$1")
                 .trim()
@@ -245,8 +245,17 @@ fn is_heading(url: &str, known: &mut HashMap<PathBuf, HashSet<String>>) -> bool 
     known
         .entry(path)
         .or_insert_with_key(|path| {
-            let mdx = path.extension().is_some_and(|ext| ext == "mdx");
-            std::fs::read_to_string(path).map_or_default(|text| heading_ids(&text, mdx))
+            let is_folder = path.is_dir();
+            let text = if is_folder {
+                std::fs::read_to_string(path.join("README.md"))
+            } else {
+                std::fs::read_to_string(path)
+            };
+            let text = text.unwrap_or_default();
+            let marked = text.strip_prefix('\u{feff}');
+            let unread_by_lychee =
+                is_folder || marked.is_some() || path.extension().is_some_and(|ext| ext == "mdx");
+            heading_ids(marked.unwrap_or(&text), unread_by_lychee)
         })
         .contains(&fragment)
 }
@@ -341,6 +350,11 @@ pub(crate) fn lint(
                     "links/missing-fragment" => Some(true),
                     _ => is_good.then_some(true),
                 };
+                if url.fragment().is_some() && path.is_dir() {
+                    let page = path.join("README.md");
+                    let is_there = Some(page.is_file());
+                    return Some((page, true, is_there));
+                }
                 Some((path, url.fragment().is_some(), is_there))
             }));
         }
