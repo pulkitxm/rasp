@@ -20,7 +20,7 @@ use crate::utils::{
     trimmed_last_line_width, unicode_str_width,
 };
 
-fn is_custom_comment(comment: &str) -> bool {
+pub(crate) fn is_custom_comment(comment: &str) -> bool {
     if !comment.starts_with("//") {
         false
     } else if let Some(c) = comment.chars().nth(2) {
@@ -41,7 +41,7 @@ pub(crate) enum CommentStyle<'a> {
     Custom(&'a str),
 }
 
-fn custom_opener(s: &str) -> &str {
+pub(crate) fn custom_opener(s: &str) -> &str {
     s.lines().next().map_or("", |first_line| {
         first_line
             .find(' ')
@@ -270,7 +270,11 @@ fn keep_meaning(
 ) -> RewriteResult {
     let may_change = config.rewrites_comments()
         || !config.in_macro_body() && orig.contains("/*") && orig.contains('\n');
-    if !may_change || rewritten == orig || changed_token(orig, &rewritten, config).is_none() {
+    if !may_change
+        || rewritten == orig
+        || changed_token(orig, &rewritten, config).is_none()
+        || config.normalize_comments() && is_normalized_half(orig, &rewritten)
+    {
         return Ok(rewritten);
     }
     if !config.rewrites_comments() {
@@ -285,6 +289,30 @@ fn keep_meaning(
             orig.to_owned()
         },
     )
+}
+
+fn is_normalized_half(orig: &str, rewritten: &str) -> bool {
+    let orig = orig.trim();
+    let first = orig.strip_prefix("/* ").or((orig == "/*").then_some(""));
+    let half = match (first, orig.strip_suffix("*/")) {
+        (Some(first), None) => first,
+        (None, Some(last)) => last,
+        _ => return false,
+    };
+    let words = |text: &str| -> String { text.split_whitespace().collect() };
+    let written: String = half
+        .lines()
+        .map(|line| {
+            let line = line.trim_start();
+            let is_last = first.is_none();
+            words(line.strip_prefix('*').filter(|_| is_last).unwrap_or(line))
+        })
+        .collect();
+    let normalized: Option<String> = rewritten
+        .lines()
+        .map(|line| line.trim_start().strip_prefix("//").map(words))
+        .collect();
+    !half.contains("/*") && !half.contains("*/") && normalized == Some(written)
 }
 
 pub(crate) fn rewrite_comment(

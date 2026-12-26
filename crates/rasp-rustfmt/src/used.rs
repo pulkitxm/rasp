@@ -44,6 +44,24 @@ pub(crate) fn functions_and_macros(text: &str) -> BTreeSet<String> {
     names
 }
 
+pub(crate) fn defined_functions_and_macros(text: &str) -> Option<BTreeSet<String>> {
+    let words: Vec<&str> = tokens(text)
+        .filter(|(kind, _)| !is_trivia(*kind))
+        .map(|(_, token)| token)
+        .collect();
+    let mut names = BTreeSet::new();
+    for words in words.windows(3) {
+        match words {
+            [":" | "{" | "," | "use", "*", ";" | "," | "}"] => return None,
+            ["macro_rules", "!", name] | ["fn" | "macro", name, _] => {
+                names.insert(name.strip_prefix("r#").unwrap_or(name).to_owned());
+            }
+            _ => {}
+        }
+    }
+    Some(names)
+}
+
 fn is_called(before: &[&str], after: &[&str]) -> bool {
     let is_another = match before {
         [.., ".", "."] | [.., "self" | "super" | "crate", ":", ":"] => false,

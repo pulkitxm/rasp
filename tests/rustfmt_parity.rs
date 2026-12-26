@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use rayon::prelude::*;
+
 const VERSION: &str = "rustfmt 1.11.0";
 const SAMPLE: usize = 2_400;
 const MAX_BYTES: u64 = 100_000;
@@ -21,19 +23,29 @@ const NIGHTLY: [&str; 2] = [
     "imports_granularity = \"Item\"\ngroup_imports = \"One\"\nreorder_impl_items = true\nnormalize_doc_attributes = true\ncondense_wildcard_suffixes = true\nfloat_literal_trailing_zero = \"Always\"\nstruct_field_align_threshold = 20\ntrailing_semicolon = false\n",
 ];
 
-fn official(variable: &str, fallback: &str) -> Option<PathBuf> {
-    let path = std::env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from);
-    let version = Command::new(&path).arg("--version").output().map_or_else(
+struct Official {
+    path: PathBuf,
+    version: String,
+}
+
+fn version_in(rustfmt: &Path, dir: &Path) -> String {
+    let mut command = Command::new(rustfmt);
+    let output = command.arg("--version").current_dir(dir).output();
+    output.map_or_else(
         |error| error.to_string(),
-        |output| String::from_utf8_lossy(&output.stdout).into_owned(),
-    );
+        |output| String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+    )
+}
+
+fn official(variable: &str, fallback: &str) -> Option<Official> {
+    let path = std::env::var_os(variable).map_or_else(|| PathBuf::from(fallback), PathBuf::from);
+    let version = version_in(&path, Path::new("."));
     if version.starts_with(VERSION) {
-        return Some(path);
+        return Some(Official { path, version });
     }
     assert!(
         std::env::var_os("CI").is_none(),
-        "{variable} must point at {VERSION} in CI, found `{}`",
-        version.trim()
+        "{variable} must point at {VERSION} in CI, found `{version}`"
     );
     None
 }
@@ -65,7 +77,45 @@ fn rust_files(dir: &Path, edition: &str, out: &mut Vec<Source>) {
     }
 }
 
-fn sources() -> Vec<Source> {
+struct Sources {
+    files: Vec<Source>,
+    notes: Vec<String>,
+}
+
+fn packed(package: &Path) -> Option<BTreeMap<PathBuf, u64>> {
+    let index = package.parent()?;
+    let cache = index.parent()?.with_file_name("cache");
+    let mut name = package.file_name()?.to_owned();
+    name.push(".crate");
+    let archive = std::fs::File::open(cache.join(index.file_name()?).join(name)).ok()?;
+    let archive = flate2::read::GzDecoder::new(std::io::BufReader::new(archive));
+    let mut packed = BTreeMap::new();
+    for entry in tar::Archive::new(archive).entries().ok()? {
+        let entry = entry.ok()?;
+        _ = packed.insert(index.join(entry.path().ok()?), entry.size());
+    }
+    Some(packed)
+}
+
+fn as_packed(package: &Path, files: &mut Vec<Source>, packed: &BTreeMap<PathBuf, u64>) -> usize {
+    let size = |path: &Path| path.metadata().map(|file| file.len()).ok();
+    let changed: Vec<_> = packed
+        .iter()
+        .filter(|(path, _)| path.extension().is_some_and(|extension| extension == "rs"))
+        .filter(|(path, packed)| size(path) != Some(**packed))
+        .map(|(path, _)| path)
+        .collect();
+    assert!(
+        changed.is_empty(),
+        "{} is not what its archive holds, delete the folder and cargo unpacks it again: {changed:#?}",
+        package.display()
+    );
+    let before = files.len();
+    files.retain(|file| packed.contains_key(&file.path));
+    before - files.len()
+}
+
+fn sources() -> Sources {
     let output = Command::new(env!("CARGO"))
         .args(["metadata", "--format-version", "1", "--locked"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -87,12 +137,26 @@ fn sources() -> Vec<Source> {
         })
         .collect();
     packages.sort();
-    let mut files = Vec::new();
-    for (dir, edition) in packages {
-        rust_files(&dir, edition, &mut files);
-    }
+    let found: Vec<(Vec<Source>, Option<String>)> = packages
+        .into_par_iter()
+        .map(|(dir, edition)| {
+            let mut files = Vec::new();
+            rust_files(&dir, edition, &mut files);
+            let note = match packed(&dir).map(|packed| as_packed(&dir, &mut files, &packed)) {
+                Some(0) => None,
+                Some(added) => Some(format!("left out {added} files that somebody added to it")),
+                None => Some("no archive to compare it with".to_owned()),
+            };
+            (files, note.map(|note| format!("{}: {note}", dir.display())))
+        })
+        .collect();
+    let (files, notes): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+    let files: Vec<Source> = files.into_iter().flatten().collect();
     let step = files.len().div_euclid(SAMPLE).max(1);
-    files.into_iter().step_by(step).collect()
+    let mut notes: Vec<String> = notes.into_iter().flatten().collect();
+    notes.push(format!("every file {step} of {} is compared", files.len()));
+    let files = files.into_iter().step_by(step).collect();
+    Sources { files, notes }
 }
 
 fn piped(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Output {
@@ -102,7 +166,7 @@ fn piped(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Output {
         .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
@@ -118,6 +182,32 @@ fn run_rustfmt(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<
         .status
         .success()
         .then(|| String::from_utf8(output.stdout).unwrap())
+}
+
+fn complaint(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> String {
+    let output = piped(rustfmt, dir, edition, text);
+    let said = String::from_utf8_lossy(&output.stderr);
+    if output.status.success() {
+        "rustfmt changes its own output again and again".to_owned()
+    } else {
+        let said: Vec<&str> = said.lines().take(4).collect();
+        format!("rustfmt fails, {}: {}", output.status, said.join(" | "))
+    }
+}
+
+fn first_difference(got: &str, expected: &str) -> String {
+    let mut lines = got.lines().zip(expected.lines()).enumerate();
+    lines
+        .find(|(_, (got, expected))| got != expected)
+        .map_or_else(
+            || "one of the two ends early, or only the line ends differ".to_owned(),
+            |(at, (got, expected))| {
+                format!(
+                    "line {}: rasp has `{got}`, rustfmt has `{expected}`",
+                    at + 1
+                )
+            },
+        )
 }
 
 fn settled(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<String> {
@@ -155,10 +245,11 @@ struct Case {
     text: String,
 }
 
-fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> Vec<Case> {
+fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> (Vec<Case>, Vec<String>) {
     std::fs::write(root.join("rust-toolchain"), toolchain).unwrap();
     let mut cases = Vec::new();
-    for (index, Source { path, edition }) in sources().into_iter().enumerate() {
+    let Sources { files, notes } = sources();
+    for (index, Source { path, edition }) in files.into_iter().enumerate() {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
@@ -182,7 +273,7 @@ fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> Vec<Case> {
             text,
         });
     }
-    cases
+    (cases, notes)
 }
 
 fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
@@ -395,11 +486,19 @@ fn conditional_imports(text: &str) -> BTreeSet<(String, String)> {
 
 fn loses_an_import_with_another_condition(before: &str, after: &str, reason: &str) -> bool {
     let after = conditional_imports(after);
-    matches!(reason_token(reason), Some("pub" | "use"))
-        && conditional_imports(before)
+    reason_token(reason).is_some_and(|token| {
+        conditional_imports(before)
             .iter()
             .filter(|import| !after.contains(import))
+            .filter(|(condition, path)| {
+                matches!(token, "pub" | "use")
+                    || words(condition).any(|word| word == token)
+                    || path
+                        .split_once("::")
+                        .is_some_and(|(first, _)| first == token)
+            })
             .any(|(_, lost)| after.iter().any(|(_, path)| path == lost))
+    })
 }
 
 fn loses_a_configured_import(before: &str, after: &str, reason: &str) -> bool {
@@ -428,17 +527,21 @@ fn moves_a_comment(before: &str, after: &str, reason: &str) -> bool {
         (!code.is_empty()).then(|| (code.to_owned(), comment.trim().to_owned()))
     };
     let kept: HashSet<(String, String)> = after.lines().filter_map(behind).collect();
+    let written: HashSet<(String, String)> = before.lines().filter_map(behind).collect();
     let alone: HashSet<&str> = after
         .lines()
         .filter_map(|line| line.trim().strip_prefix("// "))
         .collect();
     let code: HashSet<&str> = after.lines().map(str::trim).collect();
     reason_token(reason).is_some_and(|token| {
-        before.lines().filter_map(behind).any(|found| {
-            found.1.split_whitespace().next() == Some(token)
-                && !kept.contains(&found)
+        written.iter().any(|found| {
+            let behind_other_code = kept
+                .iter()
+                .any(|moved| moved.1 == found.1 && !written.contains(moved));
+            (found.1 == token || found.1.split_whitespace().next() == Some(token))
+                && !kept.contains(found)
                 && code.contains(&*found.0)
-                && alone.contains(&*found.1)
+                && (alone.contains(&*found.1) || behind_other_code)
         })
     })
 }
@@ -459,19 +562,51 @@ fn turns_a_fence_beside_a_condition_into_a_comment(
     }) && fence(before) > fence(after)
 }
 
+fn end_of_string(text: &str) -> Option<usize> {
+    let raw = text.strip_prefix('r').map(|rest| {
+        let after = rest.trim_start_matches('#');
+        (rest.len() - after.len(), after)
+    });
+    if let Some((hashes, after)) = raw {
+        let inside = after.strip_prefix('"')?;
+        let end = format!("\"{}", "#".repeat(hashes));
+        return Some(hashes + 2 + inside.find(&end)? + end.len());
+    }
+    let mut is_escaped = false;
+    let inside = text.strip_prefix('"')?;
+    let end = inside.find(|c| {
+        let ends = c == '"' && !is_escaped;
+        is_escaped = c == '\\' && !is_escaped;
+        ends
+    })?;
+    Some(end + 2)
+}
+
 fn lines_in_strings(text: &str) -> HashSet<usize> {
     let mut lines = HashSet::new();
     let mut line = 0;
-    let plain = text
-        .replace("\\\\", "  ")
-        .replace("\\\"", "  ")
-        .replace("'\"'", "   ");
-    for (index, piece) in plain.split('"').enumerate() {
-        let breaks = piece.matches('\n').count();
-        if index % 2 == 1 && breaks > 0 {
-            lines.extend(line..=line + breaks);
-        }
-        line += breaks;
+    let mut rest = text;
+    let mut is_in_word = false;
+    while let Some(first) = rest.chars().next() {
+        let length = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("'\"'") {
+            3
+        } else if rest.starts_with("'\\\"'") {
+            4
+        } else if let Some(end) = end_of_string(rest).filter(|_| first == '"' || !is_in_word) {
+            let breaks = rest.split_at(end).0.matches('\n').count();
+            if breaks > 0 {
+                lines.extend(line..=line + breaks);
+            }
+            end
+        } else {
+            first.len_utf8()
+        };
+        is_in_word = first.is_alphanumeric() && !matches!(first, 'b' | 'c') || first == '_';
+        let (passed, after) = rest.split_at(length);
+        line += passed.matches('\n').count();
+        rest = after;
     }
     lines
 }
@@ -526,6 +661,43 @@ fn differs_only_in_kept_numbers(source: &str, got: &str, expected: &str) -> bool
             })
 }
 
+fn shown_calls(text: &str) -> Option<(String, Vec<String>)> {
+    let mut outside = String::new();
+    let mut calls = Vec::new();
+    let mut rest = text;
+    while let Some(at) = KEEP_THEIR_TOKENS
+        .iter()
+        .filter_map(|name| Some(rest.find(name)? + name.len()))
+        .min()
+    {
+        let (before, call) = rest.split_at(at);
+        outside.push_str(before);
+        let (call, after) = call.split_at(end_of_group(call)?);
+        calls.push(call.split_whitespace().collect());
+        rest = after;
+    }
+    Some((outside + rest, calls))
+}
+
+fn differs_only_in_kept_tokens(source: &str, got: &str, expected: &str) -> bool {
+    let (Some(source), Some(kept), Some(changed)) =
+        (shown_calls(source), shown_calls(got), shown_calls(expected))
+    else {
+        return false;
+    };
+    let plain = |call: &String| {
+        call.replace(",}", "}")
+            .replace(".0)", ".)")
+            .replace(",)", ")")
+    };
+    kept.0 == changed.0
+        && kept.1.len() == changed.1.len()
+        && kept.1 != changed.1
+        && kept.1.iter().zip(&changed.1).all(|(kept, changed)| {
+            kept == changed || source.1.contains(kept) && plain(kept) == plain(changed)
+        })
+}
+
 type Blocks<'a> = Vec<(usize, Vec<&'a str>)>;
 
 fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
@@ -536,7 +708,7 @@ fn split_comments(text: &str) -> (Vec<&str>, Blocks<'_>) {
     for written in text.lines() {
         let line = written.trim_start();
         if depth == 0 {
-            let kinds = ["///", "//!", "//", "/*"];
+            let kinds = ["////", "///", "//!", "//", "/*"];
             let Some(kind) = kinds.into_iter().find(|kind| line.starts_with(kind)) else {
                 code.push(written);
                 last_kind = "";
@@ -592,6 +764,36 @@ fn comment_words<'a>(lines: &[&'a str]) -> BTreeSet<&'a str> {
         .collect()
 }
 
+fn puts_a_tab_into_shown_text(got: &[&str], expected: &[&str]) -> bool {
+    let has_tab = |line: &str| {
+        line.chars()
+            .take_while(|c| c.is_whitespace())
+            .any(|c| c == '\t')
+    };
+    let strings = lines_in_strings(&got.join("\n"));
+    let mut language = None;
+    let mut is_changed = false;
+    for (index, (kept, changed)) in got.iter().zip(expected).enumerate() {
+        if let Some(info) = kept.trim_start().strip_prefix("```") {
+            language = language.is_none().then(|| info.trim().to_owned());
+        }
+        let is_shown = strings.contains(&index)
+            || language.as_ref().is_some_and(|language| {
+                ![
+                    "",
+                    "rust",
+                    "ignore",
+                    "no_run",
+                    "should_panic",
+                    "compile_fail",
+                ]
+                .contains(&language.as_str())
+            });
+        is_changed |= is_shown && !has_tab(kept) && has_tab(changed);
+    }
+    is_changed
+}
+
 fn is_kept(written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> bool {
     let indent = |line: &str| line.len() - line.trim_start().len();
     let first = expected.first().map_or(0, |line| indent(line));
@@ -612,7 +814,7 @@ fn is_kept(written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> boo
             .iter()
             .any(|line| line.ends_with("  ") && !line.trim().is_empty());
     written.contains(&lines)
-        && (!trimmed(got) || keeps_a_line_break)
+        && (!trimmed(got) || keeps_a_line_break || puts_a_tab_into_shown_text(got, expected))
         && got.iter().take(compared).all(|line| indent(line) == first)
         && comment_words(got) == comment_words(expected)
 }
@@ -750,11 +952,44 @@ fn differs_only_in_kept_docs(source: &str, got: &str, expected: &str) -> bool {
         && differs_only_in_kept_comments(&plain_source, &plain_got, &plain_expected)
 }
 
+fn differs_only_in_joined_docs(source: &str, got: &str, expected: &str) -> bool {
+    fn groups(text: &str) -> (Vec<&str>, Vec<(usize, Vec<&str>)>) {
+        let (code, blocks) = split_comments(text);
+        let mut groups: Vec<(usize, Vec<&str>)> = Vec::new();
+        for (at, lines) in blocks {
+            let lines = lines.into_iter().map(str::trim);
+            match groups.last_mut() {
+                Some(group) if group.0 == at => group.1.extend(lines),
+                _ => groups.push((at, lines.collect())),
+            }
+        }
+        (code, groups)
+    }
+    let is_joined = |lines: &[&str]| {
+        lines.windows(2).any(|pair| {
+            pair[0].ends_with("*/") && ["/**", "///"].iter().any(|d| pair[1].starts_with(d))
+        })
+    };
+    let written = groups(source).1;
+    let (kept, changed) = (groups(got), groups(expected));
+    got != expected
+        && kept.0 == changed.0
+        && kept.1.len() == changed.1.len()
+        && kept.1.iter().zip(&changed.1).all(|(kept, changed)| {
+            kept == changed
+                || kept.0 == changed.0
+                    && is_joined(&kept.1)
+                    && changed.1.iter().all(|line| line.starts_with("///"))
+                    && comment_words(&kept.1) == comment_words(&changed.1)
+                    && written.iter().any(|(_, lines)| *lines == kept.1)
+        })
+}
+
 fn split_import(line: &str) -> (&str, &str) {
     let words = ["use ", "mod ", "pub ", "extern "];
     let is_import = words.iter().any(|word| line.trim_start().starts_with(word));
     line.split_once(';')
-        .filter(|_| is_import)
+        .filter(|(before, _)| is_import || *before == "}")
         .map_or((line, ""), |(import, comment)| (import, comment.trim()))
 }
 
@@ -947,6 +1182,58 @@ fn only_kept_comments_may_differ_from_rustfmt() {
 }
 
 #[test]
+fn only_a_block_of_docs_that_rustfmt_joins_may_differ() {
+    let source = "/** a\n * b\n */\n/** c */\nfn  f() {}\n/** d */\nfn g() {}\n";
+    let kept = "/** a\n * b\n */\n/** c */\nfn f() {}\n/** d */\nfn g() {}\n";
+    let joined = "/// a\n/// b\n/// /\n/// c\nfn f() {}\n/** d */\nfn g() {}\n";
+    assert!(differs_only_in_joined_docs(source, kept, joined));
+    for (source, got, expected) in [
+        ("", kept, joined),
+        (source, source, joined),
+        (
+            source,
+            kept,
+            "/// a\n/// b\nfn f() {}\n/** d */\nfn g() {}\n",
+        ),
+        (
+            source,
+            kept,
+            "/** a\n * b\n * c */\nfn f() {}\n/** d */\nfn g() {}\n",
+        ),
+        (
+            source,
+            kept,
+            "/// a\n/// b\n/// c\nfn f() {}\n/// d\nfn g() {}\n",
+        ),
+        (
+            "/** d */\nfn g() {}\n",
+            "/** d */\nfn g() {}\n",
+            "/// d\nfn g() {}\n",
+        ),
+    ] {
+        assert!(
+            !differs_only_in_joined_docs(source, got, expected),
+            "{got}{expected}"
+        );
+    }
+}
+
+#[test]
+fn only_a_tab_in_text_that_is_shown_may_differ() {
+    let docs = |fence: &str, indent: &str| format!("/*!\n{fence}\n{indent}a\");\n```\n*/\n");
+    let differs = |fence: &str, got: &str, expected: &str| {
+        let kept = docs(fence, got);
+        differs_only_in_kept_comments(&kept, &kept, &docs(fence, expected))
+    };
+    assert!(differs("```text", "    ", "\t"));
+    assert!(differs("```rust\nf(\"", "    ", "\t"));
+    assert!(!differs("```rust", "    ", "\t"));
+    assert!(!differs("```", "    ", "\t"));
+    assert!(!differs("```text", "\t", "    "));
+    assert!(!differs("```text", "    ", "  "));
+}
+
+#[test]
 fn only_kept_strings_may_differ_from_rustfmt() {
     let expected = "f(\n    m!(\"a\n    b\"),\n);\ng(\"x\");\n    h(\"y\");\n";
     let kept = "f(\n    m!(\"a\n  b\"),\n);\ng(\"x\");\n    h(\"y\");\n";
@@ -958,6 +1245,25 @@ fn only_kept_strings_may_differ_from_rustfmt() {
         unformatted,
         expected
     ));
+}
+
+#[test]
+fn a_string_ends_where_rust_ends_it() {
+    let lines = |text: &str| {
+        let mut lines: Vec<usize> = lines_in_strings(text).into_iter().collect();
+        lines.sort_unstable();
+        lines
+    };
+    for (text, expected) in [
+        ("a(\"b\n\");\nc();\n", vec![0, 1]),
+        ("r#\"a\"\nb\"#;\nc();\n", vec![0, 1]),
+        ("br\"\\\";\n\"a\nb\";\n", vec![1, 2]),
+        ("'\"';\nb('\\\"');\n", vec![]),
+        ("// it is \"\nb();\n", vec![]),
+        ("f(\"for\");\nb(\"\\\"\");\n", vec![]),
+    ] {
+        assert_eq!(lines(text), expected, "{text}");
+    }
 }
 
 #[test]
@@ -977,6 +1283,23 @@ fn only_kept_numbers_of_a_macro_that_sees_them_may_differ() {
             !differs_only_in_kept_numbers(source, got, expected),
             "{got}"
         );
+    }
+}
+
+#[test]
+fn only_a_comma_or_a_zero_in_a_macro_that_shows_its_tokens_may_differ() {
+    let source = "f(quote!(a = 2.));\ng( stringify!(A {\n  a: b, c: d }));\nh(1.);\n";
+    let kept = "f(quote!(a = 2.));\ng(stringify!(A { a: b, c: d }));\nh(1.0);\n";
+    let expected = "f(quote!(a = 2.0));\ng(stringify!(A {\n    a: b,\n    c: d,\n}));\nh(1.0);\n";
+    assert!(differs_only_in_kept_tokens(source, kept, expected));
+    for (source, got, expected) in [
+        ("f(quote!(a = 3.));\n", kept, expected),
+        (source, source, expected),
+        (source, kept, kept),
+        (source, "f(quote!(a = 2.));\n", "f(quote!(a = 3.0));\n"),
+        ("m!(2.);\n", "m!(2.);\n", "m!(2.0);\n"),
+    ] {
+        assert!(!differs_only_in_kept_tokens(source, got, expected), "{got}");
     }
 }
 
@@ -1021,11 +1344,11 @@ fn only_a_lost_import_that_another_condition_keeps_is_a_reason_to_refuse() {
     assert!(is_fine(before, split, reason));
     assert!(!is_fine(before, &whole, reason));
     assert!(!is_fine(before, "#[cfg(not(a))]\npub use b::D;\n", reason));
-    assert!(!is_fine(
-        before,
-        split,
-        "formatting would change the meaning of the code at `C`"
-    ));
+    let at = |token: &str| format!("formatting would change the meaning of the code at `{token}`");
+    assert!(!is_fine(before, split, &at("C")));
+    assert!(is_fine(before, split, &at("a")));
+    assert!(is_fine(before, split, &at("b")));
+    assert!(!is_fine(before, &whole, &at("a")));
 }
 
 #[test]
@@ -1050,6 +1373,10 @@ fn only_a_moved_comment_is_a_reason_to_refuse() {
     assert!(moves_a_comment(before, moved, &reason("TODO")));
     assert!(!moves_a_comment(before, moved, &reason("x")));
     assert!(!moves_a_comment(before, moved, "expected `TODO`"));
+    let swapped = "const A: u8 = 2; // TODO x\nconst B: u8 = 1;\n";
+    assert!(moves_a_comment(before, swapped, &reason("TODO")));
+    assert!(moves_a_comment(before, swapped, &reason("TODO x")));
+    assert!(!moves_a_comment(before, swapped, &reason("const")));
     for after in [
         "const A: u8 = 2;\nconst B: u8 = 1; // TODO x\n",
         "const A: u8 = 2;\nconst B: u8 = 1;\n",
@@ -1117,10 +1444,11 @@ impl Found {
         case: &Case,
         got: &str,
         answers: (Option<&str>, Option<&str>),
-        (rustfmt_keeps, rustfmt_writes, runs): (
+        (rustfmt_keeps, rustfmt_writes, runs, complaint): (
             impl Fn() -> bool,
             impl Fn() -> bool,
             impl Fn() -> Vec<String>,
+            impl Fn() -> String,
         ),
     ) {
         let text = case.text.as_str();
@@ -1145,12 +1473,16 @@ impl Found {
             (None, Some(expected)) if differs_only_in_kept_strings(text, got, expected) => {
                 self.strings.push(name);
             }
-            (None, Some(expected)) if differs_only_in_kept_numbers(text, got, expected) => {
+            (None, Some(expected))
+                if differs_only_in_kept_numbers(text, got, expected)
+                    || differs_only_in_kept_tokens(text, got, expected) =>
+            {
                 self.numbers.push(name);
             }
             (None, Some(expected))
                 if differs_only_in_kept_comments(text, got, expected)
                     || differs_only_in_kept_docs(text, got, expected)
+                    || differs_only_in_joined_docs(text, got, expected)
                     || differs_only_in_the_comment_of_an_import(text, got, expected)
                     || is_a_run_of_rustfmt(got, expected, runs) =>
             {
@@ -1170,9 +1502,16 @@ impl Found {
             {
                 self.left.push(name);
             }
-            _ => self
-                .wrong
-                .push(format!("{name} from {}", case.source.display())),
+            (refusal, expected) => {
+                let why = expected.map_or_else(complaint, |expected| {
+                    refusal.map_or_else(
+                        || first_difference(got, expected),
+                        |reason| format!("rasp refuses it, {reason}"),
+                    )
+                });
+                let source = case.source.display();
+                self.wrong.push(format!("{name} from {source}, {why}"));
+            }
         }
     }
 }
@@ -1186,11 +1525,20 @@ struct Limits {
     left: usize,
 }
 
-fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
+fn compare(official: &Official, configs: &[&str], toolchain: &str, limits: &Limits) {
+    let Official { path, version } = official;
+    let rustfmt = path.as_path();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let cases = lay_out(&root, configs, toolchain);
+    let (cases, notes) = lay_out(&root, configs, toolchain);
     assert!(cases.len() >= 2_000, "only {} files", cases.len());
+    assert_eq!(
+        &version_in(rustfmt, &root),
+        version,
+        "{} is another version beside a rust-toolchain file, name the program itself with \
+        `rustup which rustfmt --toolchain ...`",
+        rustfmt.display()
+    );
     let (refused, printed) = rasp_fmt(&root);
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
@@ -1219,12 +1567,13 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
                                 .take(8)
                                 .any(|written| written == got)
                         };
+                        let complains = || complaint(rustfmt, dir, &case.edition, &case.text);
                         found.add(
                             name,
                             case,
                             &got,
                             (refusal, expected.as_deref()),
-                            (rustfmt_keeps, rustfmt_writes, runs),
+                            (rustfmt_keeps, rustfmt_writes, runs, complains),
                         );
                     }
                     found
@@ -1253,7 +1602,7 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
             limits.strings,
         ),
         (
-            "keep a number that it changes",
+            "keep a number or a comma that it changes",
             named(|found| &found.numbers),
             limits.numbers,
         ),
@@ -1277,7 +1626,8 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str, limits: &Limits) {
         println!("{} of {} files {what}", files.len(), cases.len());
         assert!(
             files.len() <= most,
-            "{} of {} files {what}, {VERSION} is the measure and {most} are expected:\n{files:#?}\n{printed}",
+            "{} of {} files {what}, {version} is the measure and {most} are expected:\n{files:#?}\n\
+            the sample depends on Cargo.lock and on nothing else: {notes:#?}\n{printed}",
             files.len(),
             cases.len()
         );
@@ -1347,6 +1697,40 @@ fn only_the_comments_of_a_run_of_rustfmt_may_differ() {
     assert!(is_a_run_of_rustfmt(got, expected, runs));
     assert!(!is_a_run_of_rustfmt("f(); /* a b */\n", expected, runs));
     assert!(!is_a_run_of_rustfmt(got, "g(); // a\n// b\n", runs));
+}
+
+#[test]
+fn a_file_that_somebody_added_to_a_package_does_not_move_the_sample() {
+    let home = tempfile::tempdir().unwrap();
+    let package = home.path().join("src/index/demo-1.0.0");
+    let archive = home.path().join("cache/index/demo-1.0.0.crate");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::create_dir_all(archive.parent().unwrap()).unwrap();
+    let file = std::fs::File::create(archive).unwrap();
+    let pack = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+    let mut pack = tar::Builder::new(pack);
+    for name in ["b.rs", "c.rs"] {
+        std::fs::write(package.join(name), "fn a() {}\n").unwrap();
+        let name_in_archive = Path::new("demo-1.0.0").join(name);
+        pack.append_path_with_name(package.join(name), name_in_archive)
+            .unwrap();
+    }
+    drop(pack.into_inner().unwrap().finish().unwrap());
+    std::fs::write(package.join("a.rs"), "fn a() {}\n").unwrap();
+
+    let packed = packed(&package).unwrap();
+    let mut files = Vec::new();
+    rust_files(&package, "2024", &mut files);
+    assert_eq!(files.len(), 3);
+    assert_eq!(as_packed(&package, &mut files, &packed), 1);
+    let names: Vec<_> = files.iter().map(|file| file.path.file_name()).collect();
+    assert_eq!(names, [Some("b.rs".as_ref()), Some("c.rs".as_ref())]);
+
+    std::fs::remove_file(package.join("b.rs")).unwrap();
+    let lost = std::panic::catch_unwind(|| as_packed(&package, &mut Vec::new(), &packed));
+    let said = lost.unwrap_err();
+    let said = said.downcast_ref::<String>().unwrap();
+    assert!(said.contains("cargo unpacks it again"), "{said}");
 }
 
 #[test]
