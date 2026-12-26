@@ -1,7 +1,8 @@
+use super::super::naming::declared_at;
 use super::content::{is_empty, line_finding};
 use super::missing::{class, constant_owner, is_visible};
 use super::tree::{Doc, Kind};
-use crate::ast::{ClassKind, Data, Id, Method};
+use crate::ast::{ClassKind, Data, Flags, Id, Method};
 use crate::lint::{File, Finding};
 use std::collections::HashSet;
 
@@ -48,6 +49,30 @@ fn parameters<'s>(file: &'s File<'_>, id: Id, method: &Method<'s>) -> HashSet<&'
         .collect()
 }
 
+fn only_inherits(doc: &Doc<'_>) -> bool {
+    let mut inherits = 0;
+    let has_others = doc.nodes.iter().enumerate().any(|(index, node)| {
+        let is_inherit = node.kind == Kind::Inline && doc.tag(node) == "inheritDoc";
+        inherits += usize::from(is_inherit);
+        node.kind == Kind::Block
+            && match doc.tag(node) {
+                "return" => !is_empty(doc, index),
+                "param" => doc
+                    .children(index)
+                    .any(|(_, node)| node.kind == Kind::Argument),
+                "throws" | "exception" => true,
+                _ => false,
+            }
+    });
+    inherits == 1 && !has_others
+}
+
+fn can_inherit(file: &File<'_>, method: &Method<'_>) -> bool {
+    let is_own = matches!(file.data(method.modifiers), Data::Modifiers { flags, .. }
+        if flags.contains(Flags::STATIC) || flags.contains(Flags::PRIVATE));
+    !method.constructor && !is_own
+}
+
 pub(super) fn check(
     file: &File<'_>,
     doc: &Doc<'_>,
@@ -55,6 +80,10 @@ pub(super) fn check(
     method: &Method<'_>,
     found: &mut Vec<Finding>,
 ) {
+    if only_inherits(doc) && !can_inherit(file, method) {
+        let message = "Nothing can be inherited here, write the comment".to_owned();
+        found.push(file.token_finding(RULE, declared_at(file, id), message));
+    }
     let mut names = HashSet::new();
     names.extend(parameters(file, id, method));
     let mut types = HashSet::new();
