@@ -212,3 +212,20 @@ fn what_the_browser_or_a_type_argument_uses_is_not_reported() {
     ]);
     assert_eq!(found, ["exports Idle"]);
 }
+
+#[test]
+fn a_command_in_a_shell_template_runs_its_program() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.ts","dependencies":{"zx":"8","typed":"1"},"devDependencies":{"rimraf":"6","idle":"1"}}"#,
+        ),
+        (
+            "index.ts",
+            "import { $ } from 'zx';\nawait $`rimraf dist`;\nawait $`node tools/build.js ${1}`;\ndeclare module 'typed' {\n  interface Extra {}\n}\n",
+        ),
+        ("tools/build.js", "console.log(1);\n"),
+        ("tools/idle.js", "console.log(2);\n"),
+    ]);
+    assert_eq!(found, ["devDependencies idle", "files tools/idle.js"]);
+}

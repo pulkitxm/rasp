@@ -138,6 +138,7 @@ pub(crate) struct Module {
     pub(crate) reexports: Vec<ReExport>,
     pub(crate) strings: Vec<String>,
     pub(crate) augmented: Vec<String>,
+    pub(crate) commands: Vec<String>,
     pub(crate) inputs: Vec<Input>,
     pub(crate) folders: Vec<String>,
     pub(crate) patterns: Vec<String>,
@@ -644,6 +645,8 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         imports: Vec::new(),
         globs: Vec::new(),
         strings: Vec::new(),
+        augmented: Vec::new(),
+        commands: Vec::new(),
         elements: BTreeSet::new(),
         inputs: Vec::new(),
         folders: Vec::new(),
@@ -673,11 +676,13 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     }
     module.urls = collector.urls;
     module.strings = collector.strings;
-    module.augmented = environments(raw);
+    module.augmented = collector.augmented;
+    module.augmented.extend(environments(raw));
     for export in &mut module.exports {
         let name = export.local.as_ref();
         export.public |= name.is_some_and(|name| collector.elements.contains(name));
     }
+    module.commands = collector.commands;
     module.inputs = collector.inputs;
     module.folders = collector.folders;
     if path
@@ -1531,6 +1536,8 @@ struct Collector<'a> {
     imports: Vec<Import>,
     globs: Vec<ImportGlob>,
     strings: Vec<String>,
+    augmented: Vec<String>,
+    commands: Vec<String>,
     elements: BTreeSet<String>,
     inputs: Vec<Input>,
     folders: Vec<String>,
@@ -2047,6 +2054,30 @@ impl<'a> Visit<'a> for Collector<'a> {
             _ = self.elements.insert(id.name.as_str().to_owned());
         }
         walk::walk_class(self, it);
+    }
+
+    fn visit_ts_external_module_declaration(
+        &mut self,
+        it: &oxc_ast::ast::TSExternalModuleDeclaration<'a>,
+    ) {
+        self.augmented.push(text(it.id.value));
+        walk::walk_ts_external_module_declaration(self, it);
+    }
+
+    fn visit_tagged_template_expression(
+        &mut self,
+        it: &oxc_ast::ast::TaggedTemplateExpression<'a>,
+    ) {
+        let tag = match &it.tag {
+            Expression::CallExpression(call) => &call.callee,
+            tag => tag,
+        };
+        if tag.is_specific_id("$") || tag.is_specific_id("$sync") {
+            let parts = it.quasi.quasis.iter();
+            let parts: Vec<String> = parts.filter_map(|q| q.value.cooked.map(text)).collect();
+            self.commands.push(parts.join("$UNKNOWN"));
+        }
+        walk::walk_tagged_template_expression(self, it);
     }
 
     fn visit_import_expression(&mut self, it: &oxc_ast::ast::ImportExpression<'a>) {

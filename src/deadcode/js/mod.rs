@@ -432,6 +432,17 @@ fn declared_script(path: &Path) -> Option<PathBuf> {
     })
 }
 
+const fn quiet_import(names: Vec<parse::Binding>) -> Import {
+    Import {
+        specifier: String::new(),
+        pos: 0,
+        all: names.is_empty(),
+        names,
+        type_only: false,
+        namespace: None,
+    }
+}
+
 fn is_script(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -758,6 +769,16 @@ impl Graph<'_> {
             .collect()
     }
 
+    fn run_files(&self, path: &Path, module: &Module) -> Vec<PathBuf> {
+        let owner = self.owner(path).and_then(|ws| self.workspace_paths.get(ws));
+        let commands = module.commands.iter();
+        commands
+            .flat_map(|command| scripts::parse(command).files)
+            .flat_map(|file| owner.map_or_else(Vec::new, |dir| source_candidates(dir, &file)))
+            .filter(|file| is_script(file) && file.starts_with(&self.root))
+            .collect()
+    }
+
     fn build(&mut self, entries: &BTreeSet<PathBuf>) {
         let mut frontier: Vec<PathBuf> = entries
             .iter()
@@ -823,7 +844,11 @@ impl Graph<'_> {
                         });
                         imports.push((target, Some(file)));
                     }
-                    let reexports = module
+                    for file in self.run_files(path, &module) {
+                        module.imports.push(quiet_import(Vec::new()));
+                        imports.push((Target::Skip, Some(file)));
+                    }
+                    let reexports: Vec<(Target, Option<PathBuf>)> = module
                         .reexports
                         .iter()
                         .map(|r| self.target(path, &r.specifier))
@@ -3613,6 +3638,17 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
             for name in node.module.augmented.iter().filter_map(|n| package_name(n)) {
                 deputy.soft(ws, &name);
+            }
+            for command in &node.module.commands {
+                let parsed = scripts::parse(command);
+                for name in parsed.packages.iter().chain(&parsed.optional_binaries) {
+                    deputy.soft(ws, name);
+                }
+                let tools = parsed.tools.iter().chain(&parsed.optional_binaries);
+                for name in tools.chain(&parsed.binaries) {
+                    _ = deputy.binary(ws, name);
+                    deputy.soft(ws, name);
+                }
             }
             if graph.string_files.contains(&node.path) {
                 for value in &node.module.strings {
