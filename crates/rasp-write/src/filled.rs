@@ -42,7 +42,7 @@ pub fn kept_its_names(folder: &Path, since: SystemTime) -> bool {
 }
 
 #[must_use]
-pub fn is_explained(folder: &Path, from: SystemTime, looked: SystemTime) -> bool {
+pub fn is_explained(folder: &Path, from: SystemTime, before: SystemTime) -> bool {
     let Some(own) = Spans::of(folder) else {
         return false;
     };
@@ -56,7 +56,7 @@ pub fn is_explained(folder: &Path, from: SystemTime, looked: SystemTime) -> bool
         .filter_map(|entry| entry.ok()?.metadata().ok())
         .flat_map(|meta| [meta.created().ok(), renamed(&meta)])
         .flatten()
-        .filter(|named| *named > looked && !own.hold(*named))
+        .filter(|named| *named > before && !own.hold(*named))
         .any(|named| is_close(named, own.end()) || own.reach(named))
 }
 

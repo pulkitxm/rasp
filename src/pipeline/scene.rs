@@ -297,9 +297,10 @@ fn unexplained(scene: &Scene, now: &Content) -> Option<String> {
         .iter()
         .filter(|(folder, _)| scene.reads.may_be_below(folder))
         .filter(|(folder, before)| known.get(folder) != Some(&before))
-        .find(|(folder, _)| {
+        .find(|(folder, before)| {
             let folder = scene.dir.join(folder);
-            !rasp_write::is_explained(&folder, scene.since, scene.since)
+            let is_explained = |before| rasp_write::is_explained(&folder, scene.since, before);
+            !before.modified().is_some_and(is_explained)
         })
         .map(|(folder, _)| {
             if folder.is_empty() {

@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_64;
 
+pub(super) const CLOCK_TICK: i64 = 16_000_000;
 const RACY_WINDOW: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +87,11 @@ impl Mark {
         self.0.is_some()
     }
 
+    pub(crate) fn modified(self) -> Option<SystemTime> {
+        let nanos = u64::try_from(self.0?.modified).ok()?;
+        UNIX_EPOCH.checked_add(Duration::from_nanos(nanos))
+    }
+
     pub(super) fn is_of_the_same_file(self, other: Self) -> bool {
         self.0
             .zip(other.0)
@@ -141,7 +147,6 @@ pub(super) fn earliest_change_from_now() -> i64 {
 
 #[cfg(not(target_os = "linux"))]
 pub(super) fn earliest_change_from_now() -> i64 {
-    const CLOCK_TICK: i64 = 16_000_000;
     nanos(SystemTime::now()).saturating_sub(CLOCK_TICK)
 }
 

@@ -3,21 +3,21 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::stamp::{Mark, earliest_change_from_now, link_mark, mark, was_after, was_moved_after};
+use super::stamp::{
+    CLOCK_TICK, Mark, earliest_change_from_now, link_mark, mark, was_after, was_moved_after,
+};
 
 const MOST_LINKS: usize = 40;
 
 #[derive(Debug)]
 struct Folder {
     before: Mark,
-    modified: Option<SystemTime>,
     names: HashSet<OsString>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Quiet {
     since: i64,
-    looked: SystemTime,
     files: Vec<(PathBuf, Mark)>,
     folders: BTreeMap<PathBuf, Folder>,
     inside: HashSet<PathBuf>,
@@ -95,19 +95,12 @@ impl Quiet {
             .into_iter()
             .map(|(path, names)| {
                 let before = mark(&path);
-                let is_unheard = listener.as_ref().is_none_or(|all| all.is_deaf_to(&path));
-                let modified = is_unheard.then(|| modified(&path)).flatten();
-                let folder = Folder {
-                    before,
-                    modified,
-                    names,
-                };
+                let folder = Folder { before, names };
                 (path, folder)
             })
             .collect();
         Self {
             since,
-            looked: SystemTime::now(),
             files,
             folders,
             inside: places.inside,
@@ -155,7 +148,6 @@ impl Quiet {
             return true;
         }
         let since = moment(self.since.saturating_sub(1));
-        let from = folder.modified.map_or(since, |at| at.min(since));
         let mut is_explained = None;
         folder.names.iter().all(|name| {
             let inside = path.join(name);
@@ -170,7 +162,9 @@ impl Quiet {
             }
             *is_explained.get_or_insert_with(|| {
                 mark(path).is_of_the_same_file(folder.before)
-                    && rasp_write::is_explained(path, from, self.looked)
+                    && folder.before.modified().is_some_and(|before| {
+                        rasp_write::is_explained(path, before.min(since), before)
+                    })
             })
         })
     }
@@ -194,7 +188,6 @@ impl Quiet {
     pub(crate) fn later(&self) -> Later {
         Later {
             since: self.since,
-            looked: self.looked,
             known: HashMap::new(),
         }
     }
@@ -214,7 +207,6 @@ impl Quiet {
 #[derive(Debug, Clone)]
 pub(crate) struct Later {
     since: i64,
-    looked: SystemTime,
     known: HashMap<PathBuf, bool>,
 }
 
@@ -225,7 +217,6 @@ impl Later {
         }
         Self {
             since: earliest_change_from_now(),
-            looked: SystemTime::now(),
             known: HashMap::new(),
         }
     }
@@ -242,8 +233,10 @@ impl Later {
 
     fn kept_its_names(&self, folder: &Path) -> bool {
         !was_after(mark(folder), self.since)
-            || cfg!(not(target_os = "linux"))
-                && rasp_write::is_explained(folder, moment(self.since), self.looked)
+            || cfg!(not(target_os = "linux")) && {
+                let asked = moment(self.since.saturating_add(CLOCK_TICK));
+                rasp_write::is_explained(folder, moment(self.since), asked)
+            }
     }
 
     fn look(&mut self, path: &Path, links: usize) -> bool {
@@ -272,10 +265,6 @@ impl Later {
             || std::fs::read_link(path)
                 .is_ok_and(|target| self.look(&folder.join(target), links + 1))
     }
-}
-
-fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).ok()?.modified().ok()
 }
 
 fn moment(nanos: i64) -> SystemTime {
