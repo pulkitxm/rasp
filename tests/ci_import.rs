@@ -2416,3 +2416,24 @@ fn a_job_left_with_a_look_at_versions_is_no_check() {
     assert!(said.contains("has nothing rasp can run"), "{said}");
     assert!(!root.join("rasp.toml").exists());
 }
+
+#[test]
+fn a_gitlab_file_may_name_a_key_twice_and_merge_twice() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = ".a: &a\n  image: one\n  script: [echo from-a]\n.b: &b\n  variables: {MODE: fast}\nunit:\n  <<: *a\n  <<: *b\n  script: [echo first]\n  script: [echo last]\ndocs:\n  script: [echo own]\n  <<: *a\nboth:\n  <<: [*b, *a]\n";
+    write(root, ".gitlab-ci.yml", file);
+    drop(ok(root, &["ci", "import"]));
+    let config = read(root, "rasp.toml");
+    for kept in [
+        "\necho last\n",
+        "MODE = \"fast\"",
+        "[tasks.docs]\nsource",
+        "[tasks.both]\nsource",
+    ] {
+        assert!(config.contains(kept), "no {kept:?} in:\n{config}");
+    }
+    assert_eq!(config.matches("\necho from-a\n").count(), 2, "{config}");
+    assert!(!config.contains("echo first"), "{config}");
+    assert!(!config.contains("echo own"), "{config}");
+}

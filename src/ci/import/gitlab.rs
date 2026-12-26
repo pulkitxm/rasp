@@ -42,7 +42,7 @@ pub(super) fn find(root: &Root) -> Result<Found> {
     let Some(text) = yaml::read(root, FILE)? else {
         return Ok(found);
     };
-    let mut config = yaml::parse(&text, FILE)?;
+    let mut config = yaml::parse_as_gitlab(&text, FILE)?;
     found.files.push(FILE.to_owned());
     include(root, &mut config, &mut found, 0)?;
     let reader = Reader {
@@ -165,7 +165,7 @@ fn include(root: &Path, config: &mut Yaml, found: &mut Found, depth: usize) -> R
             continue;
         }
         for (file, text) in files {
-            let mut other = yaml::parse(&text, &file)?;
+            let mut other = yaml::parse_as_gitlab(&text, &file)?;
             include(root, &mut other, found, depth + 1)?;
             merge(&mut base, &other);
         }
