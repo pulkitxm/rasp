@@ -129,6 +129,13 @@ impl Known {
 
 type Identity = (Option<(u64, u64)>, u64, Option<SystemTime>);
 
+pub(super) fn has_changed_since(path: &Path, time: SystemTime) -> bool {
+    let time = time.checked_sub(ONE_TICK).unwrap_or(time);
+    stamp(path).is_some_and(|stamp| {
+        stamp.modified.is_none_or(|at| at >= time) || stamp.changed_after(time)
+    })
+}
+
 fn has_moved_here(folder: &Path) -> bool {
     folder.is_dir()
         && stamp(folder)
@@ -690,6 +697,7 @@ impl Tree {
         self.python.follow(
             &self.root,
             &delta,
+            &self.written_again,
             self.files.keys().chain(self.outside.keys()),
         );
         Ok(delta)

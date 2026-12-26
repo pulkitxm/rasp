@@ -1257,6 +1257,15 @@ fn a_file_that_is_gone_for_a_moment_does_not_take_the_findings_of_others_along()
 }
 
 #[test]
+fn a_python_file_that_was_away_while_ruff_listed_its_files_is_linted_again() {
+    let files = [("a.py", "one"), ("sub/ruff.toml", "line-length = 80\n")];
+    Script::new(Engine::Lint, &files)
+        .at("show-files", vec![remove("a.py")])
+        .at("after show-files", vec![save("a.py", "three")])
+        .then(vec![save("a.py", "two"), tell(&["a.py"]), tell(&["a.py"])]);
+}
+
+#[test]
 fn a_tool_that_writes_what_was_there_does_not_run_forever() {
     let mut script = Script::new(Engine::Check, &[("a.js", "one")]);
     let most = 1 + super::MOST_LOOKS_AGAIN;

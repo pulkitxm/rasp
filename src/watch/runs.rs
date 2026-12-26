@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use anyhow::Result;
 use serde::Deserialize;
@@ -11,7 +12,7 @@ use super::depends;
 use super::findings::{Covered, Engine, Failure, Source};
 use super::handover;
 use super::python_files::{PythonFiles, Selection};
-use super::scratch;
+use super::{scratch, tree};
 use crate::child::{self, Finished};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::ToolFailure;
@@ -223,11 +224,25 @@ impl Runner<'_> {
         if !files.iter().any(|file| python::is_python(file)) {
             return Some(files.clone());
         }
-        let selected = match self.python.selection() {
+        let is_selected = |selected: &BTreeSet<PathBuf>, file: &Path| {
+            selected.contains(dunce::simplified(file)) || file.to_str().is_none()
+        };
+        let mut selection = self.python.selection();
+        if let Selection::Only(selected, Some(asked)) = &selection
+            && files.iter().any(|file| {
+                python::is_python(file)
+                    && !is_selected(selected, file)
+                    && tree::has_changed_since(file, *asked)
+            })
+        {
+            selection = self.python.ask_again();
+        }
+        let selected = match selection {
             Selection::All => return Some(files.clone()),
-            Selection::Only(selected) => selected,
+            Selection::Only(selected, _) => selected,
             Selection::Unknown(generation) => {
                 let whole = Target::Everything(self.named);
+                let asked = SystemTime::now();
                 let Ok(finished) = self.on(&["lint", "--show-files"], whole) else {
                     return Some(files.clone());
                 };
@@ -239,16 +254,14 @@ impl Runner<'_> {
                     .lines()
                     .map(|line| dunce::simplified(Path::new(line)).to_path_buf())
                     .collect();
-                self.python.learn(generation, &selected);
+                self.python.learn(generation, &selected, asked);
                 selected
             }
         };
-        let is_selected =
-            |file: &Path| selected.contains(dunce::simplified(file)) || file.to_str().is_none();
         Some(
             files
                 .iter()
-                .filter(|file| !python::is_python(file) || is_selected(file))
+                .filter(|file| !python::is_python(file) || is_selected(&selected, file))
                 .cloned()
                 .collect(),
         )
