@@ -1,5 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
@@ -79,6 +80,33 @@ pub(crate) fn conclude_after(
         }
     }
     Ok(fails)
+}
+
+pub(crate) fn name_left_out<'a>(
+    left_out: impl Iterator<Item = &'a Skipped>,
+    root: &Path,
+    named: &[PathBuf],
+) -> Result<()> {
+    let named: HashSet<String> = named
+        .iter()
+        .map(|path| crate::engine::relative(root, path))
+        .collect();
+    let left_out: Vec<&Skipped> = left_out
+        .filter(|file| file.by_design && named.contains(&file.path))
+        .collect();
+    let mut err = rasp_write::stderr().lock();
+    for file in left_out.iter().take(NAMED) {
+        writeln!(
+            err,
+            "warning: {} was not checked: {}",
+            file.path, file.reason
+        )?;
+    }
+    if left_out.len() > NAMED {
+        let more = plural(left_out.len() - NAMED, "more file");
+        writeln!(err, "warning: {more} were not checked")?;
+    }
+    Ok(())
 }
 
 fn count_were(count: usize) -> String {

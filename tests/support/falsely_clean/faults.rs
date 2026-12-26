@@ -58,3 +58,17 @@ fn a_source_with_a_zero_byte_is_named() {
         assert_named(&rasp(&project, &[command]), "Dockerfile");
     }
 }
+
+#[test]
+fn a_named_file_that_the_settings_leave_out_is_told() {
+    let project = project(&[
+        ("rasp.toml", b"[files]\nexclude = [\"part.py\"]\n"),
+        ("part.py", b"X = 1\n"),
+    ]);
+    for command in ["check", "spell"] {
+        assert_named(&rasp(&project, &[command, "part.py"]), "part.py");
+    }
+    project.write("outside/main.go", "package main\n");
+    let ran = rasp(&project, &["lint", "outside/main.go"]);
+    assert_named(&ran, "outside/main.go");
+}

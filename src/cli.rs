@@ -964,6 +964,9 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     let gate = Gate::of(strict, false);
     let has_failed = !outcome.failed.is_empty();
     let unchecked = strict::conclude_after(&outcome.skipped, gate, args.quiet, has_failed)?;
+    if !args.quiet {
+        strict::name_left_out(outcome.skipped.iter(), &scope.root, &request.paths)?;
+    }
     if unchecked || !outcome.failed.is_empty() {
         return Ok(ExitCode::from(2));
     }
@@ -1123,6 +1126,12 @@ impl Setup {
         let strict = strict::requested(self.extras.strict, self.home.config.lint.strict);
         let gate = Gate::of(strict, false);
         let quiet = self.extras.rest.iter().any(|arg| is_quiet(arg));
+        if !quiet {
+            let is_untold =
+                |file: &&Skipped| !file.was_named && !file.reason.starts_with("left out by ");
+            let untold = skipped.iter().filter(is_untold);
+            strict::name_left_out(untold, &self.root, &named(&self.extras.rest, &self.cwd))?;
+        }
         strict::conclude_after(skipped, gate, quiet, !failed.is_empty())
     }
 
