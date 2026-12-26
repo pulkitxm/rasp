@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::process::Command;
 
 fn check(schema: &str, env: &str) -> Vec<String> {
@@ -74,4 +75,15 @@ fn a_reference_to_another_variable_has_its_value() {
         found,
         ["7 PLAIN must be an integer", "8 LOST must be an integer"]
     );
+}
+
+#[test]
+fn references_that_multiply_each_other_do_not_fill_the_memory() {
+    let mut env = "I=long\n".to_owned();
+    for (name, next) in "ABCDEFGH".chars().zip("BCDEFGHI".chars()) {
+        writeln!(env, "{name}={}", format!("${next}").repeat(30)).unwrap();
+    }
+    env.push_str("Z=${I}\n");
+    let schema = "# @type=int\nA=\nB=\nC=\nD=\nE=\nF=\nG=\nH=\nI=\nZ=\n";
+    assert_eq!(check(schema, &env), ["2 A must be an integer"]);
 }
