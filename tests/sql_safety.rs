@@ -1772,3 +1772,15 @@ fn a_file_is_formatted_with_a_part_of_a_tuple_behind_a_bracket() {
         );
     }
 }
+
+#[test]
+fn a_string_that_starts_with_an_escaped_quote_does_not_keep_a_file_from_its_layout() {
+    let text = "SELECT\n    f('a(\\',\\', 10), b)')  AS state,\n    a,b FROM t;\n";
+    for result in formatted("ansi", "layout", text) {
+        assert!(
+            result.contains("f('a(\\',\\', 10), b)') AS state,"),
+            "{result}"
+        );
+        assert!(!result.contains("a,b"), "{result}");
+    }
+}

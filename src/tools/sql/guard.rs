@@ -277,7 +277,8 @@ fn reads_clearly(text: &str, syntax: Syntax) -> bool {
             && token.text.ends_with('\'')
             && rest.starts_with(char::is_alphanumeric)
             && !lexer::starts_with_a_word_behind_a_string(rest);
-        token.complete && !is_glued
+        let is_escaped = token.text.starts_with("\\'") || token.text.starts_with("\\\"");
+        token.complete && !is_glued && !is_escaped
     })
 }
 
