@@ -255,6 +255,22 @@ fn overrides_that_cannot_be_read_leave_the_kotlin_files_alone() {
 }
 
 #[test]
+fn what_is_not_followed_is_told_on_every_run() {
+    let build = "plugins { id(\"org.jlleitschuh.gradle.ktlint\") version \"14\" }\nktlint {\n  android.set(true)\n}\n";
+    let (_dir, root) = project(&[("build.gradle.kts", build), (APP, KOTLIN)]);
+    let told = "did not follow `android` that build.gradle.kts sets for ktlint";
+    for args in [
+        &["fmt", "src"][..],
+        &["fmt", "src"],
+        &["fmt", "--check", "src"],
+    ] {
+        let shown = rasp(&root, args);
+        assert!(shown.contains(told), "{shown}");
+        assert_eq!(read(&root, APP), FOUR, "{shown}");
+    }
+}
+
+#[test]
 fn kotlin_files_outside_the_targets_of_spotless_are_left_alone() {
     let build = "subprojects {\n  spotless {\n    kotlin {\n      target 'src/**/*.kt'\n      targetExclude 'src/gen/**', '**/Old.kt'\n      ktlint()\n    }\n  }\n}\n";
     let (_dir, root) = project(&[
