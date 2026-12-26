@@ -36,7 +36,9 @@ use tempfile::{NamedTempFile, TempPath};
 pub use crate::address_space::{claim_stack, has_space_for};
 pub use crate::free::{once_a_file_is_free, once_a_program_can_start, refusal, refusal_in_walk};
 pub use crate::held::{held, hold, is_held, is_holding, is_named, names_of, read, read_to_string};
-pub use crate::inside::{note_followed, refuse_outside, stay_in_the_project};
+pub use crate::inside::{
+    note_followed, refuse_outside, refuse_to_read_outside, stay_in_the_project,
+};
 pub use crate::leftover::left_texts;
 use crate::linked::{Linked, Written};
 pub use crate::names::{

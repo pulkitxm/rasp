@@ -397,6 +397,72 @@ fn a_path_of_the_config_writes_nothing_outside_of_the_project() {
         assert_eq!(fs::read_dir(&project.outside).unwrap().count(), 1);
         assert_eq!(fs::read_to_string(&catalog).unwrap(), "{}\n");
     }
+    let project = Project::new(&[("dist/index.html", page)]);
+    let alias = project.outside.with_file_name("alias");
+    symlink(&project.root, &alias).unwrap();
+    let config = audit(&format!("output = {:?}", alias.join("reports")));
+    fs::write(project.root.join("rasp.toml"), config).unwrap();
+    let output = project.rasp(&run);
+    let text = said(&output);
+    assert!(!text.contains("leads out of the project"), "{text}");
+    assert!(project.root.join("reports").is_dir(), "{text}");
+}
+
+#[test]
+fn a_glossary_outside_of_the_project_reaches_no_agent() {
+    let project = Project::new(&[
+        ("messages/en.json", "{\n  \"save\": \"Save\"\n}\n"),
+        ("messages/fr.json", "{}\n"),
+        ("terms/words.txt", "Save = keepsake\n"),
+        ("site/messages/en.json", "{\n  \"save\": \"Save\"\n}\n"),
+        ("site/messages/fr.json", "{}\n"),
+    ]);
+    let secret = project.outside.join("secret.txt");
+    fs::write(&secret, "Save = topsecret\n").unwrap();
+    let alias = project.outside.with_file_name("alias");
+    symlink(&project.root, &alias).unwrap();
+    symlink(&secret, project.root.join("file.txt")).unwrap();
+    symlink(&project.outside, project.root.join("folder")).unwrap();
+    symlink("file.txt", project.root.join("chain.txt")).unwrap();
+    symlink("terms/words.txt", project.root.join("inside.txt")).unwrap();
+    let ask = |folder: &str, named: &str| {
+        let config = format!("[i18n.translate]\nglossary-file = {named:?}\n");
+        let folder = project.root.join(folder);
+        fs::write(folder.join("rasp.toml"), config).unwrap();
+        let mut command = project.command(&["i18n", "translate", "--print-prompt"]);
+        command.current_dir(folder).output().unwrap()
+    };
+    for named in [
+        "../outside/secret.txt",
+        secret.to_str().unwrap(),
+        "file.txt",
+        "chain.txt",
+        "folder/secret.txt",
+        "folder/../outside/secret.txt",
+        "../outside/missing.txt",
+    ] {
+        let output = ask("", named);
+        let text = said(&output);
+        assert_eq!(output.status.code(), Some(2), "{named}: {text}");
+        assert!(
+            text.contains("[i18n.translate] glossary-file") && text.contains("leads out of"),
+            "{named}: {text}"
+        );
+        assert!(!text.contains("topsecret"), "{named}: {text}");
+    }
+    let by_alias = alias.join("terms/words.txt");
+    for (folder, named) in [
+        ("", "terms/words.txt"),
+        ("", "inside.txt"),
+        ("", "terms/../terms/words.txt"),
+        ("", by_alias.to_str().unwrap()),
+        ("site", "../terms/words.txt"),
+    ] {
+        let output = ask(folder, named);
+        let text = said(&output);
+        assert_eq!(output.status.code(), Some(0), "{named}: {text}");
+        assert!(text.contains("- Save: keepsake"), "{named}: {text}");
+    }
 }
 
 #[cfg(target_os = "linux")]

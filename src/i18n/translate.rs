@@ -256,6 +256,7 @@ pub(crate) fn separate_shared_ids(items: &mut [Item]) {
 pub(crate) fn glossary(config: &I18nConfig, root: &Path) -> Result<BTreeMap<String, String>> {
     let mut terms = config.translate.glossary.clone();
     if let Some(file) = &config.translate.glossary_file {
+        rasp_write::refuse_to_read_outside(root, file, "[i18n.translate] glossary-file")?;
         let path = root.join(file);
         let text = crate::engine::read_text(&path)
             .with_context(|| format!("cannot read glossary {}", path.display()))?;
