@@ -164,6 +164,18 @@ fn a_report_of_a_tflint_plugin_without_issues_is_told() {
 }
 
 #[test]
+fn a_line_of_a_catalog_that_is_no_entry_is_told() {
+    let project = project(&[
+        ("po/en.po", b"msgid \"Title\"\nmsgstr \"Title\"\n"),
+        (
+            "po/de.po",
+            b"msgid \"Title\"\nmsgstr \"Titel\"\n\nmsgid \"Body\nmsgstr\n",
+        ),
+    ]);
+    assert_refused(&rasp(&project, &["i18n", "check"]), "po/de.po");
+}
+
+#[test]
 fn a_source_with_a_zero_byte_is_named() {
     let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
     for command in ["check", "spell"] {

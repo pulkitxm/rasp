@@ -643,6 +643,7 @@ pub(crate) struct PoBlock {
     pub(crate) line: usize,
     pub(crate) start: usize,
     pub(crate) end: usize,
+    unread: Option<usize>,
 }
 
 impl PoBlock {
@@ -711,6 +712,9 @@ pub(crate) fn po_blocks(text: &str) -> Vec<PoBlock> {
                 .and_then(|s| s.strip_suffix('"'))
                 .map(po_unescape)
         };
+        if !content.is_empty() && !is_po_line(content) {
+            _ = block.unread.get_or_insert(index + 1);
+        }
         if let Some(rest) = content.strip_prefix("msgctxt ") {
             block.context = quoted(rest);
             target = Some((0, 0));
@@ -747,12 +751,31 @@ pub(crate) fn po_blocks(text: &str) -> Vec<PoBlock> {
     blocks
 }
 
+fn is_po_line(line: &str) -> bool {
+    line.split_once('"').is_some_and(|(keyword, text)| {
+        let is_plural = keyword.starts_with("msgstr[");
+        let known = [
+            "",
+            "msgctxt ",
+            "msgid ",
+            "msgid_plural ",
+            "msgstr ",
+            "domain ",
+        ];
+        (is_plural || known.contains(&keyword)) && text.ends_with('"')
+    })
+}
+
 fn po(text: &str) -> Catalog {
     let mut catalog = Catalog::default();
     let mut seen: HashMap<String, usize> = HashMap::new();
     for block in po_blocks(text) {
         if block.obsolete {
             continue;
+        }
+        if let Some(line) = block.unread {
+            let message = "expected a keyword such as msgid and a text in quotes";
+            catalog.errors.push((line, message.to_owned()));
         }
         let Some(id) = block.id.clone() else {
             continue;
