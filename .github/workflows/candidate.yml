@@ -1,0 +1,106 @@
+name: Candidate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/candidate.yml"
+      - ".github/workflows/gate.yml"
+      - ".github/workflows/gate-job.yml"
+      - "eval/gate.*"
+      - "eval/shards.py"
+      - "eval/sweep.py"
+      - ".github/workflows/twice.yml"
+      - "eval/twice*"
+      - "eval/test_twice.py"
+      - "eval/repos.toml"
+      - "eval/gate.toml"
+      - "src/engine.rs"
+      - "src/fmt/**"
+      - "src/python.rs"
+      - "src/tools/**"
+      - "crates/rasp-dart/**"
+      - "crates/rasp-go/**"
+      - "crates/rasp-svelte-fmt/**"
+      - "crates/rasp-oxc-formatter*/**"
+      - "crates/rasp-ruff/**"
+      - "Cargo.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Find the checks this change needs
+    if: "!github.event.pull_request.draft"
+    runs-on: ubuntu-latest
+    outputs:
+      gate: ${{ steps.changed.outputs.gate }}
+      twice: ${{ steps.changed.outputs.twice }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: changed
+        shell: bash
+        env:
+          GATE: |
+            .github/workflows/candidate.yml
+            .github/workflows/gate.yml
+            .github/workflows/gate-job.yml
+            eval/gate.*
+            eval/shards.py
+            eval/sweep.py
+          TWICE: |
+            .github/workflows/candidate.yml
+            .github/workflows/twice.yml
+            eval/twice*
+            eval/test_twice.py
+            eval/repos.toml
+            eval/gate.toml
+            src/engine.rs
+            src/fmt/**
+            src/python.rs
+            src/tools/**
+            crates/rasp-dart/**
+            crates/rasp-go/**
+            crates/rasp-svelte-fmt/**
+            crates/rasp-oxc-formatter*/**
+            crates/rasp-ruff/**
+            Cargo.lock
+        run: |
+          needs() {
+            local code=0 paths
+            mapfile -t paths < <(sed '/./!d; s/^/:(glob)/' <<< "$2")
+            git diff --quiet --no-renames HEAD^1 HEAD -- "${paths[@]}" || code=$?
+            case "$code" in
+              0) echo "$1=false" ;;
+              1) echo "$1=true" ;;
+              *) exit "$code" ;;
+            esac
+          }
+          needs gate "$GATE" | tee -a "$GITHUB_OUTPUT"
+          needs twice "$TWICE" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    uses: ./.github/workflows/build.yml
+    with:
+      target: x86_64-unknown-linux-musl
+
+  gate:
+    needs: [plan, build]
+    if: needs.plan.outputs.gate == 'true'
+    uses: ./.github/workflows/gate-job.yml
+
+  twice:
+    needs: [plan, build]
+    if: needs.plan.outputs.twice == 'true'
+    uses: ./.github/workflows/twice.yml
+    with:
+      built: true

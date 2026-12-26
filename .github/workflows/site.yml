@@ -164,7 +164,8 @@ jobs:
         with:
           shared-key: test
           save-if: false
-      - run: cargo build --locked
+      - name: Build rasp from the crates that the tests share
+        run: cargo build --locked --config profile.dev.debug=0 --bin rasp --test deadcode_workspaces
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 24
