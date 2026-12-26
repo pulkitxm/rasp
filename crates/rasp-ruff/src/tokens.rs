@@ -8,17 +8,36 @@ pub(crate) fn may_nest_deeply(text: &str) -> bool {
     if text.len() > SAFE_LENGTH {
         return true;
     }
-    let opens = text
-        .as_bytes()
-        .chunks(255)
-        .map(|chunk| {
-            let opens = |byte: &u8| matches!(byte, b'(' | b'[' | b'{' | b'.' | b'-' | b'+' | b'~');
-            let count = chunk.iter().map(|byte| u8::from(opens(byte))).sum::<u8>();
-            usize::from(count)
-        })
-        .sum::<usize>();
+    if most_levels(text.as_bytes()) <= SAFE_TO_PARSE {
+        return false;
+    }
+    let opens = |byte: &u8| matches!(byte, b'(' | b'[' | b'{' | b'.' | b'-' | b'+' | b'~');
+    let opens = text.bytes().filter(opens).count();
     let words = |word: &str| text.matches(word).count();
     opens + words("not") + words("lambda") + words("await") > SAFE_TO_PARSE
+}
+
+fn most_levels(text: &[u8]) -> usize {
+    let may_open = |(byte, next): (&u8, &u8)| {
+        let (byte, next) = (*byte, *next);
+        let is_mark = (byte == b'(')
+            | (byte == b'[')
+            | (byte == b'{')
+            | (byte == b'.')
+            | (byte == b'-')
+            | (byte == b'+')
+            | (byte == b'~');
+        let is_in_a_word = ((byte == b'o') & (next == b't'))
+            | ((byte == b'm') & (next == b'b'))
+            | ((byte == b'w') & (next == b'a'));
+        u8::from(is_mark | is_in_a_word)
+    };
+    let following = text.get(1..).unwrap_or_default();
+    let pairs = text.chunks(255).zip(following.chunks(255));
+    let counted: usize = pairs
+        .map(|(bytes, next)| usize::from(bytes.iter().zip(next).map(may_open).sum::<u8>()))
+        .sum();
+    counted + 1
 }
 
 pub(crate) fn is_shallow(tokens: &[Token]) -> bool {
@@ -67,7 +86,7 @@ pub(crate) fn may_break(text: &str, tokens: &[Token]) -> bool {
 mod tests {
     use ruff_python_parser::parse_module;
 
-    use super::{is_shallow, may_break, may_nest_deeply};
+    use super::{is_shallow, may_break, may_nest_deeply, most_levels};
 
     #[test]
     fn deep_text_is_scanned_before_it_is_parsed() {
@@ -84,6 +103,24 @@ mod tests {
             "{indented}{}pass\n",
             " ".repeat(1500)
         )));
+    }
+
+    #[test]
+    fn no_level_is_missed_by_the_quick_count() {
+        for word in [
+            "(", "[", "{", ".", "-", "+", "~", "not ", "lambda ", "await ",
+        ] {
+            for before in ["", "a", "ab"] {
+                let text = |times: usize| format!("{before}{}", word.repeat(times));
+                assert!(most_levels(text(2999).as_bytes()) >= 2999, "{word}");
+                assert!(!may_nest_deeply(&text(3000)), "{word}");
+                assert!(may_nest_deeply(&text(3001)), "{word}");
+            }
+        }
+        assert!(!may_nest_deeply(&"other\n".repeat(5000)));
+        assert!(most_levels("both\n".repeat(1000).as_bytes()) >= 1000);
+        assert_eq!(most_levels("x = y\n".repeat(1000).as_bytes()), 1);
+        assert_eq!(most_levels(b""), 1);
     }
 
     #[test]
