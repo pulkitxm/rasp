@@ -94,4 +94,25 @@ The clones are deleted.
 - `[i18n.translate] glossary-file = "../../secret"` is read and sent to the agent that the user starts.
 - `asdf` and `mise` shims on `PATH` choose a tool by `.tool-versions` of the project; not tried.
 
-CHECKS: to come
+## Checks
+
+- `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo check --no-default-features`: clean.
+- `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean. The C parts of `psm` and `stacker` were replaced by empty objects here, as there is no Windows SDK; nothing was linked or run.
+- All 710 test programs of `cargo test --workspace`, three at a time, and the doc tests: the last run is still going.
+- The official tools of `.github/actions/parity-tools` were in place for Prettier, RuboCop, knip, vulture, ripgrep, ruff, oxlint, typos, actionlint, hadolint, ShellCheck, shfmt, fd and Go. Tests that need others (tokei, Swift, Dart, Terraform, sqruff, clang-format, PMD, dnf) may leave out the comparison.
+- As a user that is not root: `honest_files`, `hostile_trees`, `fmt_unchecked`, `left_files_fail`, `unchecked_files`, `scoped_files`, `cache_clean_together`, `ci_linters`, `ci_unchecked`, `daemon`, `java_closed_files`, `mcp_unread`, `buf_folders` and `hostile_project`: all pass.
+- Each new test ran 32 times, 8 at once on 4 cores beside the whole suite: no failure.
+- With the program of the base commit, 12 of the 13 tests in `tests/hostile_project.rs` fail. The 13th, `a_long_chain_of_a_generated_script_is_linted`, passes there too: it guards against a limit on nesting that is too low, which a first form of my fix had.
+- `scripts/bench.py count` against the base commit: within 3%, but `python lint warm` needs 2.9% more, because each printed finding is searched for control characters. That is close to the limit when six branches are combined. `lint warm` also showed 2.9%, once 1.7%; on a project of my own and with one thread it needs less than before, so that is the order of threads. All others are at 1.6% or less.
+
+## Notes for the merge
+
+- The threads that check files now have 64 MiB stacks (address space, not memory) in place of 2 MiB, unless `RUST_MIN_STACK` is set or the address space is limited (`crates/rasp-write/src/workers.rs`).
+- `Pass a name of a task on without a needless borrow` repairs a clippy finding of an earlier commit of this branch, `Look for control characters eight bytes at a time` and the commit before it make an earlier one cheaper, `Lint with a larger stack` and `Read a list in brackets` correct earlier ones. In a squash they vanish.
+- Merging `train-ci-parts` had two small conflicts, in the lists of names in `crates/rasp-oxc-linter/src/lib.rs` and `src/service/mod.rs`.
+
+## What could not be tried
+
+- macOS and Windows. `tests/hostile_project.rs` is for Unix only, so the link guard is not tested on Windows.
+- Swift and Dart projects, shims of asdf and mise, a git repository with `core.worktree` that points elsewhere, and Lighthouse runs of `rasp audit web` (only `--static-only`).
+- Editors with `rasp lsp`: only its code was read and the server was started.
