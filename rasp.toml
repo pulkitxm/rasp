@@ -1,5 +1,5 @@
 [files]
-exclude = ["tests/fixtures/**", "data/vulture-whitelists/**", "data/knip-*.json", "data/LICENSE-*", "crates/rasp-dart/tests/cases/**", "crates/rasp-dart/src/lint/sets.json", "crates/rasp-oxc-*/**", "crates/rasp-oxlint/**", "crates/rasp-infra/src/buf/wkt/**", "crates/rasp-ruby-parser/**", "crates/rasp-ruby/tests/cops.txt", "crates/rasp-rustfmt/**", "crates/rasp-ruff/**", "crates/rasp-swift/tests/lint/**"]
+exclude = ["tests/fixtures/**", "data/vulture-whitelists/**", "data/knip-*.json", "data/LICENSE-*", "crates/rasp-dart/tests/cases/**", "crates/rasp-dart/src/lint/sets.json", "crates/rasp-oxc-*/**", "crates/rasp-oxlint/**", "crates/rasp-infra/src/buf/wkt/**", "crates/rasp-ruby-parser/**", "crates/rasp-ruby/tests/cops.txt", "crates/rasp-ruby/tests/keep_code*.txt", "crates/rasp-rustfmt/**", "crates/rasp-ruff/**", "crates/rasp-swift/tests/lint/**"]
 
 [[schema.mappings]]
 files = ["data/doctor/packs/**/*.json"]

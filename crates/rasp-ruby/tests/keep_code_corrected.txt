@@ -154,3 +154,39 @@ end
 BigDecimal(1.25)
 ==
 BigDecimal('1.25')
+@@ Style/RedundantHeredocDelimiterQuotes
+p <<~'T'
+  a
+
+  b
+T
+==
+p <<~T
+  a
+
+  b
+T
+@@ Layout/TrailingWhitespace
+p <<~T
+  a
+    
+  b
+T
+==
+p <<~T
+  a
+  #{'  '}
+  b
+T
+@@ Layout/HeredocIndentation
+p <<T
+
+a
+  b
+T
+==
+p <<~T
+
+  a
+    b
+T

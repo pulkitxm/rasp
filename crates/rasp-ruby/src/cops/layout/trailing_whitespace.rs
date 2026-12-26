@@ -3,7 +3,9 @@ use std::collections::HashMap;
 
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::shared::heredoc::{counts_blank_lines, indent_level};
+use crate::cops::shared::heredoc::{
+    counts_blank_lines, indent_level, joins_a_literal, reads_as_blank,
+};
 use crate::kind::Kind;
 use crate::source::{Range, RubyStr};
 use crate::util::{Space, with_surrounding_space};
@@ -138,12 +140,16 @@ impl<'a> Cop<'a> for TrailingWhitespace<'a> {
                 let around = with_surrounding_space(range, Space::BOTH).source();
                 let whole_line = around.starts_with('\n') && around.ends_with('\n');
                 let is_squiggly = node.source().starts_with("<<~");
-                let is_kept = || {
+                let counts_blank_lines = || {
                     *heredoc
                         .counts_blank_lines
                         .get_or_init(|| counts_blank_lines(node))
                 };
-                if whole_line && is_squiggly && cx.keeps_code() && is_kept() {
+                let is_read_anew = || {
+                    joins_a_literal(node)
+                        || is_squiggly && reads_as_blank(kept) && counts_blank_lines()
+                };
+                if cx.keeps_code() && is_read_anew() {
                     return;
                 }
                 if whole_line && range.size() <= level {
