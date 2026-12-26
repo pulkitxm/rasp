@@ -425,3 +425,29 @@ fn an_import_of_built_output_uses_the_source() {
     ]);
     assert_eq!(found, ["exports idle", "files src/old.ts"]);
 }
+
+#[test]
+fn a_path_into_a_workspace_that_its_exports_do_not_name_uses_the_source() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"workspaces":["packages/*"]}"#,
+        ),
+        (
+            "packages/a/package.json",
+            r#"{"name":"a","main":"index.js","dependencies":{"b":"*"}}"#,
+        ),
+        (
+            "packages/a/index.js",
+            "import { deep } from 'b/deep';\nconsole.log(deep);\n",
+        ),
+        (
+            "packages/b/package.json",
+            r#"{"name":"b","main":"dist/index.js"}"#,
+        ),
+        ("packages/b/src/index.ts", "export const b = 1;\n"),
+        ("packages/b/src/deep.ts", "export const deep = 1;\n"),
+        ("packages/b/tools/old.ts", "console.log(1);\n"),
+    ]);
+    assert_eq!(found, ["files packages/b/tools/old.ts"]);
+}

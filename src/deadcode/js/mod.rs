@@ -658,11 +658,24 @@ impl Graph<'_> {
                 }
             } else if let Ok(found) = self.resolvers[1].resolve(dir, &format!("./{sub}")) {
                 return Ok(found.into_path_buf());
-            } else if let Some(found) = source_candidates(dir, sub).into_iter().next() {
+            } else if let Some(found) = source_candidates(dir, sub)
+                .into_iter()
+                .next()
+                .or_else(|| self.unmapped(clean))
+            {
                 return Ok(found);
             }
         }
         Err(false)
+    }
+
+    fn unmapped(&self, specifier: &str) -> Option<PathBuf> {
+        let name = package_name(specifier)?;
+        let dir = self
+            .workspace_paths
+            .get(*self.workspace_names.get(&name)?)?;
+        let sub = specifier.get(name.len()..)?.strip_prefix('/')?;
+        source_candidates(&dir.join("src"), sub).into_iter().next()
     }
 
     fn compiled_from(&self, path: &Path) -> Option<PathBuf> {
@@ -922,6 +935,9 @@ impl Graph<'_> {
                         .iter()
                         .map(|r| self.target(path, &r.specifier))
                         .collect();
+                    for (import, (_, file)) in module.imports.iter_mut().zip(&imports) {
+                        import.all |= file.is_some() && *file == self.unmapped(&import.specifier);
+                    }
                     for (import, script) in self.twin_imports(&module, &imports, &reexports) {
                         module.imports.push(import);
                         imports.push((Target::Skip, Some(script)));
