@@ -249,6 +249,24 @@ fn check_takes_both_spellings_of_a_custom_rule_and_no_unknown_one() {
 }
 
 #[test]
+fn check_names_each_rule_that_only_lint_runs() {
+    let dir = project(&[("a.txt", "a\n")]);
+    for rules in [
+        &["shellcheck/SC2086"][..],
+        &["ruff/F401"],
+        &["oxlint/no-debugger"],
+        &["secrets", "ruff"],
+        &["shellcheck", "secrets"],
+    ] {
+        let mut args = vec!["check"];
+        args.extend(rules.iter().flat_map(|rule| ["--rule", rule]));
+        let of_lint = rules.iter().find(|rule| **rule != "secrets").unwrap();
+        let said = format!("`rasp check` does not run rule `{of_lint}`; `rasp lint` reports it");
+        refused(dir.path(), &args, &said);
+    }
+}
+
+#[test]
 fn both_spellings_of_a_custom_rule_set_its_level() {
     for spelling in ["my_rule", "custom/my_rule"] {
         for place in [

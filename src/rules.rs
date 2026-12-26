@@ -336,6 +336,9 @@ pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<
         _ => None,
     };
     if let Some(own_settings) = own_settings {
+        if place.is_empty() {
+            return None;
+        }
         return Some(format!(
             "rule `{id}`{place} is not set by rasp.toml; use {own_settings} for it"
         ));

@@ -1751,9 +1751,7 @@ fn refuse_rules_of_others(rule_filter: &[String], custom: &[&str]) -> Result<()>
     let runs = |rule: &String| {
         rules::meta(rule).is_some() || custom.iter().any(|id| rules::names_custom(rule, id))
     };
-    if let Some(rule) = rule_filter.first()
-        && !rule_filter.iter().any(runs)
-    {
+    if let Some(rule) = rule_filter.iter().find(|rule| !runs(rule)) {
         let owner = if rule == "typos" { "spell" } else { "lint" };
         anyhow::bail!("`rasp check` does not run rule `{rule}`; `rasp {owner}` reports it");
     }
