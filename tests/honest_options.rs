@@ -595,10 +595,10 @@ fn a_locale_without_a_file_is_told_from_a_name_that_is_none() {
 
 #[test]
 fn an_env_list_that_matches_no_file_is_said() {
-    let dir = project(&[("rasp.toml", "[env]\nfiles = [\".env.prodction\"]\n")]);
+    let dir = project(&[("rasp.toml", "[env]\nfiles = [\".env.nowhere\"]\n")]);
     let output = rasp(dir.path(), &["env", "check"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
-    assert!(text(&output).contains("no file matches `files` in [env]: .env.prodction"));
+    assert!(text(&output).contains("no file matches `files` in [env]: .env.nowhere"));
 }
 
 fn colored(dir: &Path, name: &str, value: &str) -> bool {
