@@ -59,6 +59,7 @@ Both `unread-configs` and `refused-resources` had their own answer for the same 
 7. **Naming many folders to the linter became 30% slower** through `unread-configs`: 1,500 folders with a `.gitignore` of 3,000 lines took 17.9 s instead of 13.4 s, because every folder read and parsed the lists again. `a_matcher_reads_every_list_once`.
 8. **`rasp.toml` that cannot be read counted as empty in the key of a pipeline task** (merge with cache-honest). It is named now.
 9. **Clippy failed for Windows** with eight errors in the stand-ins that cache-honest has for the listener of Linux (`src/cache/quiet.rs`, `src/pipeline/scene.rs`). `scripts/clippy-elsewhere.py` is clean for Windows and macOS now.
+10. **A build without default features did not compile** (`cache-honest` calls `may_choose_sql_dialect`, which existed only with `sql`), and then three tests of `watch-wake-ups` failed in it, because rasp neither lints nor formats their `a.js` without `js`. CI runs this build (`cargo nextest run --no-default-features --bin rasp`); #988 had not got that far. The function has an answer without `sql` now. The explorer of the wake-ups uses `a.sh` where `js` is missing, so its scripts test something there too; two tests need a language that rasp fixes inside the loop, which only `js` has, and are bound to that feature. In the normal build nothing changed. 1,142 of 1,142 pass.
 
 ## Guarantees of the reports, and how each was checked again
 

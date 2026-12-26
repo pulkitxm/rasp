@@ -17,7 +17,7 @@ use super::own::{Text, until_settled};
 use super::{Batch, Message, Session, WatchArgs, writers};
 use crate::child::Finished;
 
-const JS: &str = "a.js";
+const JS: &str = if cfg!(feature = "js") { "a.js" } else { "a.sh" };
 const RS: &str = "b.rs";
 const THREADS: usize = 4;
 const MOST_STEPS: usize = 300;
@@ -769,6 +769,7 @@ fn at_every_moment(prepare: impl Fn(&mut Explorer), step: Step, act: Act, back: 
     }
 }
 
+#[cfg(feature = "js")]
 #[test]
 fn a_file_that_has_to_wait_once_more_is_looked_at_later() {
     let prepare = |explorer: &mut Explorer| {
@@ -810,6 +811,7 @@ fn a_text_that_is_saved_again_right_after_a_job_fixed_it_is_fixed_again() {
     drop(explorer.close());
 }
 
+#[cfg(feature = "js")]
 #[test]
 fn a_new_file_is_fixed_when_its_event_was_lost() {
     let mut explorer = Explorer::open(Events::default(), false);

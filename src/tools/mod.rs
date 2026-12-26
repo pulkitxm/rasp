@@ -77,10 +77,9 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::ruby_follow::RubySettings;
 pub(crate) use self::shell::ShellFormat;
-#[cfg(feature = "sql")]
-pub(crate) use self::sql_config::may_choose_sql_dialect;
 pub(crate) use self::sql_config::{
-    SqlConfig, configure_sql, forget_sql_folders, say_sql_dialects, signs_of_sql_dialects,
+    SqlConfig, configure_sql, forget_sql_folders, may_choose_sql_dialect, say_sql_dialects,
+    signs_of_sql_dialects,
 };
 pub(crate) use self::terraform::TerraformLint;
 
