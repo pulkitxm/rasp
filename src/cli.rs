@@ -2249,7 +2249,7 @@ fn engine_reports(
         python_code,
         python_checked,
         recall,
-        files_fixed: crate::write::updated_files(),
+        files_fixed: crate::write::updated_files().len(),
         code: codes.into_iter().max().unwrap_or(0),
         external: external.map(|external| external.outcome),
         python,

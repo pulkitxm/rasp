@@ -1073,6 +1073,7 @@ pub(crate) fn clean_up_after_ctrl_c() {
             let trials = crate::write::no_more_trials(LONGEST_END);
             crate::write::take_back_all(&trials);
             remove_leftovers();
+            crate::crash::remove_temporary();
             std::process::exit(STATUS_CONTROL_C_EXIT.cast_signed());
         }));
     });

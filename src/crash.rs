@@ -326,7 +326,7 @@ fn restart(blocked: impl Sized) -> Result<()> {
             crashes.push(crash);
         }
     }
-    crate::write::keep_the_count();
+    crate::write::keep_the_updated_files();
     let earlier = Earlier {
         crashes,
         kept: rasp_crash::all_kept(),

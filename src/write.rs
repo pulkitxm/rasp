@@ -1,8 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -16,7 +15,7 @@ const BETWEEN_TRIES: Duration = Duration::from_millis(50);
 const PATIENCE: Duration = Duration::from_secs(10);
 const PATIENCE_AT_THE_END: Duration = Duration::from_secs(1);
 
-static COUNTED_FROM: AtomicUsize = AtomicUsize::new(usize::MAX);
+static COUNTED_FROM: Mutex<Option<BTreeSet<PathBuf>>> = Mutex::new(None);
 static TRIALS: Mutex<BTreeMap<PathBuf, Trial>> = Mutex::new(BTreeMap::new());
 
 pub(crate) struct Trial {
@@ -31,17 +30,30 @@ fn trials() -> MutexGuard<'static, BTreeMap<PathBuf, Trial>> {
 const UPDATED: &str = "updated files";
 
 pub(crate) fn count_updated_files() {
-    COUNTED_FROM.store(rasp_write::updated_files(), Ordering::Release);
+    *COUNTED_FROM.lock().unwrap_or_else(PoisonError::into_inner) =
+        Some(rasp_write::updated_files());
 }
 
-pub(crate) fn updated_files() -> usize {
-    let before = rasp_crash::kept(UPDATED, Path::new(".")).and_then(|count| count.parse().ok());
-    let now = rasp_write::updated_files().saturating_sub(COUNTED_FROM.load(Ordering::Acquire));
-    before.unwrap_or(0) + now
+pub(crate) fn updated_files() -> BTreeSet<String> {
+    let mut updated: BTreeSet<String> = rasp_crash::kept(UPDATED, Path::new("."))
+        .and_then(|paths| serde_json::from_str(paths).ok())
+        .unwrap_or_default();
+    let from = COUNTED_FROM
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    if let Some(from) = from {
+        let now = rasp_write::updated_files();
+        let new = now.difference(&from);
+        updated.extend(new.map(|path| path.to_string_lossy().into_owned()));
+    }
+    updated
 }
 
-pub(crate) fn keep_the_count() {
-    rasp_crash::keep(UPDATED, Path::new("."), updated_files().to_string());
+pub(crate) fn keep_the_updated_files() {
+    if let Ok(paths) = serde_json::to_string(&updated_files()) {
+        rasp_crash::keep(UPDATED, Path::new("."), paths);
+    }
 }
 
 pub(crate) fn try_out(path: &Path, before: &str, after: &str) -> io::Result<()> {
