@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
@@ -10,19 +10,21 @@ fn normalize(line: &str) -> String {
 }
 
 struct Lines {
-    of_line: Vec<usize>,
+    of_line: HashMap<usize, usize>,
     texts: Vec<String>,
 }
 
 impl Lines {
-    fn read(path: &Path) -> Self {
+    fn read(path: &Path, wanted: &HashSet<usize>) -> Self {
         let mut known = HashMap::from([(String::new(), 0)]);
         let source = crate::engine::read_text(path).unwrap_or_default();
         let of_line = source
             .lines()
-            .map(|line| {
+            .zip(1..)
+            .filter(|(_, number)| wanted.contains(number))
+            .map(|(line, number)| {
                 let next = known.len();
-                *known.entry(normalize(line)).or_insert(next)
+                (number, *known.entry(normalize(line)).or_insert(next))
             })
             .collect();
         let mut numbered: Vec<(usize, String)> =
@@ -33,11 +35,7 @@ impl Lines {
     }
 
     fn text(&self, line: usize) -> (usize, &str) {
-        let at = line
-            .checked_sub(1)
-            .and_then(|index| self.of_line.get(index))
-            .copied()
-            .unwrap_or_default();
+        let at = self.of_line.get(&line).copied().unwrap_or_default();
         (at, self.texts.get(at).map_or("", String::as_str))
     }
 }
@@ -59,16 +57,27 @@ fn digest(mut hasher: Sha256, occurrence: usize) -> String {
 }
 
 pub(crate) fn fingerprints(root: &Path, diagnostics: &[Diagnostic]) -> Vec<String> {
-    let mut sources: HashMap<&str, Lines> = HashMap::new();
+    let mut wanted: HashMap<&str, HashSet<usize>> = HashMap::new();
+    for diagnostic in diagnostics {
+        _ = wanted
+            .entry(&diagnostic.path)
+            .or_default()
+            .insert(diagnostic.line);
+    }
+    let wanted: Vec<(&str, HashSet<usize>)> = wanted.into_iter().collect();
+    let sources: HashMap<&str, Lines> = crate::engine::spread(&wanted, |(path, wanted)| {
+        (*path, Lines::read(&root.join(path), wanted))
+    })
+    .into_iter()
+    .collect();
     let mut seen: HashMap<(&str, &str, usize), (Sha256, usize)> = HashMap::new();
     diagnostics
         .iter()
         .map(|diagnostic| {
             let (rule, path) = (diagnostic.rule.as_str(), diagnostic.path.as_str());
             let (at, text) = sources
-                .entry(path)
-                .or_insert_with(|| Lines::read(&root.join(path)))
-                .text(diagnostic.line);
+                .get(path)
+                .map_or((0, ""), |lines| lines.text(diagnostic.line));
             let (hasher, occurrence) = seen
                 .entry((rule, path, at))
                 .or_insert_with(|| (hashed(rule, path, text, ""), 0));
@@ -178,7 +187,7 @@ mod tests {
         let started = std::time::Instant::now();
         let prints = fingerprints(dir.path(), &found);
         assert!(started.elapsed() < std::time::Duration::from_secs(20));
-        let distinct: std::collections::HashSet<&String> = prints.iter().collect();
+        let distinct: HashSet<&String> = prints.iter().collect();
         assert_eq!(distinct.len(), found.len());
     }
 }
