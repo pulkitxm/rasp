@@ -298,6 +298,12 @@ impl Interests {
     }
 }
 
+#[derive(Default)]
+struct Suppressible {
+    updates: u64,
+    rules: Mask,
+}
+
 struct Run<'a> {
     tree: &'a mut Tree,
     rules: Vec<Active>,
@@ -306,6 +312,7 @@ struct Run<'a> {
     waiting: Vec<Node>,
     emitter: &'a mut Emitter,
     suppressions: &'a mut Suppressions,
+    suppressible: Suppressible,
     budget: Budget,
     visits: usize,
 }
@@ -334,6 +341,26 @@ impl Run<'_> {
             .map_err(Broken::Limit)
     }
 
+    #[inline(never)]
+    fn is_suppressed(&mut self, node: Node, index: usize) -> bool {
+        let updates = self.suppressions.updates();
+        if self.suppressible.updates != updates {
+            let rules = self.rules.iter().enumerate();
+            let named = rules.filter(|(_, active)| {
+                !active.ignores_suppressions && self.suppressions.names(active.id)
+            });
+            self.suppressible = Suppressible {
+                updates,
+                rules: named.fold(0, |rules, (index, _)| rules | (1 << index)),
+            };
+        }
+        self.suppressible.rules & (1 << index) != 0
+            && self
+                .rules
+                .get(index)
+                .is_some_and(|active| self.suppressions.suppress(self.tree, node, active.id))
+    }
+
     fn is_gone(&self, node: Node, attached: u64) -> bool {
         self.tree.version() != attached && self.replaced(node)
     }
@@ -358,15 +385,12 @@ impl Run<'_> {
             if is_large {
                 self.check()?;
             }
+            if self.suppressions.any(self.tree) && self.is_suppressed(node, index) {
+                continue;
+            }
             let Some(active) = self.rules.get_mut(index) else {
                 continue;
             };
-            if self.suppressions.any(self.tree)
-                && !active.ignores_suppressions
-                && self.suppressions.suppress(self.tree, node, active.id)
-            {
-                continue;
-            }
             self.emitter.rule = active.id;
             let result = match phase {
                 Phase::Before => active.rule.before_visit(self.tree, node, self.emitter),
@@ -634,6 +658,7 @@ impl<'a> Session<'a> {
                 waiting: Vec::new(),
                 emitter,
                 suppressions: &mut self.suppressions,
+                suppressible: Suppressible::default(),
                 budget: self.config.budget,
                 visits: 0,
             };
@@ -1089,6 +1114,29 @@ mod tests {
 
     use super::*;
     use crate::budget::Limits;
+
+    #[test]
+    fn a_suppression_is_looked_up_for_the_rules_it_names_only() {
+        let lookups = |name: &str| {
+            let source = format!(
+                "@file:Suppress(\"{name}\")\n\nvar A_b = 1\n{}",
+                "fun f() = 1 + 2\n".repeat(20)
+            );
+            crate::suppression::LOOKUPS.with(|lookups| lookups.set(0));
+            let config = Config::from_properties(HashMap::new());
+            let (findings, _) = lint_once(&source, "A.kt", &config);
+            let is_named = |finding: &Finding| finding.rule == "standard:property-naming";
+            assert_eq!(findings.iter().any(is_named), name != "PropertyName");
+            crate::suppression::LOOKUPS.with(std::cell::Cell::get)
+        };
+        let (every, one, none) = (
+            lookups("UnusedImport"),
+            lookups("PropertyName"),
+            lookups("a"),
+        );
+        assert_eq!((every, none), (0, 0), "{one}");
+        assert!(one > 0);
+    }
 
     #[test]
     fn a_limit_holds_after_the_last_rule() {

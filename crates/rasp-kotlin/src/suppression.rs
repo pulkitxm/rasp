@@ -36,6 +36,11 @@ const MAPPED: &[(&str, &[&str])] = &[
     ("UnusedImport", &["standard:no-unused-imports"]),
 ];
 
+#[cfg(test)]
+thread_local! {
+    pub static LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 type Rules = Rc<BTreeSet<String>>;
 
 fn applies(rules: &Rules, rule: &str) -> bool {
@@ -68,10 +73,12 @@ pub struct Suppressions {
     scanned: usize,
     relevant: bool,
     annotated: HashMap<Node, BTreeMap<Node, Rules>>,
+    sorted: Vec<Node>,
     owners: HashMap<Node, Node>,
     comments: HashMap<Node, Comment>,
     ranges: Vec<Range>,
     current: Current,
+    updates: u64,
 }
 
 impl Suppressions {
@@ -91,11 +98,23 @@ impl Suppressions {
             scanned: 0,
             relevant: false,
             annotated: HashMap::new(),
+            sorted: Vec::new(),
             owners: HashMap::new(),
             comments: HashMap::new(),
             ranges: Vec::new(),
             current: Current::default(),
+            updates: 0,
         }
+    }
+
+    pub const fn updates(&self) -> u64 {
+        self.updates
+    }
+
+    pub fn names(&self, rule: &str) -> bool {
+        let annotated = self.annotated.values().flat_map(BTreeMap::values);
+        let ranges = self.ranges.iter().map(|range| &range.rules);
+        annotated.chain(ranges).any(|rules| applies(rules, rule))
     }
 
     #[inline]
@@ -122,7 +141,11 @@ impl Suppressions {
                     .collect(),
             );
         }
-        for node in tree.take_touched() {
+        let touched = tree.take_touched();
+        if !touched.is_empty() || !self.comments.is_empty() {
+            self.updates += 1;
+        }
+        for node in touched {
             self.update(tree, node);
         }
         if !self.comments.is_empty() {
@@ -137,6 +160,9 @@ impl Suppressions {
             _ = entries.remove(&node);
             if entries.is_empty() {
                 _ = self.annotated.remove(&owner);
+                if let Ok(at) = self.sorted.binary_search(&owner) {
+                    _ = self.sorted.remove(at);
+                }
             }
         }
         _ = self.comments.remove(&node);
@@ -155,6 +181,9 @@ impl Suppressions {
         {
             _ = self.owners.insert(node, owner);
             _ = self.annotated.entry(owner).or_default().insert(node, rules);
+            if let Err(at) = self.sorted.binary_search(&owner) {
+                self.sorted.insert(at, owner);
+            }
         }
     }
 
@@ -170,6 +199,8 @@ impl Suppressions {
     }
 
     fn rules_at(&self, tree: &Tree, node: Node) -> Vec<Rules> {
+        #[cfg(test)]
+        LOOKUPS.with(|lookups| lookups.set(lookups.get() + 1));
         let mut found = Vec::new();
         if !self.annotated.is_empty() {
             let after = tree
@@ -178,7 +209,9 @@ impl Suppressions {
             let before = tree.prev_leaf(after.unwrap_or(node));
             for leaf in [after, before].into_iter().flatten() {
                 for owner in std::iter::once(leaf).chain(tree.parents(leaf)) {
-                    if let Some(entries) = self.annotated.get(&owner) {
+                    if self.sorted.binary_search(&owner).is_ok()
+                        && let Some(entries) = self.annotated.get(&owner)
+                    {
                         found.extend(entries.values().map(Rc::clone));
                     }
                 }
