@@ -531,6 +531,7 @@ mod starts {
             ("package.json", package),
             ("README.md", "```sh\nls $x\n```\n"),
             ("Makefile", "a:\n\tgo build ./...\n"),
+            ("rasp.toml", "[rules]\nlinks = \"off\"\n"),
         ]);
         let tools = tempfile::tempdir().unwrap();
         fake(tools.path());
