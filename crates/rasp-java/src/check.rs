@@ -267,7 +267,7 @@ fn words(comment: &str) -> String {
     let mut out = String::with_capacity(comment.len());
     let mut rest = comment;
     let is_markdown = comment.starts_with("///");
-    let is_doc = comment.starts_with("/**");
+    let is_doc = is_markdown || comment.starts_with("/**");
     while let Some(c) = rest.chars().next() {
         if let Some(end) = tag_end(rest, &LAYOUT_TAGS) {
             out.push(' ');
@@ -418,6 +418,7 @@ mod tests {
                 "/** a<BR>b<br/> */ class C {}",
                 "/** a<br>\n * b<br> */ class C {}",
             ),
+            ("/// a<BR>b\nclass C {}", "/// a<br>\n/// b\nclass C {}"),
         ] {
             let result = same_meaning(before, after);
             assert!(result.is_ok(), "{before}: {result:?}");
