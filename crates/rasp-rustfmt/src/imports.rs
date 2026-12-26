@@ -27,7 +27,7 @@ use crate::sort::version_sort;
 use crate::source_map::SnippetProvider;
 use crate::spanned::Spanned;
 use crate::syntax::session::current_edition;
-use crate::used::{Used, may_name_an_item};
+use crate::used::Used;
 use crate::utils::{is_same_visibility, mk_sp, rewrite_ident};
 use crate::visitor::FmtVisitor;
 
@@ -732,7 +732,11 @@ fn names_a_crate(a: &[UseSegment], b: &[UseSegment], snippets: &SnippetProvider)
     let UseSegmentKind::Ident(name, _) = &only.kind else {
         return false;
     };
-    current_edition() >= Edition::Edition2018 && !may_name_an_item(snippets.entire_snippet(), name)
+    let name = name.strip_prefix("r#").unwrap_or(name);
+    current_edition() >= Edition::Edition2018
+        && snippets
+            .defined_functions_and_macros()
+            .is_some_and(|names| !names.contains(name))
 }
 
 fn would_lose_a_function(a: &[UseSegment], b: &[UseSegment], used: Used<'_>) -> bool {

@@ -44,18 +44,22 @@ pub(crate) fn functions_and_macros(text: &str) -> BTreeSet<String> {
     names
 }
 
-pub(crate) fn may_name_an_item(text: &str, name: &str) -> bool {
+pub(crate) fn defined_functions_and_macros(text: &str) -> Option<BTreeSet<String>> {
     let words: Vec<&str> = tokens(text)
         .filter(|(kind, _)| !is_trivia(*kind))
         .map(|(_, token)| token)
         .collect();
-    words.windows(3).any(|words| match words {
-        [":" | "{" | "," | "use", "*", ";" | "," | "}"] => true,
-        ["macro_rules", "!", item] | ["fn" | "macro", item, _] => {
-            item.strip_prefix("r#").unwrap_or(item) == name
+    let mut names = BTreeSet::new();
+    for words in words.windows(3) {
+        match words {
+            [":" | "{" | "," | "use", "*", ";" | "," | "}"] => return None,
+            ["macro_rules", "!", name] | ["fn" | "macro", name, _] => {
+                names.insert(name.strip_prefix("r#").unwrap_or(name).to_owned());
+            }
+            _ => {}
         }
-        _ => false,
-    })
+    }
+    Some(names)
 }
 
 fn is_called(before: &[&str], after: &[&str]) -> bool {
