@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use rayon::prelude::*;
 use regex::Regex;
@@ -15,7 +15,8 @@ pub(crate) struct Usage {
     pub(crate) soft: bool,
     pub(crate) unbound: bool,
     pub(crate) alternatives: Vec<String>,
-    pub(crate) rel: String,
+    #[serde(skip)]
+    pub(crate) rel: Arc<str>,
     pub(crate) line: usize,
     pub(crate) column: usize,
 }
@@ -279,6 +280,7 @@ fn rails_scope(rel: &str) -> Option<String> {
     reason = "one pass per call syntax over the same file text and offsets"
 )]
 fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<Usage> {
+    let shared: Arc<str> = Arc::from(rel);
     let mut found = Vec::new();
     let mut push = |key: String,
                     dynamic: bool,
@@ -303,7 +305,7 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
             soft,
             unbound,
             alternatives,
-            rel: rel.to_owned(),
+            rel: Arc::clone(&shared),
             line,
             column,
         });
@@ -584,14 +586,19 @@ pub(crate) fn scan(
                 );
                 text.map_or_else(Vec::new, |text| scan_file(rel, &text, &matcher, separator))
             };
-            results.as_ref().map_or_else(
+            let mut found = results.as_ref().map_or_else(
                 || scan(None),
                 |results| {
                     results
                         .get_or_compute(path, rel, |bytes| Some(scan(Some(bytes?))))
                         .unwrap_or_default()
                 },
-            )
+            );
+            let shared: Arc<str> = Arc::from(rel.as_str());
+            for usage in &mut found {
+                usage.rel = Arc::clone(&shared);
+            }
+            found
         })
         .collect();
     usages.par_sort_by(|a, b| (&a.rel, a.line, a.column).cmp(&(&b.rel, b.line, b.column)));
