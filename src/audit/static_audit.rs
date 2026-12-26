@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use scraper::{ElementRef, Html};
 
 use super::config::{Bytes, StaticConfig};
-use super::fix::page::in_svg;
+use super::fix::page::{in_svg, runs_as_script};
 use super::markup;
 use super::serve::below;
 use crate::diagnostic::{Diagnostic, Severity};
@@ -376,7 +376,7 @@ fn blocking_rules(
             || attr(&script, "defer").is_some()
             || attr(&script, "nomodule").is_some()
             || attr(&script, "type").is_some_and(|t| t.eq_ignore_ascii_case("module"));
-        if !deferred && in_head(&script) {
+        if !deferred && runs_as_script(&script) && in_head(&script) {
             emitter.emit(
                 "render-blocking-script",
                 script_lines.get(index).copied().unwrap_or(1),
@@ -683,6 +683,27 @@ mod tests {
             [("document-title".to_owned(), 5)]
         );
         assert!(page("<title>Home</title>\n").is_empty(), "titled");
+    }
+
+    #[test]
+    fn a_script_that_waits_for_consent_blocks_nothing() {
+        let page = |kind: &str| {
+            let mut found = rules(&format!(
+                "<head><script type=\"{kind}\" src=\"/a.js\"></script></head>"
+            ));
+            found.retain(|(rule, _)| rule == "render-blocking-script");
+            found
+        };
+        for kind in ["text/plain", "text/partytown", "application/json"] {
+            assert!(page(kind).is_empty(), "{kind}");
+        }
+        for kind in ["", "text/javascript", "application/javascript"] {
+            assert_eq!(
+                page(kind),
+                [("render-blocking-script".to_owned(), 1)],
+                "{kind}"
+            );
+        }
     }
 
     #[test]
