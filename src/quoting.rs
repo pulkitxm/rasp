@@ -347,7 +347,7 @@ fn php(text: &str) -> Lexed {
 
 pub(crate) fn is_joined(spans: &[(usize, usize)]) -> bool {
     spans.is_sorted_by(|last, next| {
-        let ((_, end), (start, _)) = (last, next);
+        let ((_, end), (start, _)) = (*last, *next);
         last <= next && end <= start
     })
 }
