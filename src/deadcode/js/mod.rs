@@ -4,6 +4,7 @@
 )]
 
 mod alias;
+mod bare;
 mod binaries;
 mod blocks;
 pub(crate) mod config;
@@ -384,6 +385,7 @@ struct Used {
 
 struct Graph<'r> {
     gitignores: Mutex<HashMap<PathBuf, Arc<Gitignore>>>,
+    bare: bare::Bare,
     elsewhere: Mutex<HashSet<PathBuf>>,
     root: PathBuf,
     resolvers: [&'r Resolver; 2],
@@ -547,6 +549,11 @@ impl Graph<'_> {
         {
             return Ok(found);
         }
+        self.bare
+            .resolved(self.resolvers, from, clean, || self.look_up(from, clean))
+    }
+
+    fn look_up(&self, from: &Path, clean: &str) -> Result<PathBuf, bool> {
         for path in self.paths.iter().flat_map(|m| m.apply(from, clean)) {
             for resolver in self.resolvers {
                 if let Ok(found) = resolver.resolve_file(from, &path) {
@@ -2564,106 +2571,109 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         let known = binaries::from_json(&ws.name, &ws.manifest);
         drop(lock.insert(ws.name.clone(), known));
     }
-    for (index, ws) in workspaces.iter_mut().enumerate() {
-        install_metadata(ws, root, production, &lock);
-        let mut deps = ws.all.clone();
-        if index != 0 {
-            deps.extend(root_deps.iter().cloned());
-        }
-        ws.plugins = plugins::enabled(&deps, &ws.scope.plugins, &ws.dir, root, ws.rel == ".");
-        let lists: Vec<&[String]> = ws.plugins.iter().map(|p| p.config.as_slice()).collect();
-        let found = find_configs(&ws.dir, &lists);
-        for (plugin, files) in ws.plugins.iter_mut().zip(found) {
-            plugin.files = files;
-            let settings: Vec<Json> = plugin
-                .files
-                .iter()
-                .filter(|path| is_script(path))
-                .filter_map(|path| {
-                    let text = crate::skipped::text(path)?;
-                    parse::config_object(path, &text)
-                })
-                .collect();
-            plugin.move_sources(&ws.dir, &settings);
-            ws.scope
-                .ignore_dependencies
-                .extend(plugin.ignore_dependencies.iter().cloned());
-            ws.scope
-                .ignore_unresolved
-                .extend(plugin.ignore_unresolved.iter().cloned());
-        }
-        if ws.plugins.iter().any(|p| p.name == "rails-importmap") {
-            ws.scope
-                .ignore_dependencies
-                .extend(plugins::pinned_names(&ws.dir));
-        }
-        let mut entry: Vec<String> = ws.scope.entry.clone().map_or_else(
-            || {
-                vec![
-                    format!("{{index,cli,main}}.{DEFAULT_EXTENSIONS}!"),
-                    format!("src/{{index,cli,main}}.{DEFAULT_EXTENSIONS}!"),
-                ]
-            },
-            |e| {
-                e.into_iter()
-                    .map(|p| {
-                        if production {
-                            p
-                        } else {
-                            p.trim_end_matches('!').to_owned()
-                        }
+    workspaces
+        .par_iter_mut()
+        .enumerate()
+        .for_each(|(index, ws)| {
+            install_metadata(ws, root, production, &lock);
+            let mut deps = ws.all.clone();
+            if index != 0 {
+                deps.extend(root_deps.iter().cloned());
+            }
+            ws.plugins = plugins::enabled(&deps, &ws.scope.plugins, &ws.dir, root, ws.rel == ".");
+            let lists: Vec<&[String]> = ws.plugins.iter().map(|p| p.config.as_slice()).collect();
+            let found = find_configs(&ws.dir, &lists);
+            for (plugin, files) in ws.plugins.iter_mut().zip(found) {
+                plugin.files = files;
+                let settings: Vec<Json> = plugin
+                    .files
+                    .iter()
+                    .filter(|path| is_script(path))
+                    .filter_map(|path| {
+                        let text = crate::skipped::text(path)?;
+                        parse::config_object(path, &text)
                     })
-                    .collect()
-            },
-        );
-        if production && ws.scope.entry.is_some() && entry.iter().all(|e| !e.ends_with('!')) {
-            entry = entry.into_iter().map(|e| format!("{e}!")).collect();
-        }
-        ws.entry = vec![Patterns::new(&expand(&entry, production))];
-        let mut project = ws.scope.project.clone().map_or_else(
-            || vec![format!("**/*.{DEFAULT_EXTENSIONS}")],
-            |p| expand(&p, false),
-        );
-        let sources = site_roots(&ws.manifest);
-        for plugin in &ws.plugins {
-            let mut patterns = Patterns::new(&plugin.production);
-            if !production {
-                for pattern in &plugin.entry {
-                    patterns.add(pattern);
-                }
-                if plugin.name == "vitepress" {
-                    for source in &sources {
-                        for pattern in &plugin.entry {
-                            patterns.add(&format!("{source}/{pattern}"));
+                    .collect();
+                plugin.move_sources(&ws.dir, &settings);
+                ws.scope
+                    .ignore_dependencies
+                    .extend(plugin.ignore_dependencies.iter().cloned());
+                ws.scope
+                    .ignore_unresolved
+                    .extend(plugin.ignore_unresolved.iter().cloned());
+            }
+            if ws.plugins.iter().any(|p| p.name == "rails-importmap") {
+                ws.scope
+                    .ignore_dependencies
+                    .extend(plugins::pinned_names(&ws.dir));
+            }
+            let mut entry: Vec<String> = ws.scope.entry.clone().map_or_else(
+                || {
+                    vec![
+                        format!("{{index,cli,main}}.{DEFAULT_EXTENSIONS}!"),
+                        format!("src/{{index,cli,main}}.{DEFAULT_EXTENSIONS}!"),
+                    ]
+                },
+                |e| {
+                    e.into_iter()
+                        .map(|p| {
+                            if production {
+                                p
+                            } else {
+                                p.trim_end_matches('!').to_owned()
+                            }
+                        })
+                        .collect()
+                },
+            );
+            if production && ws.scope.entry.is_some() && entry.iter().all(|e| !e.ends_with('!')) {
+                entry = entry.into_iter().map(|e| format!("{e}!")).collect();
+            }
+            ws.entry = vec![Patterns::new(&expand(&entry, production))];
+            let mut project = ws.scope.project.clone().map_or_else(
+                || vec![format!("**/*.{DEFAULT_EXTENSIONS}")],
+                |p| expand(&p, false),
+            );
+            let sources = site_roots(&ws.manifest);
+            for plugin in &ws.plugins {
+                let mut patterns = Patterns::new(&plugin.production);
+                if !production {
+                    for pattern in &plugin.entry {
+                        patterns.add(pattern);
+                    }
+                    if plugin.name == "vitepress" {
+                        for source in &sources {
+                            for pattern in &plugin.entry {
+                                patterns.add(&format!("{source}/{pattern}"));
+                            }
                         }
                     }
                 }
-            }
-            ws.entry.push(patterns);
-            project.extend(plugin.project.iter().cloned());
-            match plugin.name.as_str() {
-                "vue" | "nuxt" => project.push("**/*.vue".to_owned()),
-                "svelte" | "sveltekit" => project.push("**/*.svelte".to_owned()),
-                "astro" => {
-                    project.push("**/*.astro".to_owned());
-                    project.push("**/*.mdx".to_owned());
+                ws.entry.push(patterns);
+                project.extend(plugin.project.iter().cloned());
+                match plugin.name.as_str() {
+                    "vue" | "nuxt" => project.push("**/*.vue".to_owned()),
+                    "svelte" | "sveltekit" => project.push("**/*.svelte".to_owned()),
+                    "astro" => {
+                        project.push("**/*.astro".to_owned());
+                        project.push("**/*.mdx".to_owned());
+                    }
+                    "mdx" | "next-mdx" | "docusaurus" | "storybook" => {
+                        project.push("**/*.mdx".to_owned());
+                    }
+                    _ => {}
                 }
-                "mdx" | "next-mdx" | "docusaurus" | "storybook" => {
-                    project.push("**/*.mdx".to_owned());
-                }
-                _ => {}
             }
-        }
-        let node = ws.plugins.iter().any(|plugin| plugin.name == "node");
-        if !production
-            && (node && (root_tests || runs_tests(&ws.manifest, &["node"], "--test"))
-                || runs_tests(&ws.manifest, &["tsx"], "--test"))
-        {
-            ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
-        }
-        ws.project = Patterns::new(&project);
-        ws.ignore = Patterns::new(&ws.scope.ignore);
-    }
+            let node = ws.plugins.iter().any(|plugin| plugin.name == "node");
+            if !production
+                && (node && (root_tests || runs_tests(&ws.manifest, &["node"], "--test"))
+                    || runs_tests(&ws.manifest, &["tsx"], "--test"))
+            {
+                ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
+            }
+            ws.project = Patterns::new(&project);
+            ws.ignore = Patterns::new(&ws.scope.ignore);
+        });
     let root_ignore = if config.workspaces.is_empty() {
         Patterns::default()
     } else {
@@ -3021,8 +3031,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         .enumerate()
         .map(|(i, w)| (w.name.clone(), i))
         .collect();
+    let scopes = paths.iter().chain(&mappings).map(|m| m.scope.clone());
     let mut graph = Graph {
         gitignores: Mutex::default(),
+        bare: bare::Bare::new(scopes),
         elsewhere: Mutex::default(),
         root: root.to_path_buf(),
         resolvers: [&primary, &fallback],
