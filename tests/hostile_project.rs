@@ -344,3 +344,31 @@ fn a_link_to_nothing_creates_no_file_outside_of_the_project() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(said(&output).contains("leads out of the project"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_ignore_file_that_never_ends_is_not_read() {
+    let project = Project::new(&[("a.ts", "const   a = 1; \n")]);
+    for name in [".gitignore", ".ignore", ".raspignore"] {
+        let link = project.root.join(name);
+        symlink("/dev/zero", &link).unwrap();
+        for command in ["check", "spell", "loc", "files", "grep a"] {
+            let limited = format!(
+                "ulimit -v 4000000; exec '{}' {command}",
+                env!("CARGO_BIN_EXE_rasp")
+            );
+            let output = Command::new("sh")
+                .args(["-c", &limited])
+                .current_dir(&project.root)
+                .env("RASP_NO_DAEMON", "1")
+                .env("RASP_NO_CACHE", "1")
+                .env("RAYON_NUM_THREADS", "2")
+                .output()
+                .unwrap();
+            let text = said(&output);
+            assert!(output.status.code().is_some(), "{name} {command}: {text}");
+            assert!(!text.contains("memory"), "{name} {command}: {text}");
+        }
+        fs::remove_file(link).unwrap();
+    }
+}

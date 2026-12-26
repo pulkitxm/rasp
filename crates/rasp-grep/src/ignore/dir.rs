@@ -739,7 +739,7 @@ pub(crate) fn create_gitignore<T: AsRef<OsStr>>(
     builder.case_insensitive(case_insensitive).unwrap();
     for name in names {
         let gipath = dir_for_ignorefile.join(name.as_ref());
-        if cfg!(windows) || gipath.exists() {
+        if cfg!(windows) || gipath.is_file() || gipath.is_dir() {
             errs.maybe_push_ignore_io(builder.add(gipath));
         }
     }

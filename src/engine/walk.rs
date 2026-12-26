@@ -166,7 +166,7 @@ impl Walk<'_> {
             } else {
                 Some(dir.join(name))
             };
-            file.filter(|file| file.exists())
+            file.filter(|file| file.is_file() || file.is_dir())
                 .map_or_else(Gitignore::empty, |file| matcher(dir, &file, &mut errors))
         });
         if by_kind.iter().all(Gitignore::is_empty) {
@@ -217,7 +217,7 @@ fn exclude_file(dir: &Path) -> Result<Option<PathBuf>, ignore::Error> {
     };
     let own = dir.join(own);
     let common = own.join("commondir");
-    if !common.exists() {
+    if !common.is_file() {
         return Ok(None);
     }
     Ok(first_line(&common)?.map(|common| own.join(common).join("info/exclude")))
