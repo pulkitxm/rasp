@@ -22,7 +22,7 @@ pub(super) enum Missing {
 impl Missing {
     pub(super) fn of(message: &str) -> Option<Self> {
         let has = |sign: &str| message.contains(sign);
-        if has("GOTOOLCHAIN=local") {
+        if has("GOTOOLCHAIN=local") || is_for_a_newer_go(message) {
             Some(Self::Toolchain)
         } else if is_not_downloaded(message) {
             Some(Self::Module)
@@ -75,6 +75,23 @@ const NOT_DOWNLOADED: [&str; 3] = [
     "GOTOOLCHAIN=local",
     "running go mod download",
 ];
+
+const NEWER_DIRECTIVES: [&str; 4] = ["godebug", "ignore", "tool", "toolchain"];
+
+fn is_for_a_newer_go(message: &str) -> bool {
+    let has_patch = |version: &str| {
+        let parts: Vec<&str> = version.split('.').collect();
+        parts.len() == 3 && parts.iter().all(|part| part.parse::<u32>().is_ok())
+    };
+    let version = message
+        .strip_suffix("': must match format 1.23")
+        .and_then(|start| start.rsplit_once("invalid go version '"));
+    let directive = [": unknown directive: ", ": unknown block type: "]
+        .iter()
+        .find_map(|sign| message.rsplit_once(sign));
+    version.is_some_and(|(_, version)| has_patch(version))
+        || directive.is_some_and(|(_, name)| NEWER_DIRECTIVES.contains(&name))
+}
 
 pub(super) fn is_not_downloaded(message: &str) -> bool {
     NOT_DOWNLOADED.iter().any(|sign| message.contains(sign))
@@ -463,6 +480,25 @@ mod tests {
             output.problems,
             ["go: errors parsing go.mod: go.mod:4: unknown directive: garbage"]
         );
+    }
+
+    #[test]
+    fn a_go_mod_with_parts_that_only_a_newer_go_knows_needs_that_go() {
+        let version = "go: errors parsing go.mod:\n/m/go.mod:3: invalid go version '1.22.0': must match format 1.23\n/m/go.mod:5: unknown directive: toolchain\n";
+        let block = "go: errors parsing go.mod:\ngo.mod:5: unknown block type: ignore\n";
+        for text in [version, block] {
+            let output = read("", text);
+            assert!(output.missing.contains_key(&Missing::Toolchain), "{text}");
+            assert_eq!(output.problems, [""; 0]);
+        }
+        for text in [
+            "go: errors parsing go.mod:\ngo.mod:3: invalid go version '1.22x': must match format 1.23\n",
+            "go: errors parsing go.mod:\ngo.mod:3: invalid go version '1.22.0.1': must match format 1.23.0\n",
+        ] {
+            let output = read("", text);
+            assert!(output.missing.is_empty(), "{text}");
+            assert_eq!(output.problems.len(), 1, "{text}");
+        }
     }
 
     #[test]
