@@ -49,13 +49,17 @@ pub(crate) fn available() -> bool {
 }
 
 fn go_binary() -> Option<PathBuf> {
+    let from_here = |path: PathBuf| std::path::absolute(&path).unwrap_or(path);
     if let Some(path) = std::env::var_os("RASP_GO") {
-        return Some(PathBuf::from(path));
+        let path = PathBuf::from(path);
+        let is_name = path.components().count() < 2;
+        return Some(if is_name { path } else { from_here(path) });
     }
     let name = if cfg!(windows) { "go.exe" } else { "go" };
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(name))
         .find(|path| path.is_file())
+        .map(from_here)
 }
 
 fn untidy(root: &Path, module: &Path) -> Found {

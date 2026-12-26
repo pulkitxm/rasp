@@ -1125,6 +1125,32 @@ fn a_finding_in_a_folder_that_rasp_leaves_out_is_told_only_when_asked_for() {
     assert_eq!(report.rules, ["a/a.go:6 govet/printf", bad, dep]);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_go_named_from_the_current_folder_runs_in_every_module() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("below/go.mod", "module example.com/below\n\ngo 1.21\n"),
+        ("below/a.go", &format!("package below\n\n{PRINTF}")),
+    ]);
+    std::fs::create_dir_all(project.root().join("tools")).unwrap();
+    let script = format!("#!/bin/sh\nexec '{}' \"$@\"\n", go.display());
+    let own = project.root().join("tools/go");
+    std::fs::write(&own, script).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&own, mode).unwrap();
+    let report = project.lint(&[("RASP_GO", Path::new("tools/go"))]);
+    assert_eq!(
+        report.rules,
+        ["below/a.go:6 govet/printf"],
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+}
+
 #[test]
 fn a_module_without_packages_is_still_checked_for_tidiness() {
     let Some(go) = official("RASP_PARITY_GO", "go") else {
