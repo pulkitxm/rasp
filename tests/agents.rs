@@ -1677,6 +1677,81 @@ fn mcp_ci_gives_the_findings_of_a_failed_built_in_task() {
 }
 
 #[test]
+fn mcp_ci_says_how_many_failures_it_left_out() {
+    let dir = git_repo();
+    for number in 0..60 {
+        let path = dir.path().join(format!("bad{number}.swift"));
+        std::fs::write(path, "let = = (\n").unwrap();
+    }
+    let reply = call_tool(dir.path(), "ci", &json!({}));
+    let tasks = reply["structuredContent"]["tasks"].as_array().unwrap();
+    let task = tasks.iter().find(|task| task["id"] == "fmt").unwrap();
+    assert_eq!(task["status"], "failed", "{task}");
+    let shown = task["failed"].as_array().unwrap().len();
+    assert!(shown < 60, "{task}");
+    assert_eq!(task["failed_omitted"], 60 - shown, "{task}");
+}
+
+#[test]
+fn a_dry_run_names_a_script_that_would_not_be_written() {
+    let dir = git_repo();
+    std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+    write_files(
+        dir.path(),
+        &[
+            ("a.js", "import { a as a } from \"x\";\nexport { a };\n"),
+            (
+                "sub/.oxlintrc.json",
+                "{ \"rules\": { \"no-useless-rename\": \"off\" } }\n",
+            ),
+        ],
+    );
+    std::fs::hard_link(dir.path().join("a.js"), dir.path().join("sub/b.js")).unwrap();
+    let before = tree(dir.path());
+    let reply = call_tool(dir.path(), "lint", &json!({ "dry_run": true }));
+    let report = &reply["structuredContent"];
+    assert_eq!(report["fixed"], 0, "{reply}");
+    assert_eq!(report["diff"], "", "{reply}");
+    let failed = report["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{reply}");
+    assert!(failed[0]["message"].as_str().unwrap().contains("a.js"));
+    assert_eq!(tree(dir.path()), before, "a dry run wrote");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dry_run_keeps_what_failed_before_the_fixes_were_tried() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = git_repo();
+    write_files(dir.path(), &[("a.sh", "#!/bin/sh\necho hi\n")]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("shellcheck");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\ncase \"$*\" in *--version*) echo 'version: 0.11.0'; exit 0 ;; esac\nif [ -z \"$RASP_PREVIEW_DIFF\" ]; then echo broken >&2; exit 3; fi\necho '{\"comments\":[]}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "lint", "arguments": { "dry_run": true }
+    } });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .env("RASP_SHELLCHECK", &tool)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let failed = &reply["result"]["structuredContent"]["failed"];
+    assert!(failed.to_string().contains("broken"), "{reply}");
+}
+
+#[test]
 fn mcp_tools_name_the_files_they_could_not_write() {
     let dir = git_repo();
     std::fs::create_dir_all(dir.path().join("sub")).unwrap();

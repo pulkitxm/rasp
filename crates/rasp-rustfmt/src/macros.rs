@@ -33,7 +33,7 @@ use crate::shape::{Indent, Shape};
 use crate::spanned::Spanned;
 use crate::utils::{
     filtered_str_fits, indent_next_line, is_empty_line, mk_sp, remove_trailing_white_spaces,
-    rewrite_ident, trim_left_preserve_layout,
+    rewrite_ident, trim_left, trim_left_preserve_layout,
 };
 use crate::verify::{changed_token, same_macro_tokens};
 use crate::visitor::FmtVisitor;
@@ -136,9 +136,16 @@ fn keep_macro(
             .all(|ch| matches!(ch, '}' | ')' | ']'))
     });
     let moved = if is_like_block_indent_style {
-        let moved = trim_left_preserve_layout(snippet, indent, context.config)
-            .macro_error(MacroErrorKind::Unknown, span)?;
-        same_macro_tokens(snippet, &moved, &Config::default()).then_some(moved)
+        let mut moved = None;
+        for has_raw_strings in [false, true] {
+            let candidate = trim_left(snippet, indent, context.config, has_raw_strings)
+                .macro_error(MacroErrorKind::Unknown, span)?;
+            if same_macro_tokens(snippet, &candidate, &Config::default()) {
+                moved = Some(candidate);
+                break;
+            }
+        }
+        moved
     } else {
         None
     };

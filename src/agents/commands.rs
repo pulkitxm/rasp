@@ -209,6 +209,25 @@ impl<'a> Runner<'a> {
     }
 }
 
+fn all_failures(report: &Value, previewed: Option<&Value>) -> Vec<Value> {
+    let mut failed = items(report.get("failed"));
+    let Some(previewed) = previewed else {
+        return failed;
+    };
+    let known = items(report.get("diagnostics"));
+    let is_of_no_file = |found: &Value| found.get("path") == Some(&json!(""));
+    let of_the_run = items(previewed.get("diagnostics")).into_iter();
+    let unwritten = of_the_run
+        .filter(|found| is_of_no_file(found) && !known.contains(found))
+        .map(|found| json!({ "tool": "oxlint", "problem": "fix-failed", "message": found.get("message") }));
+    for failure in items(previewed.get("failed")).into_iter().chain(unwritten) {
+        if !failed.contains(&failure) {
+            failed.push(failure);
+        }
+    }
+    failed
+}
+
 pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let fix = bool_arg(args, "fix")?;
     let dry_run = bool_arg(args, "dry_run")?;
@@ -258,7 +277,7 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
         "warnings": count(&report, "/summary/warnings"),
         "files_checked": count(&report, "/filesChecked"),
         "fixed": count(fixes, "/summary/fixesApplied"),
-        "failed": items(fixes.get("failed")),
+        "failed": all_failures(&report, previewed.as_ref()),
         "skipped": limited(items(report.get("skipped"))).0,
         "left_out": limited(left_out).0
     });
