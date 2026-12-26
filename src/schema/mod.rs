@@ -4,6 +4,7 @@ mod locate;
 mod yaml;
 pub(crate) mod zod;
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -872,6 +873,7 @@ fn check_file(
             return (true, found);
         }
     };
+    let lines = LazyCell::new(|| locate::Lines::new(&text, syntax));
     for schema in &assigned {
         let reported = loader.validator(&schema.source).map(|validator| {
             loader.errors(
@@ -895,7 +897,7 @@ fn check_file(
             }
         };
         for (number, pointer, at, message) in reported {
-            let line = locate::line(&text, &at, syntax, number);
+            let line = lines.line(&at, number);
             let at = if pointer.is_empty() {
                 "/".to_owned()
             } else {
@@ -912,7 +914,7 @@ fn check_file(
     }
     if assigned.iter().any(|schema| schema.source == Source::Rasp) {
         for (at, message) in documents.first().map_or_default(unknown_rule_ids) {
-            let line = locate::line(&text, &at, syntax, 0);
+            let line = lines.line(&at, 0);
             found.push(diagnostic(
                 relative,
                 line,

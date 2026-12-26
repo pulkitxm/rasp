@@ -81,3 +81,29 @@ fn a_yaml_tag_does_not_change_its_value() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("b.yaml:1 /a:"), "{found:?}");
 }
+
+#[test]
+fn a_finding_names_the_line_of_its_own_list_item() {
+    let schema =
+        r#"{"properties": {"items": {"items": {"properties": {"port": {"type": "integer"}}}}}}"#;
+    let json = "{\n  \"items\": [\n    {\"port\": 1},\n    {\"name\": \"port\", \"port\": 2},\n    {\n      \"name\": \"c\",\n      \"port\": \"x\"\n    }\n  ]\n}\n";
+    let yaml = "items:\n  - port: 1\n  - name: b\n    port: 2\n  -\n    note: \"port: 5\"\n    port: x\n  - {name: d, port: y}\n---\nitems:\n  - port: 3\n  - port: z\n";
+    let found = validate(
+        &[("s.json", schema), ("a.json", json), ("a.yaml", yaml)],
+        &["--schema", "s.json", "a.json", "a.yaml"],
+    );
+    let places: Vec<&str> = found
+        .iter()
+        .map(|found| found.split(": ").next().unwrap())
+        .collect();
+    assert_eq!(
+        places,
+        [
+            "a.json:7 /items/2/port",
+            "a.yaml:7 /items/2/port",
+            "a.yaml:8 /items/3/port",
+            "a.yaml:12 /items/1/port"
+        ],
+        "{found:?}"
+    );
+}
