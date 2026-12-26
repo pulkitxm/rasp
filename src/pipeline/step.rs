@@ -90,8 +90,7 @@ fn stamp(path: &Path) -> Option<String> {
     let real = path.canonicalize().ok()?;
     let meta = real.metadata().ok()?;
     Some(format!(
-        "{} {} {:?}",
-        real.display(),
+        "{real:?} {} {:?}",
         meta.len(),
         meta.modified().ok()
     ))
@@ -107,9 +106,9 @@ fn tools() -> &'static str {
             .iter()
             .filter_map(|name| crate::child::on_path(name))
             .chain(
-                rustup
-                    .iter()
-                    .flat_map(|home| ["settings.toml", "update-hashes"].map(|name| home.join(name))),
+                rustup.iter().flat_map(|home| {
+                    ["settings.toml", "update-hashes"].map(|name| home.join(name))
+                }),
             )
             .filter_map(|path| stamp(&path))
             .collect::<Vec<_>>()
@@ -143,10 +142,9 @@ fn values(args: &[String]) -> impl Iterator<Item = &str> {
 }
 
 fn compares(args: &[String]) -> bool {
-    ["--changed", "--affected"].iter().any(|flag| {
-        args.iter()
-            .any(|arg| arg.split('=').next() == Some(*flag))
-    })
+    ["--changed", "--affected"]
+        .iter()
+        .any(|flag| args.iter().any(|arg| arg.split('=').next() == Some(*flag)))
 }
 
 pub(super) fn is_outside_the_files(node: &Node) -> bool {

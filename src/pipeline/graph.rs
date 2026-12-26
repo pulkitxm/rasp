@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use anyhow::{Context as _, Result, bail};
-use globset::Glob;
+use globset::{Glob, GlobMatcher};
 
 use super::config::{self, Pipeline, Step, Task, Workspaces};
 use crate::config::Config;
@@ -141,7 +142,10 @@ struct Builder<'a> {
     nodes: Vec<Node>,
     index: BTreeMap<String, usize>,
     visiting: Vec<String>,
+    picked: Vec<Picked>,
 }
+
+type Picked = (Option<Workspaces>, Rc<[(String, PathBuf)]>);
 
 impl std::fmt::Debug for Builder<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -168,40 +172,51 @@ impl Builder<'_> {
         })
     }
 
-    fn packages_for(&mut self, spec: &Task, top_level: bool) -> Result<Vec<(String, PathBuf)>> {
-        let selected = if top_level {
-            self.selected.clone()
-        } else {
-            None
-        };
+    fn packages_for(&mut self, spec: &Task) -> Result<Rc<[(String, PathBuf)]>> {
         let only = match &spec.workspaces {
-            Some(Workspaces::Only(only)) => Some(only.clone()),
-            _ => None,
+            Some(Workspaces::Only(only)) => only.as_slice(),
+            _ => &[],
         };
-        let workspace = self.workspace()?;
-        let mut picked = Vec::new();
-        for package in &workspace.packages {
-            let listed = only.as_ref().map_or_else(
-                || package.path != ".",
-                |patterns| {
-                    let mut names = std::iter::once(&package.name).chain(&package.aliases);
-                    names.any(|name| {
-                        patterns
-                            .iter()
-                            .any(|pattern| matches_package(pattern, name, &package.path))
-                    })
-                },
-            );
-            if !listed {
-                continue;
-            }
-            if let Some(selected) = &selected
-                && !selected.contains(&package.name)
-            {
-                continue;
-            }
-            picked.push((package.name.clone(), workspace.abs(package)));
+        let is_listed = matches!(spec.workspaces, Some(Workspaces::Only(_)));
+        if let Some((_, known)) = self
+            .picked
+            .iter()
+            .find(|(listed, _)| *listed == spec.workspaces)
+        {
+            return Ok(Rc::clone(known));
         }
+        let patterns: Vec<(&String, Option<GlobMatcher>)> = only
+            .iter()
+            .map(|pattern| {
+                (
+                    pattern,
+                    Glob::new(pattern).ok().map(|glob| glob.compile_matcher()),
+                )
+            })
+            .collect();
+        let workspace = self.workspace()?;
+        let picked: Rc<[(String, PathBuf)]> = workspace
+            .packages
+            .iter()
+            .filter(|package| {
+                if !is_listed {
+                    return package.path != ".";
+                }
+                let mut names = std::iter::once(&package.name).chain(&package.aliases);
+                names.any(|name| {
+                    patterns.iter().any(|(pattern, glob)| {
+                        *pattern == name
+                            || **pattern == package.path
+                            || glob.as_ref().is_some_and(|glob| {
+                                glob.is_match(name) || glob.is_match(&package.path)
+                            })
+                    })
+                })
+            })
+            .map(|package| (package.name.clone(), workspace.abs(package)))
+            .collect();
+        self.picked
+            .push((spec.workspaces.clone(), Rc::clone(&picked)));
         Ok(picked)
     }
 
@@ -246,10 +261,12 @@ impl Builder<'_> {
         }
         let spec = self.spec(name)?;
         if spec.per_package() {
-            let packages = self.packages_for(&spec, top_level)?;
+            let packages = self.packages_for(&spec)?;
+            let selected = self.selected.clone().filter(|_| top_level);
             packages
-                .into_iter()
-                .map(|package| self.instance(name, Some(package)))
+                .iter()
+                .filter(|(name, _)| selected.as_ref().is_none_or(|all| all.contains(name)))
+                .map(|package| self.instance(name, Some(package.clone())))
                 .collect()
         } else {
             Ok(vec![self.instance(name, None)?])
@@ -314,20 +331,15 @@ impl Builder<'_> {
                 bail!("`{dep}` in `{id}` needs task `{upstream}` to set `workspaces`");
             }
             let mut found = Vec::new();
-            let allowed: Vec<String> = self
-                .packages_for(&spec, false)?
-                .into_iter()
-                .map(|(name, _)| name)
-                .collect();
+            let allowed = self.packages_for(&spec)?;
             let mut seen = BTreeSet::from([package.to_owned()]);
             let mut queue = self.package_dependencies(package)?;
             while let Some(dependency) = queue.pop() {
                 if !seen.insert(dependency.clone()) {
                     continue;
                 }
-                if allowed.contains(&dependency) {
-                    let dir = self.package_dir(&dependency)?;
-                    found.push(self.instance(upstream, Some((dependency, dir)))?);
+                if let Some(allowed) = allowed.iter().find(|(name, _)| *name == dependency) {
+                    found.push(self.instance(upstream, Some(allowed.clone()))?);
                 } else {
                     queue.extend(self.package_dependencies(&dependency)?);
                 }
@@ -340,28 +352,15 @@ impl Builder<'_> {
         let spec = self.spec(dep)?;
         match (spec.per_package(), package) {
             (true, Some(package)) => {
-                let allowed = self
-                    .packages_for(&spec, false)?
-                    .into_iter()
-                    .find(|(name, _)| name == package);
-                match allowed {
-                    Some(found) => Ok(vec![self.instance(dep, Some(found))?]),
+                let allowed = self.packages_for(&spec)?;
+                match allowed.iter().find(|(name, _)| name == package) {
+                    Some(found) => Ok(vec![self.instance(dep, Some(found.clone()))?]),
                     None => Ok(Vec::new()),
                 }
             }
             _ => self.expand(dep, false),
         }
     }
-}
-
-fn matches_package(pattern: &str, name: &str, path: &str) -> bool {
-    if pattern == name || pattern == path {
-        return true;
-    }
-    Glob::new(pattern).is_ok_and(|glob| {
-        let matcher = glob.compile_matcher();
-        matcher.is_match(name) || matcher.is_match(path)
-    })
 }
 
 fn levels(nodes: &[Node]) -> Result<Vec<Vec<usize>>> {
@@ -465,6 +464,7 @@ pub(crate) fn build(options: &Options<'_>) -> Result<Graph> {
         nodes: Vec::new(),
         index: BTreeMap::new(),
         visiting: Vec::new(),
+        picked: Vec::new(),
     };
     let mut affected = None;
     if let Some(base) = options.affected {

@@ -270,7 +270,10 @@ fn workspace(config: &str) -> tempfile::TempDir {
             "packages/ui",
             r#"{"name": "ui", "dependencies": {"utils": "*"}}"#,
         ),
-        ("apps/web", r#"{"name": "web", "dependencies": {"ui": "*"}}"#),
+        (
+            "apps/web",
+            r#"{"name": "web", "dependencies": {"ui": "*"}}"#,
+        ),
     ] {
         write(root, &format!("{path}/package.json"), manifest);
         write(root, &format!("{path}/src/a.js"), "export const a = 1;\n");
@@ -292,9 +295,7 @@ fn a_task_of_a_package_runs_again_when_the_lockfile_changes() {
 
 #[test]
 fn a_task_of_a_package_runs_again_when_the_package_moves() {
-    let dir = workspace(
-        "[tasks.build]\nrun = \"pwd\"\nworkspaces = true\ninputs = [\"src/**\"]\n",
-    );
+    let dir = workspace("[tasks.build]\nrun = \"pwd\"\nworkspaces = true\ninputs = [\"src/**\"]\n");
     let root = dir.path();
     runs_again(root, "build#ui", || {
         std::fs::rename(root.join("packages/ui"), root.join("apps/ui")).unwrap();
@@ -362,7 +363,7 @@ fn a_step_that_compares_with_a_branch_runs_again_when_the_branch_moves() {
     git(root, &["commit", "-qm", "two"]);
     git(root, &["branch", "base"]);
     runs_again(root, "look", || {
-        git(root, &["branch", "-f", "base", "HEAD~1"]);
+        git(root, &["branch", "-f", "base", "HEAD~1"])
     });
 }
 
@@ -374,11 +375,7 @@ fn a_step_runs_again_when_a_variable_of_its_tools_changes() {
     drop(run(root, &["run", "lint"]));
     let again = run(root, &["run", "lint"]);
     assert!(is_cached(&again, "lint"), "{again}");
-    let other = run_env(
-        root,
-        &["run", "lint"],
-        &[("SHELLCHECK_OPTS", "-e SC2086")],
-    );
+    let other = run_env(root, &["run", "lint"], &[("SHELLCHECK_OPTS", "-e SC2086")]);
     assert!(!is_cached(&other, "lint"), "{other}");
 }
 
@@ -435,7 +432,11 @@ fn an_upstream_task_is_found_behind_a_package_without_it() {
 fn a_pipe_among_the_files_does_not_stop_a_run() {
     let dir = repo();
     let root = dir.path();
-    write(root, "rasp.toml", "[tasks.show]\nrun = \"cat a\"\ncache = true\n");
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.show]\nrun = \"cat a\"\ncache = true\n",
+    );
     write(root, "a", "one");
     let made = Command::new("mkfifo").arg(root.join("pipe")).status();
     assert!(made.unwrap().success());
