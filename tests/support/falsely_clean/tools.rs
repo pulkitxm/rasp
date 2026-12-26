@@ -265,7 +265,8 @@ clippy)
 "
     fi
   done
-  say "$found{\"reason\":\"build-finished\",\"success\":true}";;
+  say "$(cat "$home/artifact")
+$found{\"reason\":\"build-finished\",\"success\":true}";;
 esac"#,
     },
     Tool {
@@ -412,5 +413,16 @@ pub(crate) fn describe_crate(tools: &Path, root: &Path) {
     });
     let (known, text) = &*KNOWN;
     let text = text.replace(known, &root.to_string_lossy());
+    let known: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let package = &known["packages"][0];
+    let artifact = serde_json::json!({
+        "reason": "compiler-artifact",
+        "package_id": package["id"],
+        "target": package["targets"][0],
+        "profile": {"test": false},
+        "features": [],
+        "filenames": [root.join("rust/target/debug/deps/libpart.rmeta")],
+    });
+    std::fs::write(tools.join("artifact"), artifact.to_string()).unwrap();
     std::fs::write(tools.join("metadata"), text).unwrap();
 }
