@@ -1249,9 +1249,17 @@ fn is_separate(file: &Path, separate: &HashSet<PathBuf>, owned: &HashSet<PathBuf
         .any(|dir| separate.contains(dir))
 }
 
+const RESOLVER_WORDS: usize = 40;
+
 fn implied_dependencies(plugin: &str, text: &str) -> Vec<String> {
     match plugin {
         "postcss" if text.contains("tailwindcss") => vec!["postcss".to_owned()],
+        "eslint" => ["import/resolver", "import-x/resolver"]
+            .iter()
+            .filter_map(|key| text.split_once(key))
+            .flat_map(|(_, rest)| tokens(rest).into_iter().take(RESOLVER_WORDS))
+            .map(|word| format!("eslint-import-resolver-{word}"))
+            .collect(),
         "vitest" | "vite" if text.contains("coverage") => {
             let provider = if text.contains("istanbul") {
                 "istanbul"
@@ -2278,6 +2286,7 @@ fn candidates(value: &str) -> Vec<String> {
         if let Some((scope, rest)) = value.split_once('/') {
             let rest = rest.split('/').next().unwrap_or(rest);
             for prefix in [
+                "plugin-",
                 "eslint-config-",
                 "eslint-plugin-",
                 "prettier-plugin-",
@@ -2925,6 +2934,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     .map(|script| (index, script.to_owned(), true)),
             );
         }
+        for (tool, scope) in [
+            ("size-limit", "@size-limit/"),
+            ("unplugin-icons", "@iconify-json/"),
+        ] {
+            if ws.all.contains(tool) {
+                let named = ws.all.iter().filter(|name| name.starts_with(scope));
+                config_texts.extend(named.map(|name| (index, name.clone())));
+            }
+        }
         for pointer in ["/config/commitizen", "/imports"] {
             if let Some(value) = ws.manifest.pointer(pointer) {
                 let mut strings = Vec::new();
@@ -2953,6 +2971,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     .filter(|path| is_script(path) && path.is_file()),
             );
         }
+        if ws.all.contains("prisma") {
+            config_texts.push((index, "@prisma/client".to_owned()));
+        }
         for key in ["lint-staged", "nano-staged", "simple-git-hooks"] {
             if let Some(value) = ws.manifest.get(key) {
                 let mut strings = Vec::new();
@@ -2968,6 +2989,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             "stylelint",
             "babel",
             "jest",
+            "postcss",
             "commitlint",
             "release",
             "remarkConfig",

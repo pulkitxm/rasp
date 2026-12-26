@@ -164,3 +164,25 @@ fn a_setup_file_without_an_extension_and_a_named_environment_count() {
     ]);
     assert_eq!(found, ["files src/idle.js"]);
 }
+
+#[test]
+fn a_package_that_a_tool_knows_by_a_short_name_is_used() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js",
+            "postcss":{"plugins":{"postcss-nesting":{}}},
+            "devDependencies":{"eslint":"9","eslint-import-resolver-alias":"1","postcss":"8","postcss-nesting":"13","prisma":"6","@prisma/client":"6","size-limit":"11","@size-limit/file":"11","unplugin-icons":"22","@iconify-json/carbon":"1","idle":"1"},
+            "scripts":{"a":"eslint .","b":"prisma generate","c":"size-limit"}}"#,
+        ),
+        (
+            "index.js",
+            "import postcss from 'postcss';\nimport icons from 'unplugin-icons';\nconsole.log(postcss, icons);\n",
+        ),
+        (
+            "eslint.config.js",
+            "export default [{ settings: { 'import/resolver': { alias: true } } }];\n",
+        ),
+    ]);
+    assert_eq!(found, ["devDependencies idle"]);
+}
