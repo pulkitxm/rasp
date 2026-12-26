@@ -1693,6 +1693,17 @@ fn a_name_behind_a_file_that_was_left_out_is_not_called_missing() {
 }
 
 #[test]
+fn a_named_file_that_crashed_is_not_said_to_be_left_out_by_settings() {
+    let project = Project::new(&[("a.py", "import os\n"), ("z.py", "import os\n")]);
+    let arguments = ["lint", "--output-format", "json", "z.py", "a.py"];
+    let output = project.rasp(&arguments, "ruff=z.py");
+    assert_left_out(&output, "ruff", "z.py");
+    let report = json(&output);
+    assert_eq!(report["skipped"], serde_json::json!([]), "{report}");
+    assert_eq!(report["filesChecked"], 1, "{report}");
+}
+
+#[test]
 fn a_silent_run_names_the_file_that_crashed() {
     let project = Project::new(&[("a.rs", "fn  a() {}\n"), ("b.rs", "fn  b() {}\n")]);
     let output = project.rasp(&["fmt", "-s", "."], "rustfmt=a.rs");

@@ -197,7 +197,7 @@ pub(crate) fn unsaved(path: &Path, error: &std::io::Error) {
     _ = enter(&UNSAVED, path, error);
 }
 
-pub(crate) type Noted = [Vec<(String, String)>; 4];
+pub(crate) type Noted = [Vec<(serde_json::Value, String)>; 4];
 
 const NOTED: [&Ledger; 4] = [&REPORTED, &LEFT_OUT, &UNREAD, &UNSAVED];
 
@@ -205,7 +205,7 @@ pub(crate) fn noted() -> Noted {
     NOTED.map(|ledger| {
         entries(ledger)
             .into_iter()
-            .map(|(path, reason)| (path.to_string_lossy().into_owned(), reason))
+            .map(|(path, reason)| (rasp_crash::exact::to_json(&path), reason))
             .collect()
     })
 }
@@ -213,7 +213,9 @@ pub(crate) fn noted() -> Noted {
 pub(crate) fn note_again(noted: Noted) {
     for (ledger, noted) in NOTED.into_iter().zip(noted) {
         for (path, reason) in noted {
-            _ = enter(ledger, Path::new(&path), &reason);
+            if let Some(path) = rasp_crash::exact::from_json(&path) {
+                _ = enter(ledger, &path, &reason);
+            }
         }
     }
 }
@@ -541,6 +543,18 @@ mod tests {
             ))),
         };
         assert_eq!(reason(&error), "permission denied");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_noted_file_keeps_a_name_that_is_not_utf_8() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let odd = Path::new(std::ffi::OsStr::from_bytes(b"/noted/\xe9.py"));
+        unread(odd, &std::io::ErrorKind::PermissionDenied.into());
+        note_again(noted());
+        let paths = entries(&UNREAD).into_iter().map(|(path, _)| path);
+        let found: Vec<PathBuf> = paths.filter(|path| path.starts_with("/noted")).collect();
+        assert_eq!(found, [odd]);
     }
 
     #[test]

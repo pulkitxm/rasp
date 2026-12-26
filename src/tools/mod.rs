@@ -142,6 +142,7 @@ impl Formatter {
             Self::ClangFormat => "clang-format",
             Self::GoogleJavaFormat => "google-java-format",
             Self::Buf => "buf format",
+            #[cfg(feature = "php")]
             Self::Mago => "mago format",
             Self::Rubocop => "rubocop",
             #[cfg(feature = "sql")]

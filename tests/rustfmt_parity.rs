@@ -535,7 +535,28 @@ fn comment_words<'a>(lines: &[&'a str]) -> BTreeSet<&'a str> {
         .collect()
 }
 
-fn is_kept(written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> bool {
+fn doc_text<'a>(lines: &[&'a str]) -> Vec<&'a str> {
+    let later = lines.get(1..).unwrap_or_default();
+    let indent = later
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or_default();
+    later
+        .iter()
+        .map(|line| line.get(indent..).unwrap_or_default())
+        .collect()
+}
+
+fn keeps_the_text_of_a_doc(source: &str, got: &[&str], expected: &[&str]) -> bool {
+    let is_doc = |line: &&str| line.starts_with("/*!") || line.starts_with("/**");
+    got.first().is_some_and(is_doc)
+        && source.contains(&got.join("\n"))
+        && doc_text(got) != doc_text(expected)
+}
+
+fn is_kept(source: &str, written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> bool {
     let indent = |line: &str| line.len() - line.trim_start().len();
     let first = expected.first().map_or(0, |line| indent(line));
     let compared = if got.iter().all(|line| line.trim_start().starts_with("//")) {
@@ -555,7 +576,7 @@ fn is_kept(written: &HashSet<Vec<&str>>, got: &[&str], expected: &[&str]) -> boo
             .iter()
             .any(|line| line.ends_with("  ") && !line.trim().is_empty());
     written.contains(&lines)
-        && (!trimmed(got) || keeps_a_line_break)
+        && (!trimmed(got) || keeps_a_line_break || keeps_the_text_of_a_doc(source, got, expected))
         && got.iter().take(compared).all(|line| indent(line) == first)
         && comment_words(got) == comment_words(expected)
 }
@@ -571,7 +592,7 @@ fn differs_only_in_kept_comments(source: &str, got: &str, expected: &str) -> boo
     got_code == expected_code
         && got.len() == expected.len()
         && got.iter().zip(&expected).all(|(got, expected)| {
-            got == expected || got.0 == expected.0 && is_kept(&written, &got.1, &expected.1)
+            got == expected || got.0 == expected.0 && is_kept(source, &written, &got.1, &expected.1)
         })
 }
 
@@ -1115,6 +1136,24 @@ fn only_the_comments_of_a_run_of_rustfmt_may_differ() {
     assert!(is_a_run_of_rustfmt(got, expected, runs));
     assert!(!is_a_run_of_rustfmt("f(); /* a b */\n", expected, runs));
     assert!(!is_a_run_of_rustfmt(got, "g(); // a\n// b\n", runs));
+}
+
+#[test]
+fn a_block_doc_comment_may_only_keep_what_rustdoc_reads() {
+    let source = "/*!\na\n    b();\n*/\nfn  f() {}\n";
+    let got = source.replace("fn  f", "fn f");
+    let tabs = got.replace("    b", "\tb");
+    assert!(differs_only_in_kept_comments(source, &got, &tabs));
+    assert!(!differs_only_in_kept_comments(source, &tabs, &got));
+    let plain = |text: &str| text.replace("/*!", "/*");
+    assert!(!differs_only_in_kept_comments(
+        &plain(source),
+        &plain(&got),
+        &plain(&tabs)
+    ));
+    let moved = "/*!\n  a\n  b();\n  */\nfn f() {}\n";
+    let deeper = "/*!\n    a\n    b();\n    */\nfn f() {}\n";
+    assert!(!differs_only_in_kept_comments(deeper, deeper, moved));
 }
 
 #[test]
