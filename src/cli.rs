@@ -2885,6 +2885,18 @@ fn show_only_skipped(setup: &Setup, skipped: Vec<Skipped>) -> Result<ExitCode> {
     Ok(ExitCode::from(if fails { 2 } else { 0 }))
 }
 
+fn shown_beside_python(setup: &Setup, quiet: bool) -> Result<Option<usize>> {
+    let format = lint_format(&setup.extras.rest);
+    if quiet
+        || !std::io::stderr().is_terminal()
+        || !matches!(format, Format::Pretty | Format::Compact)
+    {
+        return Ok(None);
+    }
+    let found = setup.languages(&lint_targets(setup));
+    Ok(Some(scan(setup, found.scripts)?.beside_python))
+}
+
 fn lint_with(
     setup: Setup,
     ruff: Option<python::Invocation>,
@@ -2956,17 +2968,7 @@ fn lint_with(
     if setup.extras.rest.iter().any(|arg| is_silent(arg)) {
         crate::keep::hush();
     }
-    let linted = (!quiet
-        && std::io::stderr().is_terminal()
-        && matches!(
-            lint_format(&setup.extras.rest),
-            Format::Pretty | Format::Compact
-        ))
-    .then(|| {
-        let found = setup.languages(&lint_targets(&setup));
-        scan(&setup, found.scripts).map(|scan| scan.beside_python)
-    })
-    .transpose()?;
+    let linted = shown_beside_python(&setup, quiet)?;
     let mut codes = vec![external];
     if let Some(mut script) = script
         && pick_scripts(&setup, only.as_ref(), &mut script)
