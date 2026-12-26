@@ -197,7 +197,9 @@ static PROJECT_FOLDER: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 static KTFMT_SETUP: LazyLock<Regex> = LazyLock::new(|| {
-    compile(r"\bktfmt\s*\(|<ktfmt\b|\bcom\.ncorti\.ktfmt\.gradle\b|\bplugins\.ktfmt\b")
+    compile(
+        r#"\bktfmt\s*\(|\bktfmt[ \t]+["']|<ktfmt\b|\bcom\.ncorti\.ktfmt\.gradle\b|\bplugins\.ktfmt\b|\bktfmt\.cli\.Main\b"#,
+    )
 });
 static PLUGIN: LazyLock<Regex> = LazyLock::new(|| compile("(?s)<plugin>.*?</plugin>"));
 static XML_COMMENT: LazyLock<Regex> = LazyLock::new(|| compile("(?s)<!--.*?-->"));
@@ -302,7 +304,8 @@ fn is_plugin_source(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ["groovy", "java", "kt"].iter().any(|own| ext == *own))
         && path.components().any(|part| part.as_os_str() == "main")
-        && text_of(path).is_ok_and(|text| text.contains("SpotlessExtension"))
+        && text_of(path)
+            .is_ok_and(|text| text.contains("SpotlessExtension") || text.contains("ktfmt.cli.Main"))
 }
 
 fn is_script(path: &Path) -> bool {
@@ -803,7 +806,14 @@ fn together(changes: Vec<Change>) -> Vec<Change> {
     own
 }
 
+fn ktfmt_of_kempt(dir: &Path) -> Option<PathBuf> {
+    let path = dir.join(".kempt.toml");
+    let config: toml::Table = toml::from_str(&text_of(&path).ok()?).ok()?;
+    config.contains_key(KTFMT).then_some(path)
+}
+
 fn build_below(known: &mut Build, dir: &Path) {
+    known.ktfmt = ktfmt_of_kempt(dir).or_else(|| known.ktfmt.take());
     let is_anchored = ANCHORS.iter().any(|name| dir.join(name).is_file());
     let projects = Arc::clone(&known.projects);
     let mut lanes = [

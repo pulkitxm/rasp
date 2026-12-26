@@ -170,12 +170,34 @@ fn kotlin_is_left_alone_when_the_build_names_ktfmt() {
             "pom.xml",
             "<project><plugin><artifactId>spotless-maven-plugin</artifactId><kotlin><ktfmt></ktfmt></kotlin></plugin></project>\n",
         ),
+        (
+            "build.gradle",
+            "spotless {\n  kotlin {\n    ktfmt '0.46'\n  }\n}\n",
+        ),
+        (
+            "build.gradle.kts",
+            "tasks.register<JavaExec>(\"format\") {\n  mainClass = \"com.facebook.ktfmt.cli.Main\"\n}\n",
+        ),
+        (".kempt.toml", "[ktfmt]\nversion = \"0.65\"\n"),
     ];
     for (rel, build) in builds {
         let (_dir, root) = project(&[(rel, build), ("src/main/kotlin/App.kt", KOTLIN)]);
         assert_left_alone(&root, "src/main/kotlin/App.kt", "ktfmt", rel);
         assert_eq!(read(&root, "src/main/kotlin/App.kt"), KOTLIN);
     }
+}
+
+#[test]
+fn a_task_of_the_build_that_runs_ktfmt_leaves_kotlin_alone() {
+    let task = "class Format : JavaExec() {\n  init {\n    mainClass.set(\"com.facebook.ktfmt.cli.Main\")\n  }\n}\n";
+    let (_dir, root) = project(&[
+        ("build.gradle.kts", "plugins { id(\"format\") }\n"),
+        ("buildSrc/src/main/kotlin/Format.kt", task),
+        ("src/main/kotlin/App.kt", KOTLIN),
+    ]);
+    let build = "buildSrc/src/main/kotlin/Format.kt";
+    assert_left_alone(&root, "src/main/kotlin/App.kt", "ktfmt", build);
+    assert_eq!(read(&root, "src/main/kotlin/App.kt"), KOTLIN);
 }
 
 const LONG_STRING: &str = "class App {\n  String text =\n      \"This text is far longer than one hundred columns, so the string has to be split over two lines\";\n}\n";
