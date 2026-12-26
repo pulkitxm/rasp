@@ -99,6 +99,7 @@ pub(super) const NO_TARGET: &str = "not compiled by any target of its package he
 pub(super) struct Compiled {
     stopped: HashSet<Stopped>,
     refused: bool,
+    idle: bool,
     files: HashSet<PathBuf>,
     roots: HashSet<PathBuf>,
     as_text: HashSet<PathBuf>,
@@ -357,6 +358,10 @@ impl Compiled {
         }
     }
 
+    pub(super) const fn had_nothing_to_do(&mut self) {
+        self.idle = true;
+    }
+
     pub(super) fn has(&self, file: &Path) -> bool {
         self.files.contains(&canonical(file))
     }
@@ -398,7 +403,7 @@ impl Compiled {
         if self.files.contains(&file) {
             return (self.untested(&file) == Some(false)).then_some(NO_TESTS);
         }
-        if !self.refused && (self.unsure || self.files.is_empty()) {
+        if !self.refused && !self.idle && (self.unsure || self.files.is_empty()) {
             return None;
         }
         if !self.refused {
