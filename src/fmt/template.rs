@@ -340,6 +340,9 @@ struct Html<'a> {
     fluid: bool,
     tags: Tags,
     backslashes: usize,
+    comment: Option<usize>,
+    comment_end: usize,
+    on_comment_line: bool,
 }
 
 impl<'a> Html<'a> {
@@ -356,6 +359,9 @@ impl<'a> Html<'a> {
             fluid,
             tags: Tags::default(),
             backslashes: 0,
+            comment: None,
+            comment_end: 0,
+            on_comment_line: false,
         }
     }
 
@@ -364,7 +370,10 @@ impl<'a> Html<'a> {
         while let Some(next) = self.source.get(at..)?.chars().next() {
             let braces = self.braces();
             let end = self.tags.end(self.source, at, braces);
-            if let Some(end) = end.filter(|end| *end <= self.raw_end) {
+            if let Some(end) = end
+                && end <= self.raw_end
+                && !self.leaves_comment(at, end)
+            {
                 self.tag(at..end)?;
                 at = end;
                 self.backslashes = 0;
@@ -390,6 +399,33 @@ impl<'a> Html<'a> {
             }
         }
         Some(self.hidden)
+    }
+
+    fn leaves_comment(&mut self, at: usize, end: usize) -> bool {
+        if at >= self.comment_end {
+            let is_open = self.comment.is_some() && self.state == State::Raw;
+            let within = is_open
+                .then(|| self.tags.closing(self.source, BLOCK_COMMENT_END, at))
+                .flatten()
+                .filter(|close| *close < end)
+                .and_then(|close| Some((close, self.source.get(at..close)?)));
+            let Some((close, _)) = within.filter(|(_, text)| !text.contains("/*")) else {
+                return false;
+            };
+            self.comment_end = close;
+        }
+        end > self.comment_end
+    }
+
+    fn follow_comment(&mut self, at: usize, rest: &str) {
+        match self.comment {
+            None if self.on_comment_line => self.on_comment_line = !rest.starts_with('\n'),
+            None if self.script_quote.is_some() => {}
+            None if rest.starts_with("//") => self.on_comment_line = true,
+            None if rest.starts_with("/*") => self.comment = Some(at),
+            Some(start) if rest.starts_with("*/") && at > start + 1 => self.comment = None,
+            _ => {}
+        }
     }
 
     fn braces(&self) -> Braces {
@@ -496,6 +532,9 @@ impl<'a> Html<'a> {
                 State::Name
             }
             State::Raw => {
+                if self.name_is(&self.element, "script") {
+                    self.follow_comment(at, rest);
+                }
                 self.script_quote = quote_after(self.script_quote, next, self.backslashes % 2 == 1);
                 State::Raw
             }
@@ -506,6 +545,8 @@ impl<'a> Html<'a> {
     fn leave_tag(&mut self, at: usize) -> State {
         self.opening.end = at;
         self.script_quote = None;
+        self.comment = None;
+        self.on_comment_line = false;
         self.raw_end = self.source.len();
         if RAW_TEXT.iter().any(|raw| self.name_is(&self.element, raw)) {
             let raw = self.source.get(at..).unwrap_or_default();
