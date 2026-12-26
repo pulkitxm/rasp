@@ -100,7 +100,8 @@ pub(super) fn check(platform: &Platform, sources: &[Source<'_>], findings: &mut 
             check_file(&files, index, &package, findings);
         }
     }
-    for file in &alone {
+    let vetted = |file: &&Parsed<'_>| !file.name.starts_with(['_', '.']);
+    for file in alone.iter().filter(vetted) {
         check_package(slice::from_ref(file), Some(&elsewhere), findings);
     }
 }

@@ -145,11 +145,23 @@ pub(crate) fn runs(child: u32) -> bool {
 }
 
 #[cfg(unix)]
+const KILL_ATTEMPTS: u32 = if cfg!(target_os = "linux") { 1 } else { 250 };
+
+#[cfg(unix)]
 pub(crate) fn kill_group(child: u32) {
-    if is_a_child(child)
-        && let Ok(group) = number(child)
-    {
-        _ = rustix::process::kill_process_group(group, Signal::KILL);
+    let Ok(group) = number(child) else {
+        return;
+    };
+    if !is_a_child(child) {
+        return;
+    }
+    for attempt in 0..KILL_ATTEMPTS {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        if rustix::process::kill_process_group(group, Signal::KILL).is_err() {
+            return;
+        }
     }
 }
 
