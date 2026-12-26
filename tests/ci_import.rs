@@ -2922,3 +2922,34 @@ fn a_shell_may_come_from_the_matrix() {
     assert!(!said.contains("${{"), "{said}");
     assert!(read(root, "rasp.toml").contains("cargo test"));
 }
+
+#[test]
+fn an_install_that_all_tasks_share_leaves_nothing_out() {
+    for (one, other, shared) in [
+        (
+            "mix deps.get --only dev",
+            "mix deps.get --only test",
+            "mix deps.get",
+        ),
+        ("npm ci --omit=dev", "npm ci --no-audit --no-fund", "npm ci"),
+        (
+            "composer install --no-dev",
+            "composer install --prefer-dist -n",
+            "composer install",
+        ),
+    ] {
+        let dir = project(".");
+        let root = dir.path();
+        let file = format!(
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {one}\n      - run: cargo build\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {other}\n      - run: cargo test\n"
+        );
+        write(root, CI, &file);
+        let said = ok(root, &["ci", "import"]);
+        assert!(
+            said.contains(&format!("every task uses `{shared}`")),
+            "{said}"
+        );
+        let config = read(root, "rasp.toml");
+        assert!(config.contains(&format!("run = \"{shared}\"")), "{config}");
+    }
+}
