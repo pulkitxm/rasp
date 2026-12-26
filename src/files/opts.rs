@@ -43,7 +43,7 @@ pub(crate) struct FilesArgs {
     #[arg(
         long,
         short = 'I',
-        help = "Do not respect .(git|rasp files|rasp)ignore files",
+        help = "Do not respect .(git|fd|rasp)ignore files",
         long_help = "Show search results from files and directories that would otherwise be ignored by '.gitignore', '.ignore', '.fdignore', '.raspignore', or the global ignore file. The flag can be overridden with --ignore.",
         default_value_ifs([
             ("ignore", ArgPredicate::IsPresent, Some("false")),
@@ -83,7 +83,7 @@ This flag can be disabled with --require-git."
     #[arg(
         long,
         hide_short_help = true,
-        help = "Do not respect .(git|rasp files|rasp)ignore files in parent directories",
+        help = "Do not respect .(git|fd|rasp)ignore files in parent directories",
         long_help = "Show search results from files and directories that would otherwise be ignored by '.gitignore', '.ignore', or '.fdignore', '.raspignore' files in parent directories. The flag can be overridden with --ignore-parent."
     )]
     pub(crate) no_ignore_parent: bool,

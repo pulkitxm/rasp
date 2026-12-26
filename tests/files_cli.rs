@@ -74,3 +74,21 @@ fn a_refused_batch_command_shows_how_rasp_files_is_used() {
          For more information, try '--help'.\n"
     );
 }
+
+#[test]
+fn the_short_help_names_the_ignore_files_that_are_read() {
+    let config = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let kinds = [".fdignore", ".gitignore", ".raspignore"];
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    for name in kinds {
+        std::fs::write(dir.path().join(name), format!("by{name}\n")).unwrap();
+        std::fs::write(dir.path().join(format!("by{name}")), "").unwrap();
+    }
+    assert_eq!(files(dir.path(), config.path(), &[]), Vec::<String>::new());
+    let help = files(dir.path(), config.path(), &["-h"]).join("\n");
+    assert!(
+        help.contains("Do not respect .(git|fd|rasp)ignore files"),
+        "{help}"
+    );
+}
