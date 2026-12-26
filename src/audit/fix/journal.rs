@@ -79,6 +79,7 @@ fn give_mode(path: &Path, mode: u32) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on Unix")]
 const fn give_mode(_: &Path, _: u32) -> std::io::Result<()> {
     Ok(())
 }
@@ -204,6 +205,7 @@ impl Journal {
     }
 
     #[cfg(not(unix))]
+    #[expect(clippy::unused_self, reason = "it is needed on Unix")]
     pub(crate) fn held(&self) -> Stdio {
         Stdio::null()
     }
@@ -230,6 +232,7 @@ impl Journal {
     }
 
     #[cfg(not(unix))]
+    #[expect(clippy::unused_self, reason = "it is needed on Unix")]
     pub(crate) const fn guard(&self) {}
 
     pub(crate) fn failed(&self) -> BTreeSet<String> {

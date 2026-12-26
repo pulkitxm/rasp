@@ -290,7 +290,7 @@ fn found(path: String, finding: buf::Finding) -> Found {
 }
 
 fn alone(file: &Path, target: &str) -> Result<Vec<buf::Finding>, String> {
-    let text = std::fs::read(file).map_err(|error| error.to_string())?;
+    let text = rasp_write::read(file).map_err(|error| error.to_string())?;
     let shown = String::from_utf8_lossy(&text).into_owned();
     let mut memory = buf::Memory::default();
     memory.add(target.to_owned(), text);

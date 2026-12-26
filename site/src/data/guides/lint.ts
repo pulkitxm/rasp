@@ -2,7 +2,7 @@ import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
   group: "Check and fix",
-  lead: "`rasp lint` runs the real linter for every language in your project from one command. Python goes through ruff and JavaScript and TypeScript through oxlint, both compiled into rasp with their full command lines. Shell, Dockerfiles, workflows, Go, Rust, SQL and a dozen other languages go through their official linters at pinned versions, reported in rasp's own format.",
+  lead: "`rasp lint` runs the real linter for every language in your project from one command. Python goes through ruff and JavaScript and TypeScript through oxlint, both compiled into rasp with their full command lines. Shell, Dockerfiles, workflows, Go, Rust, SQL and a dozen other languages go through their official linters or through the rules of these linters built into rasp. All findings are in one report.",
   sections: [
     {
       title: "How it works",
@@ -11,11 +11,11 @@ const guide: CommandGuide = {
         {
           numbered: [
             "Files handled by an official tool are linted first and reported in rasp's format, with one rule name per finding, such as `shellcheck/SC2086` or `hadolint/DL3008`. Several of these tools run at once: a quarter of the CPU cores, at least one and at most four. Set `RASP_LINT_JOBS` to change that, for example `RASP_LINT_JOBS=1` to run them one at a time on a busy machine. Findings and failures are printed in the same order either way. A value that is not a whole number above 0 prints one warning and the default is used. If one tool crashes, rasp reports it as that tool's failure and still prints the other tools' findings. `RASP_TIMINGS=timings.jsonl` [writes how long](/docs/performance/) each engine and each start of a tool took.",
-            "JavaScript, TypeScript, JSX, TSX, Vue, Svelte and Astro files go to oxlint 1.98, which runs inside rasp and prints its own report.",
-            "Python files (`.py`, `.pyi`, `.ipynb`, and scripts without an extension whose shebang runs Python) go to ruff 0.17.7, which runs inside rasp and prints its own report. A file you name that is not Python, such as `action.yml` or `notes.txt`, is never sent to ruff. A file you name that no linter reads gets one line, `warning: notes.txt has no linter in rasp, so it was not linted`, and counts as skipped.",
+            "JavaScript, TypeScript, JSX, TSX, Vue, Svelte and Astro files go to oxlint 1.98, which runs inside rasp.",
+            "Python files (`.py`, `.pyi`, `.ipynb`, and scripts without an extension whose shebang runs Python) go to ruff 0.17.7, which runs inside rasp. A file you name that is not Python, such as `action.yml` or `notes.txt`, is never sent to ruff. A file you name that no linter reads gets one line, `warning: notes.txt has no linter in rasp, so it was not linted`, and counts as skipped.",
           ],
         },
-        "Your arguments are parsed by both ruff's and oxlint's command line parsers. A flag only ruff knows, such as `--select` or `--force-exclude`, goes to ruff alone, and oxlint still runs as usual. A flag only oxlint knows, such as `-D`, `-A` or `--max-warnings`, goes to oxlint alone, and ruff still runs. Flags both know, such as `--fix` or a list of paths, go to both. When the linter that owns a flag rejects it and has files to lint, the run stops with that linter's error instead of skipping it. The official tools run in every case. `rasp lint --help` lists ruff's flags, which pass straight through, with rasp's own `--staged`, `--changed`, `--affected`, `--explain` and `--online`. In a directory with only JavaScript or TypeScript files it prints oxlint's help instead.",
+        "Your arguments are parsed by both ruff's and oxlint's command line parsers. A flag only ruff knows, such as `--select` or `--force-exclude`, goes to ruff alone, and oxlint still runs as usual. A flag only oxlint knows, such as `-D`, `-A` or `--max-warnings`, goes to oxlint alone, and ruff still runs. Flags both know, such as `--fix` or a list of paths, go to both. When the linter that owns a flag rejects it and has files to lint, the run stops with that linter's error instead of skipping it. The official tools run in every case. `rasp lint --help` lists ruff's flags, which pass straight through, with rasp's own `--staged`, `--changed`, `--affected`, `--strict`, `--deny-warnings`, `--explain` and `--online`. It does not list the flags of oxlint, such as `-D` or `--tsconfig`: run it in a directory with only JavaScript or TypeScript files, and it prints oxlint's help instead.",
         "Each linter finds its own config the way it does on its own: `ruff.toml`, `.ruff.toml` and `pyproject.toml` for ruff, `.oxlintrc.json` (nested configs included) for oxlint, and each tool's file for the rest, such as `.shellcheckrc`, `.hadolint.yaml` or `.swiftlint.yml`. An `oxlint.config.ts` or `oxlint.config.mts` is run with the Node.js 22.18 or newer, Bun or Deno already on your PATH, which needs the packages it imports installed. With Node or Deno, rasp caches the result until the config, any file it imported (local or in `node_modules`) or a lockfile next to it or above it changes; files the config reads with `fs`, environment variables and packages relinked without a lockfile change do not refresh it, so run `rasp cache clean` after those. With Bun it runs the config every time. When no runtime can load the config, rasp fails the run and names the file. Directives in code keep working: `# noqa`, `eslint-disable` and `oxlint-disable`, `# shellcheck disable=` and the rest.",
         "Findings of shellcheck, hadolint, ktlint, Checkstyle, PMD, actionlint and lychee are kept in rasp's result cache, so a repeat run only checks files that changed, or whose config, tool version or linked files changed. Online link checks are never cached. [rasp cache](/docs/commands/cache/#what-rasp-lint-caches) lists what each result depends on; `RASP_NO_CACHE=1` runs every linter from scratch.",
         { h3: "Languages and linters" },
@@ -23,17 +23,12 @@ const guide: CommandGuide = {
           table: {
             head: ["Files", "Linter", "Source", "Rule names"],
             rows: [
-              [
-                "Python",
-                "ruff 0.17.7",
-                "compiled in",
-                "ruff's codes, such as `F401`",
-              ],
+              ["Python", "ruff 0.17.7", "compiled in", "`ruff/F401`"],
               [
                 "JS, TS, JSX, TSX, Vue, Svelte, Astro",
                 "oxlint 1.98.0",
                 "compiled in",
-                "oxlint's names, such as `eslint(no-debugger)`",
+                "`oxlint/eslint/no-debugger`",
               ],
               ["SQL", "sqruff 0.44.0", "compiled in", "`sqruff/LT01`"],
               ["Shell", "ShellCheck 0.12.0", "managed", "`shellcheck/SC2086`"],
@@ -171,7 +166,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. Without a Dart SDK rasp fixes the findings of 60 Dart rules itself. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend, or when sqruff cannot read or parse it, crashes on it or runs past `[limits]`; rasp names the file with the reason and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes. A fix does not touch [the files it must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. Of ShellCheck's fixes it applies only two, SC2006 and SC2250, because the others can change what a script does. Without a Dart SDK rasp fixes the findings of 60 Dart rules itself. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend, or when sqruff cannot read or parse it, crashes on it or runs past `[limits]`; rasp names the file with the reason and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes. A fix does not touch [the files it must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {
@@ -185,7 +180,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--output-format <FORMAT>",
-              text: "The output format for every linter. ruff gets it as `--output-format` and oxlint as `--format`, with `concise` and `unix`, and `full` and `default`, translated between them. `json`, `github`, `sarif`, `junit` and `gitlab` print rasp's report in the format of the same name, and `concise`, `unix` and `pylint` rasp's compact format, whichever linters have files, with findings sorted by file and position. `full`, `grouped` and `json-lines` print ruff's own output when ruff is the only linter with files; when other linters also have files, it is one rasp report with every finding.",
+              text: "The output format for every linter. ruff gets it as `--output-format` and oxlint as `--format`, with `concise` and `unix`, and `full` and `default`, translated between them. `json`, `github`, `sarif`, `junit` and `gitlab` print rasp's report in the format of the same name, and `concise`, `unix` and `pylint` rasp's compact format, whichever linters have files, with findings sorted by file and position. `full`, `grouped` and `json-lines` print ruff's own output when ruff is the only linter with files; when other linters also have files, it is one rasp report with every finding. ruff's `rdjson` and `azure` and oxlint's `agent` and `checkstyle` are for the files of that linter alone, as in `rasp lint --output-format azure app`.",
               default:
                 "rasp's pretty format for every linter, or `github` inside GitHub Actions",
             },
@@ -202,16 +197,20 @@ const guide: CommandGuide = {
               text: "Exit `0` even when a linter finds problems. It never hides a wrong config, a path that does not exist, or a file or folder that rasp cannot read: those still exit `2`.",
             },
             {
+              flag: "-q, --quiet",
+              text: "Print only the problem count. `--quiet` also hides oxlint's warnings, `-q` counts them.",
+            },
+            {
               flag: "--deny-warnings",
               text: "Exit `1` on any warning from any linter: oxlint, ruff and every other tool such as shellcheck, hadolint and actionlint.",
             },
             {
               flag: "--max-warnings <N>",
-              text: "Make oxlint exit `1` on more than `N` warnings. Runs oxlint alone among the compiled linters.",
+              text: "Make oxlint exit `1` on more than `N` warnings. Warnings of the other linters do not count.",
             },
             {
               flag: "--statistics",
-              text: "Print a count per ruff rule instead of each finding.",
+              text: "Print a count per ruff rule instead of each ruff finding. The other linters report as usual.",
             },
           ],
         },
@@ -241,7 +240,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--strict",
-              text: "Exit `2` when a file that should have been linted was not, such as one that is not UTF-8 text. Also `strict = true` under `[lint]` in `rasp.toml`, or `RASP_STRICT=1`.",
+              text: "Exit `2` when a file that should have been linted was not, such as a Rust file outside a cargo package or an SQL file that is not UTF-8 text. Also `strict = true` under `[lint]` in `rasp.toml`, or `RASP_STRICT=1`.",
             },
             {
               flag: "--online",
@@ -257,7 +256,7 @@ const guide: CommandGuide = {
             },
           ],
         },
-        "Every other `ruff check` and oxlint flag works too. The ruff flags are in the reference at the bottom of this page.",
+        "Every other `ruff check` and oxlint flag works too. The ruff flags are in the reference at the bottom of this page. The oxlint flags are `-c`, `--tsconfig`, `--ignore-path`, `--ignore-pattern`, `--no-ignore`, `--disable-nested-config`, `--type-check`, `--threads`, `--silent`, `--debug`, `--no-error-on-unmatched-pattern`, `--report-unused-disable-directives`, `--report-unused-disable-directives-severity`, one flag for each plugin, such as `--import-plugin` or `--react-plugin`, and `--disable-unicorn-plugin`, `--disable-oxc-plugin` and `--disable-typescript-plugin`.",
       ],
     },
     {
@@ -310,7 +309,7 @@ const guide: CommandGuide = {
       blocks: [
         "Findings from the official tools print in rasp's format, grouped by file, with the source line underlined:",
         {
-          code: "scripts/deploy.sh\n       2:9  error  -n doesn't work with unquoted arguments. Quote or use [[ ]].  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Double quote to prevent globbing and word splitting. (fixable)  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^\n\n✗ 1 error and 1 warning in 1 file · 1 fixable with --fix\nChecked 2 files in 393ms",
+          code: "scripts/deploy.sh\n       2:9  error  -n doesn't work with unquoted arguments. Quote or use [[ ]].  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Double quote to prevent globbing and word splitting.  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^\n\n✗ 1 error and 1 warning in 1 file\nChecked 2 files in 393ms",
         },
         "`--output-format concise` prints one line per finding. These lines come from a project with a Dockerfile and a README with two broken links:",
         {
@@ -370,15 +369,15 @@ const guide: CommandGuide = {
             },
             {
               command: "rasp lint --output-format concise",
-              text: "Print one line per finding for ruff and the official tools.",
+              text: "Print one line per finding, for every linter.",
             },
             {
               command: "rasp lint -D correctness -A no-unused-vars src",
-              text: "Run oxlint alone with its correctness rules denied and one rule allowed.",
+              text: "Turn oxlint's correctness rules into errors and allow one rule.",
             },
             {
               command: "rasp lint --select E,F,I app",
-              text: "Run ruff alone with a custom rule selection.",
+              text: "Lint a folder with your own choice of ruff rules.",
             },
             {
               command: "rasp lint --explain F401",
@@ -390,7 +389,7 @@ const guide: CommandGuide = {
             },
             {
               command: "rasp lint --exit-zero --output-format json > lint.json",
-              text: "Save the findings of ruff and the official tools as JSON without failing the step.",
+              text: "Save the findings of every linter as JSON without failing the step.",
             },
           ],
         },
@@ -400,7 +399,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp lint` replaces ruff and Flake8 for Python, oxlint and most ESLint setups for JavaScript and TypeScript, and ShellCheck, hadolint, actionlint, sqruff, SwiftLint, ktlint, clang-tidy, Checkstyle, PMD, tflint, buf lint, mago, RuboCop, lychee, `go vet`, `cargo clippy` and `dart analyze` as separate steps.",
-        "Parity is exact by construction. ruff 0.17.7 and oxlint 1.98.0 are compiled in with their own command line parsers, and CI compares `rasp lint` with the real ruff and oxlint binaries flag by flag: byte for byte in the formats that keep the tool's own output, and finding by finding, by rule, file, line and column, in rasp's formats. The official tools are the release binaries themselves, and CI checks that rasp reports the same findings at the same positions as each tool run on its own, on Linux, macOS and Windows.",
+        "Parity is exact by construction. ruff 0.17.7 and oxlint 1.98.0 are compiled in with their own command line parsers, and CI compares `rasp lint` with the real ruff and oxlint binaries flag by flag: byte for byte in the formats that keep the tool's own output, and finding by finding, by rule, file, line and column, in rasp's formats. The managed tools are the release binaries themselves, and CI checks that rasp reports the same findings at the same positions as each tool run on its own, on Linux, macOS and Windows.",
       ],
     },
     {

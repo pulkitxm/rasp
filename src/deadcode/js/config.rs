@@ -311,8 +311,9 @@ pub(crate) fn matches_name(patterns: &[String], name: &str) -> bool {
             .and_then(|p| p.rfind('/').map(|end| p.get(..end).unwrap_or("")))
             .map_or_else(
                 || {
-                    if pattern.contains('*') {
+                    if pattern.contains(['*', '+', '\\', '(', '|', '{', '^', '$']) {
                         compile(pattern).is_some_and(|r| r.is_match(name))
+                            || regex::Regex::new(pattern).is_ok_and(|r| r.is_match(name))
                     } else {
                         pattern == name
                     }
