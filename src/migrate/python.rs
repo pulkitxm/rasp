@@ -400,6 +400,21 @@ fn black_style(key: &str, raw: &Raw) -> Option<bool> {
     }
 }
 
+fn statements(raw: &Raw) -> Option<Vec<String>> {
+    let items: Vec<String> = match raw.text() {
+        Some(text) => text
+            .split([',', '\n'])
+            .map(|item| item.trim().to_owned())
+            .filter(|item| !item.is_empty())
+            .collect(),
+        None => raw.list()?,
+    };
+    items
+        .iter()
+        .all(|item| item.starts_with("import ") || item.starts_with("from "))
+        .then_some(items)
+}
+
 fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i64) -> Result<()> {
     let Some((name, settings, removal)) = isort_config(files)? else {
         return Ok(());
@@ -468,14 +483,14 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
                 Some(name) => writer.set(&mut source, section, "default-section", name.into()),
                 None => source.lost(shown, "not one of isort's standard sections"),
             },
-            "add-imports" => match raw.list() {
+            "add-imports" => match statements(&raw) {
                 Some(items) => writer.set(
                     &mut source,
                     section,
                     "required-imports",
                     toml_doc::strings(items),
                 ),
-                None => source.lost(shown, "not a list"),
+                None => source.lost(shown, "not a list of import statements"),
             },
             "reverse-relative" => match raw.flag() {
                 Some(true) => writer.set(

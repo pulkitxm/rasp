@@ -350,6 +350,28 @@ fn a_black_target_older_than_ruff_knows_becomes_the_oldest_one_it_knows() {
 }
 
 #[test]
+fn the_imports_that_isort_adds_stay_whole_statements() {
+    let repo = Repo::new(&[
+        (
+            "setup.cfg",
+            "[isort]\nprofile = black\nadd_imports = from __future__ import annotations, import os\n",
+        ),
+        (
+            "app.py",
+            "from __future__ import annotations\n\nimport os\n\nprint(os.name)\n",
+        ),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written = repo.read("ruff.toml");
+    assert!(
+        written
+            .contains("required-imports = [\"from __future__ import annotations\", \"import os\"]"),
+        "{written}"
+    );
+    drop(repo.rasp(&["lint", "app.py"]));
+}
+
+#[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[
         (".flake8", "[flake8]\nmax-line-length = 88\n"),
