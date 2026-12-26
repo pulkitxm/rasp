@@ -2060,7 +2060,7 @@ pub(crate) const WIDE: &[Case] = &[
         "a.kt",
         "unsorted_imports",
         "package a\n\n",
-        "import a.b§.C  // ktlint-disable no-wildcard-imports\n",
+        "import a.b§\n",
         "\nval a = 1\n",
     ),
     many(
