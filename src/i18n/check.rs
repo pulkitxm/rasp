@@ -860,6 +860,7 @@ pub(crate) fn run(
     scan_usage: bool,
 ) -> Result<Report> {
     let started = Instant::now();
+    rasp_write::start_workers(None)?;
     let i18n = &config.i18n;
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();

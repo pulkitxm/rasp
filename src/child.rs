@@ -283,7 +283,7 @@ pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn beside<T: Send + 'static>(
+pub(crate) fn beside<T: Send + 'static>(
     child: &mut ProcessTree,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> std::io::Result<JoinHandle<T>> {

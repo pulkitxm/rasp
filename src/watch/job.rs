@@ -66,7 +66,7 @@ impl Lint {
             let python = Arc::clone(runner.python);
             let cancelled = Arc::clone(&cancelled);
             let files = files.clone();
-            std::thread::spawn(move || {
+            let work = move || {
                 let runner = Runner {
                     root: &root,
                     named: &named,
@@ -75,13 +75,14 @@ impl Lint {
                     held: None,
                 };
                 drop(send.send(runner.report(Engine::Lint, Target::Files(&files), false)));
-            })
+            };
+            std::thread::Builder::new().spawn(work).ok()
         });
         Self {
             files,
             cancelled,
             answer,
-            thread,
+            thread: thread.flatten(),
         }
     }
 
@@ -212,16 +213,24 @@ impl Running {
             gives_way: Arc::clone(&gives_way),
             fixing: fixing.clone(),
         };
-        let thread = std::thread::spawn(move || {
-            let outcome = work.run(&send);
-            drop(send.send(Message::Done(outcome)));
-        });
+        let (give, given) = channel::<(Work, Sender<Message>)>();
+        let wait = move || {
+            if let Ok((work, send)) = given.recv() {
+                work.run_and_tell(&send);
+            }
+        };
+        let thread = std::thread::Builder::new().spawn(wait).ok();
+        if thread.is_none() {
+            work.run_and_tell(&send);
+        } else {
+            drop(give.send((work, send)));
+        }
         Self {
             job,
             cancelled,
             gives_way,
             fixing,
-            thread: Some(thread),
+            thread,
             touched: BTreeSet::new(),
         }
     }
@@ -264,17 +273,16 @@ fn side_by_side(
     lint: &BTreeSet<PathBuf>,
     runner: Runner<'_>,
 ) -> Option<Vec<Answer>> {
-    std::thread::scope(|scope| {
-        let check = (!check.is_empty())
-            .then(|| scope.spawn(|| runner.report(Engine::Check, Target::Files(check), false)));
-        let mut answers = Vec::new();
-        if !lint.is_empty() {
-            answers.push(runner.report(Engine::Lint, Target::Files(lint), false)?);
+    let run = |engine, files| runner.report(engine, Target::Files(files), false);
+    Some(match (check.is_empty(), lint.is_empty()) {
+        (true, true) => Vec::new(),
+        (true, false) => vec![run(Engine::Lint, lint)?],
+        (false, true) => vec![run(Engine::Check, check)?],
+        (false, false) => {
+            let other = || run(Engine::Check, check);
+            let (check, lint) = rasp_write::both(other, || run(Engine::Lint, lint));
+            vec![lint?, check.flatten()?]
         }
-        if let Some(check) = check {
-            answers.push(check.join().ok().flatten()?);
-        }
-        Some(answers)
     })
 }
 
@@ -379,6 +387,11 @@ impl Work {
         Ok(engine::listed(&self.root, entries, &self.configs))
     }
 
+    fn run_and_tell(self, send: &Sender<Message>) {
+        let outcome = self.run(send);
+        drop(send.send(Message::Done(outcome)));
+    }
+
     fn run(self, send: &Sender<Message>) -> Option<Outcome> {
         let started = Instant::now();
         let fixed = self.fix_later()?;
@@ -418,38 +431,33 @@ impl Work {
         let lints = self.runs(Engine::Lint) && files.iter().any(|file| depends::is_linted(file));
         let checks = self.job.whole == Some(Whole::Again) && self.runs(Engine::Check);
         let names = self.names(files);
-        std::thread::scope(|scope| {
-            let check = checks.then(|| {
-                scope.spawn(|| {
-                    self.runner()
-                        .report(Engine::Check, Target::Everything(&self.named), false)
-                })
+        let run = |engine| {
+            let everything = Target::Everything(&self.named);
+            self.runner().report(engine, everything, false)
+        };
+        let lint = || lints.then(|| run(Engine::Lint));
+        let check = || checks.then(|| run(Engine::Check));
+        let (check, (lint, unused)) = rasp_write::both(check, || {
+            rasp_write::both(lint, || self.deadcode(files, None))
+        });
+        let (mut answers, units) = unused?;
+        if let Some(lint) = lint? {
+            let mut lint = lint?;
+            lint.found.retain(|found| {
+                names.contains(&found.path)
+                    || !depends::is_script(Path::new(&found.path))
+                    || self.root.join(&found.path).is_symlink()
             });
-            let lint = lints.then(|| {
-                scope.spawn(|| {
-                    self.runner()
-                        .report(Engine::Lint, Target::Everything(&self.named), false)
-                })
-            });
-            let (mut answers, units) = self.deadcode(files, None)?;
-            if let Some(lint) = lint {
-                let mut lint = lint.join().ok().flatten()?;
-                lint.found.retain(|found| {
-                    names.contains(&found.path)
-                        || !depends::is_script(Path::new(&found.path))
-                        || self.root.join(&found.path).is_symlink()
-                });
-                answers.push(lint);
-            }
-            if let Some(check) = check {
-                answers.push(check.join().ok().flatten()?);
-            }
-            Some(Outcome {
-                what: "checked the whole project".to_owned(),
-                answers,
-                units,
-                ..Outcome::default()
-            })
+            answers.push(lint);
+        }
+        if let Some(check) = check? {
+            answers.push(check?);
+        }
+        Some(Outcome {
+            what: "checked the whole project".to_owned(),
+            answers,
+            units,
+            ..Outcome::default()
         })
     }
 
@@ -543,19 +551,18 @@ impl Work {
             }
         }
         let count = check.union(&lint).count();
-        let mut answers = std::thread::scope(|scope| {
-            let unused = scope.spawn(|| self.deadcode(files, Some(&self.job.delta)));
-            let runner = if depends::makes_a_lockfile(&lint) {
-                self.writer()
-            } else {
-                self.runner()
-            };
-            let mut answers = side_by_side(&check, &lint, runner)?;
-            let (unused, units) = unused.join().ok().flatten()?;
-            answers.extend(unused);
-            outcome.units = units;
-            Some(answers)
-        })?;
+        let runner = if depends::makes_a_lockfile(&lint) {
+            self.writer()
+        } else {
+            self.runner()
+        };
+        let unused = || self.deadcode(files, Some(&self.job.delta));
+        let found = || side_by_side(&check, &lint, runner);
+        let (unused, answers) = rasp_write::both(unused, found);
+        let mut answers = answers?;
+        let (unused, units) = unused.flatten()?;
+        answers.extend(unused);
+        outcome.units = units;
         for answer in &mut answers {
             if answer.source.engine == Engine::Lint {
                 answer

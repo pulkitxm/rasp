@@ -1315,7 +1315,11 @@ pub(crate) fn execute(
                     if matches!(next, Next::Start) {
                         let node = graph.nodes.get(index).context("missing task")?;
                         work.before(node.spec.source.as_deref(), &mut out)?;
-                        let _worker = scope.spawn(worker(index, node, &ctx, sender.clone()));
+                        let work = || worker(index, node, &ctx, sender.clone());
+                        let started = std::thread::Builder::new().spawn_scoped(scope, work());
+                        if started.is_err() {
+                            work()();
+                        }
                     }
                 }
             }

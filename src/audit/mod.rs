@@ -234,6 +234,7 @@ pub(crate) struct WebArgs {
 }
 
 pub(crate) fn command(command: AuditCommand) -> Result<ExitCode> {
+    rasp_write::start_workers(None)?;
     match command {
         AuditCommand::Web(args) => web(&args),
         AuditCommand::Merge(args) => merged(&args),

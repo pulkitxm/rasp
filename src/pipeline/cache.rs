@@ -246,6 +246,7 @@ pub(crate) fn hash_inputs(
         .filter(|(relative, _)| include.matches(relative))
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
         .collect();
+    rasp_write::start_workers(None)?;
     let digests: Vec<(String, String)> = files
         .par_iter()
         .filter_map(|(relative, path)| match digest(path) {

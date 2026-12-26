@@ -706,6 +706,7 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
         rules,
         show_values: args.show_values,
     };
+    rasp_write::start_workers(None)?;
     let results: Vec<(bool, Vec<Diagnostic>)> = files
         .par_iter()
         .map(|path| {

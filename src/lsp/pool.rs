@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fmt;
-use std::io::{Read, Write as _};
+use std::io::{self, Read, Write as _};
 use std::process::Stdio;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -68,12 +68,12 @@ impl<R> fmt::Debug for Pool<R> {
 }
 
 impl<R: Send + 'static> Pool<R> {
-    pub(super) fn new(done: Sender<R>) -> Self {
+    pub(super) fn new(done: Sender<R>) -> io::Result<Self> {
         let (orders, waiting) = unbounded();
-        Self {
-            orders,
-            attendant: thread::spawn(move || attend(&waiting, done)),
-        }
+        let attendant = thread::Builder::new()
+            .spawn(move || attend(&waiting, done))
+            .map_err(refused)?;
+        Ok(Self { orders, attendant })
     }
 
     pub(super) fn close(self) {
@@ -132,6 +132,10 @@ struct Desk<R> {
     running_external: usize,
     most: usize,
     pause: Duration,
+}
+
+fn refused(error: io::Error) -> io::Error {
+    io::Error::other(format!("cannot start a thread that checks files: {error}"))
 }
 
 const KINDS: [Kind; 3] = [Kind::Check, Kind::Lint, Kind::Spell];
@@ -214,13 +218,13 @@ impl<R: Send + 'static> Desk<R> {
         }
     }
 
-    fn take(&mut self, order: Order<R>) {
+    fn take(&mut self, mut order: Order<R>) {
         let gone = order.cancelled.try_recv();
         if gone.is_err_and(|error| error == TryRecvError::Disconnected) {
             drop(self.done.send((order.digest)(Ended::Cancelled)));
             return;
         }
-        let input = match order.input {
+        let input = match std::mem::replace(&mut order.input, Ok(Vec::new())) {
             Ok(input) => input,
             Err(reason) => {
                 drop(self.done.send((order.digest)(Ended::Failed(reason))));
@@ -232,21 +236,35 @@ impl<R: Send + 'static> Desk<R> {
             Work::Format(..) => None,
         };
         let child = spare.map_or_else(|| start(&order.work), Ok);
+        let mut child = match child {
+            Ok(child) => child,
+            Err(error) => {
+                let ended = Ended::Failed(format!("cannot start rasp: {error}"));
+                drop(self.done.send((order.digest)(ended)));
+                return;
+            }
+        };
+        self.pause = REFILL_AFTER;
         let done = self.done.clone();
         let freed = self.freed.clone();
-        if child.is_ok() {
-            self.pause = REFILL_AFTER;
+        let (give, given) = bounded::<(ProcessTree, Order<R>)>(1);
+        let work = move || {
+            let Ok((child, order)) = given.recv() else {
+                return;
+            };
+            let ended = follow(child, input, order.limit, &order.cancelled);
+            drop(done.send((order.digest)(ended)));
+            _ = freed.send(order.external);
+        };
+        if let Err(error) = thread::Builder::new().spawn(work) {
+            child.kill();
+            let ended = Ended::Failed(refused(error).to_string());
+            drop(self.done.send((order.digest)(ended)));
+            return;
         }
         self.running += 1;
         self.running_external += usize::from(order.external);
-        drop(thread::spawn(move || {
-            let ended = child.map_or_else(
-                |error| Ended::Failed(format!("cannot start rasp: {error}")),
-                |child| follow(child, input, order.limit, &order.cancelled),
-            );
-            drop(done.send((order.digest)(ended)));
-            _ = freed.send(order.external);
-        }));
+        drop(give.send((child, order)));
     }
 }
 
@@ -254,7 +272,7 @@ fn alive(mut child: ProcessTree) -> Option<ProcessTree> {
     matches!(child.try_wait(), Ok(None)).then_some(child)
 }
 
-fn start(work: &Work) -> std::io::Result<ProcessTree> {
+fn start(work: &Work) -> io::Result<ProcessTree> {
     let mut command = crate::child::rasp()?;
     match work {
         Work::Worker(kind) => {
@@ -284,16 +302,32 @@ const fn limit(is_external: bool) -> Duration {
     if is_external { EXTERNAL_LIMIT } else { LIMIT }
 }
 
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> io::Result<Receiver<Vec<u8>>> {
     let (send, receive) = bounded(1);
-    drop(thread::spawn(move || {
+    let work = move || {
         let mut bytes = Vec::new();
         if let Some(mut pipe) = pipe {
             drop(pipe.read_to_end(&mut bytes));
         }
         drop(send.send(bytes));
-    }));
-    receive
+    };
+    drop(thread::Builder::new().spawn(work)?);
+    Ok(receive)
+}
+
+type Heard = (Receiver<Vec<u8>>, Receiver<Vec<u8>>);
+
+fn talk(child: &mut ProcessTree, input: Vec<u8>) -> io::Result<Heard> {
+    let stdin = child.take_stdin();
+    let stdout = drain(child.take_stdout())?;
+    let stderr = drain(child.take_stderr())?;
+    let work = move || {
+        if let Some(mut stdin) = stdin {
+            drop(stdin.write_all(&input));
+        }
+    };
+    drop(thread::Builder::new().spawn(work)?);
+    Ok((stdout, stderr))
 }
 
 fn follow(
@@ -302,14 +336,13 @@ fn follow(
     limit: Duration,
     cancelled: &Receiver<()>,
 ) -> Ended {
-    let stdin = child.take_stdin();
-    let stdout = drain(child.take_stdout());
-    let stderr = drain(child.take_stderr());
-    drop(thread::spawn(move || {
-        if let Some(mut stdin) = stdin {
-            drop(stdin.write_all(&input));
+    let (stdout, stderr) = match talk(&mut child, input) {
+        Ok(heard) => heard,
+        Err(error) => {
+            child.kill();
+            return Ended::Failed(refused(error).to_string());
         }
-    }));
+    };
     let limit = after(limit);
     let stopped = |mut child: ProcessTree| {
         drop(crate::child::end(&mut child));

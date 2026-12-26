@@ -218,6 +218,7 @@ pub(crate) fn context(config_path: Option<&Path>) -> Result<Context> {
 }
 
 pub(crate) fn command(command: I18nCommand) -> Result<ExitCode> {
+    rasp_write::start_workers(None)?;
     match command {
         I18nCommand::Check(args) => run_check(&args),
         I18nCommand::Extract(args) => run_extract(&args),

@@ -327,29 +327,25 @@ fn walk(root: &Path, excluded: &globset::GlobSet) -> Vec<(PathBuf, String)> {
                 && SKIPPED_DIRS.contains(&name.as_ref()))
         });
     let found = std::sync::Mutex::new(Vec::new());
-    builder.build_parallel().run(|| {
-        let found = &found;
-        Box::new(move |entry| {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    crate::skipped::walk_error(&error);
-                    return ignore::WalkState::Continue;
-                }
-            };
-            if entry.file_type().is_some_and(|t| !t.is_dir())
-                && entry.file_name() != super::split::ORDER_FILE
-            {
-                let path = entry.into_path();
-                if let Some(rel) = path.strip_prefix(root).ok().map(normalize)
-                    && !excluded.is_match(&rel)
-                    && let Ok(mut found) = found.lock()
-                {
-                    found.push((path, rel));
-                }
+    crate::survey::walk_each(&builder, |entry| {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                crate::skipped::walk_error(&error);
+                return;
             }
-            ignore::WalkState::Continue
-        })
+        };
+        if entry.file_type().is_some_and(|t| !t.is_dir())
+            && entry.file_name() != super::split::ORDER_FILE
+        {
+            let path = entry.into_path();
+            if let Some(rel) = path.strip_prefix(root).ok().map(normalize)
+                && !excluded.is_match(&rel)
+                && let Ok(mut found) = found.lock()
+            {
+                found.push((path, rel));
+            }
+        }
     });
     let mut out = found.into_inner().unwrap_or_default();
     out.sort_by(|a, b| a.1.cmp(&b.1));

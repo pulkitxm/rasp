@@ -13,10 +13,10 @@ pub(super) struct Wires {
     written: Receiver<io::Result<()>>,
 }
 
-pub(super) fn connect() -> (Connection, Wires) {
+pub(super) fn connect() -> io::Result<(Connection, Wires)> {
     let (arrived, receiver) = bounded(0);
     let (sender, leaving) = unbounded::<Message>();
-    let reader = thread::spawn(move || {
+    let read = move || {
         let mut input = io::stdin().lock();
         while let Some(message) = next(&mut input)? {
             let is_last = matches!(&message, Message::Notification(note) if note.method == "exit");
@@ -25,16 +25,24 @@ pub(super) fn connect() -> (Connection, Wires) {
             }
         }
         Ok(())
-    });
+    };
     let (ended, written) = bounded(1);
-    drop(thread::spawn(move || {
+    let write = move || {
         let mut output = BufWriter::new(io::stdout());
         let result = leaving
             .into_iter()
             .try_for_each(|message| message.write(&mut output));
         drop(ended.send(result));
-    }));
-    (Connection { sender, receiver }, Wires { reader, written })
+    };
+    drop(thread::Builder::new().spawn(write).map_err(refused)?);
+    let reader = thread::Builder::new().spawn(read).map_err(refused)?;
+    Ok((Connection { sender, receiver }, Wires { reader, written }))
+}
+
+fn refused(error: io::Error) -> io::Error {
+    io::Error::other(format!(
+        "cannot start the threads that talk to the editor: {error}"
+    ))
 }
 
 impl Wires {

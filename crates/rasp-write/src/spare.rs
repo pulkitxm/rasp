@@ -23,3 +23,14 @@ pub fn can_start(threads: usize) -> io::Result<()> {
         started
     })
 }
+
+pub fn both<A: Send, B>(other: impl Fn() -> A + Sync, own: impl FnOnce() -> B) -> (Option<A>, B) {
+    scope(|scope| {
+        let Ok(started) = Builder::new().spawn_scoped(scope, &other) else {
+            let own = own();
+            return (Some(other()), own);
+        };
+        let own = own();
+        (started.join().ok(), own)
+    })
+}

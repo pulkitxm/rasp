@@ -532,10 +532,14 @@ fn tell(text: String) {
         return;
     }
     let (told, wait) = std::sync::mpsc::channel();
-    drop(std::thread::spawn(move || {
-        progress(&text);
+    let shown = text.clone();
+    let tell = move || {
+        progress(&shown);
         _ = told.send(());
-    }));
+    };
+    if std::thread::Builder::new().spawn(tell).is_err() {
+        progress(&text);
+    }
     _ = wait.recv_timeout(Duration::from_secs(1));
 }
 
