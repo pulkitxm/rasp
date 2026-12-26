@@ -413,13 +413,6 @@ issue = 964
 reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
 
 [[known]]
-repo = "justjavac/wechat-miniapp-radar"
-class = "non-idempotent"
-command = "fmt"
-issue = 964
-reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
-
-[[known]]
 repo = "codicocodes/dotfyle"
 class = "exit 1"
 command = "fmt"
@@ -430,13 +423,6 @@ reason = "rasp fmt names the database migrations that it must leave alone, and e
 repo = "codicocodes/dotfyle"
 class = "exit 1"
 command = "fmt --check (after fmt)"
-issue = 964
-reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
-
-[[known]]
-repo = "codicocodes/dotfyle"
-class = "non-idempotent"
-command = "fmt"
 issue = 964
 reason = "rasp fmt names the database migrations that it must leave alone, and ends with exit code 1 since 0.1.7, because they would change. 0.1.6 rewrote them"
 

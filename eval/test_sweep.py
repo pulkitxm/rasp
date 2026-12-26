@@ -444,6 +444,19 @@ class PeakMemoryTest(unittest.TestCase):
             self.assertEqual(sweep.peak_rss_mb(str(report), None), (None, "time"))
 
 
+class IdempotenceTest(unittest.TestCase):
+    def test_a_second_run_that_rewrites_a_file_is_not_idempotent(self):
+        self.assertFalse(sweep.is_idempotent(["a.kt"], 0, 0))
+        self.assertFalse(sweep.is_idempotent(["a.kt"], 1, 1))
+
+    def test_a_check_that_fails_after_a_fmt_that_passed_is_not_idempotent(self):
+        self.assertFalse(sweep.is_idempotent([], 0, 1))
+
+    def test_files_that_rasp_leaves_alone_do_not_change_on_a_second_run(self):
+        self.assertTrue(sweep.is_idempotent([], 1, 1))
+        self.assertTrue(sweep.is_idempotent([], 0, 0))
+
+
 class MissingTest(unittest.TestCase):
     def test_a_benchmarked_repo_without_a_sweep_is_a_failure(self):
         with tempfile.TemporaryDirectory() as root:

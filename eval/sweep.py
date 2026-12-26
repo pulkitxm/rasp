@@ -854,6 +854,10 @@ def stability(path, rasp, env, track):
     return commands, findings
 
 
+def is_idempotent(rewritten, exit_of_fmt, exit_of_check):
+    return not rewritten and (exit_of_check != 1 or exit_of_fmt == 1)
+
+
 def idempotence(path, rasp, env, track, commands):
     skipped = {
         "files": None,
@@ -896,7 +900,9 @@ def idempotence(path, rasp, env, track, commands):
         "rewritten": len(rewritten),
         "second_run_rewrote": unstable[:50],
         "check_after_fmt_exit": check["exit"],
-        "idempotent": not unstable and check["exit"] != 1,
+        "idempotent": is_idempotent(
+            unstable, runs["fmt (second run)"]["exit"], check["exit"]
+        ),
     }
 
 
