@@ -1654,3 +1654,25 @@ fn the_python_files_of_a_root_true_package_follow_its_own_excludes() {
         }
     }
 }
+
+#[test]
+fn a_broken_config_in_an_excluded_folder_is_not_read_from_a_folder_beside_it() {
+    let repo = Repo::new(&[
+        ("rasp.toml", "[files]\nexclude = [\"fixtures/**\"]\n"),
+        ("fixtures/bad/rasp.toml", "bogus = 1\n"),
+        ("fixtures/bad/a.ts", "export const a = 1;\n"),
+        ("fixtures/bad/a.py", "x = 1\n"),
+        ("web/rasp.toml", ""),
+        ("web/b.ts", "export const b = 1;\n"),
+    ]);
+    for args in [
+        &["check", "../fixtures/bad"][..],
+        &["check", "../fixtures"],
+        &["fmt", "--check", "../fixtures/bad"],
+        &["check"],
+    ] {
+        let run = repo.rasp("web", args);
+        assert!(!run.both().contains("bogus"), "{args:?}: {}", run.both());
+        assert_eq!(run.code, Some(0), "{args:?}: {}", run.both());
+    }
+}

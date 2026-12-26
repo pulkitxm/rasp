@@ -692,7 +692,7 @@ impl Tree {
 
     fn skips(&self, dir: &Path, above: Option<&Home>) -> bool {
         const ANY_FILE: &str = "_";
-        self.inside(dir) && above.is_some_and(|home| home.excludes(&dir.join(ANY_FILE)))
+        !self.root.starts_with(dir) && above.is_some_and(|home| home.excludes(&dir.join(ANY_FILE)))
     }
 
     fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
