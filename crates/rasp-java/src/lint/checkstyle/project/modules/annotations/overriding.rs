@@ -36,7 +36,8 @@ fn has_parents(source: &Source<'_, '_>, method: Ref) -> bool {
 
 fn doc<'s>(source: &Source<'_, 's>, method: Ref) -> Option<&'s str> {
     let modifiers = source.child(method, Kind::Modifiers)?;
-    let first = match source.first(modifiers) {
+    let marked = source.child(modifiers, Kind::Annotation);
+    let first = match marked.or_else(|| source.first(modifiers)) {
         Some(modifier) => modifier,
         None => source
             .child(method, Kind::Type)
