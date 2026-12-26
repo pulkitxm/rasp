@@ -65,7 +65,12 @@ pub(super) fn until_settled<State>(
         settled.texts.retain(|path, _| !untouched.holds(path));
         settled.later.extend(untouched.later);
         let now = read(state, &settled.left);
-        settled.left.clear();
+        for path in std::mem::take(&mut settled.left) {
+            if !now.contains_key(&path) {
+                _ = settled.texts.remove(&path);
+                _ = settled.later.insert(path);
+            }
+        }
         for (path, text) in now {
             settled.rounds.entry(path.clone()).or_default().push(text);
             let before = settled.texts.insert(path.clone(), text);
@@ -314,6 +319,41 @@ mod tests {
             saves.to_string()
         };
         assert_eq!(tries(&mut own, &file, busy).len(), 12);
+    }
+
+    fn settle_once(own: &mut Own, file: &File, run: impl FnMut() -> Untouched) -> Unsettled {
+        let mut run = run;
+        let files = BTreeSet::from([file.path.clone()]);
+        let settled = until_settled(
+            &mut (),
+            &files,
+            |(), files| texts(files),
+            |(), _| Some(run()),
+        );
+        own.settle(settled.unwrap());
+        own.take_unsettled()
+    }
+
+    fn is_own(own: &Own, file: &File) -> bool {
+        own.holds(
+            &file.path,
+            Some(crate::cache::content(file.read().as_bytes())),
+        )
+    }
+
+    #[test]
+    fn a_file_that_is_away_after_its_fix_is_looked_at_again() {
+        let file = File::new();
+        let mut own = Own::default();
+        file.save("a ");
+        let away = file.path.with_extension("away");
+        let unsettled = settle_once(&mut own, &file, || {
+            std::fs::rename(&file.path, &away).unwrap();
+            Untouched::default()
+        });
+        std::fs::rename(&away, &file.path).unwrap();
+        assert!(unsettled.later.contains(&file.path));
+        assert!(!is_own(&own, &file));
     }
 
     #[test]
