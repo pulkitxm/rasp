@@ -1713,3 +1713,48 @@ fn a_configured_locale_without_a_file_is_named() {
     assert!(!named(&app, "source = \"fr\"\nlocales = [\"fr\", \"de\"]"));
     assert!(named(&app, "source = \"en\"\nlocales = [\"fr\", \"de\"]"));
 }
+
+#[test]
+fn a_key_that_leads_out_of_the_folder_is_not_split() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    let outside = dir.path().canonicalize().unwrap().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    let full = format!("{}/new", outside.to_str().unwrap().replace('\\', "/"));
+    write(
+        &project,
+        "rasp.toml",
+        "[i18n]\nsource = \"en\"\nkey-separator = \"|\"\n",
+    );
+    for key in [
+        full.as_str(),
+        "../../../outside/new",
+        "a/../../../../outside/new",
+    ] {
+        let catalog = serde_json::json!({ "home": { "x": "1" }, key: { "y": "2" } });
+        write(&project, "messages/en.json", &catalog.to_string());
+        for args in [
+            &["i18n", "split", "messages/en.json"][..],
+            &["i18n", "split", "messages/en.json", "--dry-run"],
+        ] {
+            let out = rasp(&project, args);
+            let said = text(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{key} {said}");
+            assert!(said.contains("cannot be a file in"), "{key} {said}");
+            assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "{key}");
+            assert!(!project.join("messages/en/home.json").exists(), "{key}");
+        }
+    }
+}
+
+#[test]
+fn a_split_counts_the_keys_of_each_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "rasp.toml", "[i18n]\nsource = \"en\"\n");
+    let catalog = r#"{ "a/c": { "x": "1" }, "b/c": { "x": "1", "y": "2", "z": "3" } }"#;
+    write(d, "messages/en.json", catalog);
+    let out = code(d, &["i18n", "split", "messages/en.json"], 0);
+    assert!(out.contains("a/c.json  1 key\n"), "{out}");
+    assert!(out.contains("b/c.json  3 keys\n"), "{out}");
+}

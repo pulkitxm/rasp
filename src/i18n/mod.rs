@@ -723,7 +723,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
                 ),
             }
         };
-        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir);
+        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir)?;
         writeln!(
             out,
             "{}",
@@ -732,14 +732,9 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
             ))
         )?;
         for path in plan.outputs.keys() {
-            let name = path
-                .file_stem()
-                .map_or_default(|s| s.to_string_lossy().into_owned());
-            let count = plan
-                .counts
-                .iter()
-                .find(|(n, _)| n.rsplit('/').next() == Some(name.as_str()))
-                .map_or(0, |(_, c)| *c);
+            let file = discover::normalize(path.strip_prefix(&plan.dir).unwrap_or(path));
+            let name = file.strip_suffix(".json").unwrap_or(&file);
+            let count = plan.counts.get(name).copied().unwrap_or(0);
             writeln!(
                 out,
                 "  {}  {}",
