@@ -3,7 +3,21 @@ use std::process::{Command, Stdio};
 
 const LEVELS: usize = 100_000;
 const SOUND: &str = "debugger;\n";
-const CHAINS: [&str; 6] = ["- ", "a+", "a??", "a?b:", "a=>", "a=b[c]="];
+const CHAINS: [&str; 12] = [
+    "- ",
+    "a+",
+    "a??",
+    "a?b:",
+    "a=>",
+    "a=b[c]=",
+    "(a,b)=>",
+    "a[b,c]=",
+    "a(b,c)**",
+    "a(b,c)==",
+    "a/*,*/*",
+    "a/*;*/ in ",
+];
+const HEADS: [&str; 5] = ["for(;;)", "while(a,b)", "if(a,b)", "with(a,b)", "a:for(;;)"];
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -61,6 +75,10 @@ fn a_deep_script_does_not_end_the_check_of_the_others() {
         ("deep.vue", "<script>f("),
         ("deep.js", "a+\n"),
         ("deep.js", "a??"),
+        ("deep.js", "for(;;)"),
+        ("deep.js", "a(b,c)**"),
+        ("deep.js", "a/*,*/*"),
+        ("deep.js", "a=="),
     ] {
         let deep = open.repeat(LEVELS);
         let (_dir, root) = project(&[(name, &deep), ("sound.js", SOUND)]);
@@ -103,6 +121,7 @@ fn deep_configs_and_scripts_do_not_crash_deadcode() {
     }
     cases.extend(["a.js", "vite.config.js"].map(|name| (name, "(".repeat(LEVELS))));
     cases.extend(CHAINS.map(|chain| ("a.js", format!("b={}c\n", chain.repeat(LEVELS)))));
+    cases.extend(HEADS.map(|head| ("a.js", format!("{}c\n", head.repeat(LEVELS)))));
     for (name, text) in &cases {
         let mut files = vec![("package.json", manifest), (*name, text.as_str())];
         if *name != "a.js" {
@@ -158,11 +177,15 @@ fn deep_settings_are_named_when_they_cannot_be_read() {
 #[cfg(feature = "js")]
 #[test]
 fn a_deep_script_does_not_crash_the_check_of_messages() {
-    for deep in std::iter::once("(").chain(CHAINS) {
+    let chains = std::iter::once("(").chain(CHAINS).map(|deep| ("b=", deep));
+    for (start, deep) in chains.chain(HEADS.map(|head| ("", head))) {
         let (_dir, root) = project(&[
             ("package.json", r#"{"dependencies":{"i18next":"1"}}"#),
             ("locales/en.json", r#"{"a":"b"}"#),
-            ("src/deep.tsx", &format!("b={}c\n", deep.repeat(LEVELS))),
+            (
+                "src/deep.tsx",
+                &format!("{start}{}c\n", deep.repeat(LEVELS)),
+            ),
             ("src/a.tsx", "t('a');\n"),
         ]);
         for command in ["check", "extract"] {

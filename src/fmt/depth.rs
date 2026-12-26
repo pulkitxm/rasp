@@ -44,9 +44,11 @@ fn levels(limit: usize, text: &str, jsx: bool) -> usize {
 #[cfg(feature = "js")]
 fn most_levels(bytes: &[u8]) -> usize {
     const TWO_LEVELS: [u8; 2] = *b"([";
-    const ONE_LEVEL: [u8; 11] = *b"{`?=.<+-!~:";
-    const STARTS_OF_KEYWORDS: [[u8; 2]; 7] =
-        [*b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do"];
+    const ONE_LEVEL: [u8; 18] = *b"{`?=.<+-!~:*/%^&|>";
+    const STARTS_OF_KEYWORDS: [[u8; 2]; 13] = [
+        *b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do", *b"in", *b"as", *b"sa", *b"ex",
+        *b"of", *b"cl",
+    ];
     let of_byte = |byte: u8| {
         let two = TWO_LEVELS.map(|one| u8::from(byte == one) * 2);
         let one = ONE_LEVEL.map(|one| u8::from(byte == one));
@@ -78,21 +80,20 @@ fn most_levels(bytes: &[u8]) -> usize {
 #[cfg(feature = "js")]
 pub(crate) fn is_chain_longer_than(most: usize, text: &str) -> bool {
     let is_deeper = |jsx| levels(most, text, jsx) > most;
-    text.len() > most && looks_deep(text) && [true, false].into_iter().all(is_deeper)
+    text.len() > most
+        && most_levels(text.as_bytes()) > most
+        && [true, false].into_iter().all(is_deeper)
 }
 
 #[cfg(feature = "js")]
 pub(crate) fn is_script_too_deep(path: &std::path::Path, text: &str) -> bool {
-    if !looks_deep(text) {
-        return false;
-    }
     let syntax = match super::extension(&path.to_string_lossy()).as_str() {
         "vue" | "svelte" => Syntax::Markup { expressions: true },
         "astro" => Syntax::Astro,
         "ts" | "mts" | "cts" => Syntax::Script { jsx: false },
         _ => Syntax::Script { jsx: true },
     };
-    is_too_deep(text, syntax) || is_chain_longer_than(LONGEST_CHAIN, text)
+    looks_deep(text) && is_too_deep(text, syntax) || is_chain_longer_than(LONGEST_CHAIN, text)
 }
 
 #[cfg(feature = "js")]
@@ -115,7 +116,10 @@ fn looks_deep(text: &str) -> bool {
 #[cfg(feature = "js")]
 pub(crate) fn needs_room(text: &str) -> bool {
     let bytes = text.as_bytes();
-    nests_deeply(bytes) || links_many(bytes) || has_stretch(bytes, |_| true)
+    nests_deeply(bytes)
+        || links_many(bytes)
+        || has_stretch(bytes, |_| true)
+        || bytes.len() > SHORT_CHAIN && most_levels(bytes) > SHORT_CHAIN
 }
 
 #[cfg(feature = "js")]
@@ -1273,6 +1277,13 @@ const fn is_operator_keyword(word: &[u8]) -> bool {
     )
 }
 
+const fn joins_operands(word: &[u8]) -> bool {
+    matches!(
+        word,
+        b"in" | b"of" | b"instanceof" | b"extends" | b"satisfies" | b"as"
+    )
+}
+
 const fn is_head_keyword(word: &[u8]) -> bool {
     matches!(word, b"for" | b"while" | b"if" | b"with")
 }
@@ -1564,11 +1575,19 @@ impl<'b> Script<'b> {
         } else if self.expect_operand && is_unary_keyword(word) {
             self.bump(UNARY);
             self.operator();
+        } else if self.expect_operand && word == b"class" {
+            self.bump(ARROW);
+            self.operand();
         } else if is_operator_keyword(word) {
             if word == b"case" || word == b"default" {
                 self.clear(&[LABEL]);
             }
-            self.binary();
+            if joins_operands(word) {
+                self.binary();
+            } else {
+                self.end_operand_chain();
+                self.operator();
+            }
         } else {
             self.operand();
         }
@@ -1711,8 +1730,7 @@ impl<'b> Script<'b> {
             }
             b'=' if next == Some(b'=') => {
                 self.index += 2;
-                self.end_operand_chain();
-                self.operator();
+                self.binary();
             }
             b'=' => {
                 self.index += 1;
@@ -1762,7 +1780,12 @@ impl<'b> Script<'b> {
                     self.binary();
                     self.expect_operand = false;
                 }
-                self.binary();
+                if byte == b'\\' {
+                    self.end_operand_chain();
+                    self.operator();
+                } else {
+                    self.binary();
+                }
             }
         }
     }
@@ -1823,8 +1846,7 @@ impl<'b> Script<'b> {
         }
         if matches!(next, Some(b'<' | b'=')) || self.expect_operand {
             self.index += 1;
-            self.end_operand_chain();
-            self.operator();
+            self.binary();
             return;
         }
         self.index += 1;
@@ -1842,8 +1864,7 @@ impl<'b> Script<'b> {
         self.index += run;
         if self.peek(0) == Some(b'=') {
             self.index += 1;
-            self.end_operand_chain();
-            self.operator();
+            self.binary();
             return;
         }
         let open = match self.frames.last() {
