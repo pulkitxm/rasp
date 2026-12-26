@@ -71,6 +71,18 @@ fn shown(text: &str) -> String {
 }
 
 fn difference(source: &str, before: Option<Token<'_>>, after: Option<Token<'_>>) -> Difference {
+    if let (Some(old), Some(new)) = (before, after)
+        && let mut lines = old.text.split('\n').zip(new.text.split('\n')).enumerate()
+        && let Some((above, (old_line, new_line))) = lines.find(|(_, (old, new))| old != new)
+        && above > 0
+    {
+        let head = source.get(..old.start).unwrap_or_default();
+        return Difference {
+            line: head.matches('\n').count() + above + 1,
+            before: Some(shown(old_line)),
+            after: Some(shown(new_line)),
+        };
+    }
     let place = before.map_or(source.len(), |token| token.start);
     let head = source.as_bytes().get(..place).unwrap_or_default();
     Difference {
