@@ -76,13 +76,6 @@ impl Registry for Cops {
     }
 }
 
-pub(crate) fn is_extension_cop(name: &str) -> bool {
-    EXTENSIONS
-        .iter()
-        .flat_map(|extension| extension.cops)
-        .any(|cop| cop.name == name)
-}
-
 fn loaded(gems: &[String]) -> impl Iterator<Item = &'static CopDef> {
     EXTENSIONS
         .iter()
