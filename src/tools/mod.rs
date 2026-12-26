@@ -2002,9 +2002,9 @@ fn lenient_ruby(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<BTreeSet<
     Ok(lenient)
 }
 
-fn drop_fixes_of_rules_that_are_off(found: &mut [Found], is_on: impl Fn(&Found) -> bool) {
+fn keep_locals_of_a_rule_that_is_off(found: &mut [Found], is_on: impl Fn(&Found) -> bool) {
     for item in found {
-        if !item.fixes.is_empty() && !is_on(item) {
+        if !item.fixes.is_empty() && item.rule.starts_with("tflint/") && !is_on(item) {
             item.fixes.clear();
         }
     }
@@ -2073,7 +2073,7 @@ pub(crate) fn lint(
     let mut collected = collect(root, &lintable, options, jobs);
     keep_found(root, &mut collected.found, fix, &lenient_ruby);
     if fix {
-        drop_fixes_of_rules_that_are_off(&mut collected.found, is_on);
+        keep_locals_of_a_rule_that_is_off(&mut collected.found, is_on);
         write_fixes(
             root,
             &mut collected.found,
