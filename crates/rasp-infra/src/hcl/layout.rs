@@ -1,9 +1,13 @@
 use std::borrow::Cow;
 
-use unicode_segmentation::UnicodeSegmentation as _;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::lexer::Kind;
 use crate::limit;
+
+const INDENT: usize = 2;
+const MOST_PADDING: usize = 64_000_000;
+const PADDING_PER_BYTE: usize = 8;
 
 #[derive(Debug, Clone)]
 pub(super) struct Piece<'a> {
@@ -11,254 +15,256 @@ pub(super) struct Piece<'a> {
     pub(super) text: Cow<'a, str>,
 }
 
-struct Line<'p, 'a> {
-    pieces: &'p [Piece<'a>],
-    newline: &'p str,
-    indent: usize,
-    assign: Option<usize>,
-    comment: Option<usize>,
-    pad_assign: usize,
-    pad_comment: usize,
+struct Word<'p> {
+    kind: Kind,
+    text: &'p str,
+    width: usize,
+    gap: usize,
 }
 
-const MAX_OUTPUT: usize = 1 << 26;
+type Finder = fn(&[Word<'_>]) -> Option<usize>;
 
 pub(super) fn layout(pieces: &[Piece<'_>]) -> Option<String> {
-    let mut lines = split(pieces);
-    mark_cells(&mut lines);
-    indent(&mut lines);
-    align(&mut lines);
-    let size: usize = pieces.iter().map(|piece| piece.text.len() + 1).sum();
-    let padding: usize = lines
-        .iter()
-        .map(|line| line.pad_assign + line.pad_comment)
-        .sum();
-    if padding > MAX_OUTPUT.max(size) {
-        return None;
+    let mut words = space(pieces);
+    let size: usize = words.iter().map(|word| word.text.len()).sum();
+    let mut padding = MOST_PADDING.max(size.saturating_mul(PADDING_PER_BYTE));
+    indent(&mut words, &mut padding)?;
+    for finder in [assignment as Finder, trailing_comment] {
+        align(&mut words, finder, &mut padding)?;
     }
+    Some(write(&words))
+}
+
+fn write(words: &[Word<'_>]) -> String {
+    let size = words.iter().map(|word| word.gap + word.text.len()).sum();
     let mut output = String::with_capacity(size);
-    for line in &lines {
+    for word in words {
         if limit::step() {
             break;
         }
-        if !line.pieces.is_empty() {
-            push_spaces(&mut output, line.indent * 2);
-        }
-        for (index, piece) in line.pieces.iter().enumerate() {
-            if space_at(line.pieces, index) {
-                output.push(' ');
-            }
-            if line.assign == Some(index) {
-                push_spaces(&mut output, line.pad_assign);
-            }
-            if line.comment == Some(index) {
-                push_spaces(&mut output, line.pad_comment);
-            }
-            output.push_str(&piece.text);
-        }
-        output.push_str(line.newline);
+        output.extend(std::iter::repeat_n(' ', word.gap));
+        output.push_str(word.text);
     }
-    Some(output)
+    output
 }
 
-fn push_spaces(output: &mut String, count: usize) {
-    output.extend(std::iter::repeat_n(' ', count));
-}
-
-fn split<'p, 'a>(pieces: &'p [Piece<'a>]) -> Vec<Line<'p, 'a>> {
-    pieces
-        .split_inclusive(|piece| piece.kind == Kind::Newline)
-        .map(|line| {
-            let (content, newline) = match line {
-                [content @ .., last] if last.kind == Kind::Newline => (content, last.text.as_ref()),
-                _ => (line, ""),
-            };
-            Line {
-                pieces: content,
-                newline,
-                indent: 0,
-                assign: None,
-                comment: None,
-                pad_assign: 0,
-                pad_comment: 0,
-            }
-        })
-        .collect()
-}
-
-fn nesting(pieces: &[Piece<'_>]) -> (usize, usize) {
-    let opened = pieces.iter().filter(|piece| piece.kind.opens()).count();
-    let closed = pieces.iter().filter(|piece| piece.kind.closes()).count();
-    (opened, closed)
-}
-
-fn mark_cells(lines: &mut [Line<'_, '_>]) {
-    for line in lines.iter_mut() {
-        line.comment = line
-            .pieces
-            .iter()
-            .rposition(|piece| match piece.kind {
-                Kind::LineComment => true,
-                Kind::BlockComment => line.newline.is_empty(),
-                _ => false,
-            })
-            .filter(|index| *index > 0 && index + 1 == line.pieces.len());
-        line.assign = line
-            .pieces
-            .iter()
-            .position(|piece| piece.kind == Kind::Assign)
-            .filter(|index| {
-                let (opened, closed) = nesting(line.pieces.get(*index..).unwrap_or_default());
-                opened == closed
-            });
-    }
-}
-
-fn close(stack: &mut Vec<usize>, mut closing: usize) {
-    while closing > 0
-        && let Some(top) = stack.last_mut()
-    {
-        if *top > closing {
-            *top -= closing;
-            return;
-        }
-        closing -= *top;
-        _ = stack.pop();
-    }
-}
-
-fn indent(lines: &mut [Line<'_, '_>]) {
-    let mut stack: Vec<usize> = Vec::new();
-    for line in lines {
-        let counted = line
-            .assign
-            .and_then(|index| line.pieces.get(..index))
-            .unwrap_or(line.pieces)
-            .split(|piece| piece.kind == Kind::OpenHeredoc)
-            .next()
-            .unwrap_or_default();
-        let (opened, closed) = nesting(counted);
-        close(&mut stack, closed.saturating_sub(opened));
-        line.indent = stack.len();
-        if opened > closed {
-            stack.push(opened - closed);
-        }
-    }
-}
-
-fn width(pieces: &[Piece<'_>]) -> usize {
-    pieces
-        .iter()
-        .enumerate()
-        .map(|(index, piece)| graphemes(&piece.text) + usize::from(space_at(pieces, index)))
-        .sum()
-}
-
-fn graphemes(text: &str) -> usize {
-    if text.is_ascii() && !text.contains('\r') {
+fn width(text: &str) -> usize {
+    if text.bytes().all(|byte| byte.is_ascii() && byte != b'\r') {
         text.len()
     } else {
-        text.graphemes(true).count()
+        text.graphemes(true)
+            .map(|cluster| 1 + joined_consonants(cluster))
+            .sum()
     }
 }
 
-fn align(lines: &mut [Line<'_, '_>]) {
-    for group in lines.chunk_by_mut(|left, right| left.assign.is_some() && right.assign.is_some()) {
-        let widths = |line: &Line<'_, '_>| {
-            line.assign
-                .and_then(|index| line.pieces.get(..index))
-                .map_or(0, |pieces| width(pieces) + line.indent * 2)
-        };
-        let widest = group.iter().map(widths).max().unwrap_or(0);
-        for line in group {
-            line.pad_assign = widest - widths(line);
+fn joined_consonants(cluster: &str) -> usize {
+    let letters = cluster.chars().skip(1);
+    cluster
+        .chars()
+        .zip(letters)
+        .filter(|(mark, letter)| letter.is_alphabetic() && is_mark(*mark) && !is_mark(*letter))
+        .count()
+}
+
+fn is_mark(character: char) -> bool {
+    let after_letter = String::from_iter(['a', character]);
+    after_letter.graphemes(true).nth(1).is_none()
+}
+
+fn space<'p>(pieces: &'p [Piece<'_>]) -> Vec<Word<'p>> {
+    let mut earlier = Kind::Newline;
+    let mut left = Kind::Newline;
+    let later = pieces.iter().skip(1).map(|piece| Some(piece.kind));
+    let word = |(piece, next): (&'p Piece<'_>, Option<Kind>)| {
+        let right = piece.kind;
+        let is_apart = joins_numbers(left, right, next) || !touches(earlier, left, right);
+        let gap = usize::from(is_apart);
+        (earlier, left) = (left, right);
+        Word {
+            kind: right,
+            text: &piece.text,
+            width: width(&piece.text),
+            gap,
         }
-    }
-    for group in lines.chunk_by_mut(|left, right| left.comment.is_some() && right.comment.is_some())
-    {
-        let widths = |line: &Line<'_, '_>| {
-            line.comment
-                .and_then(|index| line.pieces.get(..index))
-                .map_or(0, |pieces| {
-                    width(pieces) + line.indent * 2 + line.pad_assign
-                })
-        };
-        let widest = group.iter().map(widths).max().unwrap_or(0);
-        for line in group {
-            line.pad_comment = widest - widths(line);
-        }
+    };
+    pieces.iter().zip(later.chain([None])).map(word).collect()
+}
+
+fn joins_numbers(left: Kind, right: Kind, next: Option<Kind>) -> bool {
+    left == Kind::Number && right == Kind::Dot && next == Some(Kind::Number)
+}
+
+fn touches(earlier: Kind, left: Kind, right: Kind) -> bool {
+    let after_keyword = left == Kind::In && is_name(earlier);
+    let is_sign = left == Kind::Minus && expects_operand(earlier);
+    match right {
+        _ if is_verbatim(left, right) => true,
+        Kind::LineComment => false,
+        _ if is_sign || holds_next(left) => true,
+        _ if matches!(left, Kind::Interpolation | Kind::Directive) => right != Kind::OpenBrace,
+        Kind::Comma | Kind::Dot | Kind::Ellipsis => true,
+        Kind::CloseParen => left != Kind::Comma,
+        Kind::CloseBracket => left != Kind::Comma && !after_keyword,
+        Kind::CloseBrace => left == Kind::OpenBrace,
+        Kind::TemplateEnd => left != Kind::CloseBrace && !after_keyword,
+        Kind::OpenParen | Kind::DoubleColon => is_name(left),
+        Kind::OpenBracket => is_indexed(left) && !after_keyword,
+        _ => left == Kind::DoubleColon && right != Kind::BlockComment,
     }
 }
 
-const fn ends_value(kind: Kind) -> bool {
+fn is_verbatim(left: Kind, right: Kind) -> bool {
+    matches!(
+        left,
+        Kind::OpenHeredoc | Kind::OpenQuote | Kind::Literal | Kind::TemplateEnd
+    ) || right == Kind::Newline
+}
+
+fn holds_next(kind: Kind) -> bool {
     matches!(
         kind,
-        Kind::Ident
-            | Kind::In
-            | Kind::Number
-            | Kind::BlockComment
-            | Kind::Arrow
-            | Kind::CloseQuote
-            | Kind::CloseHeredoc
-            | Kind::CloseBrace
-            | Kind::CloseBracket
-            | Kind::CloseParen
-            | Kind::Interpolation
-            | Kind::Directive
-            | Kind::TemplateEnd
+        Kind::OpenParen | Kind::OpenBracket | Kind::Dot | Kind::Bang
     )
 }
 
-fn space_at(pieces: &[Piece<'_>], index: usize) -> bool {
-    let kind = |back: usize| {
-        index
-            .checked_sub(back)
-            .and_then(|at| pieces.get(at))
-            .map(|piece| piece.kind)
-    };
-    let (Some(left), Some(right)) = (kind(1), kind(0)) else {
-        return false;
-    };
-    let joins_numbers = left == Kind::Number
-        && right == Kind::Dot
-        && pieces
-            .get(index + 1)
-            .is_some_and(|piece| piece.kind == Kind::Number);
-    joins_numbers || space(kind(2), left, right)
+fn is_name(kind: Kind) -> bool {
+    matches!(kind, Kind::Ident | Kind::In)
 }
 
-#[expect(
-    clippy::match_same_arms,
-    reason = "the rules are ordered, and an earlier rule wins"
-)]
-fn space(before: Option<Kind>, left: Kind, right: Kind) -> bool {
-    let left = if left == Kind::In && !matches!(before, Some(Kind::Ident | Kind::In)) {
-        Kind::Ident
-    } else {
-        left
-    };
-    match (left, right) {
-        (_, Kind::Newline | Kind::End) => false,
-        (Kind::OpenQuote | Kind::Literal | Kind::OpenHeredoc, _)
-        | (_, Kind::Literal | Kind::CloseQuote | Kind::CloseHeredoc)
-        | (Kind::TemplateEnd, Kind::Interpolation | Kind::Directive) => false,
-        (_, Kind::LineComment)
-        | (Kind::In, Kind::TemplateEnd | Kind::CloseBracket | Kind::CloseParen) => true,
-        (Kind::OpenBrace, Kind::CloseBrace) => false,
-        (_, Kind::Comma | Kind::Dot | Kind::Ellipsis | Kind::DoubleColon)
-        | (Kind::Dot | Kind::DoubleColon | Kind::Bang, _) => false,
-        (Kind::Comma, _) => true,
-        (Kind::OpenBracket | Kind::OpenParen, _) | (_, Kind::CloseBracket | Kind::CloseParen) => {
-            false
+fn is_indexed(kind: Kind) -> bool {
+    is_name(kind)
+        || matches!(
+            kind,
+            Kind::Number | Kind::CloseParen | Kind::CloseBracket | Kind::CloseBrace
+        )
+}
+
+fn expects_operand(earlier: Kind) -> bool {
+    matches!(
+        earlier,
+        Kind::Newline
+            | Kind::OpenParen
+            | Kind::OpenBracket
+            | Kind::OpenBrace
+            | Kind::Comma
+            | Kind::Colon
+            | Kind::Question
+            | Kind::Assign
+            | Kind::Bang
+            | Kind::Plus
+            | Kind::Minus
+            | Kind::Star
+            | Kind::Slash
+            | Kind::Percent
+            | Kind::Equal
+            | Kind::NotEqual
+            | Kind::Less
+            | Kind::LessEqual
+            | Kind::Greater
+            | Kind::GreaterEqual
+            | Kind::And
+            | Kind::Or
+    )
+}
+
+fn lines<'w, 'p>(words: &'w mut [Word<'p>]) -> impl Iterator<Item = &'w mut [Word<'p>]> {
+    words.split_inclusive_mut(|word| word.kind == Kind::Newline)
+}
+
+struct Brackets {
+    opened: usize,
+    closed: usize,
+}
+
+impl Brackets {
+    fn of(words: &[Word<'_>]) -> Self {
+        let count = |test: fn(Kind) -> bool| words.iter().filter(|word| test(word.kind)).count();
+        Self {
+            opened: count(Kind::opens),
+            closed: count(Kind::closes),
         }
-        (Kind::Interpolation | Kind::Directive, right) => right == Kind::OpenBrace,
-        (left, Kind::TemplateEnd) => left == Kind::CloseBrace,
-        (Kind::Ident | Kind::In, Kind::OpenParen) => false,
-        (
-            Kind::Ident | Kind::Number | Kind::CloseBracket | Kind::CloseParen | Kind::CloseBrace,
-            Kind::OpenBracket,
-        ) => false,
-        (Kind::Minus, _) => before.is_some_and(ends_value),
-        _ => true,
     }
+}
+
+fn indent(words: &mut [Word<'_>], padding: &mut usize) -> Option<()> {
+    let mut levels: Vec<usize> = Vec::new();
+    for line in lines(words) {
+        let brackets = Brackets::of(before_heredoc(before_value(line)));
+        let mut to_close = brackets.closed.saturating_sub(brackets.opened);
+        while to_close > 0
+            && let Some(level) = levels.last_mut()
+        {
+            let closed = to_close.min(*level);
+            to_close -= closed;
+            *level -= closed;
+            if *level == 0 {
+                levels.pop();
+            }
+        }
+        if let Some(first) = line.first_mut()
+            && first.kind != Kind::Newline
+        {
+            first.gap = levels.len() * INDENT;
+            *padding = padding.checked_sub(first.gap)?;
+        }
+        if brackets.opened > brackets.closed {
+            levels.push(brackets.opened - brackets.closed);
+        }
+    }
+    Some(())
+}
+
+fn before_value<'w, 'p>(line: &'w [Word<'p>]) -> &'w [Word<'p>] {
+    assignment(line)
+        .and_then(|at| line.get(..at))
+        .unwrap_or(line)
+}
+
+fn before_heredoc<'w, 'p>(words: &'w [Word<'p>]) -> &'w [Word<'p>] {
+    words
+        .split(|word| word.kind == Kind::OpenHeredoc)
+        .next()
+        .unwrap_or_default()
+}
+
+fn assignment(line: &[Word<'_>]) -> Option<usize> {
+    let at = line.iter().position(|word| word.kind == Kind::Assign)?;
+    let value = Brackets::of(line.get(at..)?);
+    (value.opened == value.closed).then_some(at)
+}
+
+fn trailing_comment(line: &[Word<'_>]) -> Option<usize> {
+    let ends_file = line
+        .last()
+        .is_some_and(|word| word.kind == Kind::BlockComment);
+    let at = line.iter().rposition(|word| {
+        word.kind == Kind::LineComment || (ends_file && word.kind == Kind::BlockComment)
+    })?;
+    (at > 0).then_some(at)
+}
+
+fn align(words: &mut [Word<'_>], finder: Finder, padding: &mut usize) -> Option<()> {
+    let mut neighbours = Vec::new();
+    for line in lines(words) {
+        let at = finder(line);
+        let parts = at.and_then(|at| line.split_at_mut_checked(at));
+        if let Some((before, [aligned, ..])) = parts {
+            let width: usize = before.iter().map(|word| word.gap + word.width).sum();
+            neighbours.push((width, &mut aligned.gap));
+        } else {
+            pad(&mut neighbours, padding)?;
+        }
+    }
+    pad(&mut neighbours, padding)
+}
+
+fn pad(neighbours: &mut Vec<(usize, &mut usize)>, padding: &mut usize) -> Option<()> {
+    let widest = neighbours.iter().map(|(width, _)| *width).max();
+    for (width, gap) in neighbours.drain(..) {
+        let missing = widest.unwrap_or(width) - width;
+        *padding = padding.checked_sub(missing)?;
+        *gap = missing + 1;
+    }
+    Some(())
 }
