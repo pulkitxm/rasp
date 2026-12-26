@@ -663,7 +663,7 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
         if !unread.is_empty() {
             drop(ktlint.insert(path.clone(), unread));
         }
-        for step in super::spotless_ktlint::steps(&path, &text) {
+        for step in super::spotless_ktlint::steps(&path, &text, is_pom) {
             let lane = if step.is_for_scripts {
                 &mut gradle_files
             } else {
@@ -1025,15 +1025,8 @@ fn folder(path: &Path) -> Option<PathBuf> {
 pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<Steps, LeftAlone> {
     let build = folder(path).map_or_default(|dir| build_of(&dir));
     let own = build.java.own.as_ref();
-    if let Some((pom, parent)) = &build.unread_parent
-        && !configured
-        && own.is_none_or(|java| java.formatter.is_none())
-    {
-        note(pom, |pom| {
-            format!(
-                "did not find {parent}, the parent of {pom}, in the local Maven repository, so a formatter that it sets up is not followed; set `style` in `[fmt.java]` to choose"
-            )
-        });
+    if !configured && own.is_none_or(|java| java.formatter.is_none()) {
+        build.note_unread_parent("set `style` in `[fmt.java]` to choose");
     }
     let Some(setup) = own.cloned() else {
         return Ok(Steps::default());
@@ -1282,6 +1275,17 @@ fn sets_up_ktlint(dir: &Path) -> bool {
 }
 
 impl Build {
+    fn note_unread_parent(&self, way_out: &str) {
+        let Some((pom, parent)) = &self.unread_parent else {
+            return;
+        };
+        note(pom, |pom| {
+            format!(
+                "did not find {parent}, the parent of {pom}, in the local Maven repository, so a formatter that it sets up is not followed; {way_out}"
+            )
+        });
+    }
+
     fn kotlin(&self, path: &Path) -> Option<&Setup> {
         let is_script = path.extension().is_some_and(|ext| ext == "kts");
         let scripts = self.kotlin_scripts.own.as_ref().filter(|_| is_script);
@@ -1359,6 +1363,9 @@ pub(super) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
         ));
     }
     let Some(setup) = build.kotlin(path) else {
+        if !sets_up_ktlint(&dir) {
+            build.note_unread_parent("set `ktlint_code_style` in .editorconfig to choose");
+        }
         return Ok(());
     };
     setup.covers(path, build.project.as_deref())?;

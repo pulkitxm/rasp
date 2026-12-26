@@ -30,10 +30,16 @@ fn read(root: &Path, rel: &str) -> String {
 }
 
 fn rasp(root: &Path, args: &[&str]) -> String {
+    rasp_at_home(root, root, args)
+}
+
+fn rasp_at_home(home: &Path, root: &Path, args: &[&str]) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(root)
         .env("RASP_CACHE_DIR", root.join(".git/cache"))
+        .env("HOME", home)
+        .env("USERPROFILE", home)
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
@@ -153,6 +159,48 @@ fn a_spotless_step_of_maven_is_followed() {
     write(&root, APP, KOTLIN);
     let reason = "belongs to Spotless, which gives ktlint an `editorConfigOverride` in pom.xml";
     assert_kept(&root, APP, KOTLIN, reason);
+}
+
+#[test]
+fn a_spotless_step_of_a_parent_in_the_local_maven_repository_is_followed() {
+    let parent = |kotlin: &str| {
+        format!(
+            "<project><build><plugin><artifactId>spotless-maven-plugin</artifactId><configuration><kotlin>{kotlin}</kotlin></configuration></plugin></build></project>\n"
+        )
+    };
+    let three = parent(
+        "<ktlint><editorConfigOverride><indent_size>3</indent_size></editorConfigOverride></ktlint>",
+    );
+    let ktfmt = parent("<ktfmt></ktfmt>");
+    let (_home, home) = project(&[
+        (".m2/repository/org/acme/three/7/three-7.pom", &three),
+        (".m2/repository/org/acme/ktfmt/7/ktfmt-7.pom", &ktfmt),
+    ]);
+    let run = |name: &str, files: &[(&str, &str)]| {
+        let pom = format!(
+            "<project><parent><groupId>org.acme</groupId><artifactId>{name}</artifactId><version>7</version><relativePath/></parent></project>\n"
+        );
+        let (_dir, root) = project(&[&[("pom.xml", pom.as_str()), (APP, KOTLIN)], files].concat());
+        let mut last = String::new();
+        for _ in 0..2 {
+            last = rasp_at_home(&home, &root, &["fmt", "src"]);
+        }
+        (read(&root, APP), last)
+    };
+    let (text, shown) = run("three", &[]);
+    assert_eq!(text, THREE, "{shown}");
+    assert!(!shown.contains("warning"), "{shown}");
+    let (text, shown) = run("ktfmt", &[]);
+    assert_eq!(text, KOTLIN, "{shown}");
+    assert!(shown.contains("belongs to ktfmt"), "{shown}");
+    let lost = "did not find org.acme:lost:7, the parent of pom.xml, in the local Maven repository";
+    let (text, shown) = run("lost", &[]);
+    assert_eq!(text, FOUR, "{shown}");
+    assert!(shown.contains(lost), "{shown}");
+    let own = "[*.kt]\nktlint_code_style = ktlint_official\n";
+    let (text, shown) = run("lost", &[(".editorconfig", own)]);
+    assert_eq!(text, FOUR, "{shown}");
+    assert!(!shown.contains(lost), "{shown}");
 }
 
 #[test]

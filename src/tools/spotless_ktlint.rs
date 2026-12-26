@@ -222,11 +222,11 @@ pub(super) fn is_followed(name: &str, block: &str, settings: &Settings) -> bool 
     }
 }
 
-pub(super) fn steps(path: &Path, text: &str) -> Vec<Step> {
+pub(super) fn steps(path: &Path, text: &str, is_pom: bool) -> Vec<Step> {
     if !text.contains("potless") {
         return Vec::new();
     }
-    if path.extension().is_some_and(|ext| ext == "xml") {
+    if is_pom {
         return steps_in_pom(text);
     }
     let (blocks, _) = blocks_where(text, |header| BLOCK.is_match(header));

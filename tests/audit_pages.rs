@@ -176,7 +176,7 @@ impl Site {
         ] {
             _ = command.env_remove(name);
         }
-        command
+        _ = command
             .args(args)
             .current_dir(self.root())
             .env("NO_COLOR", "1")
