@@ -217,6 +217,21 @@ fn each_framework_reads_its_own_syntax() {
 }
 
 #[test]
+fn a_sentence_as_key_has_no_empty_segment() {
+    let folder = project(&[
+        ("package.json", I18NEXT),
+        (
+            "locales/en.json",
+            "{\"Loading...\": \"\", \"Really? Yes. No.\": \"\", \"menu..title\": \"Title\"}",
+        ),
+    ]);
+    let found = check(folder.path());
+    let naming = of(&found, "key-naming");
+    assert_eq!(naming.len(), 1, "{found:?}");
+    assert!(naming[0].contains("`menu..title`"), "{found:?}");
+}
+
+#[test]
 fn a_regional_overlay_is_not_the_source() {
     let folder = project(&[
         ("package.json", VUE),

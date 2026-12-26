@@ -634,10 +634,8 @@ impl Checker<'_> {
         if key.trim() != key || key.is_empty() {
             return Some(format!("key `{key}` has surrounding whitespace"));
         }
-        if key.split(separator).any(str::is_empty)
-            && separator.len() == 1
-            && key.contains(separator)
-        {
+        let is_a_sentence = key.contains(char::is_whitespace) || key.ends_with(separator);
+        if !is_a_sentence && separator.len() == 1 && key.split(separator).any(str::is_empty) {
             return Some(format!("key `{key}` has an empty segment"));
         }
         if let Some(re) = &self.key_pattern
