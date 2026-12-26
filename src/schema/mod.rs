@@ -858,9 +858,6 @@ fn check_file(
         return (false, found);
     }
     let documents = match parse_documents(&text, syntax) {
-        Ok(documents) if matches!(syntax, Syntax::Json | Syntax::Json5) => {
-            documents.into_iter().map(without_schema_key).collect()
-        }
         Ok(documents) => documents,
         Err(error) => {
             let message = format!("{error:#}");
@@ -880,15 +877,25 @@ fn check_file(
             return (true, found);
         }
     };
+    let named: Vec<Value> = documents
+        .iter()
+        .filter(|document| document.get("$schema").is_some())
+        .cloned()
+        .map(without_schema_key)
+        .collect();
+    let bare = (named.len() == documents.len()).then_some(named);
     let lines = LazyCell::new(|| locate::Lines::new(&text, syntax));
     for schema in &assigned {
         let reported = loader.validator(&schema.source).map(|validator| {
-            loader.errors(
-                &schema.source,
-                &validator,
-                &documents,
-                syntax == Syntax::Toml,
-            )
+            let errors = |documents: &[Value]| {
+                let is_toml = syntax == Syntax::Toml;
+                loader.errors(&schema.source, &validator, documents, is_toml)
+            };
+            let reported = errors(&documents);
+            match bare.as_deref().filter(|_| !reported.is_empty()).map(errors) {
+                Some(bare) if bare.len() <= reported.len() => bare,
+                _ => reported,
+            }
         });
         let reported = match reported {
             Ok(reported) => reported,

@@ -129,3 +129,31 @@ fn only_the_schema_key_at_the_top_names_the_schema() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("one.json:1 /a:"), "{found:?}");
 }
+
+#[test]
+fn a_schema_may_ask_for_the_schema_key() {
+    let asks = r#"{"required": ["$schema", "a"], "properties": {"$schema": {"const": "./asks.json"}, "a": {}}, "additionalProperties": false}"#;
+    let strict = r#"{"properties": {"a": {"type": "integer"}}, "additionalProperties": false}"#;
+    let found = validate(
+        &[
+            ("asks.json", asks),
+            ("strict.json", strict),
+            (
+                "good.json",
+                "{\n  \"$schema\": \"./asks.json\",\n  \"a\": 1\n}\n",
+            ),
+            ("bad.json", "{\n  \"$schema\": \"./asks.json\"\n}\n"),
+            (
+                "kept.json",
+                "{\n  \"$schema\": \"./strict.json\",\n  \"a\": 1\n}\n",
+            ),
+            ("kept.yaml", "$schema: ./strict.json\na: 1\n"),
+        ],
+        &[],
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].starts_with("bad.json:1 ") && found[0].contains("\"a\" is a required property"),
+        "{found:?}"
+    );
+}
