@@ -143,7 +143,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
           "Ruby: `binding.pry`, `binding.irb` and `byebug`.",
         ],
       },
-      "`console.error` and `console.warn` are not flagged, since they are often intended.",
+      "`console.error` and `console.warn` are not flagged, since they are often intended. A call in a comment or a string is not flagged either.",
     ],
     example: {
       path: "src/cart.py",

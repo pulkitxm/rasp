@@ -448,3 +448,44 @@ fn tokens_in_the_longer_formats_are_found_and_hidden() {
         assert_eq!(found["source"], format!("TOKEN={shown}{hidden}"), "{file}");
     }
 }
+
+#[test]
+fn a_debug_call_in_a_comment_is_no_leftover() {
+    let dir = project(&[
+        (
+            "a.ts",
+            "/**\n * @example\n * console.log(value);\n */\nconst a = 1; // console.log(a)\nconsole.log(a); // shown\n",
+        ),
+        ("b.py", "# breakpoint()\nbreakpoint()\n"),
+        ("c.rb", "#   binding.pry\nbinding.pry\n"),
+        ("d.rs", "/// dbg!(x)\nfn f() {\n    dbg!(1);\n}\n"),
+        (
+            "e.js",
+            "const u = 'http://a'; console.log(u);\nconst r = /[/*]/; console.log(r);\n",
+        ),
+        (
+            "f.svelte",
+            "<!-- console.log(1) -->\n<script>\n  // console.log(2)\n  console.log(3);\n</script>\n",
+        ),
+    ]);
+    let run = compact(dir.path(), &["--rule", "debug-leftovers"]);
+    let places: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter_map(|line| line.split_once(": warning ").map(|(place, _)| place))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            "a.ts:6:1",
+            "b.py:2:1",
+            "c.rb:2:1",
+            "d.rs:3:5",
+            "e.js:1:23",
+            "e.js:2:19",
+            "f.svelte:4:3"
+        ],
+        "{}",
+        run.both()
+    );
+}
