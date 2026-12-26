@@ -362,3 +362,25 @@ export const c = text.charAt(text.length - 1);
         "export const a = new A(all.at(-1));\n"
     );
 }
+
+#[test]
+fn a_comment_that_only_moves_to_another_column_does_not_stop_a_repair() {
+    let source = "if (all.length > 0) {
+  for (const one of all) {
+    /*
+     * A reason.
+     */
+    use(one);
+  }
+}
+";
+    let expected = "for (const one of all) {
+  /*
+   * A reason.
+   */
+  use(one);
+}
+";
+    let rule = "unicorn/no-useless-length-check";
+    assert_eq!(fixed_by(rule, "a.js", source), expected);
+}
