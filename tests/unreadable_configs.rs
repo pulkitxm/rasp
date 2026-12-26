@@ -392,7 +392,7 @@ const CASES: &[Case] = &[
         LINT,
         &[
             ("package.json", "{\"dependencies\": {\"mysql2\": \"1\"}}\n"),
-            ("x/a.sql", "SELECT a FROM t WHERE (;\n"),
+            ("x/a.sql", "SELECT a DIV 2 AS c FROM t;\n"),
         ],
     ),
     case(

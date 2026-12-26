@@ -120,8 +120,6 @@ impl ConfigDiscovery {
     /// Symlinks are followed, so a symlinked config is recognized.
     /// Directories and dangling symlinks are skipped.
     ///
-    /// When `dir` cannot be listed, the supported names are looked up one by one.
-    ///
     /// # Errors
     /// Returns [`ConfigConflict`] when more than one supported config file is found directly inside `dir`.
     /// In Vite+ mode (see [`ConfigDiscovery::vite_plus`]), the first one in Vite's order wins instead.

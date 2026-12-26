@@ -281,19 +281,32 @@ impl Links<'_> {
                     continue;
                 }
                 let holds_ruby = if linked.is_dir() {
-                    ignore::WalkBuilder::new(&linked)
-                        .build()
-                        .filter_map(crate::skipped::or_walk_error)
-                        .take(LINKED_ENTRIES_LOOKED_AT)
-                        .any(|inside| {
-                            let as_linked = inside
-                                .path()
-                                .strip_prefix(&linked)
-                                .map(|rest| link.join(rest));
-                            inside.path().is_file()
-                                && is_ruby(inside.path())
-                                && as_linked.is_ok_and(|path| !is_left_out(&path))
-                        })
+                    let looked = rasp_write::once_a_file_is_free(|| {
+                        let mut refused = None;
+                        let found = ignore::WalkBuilder::new(&linked)
+                            .build()
+                            .filter_map(|entry| {
+                                let refusal = entry.as_ref().err();
+                                let refusal = refusal.and_then(rasp_write::refusal_in_walk);
+                                if refusal.is_some() {
+                                    refused = refusal;
+                                    return None;
+                                }
+                                crate::skipped::or_walk_error(entry)
+                            })
+                            .take(LINKED_ENTRIES_LOOKED_AT)
+                            .any(|inside| {
+                                let as_linked = inside
+                                    .path()
+                                    .strip_prefix(&linked)
+                                    .map(|rest| link.join(rest));
+                                inside.path().is_file()
+                                    && is_ruby(inside.path())
+                                    && as_linked.is_ok_and(|path| !is_left_out(&path))
+                            });
+                        refused.filter(|_| !found).map_or(Ok(found), Err)
+                    });
+                    rasp_write::named(&linked, looked).unwrap_or(false)
                 } else {
                     is_ruby(link) && !is_left_out(link)
                 };
