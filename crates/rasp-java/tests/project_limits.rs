@@ -92,3 +92,18 @@ fn a_message_loses_the_quotes_that_java_takes_away() {
     let messages: Vec<&str> = found.iter().map(|found| found.message.as_str()).collect();
     assert_eq!(messages, ["It's open"]);
 }
+
+#[test]
+fn loops_without_an_end_in_each_other_are_checked_at_once() {
+    let rules = "<module name=\"TreeWalker\"><module name=\"FallThrough\"/></module>";
+    let config = Config::new(&module(rules, "").expect("the rules")).expect("a known rule");
+    for (inner, count) in [("return 1;", 0), ("a++;", 0), ("break;", 0)] {
+        let source = format!(
+            "class A {{ int f(int a) {{ switch (a) {{ case 1: {} {inner} {} default: return 1; }} }} }}",
+            "while (true) {".repeat(100),
+            "}".repeat(100)
+        );
+        let found = config.check("A.java", &source).expect("Java");
+        assert_eq!(found.len(), count, "{inner}");
+    }
+}
