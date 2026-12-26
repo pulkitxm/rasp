@@ -46,6 +46,7 @@ use crate::room::Rooms;
 pub use crate::spare::can_start;
 use crate::swap::{CHANGED, Swap, Swapped};
 use crate::turns::Turn;
+pub use crate::turns::updated_files;
 pub use crate::workers::start_workers;
 pub use crate::writers::{Unsaved, Writers, has_too_many_open_files};
 

@@ -86,6 +86,11 @@ pub(crate) enum Kind {
     External(crate::tools::Formatter),
 }
 
+#[cfg(feature = "js")]
+fn is_component(name: &str) -> bool {
+    matches!(extension(name).as_str(), "vue" | "astro") || name.ends_with(".component.html")
+}
+
 pub(crate) fn extension(rel: &str) -> String {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     name.rsplit_once('.')
@@ -489,8 +494,12 @@ fn format_kind(
                 kept.set(Kept::Page);
                 text.to_owned()
             };
-            if matches!(language, oxc::Language::Html(variant) if server_tags::has_in(variant, text))
-            {
+            let page = match language {
+                oxc::Language::Html(variant) if is_component(&name) => Some(variant),
+                oxc::Language::Html(_) => Some(HtmlishVariant::Html),
+                _ => None,
+            };
+            if page.is_some_and(|page| server_tags::has_in(page, text)) {
                 return Ok(leave());
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
@@ -514,6 +523,13 @@ fn format_kind(
                             .unwrap_or_else(leave)
                     })
                 }
+                oxc::Language::Html(_) => format(text).map(|formatted| {
+                    if page.is_some_and(|page| server_tags::is_cms_page(page, &formatted)) {
+                        leave()
+                    } else {
+                        formatted
+                    }
+                }),
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 oxc::Language::Yaml => erb::format_yaml(text, format),
                 _ => format(text),
