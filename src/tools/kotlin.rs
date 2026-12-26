@@ -484,8 +484,11 @@ fn lint_reports(rest: Vec<String>, cwd: &Path, limits: Limits) -> Result<Vec<Rep
     ];
     args.extend(rest);
     let output = ktlint(&args, None, cwd, limits)?;
-    let out_of_memory = String::from_utf8_lossy(&output.stderr).contains("OutOfMemoryError");
-    if out_of_memory || output.status.code().is_none() {
+    let told = String::from_utf8_lossy(&output.stderr);
+    let crashed = ["OutOfMemoryError", "StackOverflowError"]
+        .iter()
+        .any(|error| told.contains(error));
+    if crashed || output.status.code().is_none() {
         return Err(Crashed(failure(&output)).into());
     }
     let text = std::fs::read_to_string(&report).unwrap_or_default();
