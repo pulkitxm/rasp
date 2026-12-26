@@ -1434,8 +1434,9 @@ pub(crate) fn run(
         file.said |= crate::skipped::is_left_out_by_project(file) && !named.contains(&file.path);
     }
     let batched = batched.iter().flat_map(|(_, batch)| batch);
-    let checked = files.iter().chain(batched);
-    report.close(request.root, mode.saves, looked_at(resolver, checked));
+    let checked = looked_at(resolver, files.iter().chain(&php).chain(batched));
+    let checked = checked.chain(sql.iter().map(|(path, ..)| path.as_path()));
+    report.close(request.root, mode.saves, checked);
     report.duration = started.elapsed();
     Ok(report)
 }
