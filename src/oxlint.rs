@@ -272,6 +272,8 @@ fn start_workers(command: &LintCommand) -> std::io::Result<()> {
     rasp_write::start_workers(Some(asked.unwrap_or_else(cores)))
 }
 
+const MOST_NESTED: usize = 20_000;
+
 fn runner(command: LintCommand) -> CliRunner {
     skip_files_with(crate::skipped::too_large);
     if details::wanted() {
@@ -282,12 +284,8 @@ fn runner(command: LintCommand) -> CliRunner {
         let jsx = path
             .extension()
             .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
-        depth::is_too_deep(text, depth::Syntax::Script { jsx }).then(|| {
-            format!(
-                "nested more than {} levels deep, too deep to lint",
-                depth::MAX_NESTING
-            )
-        })
+        depth::is_script_deeper_than(MOST_NESTED, text, jsx)
+            .then(|| format!("nested more than {MOST_NESTED} levels deep, too deep to lint"))
     });
     CliRunner::new(command, None)
 }

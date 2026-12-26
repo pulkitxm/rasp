@@ -443,10 +443,23 @@ fn a_file_of_endless_nesting_ends_no_run() {
         let text = said(&output);
         assert_eq!(output.status.code(), Some(2), "{name}: {text}");
         assert!(
-            text.contains(name) && text.contains("nested more than 1000 levels deep"),
+            text.contains(name) && text.contains("levels deep, too deep to"),
             "{name}: {text}"
         );
     }
+}
+
+#[test]
+fn a_long_chain_of_a_generated_script_is_linted() {
+    let chain = format!(
+        "debugger;\nexport const a = ''{};\n",
+        " + 'a'".repeat(3_000)
+    );
+    let project = Project::new(&[("a.js", &chain)]);
+    let output = project.rasp(&["lint"]);
+    let text = said(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("no-debugger"), "{text}");
 }
 
 #[test]

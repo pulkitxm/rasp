@@ -21,6 +21,15 @@ pub(crate) fn is_too_deep(text: &str, syntax: Syntax) -> bool {
     text.len() > MAX_NESTING && nesting(text, syntax) > MAX_NESTING
 }
 
+#[cfg(feature = "js")]
+pub(crate) fn is_script_deeper_than(most: usize, text: &str, jsx: bool) -> bool {
+    let script = Script {
+        most,
+        ..Script::new(text.as_bytes(), 0, jsx)
+    };
+    text.len() > most && script.run(Stop::End).0 > most
+}
+
 pub(crate) fn json5<T: serde::de::DeserializeOwned>(text: &str) -> anyhow::Result<T> {
     if is_too_deep(text, Syntax::Script { jsx: false }) {
         anyhow::bail!("nested more than {MAX_NESTING} levels deep, too deep to read");
@@ -1101,6 +1110,7 @@ struct Script<'b> {
     ended_operand: bool,
     newline: bool,
     pending_head: bool,
+    most: usize,
 }
 
 const fn is_unary_keyword(word: &[u8]) -> bool {
@@ -1146,6 +1156,7 @@ impl<'b> Script<'b> {
             ended_operand: false,
             newline: false,
             pending_head: false,
+            most: MAX_NESTING,
         }
     }
 
@@ -1281,7 +1292,7 @@ impl<'b> Script<'b> {
             }
             started = true;
             self.deepest = self.deepest.max(self.total);
-            if self.deepest > MAX_NESTING {
+            if self.deepest > self.most {
                 break;
             }
         }
