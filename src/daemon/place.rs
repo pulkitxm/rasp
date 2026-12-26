@@ -158,7 +158,7 @@ fn private_dir() -> Option<PathBuf> {
     let cached = etcetera::choose_base_strategy()
         .ok()
         .map(|base| base.cache_dir().join("rasp").join("daemon"));
-    let shared = std::env::temp_dir().join(format!("rasp-{user}"));
+    let shared = tempfile::env::temp_dir().join(format!("rasp-{user}"));
     cached
         .into_iter()
         .chain([shared])

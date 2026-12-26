@@ -72,7 +72,8 @@ case "$tag" in
 esac
 base="https://github.com/$repo/releases/download/$tag"
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d 2>/dev/null || TMPDIR=/tmp mktemp -d 2>/dev/null)" ||
+  fail "could not create a temporary folder; set TMPDIR to a folder that you can write to"
 new=""
 trap 'rm -rf "$tmp" ${new:+"$new"}' EXIT
 
@@ -146,16 +147,15 @@ bash_login_file() {
 }
 
 case "$shell_name" in
-  zsh) files="${ZDOTDIR:-$HOME}/.zshrc" ;;
+  zsh) set -- "${ZDOTDIR:-$HOME}/.zshrc" ;;
   bash)
-    files="$HOME/.bashrc"
+    set -- "$HOME/.bashrc"
     if [ "$os" = "apple-darwin" ]; then
-      files="$files
-$(bash_login_file)"
+      set -- "$@" "$(bash_login_file)"
     fi
     ;;
-  fish) files="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/rasp.fish" ;;
-  *) files="$HOME/.profile" ;;
+  fish) set -- "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/rasp.fish" ;;
+  *) set -- "$HOME/.profile" ;;
 esac
 
 mentions_dir() {
@@ -198,8 +198,7 @@ case "$(printf '%s' "${RASP_NO_MODIFY_PATH:-}" | tr -d '[:space:]' | tr '[:upper
 esac
 
 pending=""
-printf '%s\n' "$files" >"$tmp/files"
-while IFS= read -r file; do
+for file; do
   if mentions_dir "$file"; then
     say "$(tilde "$dir") is already on PATH in $(tilde "$file")"
   elif writable "$file"; then
@@ -209,7 +208,7 @@ while IFS= read -r file; do
     say "Could not write $(tilde "$file"); add this line to it yourself:  $line"
     pending=1
   fi
-done <"$tmp/files"
+done
 
 if [ -n "$pending" ]; then
   say "To use rasp now, run:  $now"

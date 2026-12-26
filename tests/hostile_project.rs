@@ -143,6 +143,7 @@ fn the_git_settings_of_a_project_start_no_program() {
         &["plan", "--affected", "HEAD"],
         &["ci", "import", "--dry-run"],
         &["doctor", "--base", "HEAD"],
+        &["init", "--ci", "github"],
     ] {
         age(&same);
         let output = project.rasp(args);

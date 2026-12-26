@@ -1265,13 +1265,24 @@ pub(crate) fn is_stream(path: &Path) -> bool {
         || path.starts_with("/proc/self/fd")
 }
 
+pub(crate) fn below_shown<'a>(root: &Path, path: &'a Path) -> Option<Cow<'a, str>> {
+    let Cow::Owned(shown) = root.to_string_lossy() else {
+        return None;
+    };
+    Some(path.strip_prefix(shown).ok()?.to_string_lossy())
+}
+
 pub(crate) fn relative(root: &Path, path: &Path) -> String {
     if std::path::MAIN_SEPARATOR == '/'
         && let Some(rel) = plain_below(root, path)
     {
         return rel.to_owned();
     }
-    let rel = below(root, path).unwrap_or_else(|| dunce::simplified(path));
+    let Some(rel) = below(root, path) else {
+        return below_shown(root, path)
+            .unwrap_or_else(|| dunce::simplified(path).to_string_lossy())
+            .replace(std::path::MAIN_SEPARATOR, "/");
+    };
     let text = rel.to_string_lossy();
     if std::path::MAIN_SEPARATOR == '/' {
         text.into_owned()

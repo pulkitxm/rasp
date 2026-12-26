@@ -930,6 +930,22 @@ impl Run {
         needed
     }
 
+    fn doubt_an_empty_answer(&mut self, output: &Output, packages: &[Package]) {
+        let is_empty = self.artifacts.is_empty() && self.found.is_empty();
+        if !is_empty || self.trouble.is_some() || !output.status.success() {
+            return;
+        }
+        let builds_any = |package: &Package| {
+            let mut targets = package.targets.iter();
+            targets.any(|target| package.builds(target))
+        };
+        if packages.iter().any(builds_any) {
+            self.trouble = Some(Trouble::Failed("it compiled nothing".to_owned()));
+        } else {
+            self.compiled.had_nothing_to_do();
+        }
+    }
+
     fn has_started(&self) -> bool {
         !self.built.is_empty() || !self.errors.is_empty()
     }
@@ -1466,6 +1482,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     run.trouble = no_target
         .or_else(|| trouble::of(&output, has_error || untested.is_some(), online))
         .or_else(|| trouble::of(untested.as_ref()?, has_error, online));
+    run.doubt_an_empty_answer(&output, packages);
     let is_clean_without_tests = !has_error
         && run.trouble.is_none()
         && untested

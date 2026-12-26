@@ -3361,13 +3361,17 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             }
             _ => (text.clone(), None),
         };
-        let mut value = |flag: &str| -> Result<String> {
-            if let Some(value) = inline.clone() {
-                return Ok(value);
-            }
-            args.next()
-                .and_then(|value| value.into_string().ok())
+        let mut path = |flag: &str| -> Result<PathBuf> {
+            inline
+                .clone()
+                .map(OsString::from)
+                .or_else(|| args.next())
+                .map(PathBuf::from)
                 .with_context(|| format!("{flag} needs a value"))
+        };
+        let mut value = |flag: &str| -> Result<String> {
+            let value = path(flag)?.into_os_string().into_string();
+            value.map_err(|value| anyhow::anyhow!("{flag} cannot take {}", value.display()))
         };
         match name.as_str() {
             "-l" | "--list-different" => flags.list_different = true,
@@ -3375,11 +3379,11 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
             "--strict" => flags.strict = true,
             "-u" | "--ignore-unknown" => flags.ignore_unknown = true,
             "--stdin-filepath" | "--stdin-filename" => {
-                flags.stdin_filepath = Some(PathBuf::from(value(&name)?));
+                flags.stdin_filepath = Some(path(&name)?);
             }
             "--range-start" => flags.range_start = Some(parse_offset(&name, &value(&name)?)?),
             "--range-end" => flags.range_end = Some(parse_offset(&name, &value(&name)?)?),
-            "--ignore-path" => flags.ignore_path.push(PathBuf::from(value(&name)?)),
+            "--ignore-path" => flags.ignore_path.push(path(&name)?),
             "--log-level" => flags.log_level = Some(parse_log_level(&value(&name)?)?),
             "--range" => {
                 let range = value(&name)?;
@@ -4363,8 +4367,31 @@ fn list_rules(json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn explained_elsewhere(rule: &str) -> Option<String> {
+    let code = rule.strip_prefix("ruff/").unwrap_or(rule);
+    let is_code = code.ends_with(|c: char| c.is_ascii_digit());
+    if cfg!(feature = "python") && is_code && python::ruff_code(code).is_some() {
+        return Some(format!(
+            "`{rule}` is a rule of ruff; run `rasp lint --explain {code}` to read about it"
+        ));
+    }
+    let name = rule.strip_prefix("oxlint/").unwrap_or(rule);
+    let (id, _) = oxlint::rule(name).filter(|_| cfg!(feature = "js"))?;
+    let (plugin, name) = id.split_once('/').unwrap_or(("eslint", &id));
+    let plugin = match plugin {
+        "next" => "nextjs".to_owned(),
+        plugin => plugin.replace('-', "_"),
+    };
+    Some(format!(
+        "`{rule}` is a rule of oxlint; read about it at https://oxc.rs/docs/guide/usage/linter/rules/{plugin}/{name}"
+    ))
+}
+
 fn explain(rule: &str) -> Result<ExitCode> {
     let Some(meta) = rules::meta(rule) else {
+        if let Some(place) = explained_elsewhere(rule) {
+            bail!("{place}");
+        }
         let ids: Vec<&str> = CATALOG.iter().map(|meta| meta.id).collect();
         bail!("{}", rules::unknown(rule, "", &ids));
     };

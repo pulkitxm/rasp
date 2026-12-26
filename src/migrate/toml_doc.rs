@@ -52,9 +52,32 @@ pub(crate) fn set(doc: &mut DocumentMut, path: &[&str], key: &str, value: Value)
     Set::Added
 }
 
-pub(crate) fn put(doc: &mut DocumentMut, path: &[&str], key: &str, value: Value) {
-    if let Some(table) = table(doc, path) {
-        drop(table.insert(key, Item::Value(value)));
+pub(crate) fn extend(doc: &mut DocumentMut, path: &[&str], key: &str, items: &[String]) {
+    let Some(table) = table(doc, path) else {
+        return;
+    };
+    let entry = table
+        .entry(key)
+        .or_insert_with(|| Item::Value(Value::Array(toml_edit::Array::new())));
+    let Some(array) = entry.as_array_mut() else {
+        return;
+    };
+    for item in items {
+        if array.iter().any(|known| known.as_str() == Some(item)) {
+            continue;
+        }
+        let before = array
+            .iter()
+            .last()
+            .and_then(|last| last.decor().prefix()?.as_str())
+            .and_then(|prefix| prefix.rfind('\n').and_then(|at| prefix.get(at..)))
+            .map(str::to_owned);
+        array.push(item.as_str());
+        if let Some(before) = before
+            && let Some(added) = array.iter_mut().last()
+        {
+            added.decor_mut().set_prefix(before);
+        }
     }
 }
 

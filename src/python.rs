@@ -263,7 +263,10 @@ pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
     let dir = crate::cache::ruff_cache(root);
     Some(dir.as_deref().and_then(Path::to_str).map_or_else(
         || NO_CACHE.to_owned(),
-        |dir| toml::Table::from_iter([("cache-dir".to_owned(), dir.into())]).to_string(),
+        |dir| {
+            let dir = dir.replace('$', "$$");
+            toml::Table::from_iter([("cache-dir".to_owned(), dir.into())]).to_string()
+        },
     ))
 }
 
