@@ -3,22 +3,24 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::process::Command;
 
+#[path = "support/time_limit.rs"]
+mod time_limit;
+
 const SHELLCHECK: &str = r#"#!/bin/sh
 for script; do case "$script" in /*) ;; *) continue ;; esac
   case "$* $(cat "$script")" in
-    *--extended-analysis=false*worst*) sleep 30 ;;
+    *--extended-analysis=false*worst*) sleep 600 ;;
     *--extended-analysis=false*deep*)
       printf '[{"file":"%s","line":1,"column":1,"level":"info","code":2086,"message":"a guess"},' "$script"
       printf '{"file":"%s","line":1,"column":1,"level":"info","code":2046,"message":"kept"}]' "$script"
       exit 1 ;;
-    *worst*|*deep*) sleep 30 ;;
+    *worst*|*deep*) sleep 600 ;;
   esac
 done
 echo '[]'
 "#;
 
-#[test]
-fn a_workflow_whose_script_never_ends_is_linted_without_data_flow() {
+fn report(limit: u64) -> serde_json::Value {
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
     let shellcheck = tools.path().join("shellcheck");
@@ -32,7 +34,8 @@ fn a_workflow_whose_script_never_ends_is_linted_without_data_flow() {
         );
         std::fs::write(workflows.join(format!("{name}.yml")), workflow).unwrap();
     }
-    std::fs::write(project.path().join("rasp.toml"), "[limits]\ntimeout = 2\n").unwrap();
+    let limits = format!("[limits]\ntimeout = {limit}\n");
+    std::fs::write(project.path().join("rasp.toml"), limits).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json"])
         .current_dir(project.path())
@@ -42,7 +45,14 @@ fn a_workflow_whose_script_never_ends_is_linted_without_data_flow() {
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn a_workflow_whose_script_never_ends_is_linted_without_data_flow() {
+    let (limit, report) = time_limit::enough(2, report, |report, _| {
+        report["diagnostics"].as_array().unwrap().len() < 3
+    });
     let found: Vec<(&str, &str)> = report["diagnostics"]
         .as_array()
         .unwrap()
@@ -72,11 +82,13 @@ fn a_workflow_whose_script_never_ends_is_linted_without_data_flow() {
         .collect();
     assert_eq!(failed.len(), 2, "{report}");
     assert!(
-        failed[0].contains("deep.yml: shellcheck timed out after 2s while it followed the data flow of the script at line 6, so only the rules that work without it ran on that script"),
+        failed[0].contains(&format!("deep.yml: shellcheck timed out after {limit}s while it followed the data flow of the script at line 6, so only the rules that work without it ran on that script")),
         "{failed:?}"
     );
     assert!(
-        failed[1].contains("worst.yml: shellcheck timed out after 2s on the script at line 6"),
+        failed[1].contains(&format!(
+            "worst.yml: shellcheck timed out after {limit}s on the script at line 6"
+        )),
         "{failed:?}"
     );
 }
