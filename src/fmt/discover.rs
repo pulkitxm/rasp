@@ -392,6 +392,14 @@ impl std::error::Error for ConfigError {}
 
 type Found = Result<Option<Arc<External>>, ConfigError>;
 
+fn reason_of(error: &anyhow::Error) -> String {
+    let causes: Vec<String> = error.chain().map(ToString::to_string).collect();
+    match causes.as_slice() {
+        [_, below @ ..] if !below.is_empty() => below.join(": "),
+        _ => causes.concat(),
+    }
+}
+
 fn in_helm_templates(path: &Path) -> bool {
     if path
         .to_str()
@@ -612,12 +620,7 @@ impl Resolver {
                 Err(error) => {
                     found = Err(ConfigError {
                         path: candidate,
-                        reason: error
-                            .chain()
-                            .skip(1)
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(": "),
+                        reason: reason_of(&error),
                         message: format!("{error:#}"),
                     });
                     break;

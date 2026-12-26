@@ -161,10 +161,23 @@ fn with_files(base: &str, paths: &[&str], files: &str) -> String {
 pub(super) fn map_tool(line: &str, files: &str) -> Mapped {
     let is_chained = ["&&", "||", ";"].iter().any(|join| line.contains(join));
     let tokens: Vec<&str> = line.split_whitespace().collect();
-    if is_chained || !arguments::is_plain(&tokens) {
+    if is_chained {
         return Mapped::Unknown;
     }
+    if !arguments::is_plain(&tokens) {
+        return quoted_lint_staged(line).map_or(Mapped::Unknown, Mapped::LintStaged);
+    }
     map_words(&tokens, files)
+}
+
+fn quoted_lint_staged(line: &str) -> Option<String> {
+    if line.contains(['|', '<', '>', '&', '`', '\\', '$', '\n']) {
+        return None;
+    }
+    let words = shell_words::split(line).ok()?;
+    let tokens: Vec<&str> = words.iter().map(String::as_str).collect();
+    let (tool, args) = strip_runner(&tokens).split_first()?;
+    (tool.rsplit('/').next() == Some("lint-staged")).then(|| shell_words::join(args))
 }
 
 fn is_pattern(path: &str) -> bool {
