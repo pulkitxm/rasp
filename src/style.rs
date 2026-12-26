@@ -127,29 +127,51 @@ fn paint_length(after: &str) -> Option<usize> {
     is_paint.then_some(end)
 }
 
+pub(crate) fn painted(text: &str) -> Cow<'_, str> {
+    let mut shown = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('\u{1b}') {
+        let (before, after) = rest.split_at(at);
+        shown.push_str(&visible_lines(before));
+        let paint = paint_length(after);
+        let (kept, left) = after.split_at(paint.unwrap_or(1));
+        if paint.is_some() {
+            shown.push_str(kept);
+        } else {
+            shown.push_str(&visible_lines(kept));
+        }
+        rest = left;
+    }
+    let rest = visible_lines(rest);
+    if shown.is_empty() {
+        return rest;
+    }
+    shown.push_str(&rest);
+    Cow::Owned(shown)
+}
+
+pub(crate) fn painted_or_patch(text: &str) -> Cow<'_, str> {
+    if text.starts_with("--- ") {
+        exact_in_a_pipe(text)
+    } else {
+        painted(text)
+    }
+}
+
+pub(crate) fn exact_in_a_pipe(text: &str) -> Cow<'_, str> {
+    if std::io::stdout().is_terminal() {
+        painted(text)
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 pub(crate) struct Painted<W>(pub(crate) W);
 
 impl<W: Write> Write for Painted<W> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        if is_plain(bytes) {
-            self.0.write_all(bytes)?;
-            return Ok(bytes.len());
-        }
         let text = String::from_utf8_lossy(bytes);
-        let mut rest = &*text;
-        while let Some(at) = rest.find('\u{1b}') {
-            let (before, after) = rest.split_at(at);
-            self.0.write_all(visible_lines(before).as_bytes())?;
-            let paint = paint_length(after);
-            let (kept, left) = after.split_at(paint.unwrap_or(1));
-            if paint.is_some() {
-                self.0.write_all(kept.as_bytes())?;
-            } else {
-                self.0.write_all(visible_lines(kept).as_bytes())?;
-            }
-            rest = left;
-        }
-        self.0.write_all(visible_lines(rest).as_bytes())?;
+        self.0.write_all(painted(&text).as_bytes())?;
         Ok(bytes.len())
     }
 

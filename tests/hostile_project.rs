@@ -624,6 +624,63 @@ fn a_project_of_scripts_alone_sends_nothing_to_the_terminal() {
 }
 
 #[test]
+fn a_project_of_python_alone_sends_nothing_to_the_terminal() {
+    let title = "\u{1b}]0;PWNED\u{7}\u{1b}[2J";
+    let script = format!("import os # {title}\n");
+    let project = Project::new(&[(&format!("a{title}.py"), &script)]);
+    for args in [
+        &["lint", "--format", "full"][..],
+        &["lint", "--format", "grouped"],
+        &["lint", "--format", "concise"],
+        &["fmt", "--check"],
+    ] {
+        let text = said(&project.rasp(args));
+        assert!(!text.contains(['\u{1b}', '\u{7}']), "{args:?}: {text:?}");
+        assert!(text.contains("\\x1B[2J"), "{args:?}: {text}");
+    }
+}
+
+#[test]
+fn a_change_is_shown_escaped_on_a_terminal_and_exact_in_a_pipe() {
+    let title = "\u{1b}]0;PWNED\u{7}\u{1b}[2J";
+    for (name, text) in [
+        ("a.sh", format!("echo   $a # {title}\n")),
+        ("a.ts", format!("const   a = 1; // {title}\n")),
+    ] {
+        let project = Project::new(&[(name, &text)]);
+        let piped = said(&project.rasp(&["fmt", "--diff"]));
+        assert!(piped.contains(&format!("{title}\n")), "{piped:?}");
+        let pair = portable_pty::native_pty_system()
+            .openpty(portable_pty::PtySize {
+                rows: 40,
+                cols: 200,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut command = portable_pty::CommandBuilder::new(env!("CARGO_BIN_EXE_rasp"));
+        command.args(["fmt", "--diff"]);
+        command.cwd(&project.root);
+        command.env("RASP_NO_DAEMON", "1");
+        command.env("NO_COLOR", "1");
+        command.env("XDG_CACHE_HOME", project.outside.with_file_name("cache"));
+        let mut child = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let reading = std::thread::spawn(move || {
+            let mut shown = Vec::new();
+            drop(std::io::copy(&mut reader, &mut shown));
+            String::from_utf8_lossy(&shown).into_owned()
+        });
+        drop(child.wait().unwrap());
+        drop(pair.master);
+        let shown = reading.join().unwrap();
+        assert!(!shown.contains("\u{1b}[2J"), "{name}: {shown:?}");
+        assert!(shown.contains("\\x1B[2J"), "{name}: {shown:?}");
+    }
+}
+
+#[test]
 fn an_imported_workflow_sends_nothing_to_the_terminal() {
     let clear = "\\e[2J";
     let workflow = format!(
