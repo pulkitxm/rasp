@@ -402,6 +402,10 @@ impl Explorer {
     }
 
     fn problem(&self) -> Option<&'static str> {
+        let is_settled = self.session.own().is_settled();
+        if self.session.wakes_at().is_none() && !is_settled {
+            return Some("nothing wakes the loop for files that did not settle");
+        }
         let events = self.world.events();
         let is_awake = !events.changed.is_empty() || !self.told.is_empty();
         let texts = events.texts.clone();
@@ -598,4 +602,48 @@ fn no_work_stays_behind_when_the_loop_sleeps() {
             }
         }
     });
+}
+
+fn at_every_moment(prepare: impl Fn(&mut Explorer), step: Step, act: Act, back: Act) {
+    for at in 0.. {
+        let mut trail = vec![0; at];
+        trail.push(1);
+        let events = Events {
+            trail,
+            ..Events::default()
+        };
+        let mut explorer = Explorer::open(events, false);
+        prepare(&mut explorer);
+        explorer.world.events().acts = acts(&[act]);
+        explorer.take(step);
+        assert!(!explorer.session.before_waiting().unwrap());
+        assert_eq!(explorer.problem(), None, "{act:?} at {at}");
+        let mut events = explorer.world.events();
+        let is_over = events.acts.pop_front().is_some();
+        if !is_over {
+            explorer.world.act(&mut events, back);
+        }
+        drop(events);
+        assert_eq!(explorer.run(), None, "{act:?} at {at}");
+        drop(explorer.close());
+        if is_over {
+            assert!(at > 0);
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_file_that_has_to_wait_once_more_is_looked_at_later() {
+    let prepare = |explorer: &mut Explorer| {
+        std::fs::create_dir_all(explorer.world.root.join(".git")).unwrap();
+        let world = Arc::clone(&explorer.world);
+        world.act(&mut world.events(), Lock);
+        world.act(&mut world.events(), Save(JS));
+        explorer.take(Step::HearOfChanges);
+        assert!(!explorer.session.before_waiting().unwrap());
+        assert_eq!(explorer.session.unwritten.len(), 1);
+        world.act(&mut world.events(), Unlock);
+    };
+    at_every_moment(prepare, Step::LookAtTheGate, Lock, Unlock);
 }

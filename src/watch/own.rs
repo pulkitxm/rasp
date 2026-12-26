@@ -152,6 +152,10 @@ impl Own {
         }
     }
 
+    pub(super) fn is_settled(&self) -> bool {
+        self.unsettled.again.is_empty() && self.unsettled.later.is_empty()
+    }
+
     pub(super) fn take_unsettled(&mut self) -> Unsettled {
         std::mem::take(&mut self.unsettled)
     }

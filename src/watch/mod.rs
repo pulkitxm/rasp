@@ -321,6 +321,7 @@ impl<'a> Session<'a> {
         if self.follow_what_waited()? {
             return Ok(true);
         }
+        self.look_again_later()?;
         self.start_job();
         Ok(false)
     }
@@ -959,10 +960,7 @@ impl<'a> Session<'a> {
             && self.held.is_empty()
             && self.unwritten.is_empty()
             && self.again.is_empty()
-            && !self
-                .waiting
-                .iter()
-                .any(|message| matches!(message, Message::Disk(_)))
+            && self.own().is_settled()
     }
 
     fn exit_code(&self, finished: bool) -> ExitCode {
