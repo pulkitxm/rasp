@@ -124,3 +124,24 @@ fn a_finding_that_the_configuration_hides_is_not_fixed() {
         lib.replace("export const idle", "const idle")
     );
 }
+
+#[test]
+fn an_export_that_another_file_still_names_stays() {
+    let lib = "export const used = 1;\nexport const passed = 2;\nexport const old = 3;\nexport const idle = 4;\n";
+    let dir = fix(&[
+        (
+            "index.ts",
+            "import { used } from './lib';\nimport './all';\nconsole.log(used);\n",
+        ),
+        ("all.ts", "export { used, passed as other } from './lib';\n"),
+        ("lib.ts", lib),
+        (
+            "unused.ts",
+            "import { old } from './lib';\nconsole.log(old);\n",
+        ),
+    ]);
+    assert_eq!(
+        read(&dir, "lib.ts"),
+        lib.replace("export const idle", "const idle")
+    );
+}

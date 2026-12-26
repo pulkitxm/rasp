@@ -55,6 +55,7 @@ pub(crate) struct Options {
     pub(crate) only_dependencies: bool,
     pub(crate) only_exports: bool,
     pub(crate) only_files: bool,
+    pub(crate) fix: bool,
     pub(crate) remove_files: bool,
 }
 
@@ -395,6 +396,7 @@ struct Graph<'r> {
     workspace_names: HashMap<String, usize>,
     workspace_paths: Vec<PathBuf>,
     string_files: HashSet<PathBuf>,
+    tells: bool,
 }
 
 impl std::fmt::Debug for Graph<'_> {
@@ -436,19 +438,23 @@ fn is_script(path: &Path) -> bool {
         .is_some_and(|e| parse::SCRIPT_EXTENSIONS.contains(&e))
 }
 
-fn read_module(path: &Path, strings: bool) -> Module {
+fn read_module(path: &Path, strings: bool, tells: bool) -> Module {
     if !is_script(path) {
         return Module::default();
     }
     let source = crate::engine::read_bytes(path)
         .and_then(|bytes| {
             String::from_utf8(bytes)
-                .map_err(|error| crate::skipped::unchecked(path, &error))
+                .inspect_err(|error| {
+                    if tells {
+                        crate::skipped::unchecked(path, error);
+                    }
+                })
                 .ok()
         })
         .unwrap_or_default();
     let module = parse::parse(path, &source, strings);
-    if let Some(reason) = &module.broken {
+    if let Some(reason) = module.broken.as_ref().filter(|_| tells) {
         crate::skipped::unchecked(path, &format!("it does not parse: {reason}"));
     }
     module
@@ -774,7 +780,8 @@ impl Graph<'_> {
             let parsed: Vec<Parsed> = frontier
                 .par_iter()
                 .map(|path| {
-                    let mut module = read_module(path, self.string_files.contains(path));
+                    let mut module =
+                        read_module(path, self.string_files.contains(path), self.tells);
                     let mut imports: Vec<(Target, Option<PathBuf>)> = module
                         .imports
                         .iter()
@@ -2523,6 +2530,40 @@ fn is_referenced(ws: &Ws, dependency: &str, visited: &mut BTreeSet<String>) -> b
     hosts.iter().any(|h| is_referenced(ws, h, visited))
 }
 
+fn kept_exports(graph: &Graph<'_>, from: usize) -> HashSet<(PathBuf, String)> {
+    let mut out = HashSet::new();
+    let mut keep = |target: &Target, name: &str| {
+        if let Target::File(to) = target
+            && let Some(node) = graph.nodes.get(*to)
+        {
+            _ = out.insert((node.path.clone(), name.to_owned()));
+        }
+    };
+    for node in &graph.nodes {
+        for (reexport, target) in node.module.reexports.iter().zip(&node.reexport_targets) {
+            if let ReExportKind::Named { imported, .. } = &reexport.kind {
+                keep(target, imported);
+            }
+        }
+    }
+    for node in graph.nodes.get(from..).unwrap_or_default() {
+        for (import, target) in node.module.imports.iter().zip(&node.import_targets) {
+            for binding in &import.names {
+                keep(target, &binding.name);
+            }
+            if import.all
+                && let Target::File(to) = target
+                && let Some(names) = graph.nodes.get(*to)
+            {
+                for export in &names.module.exports {
+                    keep(target, &export.name);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn is_ambient(module: &Module, source: &str) -> bool {
     let referenced = |specifier: &str| {
         source.lines().any(|line| {
@@ -3030,6 +3071,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         workspace_names,
         workspace_paths: workspaces.iter().map(|w| w.dir.clone()).collect(),
         string_files,
+        tells: true,
     };
     graph.build(&entries);
 
@@ -3612,6 +3654,17 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
     }
 
+    if options.fix {
+        let read = graph.nodes.len();
+        let gone: HashSet<&PathBuf> = plan.files.iter().map(|(path, _)| path).collect();
+        let others = owned.iter().flatten().map(|(path, _)| path);
+        let others = others.filter(|path| !options.remove_files || !gone.contains(path));
+        graph.tells = false;
+        graph.build(&others.cloned().collect());
+        let kept = kept_exports(&graph, read);
+        plan.exports
+            .retain(|removal| !kept.contains(&(removal.path.clone(), removal.name.clone())));
+    }
     let enabled = enabled_kinds(&config, options);
     if enabled.contains(&Kind::Cycles) {
         issues.extend(cycles(&graph));
