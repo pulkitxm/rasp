@@ -5,8 +5,8 @@ use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, BindingPattern, BlockStatement, CallExpression,
     ChainElement, ComputedMemberExpression, Expression, FormalParameter, Function,
     IdentifierReference, ImportDeclaration, JSXAttributeItem, JSXAttributeName, JSXAttributeValue,
-    JSXElementName, JSXOpeningElement, ObjectExpression, ObjectPropertyKind, PropertyKey,
-    StaticMemberExpression, StringLiteral, TemplateLiteral, VariableDeclarator,
+    JSXChild, JSXElement, JSXElementName, JSXOpeningElement, ObjectExpression, ObjectPropertyKind,
+    PropertyKey, StaticMemberExpression, StringLiteral, TemplateLiteral, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -153,6 +153,22 @@ fn object_string(object: &ObjectExpression<'_>, name: &str) -> Option<Key> {
         let mut keys = Vec::new();
         keys_of(&property.value, &mut keys);
         keys.into_iter().next()
+    })
+}
+
+fn message_start(children: &[JSXChild<'_>]) -> Option<Key> {
+    let is_blank = |child: &&JSXChild<'_>| match child {
+        JSXChild::Text(text) => text.value.trim().is_empty(),
+        _ => false,
+    };
+    let mut parts = children.iter().filter(|child| !is_blank(child));
+    let JSXChild::Text(text) = parts.next()? else {
+        return None;
+    };
+    Some(Key {
+        value: text.value.split_whitespace().collect::<Vec<_>>().join(" "),
+        dynamic: parts.next().is_some(),
+        at: text.span.start,
     })
 }
 
@@ -541,6 +557,26 @@ impl<'a> Visit<'a> for Scanner<'_> {
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
         _ = self.translation_call(it);
         walk::walk_call_expression(self, it);
+    }
+
+    fn visit_jsx_element(&mut self, it: &JSXElement<'a>) {
+        let is_message = matches!(
+            &it.opening_element.name,
+            JSXElementName::Identifier(id) if id.name == "Trans"
+        ) || matches!(
+            &it.opening_element.name,
+            JSXElementName::IdentifierReference(id) if id.name == "Trans"
+        );
+        if is_message && let Some(key) = message_start(&it.children) {
+            let usage = Usage {
+                dynamic: key.dynamic,
+                soft: true,
+                unbound: true,
+                ..self.usage(key.value, key.at)
+            };
+            self.push(usage, false);
+        }
+        walk::walk_jsx_element(self, it);
     }
 
     fn visit_jsx_opening_element(&mut self, it: &JSXOpeningElement<'a>) {

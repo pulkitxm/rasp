@@ -516,6 +516,25 @@ fn a_key_that_is_joined_from_parts_is_a_prefix() {
 }
 
 #[test]
+fn the_children_of_trans_use_their_key() {
+    let folder = project(&[
+        ("package.json", I18NEXT),
+        (
+            "locales/en.json",
+            "{\"Save all the files\": \"\", \"Read the <2>manual</2> first\": \"\", \"Not in the code\": \"\", \"Ok\": \"\"}",
+        ),
+        (
+            "src/a.tsx",
+            "export const A = () => <p title={t('Ok')}>\n  <Trans>\n    Save all\n    the files\n  </Trans>\n  <Trans>Read the <a href=\"/m\">manual</a> first</Trans>\n</p>;\n",
+        ),
+    ]);
+    let found = check(folder.path());
+    let unused = of(&found, "unused-key");
+    assert_eq!(unused.len(), 1, "{found:?}");
+    assert!(unused[0].contains("`Not in the code`"), "{found:?}");
+}
+
+#[test]
 fn a_key_that_rails_itself_defines_is_not_undefined() {
     let folder = project(&[
         ("Gemfile", RAILS),
