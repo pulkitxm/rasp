@@ -450,10 +450,14 @@ impl Indexed {
     fn offset(&self, line: usize, column: usize) -> usize {
         let start = self.index.start_of(line).unwrap_or(self.text.len());
         let rest = self.text.get(start..).unwrap_or("");
+        let before = column.saturating_sub(1);
+        if rest.get(..before).is_some_and(str::is_ascii) {
+            return start + before;
+        }
         start
             + rest
                 .char_indices()
-                .nth(column.saturating_sub(1))
+                .nth(before)
                 .map_or(rest.len(), |(at, _)| at)
     }
 }
