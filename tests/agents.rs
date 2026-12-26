@@ -2106,3 +2106,64 @@ fn a_cancelled_ci_call_leaves_no_task_running() {
     drop(input);
     assert!(server.wait().unwrap().success(), "the server ends");
 }
+
+#[cfg(unix)]
+fn leaves_no_task_running(leave: impl FnOnce(&mut std::process::Child)) {
+    use std::time::{Duration, Instant};
+    let dir = git_repo();
+    write_files(
+        dir.path(),
+        &[(
+            "rasp.toml",
+            "[tasks.slow]\nrun = \"for i in $(seq 600); do echo $i >> beats; sleep 0.1; done; echo late > finished\"\n\n[pipelines.ci]\ntasks = [\"slow\"]\n",
+        )],
+    );
+    let mut server = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    writeln!(
+        server.stdin.as_mut().unwrap(),
+        "{}",
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "ci", "arguments": {} } })
+    )
+    .unwrap();
+    let beats = || std::fs::metadata(dir.path().join("beats")).map_or(0, |file| file.len());
+    let until = Instant::now() + Duration::from_mins(1);
+    while beats() == 0 {
+        assert!(Instant::now() < until, "the task did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    leave(&mut server);
+    _ = server.wait().unwrap();
+    let mut last = (beats(), Instant::now());
+    while last.1.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(50));
+        if beats() != last.0 {
+            last = (beats(), Instant::now());
+        }
+    }
+    assert!(!dir.path().join("finished").exists(), "the task went on");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_that_goes_away_leaves_no_task_running() {
+    leaves_no_task_running(|server| {
+        drop(server.stdin.take());
+        drop(server.stdout.take());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_that_is_ended_leaves_no_task_running() {
+    leaves_no_task_running(|server| {
+        let pid = nix::unistd::Pid::from_raw(i32::try_from(server.id()).unwrap());
+        nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+    });
+}

@@ -150,7 +150,7 @@ pub(super) fn run(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         use std::os::unix::process::CommandExt as _;
         _ = command.process_group(0);
     }
-    let finished = child::run_unless(&mut command, cancelled)
+    let finished = child::run_in_own_session_unless(command, cancelled)
         .map_err(failed)?
         .ok_or_else(|| ToolError(CANCELLED.to_owned()))?;
     let report = std::fs::read(&file)

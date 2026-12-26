@@ -575,6 +575,33 @@ pub(crate) fn run_unless(
     read(child, cancelled)
 }
 
+pub(crate) fn run_in_own_session_unless(
+    command: Command,
+    cancelled: &AtomicBool,
+) -> std::io::Result<Option<Finished>> {
+    let own = in_own_session(&command);
+    let is_own = own.is_some();
+    let mut command = own.unwrap_or(command);
+    let Session { tree, .. } = Session::start(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+        is_own,
+    )?;
+    #[cfg(unix)]
+    let id = tree.id();
+    let finished = read(tree, cancelled);
+    #[cfg(unix)]
+    {
+        _ = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+    }
+    finished
+}
+
 struct Building;
 
 impl Drop for Building {
