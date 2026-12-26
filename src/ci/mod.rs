@@ -14,6 +14,7 @@ use std::process::ExitCode;
 use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand};
 
+use crate::hooks::install::managed_in;
 use crate::pipeline::cache::LOCK;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Step};
 use crate::pipeline::{self, Detail, Done, Graph, Loaded, RunOptions, SelectionOptions, Status};
@@ -222,6 +223,7 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs, records: bool) -> Result<
     let is_whole = is_of_it && only.is_empty() && args.selection.affected.is_none();
     let before = (is_of_it && (records || record::has_any(&loaded.root)))
         .then(|| record::Snapshot::take(loaded, config));
+    let hooks = managed_in(&loaded.root);
     let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
     match before {
         Some(Ok(before)) if !done.passed() => record::take_back(&before, loaded, records)?,
@@ -230,9 +232,30 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs, records: bool) -> Result<
         }
         _ => {}
     }
+    replaced_hooks(&hooks, &loaded.root)?;
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())
+}
+
+fn replaced_hooks(before: &[String], root: &Path) -> Result<()> {
+    if before.is_empty() {
+        return Ok(());
+    }
+    let now = managed_in(root);
+    let gone: Vec<&str> = before
+        .iter()
+        .filter(|name| !now.contains(name))
+        .map(String::as_str)
+        .collect();
+    if !gone.is_empty() {
+        writeln!(
+            pipeline::stdout(),
+            "note: a task replaced the {} hook of rasp, so git no longer runs it; put it back with `rasp hooks install --force`",
+            gone.join(" and ")
+        )?;
+    }
+    Ok(())
 }
 
 fn in_turn(args: &CiArgs) -> Result<(Loaded, Option<File>)> {

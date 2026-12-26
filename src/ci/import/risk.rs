@@ -10,6 +10,7 @@ use super::known::locks_anew;
 use super::known::{self, Judgement};
 use super::places::{self, Values, filled, with_known_folders};
 use super::rewrites::{self, Written};
+use super::runners;
 use super::shell::{Command, SHELLS, commands, joined, program};
 use super::targets;
 
@@ -174,6 +175,34 @@ const RISKS: &[Risk] = &[
     Risk {
         programs: &["goreleaser"],
         any: &["release", "publish"],
+        why: PUBLISHES,
+    },
+    Risk {
+        programs: &["rebar3"],
+        any: &["publish", "cut", "retire", "owner"],
+        why: PUBLISHES,
+    },
+    Risk {
+        programs: &[
+            "ng",
+            "astro",
+            "asv",
+            "conftest",
+            "nuxi",
+            "nuxt",
+            "promtool",
+            "semgrep",
+            "svelte-kit",
+            "xcrun",
+        ],
+        any: &[
+            "deploy",
+            "publish",
+            "push",
+            "gh-pages",
+            "notarytool",
+            "altool",
+        ],
         why: PUBLISHES,
     },
     Risk {
@@ -914,6 +943,13 @@ impl Project {
         }
     }
 
+    pub(super) fn on_its_own(&self) -> Self {
+        Self {
+            seen: Rc::default(),
+            ..self.clone()
+        }
+    }
+
     fn following(&self, file: &str) -> Self {
         let beside = match self.spot(file) {
             Spot::Inside(path) => path.parent().map(Path::to_path_buf),
@@ -925,7 +961,7 @@ impl Project {
         }
     }
 
-    fn matching(&self, pattern: &str) -> Vec<String> {
+    pub(super) fn matching(&self, pattern: &str) -> Vec<String> {
         let (folder, last) = pattern.rsplit_once('/').unwrap_or(("", pattern));
         let glob = globset::Glob::new(last).map(|glob| glob.compile_matcher());
         let entries = self
@@ -1023,6 +1059,14 @@ impl Project {
         (updates && takes_snapshots).then(|| TRACKED.to_owned())
     }
 
+    fn risk_of_hook(&self, name: &str) -> Option<String> {
+        let scripts = self.npm_scripts();
+        [format!("pre{name}"), name.to_owned(), format!("post{name}")]
+            .iter()
+            .filter_map(|name| scripts.get(name)?.as_str())
+            .find_map(|text| risk_in(text, &self.deeper()))
+    }
+
     fn risk_of_npm_script(&self, name: &str) -> Option<String> {
         let scripts = self.npm_scripts();
         if name.contains('$') || name.starts_with('/') {
@@ -1101,6 +1145,17 @@ fn removes_too_much(targets: &[&String], project: &Project) -> bool {
             || target.split('/').any(|part| matches!(part, ".git" | ".."))
             || target.get(1..2) == Some(":")
             || takes_git(first)
+    })
+}
+
+const STARTS: &str = "starts another command from its own program text";
+
+fn started_by_awk(words: &[String]) -> impl Iterator<Item = Option<&str>> {
+    let calls = words.iter().flat_map(|word| word.split("system(").skip(1));
+    calls.map(|call| {
+        let text = call.trim_start().strip_prefix('"')?;
+        let (script, after) = text.split_once('"')?;
+        after.trim_start().starts_with(')').then_some(script)
     })
 }
 
@@ -1247,11 +1302,14 @@ fn short_flags(words: &[String], wanted: &[char]) -> Option<(char, String)> {
 
 fn saved_to<'a>(name: &str, words: &'a [String]) -> Option<Cow<'a, str>> {
     let long = match name {
-        "curl" => after_flag(words, &["--output"]),
-        "wget" => after_flag(words, &["-O", "--output-document", "-qO"]),
+        "curl" => given_to(words, &["--output"]),
+        "wget" => given_to(words, &["-O", "--output-document", "-qO"]).or_else(|| {
+            let mut flags = words.iter().filter(|word| !word.starts_with("--"));
+            flags.find_map(|word| Some(word.strip_prefix('-')?.split_once('O')?.1))
+        }),
         _ => return None,
     };
-    long.map(|file| Cow::Borrowed(file.as_str())).or_else(|| {
+    long.map(Cow::Borrowed).or_else(|| {
         let named = (name == "curl")
             .then(|| short_flags(words, &['o']))
             .flatten()
@@ -1282,14 +1340,42 @@ fn after_flag<'a>(words: &'a [String], flags: &[&str]) -> Option<&'a String> {
     words.get(at + 1)
 }
 
-fn sends(words: &[String]) -> bool {
-    let is_local = words
-        .iter()
-        .any(|word| word.contains("localhost") || word.contains("127.0.0.1"));
-    let method = after_flag(words, &["--request"])
-        .cloned()
+fn given_to<'a>(words: &'a [String], flags: &[&str]) -> Option<&'a str> {
+    let glued = |word: &'a String| {
+        let (flag, value) = word.split_once('=')?;
+        (flag.starts_with("--") && flags.contains(&flag)).then_some(value)
+    };
+    after_flag(words, flags)
+        .map(String::as_str)
+        .or_else(|| words.iter().find_map(glued))
+}
+
+fn is_this_machine(address: &str) -> bool {
+    let after = address
+        .split_once("://")
+        .map_or(address, |(_, after)| after);
+    let host = after.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit('@').next().unwrap_or_default();
+    host.starts_with("[::1]")
+        || matches!(
+            host.split(':').next(),
+            Some("localhost" | "127.0.0.1" | "0.0.0.0")
+        )
+}
+
+fn sends(name: &str, words: &[String]) -> bool {
+    let is_elsewhere = |word: &String| {
+        let is_an_address = ["http://", "https://", "ftp://"]
+            .iter()
+            .any(|scheme| word.starts_with(scheme));
+        is_an_address && !is_this_machine(word)
+    };
+    let is_local =
+        plain(words).any(|word| is_this_machine(word)) && !words.iter().any(is_elsewhere);
+    let method = given_to(words, &["--request", "--method"])
+        .map(str::to_owned)
         .or_else(|| short_flags(words, &['X']).map(|(_, method)| method));
-    let has_body = short_flags(words, &['d', 'F', 'T']).is_some()
+    let has_body = name == "curl" && short_flags(words, &['d', 'F', 'T']).is_some()
         || words.iter().any(|word| {
             [
                 "--upload-file",
@@ -1541,7 +1627,10 @@ fn risk_of_files(name: &str, words: &[String], project: &Project) -> Option<&'st
             .iter()
             .find_map(|word| word.strip_prefix("of="))
             .and_then(|target| risk_of_writing(target, project)),
-        "curl" | "wget" if sends(words) => Some("sends data to a service"),
+        "curl" | "wget" if sends(name, words) => Some("sends data to a service"),
+        "curl" if given_to(words, &["-K", "--config"]).is_some() => {
+            Some("reads from a file what it asks for or sends")
+        }
         "curl" | "wget" => saved_to(name, words).and_then(|file| risk_of_writing(&file, project)),
         _ => None,
     }
@@ -1582,7 +1671,8 @@ const DEPLOYS: &[&str] = &["deploy", "deployment", "publish"];
 pub(super) fn is_release(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let mut parts = lower.split(|c: char| !c.is_ascii_alphanumeric());
-    parts.next() == Some("release") || has_part(name, DEPLOYS)
+    let is_a_test = has_part(name, &["test", "tests"]);
+    parts.next() == Some("release") && !is_a_test || has_part(name, DEPLOYS)
 }
 
 fn shell_script(words: &[String]) -> Result<&String, Option<&String>> {
@@ -1603,7 +1693,7 @@ fn shell_script(words: &[String]) -> Result<&String, Option<&String>> {
 
 static TELLS: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
     regex::Regex::new(
-        r#"\b(?:git|hub|npm|pnpm|yarn|cargo|twine|docker|podman|gh|gem|poetry|uv|helm|dotnet|nuget)['", \[\]]+(?:push|publish|upload|release|deploy)\b"#,
+        r#"\b(?:git|hub|npm|pnpm|yarn|cargo|twine|docker|podman|gh|gem|poetry|uv|helm|dotnet|nuget)(?:['", \[\]]+-[cC]['", \[\]]+[^'", ]+)*['", \[\]]+(?:push|publish|upload|release|deploy)\b"#,
     )
     .ok()
 });
@@ -1727,7 +1817,7 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
         }
     } else if INTERPRETERS.contains(&name) {
         let rest = words.get(1..).unwrap_or_default();
-        if let Some(script) = after_flag(rest, &["--run"]).filter(|_| name == "node") {
+        if let Some(script) = given_to(rest, &["--run"]).filter(|_| name == "node") {
             return Some(judged(project.risk_of_npm_script(script)));
         }
         if let Some(code) = after_flag(rest, &["-c", "-e", "-r", "--eval", "-p", "--print", "-pe"])
@@ -1900,6 +1990,9 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
     if places.iter().any(|place| place.is_elsewhere) && !scripts.is_empty() {
         return Some(NOT_FOLLOWED.to_owned());
     }
+    if let Some(why) = risk_of_install_scripts(name, words.first().copied(), rest, &places) {
+        return Some(why);
+    }
     let is_script = |script: &str| {
         places
             .iter()
@@ -1932,6 +2025,42 @@ fn risk_of_npm(name: &str, rest: &[String], project: &Project) -> Option<String>
                 .or_else(|| place.risk_of_more(script, rest))
         })?;
     Some(format!("runs {why}"))
+}
+
+const COMPOSER_HOOKS: &[&str] = &[
+    "pre-install-cmd",
+    "post-install-cmd",
+    "pre-autoload-dump",
+    "post-autoload-dump",
+];
+
+pub(super) fn sends_away(why: &str) -> bool {
+    [PUBLISHES, "`git push"]
+        .iter()
+        .any(|part| why.contains(part))
+}
+
+fn risk_of_install_scripts(
+    name: &str,
+    verb: Option<&str>,
+    rest: &[String],
+    places: &[Project],
+) -> Option<String> {
+    let is_manager = matches!(name, "npm" | "pnpm" | "yarn" | "bun");
+    let hooks: &[&str] = match verb {
+        _ if !is_manager || rest.iter().any(|word| word == "--ignore-scripts") => &[],
+        None if name != "yarn" => &[],
+        None | Some("ci" | "i" | "install") => &["install", "prepublish", "prepare"],
+        Some("pack") => &["prepack", "prepare", "postpack"],
+        _ => &[],
+    };
+    places
+        .iter()
+        .flat_map(|place| hooks.iter().map(move |hook| (place, hook)))
+        .find_map(|(place, hook)| {
+            let why = place.on_its_own().risk_of_hook(hook)?;
+            sends_away(&why).then(|| format!("runs the scripts of package.json, where {why}"))
+        })
 }
 
 const CARGO_BUILDS: &[&str] = &[
@@ -2002,7 +2131,23 @@ fn risk_in_a_container(name: &str, rest: &[String]) -> Option<&'static str> {
         .any(|word| matches!(word.as_str(), "exec" | "run"));
     let inside = |start: usize| {
         let (first, after) = rest.get(start..)?.split_first()?;
-        known_risk(program(first), after).filter(|why| *why == DATABASE)
+        let name = program(first);
+        let words = rest.get(start..)?;
+        if SHELLS.contains(&name) {
+            let Err(Some(script)) = shell_script(words) else {
+                return None;
+            };
+            let why = risk_in(script, &Project::default())?;
+            return sends_away(&why)
+                .then_some(PUBLISHES)
+                .or_else(|| why.contains(DATABASE).then_some(DATABASE));
+        }
+        if name == "git" && after.iter().any(|word| word == "push") {
+            return Some(PUBLISHES);
+        }
+        let has_verbs = |risk: &Risk| risk.programs.contains(&name) && !risk.any.is_empty();
+        known_risk(name, after)
+            .filter(|why| *why == DATABASE || *why == PUBLISHES && RISKS.iter().any(has_verbs))
     };
     runs.then(|| (1..rest.len()).find_map(inside)).flatten()
 }
@@ -2051,10 +2196,13 @@ fn risk_of_a_tool(
     rest: &[String],
     project: &Project,
 ) -> Option<&'static str> {
-    let writes_here = after_flag(rest, &["-o", "--out", "--output", "--output-file"])
-        .is_some_and(|file| project.is_tracked(file));
-    if writes_here {
+    const OUTPUT: &[&str] = &["-o", "--out", "--outfile", "--output", "--output-file"];
+    let output = given_to(rest, OUTPUT);
+    if output.is_some_and(|file| project.is_tracked(file)) {
         return Some(TRACKED);
+    }
+    if output.is_some_and(|file| risk_of_writing(file, project) == Some(OUTSIDE)) {
+        return known_risk(name, rest).or(Some(OUTSIDE));
     }
     match name {
         "git" => changes_git(words).then_some(WORK_TREE).or_else(|| {
@@ -2081,11 +2229,18 @@ fn risk_of_a_tool(
             .filter_map(|flag| after_flag(rest, &[flag]))
             .find_map(|file| risk_of_writing(file, project)),
         "awk" | "gawk" if rest.iter().any(|word| word == "inplace") => Some(TRACKED),
+        "awk" | "gawk" => started_by_awk(rest).find_map(|script| {
+            script.map_or(Some(STARTS), |script| {
+                risk_in(script, &project.deeper()).map(|_| STARTS)
+            })
+        }),
         "sort" => after_flag(rest, &["-o"]).and_then(|file| risk_of_writing(file, project)),
         _ if VERSIONS.contains(&name) && rest.first().is_some_and(|word| word == "version") => {
             Some(WORK_TREE)
         }
         _ if pushes_an_image(name, rest) => Some(PUBLISHES),
+        "goreleaser" if !known::only_builds_a_release(rest) => Some(PUBLISHES),
+        "yarn" if known::changes_a_package(rest) => Some(PUBLISHES),
         _ => known_risk(name, rest)
             .or_else(|| risk_in_a_container(name, rest))
             .or_else(|| risk_of_files(name, rest, project)),
@@ -2104,10 +2259,50 @@ fn risk_of_uv(rest: &[String], project: &Project) -> Option<String> {
         .then(|| format!("writes uv.lock anew because of {cause}, and git tracks that file"))
 }
 
+fn publishes_in_an_option(words: &[String], project: &Project) -> bool {
+    let shows = matches!(
+        words.first().map_or("", |word| program(word)),
+        "echo" | "printf" | "grep"
+    );
+    let after = words.windows(2).filter_map(|pair| match pair {
+        [flag, value] if flag.starts_with("--") => Some(value.as_str()),
+        _ => None,
+    });
+    let within = words
+        .iter()
+        .filter_map(|word| word.rsplit_once('='))
+        .map(|(_, value)| value);
+    !shows
+        && after
+            .chain(within)
+            .filter(|value| value.contains(' '))
+            .any(|value| {
+                risk_in(value, &project.on_its_own().deeper()).is_some_and(|why| sends_away(&why))
+            })
+}
+
+fn risk_of_own_program(name: &str, project: &Project) -> Option<String> {
+    const FOLDERS: &[&str] = &["bin", "ci", "script", "scripts", "tools"];
+    FOLDERS.iter().find_map(|folder| {
+        let file = format!("{folder}/{name}");
+        let text = project.script(&file)?;
+        let why = risk_of_text(&file, &text, &project.on_its_own().deeper())?;
+        sends_away(&why).then(|| format!("may run {file} of the project, which {PUBLISHES}"))
+    })
+}
+
 fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     let first = words.first()?;
     if project.is_function(first) {
         return None;
+    }
+    if publishes_in_an_option(words, project) {
+        return Some(PUBLISHES.to_owned());
+    }
+    if !first.contains('/')
+        && let Some(why) = risk_of_own_program(first, project)
+    {
+        return Some(why);
     }
     if first.contains(char::is_whitespace) {
         return risk_in(&words.join(" "), &project.deeper());
@@ -2127,6 +2322,13 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             .then_some(RUNS_RASP)
             .or_else(|| edits.then_some(TRACKED))
             .map(str::to_owned);
+    }
+    let through = rest.iter().find_map(|word| word.strip_prefix("-exec="));
+    if name == "go"
+        && let Some(runner) = through.or_else(|| after_flag(rest, &["-exec"]).map(String::as_str))
+        && let Some(why) = risk_in(runner, &project.deeper())
+    {
+        return Some(why);
     }
     if let Some(why) = (name == "uv").then(|| risk_of_uv(rest, project)).flatten() {
         return Some(why);
@@ -2154,6 +2356,7 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
     let followed = match name {
         "git" => return None,
         "find" => risk_of_find(rest, project),
+        "tox" | "nox" | "rake" | "cargo" => runners::risk_of_runner(name, rest, project),
         "trap" => {
             let script = rest.first()?;
             return risk_in(script, &project.deeper());
@@ -2187,7 +2390,14 @@ fn risk_of_words(words: &[String], project: &Project) -> Option<String> {
             if let Some(judged) = project.composer_script(script) {
                 return judged.err();
             }
-            None
+            let runs_hooks = script == "install" && !rest.iter().any(|word| word == "--no-scripts");
+            COMPOSER_HOOKS
+                .iter()
+                .filter(|_| runs_hooks)
+                .find_map(|hook| {
+                    let why = project.composer_script(hook)?.err()?;
+                    sends_away(&why).then(|| format!("runs `{hook}` of composer.json, where {why}"))
+                })
         }
         _ => {
             if let Some(judged) = risk_of_script(words, project) {
@@ -2213,7 +2423,24 @@ fn rewrites(words: &[String]) -> bool {
 
 fn risk_of(command: &Command, project: &Project) -> Option<String> {
     let values = &project.values;
+    let is_a_shell = |word: &String| SHELLS.contains(&program(word));
+    if command.words.first().is_some_and(is_a_shell)
+        && let Err(Some(script)) = shell_script(&command.words)
+        && let [whole] = filled(std::slice::from_ref(script), values).as_slice()
+        && whole.len() > 1
+    {
+        return risk_in(&whole.join(" "), &project.deeper());
+    }
     let runs = filled(&command.words, values);
+    let set_for_it: Vec<String> = command
+        .sets
+        .iter()
+        .filter(|_| !command.words.is_empty())
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect();
+    if publishes_in_an_option(&set_for_it, project) {
+        return Some(PUBLISHES.to_owned());
+    }
     let writes: Vec<String> = command
         .writes
         .iter()

@@ -8,6 +8,7 @@ pub(super) enum Action {
     Skip,
     Tool(String, Option<String>),
     Run(Vec<Step>),
+    Prepare(String, Option<String>, Vec<Step>),
     Refuse(&'static str),
     Unknown,
 }
@@ -27,6 +28,9 @@ const NOT_NEEDED: &[&str] = &[
     "styfle/cancel-workflow-action",
     "browser-actions/setup-chrome",
     "nrwl/nx-set-shas",
+];
+
+const VALIDATES_THE_WRAPPER: &[&str] = &[
     "gradle/actions/wrapper-validation",
     "gradle/wrapper-validation-action",
 ];
@@ -112,7 +116,12 @@ const REPORTING: &[&str] = &[
 ];
 
 pub(super) fn is_ready(uses: &str) -> bool {
-    matches!(of(uses, &|_| None), Action::Skip | Action::Tool(..))
+    let is_of_the_project = uses.starts_with(['.', '$']);
+    !is_of_the_project
+        && matches!(
+            of(uses, &|_| None),
+            Action::Skip | Action::Tool(..) | Action::Prepare(..)
+        )
 }
 
 pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
@@ -121,10 +130,9 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
     if NOT_NEEDED.iter().any(|known| is(&known)) {
         return Action::Skip;
     }
-    if name.eq_ignore_ascii_case("ruby/setup-ruby")
-        && with("bundler-cache").as_deref() == Some("true")
-    {
-        return Action::Run(vec![Step::plain("bundle install")]);
+    if VALIDATES_THE_WRAPPER.iter().any(|known| is(&known)) {
+        let why = "compares the Gradle wrapper with the checksums that Gradle publishes";
+        return Action::Refuse(why);
     }
     if let Some((_, tool, keys)) = TOOLS
         .iter()
@@ -134,16 +142,32 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
         let from_ref = (*tool == "rust" && is_channel(version))
             .then(|| version.to_owned())
             .filter(|_| name.eq_ignore_ascii_case("dtolnay/rust-toolchain"));
-        return Action::Tool((*tool).to_owned(), pinned.or(from_ref));
+        let version = pinned.or(from_ref);
+        let installs = installs_of(&name.to_ascii_lowercase(), with);
+        return if installs.is_empty() {
+            Action::Tool((*tool).to_owned(), version)
+        } else {
+            Action::Prepare((*tool).to_owned(), version, installs)
+        };
     }
     let lower = name.to_ascii_lowercase();
     let short = lower
         .split_once('/')
         .map_or(lower.as_str(), |(_, short)| short);
-    if short.contains("checkout") || short.contains("cache") {
+    if only_fetches(short) {
         return Action::Skip;
     }
-    if lower == "taiki-e/install-action" {
+    if lower == "awalsh128/cache-apt-pkgs-action" {
+        let packages = with("packages").unwrap_or_default();
+        return Action::Tool(
+            Vec::from_iter(packages.split_whitespace()).join(" and "),
+            None,
+        );
+    }
+    if matches!(
+        lower.as_str(),
+        "taiki-e/install-action" | "taiki-e/cache-cargo-install-action"
+    ) {
         let tools = with("tool").unwrap_or_else(|| version.to_owned());
         return Action::Tool(tools.replace(',', " and "), None);
     }
@@ -163,9 +187,79 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
         return Action::Tool("rust".to_owned(), with("toolchain"));
     }
     if let Some((_, tool)) = short.split_once("setup-") {
-        return Action::Tool(tool.trim_end_matches("-action").to_owned(), None);
+        let tool = tool.trim_end_matches("-action");
+        return Action::Tool(tool.trim_start_matches("cached-").to_owned(), None);
     }
     Action::Unknown
+}
+
+fn only_fetches(name: &str) -> bool {
+    const DOES_MORE: &[&str] = &[
+        "apt",
+        "build",
+        "clean",
+        "clear",
+        "delete",
+        "deploy",
+        "install",
+        "invalidate",
+        "pkgs",
+        "publish",
+        "purge",
+        "release",
+        "run",
+        "sdist",
+        "setup",
+        "test",
+        "upload",
+    ];
+    let has = |wanted: &[&str]| {
+        name.split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|part| wanted.contains(&part))
+    };
+    has(&["cache", "caching", "checkout"]) && !has(DOES_MORE)
+}
+
+fn installs_of(name: &str, with: &dyn Fn(&str) -> Option<String>) -> Vec<Step> {
+    let in_dir = |run: String, dir: Option<String>| Step {
+        dir: dir
+            .map(|dir| {
+                dir.trim_start_matches("./")
+                    .trim_end_matches('/')
+                    .to_owned()
+            })
+            .filter(|dir| !dir.is_empty() && dir != "."),
+        ..Step::plain(run)
+    };
+    match name {
+        "ruby/setup-ruby" if with("bundler-cache").as_deref() == Some("true") => {
+            vec![in_dir(
+                "bundle install".to_owned(),
+                with("working-directory"),
+            )]
+        }
+        "pnpm/action-setup" => {
+            let asked = with("run_install").unwrap_or_default();
+            let asked: Yaml = serde_yaml_ng::from_str(&asked).unwrap_or_default();
+            let runs = match asked {
+                Yaml::Bool(true) => return vec![Step::plain("pnpm install")],
+                Yaml::Sequence(runs) => runs,
+                run @ Yaml::Mapping(_) => vec![run],
+                _ => Vec::new(),
+            };
+            let each = runs.iter().map(|run| {
+                let is_recursive = run.get("recursive").and_then(Yaml::as_bool) == Some(true);
+                let mut words = vec!["pnpm".to_owned()];
+                words.extend(is_recursive.then(|| "recursive".to_owned()));
+                words.push("install".to_owned());
+                let args = yaml::strings(run.get("args"));
+                words.extend(args.iter().map(|arg| crate::hooks::run::quote(arg)));
+                in_dir(words.join(" "), yaml::text(run, "cwd"))
+            });
+            each.collect()
+        }
+        _ => Vec::new(),
+    }
 }
 
 pub(super) fn reports(name: &str) -> bool {
