@@ -1475,6 +1475,28 @@ fn a_rust_fix_keeps_what_another_workspace_compiles_with_a_feature() {
 }
 
 #[test]
+fn a_rust_file_that_is_left_to_two_workspaces_is_named() {
+    let source = "pub fn f() -> i32 {\n    return 1;\n}\n";
+    let project = Project::new(&[
+        ("Cargo.toml", &package("app", "")),
+        ("src/lib.rs", source),
+        (
+            "fuzz/Cargo.toml",
+            &package(
+                "fuzz",
+                "[workspace]\n[dependencies]\napp = { path = \"..\" }\n",
+            ),
+        ),
+        ("fuzz/src/main.rs", "fn main() {\n    app::f();\n}\n"),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    assert_eq!(left, source);
+    let told = "src/lib.rs was not fixed, because more than one Cargo workspace compiles it";
+    assert!(report.stderr.contains(told), "{}", report.stderr);
+}
+
+#[test]
 fn a_rust_fix_that_adds_an_error_to_a_broken_crate_is_taken_back() {
     let shared = "use std::fmt::Write;\npub fn shared() -> u8 {\n    1\n}\n";
     let read = "include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../a/src/shared.rs\"));\n";

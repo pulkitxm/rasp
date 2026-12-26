@@ -726,6 +726,16 @@ struct Offer {
     tests_may_need: Option<PathBuf>,
 }
 
+impl Offer {
+    fn paths(&self, root: &Path, workspace: &Workspace) -> BTreeSet<String> {
+        let solutions = self.suggestion.solutions.iter();
+        solutions
+            .flat_map(|solution| &solution.replacements)
+            .map(|replacement| told_path(root, &workspace.root, &replacement.snippet.file_name))
+            .collect()
+    }
+}
+
 #[derive(Default)]
 struct Run {
     found: Vec<Found>,
@@ -1514,7 +1524,9 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     shared.extend(linked_to_several(files, &checked, &held));
     let mut fixed = BTreeSet::new();
     let mut left = Left::new();
-    let mut notes = Vec::new();
+    let mut notes: Vec<String> = left_to_several(root, &checked, &shared)
+        .into_iter()
+        .collect();
     for (workspace, own, offered) in checked {
         let Some(offered) = offered else {
             continue;
@@ -1646,6 +1658,33 @@ fn held_by_several(held: &[BTreeSet<PathBuf>]) -> BTreeSet<PathBuf> {
         }
     }
     shared
+}
+
+fn left_to_several(
+    root: &Path,
+    checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)],
+    shared: &BTreeSet<PathBuf>,
+) -> Option<String> {
+    let mut left = BTreeSet::new();
+    for (workspace, own, offered) in checked {
+        let own: BTreeSet<String> = own
+            .iter()
+            .filter(|file| shared.contains(&canonical(file)))
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        let offers = offered.iter().flat_map(|(_, run)| &run.offered);
+        let paths = offers.flat_map(|offer| offer.paths(root, workspace));
+        left.extend(paths.filter(|path| own.contains(path)));
+    }
+    let first = left.first()?;
+    Some(if left.len() == 1 {
+        format!("{first} was not fixed, because more than one Cargo workspace compiles it")
+    } else {
+        let others = crate::style::plural(left.len() - 1, "other file");
+        format!(
+            "{first} and {others} were not fixed, because more than one Cargo workspace compiles them"
+        )
+    })
 }
 
 fn fix_workspace(
@@ -1783,19 +1822,14 @@ fn apply(
             .as_ref()
             .is_none_or(|holders| holders.missed(&root.join(path)).is_empty())
     };
-    for Offer {
-        package,
-        suggestion,
-        ..
-    } in &fixes.offered
-    {
+    for offer in &fixes.offered {
+        let Offer {
+            package,
+            suggestion,
+            ..
+        } = offer;
         let is_broken = fixes.broken.iter().any(|known| known.package == *package);
-        let paths: BTreeSet<String> = suggestion
-            .solutions
-            .iter()
-            .flat_map(|solution| &solution.replacements)
-            .map(|replacement| told_path(root, &workspace.root, &replacement.snippet.file_name))
-            .collect();
+        let paths = offer.paths(root, workspace);
         if paths.len() > 1 {
             continue;
         }
