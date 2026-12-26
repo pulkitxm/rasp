@@ -266,6 +266,17 @@ fn walk(dir: &Path, wanted: Wanted) -> Result<Walked> {
     Ok(walked)
 }
 
+pub(super) fn folders(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut found: Vec<PathBuf> = walk(dir, Wanted::Tracked)?
+        .folders
+        .into_iter()
+        .filter(|(name, _)| !name.is_empty())
+        .map(|(name, _)| dir.join(name))
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
 #[cfg(unix)]
 fn leads_to(path: &Path) -> Option<String> {
     let target = std::fs::read_link(path).ok()?;

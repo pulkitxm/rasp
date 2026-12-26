@@ -35,6 +35,7 @@ fn or_named<T>(path: &Path, read: std::io::Result<T>) -> Option<T> {
 pub(crate) fn named<T>(path: &Path, read: std::io::Result<T>) -> std::io::Result<T> {
     read.inspect_err(|error| match error.kind() {
         std::io::ErrorKind::InvalidData => unchecked(path, &"it is not UTF-8 text"),
+        std::io::ErrorKind::NotFound if path.is_symlink() => unread(path, error),
         _ if rasp_write::is_absent(error) || path.is_dir() => {}
         _ => unread(path, error),
     })

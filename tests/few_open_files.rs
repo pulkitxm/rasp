@@ -1,5 +1,9 @@
 #![cfg(unix)]
 
+#[cfg(target_os = "linux")]
+#[path = "support/signals.rs"]
+mod signals;
+
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -219,6 +223,8 @@ fn every_python_file_is_saved_when_few_files_may_be_open() {
 fn an_interrupt_ends_the_wait_for_a_program_that_cannot_start() {
     use std::process::Stdio;
     use std::time::{Duration, Instant};
+
+    signals::are_heard();
 
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.sh"), "echo 1\n").unwrap();

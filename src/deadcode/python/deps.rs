@@ -252,25 +252,39 @@ fn ignored_rules(source: &str, line: usize) -> Vec<String> {
         })
 }
 
-const PYTHON_MAGICS: [&str; 6] = ["capture", "prun", "python", "python3", "time", "timeit"];
+const PYTHON_CELLS: [&str; 9] = [
+    "capture", "debug", "ipytest", "prun", "pypy", "python", "python3", "time", "timeit",
+];
 
-fn runs_python(cell: &str) -> bool {
-    let first = cell.lines().find(|line| !line.trim().is_empty());
-    first
-        .and_then(|line| line.trim_start().strip_prefix("%%"))
-        .is_none_or(|magic| {
-            let mut words = magic.split_whitespace();
-            let name = words.next().unwrap_or_default();
-            PYTHON_MAGICS.contains(&name)
-                || (matches!(name, "file" | "writefile")
-                    && words.any(|word| Path::new(word).extension().is_some_and(|ext| ext == "py")))
-        })
+fn runs_python(magic: &str) -> bool {
+    let mut words = magic.split_whitespace();
+    let name = words.next().unwrap_or_default();
+    PYTHON_CELLS.contains(&name)
+        || (matches!(name, "file" | "writefile")
+            && words.any(|word| Path::new(word).extension().is_some_and(|ext| ext == "py")))
 }
 
-fn notebook_code(raw: &str) -> String {
-    let Ok(notebook) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return String::new();
-    };
+fn push_python(out: &mut String, cell: &str) {
+    let first = cell.lines().position(|line| !line.trim().is_empty());
+    let magic = first.and_then(|at| {
+        let line = cell.lines().nth(at)?;
+        Some((at, line.trim_start().strip_prefix("%%")?))
+    });
+    let is_python = magic.is_none_or(|(_, magic)| runs_python(magic));
+    for (at, line) in cell.lines().enumerate() {
+        if is_python && magic.is_none_or(|(first, _)| at != first) {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+}
+
+fn notebook_code(raw: &str) -> Result<String, String> {
+    if raw.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let notebook = serde_json::from_str::<serde_json::Value>(raw)
+        .map_err(|error| format!("it does not parse: {error}"))?;
     let mut out = String::new();
     for cell in notebook
         .get("cells")
@@ -289,15 +303,9 @@ fn notebook_code(raw: &str) -> String {
             Some(serde_json::Value::String(text)) => text.clone(),
             _ => String::new(),
         };
-        let is_python = runs_python(&text);
-        for line in text.lines() {
-            if is_python {
-                out.push_str(line);
-            }
-            out.push('\n');
-        }
+        push_python(&mut out, &text);
     }
-    out
+    Ok(out)
 }
 
 fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -> Vec<ImportSite> {
@@ -331,20 +339,27 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 None
             });
             let raw = raw.unwrap_or_default();
-            let mut visitor = Imports::default();
-            let source = if path.extension().is_some_and(|e| e == "ipynb") {
-                let source = notebook_code(&raw);
-                let options = ParseOptions::from(PySourceType::Ipynb);
-                if let Mod::Module(module) = parse_unchecked(&source, options).syntax() {
-                    visitor.visit_body(&module.body);
-                }
-                source
+            let is_notebook = path.extension().is_some_and(|e| e == "ipynb");
+            let source = if is_notebook {
+                notebook_code(&raw).unwrap_or_else(|error| {
+                    left_out.unchecked(path, &error);
+                    String::new()
+                })
             } else {
-                if let Ok(parsed) = ruff_python_parser::parse_module(&raw) {
-                    visitor.visit_body(&parsed.syntax().body);
-                }
                 raw
             };
+            let mut visitor = Imports::default();
+            if is_notebook {
+                let parsed = parse_unchecked(&source, ParseOptions::from(PySourceType::Ipynb));
+                if let Some(error) = parsed.errors().first() {
+                    left_out.unchecked(path, &format!("it does not parse: {}", error.error));
+                }
+                if let Mod::Module(module) = parsed.syntax() {
+                    visitor.visit_body(&module.body);
+                }
+            } else if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
+                visitor.visit_body(&parsed.syntax().body);
+            }
             let file = path
                 .strip_prefix(cwd)
                 .unwrap_or(path)

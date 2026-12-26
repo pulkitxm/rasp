@@ -228,6 +228,22 @@ fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBu
         .collect())
 }
 
+fn configs(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
+    let repository = node.dir.ancestors().position(|at| at.join(".git").exists());
+    let above = node
+        .dir
+        .ancestors()
+        .take(repository.map_or(0, |at| at + 1))
+        .map(Path::to_path_buf);
+    Ok(above
+        .chain(cache::folders(&node.dir)?)
+        .filter(|folder| *folder != loaded.root)
+        .flat_map(|folder| crate::config::FILE_NAMES.map(|name| folder.join(name)))
+        .filter(|path| path.is_file())
+        .map(|path| (crate::engine::relative(&loaded.root, &path), path))
+        .collect())
+}
+
 pub(super) const fn reads_the_project(step: Step) -> bool {
     matches!(step, Step::Check | Step::Lint | Step::Schema)
 }
@@ -243,6 +259,8 @@ pub(super) fn files_around(
         if step == Step::Env {
             files.extend(environment_files(node, loaded)?);
         }
+    } else {
+        files.extend(configs(node, loaded)?);
     }
     Ok(files)
 }

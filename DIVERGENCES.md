@@ -2610,8 +2610,13 @@ and leaves the dependency checks out. Test: `tests/deadcode_deptry.rs`.
 deptry also skips notebook cells whose `source` is one string instead of a list
 of lines. rasp reads both forms. In a notebook with a `%%bash` cell, `x = !ls` or
 `np?`, deptry finds a syntax error and drops every import of the notebook. rasp
-leaves out the cells in other languages and reads the rest. Test:
-`tests/deadcode_python.rs`.
+leaves out the cells in other languages and reads the rest. It names a notebook
+that does not parse and exits 2. Tests: `tests/deadcode_python.rs` and
+`tests/deadcode_held_back.rs`.
+
+## Dead code: a fix keeps files that other files name
+
+`knip --fix --allow-remove-files` deletes every file that no import reaches, also when a `Dockerfile`, a `Makefile`, a shell script or a workflow starts it. rasp still reports such a file, but keeps it, says which files it kept, and keeps the exports and dependencies that they use. It never changes a file that `[files] exclude` or `.raspignore` leaves out. Test: `tests/deadcode_held_back.rs`.
 
 ## Python: installed packages are not searched for dead code
 
@@ -2842,6 +2847,10 @@ Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two v
 ## SCSS: a space after a minus that decides the value stays
 
 Sass 1 divides in `1 / - 2`, which gives `-0.5`, and it reads `1 / -2` as two numbers with a slash between them. Sass 2 reads both as two numbers. Every version reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, and between two minus signs. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
+
+## Shell: the end word of a here-document keeps its dash
+
+In `cat << -EOF` the here-document ends at a line `-EOF`. shfmt 3.15.0 drops the space and prints `cat <<-EOF`, which means something else: the shell then removes tabs and waits for a line `EOF`, so the rest of the script becomes part of the text. rasp keeps the space.
 
 ## Shell: `lint --fix` leaves out fixes that can change the script
 
@@ -3275,6 +3284,15 @@ broken, so a project with a documentation site got thousands of errors for
 links that work. rasp leaves these links out until `root_dir` is set in
 `lychee.toml`, and then reports the ones whose file is missing. Test:
 `links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known` in
+`tests/links_parity.rs`.
+
+## Markdown links: headings behind a byte order mark and in a folder count
+
+`[Setup](docs/#setup)` leads to the heading in `docs/README.md`, which GitHub
+shows for the folder. lychee 0.24.2 reports it as missing, and it does not find
+the first heading of a file that starts with a byte order mark. rasp finds
+both. Test:
+`links_to_headings_behind_a_byte_order_mark_and_in_a_folder_are_checked` in
 `tests/links_parity.rs`.
 
 ## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
