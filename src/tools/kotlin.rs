@@ -71,9 +71,17 @@ fn found_java() -> Option<&'static (PathBuf, Option<String>)> {
     FOUND
         .get_or_init(|| {
             let name = if cfg!(windows) { "java.exe" } else { "java" };
-            let explicit = std::env::var_os("RASP_JAVA").map(PathBuf::from);
-            let home = std::env::var_os("JAVA_HOME")
-                .map(|home| PathBuf::from(home).join("bin").join(name));
+            if let Some(java) = crate::variables::path("RASP_JAVA") {
+                let shown = java.display().to_string();
+                let found = with_version(java);
+                if found.is_none() {
+                    super::install::say_once(&format!(
+                        "RASP_JAVA is {shown}, which does not run as Java"
+                    ));
+                }
+                return found;
+            }
+            let home = crate::variables::path("JAVA_HOME").map(|home| home.join("bin").join(name));
             let on_path: Vec<PathBuf> = std::env::var_os("PATH").map_or_default(|path| {
                 std::env::split_paths(&path)
                     .map(|dir| dir.join(name))
@@ -83,7 +91,7 @@ fn found_java() -> Option<&'static (PathBuf, Option<String>)> {
                 .into_iter()
                 .chain(on_path)
                 .filter(|path| path.is_file());
-            explicit.into_iter().chain(installed).find_map(with_version)
+            installed.into_iter().find_map(with_version)
         })
         .as_ref()
 }

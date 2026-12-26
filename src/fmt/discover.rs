@@ -409,6 +409,9 @@ impl Resolver {
             } else {
                 root.join(path)
             };
+            if !ignore_paths.is_empty() && !path.exists() {
+                bail!("--ignore-path {} does not exist", path.display());
+            }
             if path.is_file() {
                 let dir = path.parent().unwrap_or(root);
                 let mut builder = GitignoreBuilder::new(dir);

@@ -114,7 +114,7 @@ impl Store {
             .context("cannot find the home folder for the pack cache; set RASP_HOME")?;
         Ok(Self {
             dir: home.join("packs"),
-            offline: std::env::var_os("RASP_OFFLINE").is_some_and(|value| !value.is_empty()),
+            offline: crate::variables::is_offline(),
             url: index::index_url(),
         })
     }

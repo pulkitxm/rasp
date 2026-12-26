@@ -154,7 +154,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--ignore-path <FILE>",
-              text: "Read ignore patterns from this file instead of `.prettierignore`. Repeat it for more files.",
+              text: "Read ignore patterns from this file instead of `.prettierignore`. Repeat it for more files. A file that does not exist is an error.",
             },
           ],
         },
@@ -184,7 +184,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--range-start <BYTE>, --range-end <BYTE>",
-              text: "The same as `--range`, in byte offsets, as Prettier takes them. Give both, with start before end. A Python file is formatted whole with them, so use `--range` there.",
+              text: "The same as `--range`, in byte offsets, as Prettier takes them. Give both, with start before end. Needs exactly one file or `--stdin-filepath`. A Python file is formatted whole with them, so use `--range` there.",
             },
           ],
         },

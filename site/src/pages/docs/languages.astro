@@ -210,7 +210,7 @@ const sections: Section[] = [
           ],
         ],
       },
-      "Kotlin, and Java linting, use a managed jar that runs on your Java. rasp looks for `RASP_JAVA`, then `JAVA_HOME`, then `java` on `PATH`, and uses the first one that starts.",
+      "Kotlin, and Java linting, use a managed jar that runs on your Java. rasp looks for `RASP_JAVA`, then `JAVA_HOME`, then `java` on `PATH`, and uses the first one that starts. When `RASP_JAVA` does not start, rasp says so.",
       { h3: "Environment variables" },
       {
         table: {
@@ -226,7 +226,7 @@ const sections: Section[] = [
             ],
             [
               "`RASP_OFFLINE`",
-              "Never download. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
+              "Never download. Empty, `0`, `false`, `no` and `off` count as not set, as in every variable of rasp that turns something on or off. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
               "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_KTLINT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_MAGO`, `RASP_LYCHEE`",

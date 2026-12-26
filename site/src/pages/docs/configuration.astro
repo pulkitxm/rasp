@@ -728,10 +728,11 @@ sqruff = "warn"
   </p>
   <Alert warning>
     <p>
-      Rule ids that contain a <code>/</code>, such as{" "}
-      <code>"shellcheck/SC2086"</code>, are not checked against a list, because
-      engine rules can have any name. A misspelled one is ignored without a
-      warning, so compare it with the ids <code>rasp lint</code> prints.
+      An unknown rule, an unknown engine before the <code>/</code> and an
+      unknown option of a rule are errors. Only the part after the engine, as in{" "}
+      <code>"shellcheck/SC2086"</code>, is not checked against a list, because
+      engines can have any name there. A misspelled one has no effect, so
+      compare it with the ids <code>rasp lint</code> prints.
     </p>
   </Alert>
 
@@ -739,9 +740,10 @@ sqruff = "warn"
   <p>
     An array of tables that change rule levels for some files. Each needs{" "}
     <code>files</code>, a list of globs relative to the folder of this config,
-    and <code>rules</code>, a table like <code>[rules]</code>. Entries are
-    applied in order and the last match wins. They work for native rules, engine
-    rules and custom rules; name a custom rule by its bare <code>id</code>.
+    which may not be empty, and <code>rules</code>, a table like{" "}
+    <code>[rules]</code>. Entries are applied in order and the last match wins.
+    They work for native rules, engine rules and custom rules; name a custom
+    rule by its <code>id</code>, with or without <code>custom/</code> before it.
   </p>
   <pre><code>{`[[overrides]]
 files = ["tests/**", "**/*.test.ts"]
@@ -768,9 +770,11 @@ rules = { no-crlf = "off" }`}</code></pre>
       <code>id</code> (required)
     </dt>
     <dd>
-      The rule name. Use it with <code>--rule</code> and in{" "}
-      <code>[[overrides]]</code>. A <code>rasp-ignore</code> comment needs the
-      reported name, <code>custom/&lt;id&gt;</code>.
+      The rule name. Use it with <code>--rule</code>, in <code>[rules]</code>{" "}
+      and in <code>[[overrides]]</code>, with or without <code>custom/</code>{" "}
+      before it. A <code>rasp-ignore</code> comment needs the reported name,{" "}
+      <code>custom/&lt;id&gt;</code>, so an id with a blank or a comma cannot be
+      named in one.
     </dd>
     <dt>
       <code>pattern</code> (required)
@@ -788,7 +792,8 @@ rules = { no-crlf = "off" }`}</code></pre>
       <code>files</code>
     </dt>
     <dd>
-      Globs that limit the rule to some files. By default it runs on every file.
+      Globs that limit the rule to some files. Without the key it runs on every
+      file.
     </dd>
     <dt>
       <code>level</code>
@@ -1028,8 +1033,9 @@ level = "warn"`}</code></pre>
     When a single line is a deliberate exception, say so in a comment instead of
     weakening the config. <code>rasp-ignore</code> followed by rule ids silences
     those rules on its own line; <code>rasp-ignore-next-line</code> silences
-    them on the next line. Separate several ids with spaces or commas. With no
-    ids, every rule on that line is silenced.
+    them on the next line. Separate several ids with spaces or commas, and put{" "}
+    <code>--</code> before a reason. With no ids, every rule on that line is
+    silenced. An id that rasp does not know silences nothing.
   </p>
   <pre data-lang="text"><code>{`const padded = "  ";  // rasp-ignore trailing-whitespace
 # rasp-ignore-next-line secrets
