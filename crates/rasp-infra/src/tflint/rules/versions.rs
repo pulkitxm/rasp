@@ -48,25 +48,34 @@ struct Constraint<'a> {
     version: Version,
 }
 
+const LARGEST: u64 = i64::MAX.unsigned_abs();
 const OPERATORS: &[&str] = &["!=", ">=", "<=", "~>", "=", ">", "<"];
+
+fn are_names(text: &str) -> bool {
+    text.split('.').all(|name| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'~'))
+    })
+}
 
 fn version(text: &str) -> Option<Version> {
     let text = text.strip_prefix('v').unwrap_or(text);
-    let (text, _) = text.split_once('+').unwrap_or((text, ""));
-    let (numbers, early) = match text.split_once('-') {
-        Some((numbers, early)) => (numbers, !early.is_empty()),
-        None => (text, false),
-    };
+    let (text, build) = text.split_once('+').unwrap_or((text, "0"));
+    let end = text.find(|c: char| !c.is_ascii_digit() && c != '.');
+    let (numbers, early) = text.split_at_checked(end.unwrap_or(text.len()))?;
+    if !are_names(build) || !(early.is_empty() || are_names(early)) {
+        return None;
+    }
     let parts = numbers
         .split('.')
-        .map(|part| {
-            part.bytes()
-                .all(|byte| byte.is_ascii_digit())
-                .then(|| part.parse().ok())
-                .flatten()
-        })
+        .map(|part| part.parse().ok().filter(|part| *part <= LARGEST))
         .collect::<Option<Vec<u64>>>()?;
-    Some(Version { parts, early })
+    Some(Version {
+        parts,
+        early: !matches!(early, "" | "-"),
+    })
 }
 
 fn constraints(text: &str) -> Option<Vec<Constraint<'_>>> {

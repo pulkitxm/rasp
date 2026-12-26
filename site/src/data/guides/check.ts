@@ -110,7 +110,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--staged",
-              text: "Only check files staged in git. This is the flag for pre-commit hooks. It checks the files as they are on disk, so stage your changes before you run it. A staged file that is missing from the disk is named in a warning, and rasp exits with code 2 when it would have checked that file.",
+              text: "Only check files staged in git. This is the flag for pre-commit hooks. It checks the files as they are on disk, so stage your changes before you run it. A staged file that is missing from the disk is named in a warning, and rasp exits with code 2 when it would have checked that file. Git LFS pointers are left out and named in a warning.",
             },
             {
               flag: "--affected [<REF>]",
