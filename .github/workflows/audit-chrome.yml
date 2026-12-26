@@ -48,4 +48,4 @@ jobs:
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
         with:
           tool: cargo-nextest@0.9.154
-      - run: cargo nextest run --locked --test audit --test audit_sites --test audit_cleanup --run-ignored only --test-threads 1 --success-output immediate --profile parts
+      - run: cargo nextest run --locked --config profile.dev.debug=0 --test audit --test audit_sites --test audit_cleanup --run-ignored only --test-threads 1 --success-output immediate --profile parts

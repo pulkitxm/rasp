@@ -36,7 +36,7 @@ jobs:
           shared-key: test
           save-if: "false"
       - name: Build rasp from the crates that the tests share
-        run: cargo build --locked --bin rasp --test deadcode_workspaces
+        run: cargo build --locked --config profile.dev.debug=0 --bin rasp --test deadcode_workspaces
       - run: npm ci
         working-directory: editors/vscode
       - run: npm run package
