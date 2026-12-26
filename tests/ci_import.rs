@@ -2532,3 +2532,24 @@ fn a_tool_that_publishes_without_the_usual_word_is_left_out() {
         ],
     );
 }
+
+#[test]
+fn a_container_that_publishes_is_left_out() {
+    takes_over(
+        &[],
+        &[
+            "docker run --rm -v \"$PWD:/w\" -w /w node:20 npm test",
+            "docker run --rm shop sh -c 'npm ci && npm test'",
+            "docker run --rm example/hub --version",
+            "docker compose run --rm app npm run build",
+        ],
+        &[
+            "docker run --rm -v \"$PWD:/w\" node:20 npm publish",
+            "docker compose run --rm app npm publish",
+            "docker compose exec app cargo publish",
+            "docker run --rm node:20 sh -c 'npm ci && npm publish'",
+            "docker run --rm example/git git push origin main",
+            "podman run --rm app bash -lc \"cd /w; git push\"",
+        ],
+    );
+}

@@ -2028,9 +2028,30 @@ fn risk_in_a_container(name: &str, rest: &[String]) -> Option<&'static str> {
     ) && rest
         .iter()
         .any(|word| matches!(word.as_str(), "exec" | "run"));
+    let sends = |why: &str| {
+        [PUBLISHES, "`git push"]
+            .iter()
+            .any(|part| why.contains(part))
+    };
     let inside = |start: usize| {
         let (first, after) = rest.get(start..)?.split_first()?;
-        known_risk(program(first), after).filter(|why| *why == DATABASE)
+        let name = program(first);
+        let words = rest.get(start..)?;
+        if SHELLS.contains(&name) {
+            let Err(Some(script)) = shell_script(words) else {
+                return None;
+            };
+            let why = risk_in(script, &Project::default())?;
+            return sends(&why)
+                .then_some(PUBLISHES)
+                .or_else(|| why.contains(DATABASE).then_some(DATABASE));
+        }
+        if name == "git" && after.iter().any(|word| word == "push") {
+            return Some(PUBLISHES);
+        }
+        let has_verbs = |risk: &Risk| risk.programs.contains(&name) && !risk.any.is_empty();
+        known_risk(name, after)
+            .filter(|why| *why == DATABASE || *why == PUBLISHES && RISKS.iter().any(has_verbs))
     };
     runs.then(|| (1..rest.len()).find_map(inside)).flatten()
 }
