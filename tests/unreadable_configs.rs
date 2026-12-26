@@ -744,6 +744,49 @@ fn a_file_is_not_changed_while_a_list_that_may_name_it_cannot_be_read() {
 }
 
 #[test]
+fn a_query_is_not_changed_while_a_list_that_may_name_it_cannot_be_read() {
+    let query = "select a,b from t where a=1 ;\n";
+    for list in [".sqruffignore", ".sqlfluffignore"] {
+        for args in [&["fmt"][..], &["lint", "--fix"], &["check", "--fix"]] {
+            let project = Project::new(&[]);
+            let path = project.root().join(list);
+            std::fs::write(&path, "a.sql\n").unwrap();
+            std::fs::write(project.root().join("a.sql"), query).unwrap();
+            std::fs::write(project.root().join("a.py"), "x   =  1\n").unwrap();
+            if !close(&path) {
+                return;
+            }
+            let ran = project.run(&[], args);
+            open(&path);
+            assert_eq!(ran.code, Some(2), "{list} {args:?}: {}", ran.text);
+            assert!(ran.text.contains(list), "{list} {args:?}: {}", ran.text);
+            let left = std::fs::read_to_string(project.root().join("a.sql")).unwrap();
+            assert_eq!(left, query, "{list} {args:?}: {}", ran.text);
+            if args == ["fmt"] {
+                let formatted = std::fs::read_to_string(project.root().join("a.py")).unwrap();
+                assert_eq!(formatted, "x = 1\n", "{}", ran.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_is_changed_while_the_config_of_git_cannot_be_read() {
+    let project = Project::new(&[("a.py", "x   =  1\n")]);
+    let config = project.home.path().join("own");
+    std::fs::write(&config, "[core]\nexcludesFile = /nowhere\n").unwrap();
+    if !close(&config) {
+        return;
+    }
+    let mut command = project.command(&[], &["fmt"]);
+    let ran = Ran::of(&command.env("GIT_CONFIG_GLOBAL", &config).output().unwrap());
+    open(&config);
+    assert_eq!(ran.code, Some(2), "{}", ran.text);
+    let left = std::fs::read_to_string(project.root().join("a.py")).unwrap();
+    assert_eq!(left, "x   =  1\n", "{}", ran.text);
+}
+
+#[test]
 fn a_closed_folder_on_the_path_holds_no_program() {
     let project = Project::new(&[
         ("go.mod", "module a\n\ngo 1.21\n"),
