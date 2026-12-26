@@ -53,6 +53,58 @@ pub(crate) fn temporary_index() -> Option<PathBuf> {
     std::path::absolute(named).ok()
 }
 
+pub(crate) fn index_behind_a_partial_commit() -> Option<PathBuf> {
+    let temporary = temporary_index()?;
+    let name = temporary.file_name()?.to_str()?;
+    let is_partial = name.starts_with("next-index-");
+    let index = temporary.with_file_name("index.lock");
+    (is_partial && index.is_file()).then_some(index)
+}
+
+pub(crate) const LONGEST_COMMAND: usize = if cfg!(windows) { 28_000 } else { 120_000 };
+
+pub(crate) fn batches<S: AsRef<OsStr>>(items: &[S], room: usize) -> impl Iterator<Item = &[S]> {
+    let mut left = items;
+    std::iter::from_fn(move || {
+        let mut used = 0_usize;
+        let fitting = left
+            .iter()
+            .take_while(|item| {
+                used += item.as_ref().len() + 1;
+                used <= room
+            })
+            .count();
+        let (part, rest) = left.split_at_checked(fitting.max(1))?;
+        left = rest;
+        Some(part)
+    })
+}
+
+pub(crate) fn add(top: &Path, index: Option<&Path>, files: &[PathBuf]) -> Result<()> {
+    let add = |options: &[&str], part: &[PathBuf]| {
+        let mut command = git(top);
+        _ = command
+            .args(["--literal-pathspecs", "add", "--update"])
+            .args(options)
+            .arg("--")
+            .args(part);
+        if let Some(index) = index {
+            _ = command.env("GIT_INDEX_FILE", index);
+        }
+        command.output().context("cannot run git")
+    };
+    for part in batches(files, LONGEST_COMMAND) {
+        let out = add(&[], part)?;
+        if !out.status.success() && !add(&["--sparse"], part)?.status.success() {
+            bail!(
+                "git cannot stage the fixes of the hook: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn finds_the_same(dir: &Path) -> bool {
     std::env::var_os("GIT_DIR").is_none_or(|named| {
         let named = Path::new(&named).canonicalize().ok();
@@ -238,6 +290,55 @@ pub(crate) fn name(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
+pub(crate) fn names<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<Vec<PathBuf>> {
+    Ok(output(dir, args)?
+        .split(|byte| *byte == 0)
+        .filter(|item| !item.is_empty())
+        .map(name)
+        .collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    File,
+    Link,
+    Submodule,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Staged {
+    pub(crate) path: PathBuf,
+    pub(crate) kind: Kind,
+}
+
+pub(crate) fn staged_entries(top: &Path) -> Result<Vec<Staged>> {
+    let args = [
+        "diff",
+        "--cached",
+        "--raw",
+        "-z",
+        "--no-renames",
+        "--diff-filter=d",
+    ];
+    let found = output(top, &args)?;
+    let items: Vec<&[u8]> = found.split(|byte| *byte == 0).collect();
+    Ok(items
+        .as_chunks()
+        .0
+        .iter()
+        .filter_map(|[told, path]| {
+            let kind = match told.split(|byte| *byte == b' ').nth(1)? {
+                b"100644" | b"100755" => Kind::File,
+                b"120000" => Kind::Link,
+                b"160000" => Kind::Submodule,
+                _ => return None,
+            };
+            let path = name(path);
+            Some(Staged { path, kind })
+        })
+        .collect())
+}
+
 pub(crate) fn paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
     Ok(output(dir, args)?
         .split(|b| *b == 0)
@@ -309,8 +410,9 @@ pub(crate) fn toplevel(dir: &Path) -> Result<PathBuf> {
     })
 }
 
-pub(crate) fn git_path(top: &Path, name: &str) -> Result<PathBuf> {
-    let path = PathBuf::from(text(top, &["rev-parse", "--git-path", name])?);
+pub(crate) fn git_path(top: &Path, inside: &str) -> Result<PathBuf> {
+    let told = output(top, &["rev-parse", "--git-path", inside])?;
+    let path = name(told.strip_suffix(b"\n").unwrap_or(&told));
     Ok(if path.is_absolute() {
         path
     } else {

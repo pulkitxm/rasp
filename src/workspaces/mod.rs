@@ -266,6 +266,7 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
         return Ok(None);
     }
     let mut files = affected.files;
+    files.retain(|file| !file.is_symlink());
     files.extend(affected.unreadable);
     for index in &affected.packages {
         let Some(package) = workspace.packages.get(*index) else {
@@ -281,7 +282,11 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
             .build();
         for entry in walk {
             match entry {
-                Ok(entry) if entry.file_type().is_some_and(|kind| !kind.is_dir()) => {
+                Ok(entry)
+                    if entry
+                        .file_type()
+                        .is_some_and(|kind| !kind.is_dir() && !kind.is_symlink()) =>
+                {
                     files.push(entry.into_path());
                 }
                 Ok(_) => {}
