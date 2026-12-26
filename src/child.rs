@@ -2301,7 +2301,7 @@ const ENDING_SIGNALS: [i32; 4] = [
 ];
 
 #[cfg(unix)]
-fn ending() -> &'static [i32] {
+pub(crate) fn ending() -> &'static [i32] {
     static HEEDED: std::sync::LazyLock<Vec<i32>> = std::sync::LazyLock::new(heeded);
     &HEEDED
 }

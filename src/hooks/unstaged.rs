@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ impl Content {
         }
     }
 
-    fn is_but_for_ids(&self, staged: &[u8], top: &Path, file: &str) -> bool {
+    fn is_but_for_ids(&self, staged: &[u8], top: &Path, file: &Path) -> bool {
         self.is_but_for(staged, without_ids) && has_ident(top, file)
     }
 
@@ -73,11 +74,11 @@ fn without_ids(text: &[u8]) -> Vec<u8> {
     plain
 }
 
-type Known = BTreeMap<String, Content>;
+type Known = BTreeMap<PathBuf, Content>;
 
 #[derive(Debug)]
 struct Kept {
-    file: String,
+    file: PathBuf,
     at: Option<PathBuf>,
     staged: Option<Content>,
 }
@@ -86,6 +87,7 @@ struct Kept {
 pub(crate) struct Unstaged {
     top: PathBuf,
     dir: PathBuf,
+    rooms: PathBuf,
     kept: Vec<Kept>,
     made: Vec<PathBuf>,
 }
@@ -101,9 +103,8 @@ pub(crate) fn dir(top: &Path) -> Result<PathBuf> {
     git::git_path(top, "rasp-unstaged")
 }
 
-fn in_the_way(top: &Path, file: &str) -> Option<PathBuf> {
-    Path::new(file)
-        .ancestors()
+fn in_the_way(top: &Path, file: &Path) -> Option<PathBuf> {
+    file.ancestors()
         .skip(1)
         .filter(|folder| !folder.as_os_str().is_empty())
         .find(|folder| {
@@ -114,23 +115,32 @@ fn in_the_way(top: &Path, file: &str) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-fn has_its_folders(top: &Path, file: &str) -> Result<()> {
+fn has_its_place(top: &Path, file: &Path) -> Result<()> {
+    let name = file.display();
     if let Some(path) = in_the_way(top, file) {
         bail!(
-            "{} is no folder any more, but {file} in it is staged; move {0} away or unstage {file}",
+            "{} is no folder any more, but {name} in it is staged; move {0} away or unstage {name}",
             path.display()
+        );
+    }
+    if top
+        .join(file)
+        .symlink_metadata()
+        .is_ok_and(|found| found.is_dir())
+    {
+        bail!(
+            "{name} is staged as a file, but a folder is in its place; move the folder away or unstage {name}"
         );
     }
     Ok(())
 }
 
-pub(crate) fn set_aside(top: &Path, files: &[String]) -> Result<Unstaged> {
-    files
-        .iter()
-        .try_for_each(|file| has_its_folders(top, file))?;
+pub(crate) fn set_aside(top: &Path, files: &[PathBuf]) -> Result<Unstaged> {
+    files.iter().try_for_each(|file| has_its_place(top, file))?;
     let mut unstaged = Unstaged {
         top: top.to_owned(),
         dir: dir(top)?,
+        rooms: git::git_path(top, "rasp-kept")?,
         kept: Vec::new(),
         made: Vec::new(),
     };
@@ -167,12 +177,12 @@ impl Back {
 }
 
 impl Unstaged {
-    fn swap(&mut self, files: &[String]) -> Result<()> {
+    fn swap(&mut self, files: &[PathBuf]) -> Result<()> {
         for file in files {
             let from = self.top.join(file);
             let at = self.dir.join(file);
             let there = from.symlink_metadata().is_ok();
-            has_its_folders(&self.top, file)?;
+            has_its_place(&self.top, file)?;
             let missing = from
                 .ancestors()
                 .skip(1)
@@ -188,17 +198,19 @@ impl Unstaged {
                 staged: None,
             });
         }
-        let saved: Vec<&str> = files
+        let saved: Vec<String> = files
             .iter()
-            .map(String::as_str)
             .filter(|file| self.top.join(file).symlink_metadata().is_ok())
+            .map(|file| file.display().to_string())
             .collect();
         if !saved.is_empty() {
             bail!(saved_told(&saved.join(", ")));
         }
-        let mut args = vec!["checkout-index", "--"];
-        args.extend(files.iter().map(String::as_str));
-        drop(git::output(&self.top, &args)?);
+        let names: Vec<&OsStr> = files.iter().map(|file| file.as_os_str()).collect();
+        for part in git::batches(&names, git::LONGEST_COMMAND) {
+            let args = ["checkout-index", "--"].map(OsStr::new);
+            drop(git::output(&self.top, &[&args[..], part].concat())?);
+        }
         for kept in &mut self.kept {
             kept.staged = Content::of(&self.top.join(&kept.file));
         }
@@ -219,7 +231,7 @@ impl Unstaged {
                 })
             });
             if !is_staged && !is_unsteady(&self.top, &kept.file, staged.as_deref()) {
-                saved.push(kept.file.clone());
+                saved.push(kept.file.display().to_string());
                 kept.staged = staged.map(Content::Text);
             }
         }
@@ -241,21 +253,21 @@ impl Unstaged {
             .collect()
     }
 
-    fn room(&self) -> Result<(PathBuf, PathBuf)> {
-        let folder = git::git_path(&self.top, "rasp-kept")?;
-        fs::create_dir_all(&folder)
+    fn room(&self) -> Result<PathBuf> {
+        let folder = &self.rooms;
+        fs::create_dir_all(folder)
             .with_context(|| format!("cannot create {}", folder.display()))?;
         let room = tempfile::Builder::new()
             .prefix("")
-            .tempdir_in(&folder)
+            .tempdir_in(folder)
             .with_context(|| format!("cannot write to {}", folder.display()))?;
-        Ok((folder, room.keep()))
+        Ok(room.keep())
     }
 
     fn move_back(&self, known: &Known) -> Back {
         let mut back = Back::default();
-        let (folder, room) = match self.room() {
-            Ok(places) => places,
+        let room = match self.room() {
+            Ok(room) => room,
             Err(error) => {
                 back.failed
                     .push(format!("{} ({error:#})", self.dir.display()));
@@ -274,7 +286,7 @@ impl Unstaged {
             drop(fs::remove_dir(folder));
         }
         drop(fs::remove_dir(room));
-        drop(fs::remove_dir(folder));
+        drop(fs::remove_dir(&self.rooms));
         if back.failed.is_empty()
             && let Err(error) = fs::remove_dir_all(&self.dir)
             && error.kind() != ErrorKind::NotFound
@@ -308,7 +320,7 @@ impl Unstaged {
             .iter()
             .filter(|kept| known.contains_key(&kept.file) && kept.is_text())
             .filter(|kept| !joined_aside.contains(&kept.file))
-            .map(|kept| kept.file.clone())
+            .map(|kept| kept.file.display().to_string())
             .collect();
         Back {
             apart,
@@ -376,7 +388,7 @@ impl Kept {
             earlier(rooms, other, &now)
         });
         if !is_known && before.is_none() {
-            others.push(format!("{} is in {}", self.file, other.display()));
+            others.push(format!("{} is in {}", self.file.display(), other.display()));
             return Ok(());
         }
         remove(fs::remove_file(other), other)?;
@@ -384,7 +396,11 @@ impl Kept {
             drop(fs::remove_dir(folder));
         }
         if let Some(before) = before {
-            others.push(format!("{} is in {}", self.file, before.display()));
+            others.push(format!(
+                "{} is in {}",
+                self.file.display(),
+                before.display()
+            ));
         }
         Ok(())
     }
@@ -404,30 +420,34 @@ impl Kept {
         let edited = fs::read(at)?;
         let merged = git::merge(top, [&now, base.path(), at])?;
         if rasp_write::is_linked(at) {
-            crate::write::update(at, edited, merged)?;
+            rasp_write::update(at, edited, merged)?;
             return Ok(Joined::Aside(read));
         }
-        crate::write::update(&now, read, merged)?;
+        rasp_write::update(&now, read, merged)?;
         fs::set_permissions(&now, at.metadata()?.permissions())?;
         Ok(Joined::InPlace)
     }
 }
 
-fn is_unsteady(top: &Path, file: &str, before: Option<&[u8]>) -> bool {
+fn is_unsteady(top: &Path, file: &Path, before: Option<&[u8]>) -> bool {
+    let args = ["diff", "--name-only", "-z", "--"].map(OsStr::new);
     before.is_some()
         && staged(top, file).as_deref() != before
-        && git::paths(top, &["diff", "--name-only", "-z", "--", file])
+        && git::output(top, &[&args[..], &[file.as_os_str()]].concat())
             .is_ok_and(|differing| differing.is_empty())
 }
 
-fn has_ident(top: &Path, file: &str) -> bool {
-    git::output(top, &["check-attr", "-z", "ident", "--", file])
+fn has_ident(top: &Path, file: &Path) -> bool {
+    let args = ["check-attr", "-z", "ident", "--"].map(OsStr::new);
+    git::output(top, &[&args[..], &[file.as_os_str()]].concat())
         .is_ok_and(|told| told.split(|byte| *byte == 0).nth(2) == Some(b"set"))
 }
 
-fn staged(top: &Path, file: &str) -> Option<Vec<u8>> {
-    let object = format!(":0:{file}");
-    git::output(top, &["cat-file", "--filters", &object]).ok()
+fn staged(top: &Path, file: &Path) -> Option<Vec<u8>> {
+    let mut object = OsString::from(":0:");
+    object.push(file);
+    let args = ["cat-file", "--filters"].map(OsStr::new);
+    git::output(top, &[&args[..], &[&object]].concat()).ok()
 }
 
 fn saved_told(files: &str) -> String {

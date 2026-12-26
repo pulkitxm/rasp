@@ -92,6 +92,8 @@ pub(crate) struct Skipped {
     pub(crate) by_design: bool,
 }
 
+pub(crate) const POINTER: &str = "Git LFS pointer";
+
 pub(crate) const REMOVED: &str = "removed while rasp was running";
 
 pub(crate) const LEFT_OUT_BY_TYPOS: &str = "left out by typos' file policy";
@@ -210,8 +212,8 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
     said.chain(left_out).chain(asked).collect()
 }
 
-pub(crate) fn leave_out(path: &Path, reason: &str) {
-    _ = enter(&LEFT_OUT, path, &reason);
+pub(crate) fn leave_out(path: &Path, reason: &str) -> bool {
+    enter(&LEFT_OUT, path, &reason)
 }
 
 pub(crate) const NO_LINTER: &str = "has no linter in rasp";
