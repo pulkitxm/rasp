@@ -567,10 +567,17 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     /// Reads the unprinted view, so it runs after `write_left`.
     /// An alias-level union sees the same comment and hands its indent over (`alias_union_breaks_after_operator`).
     fn right_has_leading_alignable_block_comment(&self, f: &JsFormatter<'_, 'a>) -> bool {
+        let comments = f.comments();
         self.right_start().is_some_and(|right_start| {
-            f.comments()
+            comments
                 .comments_before_iter(right_start)
-                .any(|comment| is_alignable_block_comment(comment, f.source_text()))
+                .find_map(|comment| {
+                    if is_alignable_block_comment(comment, f.source_text()) {
+                        return Some(true);
+                    }
+                    comments.is_type_cast_comment_followed_by_paren(comment).then_some(false)
+                })
+                .unwrap_or(false)
         })
     }
 
