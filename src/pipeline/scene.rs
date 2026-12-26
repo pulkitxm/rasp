@@ -30,6 +30,10 @@ pub(crate) fn changed(seen: &[(PathBuf, Look)]) -> Option<&Path> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only Linux tells what happened to each name")
+)]
 enum What {
     Created,
     Written,

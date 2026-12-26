@@ -93,7 +93,7 @@ impl Quiet {
                 .into_iter()
                 .map(|(path, names)| {
                     let before = mark(&path);
-                    let modified = modified(&path);
+                    let modified = listener.is_none().then(|| modified(&path)).flatten();
                     let folder = Folder {
                         before,
                         modified,
@@ -220,7 +220,9 @@ impl Later {
     }
 
     fn kept_its_names(&self, folder: &Path) -> bool {
-        !was_after(mark(folder), self.since) || rasp_write::is_explained(folder, moment(self.since))
+        !was_after(mark(folder), self.since)
+            || cfg!(not(target_os = "linux"))
+                && rasp_write::is_explained(folder, moment(self.since))
     }
 
     fn look(&mut self, path: &Path, links: usize) -> bool {
@@ -364,6 +366,8 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    #[cfg(target_os = "linux")]
+    use super::Later;
     use super::Quiet;
 
     fn held(names: &[&str], before: impl Fn(&Path), during: impl Fn(&Path)) -> [bool; 2] {
@@ -462,6 +466,19 @@ mod tests {
             write(&top.join("one"), "1");
         };
         assert_eq!(held(&["config"], before, target), [false; 2]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_new_file_does_not_hide_one_that_came_and_went() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().join("top");
+        fs::create_dir_all(&top).unwrap();
+        let mut later = Later::from_now();
+        write(&top.join("config"), "a");
+        fs::remove_file(top.join("config")).unwrap();
+        write(&top.join("other"), "a");
+        assert!(!later.held(&top.join("config")));
     }
 
     #[test]
