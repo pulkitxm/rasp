@@ -748,3 +748,13 @@ fn a_block_comment_behind_a_lone_type_argument_does_not_break_the_brackets() {
 fn a_call_with_only_a_comment_between_its_parentheses_stays_whole() {
     matches_prettier("lone-comment-arguments.ts");
 }
+
+#[test]
+fn a_conditional_in_a_type_cast_is_no_part_of_the_conditional_around_it() {
+    matches_prettier("conditional-in-cast.js");
+}
+
+#[test]
+fn a_type_cast_around_a_conditional_with_jsx_keeps_its_parentheses() {
+    matches_prettier("jsx-conditional-in-cast.jsx");
+}
