@@ -385,6 +385,19 @@ impl<'a, 's> Checker<'a, 's> {
         token.kind == TokenKind::TextBlock && !self.is_first(token.start)
     }
 
+    pub fn closes_at(&self, quotes: &Token, levels: &Levels) -> bool {
+        let index = self.file.token_index(quotes.start);
+        let block = index
+            .checked_sub(1)
+            .and_then(|at| self.file.lexed.tokens.get(at));
+        block.is_some_and(|block| {
+            block.kind == TokenKind::TextBlock
+                && block.end == quotes.end
+                && self.is_first(block.start)
+                && levels.has(self.column(quotes.start))
+        })
+    }
+
     pub fn is_reference_to_new(&self, token: &Token) -> bool {
         let before = self.file.previous(token.start).map(|token| token.kind);
         token.kind == TokenKind::Keyword(Keyword::New) && before == Some(TokenKind::DoubleColon)

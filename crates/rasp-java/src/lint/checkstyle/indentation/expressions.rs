@@ -2,7 +2,7 @@ use super::checker::{Checker, Parent, Place, Task, is_skipped, merged};
 use super::levels::Levels;
 use crate::ast::{Data, Id};
 use crate::lint::File;
-use crate::token::{Keyword, TokenKind};
+use crate::token::{Keyword, Token, TokenKind};
 use std::rc::Rc;
 
 impl Checker<'_, '_> {
@@ -113,7 +113,7 @@ impl Checker<'_, '_> {
         if let Some(sign) = sign {
             self.at_least(sign, level);
         }
-        self.nominal_except(Some(start), sign, expr, level + self.by.wrap);
+        self.nominal_except(Some(start), sign, expr, level + self.by.wrap, Some(level));
     }
 
     pub fn nominal(&mut self, expr: Id, level: i32) {
@@ -121,10 +121,17 @@ impl Checker<'_, '_> {
     }
 
     pub fn nominal_after(&mut self, owner: Option<u32>, expr: Id, level: i32) {
-        self.nominal_except(owner, None, expr, level);
+        self.nominal_except(owner, None, expr, level, Some(level - self.by.wrap));
     }
 
-    fn nominal_except(&mut self, owner: Option<u32>, sign: Option<u32>, expr: Id, level: i32) {
+    fn nominal_except(
+        &mut self,
+        owner: Option<u32>,
+        sign: Option<u32>,
+        expr: Id,
+        level: i32,
+        quotes: Option<i32>,
+    ) {
         let start = self.start(expr);
         let end = self.end(expr);
         let skip = self.handled(expr);
@@ -142,8 +149,15 @@ impl Checker<'_, '_> {
             Data::Assignment { value, .. }
                 if matches!(self.file.data(*value), Data::MemberReference { .. })
         );
+        let quotes = quotes.map(Levels::one);
+        let is_closing = |known: &Self, token: &Token| {
+            quotes
+                .as_ref()
+                .is_some_and(|quotes| known.closes_at(token, quotes))
+        };
         for token in self.first_tokens(start, end) {
-            if !is_skipped(&skip, token.start) && Some(token.start) != sign {
+            let is_kept = is_skipped(&skip, token.start) || is_closing(self, &token);
+            if !is_kept && Some(token.start) != sign {
                 let is_new = !is_assigned && self.is_reference_to_new(&token);
                 let back = i32::from(is_new) * self.by.wrap;
                 self.at_least(token.start, level - back);
@@ -308,7 +322,7 @@ impl Checker<'_, '_> {
             if self.is_handled(*arg) {
                 self.at_least(mark(self.file, *arg), own.min() + self.by.basic);
             } else {
-                self.nominal(*arg, own.min() + self.by.basic);
+                self.nominal_except(None, None, *arg, own.min() + self.by.basic, None);
             }
         }
         if is_constructor || is_qualified {
@@ -599,7 +613,7 @@ impl Checker<'_, '_> {
                 if let Some(comma) = comma.filter(|token| token.kind == TokenKind::Comma) {
                     self.at_least(comma.start, levels.min() + self.by.wrap);
                 }
-                self.nominal(*arg, levels.min() + self.by.wrap);
+                self.nominal_except(None, None, *arg, levels.min() + self.by.wrap, None);
                 if let Data::Lambda { .. } = self.file.data(*arg)
                     && (arg == first || self.is_first(self.start(*arg)))
                 {
@@ -861,7 +875,8 @@ impl Checker<'_, '_> {
                     (handled, self.by.wrap)
                 };
                 for token in self.first_tokens(start, end) {
-                    if token.start != first && !is_skipped(&skip, token.start) {
+                    let is_kept = is_skipped(&skip, token.start) || self.closes_at(&token, &inner);
+                    if token.start != first && !is_kept {
                         self.at_least(token.start, inner.min() + wrap);
                     }
                 }
