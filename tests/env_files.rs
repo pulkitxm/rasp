@@ -62,3 +62,15 @@ fn every_way_to_set_a_variable_is_read() {
     );
     assert_eq!(found, Vec::<String>::new());
 }
+
+#[test]
+fn a_reference_to_another_variable_has_its_value() {
+    let found = check(
+        "# @type=int\nPORT=\n# @type=int\nWEB=\n# @type=url\nLINK=\n# @type=int\nSPARE=\n# @type=int\nOUTER=\n# @type=int\nPLAIN=\n# @type=int\nLOST=\nHOST=\n",
+        "PORT=3000\nHOST=\"shop.test\"\nWEB=${PORT}\nLINK=\"http://${HOST}:$PORT/x\"\nSPARE=${RASP_TEST_UNSET:-4000}\nOUTER=${RASP_TEST_PORT}\nPLAIN='${PORT}'\nLOST=${RASP_TEST_UNSET}\n",
+    );
+    assert_eq!(
+        found,
+        ["7 PLAIN must be an integer", "8 LOST must be an integer"]
+    );
+}

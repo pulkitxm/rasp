@@ -3,6 +3,7 @@ pub(crate) struct Entry {
     pub(crate) key: String,
     pub(crate) value: String,
     pub(crate) line: usize,
+    pub(crate) is_literal: bool,
     pub(crate) comments: Vec<String>,
 }
 
@@ -171,6 +172,7 @@ pub(crate) fn parse(text: &str) -> (Vec<Entry>, Vec<ParseError>) {
             key: key.to_owned(),
             value,
             line: number,
+            is_literal: rest.starts_with('\''),
             comments: std::mem::take(&mut comments),
         });
     }
