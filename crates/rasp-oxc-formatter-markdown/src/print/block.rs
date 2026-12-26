@@ -863,8 +863,12 @@ pub fn write_block<'a>(
         Block::CodeBlock(c) => code::write_code_block(c, f),
         Block::HtmlBlock(h) => {
             let is_last_in_root = parent == Parent::Root && index + 1 == siblings.len();
-            let after_list = index > 0 && matches!(siblings[index - 1], Block::List(_));
-            write_html_block(h, is_last_in_root, after_list, f);
+            let max_indent = match (index.checked_sub(1), parent) {
+                (None, Parent::ListItem { .. }) => 0,
+                (Some(previous), _) if matches!(siblings[previous], Block::List(_)) => 1,
+                _ => usize::MAX,
+            };
+            write_html_block(h, is_last_in_root, max_indent, f);
         }
         Block::Blockquote(q) => blockquote::write_blockquote(q, f),
         Block::List(l) => list::write_list(l, siblings, index, f),
@@ -1139,17 +1143,15 @@ fn write_thematic_break(index: usize, parent: Parent, f: &mut MarkdownFormatter<
 fn write_html_block<'a>(
     html: &'a HtmlBlock<'a>,
     is_last_in_root: bool,
-    after_list: bool,
+    max_indent: usize,
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
     let mut value = join_pieces(&html.lines, f);
     if is_last_in_root {
         value = value.trim_end_matches(['\n', ' ', '\t']);
     }
-    if after_list {
-        let indent = value.len() - value.trim_start_matches(' ').len();
-        value = &value[indent.saturating_sub(1)..];
-    }
+    let indent = value.len() - value.trim_start_matches(' ').len();
+    value = &value[indent.saturating_sub(max_indent)..];
     if is_html_comment(value) {
         write_indented_lines(value, f);
         return;
