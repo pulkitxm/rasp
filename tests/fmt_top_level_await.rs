@@ -139,3 +139,17 @@ fn a_file_that_is_no_module_keeps_await_as_a_name() {
         assert_eq!(rasp("a.js", source), *expected);
     }
 }
+
+#[test]
+fn await_as_a_name_in_parentheses_is_not_turned_into_the_operator() {
+    for name in ["a.js", "a.ts"] {
+        for source in [
+            "(await)(x);\n",
+            "(await)[0];\n",
+            "(await)`x`;\n",
+            "x = (await)(1);\n",
+        ] {
+            assert_eq!(rasp(name, source), source, "{name}: {source}");
+        }
+    }
+}
