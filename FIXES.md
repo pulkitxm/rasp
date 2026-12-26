@@ -1,6 +1,6 @@
 # HST: rasp in a project that the user does not trust
 
-Branch `hostile-project`, on `train-ci-parts`, base commit `c1f7ce4673daa4e6a937c5eea334bd3651c401fd`, with the newer commits of `train-ci-parts` up to `477336505` merged.
+Branch `hostile-project`, on `train-ci-parts`, base commit `c1f7ce4673daa4e6a937c5eea334bd3651c401fd`, with `train-ci-parts` up to `477336505` merged, and then `main` at `2a970346e` (#982), which has the same content.
 
 ## Read this first: one change that users can notice
 
@@ -98,7 +98,7 @@ The clones are deleted.
 
 - `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo check --no-default-features`: clean.
 - `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean. The C parts of `psm` and `stacker` were replaced by empty objects here, as there is no Windows SDK; nothing was linked or run.
-- All 710 test programs of `cargo test --workspace`, three at a time, and the doc tests: the last run is still going.
+- All 710 test programs of `cargo test --workspace`, three at a time, and the doc tests: all pass on the final code.
 - The official tools of `.github/actions/parity-tools` were in place for Prettier, RuboCop, knip, vulture, ripgrep, ruff, oxlint, typos, actionlint, hadolint, ShellCheck, shfmt, fd and Go. Tests that need others (tokei, Swift, Dart, Terraform, sqruff, clang-format, PMD, dnf) may leave out the comparison.
 - As a user that is not root: `honest_files`, `hostile_trees`, `fmt_unchecked`, `left_files_fail`, `unchecked_files`, `scoped_files`, `cache_clean_together`, `ci_linters`, `ci_unchecked`, `daemon`, `java_closed_files`, `mcp_unread`, `buf_folders` and `hostile_project`: all pass.
 - Each new test ran 32 times, 8 at once on 4 cores beside the whole suite: no failure.
@@ -116,3 +116,5 @@ The clones are deleted.
 - macOS and Windows. `tests/hostile_project.rs` is for Unix only, so the link guard is not tested on Windows.
 - Swift and Dart projects, shims of asdf and mise, a git repository with `core.worktree` that points elsewhere, and Lighthouse runs of `rasp audit web` (only `--static-only`).
 - Editors with `rasp lsp`: only its code was read and the server was started.
+
+FIX READY 2fa5f84b8b165931b2d701c6509f0fe534a6e300
