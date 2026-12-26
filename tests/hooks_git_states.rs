@@ -364,6 +364,22 @@ fn a_fix_outside_a_sparse_checkout_is_staged() {
     assert_eq!(project.get("out/a.txt"), "good\n");
 }
 
+#[test]
+fn a_fix_of_a_tracked_file_in_an_ignored_folder_is_staged() {
+    let project = project("pre-commit", FIX);
+    project.put(".gitignore", "/.vscode/\n");
+    project.put(".vscode/a.txt", "1\n");
+    drop(project.git(&["add", "-f", ".vscode/a.txt"]));
+    project.save();
+    project.put(".vscode/a.txt", "bad\n");
+    project.put("b.txt", "bad\n");
+    drop(project.git(&["add", "-A"]));
+    drop(passes(&project.commit()));
+    assert_eq!(project.git(&["show", "HEAD:.vscode/a.txt"]), "good\n");
+    assert_eq!(project.git(&["show", "HEAD:b.txt"]), "good\n");
+    assert_eq!(project.git(&["status", "--porcelain"]), "");
+}
+
 #[cfg(unix)]
 fn stopped(parallel: bool, signal: rustix::process::Signal) {
     use std::os::unix::process::CommandExt as _;
