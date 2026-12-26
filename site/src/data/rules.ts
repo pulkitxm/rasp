@@ -266,6 +266,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   "json-syntax": {
     flags: [
       "`.json`, `.geojson` and `.webmanifest` files that do not parse as strict JSON. Files that are JSON with comments by convention are not checked, such as `tsconfig.json`, `tsconfig.*.json`, `jsconfig.json`, `settings.json`, `.eslintrc.json`, `devcontainer.json`, `biome.json`, `turbo.json`, `deno.json`, `renovate.json`, `.oxlintrc.json`, `.jsonc` and `.json5`. JSON Lines files (`.jsonl`) are skipped.",
+      "Comments and trailing commas are allowed in files whose tool reads them: `appsettings*.json`, `api-extractor*.json`, `tsconfig-*.json`, `cspell.json`, `.cspell.json`, `cspell.config.json`, `typedoc.json`, `.mocharc.json`, `.oxfmtrc.json`, `asv.conf.json` and `bundleconfig.json`. Any other mistake in them is reported.",
     ],
     example: {
       path: "config/app.json",

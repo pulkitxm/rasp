@@ -489,3 +489,42 @@ fn a_debug_call_in_a_comment_is_no_leftover() {
         run.both()
     );
 }
+
+#[test]
+fn json_that_its_tool_reads_with_comments_is_checked_as_such() {
+    let commented = "{\n  // a note\n  \"a\": [1, 2,], /* more */\n}\n";
+    let names = [
+        ".cspell.json",
+        ".mocharc.json",
+        ".oxfmtrc.json",
+        "api-extractor.json",
+        "appsettings.Development.json",
+        "asv.conf.json",
+        "bundleconfig.json",
+        "tsconfig-base.json",
+        "typedoc.json",
+    ];
+    for name in names {
+        let run = compact(
+            project(&[(name, commented)]).path(),
+            &["--rule", "json-syntax"],
+        );
+        assert_eq!(run.code, Some(0), "{name}: {}", run.both());
+        let broken = "{\n  // a note\n  \"a\": 1\n  \"b\": 2\n}\n";
+        let run = compact(
+            project(&[(name, broken)]).path(),
+            &["--rule", "json-syntax"],
+        );
+        assert_eq!(run.code, Some(1), "{name}: {}", run.both());
+        assert!(
+            run.stdout.contains(&format!("{name}:3:9: error")),
+            "{}",
+            run.both()
+        );
+    }
+    let run = compact(
+        project(&[("package.json", commented)]).path(),
+        &["--rule", "json-syntax"],
+    );
+    assert_eq!(run.code, Some(1), "{}", run.both());
+}

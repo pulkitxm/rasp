@@ -1253,6 +1253,23 @@ pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 
+fn is_read_with_comments(path: &str) -> bool {
+    let name = crate::lang::name_of(path).to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        ".cspell.json"
+            | ".mocharc.json"
+            | ".oxfmtrc.json"
+            | "asv.conf.json"
+            | "bundleconfig.json"
+            | "cspell.config.json"
+            | "cspell.json"
+            | "typedoc.json"
+    ) || ["api-extractor", "appsettings", "tsconfig-"]
+        .iter()
+        .any(|start| name.starts_with(start))
+}
+
 pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if std::path::Path::new(ctx.path)
         .extension()
@@ -1261,6 +1278,22 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
+    if is_read_with_comments(ctx.path) {
+        let options = jsonc_parser::ParseOptions {
+            allow_loose_object_property_names: false,
+            allow_missing_commas: false,
+            allow_single_quoted_strings: false,
+            allow_hexadecimal_numbers: false,
+            allow_unary_plus_numbers: false,
+            ..Default::default()
+        };
+        if let Err(error) = jsonc_parser::parse_to_value(text, &options) {
+            let offset = ctx.text.len() - text.len() + error.range().start;
+            let message = format!("invalid JSON: {}", error.kind());
+            out.push(Finding::new(offset, offset, message));
+        }
+        return;
+    }
     if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(text) {
         let mark = ctx.text.len() - text.len();
         let offset = mark + offset_of(text, error.line(), error.column());
