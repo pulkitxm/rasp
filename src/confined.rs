@@ -46,7 +46,10 @@ pub(crate) struct Confined(std::convert::Infallible);
 
 #[cfg(not(target_os = "linux"))]
 impl Confined {
-    pub(crate) fn run<T>(&self, _: impl FnOnce() -> std::io::Result<T>) -> std::io::Result<T> {
+    pub(crate) const fn run<T>(
+        &self,
+        _: impl FnOnce() -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
         match self.0 {}
     }
 }
