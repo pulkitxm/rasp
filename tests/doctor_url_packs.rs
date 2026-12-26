@@ -727,6 +727,13 @@ fn show_describes_a_url_pack_and_a_built_in_pack() {
     let strict = ok_text(&project.run(&["packs", "show", "rasp/strict"]));
     assert!(strict.contains("Rules ("), "{strict}");
     assert!(strict.contains("eslint/no-debugger"), "{strict}");
+    assert!(
+        strict.lines().any(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            words.starts_with(&["ruff/S311", "warn"])
+        }),
+        "{strict}"
+    );
     failed(
         &project.run(&["packs", "show", "acme/nothing"]),
         2,
