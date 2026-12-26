@@ -68,6 +68,7 @@ impl Project {
             .current_dir(&self.root)
             .env("RASP_NO_DAEMON", "1")
             .env("XDG_CACHE_HOME", self.outside.with_file_name("cache"))
+            .env_remove("CI")
             .env_remove("GITHUB_ACTIONS")
             .stdin(Stdio::null());
         command
