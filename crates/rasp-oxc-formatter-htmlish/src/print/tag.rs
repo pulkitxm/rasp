@@ -131,8 +131,8 @@ pub fn closing_start_marker<'a>(t: &'a Tree<'a>, id: NodeId) -> Marker<'a> {
         // The end tag as written, its name lowercase with the start tag's (DIVERGENCES.md#tag-name-case);
         // an omitted one is never added (DIVERGENCES.md#omitted-end-tag).
         // What HTML ignores after the name (`</div foo>`) is kept too, and so is htm's `<//>`.
-        // As written it is one text: an enclosing `<script>` (html-in-js in it) sees a `</script` whole to escape it;
-        // lowercase names print only in a `.html` file, embedded in nothing.
+        // As written it is one text, and so is a lowercase `</script`:
+        // an enclosing `<script>` (html-in-js in it) sees it whole to escape it.
         NodeKind::Element(el) => el.end_tag.map_or(Marker::default(), |tag| {
             let written = tag.name.slice(t.source());
             let end = tag.ignored.map_or(tag.name.end, |ignored| ignored.end);
@@ -140,7 +140,12 @@ pub fn closing_start_marker<'a>(t: &'a Tree<'a>, id: NodeId) -> Marker<'a> {
                 Marker::one(Span::new(tag.span.start, end).slice(t.source()))
             } else {
                 let name = t.printed_name(id, el, written);
-                Marker(["</", name, Span::new(tag.name.end, end).slice(t.source()), ""])
+                let ignored = Span::new(tag.name.end, end).slice(t.source());
+                if name == "script" {
+                    Marker::two("</script", ignored)
+                } else {
+                    Marker(["</", name, ignored, ""])
+                }
             }
         }),
         _ => Marker::two("</", t.name(id)),
