@@ -1634,10 +1634,19 @@ pub(crate) fn is_binary(bytes: &[u8]) -> bool {
 pub(crate) const HAS_A_NUL: &str = "contains a NUL byte";
 
 pub(crate) fn why_no_text(bytes: &[u8]) -> Option<&'static str> {
-    if std::str::from_utf8(bytes).is_err() {
+    if std::str::from_utf8(bytes).is_err() || is_utf16_without_a_mark(bytes) {
         return Some("not UTF-8 text");
     }
     is_binary(bytes).then_some(HAS_A_NUL)
+}
+
+fn is_utf16_without_a_mark(bytes: &[u8]) -> bool {
+    let (pairs, []) = bytes.as_chunks::<2>() else {
+        return false;
+    };
+    let count = |side: usize| pairs.iter().filter(|pair| pair[side] == 0).count();
+    let (high, low) = (count(0), count(1));
+    high.min(low) == 0 && high.max(low) * 4 > pairs.len() * 3
 }
 
 pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
@@ -2729,6 +2738,22 @@ mod tests {
 
     use super::{FixFailure, Outcome, apply_fixes, collect_files, settled};
     use crate::diagnostic::{Finding, Severity};
+
+    #[test]
+    fn only_utf16_is_called_no_utf8_text_when_a_file_has_nul_bytes() {
+        let wide = |text: &str, bytes: fn(u16) -> [u8; 2]| -> Vec<u8> {
+            text.encode_utf16().flat_map(bytes).collect()
+        };
+        let text = "SELECT 1;\n";
+        for bytes in [wide(text, u16::to_le_bytes), wide(text, u16::to_be_bytes)] {
+            assert_eq!(super::why_no_text(&bytes), Some("not UTF-8 text"));
+        }
+        assert_eq!(super::why_no_text(b"caf\xe9\n"), Some("not UTF-8 text"));
+        assert_eq!(super::why_no_text(b"caf\xc3\xa9\n"), None);
+        for bytes in [&b"SELECT 1;\0\n"[..], b"a\0b\n", b"a\0\0b", b"# a\0\n"] {
+            assert_eq!(super::why_no_text(bytes), Some(super::HAS_A_NUL));
+        }
+    }
 
     #[test]
     fn the_number_of_fixes_is_told_only_when_every_linter_said_it() {

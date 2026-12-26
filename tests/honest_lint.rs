@@ -464,10 +464,7 @@ fn text_that_a_linter_cannot_decode_is_counted() {
     let ran = project.lint(None);
     assert_eq!(
         ran.skipped(),
-        [
-            ("a.md", "contains a NUL byte"),
-            ("b.swift", "not UTF-8 text")
-        ]
+        [("a.md", "not UTF-8 text"), ("b.swift", "not UTF-8 text")]
     );
     assert_eq!(ran.code, Some(0), "{}", ran.text);
 }
