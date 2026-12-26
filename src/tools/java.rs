@@ -629,7 +629,6 @@ fn attribute(stderr: &str, relative: &[String]) -> Option<HashMap<usize, String>
 
 #[derive(Deserialize)]
 struct PmdReport {
-    #[serde(default)]
     files: Vec<PmdFile>,
     #[serde(default, rename = "processingErrors")]
     processing_errors: Vec<PmdError>,

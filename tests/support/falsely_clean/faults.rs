@@ -125,6 +125,16 @@ fn a_file_that_checkstyle_leaves_out_is_named() {
 }
 
 #[test]
+fn a_report_of_pmd_without_files_is_told() {
+    let project = project(&[
+        ("Main.java", b"class Main {}\n"),
+        ("rasp.toml", b"[lint.java]\nengine = \"pmd\"\n"),
+    ]);
+    stand_in(&project, "java", "echo '{\"formatVersion\":0}'");
+    assert_refused(&rasp(&project, &["lint"]), "pmd");
+}
+
+#[test]
 fn a_source_with_a_zero_byte_is_named() {
     let project = project(&[("Dockerfile", b"FROM debian:12\n\0\n")]);
     for command in ["check", "spell"] {
