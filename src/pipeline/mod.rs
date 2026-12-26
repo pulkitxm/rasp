@@ -150,13 +150,21 @@ impl Loaded {
     }
 }
 
+fn up_to_repository(folder: &Path) -> impl Iterator<Item = &Path> {
+    let mut is_past = false;
+    folder.ancestors().take_while(move |dir| {
+        let is_wanted = !is_past;
+        is_past |= dir.join(".git").exists();
+        is_wanted
+    })
+}
+
 pub(crate) fn load(config: Option<&Path>) -> Result<Loaded> {
     let cwd = crate::canonical::working_folder()?;
     let loaded = crate::config::load(&cwd, config)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
-    let config_text = crate::config::FILE_NAMES
-        .iter()
-        .map(|name| root.join(name))
+    let config_text = up_to_repository(&root)
+        .flat_map(|dir| crate::config::FILE_NAMES.map(|name| dir.join(name)))
         .chain(config.map(Path::to_path_buf))
         .filter_map(|path| std::fs::read_to_string(path).ok())
         .collect::<Vec<_>>()

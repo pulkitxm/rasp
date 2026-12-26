@@ -241,3 +241,16 @@ fn a_task_whose_result_cannot_be_known_or_kept_says_so_and_runs() {
         assert!(plan.contains("show  uncached"), "{plan}");
     }
 }
+
+#[test]
+fn a_config_above_the_project_is_part_of_the_key() {
+    let dir = repo();
+    let root = dir.path();
+    let app = root.join("app");
+    write(root, "rasp.toml", "[rules]\ndebug-leftovers = \"off\"\n");
+    write(root, "app/rasp.toml", "[tasks.look]\nstep = \"check\"\n");
+    write(root, "app/a.js", "debugger;\n");
+    runs_again(&app, "look", || {
+        write(root, "rasp.toml", "[rules]\ndebug-leftovers = \"warn\"\n");
+    });
+}
