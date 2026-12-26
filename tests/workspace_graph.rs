@@ -244,3 +244,33 @@ fn a_crate_that_a_member_depends_on_by_its_path_is_a_member() {
     assert_eq!(dependencies(&found, "app"), ["helpers", "shared"]);
     assert_eq!(dependencies(&found, "libs/shared"), ["macros"]);
 }
+
+#[test]
+fn a_dependency_on_a_folder_leads_to_that_folder() {
+    let nested = r#"{"name": "nested"}"#;
+    let user = |name: &str, wanted: &str| {
+        format!(r#"{{"name": "{name}", "dependencies": {{"nested": "{wanted}"}}}}"#)
+    };
+    let dir = repo(&[
+        ("package.json", r#"{"workspaces": ["play/**"]}"#),
+        ("play/a/package.json", &user("a", "file:./nested")),
+        ("play/a/nested/package.json", nested),
+        ("play/b/package.json", &user("b", "file:./nested")),
+        ("play/b/nested/package.json", nested),
+        ("play/c/package.json", &user("c", "./nested")),
+        ("play/c/nested/package.json", nested),
+    ]);
+    let root = dir.path();
+    write(root, "play/b/nested/new.js", "");
+    let found = graph(root, &["--affected"]);
+    let affected = strings(&found["affected"]["packages"]);
+    assert!(affected.contains(&"b"), "{found}");
+    assert!(!affected.contains(&"a"), "{found}");
+    assert!(!affected.contains(&"c"), "{found}");
+    write(root, "play/c/nested/new.js", "");
+    let found = graph(root, &["--affected"]);
+    assert!(
+        strings(&found["affected"]["packages"]).contains(&"c"),
+        "{found}"
+    );
+}

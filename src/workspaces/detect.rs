@@ -256,6 +256,7 @@ fn js_member(root: &Path, path: &str, kind: Kind) -> Result<Option<Member>> {
         if let Some(map) = manifest.get(field).and_then(Json::as_object) {
             for (key, wanted) in map {
                 deps.push(key.clone());
+                deps.extend(linked_folder(path, wanted));
                 deps.extend(real_js_name(root, path, wanted));
             }
         }
@@ -266,6 +267,16 @@ fn js_member(root: &Path, path: &str, kind: Kind) -> Result<Option<Member>> {
         kind,
         deps,
     }))
+}
+
+fn linked_folder(path: &str, wanted: &Json) -> Option<String> {
+    let wanted = wanted.as_str()?;
+    let (protocol, target) = wanted.split_once(':').unwrap_or(("", wanted));
+    let is_folder = protocol.is_empty() && target.starts_with('.')
+        || matches!(protocol, "file" | "link" | "portal");
+    below(path, target)
+        .filter(|_| is_folder)
+        .map(|folder| format!("./{folder}"))
 }
 
 fn real_js_name(root: &Path, path: &str, wanted: &Json) -> Option<String> {

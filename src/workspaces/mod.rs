@@ -82,6 +82,9 @@ impl Workspace {
             }
         }
         let owned_by = |dep: &str, kinds: &BTreeSet<Kind>| {
+            if let Some(folder) = dep.strip_prefix("./") {
+                return by_path.get(folder).map(|owner| owner.0.clone());
+            }
             let all = owners.get(dep)?;
             all.iter()
                 .find(|owner| !owner.1.is_disjoint(kinds))
