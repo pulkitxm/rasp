@@ -10,6 +10,7 @@ use regex::Regex;
 
 use super::cfamily::is_include_fragment;
 use super::tidy_commands::Folders;
+use crate::cache::Later;
 
 const INCLUDERS: usize = 8;
 
@@ -125,7 +126,7 @@ impl Utf8Views {
         if shown.copies.contains_key(path) {
             return Ok(true);
         }
-        let Ok(bytes) = std::fs::read(path) else {
+        let Some(bytes) = rasp_write::own_file(path) else {
             return Ok(false);
         };
         let Some(text) = utf16(&bytes) else {
@@ -195,7 +196,7 @@ pub(super) fn is_all_seen_by_c(header: &Path) -> bool {
 }
 
 fn text_of(header: &Path) -> String {
-    let bytes = std::fs::read(header).unwrap_or_default();
+    let bytes = rasp_write::own_file(header).unwrap_or_default();
     utf16(&bytes).unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -376,6 +377,22 @@ impl Includers {
         self.tree.get_or_init(|| tree(root))
     }
 
+    pub(super) fn held(root: &Path, later: &mut Later) -> bool {
+        let files: Vec<PathBuf> = super::walk(&[root.to_path_buf()]).collect();
+        let folders: BTreeSet<&Path> = files
+            .iter()
+            .filter_map(|file| file.parent())
+            .filter(|folder| folder.starts_with(root))
+            .collect();
+        folders
+            .into_iter()
+            .all(|folder| later.holds_the_same_names(folder))
+            && files
+                .iter()
+                .filter(|file| may_include(file))
+                .all(|file| later.held(file))
+    }
+
     pub(super) fn reach(&self, root: &Path, rel: &str) -> Reach {
         let includes = &self.graph(root).includes;
         let start = root.join(rel);
@@ -429,7 +446,7 @@ pub(super) fn is_a_system_header(header: &Path) -> bool {
     static PRAGMA: LazyLock<Regex> = LazyLock::new(|| {
         compile(r"(?m)^[ \t]*#[ \t]*pragma[ \t]+(?:GCC|clang)[ \t]+system_header\b")
     });
-    let bytes = std::fs::read(header).unwrap_or_default();
+    let bytes = rasp_write::own_file(header).unwrap_or_default();
     PRAGMA.is_match(&String::from_utf8_lossy(&bytes))
 }
 
@@ -524,7 +541,8 @@ fn graph(root: &Path) -> Graph {
         .par_iter()
         .filter(|file| may_include(file))
         .map(|source| {
-            let (Ok(bytes), Some(folder)) = (std::fs::read(source), source.parent()) else {
+            let (Some(bytes), Some(folder)) = (rasp_write::own_file(source), source.parent())
+            else {
                 return (source, BTreeSet::new(), Vec::new());
             };
             let text = utf16(&bytes).map_or_else(|| String::from_utf8_lossy(&bytes), Cow::Owned);

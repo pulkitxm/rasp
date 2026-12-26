@@ -21,7 +21,7 @@ pub(crate) fn is_hidden_entry(dent: &DirEntry) -> bool {
     imp(dent)
 }
 
-fn is_hidden_path_only(path: &Path) -> bool {
+pub(crate) fn is_hidden_path_only(path: &Path) -> bool {
     if let Some(name) = file_name(path) {
         name.as_encoded_bytes().starts_with(b".")
     } else {

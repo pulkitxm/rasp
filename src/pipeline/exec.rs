@@ -38,6 +38,7 @@ pub(crate) struct Finished {
     pub(crate) skipped: bool,
     pub(crate) duration: Duration,
     pub(crate) background: Background,
+    pub(super) passing: Vec<PathBuf>,
 }
 
 pub(crate) const RUNNING: &str = "RASP_RUNNING";
@@ -62,6 +63,7 @@ struct Captured {
 struct Notes<'a> {
     waits: &'a Path,
     skipped: &'a Path,
+    passing: &'a Path,
 }
 
 impl Notes<'_> {
@@ -69,6 +71,7 @@ impl Notes<'_> {
         command
             .env(crate::skipped::WAITS_FILE, self.waits)
             .env(crate::strict::SKIPPED_FILE, self.skipped)
+            .env(crate::cache::passing::FILE, self.passing)
     }
 }
 
@@ -101,10 +104,8 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
         .stdin(std::process::Stdio::null())
         .stdout(writer.try_clone()?)
         .stderr(writer);
-    let mut child = Session::start(&mut command, is_own).context("cannot start the task")?;
-    drop(command);
     let (sender, receiver) = mpsc::channel::<Vec<u8>>();
-    drop(std::thread::spawn(move || {
+    let listen = move || {
         let mut buffer = vec![0; 64 * 1024];
         while let Ok(read @ 1..) = reader.read(&mut buffer) {
             let part = buffer.get(..read).unwrap_or_default().to_vec();
@@ -112,7 +113,11 @@ fn capture(command: Command, notes: Notes<'_>, ends_what_it_started: bool) -> Re
                 break;
             }
         }
-    }));
+    };
+    let started = std::thread::Builder::new().spawn(listen);
+    drop(started.context("cannot start a thread that reads what the task prints")?);
+    let mut child = Session::start(&mut command, is_own).context("cannot start the task")?;
+    drop(command);
     let mut bytes = Vec::new();
     let mut looked = Instant::now();
     let status = loop {
@@ -182,6 +187,7 @@ fn sees_token(node: &Node) -> bool {
 }
 
 fn base_env(command: &mut Command, node: &Node, ctx: &Context<'_>) {
+    crate::child::let_it_reserve_space(command);
     if !sees_token(node) {
         _ = command.env_remove(TOKEN);
     }
@@ -259,10 +265,13 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
     let started = Instant::now();
     let waits_file = tempfile::NamedTempFile::new()?;
     let skipped_file = tempfile::NamedTempFile::new()?;
-    let _leftovers = [&waits_file, &skipped_file].map(|file| Leftover::of_a_child(file.path()));
+    let passing_file = tempfile::NamedTempFile::new()?;
+    let _leftovers = [&waits_file, &skipped_file, &passing_file]
+        .map(|file| Leftover::of_a_child(file.path()));
     let notes = Notes {
         waits: waits_file.path(),
         skipped: skipped_file.path(),
+        passing: passing_file.path(),
     };
     let mut background = Background::Quiet;
     let step = match (&node.spec.run, node.spec.step) {
@@ -306,6 +315,7 @@ pub(crate) fn run(node: &Node, ctx: &Context<'_>) -> Result<Finished> {
         skipped,
         duration: started.elapsed(),
         background,
+        passing: crate::cache::passing::told(passing_file.path()),
     })
 }
 

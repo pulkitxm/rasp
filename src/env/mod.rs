@@ -110,7 +110,8 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
         );
     }
     let set = builder.build()?;
-    let mut found: Vec<PathBuf> = ignore::WalkBuilder::new(root)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+    _ = walk
         .hidden(false)
         .git_ignore(false)
         .git_global(false)
@@ -124,11 +125,11 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
                     || name == "node_modules"
                     || name == ".rasp"
                     || name == "target"))
-        })
-        .build()
-        .filter_map(Result::ok)
+        });
+    let mut found: Vec<PathBuf> = crate::skipped::walked(&walk)
+        .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
-        .map(ignore::DirEntry::into_path)
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|path| {
             path.strip_prefix(root)
                 .is_ok_and(|relative| set.is_match(relative.to_string_lossy().replace('\\', "/")))

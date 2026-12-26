@@ -20,7 +20,7 @@ pub fn config_path(for_file: &Path) -> Option<PathBuf> {
     directory
         .ancestors()
         .map(|directory| directory.join(SWIFT_FORMAT_FILENAME))
-        .find(|candidate| std::fs::File::open(candidate).is_ok())
+        .find(|candidate| rasp_write::may_exist(candidate))
 }
 
 pub fn standardized(path: &Path) -> Option<PathBuf> {

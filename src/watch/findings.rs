@@ -160,6 +160,13 @@ impl Findings {
             not_reached,
         } = answer;
         failed.extend(left_out);
+        failed.retain_mut(|failure| match &mut failure.files {
+            Covered::Everything => true,
+            Covered::Files(files) => {
+                files.retain(|file| !skip.contains(file));
+                !files.is_empty()
+            }
+        });
         let files = self.by_file.entry(source.clone()).or_default();
         let stale: Vec<String> = match &covered {
             Covered::Everything => files.keys().cloned().collect(),

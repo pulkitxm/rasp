@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result};
-use ignore::gitignore::Gitignore;
 use oxc_resolver::{ResolveError, ResolveOptions, Resolver, TsconfigDiscovery};
+use rasp_grep::ignore::gitignore::Gitignore;
 use rayon::prelude::*;
 use serde_json::Value as Json;
 
@@ -1151,7 +1151,7 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
         }
     }
     dirs.retain(|(rel, dir)| {
-        dir.join("package.json").is_file()
+        rasp_write::is_there(&dir.join("package.json"))
             && !config
                 .ignore_workspaces
                 .iter()
@@ -1307,7 +1307,8 @@ struct Files {
 }
 
 fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> Files {
-    let walker = ignore::WalkBuilder::new(root)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+    _ = walk
         .hidden(false)
         .git_ignore(true)
         .git_global(false)
@@ -1317,32 +1318,14 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> Files {
         .filter_entry(|e| {
             let name = e.file_name();
             name != "node_modules" && name != ".git"
-        })
-        .build_parallel();
-    let (tx, rx) = crossbeam_channel::unbounded();
-    walker.run(|| {
-        let tx = tx.clone();
-        Box::new(move |entry| {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    crate::skipped::walk_error(&error);
-                    return ignore::WalkState::Continue;
-                }
-            };
-            if entry.file_type().is_some_and(|t| !t.is_dir())
-                && (is_script(entry.path())
-                    || entry.file_name() == "package.json"
-                    || entry.file_name().to_str().is_some_and(is_tsconfig))
-            {
-                drop(tx.send(entry.into_path()));
-            }
-            ignore::WalkState::Continue
-        })
+        });
+    let found = crate::survey::files_below(&walk, |entry| {
+        is_script(entry.path())
+            || entry.file_name() == "package.json"
+            || entry.file_name().to_str().is_some_and(is_tsconfig)
     });
-    drop(tx);
     let (mut files, others): (Vec<PathBuf>, Vec<PathBuf>) =
-        rx.into_iter().partition(|path| is_script(path));
+        found.into_iter().partition(|path| is_script(path));
     let (manifests, mut tsconfigs): (Vec<PathBuf>, Vec<PathBuf>) = others
         .into_iter()
         .partition(|path| path.ends_with("package.json"));
@@ -1452,10 +1435,9 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
     ) else {
         return (files, packages);
     };
-    let walker = ignore::WalkBuilder::new(dir)
-        .filter_entry(|e| e.file_name() != "node_modules")
-        .build();
-    for entry in walker.flatten() {
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
+    _ = walk.filter_entry(|e| e.file_name() != "node_modules");
+    for entry in crate::skipped::walked(&walk) {
         let path = entry.path();
         if path.extension().is_none_or(|e| e != "md") {
             continue;
@@ -1491,10 +1473,9 @@ fn css_dependencies(dir: &Path) -> Vec<String> {
         return Vec::new();
     };
     let mut out = Vec::new();
-    let walker = ignore::WalkBuilder::new(dir)
-        .filter_entry(|e| e.file_name() != "node_modules")
-        .build();
-    for entry in walker.flatten() {
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
+    _ = walk.filter_entry(|e| e.file_name() != "node_modules");
+    for entry in crate::skipped::walked(&walk) {
         let path = entry.path();
         if path
             .extension()
@@ -1867,7 +1848,7 @@ fn json_scripts(ws: &Path, path: &Path, text: &str) -> Vec<PathBuf> {
             [path.parent().unwrap_or(ws), ws]
                 .iter()
                 .map(|dir| dir.join(token))
-                .find(|file| file.is_file())
+                .find(|file| rasp_write::is_there(file))
         })
         .filter_map(|file| dunce::canonicalize(file).ok())
         .collect()
@@ -1881,7 +1862,7 @@ fn script_configs(dir: &Path, manifest: &Json) -> Vec<(String, PathBuf)> {
         .filter_map(|(_, script)| script.as_str())
         .flat_map(|script| scripts::parse(script).configs)
         .map(|(binary, config)| (binary, PathBuf::from(absolute(dir, &config))))
-        .filter(|(_, path)| path.is_file())
+        .filter(|(_, path)| rasp_write::is_there(path))
         .collect()
 }
 
@@ -1922,7 +1903,7 @@ fn find_configs(dir: &Path, lists: &[&[String]], obeys_ignores: bool) -> Vec<Vec
         return out;
     }
     let top = dir.to_path_buf();
-    let enters = move |entry: &ignore::DirEntry| {
+    let enters = move |entry: &rasp_grep::ignore::DirEntry| {
         if entry.file_name() == "node_modules" || entry.file_name() == ".git" {
             return false;
         }
@@ -1940,14 +1921,14 @@ fn find_configs(dir: &Path, lists: &[&[String]], obeys_ignores: bool) -> Vec<Vec
                 || (above(base, &rel) && depth.is_none_or(|depth| entry.depth() <= depth))
         })
     };
-    let walker = ignore::WalkBuilder::new(dir)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
+    _ = walk
         .hidden(false)
         .git_ignore(obeys_ignores)
         .git_exclude(obeys_ignores)
         .git_global(obeys_ignores)
-        .filter_entry(enters)
-        .build();
-    for entry in walker.flatten() {
+        .filter_entry(enters);
+    for entry in crate::skipped::walked(&walk) {
         if entry.file_type().is_none_or(|kind| kind.is_dir()) {
             continue;
         }
@@ -2212,15 +2193,13 @@ const COMPILERS: &[&str] = &[
 
 fn hook_scripts(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
-    if let Ok(read) = std::fs::read_dir(root.join(".husky")) {
-        for entry in read.flatten() {
-            let is_hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
-            if !is_hidden
-                && entry.file_type().is_ok_and(|t| !t.is_dir())
-                && let Some(text) = crate::skipped::text_in_any_encoding(&entry.path())
-            {
-                out.push(text);
-            }
+    for entry in rasp_write::own_folder(&root.join(".husky")) {
+        let is_hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
+        if !is_hidden
+            && entry.file_type().is_ok_and(|t| !t.is_dir())
+            && let Some(text) = crate::skipped::text_in_any_encoding(&entry.path())
+        {
+            out.push(text);
         }
     }
     for name in [
@@ -4402,7 +4381,7 @@ pub(crate) fn root_of(start: &Path) -> Result<PathBuf> {
     let mut dir = Some(start);
     let mut found = None;
     while let Some(current) = dir {
-        if current.join("package.json").is_file() {
+        if rasp_write::is_there(&current.join("package.json")) {
             found = Some(current.to_path_buf());
         }
         if current.join(".git").exists() {
@@ -4411,13 +4390,13 @@ pub(crate) fn root_of(start: &Path) -> Result<PathBuf> {
         dir = current.parent();
     }
     if let Ok(ws) = crate::workspaces::Workspace::load(start)
-        && ws.root.join("package.json").is_file()
+        && rasp_write::is_there(&ws.root.join("package.json"))
     {
         return Ok(ws.root);
     }
     let mut dir = Some(start);
     while let Some(current) = dir {
-        if current.join("package.json").is_file() {
+        if rasp_write::is_there(&current.join("package.json")) {
             return Ok(current.to_path_buf());
         }
         dir = current.parent();

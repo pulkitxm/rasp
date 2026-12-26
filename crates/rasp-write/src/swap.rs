@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tempfile::{NamedTempFile, TempPath};
 
+use crate::own::changing;
 use crate::pause::Point;
 use crate::platform::Seen;
 use crate::room::{Room, Rooms};
@@ -121,7 +122,11 @@ impl Swap<'_> {
         }
         (self.pause)(Point::Checked);
         let old = leftover::name(&staged, self.read, self.contents);
-        match (self.exchange)(&mut staged, self.target, &old) {
+        let from = staged.to_path_buf();
+        let exchanged = changing(&[&from, &old, self.target], || {
+            (self.exchange)(&mut staged, self.target, &old)
+        });
+        match exchanged {
             Ok(Exchange::Done) => {}
             Ok(Exchange::Gone) => return self.gone().map(Moved::Ended),
             Ok(Exchange::Unsupported) => return self.move_over(staged),
@@ -200,7 +205,10 @@ impl Swap<'_> {
         if self.read.is_some() && !self.is_untouched(self.target) {
             return Err(io::Error::other(CHANGED));
         }
-        match std::fs::rename(&staged, self.target) {
+        let moved = changing(&[&staged, self.target], || {
+            std::fs::rename(&staged, self.target)
+        });
+        match moved {
             Ok(()) => {
                 staged.disable_cleanup(true);
                 Ok(Moved::Ended(Swapped::Done))
@@ -275,7 +283,7 @@ impl Swap<'_> {
 }
 
 fn throw_away(old: &Path) {
-    if platform::discard(old).is_err() {
+    if changing(&[old], || platform::discard(old)).is_err() {
         busy().push(old.to_path_buf());
     }
 }
@@ -334,9 +342,10 @@ pub(crate) fn take_out(
     }
     pause(Point::Checked);
     let out = old_name(parent(path))?;
-    platform::move_new(path, &out)?;
+    changing(&[path, &out], || platform::move_new(path, &out))?;
     if is_read(&out).unwrap_or(false) {
-        return platform::discard(&out).map_err(|error| kept(&out, &error.to_string()));
+        return changing(&[&out], || platform::discard(&out))
+            .map_err(|error| kept(&out, &error.to_string()));
     }
     if platform::move_new(&out, path).is_ok() {
         return Err(io::Error::other(CHANGED));

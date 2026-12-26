@@ -246,7 +246,7 @@ fn is_heading(url: &str, known: &mut HashMap<PathBuf, HashSet<String>>) -> bool 
         .entry(path)
         .or_insert_with_key(|path| {
             let mdx = path.extension().is_some_and(|ext| ext == "mdx");
-            std::fs::read_to_string(path).map_or_default(|text| heading_ids(&text, mdx))
+            rasp_write::own_text(path).map_or_default(|text| heading_ids(&text, mdx))
         })
         .contains(&fragment)
 }
@@ -320,7 +320,7 @@ pub(crate) fn lint(
             Some(root),
             crate::child::Limits::per_file(chunk.len()),
         )?;
-        let report = std::fs::read(&written)
+        let report = rasp_write::read(&written)
             .ok()
             .and_then(|json| serde_json::from_slice::<Report>(&json).ok());
         let Some(report) = report else {

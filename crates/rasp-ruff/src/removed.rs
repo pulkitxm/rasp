@@ -1,7 +1,7 @@
 use std::io;
 use std::path::Path;
 
-use ignore::Error;
+use rasp_grep::ignore::Error;
 
 fn path_of(err: &Error) -> Option<&Path> {
     match err {

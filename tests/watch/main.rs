@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod late_events;
 mod random;
 #[cfg(unix)]
 #[path = "../support/running.rs"]
@@ -6,6 +8,7 @@ mod running;
 mod unix;
 #[cfg(unix)]
 mod unseen_states;
+mod wake_ups;
 mod watching;
 
 use std::time::Duration;
@@ -228,6 +231,10 @@ fn a_save_that_changes_nothing_is_not_a_run() {
     project.write("a.js", "\ndebugger;\n");
     let nothing = watch.quiet(SILENCE);
     assert!(nothing.is_empty(), "{nothing:?}");
+    project.write("b.js", "debugger;\n");
+    let next = watch.next();
+    assert!(next.names("b.js:1:1"), "{next:?}");
+    assert!(next.has("1 new, 0 fixed, 2 remaining"), "{next:?}");
 }
 
 #[test]
@@ -638,9 +645,9 @@ fn a_file_that_holds_its_own_output_is_not_watched() {
         copy(&watch);
         drop(watch.quiet(Duration::from_millis(150)));
     }
+    watch.until_said("out.log holds");
     let summaries = watch.seen.iter().filter(|line| line.contains(" remaining"));
     assert!(summaries.count() <= 3, "{:#?}", watch.seen);
-    assert!(watch.seen.iter().any(|line| line.contains("out.log holds")));
     project.write("a.js", "export const a = 1;\n");
     drop(watch.until(|summary| summary.has(" 0 remaining")));
     project.write("out.log", "<<<<<<< a\n=======\n>>>>>>> b\n");
@@ -753,7 +760,9 @@ fn a_file_that_is_gone_before_it_was_seen_has_no_findings() {
         std::thread::sleep(Duration::from_millis(150));
     }
     project.write("a.py", "import sys\n");
-    let last = watch.until(|summary| summary.names("a.py:1:8"));
+    let is_last =
+        |summary: &watching::Summary| summary.names("a.py:1:8") && summary.has(" 1 remaining");
+    let last = watch.until(is_last);
     let last = watch.quiet(SILENCE).pop().unwrap_or(last);
     assert!(last.has(" 1 remaining"), "{}", watch.seen.join("\n"));
 }
@@ -897,7 +906,7 @@ fn a_config_in_a_folder_counts_for_the_files_below_it() {
     project.write("sub/rasp.toml", "[files]\nexclude = [\"kept.js\"]\n");
     drop(watch.until(|summary| summary.names("sub/left/c.js:1:1")));
     project.write("sub/rasp.toml", "[files\n");
-    drop(watch.quiet(SILENCE));
+    drop(watch.until(|summary| summary.has("not finished")));
     project.write("a.js", "let a;\n\n\ndebugger;\n");
     project.write("sub/rasp.toml", "");
     let last = watch.until(|summary| summary.has(" 3 remaining"));

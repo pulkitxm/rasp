@@ -210,11 +210,11 @@ impl Loader<'_> {
                 break;
             }
             let config = join(dir, ".rubocop.yml");
-            if Path::new(&config).is_file() {
+            if rasp_write::is_there(Path::new(&config)) {
                 configs.push(config);
             }
             let git = join(dir, ".git");
-            let is_submodule = std::fs::read_to_string(&git).is_ok_and(|link| {
+            let is_submodule = rasp_write::own_utf8(Path::new(&git)).is_some_and(|link| {
                 let link = slashes(Path::new(link.trim().trim_start_matches("gitdir:").trim()));
                 let folder = expand(&link, dir);
                 let is_worktree = if Path::new(&folder).is_dir() {

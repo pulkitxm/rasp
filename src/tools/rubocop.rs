@@ -11,8 +11,9 @@ use serde::Deserialize;
 use self::partial::{Missing, Partial, Plugins, Why, lacks_a_gem};
 use super::batches::{self, Formatted, Results, Source};
 use super::lint_cache::Linted;
-use super::tool_key::Key;
+use super::tool_key::{Above, Key};
 use super::{Corrected, FileFailure, Fixed, Found, Linter, Skipped};
+use crate::cache::Later;
 use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 use crate::style::plural;
@@ -58,6 +59,7 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
     }
     let rubocop = rubocop()?;
     key.binary(rubocop)?;
+    let mut later = Later::from_now();
     let own = tempfile::tempdir().ok()?;
     let script = own.path().join("list.rb");
     std::fs::write(&script, LIST_GEMS).ok()?;
@@ -88,6 +90,22 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
         || gems(root),
         || folders.par_iter().map(|dir| gems(dir)).collect(),
     );
+    let told = below.iter().chain(std::iter::once(&here)).flatten();
+    let places: BTreeSet<PathBuf> = told
+        .flat_map(|told| told.lines())
+        .filter_map(|line| Some(PathBuf::from(line.strip_prefix("in ")?)))
+        .filter(|path| path.is_absolute())
+        .collect();
+    for path in places {
+        if !later.held(&path) {
+            return None;
+        }
+        key.watch(if path.ends_with("*") {
+            path.with_file_name("")
+        } else {
+            path
+        });
+    }
     key.part(here)?;
     for (dir, gems) in folders.iter().zip(below) {
         key.part(Some(format!("{}: {gems:?}", dir.display())))?;
@@ -137,9 +155,10 @@ fn run(
 
 fn options(dir: &Path) -> String {
     let set = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-    let file = Some(dir.join(".rubocop")).filter(|file| file.is_file());
-    let written = file.and_then(|file| std::fs::read_to_string(file).ok());
-    let written = written.unwrap_or_default();
+    let file = Some(dir.join(".rubocop")).filter(|file| rasp_write::is_there(file));
+    let written = file
+        .and_then(|file| rasp_write::own_text(&file))
+        .unwrap_or_default();
     format!("{set}\n{written}")
 }
 
@@ -247,7 +266,9 @@ fn nearest_folder(path: &Path, wanted: impl Fn(&Path) -> bool) -> Option<&Path> 
 }
 
 fn holds(dir: &Path, names: &[&str]) -> bool {
-    names.iter().any(|name| dir.join(name).is_file())
+    names
+        .iter()
+        .any(|name| rasp_write::is_there(&dir.join(name)))
 }
 
 fn configs_above(path: &Path) -> impl Iterator<Item = PathBuf> {
@@ -255,13 +276,15 @@ fn configs_above(path: &Path) -> impl Iterator<Item = PathBuf> {
         .skip(1)
         .take_while(|dir| !is_home(dir))
         .flat_map(|dir| CONFIGS.iter().chain([&STANDARD]).map(|name| dir.join(name)))
-        .filter(|config| config.is_file())
+        .filter(|config| rasp_write::is_there(config))
 }
 
 pub(super) fn unreadable_config(path: &Path, run_folder: &Path) -> Option<PathBuf> {
     let last_with = |name| {
         let folders = run_folder.ancestors();
-        folders.filter(|dir| dir.join(name).is_file()).last()
+        folders
+            .filter(|dir| rasp_write::is_there(&dir.join(name)))
+            .last()
     };
     let root = last_with("Gemfile")
         .or_else(|| last_with("gems.rb"))
@@ -355,7 +378,7 @@ pub(super) fn excluded(dir: &Path, files: &[PathBuf], ignores_parents: bool) -> 
     );
     let limits = crate::child::Limits::per_batch(files.len());
     let output = run(&args, Some(&request.to_string()), dir, &settings, limits)?;
-    let Ok(answer) = std::fs::read(own.path().join("excluded")) else {
+    let Ok(answer) = rasp_write::read(&own.path().join("excluded")) else {
         bail!("rubocop {}", failure(dir, &output));
     };
     let excluded: Vec<bool> = serde_json::from_slice(&answer)?;
@@ -543,31 +566,34 @@ const PROJECT: [&str; 11] = [
 ];
 
 pub(super) fn is_project(dir: &Path) -> bool {
-    PROJECT.iter().any(|name| dir.join(name).is_file()) || !gemspecs(dir).is_empty()
+    PROJECT
+        .iter()
+        .any(|name| rasp_write::is_there(&dir.join(name)))
+        || !gemspecs(dir).is_empty()
 }
 
 fn gemspecs(dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(dir).map_or_default(|entries| {
-        entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "gemspec"))
-            .collect()
-    })
+    rasp_write::folder_if_allowed(dir)
+        .iter()
+        .map(std::fs::DirEntry::path)
+        .filter(|path| path.extension().is_some_and(|ext| ext == "gemspec"))
+        .collect()
 }
 
 pub(crate) fn gemspecs_above(files: &[PathBuf]) -> BTreeSet<PathBuf> {
-    let folders: BTreeSet<PathBuf> = files
+    Above::the(files)
+        .dirs
         .iter()
-        .filter_map(|file| std::path::absolute(file).ok())
-        .flat_map(|file| {
-            file.ancestors()
-                .skip(1)
-                .map(Path::to_path_buf)
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    folders.iter().flat_map(|dir| gemspecs(dir)).collect()
+        .flat_map(|dir| gemspecs(dir))
+        .collect()
+}
+
+pub(crate) fn gemspec_places(files: &[PathBuf]) -> Vec<PathBuf> {
+    Above::the(files)
+        .dirs
+        .iter()
+        .map(|dir| dir.join("*.gemspec"))
+        .collect()
 }
 
 pub(super) fn nearest<'a>(
@@ -584,8 +610,7 @@ fn code_loaders(config: PathBuf, seen: &mut BTreeSet<PathBuf>, loaders: &mut BTr
     if !seen.insert(config.clone()) {
         return;
     }
-    let settings = std::fs::read_to_string(&config)
-        .ok()
+    let settings = rasp_write::own_text(&config)
         .filter(|text| !text.contains("<%"))
         .and_then(|text| serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text).ok());
     let inherited: Option<Vec<&str>> = match settings.as_ref().map(|all| all.get("inherit_from")) {
@@ -623,7 +648,9 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Results<Formatted> {
     let mut loaded: HashMap<&Path, BTreeSet<PathBuf>> = HashMap::new();
     let mut groups: BTreeMap<(Option<&Path>, BTreeSet<PathBuf>), Vec<usize>> = BTreeMap::new();
     for (index, (path, _)) in files.iter().enumerate() {
-        let configured = nearest(path, &mut configs, |dir| dir.join(CONFIG).is_file());
+        let configured = nearest(path, &mut configs, |dir| {
+            rasp_write::is_there(&dir.join(CONFIG))
+        });
         let loaders = configured.map_or_default(|dir| {
             loaded
                 .entry(dir)
@@ -803,7 +830,7 @@ fn locked_version(dir: &Path) -> Option<String> {
 pub(super) fn lockfile(dir: &Path) -> Option<String> {
     ["Gemfile.lock", "gems.locked"]
         .iter()
-        .find_map(|name| std::fs::read_to_string(dir.join(name)).ok())
+        .find_map(|name| rasp_write::own_text(&dir.join(name)))
 }
 
 pub(super) fn version_in(lock: &str) -> Option<String> {
@@ -850,7 +877,7 @@ fn answers(files: &[Source<'_>], plugins: Plugins, only_asks: bool) -> Vec<Answe
     let answers = || {
         let dir = tempfile::tempdir().ok()?;
         ask(files, only_asks, dir.path(), plugins)?;
-        std::fs::read_to_string(dir.path().join("answers")).ok()
+        rasp_write::read_to_string(&dir.path().join("answers")).ok()
     };
     answers()
         .unwrap_or_default()
@@ -1026,7 +1053,7 @@ fn corrected(
     texts: &mut Texts,
     solved: &HashMap<PathBuf, usize>,
 ) -> Result<Corrected> {
-    let report = std::fs::read(report)?;
+    let report = rasp_write::read(report)?;
     let (path, text) = memchr::memchr(b'\n', &report)
         .and_then(|end| report.split_at_checked(end))
         .context("RuboCop kept a correction without its path")?;
@@ -1109,11 +1136,14 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
             ];
             args.extend(chunk.iter().map(|path| argument(folder, path)));
             let limits = crate::child::Limits::per_file(chunk.len());
-            let before: Vec<_> = chunk.iter().map(|path| std::fs::read(path).ok()).collect();
+            let before: Vec<_> = chunk
+                .iter()
+                .map(|path| if_there(path))
+                .collect::<Result<_>>()?;
             let output = run_correction(&args, None, folder, None, limits, dir.path());
             for (path, before) in chunk.iter().zip(before) {
                 if let Some(before) = before
-                    && !std::fs::read(path).is_ok_and(|now| now == before)
+                    && !rasp_write::read(path).is_ok_and(|now| now == before)
                 {
                     std::fs::write(path, before)?;
                 }
@@ -1121,7 +1151,7 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
             if output?.status.code().is_none_or(|code| code > 1) {
                 bail!("rubocop --autocorrect did not finish");
             }
-            let report: Report = serde_json::from_slice(&std::fs::read(&report)?)?;
+            let report: Report = serde_json::from_slice(&rasp_write::read(&report)?)?;
             for file in report.files {
                 let path = crate::engine::relative(root, &folder.join(&file.path));
                 let made = file.offenses.into_iter().filter(|made| made.corrected);
@@ -1133,7 +1163,7 @@ pub(crate) fn would_correct(root: &Path, files: &[PathBuf]) -> Result<BTreeSet<(
 }
 
 fn solved(folder: &Path, report: &Path) -> HashMap<PathBuf, usize> {
-    let report = std::fs::read(report).unwrap_or_default();
+    let report = rasp_write::read(report).unwrap_or_default();
     let files =
         serde_json::from_slice(&report).map_or_else(|_| Vec::new(), |report: Report| report.files);
     let count = |file: FileReport| {
@@ -1142,6 +1172,16 @@ fn solved(folder: &Path, report: &Path) -> HashMap<PathBuf, usize> {
         Some((path, made.count()))
     };
     files.into_iter().filter_map(count).collect()
+}
+
+fn if_there(path: &Path) -> Result<Option<Vec<u8>>> {
+    match rasp_write::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => {
+            Err(error).with_context(|| format!("cannot read {}", crate::skipped::shown(path)))
+        }
+    }
 }
 
 fn autocorrect(
@@ -1171,7 +1211,7 @@ fn autocorrect(
     let mut texts: Texts = files
         .iter()
         .filter_map(|file| {
-            let text = std::fs::read(file).ok()?;
+            let text = rasp_write::own_file(file)?;
             Some((std::fs::canonicalize(file).ok()?, ((*file).clone(), text)))
         })
         .collect();
@@ -1194,9 +1234,9 @@ fn autocorrect(
         |path: &Path| std::fs::canonicalize(path).is_ok_and(|path| endless.contains_key(&path));
     let mut corrections = Vec::new();
     let solved = solved(folder, &offenses);
-    let reports = std::fs::read_dir(&reports)?;
-    for report in reports.filter(|_| !lacks_a_gem) {
-        let report = report?.path();
+    let reports = rasp_write::list(&reports)?;
+    for report in reports.iter().filter(|_| !lacks_a_gem) {
+        let report = report.path();
         if report.extension().is_none() {
             match corrected(&report, &mut texts, &solved) {
                 Ok(correction) => match other_encoding(&correction.before) {
@@ -1213,7 +1253,7 @@ fn autocorrect(
     }
     fixed.save(corrections);
     for (path, before) in texts.into_values() {
-        if std::fs::read(&path).is_ok_and(|now| now != before) {
+        if rasp_write::read(&path).is_ok_and(|now| now != before) {
             let path = crate::engine::relative(root, &path);
             fixed.fail(anyhow::Error::new(WroteItself { path }));
         }
@@ -1275,7 +1315,7 @@ fn config_of(file: &Path, project: Option<&Path>) -> Option<PathBuf> {
         .take(last)
         .map(|dir| dir.join(CONFIG))
         .chain(shared.filter_map(|name| Some(project?.join(name))))
-        .find(|config| config.is_file())
+        .find(|config| rasp_write::is_there(config))
 }
 
 fn configured<'a>(
@@ -1338,7 +1378,7 @@ impl Run {
             Some(partial) => partial.run(&args, dir, limits)?,
             None => run(&args, None, dir, cache.as_slice(), limits)?,
         };
-        let answer = serde_json::from_slice(&std::fs::read(&report)?).ok();
+        let answer = serde_json::from_slice(&rasp_write::read(&report)?).ok();
         Ok(Self { output, answer })
     }
 

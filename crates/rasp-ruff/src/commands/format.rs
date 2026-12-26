@@ -79,7 +79,7 @@ impl FormatMode {
 pub(crate) fn format(
     cli: &FormatArguments,
     config_arguments: &ConfigArguments,
-    paths: Vec<Result<ResolvedFile, ignore::Error>>,
+    paths: Vec<Result<ResolvedFile, rasp_grep::ignore::Error>>,
     resolver: &Resolver<'_>,
     output_format: OutputFormat,
     limit: &DepthLimit,
@@ -1031,7 +1031,7 @@ impl<'a> FormatResults<'a> {
 /// An error that can occur while formatting a set of files.
 #[derive(Error, Debug)]
 pub(crate) enum FormatCommandError {
-    Ignore(#[from] ignore::Error),
+    Ignore(#[from] rasp_grep::ignore::Error),
     Configuration(PathBuf, ScriptSettingsError),
     Parse {
         error: Box<DisplayParseError>,
@@ -1067,7 +1067,7 @@ impl FormatCommandError {
     fn path(&self) -> Option<&Path> {
         match self {
             Self::Ignore(err) => {
-                if let ignore::Error::WithPath { path, .. } = err {
+                if let rasp_grep::ignore::Error::WithPath { path, .. } = err {
                     Some(path.as_path())
                 } else {
                     None
@@ -1135,7 +1135,7 @@ impl Display for FormatCommandError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Ignore(err) => {
-                if let ignore::Error::WithPath { path, .. } = err {
+                if let rasp_grep::ignore::Error::WithPath { path, .. } = err {
                     write!(
                         f,
                         "{}{}{} {}",

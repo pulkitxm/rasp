@@ -329,7 +329,7 @@ impl<'a> Actions<'a> {
         let dir = clean(&root.join(spec));
         let found = ["action.yaml", "action.yml"].iter().find_map(|name| {
             let file = dir.join(name);
-            let source = super::read(&file).ok().map(Rc::<[u8]>::from);
+            let source = super::read_named(&file).ok().map(Rc::<[u8]>::from);
             self.inputs.push(Input::Content(file, source.clone()));
             source.map(|source| (name, source))
         });
@@ -520,7 +520,7 @@ impl<'a> Workflows<'a> {
         }
         self.forget(spec);
         let path = clean(&root.join(spec));
-        let read = super::read(&path).map(Rc::<[u8]>::from);
+        let read = super::read_named(&path).map(Rc::<[u8]>::from);
         self.inputs
             .push(Input::Content(path.clone(), read.as_ref().ok().cloned()));
         let source = read.map_err(|error| {

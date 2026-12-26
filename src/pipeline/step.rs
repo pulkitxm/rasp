@@ -133,7 +133,7 @@ fn at_home() -> Vec<(String, PathBuf)> {
             let path = moved
                 .map(|(rest, shared)| shared.join(rest))
                 .or_else(|| Some(home.as_ref()?.join(name)))?;
-            path.is_file().then(|| ((*name).to_owned(), path))
+            path.is_file().then(|| (format!("~/{name}"), path))
         })
         .collect()
 }
@@ -171,7 +171,7 @@ pub(super) const fn has_signs(step: Step) -> bool {
     matches!(step, Step::Lint | Step::Fmt)
 }
 
-fn above(node: &Node, step: Step, loaded: &Loaded) -> Vec<(String, PathBuf)> {
+fn above(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
     let is_sign = |path: &Path| {
         let name = path.file_name().map(std::ffi::OsStr::as_encoded_bytes);
         name.is_some_and(|name| name.starts_with(SIGN.as_bytes()))
@@ -180,14 +180,18 @@ fn above(node: &Node, step: Step, loaded: &Loaded) -> Vec<(String, PathBuf)> {
         .last()
         .filter(|top| top.join(".git").exists())
         .unwrap_or(&loaded.root);
-    node.dir
-        .ancestors()
-        .skip(1)
-        .take_while(|dir| dir.starts_with(top))
-        .flat_map(cache::files_in)
+    let mut found = Vec::new();
+    for dir in node.dir.ancestors().skip(1) {
+        if !dir.starts_with(top) {
+            break;
+        }
+        found.extend(cache::files_in(dir)?);
+    }
+    Ok(found
+        .into_iter()
         .filter(|path| !has_signs(step) || !is_sign(path))
         .map(|path| (crate::engine::relative(&loaded.root, &path), path))
-        .collect()
+        .collect())
 }
 
 fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBuf)>> {
@@ -201,15 +205,14 @@ fn environment_files(node: &Node, loaded: &Loaded) -> Result<Vec<(String, PathBu
         .dir
         .ancestors()
         .take_while(|dir| dir.starts_with(&loaded.root))
-        .filter_map(|dir| std::fs::read_dir(dir).ok())
-        .flatten()
-        .filter_map(Result::ok)
+        .flat_map(rasp_write::folder_if_allowed)
         .filter(|entry| entry.file_name().to_string_lossy().starts_with(".env"))
         .map(|entry| entry.path())
         .collect();
     if !globs.is_empty() {
         found.extend(
-            cache::every_file(&loaded.root)
+            cache::every_file(&loaded.root)?
+                .into_iter()
                 .filter(|(name, _)| globs.is_match(name))
                 .map(|(_, path)| path),
         );
@@ -229,9 +232,24 @@ pub(super) const fn reads_the_project(step: Step) -> bool {
     matches!(step, Step::Check | Step::Lint | Step::Schema)
 }
 
+pub(super) fn files_around(
+    node: &Node,
+    step: Step,
+    loaded: &Loaded,
+) -> Result<Vec<(String, PathBuf)>> {
+    let mut files = at_home();
+    if node.spec.inputs.is_none() {
+        files.extend(above(node, step, loaded)?);
+        if step == Step::Env {
+            files.extend(environment_files(node, loaded)?);
+        }
+    }
+    Ok(files)
+}
+
 pub(super) fn surroundings(node: &Node, step: Step, loaded: &Loaded) -> Result<Vec<String>> {
     let mut parts = vec![variables().to_owned(), tools().to_owned()];
-    parts.push(cache::hash_files(&at_home())?);
+    parts.push(cache::hash_files(&files_around(node, step, loaded)?)?);
     if compares(&node.spec.args) {
         parts.extend(
             std::iter::once("HEAD")
@@ -242,12 +260,6 @@ pub(super) fn surroundings(node: &Node, step: Step, loaded: &Loaded) -> Result<V
                         .unwrap_or_else(|| name.to_owned())
                 }),
         );
-    }
-    if node.spec.inputs.is_none() {
-        parts.push(cache::hash_files(&above(node, step, loaded))?);
-        if step == Step::Env {
-            parts.push(cache::hash_files(&environment_files(node, loaded)?)?);
-        }
     }
     Ok(parts)
 }
