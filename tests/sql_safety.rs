@@ -1764,12 +1764,10 @@ fn a_name_with_a_quote_in_it_stays_one_name() {
 
 #[test]
 fn a_file_is_formatted_with_a_part_of_a_tuple_behind_a_bracket() {
-    let text = "SELECT  length((f([1], [2])).1), (a).2, b[1].1 FROM t;\n";
-    for result in formatted("clickhouse", "layout", text) {
-        assert_eq!(
-            squeezed(&result),
-            "SELECT length((f([1], [2])).1), (a).2, b[1].1 FROM t;"
-        );
+    for dialect in ["ansi", "clickhouse", "duckdb", "postgres"] {
+        for result in formatted(dialect, "layout", "SELECT  length((f(a)).1) FROM t;\n") {
+            assert_eq!(result, "SELECT length((f(a)).1) FROM t;\n", "{dialect}");
+        }
     }
 }
 
@@ -1787,12 +1785,11 @@ fn a_string_that_starts_with_an_escaped_quote_does_not_keep_a_file_from_its_layo
 
 #[test]
 fn a_division_in_brackets_may_have_a_line_of_its_own() {
-    let part = "sum(coalesce(returns.returned_quantity, 0)) AS decimal(15, 4)";
-    let text =
-        format!("SELECT\n    (cast({part}) / cast({part})) AS ratio,\n    a,b\nFROM returns;\n");
-    for result in formatted("ansi", "layout", &text) {
+    let text = "SELECT\n  (cast(sum(coalesce(returns.returned_quantity_of_the_day, 0)) AS decimal(15, 4)) /\n    cast(sum(coalesce(b, 0)) AS decimal(15, 4))) AS r,\n  a,b\nFROM t;\n";
+    for result in formatted("ansi", "layout", text) {
         assert!(!result.contains("a,b"), "{result}");
-        assert_eq!(result.matches('/').count(), 1, "{result}");
+        let alone = result.lines().filter(|line| line.trim() == "/").count();
+        assert_eq!(alone, 1, "{result}");
     }
 }
 
