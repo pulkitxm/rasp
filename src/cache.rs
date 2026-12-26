@@ -138,9 +138,10 @@ fn trim(base: &Path, keep: &Path, max: u64) -> u64 {
 }
 
 pub(crate) fn disabled() -> bool {
-    if rasp_write::is_holding() {
-        return true;
-    }
+    rasp_write::is_holding() || is_turned_off()
+}
+
+pub(crate) fn is_turned_off() -> bool {
     std::env::var_os("RASP_NO_CACHE").is_some_and(|value| !value.is_empty() && value != "0")
 }
 
