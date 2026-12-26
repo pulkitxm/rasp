@@ -157,3 +157,34 @@ fn a_schema_may_ask_for_the_schema_key() {
         "{found:?}"
     );
 }
+
+#[test]
+fn the_keywords_beside_a_reference_count() {
+    let schema = r##"{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Map<string[]>": {"type": "object"},
+    "event": {"type": "object"}
+  },
+  "properties": {
+    "on": {"$ref": "#/definitions/event", "properties": {"types": {"type": "array"}}, "description": "x"},
+    "$ref": {"type": "string"},
+    "map": {"$ref": "#/definitions/Map<string[]>"},
+    "sample": {"default": {"$ref": "x", "type": "y"}, "const": {"$ref": "x", "type": "y"}}
+  }
+}"##;
+    let found = validate(
+        &[
+            ("s.json", schema),
+            (
+                "a.json",
+                "{\n  \"on\": {\"types\": 1},\n  \"$ref\": \"x\",\n  \"map\": {},\n  \"sample\": {\"$ref\": \"x\", \"type\": \"y\"}\n}\n",
+            ),
+            ("b.json", "{\n  \"map\": 1\n}\n"),
+        ],
+        &["--schema", "s.json", "a.json", "b.json"],
+    );
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("a.json:2 /on/types:"), "{found:?}");
+    assert!(found[1].starts_with("b.json:2 /map:"), "{found:?}");
+}

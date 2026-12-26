@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use self::document::{DocumentJson, DocumentNode};
-use self::fetch::{Fetcher, file_uri, is_remote};
+use self::fetch::{Fetcher, as_ajv_reads, file_uri, is_remote};
 use self::zod::Field;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::Outcome;
@@ -524,7 +524,7 @@ impl Loader {
                 } else {
                     file_uri(Path::new(location))
                 };
-                (schema, Some(base))
+                (as_ajv_reads(schema), Some(base))
             }
         };
         let options = || {

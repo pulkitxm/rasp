@@ -311,8 +311,94 @@ impl jsonschema::Retrieve for Fetcher {
         let location = uri.as_str();
         let location = location.split('#').next().unwrap_or(location);
         self.value(location)
+            .map(as_ajv_reads)
             .map_err(|error| format!("{error:#}").into())
     }
+}
+
+const NAMED: &[&str] = &[
+    "$defs",
+    "definitions",
+    "dependencies",
+    "dependentSchemas",
+    "patternProperties",
+    "properties",
+];
+const DATA: &[&str] = &["const", "default", "enum", "example", "examples"];
+const NOTES: &[&str] = &[
+    "$comment",
+    "$id",
+    "$ref",
+    "$schema",
+    "deprecated",
+    "description",
+    "id",
+    "title",
+];
+
+fn encoded(reference: &str) -> String {
+    let mut out = String::with_capacity(reference.len());
+    let mut is_fragment = false;
+    for c in reference.chars() {
+        let is_refused = matches!(c, '<' | '>' | '"' | '{' | '}' | '|' | '\\' | '^' | '`')
+            || is_fragment && matches!(c, '[' | ']');
+        if c.is_ascii_graphic() && !is_refused {
+            out.push(c);
+        } else {
+            let mut bytes = [0; 4];
+            for byte in c.encode_utf8(&mut bytes).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        is_fragment |= c == '#';
+    }
+    out
+}
+
+fn adapt(node: &mut Value, is_named: bool) {
+    match node {
+        Value::Array(items) => items.iter_mut().for_each(|item| adapt(item, false)),
+        Value::Object(members) => {
+            for (key, member) in members.iter_mut() {
+                let key = key.as_str();
+                if is_named || !DATA.contains(&key) {
+                    adapt(member, !is_named && NAMED.contains(&key));
+                }
+            }
+            if is_named {
+                return;
+            }
+            let Some(Value::String(reference)) = members.get_mut("$ref") else {
+                return;
+            };
+            *reference = encoded(reference);
+            let is_alone = members.keys().all(|key| {
+                let key = key.as_str();
+                NOTES.contains(&key)
+                    || DATA.contains(&key) && !matches!(key, "const" | "enum")
+                    || matches!(key, "$defs" | "definitions")
+            });
+            if is_alone {
+                return;
+            }
+            let all = members.get("allOf").cloned();
+            let mut all = match all {
+                None => Vec::new(),
+                Some(Value::Array(all)) => all,
+                Some(_) => return,
+            };
+            if let Some(reference) = members.shift_remove("$ref") {
+                all.push(serde_json::json!({ "$ref": reference }));
+                drop(members.insert("allOf".to_owned(), Value::Array(all)));
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn as_ajv_reads(mut schema: Value) -> Value {
+    adapt(&mut schema, false);
+    schema
 }
 
 pub(crate) fn file_uri(path: &Path) -> String {
