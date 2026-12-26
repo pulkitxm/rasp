@@ -71,7 +71,8 @@ fn parents(value: &Json) -> Vec<&str> {
 }
 
 pub(super) fn chain(path: &Path) -> Vec<Json> {
-    let mut paths = vec![path.to_path_buf()];
+    let real = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut paths = vec![real(path)];
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(path) = paths.get(at).cloned() {
@@ -82,7 +83,7 @@ pub(super) fn chain(path: &Path) -> Vec<Json> {
         };
         let dir = path.parent().unwrap_or(&path);
         for parent in parents(&value) {
-            if let Some(parent) = extended(dir, parent)
+            if let Some(parent) = extended(dir, parent).map(|path| real(&path))
                 && !paths.contains(&parent)
             {
                 paths.push(parent);

@@ -522,3 +522,46 @@ fn a_folder_of_pages_or_components_that_a_plugin_reads_is_used() {
     ]);
     assert_eq!(found, ["files client/Idle.vue"]);
 }
+
+#[test]
+fn configurations_that_extend_each_other_end() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            (
+                "package.json",
+                r#"{"private":true,"main":"index.ts","devDependencies":{"tslib":"2","idle":"1"}}"#,
+            ),
+            ("index.ts", "console.log(1);\n"),
+            (
+                "tsconfig.json",
+                r#"{"extends":["./a/../tsconfig.json","./b/../tsconfig.json","./a/tsconfig.json"]}"#,
+            ),
+            (
+                "a/tsconfig.json",
+                r#"{"extends":"../tsconfig.json","compilerOptions":{"importHelpers":true}}"#,
+            ),
+            ("b/idle.txt", ""),
+        ],
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["deadcode", "--reporter", "json"])
+        .current_dir(dir.path())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed().as_secs() > 60 {
+            child.kill().unwrap();
+            drop(child.wait());
+            panic!("the configurations are read again and again");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let output = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("\"idle\""), "{text}");
+    assert!(!text.contains("\"tslib\""), "{text}");
+}
