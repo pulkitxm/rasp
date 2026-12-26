@@ -432,9 +432,9 @@ impl Tree {
         let is_moved =
             stamp.is_some_and(|stamp| stamp.settled() && self.departed.contains(&stamp.identity()));
         !is_moved
-            && stamp
-                .and_then(|stamp| stamp.modified)
-                .is_none_or(|at| at.elapsed().unwrap_or_default() < RECENT_FOR)
+            && stamp.and_then(|stamp| stamp.modified).is_none_or(|at| {
+                self.is_after_the_last_look(at) || at.elapsed().unwrap_or_default() < RECENT_FOR
+            })
     }
 
     fn is_after_the_last_look(&self, at: SystemTime) -> bool {
@@ -865,5 +865,21 @@ mod tests {
         tree.files.get_mut(&path).unwrap().content = Some(0);
         let delta = tree.update(&BTreeSet::new(), true).unwrap();
         assert_eq!(delta.changed, BTreeSet::from([path]));
+    }
+
+    #[test]
+    fn a_file_that_was_saved_during_a_long_run_is_recent() {
+        let (_folder, mut tree) = tree_of(&[]);
+        let ago = |seconds| SystemTime::now() - Duration::from_secs(seconds);
+        for (name, age, is_recent) in [("a.js", 100, true), ("b.js", 300, false)] {
+            tree.looks = [ago(200); 2];
+            let path = tree.root.join(name);
+            std::fs::write(&path, "let a;").unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(ago(age)).unwrap();
+            drop(file);
+            drop(tree.update(&BTreeSet::from([path.clone()]), false).unwrap());
+            assert_eq!(tree.is_recent(&path), is_recent, "{name}");
+        }
     }
 }
