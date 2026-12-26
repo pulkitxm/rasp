@@ -97,7 +97,7 @@ pub fn is_attribute_line(text: &str) -> bool {
     is_kramdown_line(text) || is_attribute_list(text)
 }
 
-fn is_attribute_list(text: &str) -> bool {
+pub fn is_attribute_list(text: &str) -> bool {
     let Some(inner) = text.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')) else {
         return false;
     };

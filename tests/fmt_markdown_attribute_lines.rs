@@ -220,3 +220,8 @@ fn braces_that_hold_no_attributes_are_text() {
         );
     }
 }
+
+#[test]
+fn an_attribute_list_does_not_keep_the_indentation_of_later_blocks() {
+    assert_eq!(formatted(" * a\n{.x}\n\n  b\n"), "- a\n{.x}\n\nb\n");
+}

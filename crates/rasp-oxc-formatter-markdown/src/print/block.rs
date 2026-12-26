@@ -20,7 +20,7 @@ use oxc_markdown_parser::{
 };
 
 use crate::{
-    attribute_lines::ends_in_attribute_line,
+    attribute_lines::{ends_in_attribute_line, is_attribute_list},
     context::{Container, DirectiveAround, MarkdownFormatContext},
     math_labels::math_label,
     options::ProseWrap,
@@ -214,6 +214,7 @@ fn next_is_below_liquid(
         Block::Heading(_) => false,
         block @ Block::Liquid(_) if !below => {
             line_indent(block, f) == Some("")
+                && !is_attribute_list(f.context().slice(block.span()).trim_end())
                 && siblings.get(index + 1).is_some_and(|next| {
                     f.context().has_blank_between(block.span().end, next.span().start)
                 })
