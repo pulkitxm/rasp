@@ -1510,6 +1510,34 @@ rasp prints what the plugin prints with `astroCompressHTML: "html"`:
 </p>
 ```
 
+## Astro: an exported statement stays in one piece before Astro 7
+
+The compiler of Astro 2 to 6 ends an `export` in the front matter at a line break outside of brackets, and behind a closing `}` or `]` of several lines. prettier-plugin-astro 1.1.2 wraps such a statement when it is too long. The page then no longer builds. When Astro 7 is not in use, rasp leaves a statement as written that the compiler reads to its end, but would cut after the change. "Astro: the project decides which line breaks are spaces" says how rasp finds that out.
+
+With `"astro": "^5.0.0"` and the source:
+
+```text
+---
+export type Size = "small" | "medium" | "large" | "extra-large" | "extra-extra-large" | "extra-huge";
+---
+```
+
+prettier-plugin-astro prints:
+
+```astro
+---
+export type Size =
+  | "small"
+  | "medium"
+  | "large"
+  | "extra-large"
+  | "extra-extra-large"
+  | "extra-huge";
+---
+```
+
+`astro build` then stops with `Unexpected "|"`. rasp keeps the line.
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.

@@ -2,6 +2,8 @@ mod aligned;
 #[cfg(feature = "js")]
 mod astro;
 #[cfg(feature = "js")]
+mod astro_exports;
+#[cfg(feature = "js")]
 mod biome;
 #[cfg(any(feature = "js", feature = "markup"))]
 mod block;
@@ -60,6 +62,8 @@ use similar::DiffableStr as _;
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
+#[cfg(feature = "js")]
+use self::options::AstroCompressHtml;
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
@@ -515,6 +519,13 @@ fn format_kind(
                             .filter(|formatted| !server_tags::is_cms_page(variant, formatted))
                             .unwrap_or_else(leave)
                     })
+                }
+                oxc::Language::Html(HtmlishVariant::Astro)
+                    if options
+                        .astro_compress_html
+                        .is_some_and(|mode| mode != AstroCompressHtml::Jsx) =>
+                {
+                    format(text).map(|formatted| astro_exports::keep_whole(text, formatted))
                 }
                 oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 oxc::Language::Yaml => erb::format_yaml(text, format),
