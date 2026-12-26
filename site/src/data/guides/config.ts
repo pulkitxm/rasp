@@ -35,7 +35,7 @@ const guide: CommandGuide = {
                 "The `known-*` lists, `extra-standard-library`, `force-single-line`, `force-sort-within-sections`, `combine-as-imports`, `order-by-type`, `lines-after-imports`, `no-lines-before`, `sections` as `section-order`, `default-section`, `add-imports` as `required-imports`, `src-paths` as `src` and the other options ruff's import sorting supports",
               ],
               [
-                "`[flake8]` in `setup.cfg`, `tox.ini` or `.flake8`",
+                "`[flake8]` in `setup.cfg`, `tox.ini` or `.flake8`, or `[tool.flake8]` in `pyproject.toml`",
                 "`max-line-length`, `max-doc-length`, `select`, `extend-select`, `ignore` and `extend-ignore`, `per-file-ignores`, `exclude`, `max-complexity`, `docstring-convention`, the flake8-quotes settings, `application-import-names` and `builtins`",
               ],
             ],

@@ -44,7 +44,7 @@ const sections: Section[] = [
   {
     title: "2. Import the old tools' settings",
     blocks: [
-      "`rasp config migrate` reads ESLint's config and writes the rules, plugins, `env`, `globals`, `ignorePatterns`, `overrides` and supported `settings` to `.oxlintrc.json`, which `rasp lint` reads. It reads Black and isort settings from `pyproject.toml`, `.isort.cfg`, `setup.cfg` or `tox.ini`, and Flake8 settings from `.flake8`, `setup.cfg` or `tox.ini`, and writes them to ruff's config: `ruff.toml` when you have one, otherwise `[tool.ruff]` in `pyproject.toml`. It keeps everything else in those files as it was.",
+      "`rasp config migrate` reads ESLint's config and writes the rules, plugins, `env`, `globals`, `ignorePatterns`, `overrides` and supported `settings` to `.oxlintrc.json`, which `rasp lint` reads. It reads Black and isort settings from `pyproject.toml`, `.isort.cfg`, `setup.cfg` or `tox.ini`, and Flake8 settings from `.flake8`, `setup.cfg`, `tox.ini` or `pyproject.toml`, and writes them to ruff's config: `ruff.toml` when you have one, otherwise `[tool.ruff]` in `pyproject.toml`. It keeps everything else in those files as it was.",
       "Preview it first. `--dry-run` prints the changes as a diff and writes nothing:",
       {
         code: '$ rasp config migrate --dry-run\n--- a/.oxlintrc.json\n+++ b/.oxlintrc.json\n@@ -0,0 +1,5 @@\n+{\n+  "rules": {\n+    "no-debugger": "error"\n+  }\n+}\n.eslintrc.json -> .oxlintrc.json\n  imported rules no-debugger',

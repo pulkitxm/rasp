@@ -572,7 +572,13 @@ fn flake8_config(files: &Files) -> Result<Option<(String, Settings, Removal)>> {
             )));
         }
     }
-    Ok(None)
+    Ok(pyproject_table(files, "flake8")?.map(|settings| {
+        (
+            "[tool.flake8] in pyproject.toml".to_owned(),
+            settings,
+            Removal::Table(files.path("pyproject.toml"), vec!["tool", "flake8"]),
+        )
+    }))
 }
 
 fn codes(source: &mut Source, key: &str, value: &Raw, ignoring: bool) -> Vec<String> {

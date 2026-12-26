@@ -443,6 +443,29 @@ fn per_file_ignores_reach_every_file_that_they_name() {
 }
 
 #[test]
+fn the_flake8_table_of_pyproject_toml_is_read() {
+    let repo = Repo::new(&[(
+        "pyproject.toml",
+        "[tool.flake8]\nmax-line-length = 100\nextend-ignore = [\"E203\"]\nper-file-ignores = [\"__init__.py:F401\", \"tests/*:F811\"]\n",
+    )]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(
+        out.contains("removed [tool.flake8] from pyproject.toml"),
+        "{out}"
+    );
+    let written = repo.read("pyproject.toml");
+    for line in [
+        "line-length = 100",
+        "ignore = [\"E203\"]",
+        "\"__init__.py\" = [\"F401\"]",
+        "\"tests/*\" = [\"F811\"]",
+    ] {
+        assert!(written.contains(line), "{line} is missing:\n{written}");
+    }
+    assert!(!written.contains("flake8"), "{written}");
+}
+
+#[test]
 fn configs_below_the_top_folder_are_named() {
     let repo = Repo::new(&[
         (".flake8", "[flake8]\nmax-line-length = 88\n"),
