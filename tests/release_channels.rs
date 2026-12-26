@@ -1,0 +1,103 @@
+#![cfg(target_os = "linux")]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+fn program(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn on_path(name: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|folder| folder.join(name))
+        .find(|path| path.is_file())
+}
+
+fn chocolatey_step() -> String {
+    let workflow = read(&root().join(".github/workflows/release.yml"));
+    let workflow: serde_yaml_ng::Value = serde_yaml_ng::from_str(&workflow).unwrap();
+    let step = &workflow["jobs"]["chocolatey"]["steps"][0];
+    assert_eq!(step["shell"], "pwsh");
+    format!(
+        "$ErrorActionPreference = 'stop'\n{}\nif (Test-Path variable:LASTEXITCODE) {{ exit $LASTEXITCODE }}\n",
+        step["run"].as_str().unwrap()
+    )
+}
+
+const CHOCO: &str = r#"#!/bin/sh
+echo "$1" >> "$STATE/calls"
+case "$1" in
+  pack) touch rasp.9.9.9.nupkg ;;
+  push) echo "Response status code does not indicate success: $PUSH"; [ "$PUSH" = 201 ] ;;
+esac
+"#;
+
+struct Pushed {
+    output: Output,
+    calls: String,
+    summary: String,
+}
+
+fn chocolatey(shell: &Path, program_exit: &str, push: &str) -> Pushed {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    program(&at("bin/choco"), CHOCO);
+    program(
+        &at("bin/gh"),
+        "#!/bin/sh\ncp \"$STATE/rasp-chocolatey.zip\" .\n",
+    );
+    program(
+        &at("installed/bin/rasp.exe"),
+        &format!("#!/bin/sh\necho rasp 9.9.9\nexit {program_exit}\n"),
+    );
+    let archive = std::fs::File::create(at("rasp-chocolatey.zip")).unwrap();
+    let mut archive = zip::ZipWriter::new(archive);
+    archive
+        .start_file("rasp.nuspec", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    drop(archive.finish().unwrap());
+    std::fs::write(at("step.ps1"), chocolatey_step()).unwrap();
+    std::fs::create_dir_all(at("work")).unwrap();
+    let path = format!("{}:{}", at("bin").display(), std::env::var("PATH").unwrap());
+    let output = Command::new(shell)
+        .args(["-NoProfile", "-NonInteractive", "-File"])
+        .arg(at("step.ps1"))
+        .current_dir(at("work"))
+        .env("PATH", path)
+        .env("STATE", dir.path())
+        .env("PUSH", push)
+        .env("TAG", "v9.9.9")
+        .env("GITHUB_REPOSITORY", "owner/rasp")
+        .env("GITHUB_STEP_SUMMARY", at("summary"))
+        .env("CHOCOLATEY_API_KEY", "key")
+        .env("ChocolateyInstall", at("installed"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    Pushed {
+        output,
+        calls: read(&at("calls")),
+        summary: read(&at("summary")),
+    }
+}
+
+#[test]
+fn a_program_that_fails_is_not_pushed_to_chocolatey() {
+    let Some(shell) = on_path("pwsh") else {
+        return;
+    };
+    let pushed = chocolatey(&shell, "1", "201");
+    assert!(!pushed.output.status.success(), "{:?}", pushed.output);
+    assert_eq!(pushed.calls, "pack\ninstall\n");
+}

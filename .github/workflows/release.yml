@@ -358,6 +358,7 @@ jobs:
           choco install rasp --source "$PWD" --yes --no-progress
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & "$env:ChocolateyInstall\bin\rasp.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not $env:CHOCOLATEY_API_KEY) {
             Write-Output "::notice::Chocolatey skipped: CHOCOLATEY_API_KEY is not set"
             "Chocolatey: skipped, CHOCOLATEY_API_KEY is not set" >> $env:GITHUB_STEP_SUMMARY
