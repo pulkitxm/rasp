@@ -101,7 +101,13 @@ pub fn reads_as_blank(line: &str) -> bool {
     parts.next().is_none_or(is_space)
         && parts.all(|part| {
             let is_code = |c: char| c.is_ascii_hexdigit() || matches!(c, '{' | '}');
-            let rest = if part.starts_with(['x', 'u', '0', '1', '2', '3', '4', '5', '6', '7']) {
+            let several = part
+                .strip_prefix("u{")
+                .and_then(|codes| codes.split_once('}'))
+                .filter(|(codes, _)| codes.chars().all(|c| c == ' ' || c == '\t' || is_code(c)));
+            let rest = if let Some((_, rest)) = several {
+                rest
+            } else if part.starts_with(['x', 'u', '0', '1', '2', '3', '4', '5', '6', '7']) {
                 part.trim_start_matches(['x', 'u'])
                     .trim_start_matches(is_code)
             } else {

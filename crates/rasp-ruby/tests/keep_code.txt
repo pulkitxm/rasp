@@ -332,3 +332,8 @@ p(<<~T)
     
   \s 
 T
+@@ Layout/TrailingWhitespace
+p(<<~T)
+    
+  \u{20 20} 
+T
