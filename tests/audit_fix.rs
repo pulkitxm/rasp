@@ -5,7 +5,14 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-fn rasp(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
+
+#[path = "support/work.rs"]
+mod work;
+
+fn command(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(["audit", "web"])
@@ -17,7 +24,11 @@ fn rasp(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
     for (key, value) in env {
         _ = command.env(key, value);
     }
-    command.output().unwrap()
+    command
+}
+
+fn rasp(dir: &Path, args: &[&str], env: &[(&str, &Path)]) -> Output {
+    command(dir, args, env).output().unwrap()
 }
 
 fn write(root: &Path, path: &str, text: impl AsRef<[u8]>) {
@@ -2603,6 +2614,7 @@ done
 
     #[test]
     fn a_stop_puts_the_files_back_before_it_waits_for_chrome() {
+        super::signals::are_heard();
         let dir = setup("0.95", "1");
         let slow = FAKE.replace(
             "echo x >>",
@@ -3554,7 +3566,7 @@ fn a_build_that_a_stopped_run_left_running_keeps_the_next_run_out() {
         "<a href=\"https://x.example/\" target=\"_blank\">More</a>",
     );
     let dir = built(&[("src/index.html", &page)], &page);
-    let build = "cp src/index.html dist/; if grep -q noopener src/index.html; then kill -9 $PPID; sleep 9; fi";
+    let build = "cp src/index.html dist/; if grep -q noopener src/index.html; then kill -9 $PPID; until test -e go || test ! -e dist; do sleep 0.1; done; fi";
     let args = ["dist", "--static-only", "--fix", "--build", build];
     assert_eq!(rasp(dir.path(), &args, &[]).status.code(), None);
     let args = [
@@ -3571,7 +3583,7 @@ fn a_build_that_a_stopped_run_left_running_keeps_the_next_run_out() {
         "{}",
         said(&output)
     );
-    std::thread::sleep(std::time::Duration::from_secs(5));
+    write(dir.path(), "go", "");
     let output = rasp(dir.path(), &args, &[]);
     assert!(
         said(&output).contains("put 1 file back"),
@@ -3989,6 +4001,7 @@ fn a_search_that_runs_out_of_tries_goes_on_in_the_next_run() {
 #[cfg(unix)]
 #[test]
 fn a_run_that_is_asked_to_stop_puts_the_files_back() {
+    signals::are_heard();
     let page = whole("", LINK);
     let dir = built(&[("src/index.html", &page)], &page);
     for signal in ["INT", "TERM"] {
@@ -4028,6 +4041,7 @@ fn a_run_that_is_asked_to_stop_puts_the_files_back() {
 #[cfg(unix)]
 #[test]
 fn a_stop_ends_the_build_and_later_edits_are_no_trouble() {
+    signals::are_heard();
     let page = whole("", LINK);
     let dir = built(&[("src/index.html", &page)], &page);
     let build = "cp src/index.html dist/; if grep -q noopener src/index.html; then cp src/index.html /dev/null; (sleep 1; cp dist/index.html src/index.html) & kill -TERM $PPID; sleep 20; fi";
@@ -4273,6 +4287,7 @@ fn a_caption_heading_or_title_about_something_else_is_not_used() {
 #[cfg(unix)]
 #[test]
 fn a_stop_at_the_end_never_leaves_half_of_the_fixes() {
+    signals::are_heard();
     let page = whole("", LINK);
     let names: Vec<String> = (0..120).map(|at| format!("docs/p{at}.html")).collect();
     let files: Vec<(&str, &str)> = names
@@ -4438,11 +4453,14 @@ fn a_build_that_leaves_something_running_does_not_hold_rasp() {
             "--static-only",
             "--fix",
             "--build",
-            "cp src/index.html dist/; sleep 40 </dev/null & true",
+            "cp src/index.html dist/; sleep 600 </dev/null & echo $! >> dist/left.id",
         ],
         &[],
     );
-    assert!(started.elapsed().as_secs() < 30, "{}", said(&output));
+    assert!(started.elapsed().as_secs() < 500, "{}", said(&output));
+    for id in read(dir.path(), "dist/left.id").lines() {
+        assert!(Command::new("kill").arg(id).status().unwrap().success());
+    }
     assert!(said(&output).contains("1 fix made"), "{}", said(&output));
 }
 
@@ -4551,13 +4569,8 @@ fn deep_nesting_and_many_fonts_take_little_time() {
         let dir = project(&[("site/index.html", &page)]);
         write(dir.path(), "site/a.png", png(300, 200));
         track(dir.path());
-        let started = std::time::Instant::now();
-        let output = rasp(
-            dir.path(),
-            &["site", "--static-only", "--fix", "--dry-run"],
-            &[],
-        );
-        assert!(started.elapsed().as_secs() < 20, "{}", said(&output));
+        let args = ["site", "--static-only", "--fix", "--dry-run"];
+        let output = work::output(20, &mut command(dir.path(), &args, &[]));
         assert!(output.status.code().is_some(), "{}", said(&output));
     }
 }
@@ -6562,6 +6575,7 @@ mod saves {
 
     #[test]
     fn an_edit_saved_while_a_stopped_run_puts_a_fix_back_stays() {
+        super::signals::are_heard();
         let run = Run::new(&[], "touch checked; kill -TERM $PPID; sleep 9");
         run.edit_at("checked", "typed");
         let (dir, output) = run.end();
@@ -6576,6 +6590,7 @@ mod saves {
 
     #[test]
     fn the_text_from_before_is_never_lost_when_a_build_that_was_stopped_broke_a_page() {
+        super::signals::are_heard();
         for (broken, is_back) in [
             ("printf half > index.html", false),
             ("rm index.html", true),

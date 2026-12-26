@@ -5,7 +5,8 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
-use super::formats::{self, Kind, Message, po_escape};
+use super::formats::{self, Kind, Message, Node, po_escape};
+use super::{plural, splice};
 
 pub(crate) fn indent_of(text: &str) -> String {
     text.lines()
@@ -93,19 +94,34 @@ pub(crate) fn apply(
         .transpose()
         .with_context(|| format!("cannot read {}", path.display()))?;
     let existing = read.as_deref().map_or_default(formats::decode);
+    let is_crlf = existing.contains("\r\n");
+    let is_crlf = is_crlf && !existing.replace("\r\n", "").contains('\n');
+    let existing = if is_crlf {
+        existing.replace("\r\n", "\n")
+    } else {
+        existing
+    };
+    let source = units_from
+        .filter(|from| *from != path)
+        .map(formats::read_text)
+        .transpose()?;
+    let source = source.as_deref();
     let updated = match kind {
-        Kind::Json | Kind::Arb => json(&existing, kind, locale, separator, additions)?,
-        Kind::Yaml => yaml(&existing, locale, separator, additions)?,
-        Kind::Po => po(&existing, locale, additions),
-        Kind::Android => android(&existing, additions),
+        Kind::Json | Kind::Arb => json(&existing, kind, locale, separator, additions, source)?,
+        Kind::Yaml => yaml(&existing, locale, separator, additions, source)?,
+        Kind::Po => po(&existing, locale, additions, source),
+        Kind::Android => android(&existing, additions, source),
         Kind::Strings => strings(&existing, additions)?,
         Kind::Xcstrings => xcstrings(&existing, locale, additions)?,
-        Kind::Xliff => {
-            let source = units_from.map(formats::read_text).transpose()?;
-            xliff(&existing, additions, source.as_deref())?
-        }
+        Kind::Xliff => xliff(&existing, additions, source)?,
+    };
+    let updated = if is_crlf {
+        updated.replace('\n', "\r\n")
+    } else {
+        updated
     };
     if let Some(parent) = path.parent() {
+        rasp_write::stay_in_the_project(parent)?;
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}", parent.display()))?;
     }
@@ -123,13 +139,103 @@ pub(crate) fn apply(
     .with_context(|| format!("cannot write {}", path.display()))
 }
 
+fn read_json(text: &str) -> Option<Node> {
+    serde_json::from_str(text).ok()
+}
+
+fn read_yaml(text: &str) -> Option<Node> {
+    formats::plain_yaml(text).ok()
+}
+
+fn inserted(
+    existing: &str,
+    kind: Kind,
+    locale: &str,
+    separator: &str,
+    additions: &[(String, Message)],
+    source: Option<&str>,
+) -> Result<Option<String>> {
+    let is_json = kind != Kind::Yaml;
+    let read: fn(&str) -> Option<Node> = if is_json { read_json } else { read_yaml };
+    let blank = if is_json { "{}\n" } else { "" };
+    let mut text = existing.to_owned();
+    if existing.trim().is_empty() {
+        blank.clone_into(&mut text);
+        if kind == Kind::Arb {
+            text = json_string(&serde_json::json!({ "@@locale": locale }), "  ")?;
+        }
+    }
+    let only_locale = |node: &Node| match node {
+        Node::Map(items) => match items.as_slice() {
+            [(key, value)] if plural::is_locale(key) => {
+                let is_null = *value == Node::Other(String::new());
+                (is_null || matches!(value, Node::Map(_))).then(|| key.clone())
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(tree) = read(&text) else {
+        return Ok(None);
+    };
+    let original = source.and_then(read);
+    let original_root = original.as_ref().and_then(only_locale);
+    let same = |key: &String| key.replace('_', "-") == locale.replace('_', "-");
+    let is_blank = match &tree {
+        Node::Map(items) => items.is_empty(),
+        Node::Other(text) => text.is_empty(),
+        _ => false,
+    };
+    let is_wrapped =
+        original_root.is_some() || original.is_none() && !is_json && plural::is_locale(locale);
+    let root = only_locale(&tree)
+        .filter(same)
+        .or_else(|| (is_blank && is_wrapped).then(|| locale.to_owned()));
+    if !is_json
+        && is_blank
+        && let Some(root) = &root
+    {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        _ = writeln!(text, "{}:", serde_json::json!(root));
+    }
+    let inner = match (&original, &original_root) {
+        (Some(Node::Map(items)), Some(_)) => items.first().map(|(_, value)| value),
+        (whole, _) => whole.as_ref(),
+    };
+    let unit = indent_of(if is_blank {
+        source.unwrap_or("")
+    } else {
+        existing
+    });
+    let catalog = splice::Catalog {
+        separator,
+        flat: kind == Kind::Arb,
+        unit: &unit,
+        root: root.as_deref(),
+        source: inner,
+    };
+    let texts = additions
+        .iter()
+        .map(|(key, message)| Ok((key.as_str(), message_text(message)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let texts: Vec<(&str, &str)> = texts.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let written = catalog.put(&mut text, &texts, read, is_json);
+    Ok(written.is_ok().then_some(text))
+}
+
 fn json(
     existing: &str,
     kind: Kind,
     locale: &str,
     separator: &str,
     additions: &[(String, Message)],
+    source: Option<&str>,
 ) -> Result<String> {
+    if let Some(text) = inserted(existing, kind, locale, separator, additions, source)? {
+        return Ok(text);
+    }
     let mut root: Map<String, Value> = if existing.trim().is_empty() {
         Map::new()
     } else {
@@ -167,7 +273,11 @@ fn yaml(
     locale: &str,
     separator: &str,
     additions: &[(String, Message)],
+    source: Option<&str>,
 ) -> Result<String> {
+    if let Some(text) = inserted(existing, Kind::Yaml, locale, separator, additions, source)? {
+        return Ok(text);
+    }
     let parsed: Value = if existing.trim().is_empty() {
         Value::Object(Map::new())
     } else {
@@ -177,7 +287,7 @@ fn yaml(
         bail!("the YAML file is not a mapping");
     };
     let wrapped = (root.len() == 1 && root.get(locale).is_some_and(Value::is_object))
-        || (root.is_empty() && super::plural::is_locale(locale));
+        || (root.is_empty() && plural::is_locale(locale));
     if wrapped && root.is_empty() {
         drop(root.insert(locale.to_owned(), Value::Object(Map::new())));
     }
@@ -207,7 +317,13 @@ fn po_string(keyword: &str, value: &str) -> String {
     format!("{keyword} \"{}\"\n", po_escape(value))
 }
 
-fn po(existing: &str, locale: &str, additions: &[(String, Message)]) -> String {
+fn po(
+    existing: &str,
+    locale: &str,
+    additions: &[(String, Message)],
+    source: Option<&str>,
+) -> String {
+    let units = source.map_or_default(formats::po_blocks);
     let mut pending: BTreeMap<&str, &Message> =
         additions.iter().map(|(k, m)| (k.as_str(), m)).collect();
     let mut out = String::new();
@@ -274,9 +390,17 @@ fn po(existing: &str, locale: &str, additions: &[(String, Message)]) -> String {
             }
             out.push('\n');
         }
-        let (context, id) = key
-            .split_once("::")
-            .map_or((None, key), |(c, i)| (Some(c), i));
+        let unit = units
+            .iter()
+            .find(|unit| unit.id.is_some() && unit.key() == key);
+        let (context, id) = unit.map_or_else(
+            || {
+                key.split_once("::")
+                    .map_or((None, key), |(c, i)| (Some(c), i))
+            },
+            |unit| (unit.context.as_deref(), unit.id.as_deref().unwrap_or(key)),
+        );
+        let plural_id = unit.and_then(|unit| unit.plural_id.as_deref());
         if let Some(context) = context {
             out.push_str(&po_string("msgctxt", context));
         }
@@ -284,7 +408,9 @@ fn po(existing: &str, locale: &str, additions: &[(String, Message)]) -> String {
         if let Message::Plural(forms) = message {
             out.push_str(&po_string(
                 "msgid_plural",
-                forms.get("other").map_or(id, String::as_str),
+                plural_id
+                    .or_else(|| forms.get("other").map(String::as_str))
+                    .unwrap_or(id),
             ));
         }
         out.push_str(&po_msgstr(message));
@@ -308,18 +434,55 @@ fn po_msgstr(message: &Message) -> String {
 }
 
 fn android_escape(text: &str) -> String {
-    let escaped = quick_xml::escape::escape(text).into_owned();
+    let mut escaped = String::with_capacity(text.len());
+    let plain = |part: &str| {
+        quick_xml::escape::partial_escape(part)
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\'', "\\'")
+            .replace('\n', "\\n")
+    };
+    if text.starts_with(['@', '?']) {
+        escaped.push('\\');
+    }
+    let mut from = 0;
+    for tag in super::message::TAG.find_iter(text) {
+        escaped.push_str(&plain(text.get(from..tag.start()).unwrap_or_default()));
+        escaped.push_str(tag.as_str());
+        from = tag.end();
+    }
+    escaped.push_str(&plain(text.get(from..).unwrap_or_default()));
     escaped
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\\\"")
-        .replace("&apos;", "\\'")
-        .replace('\'', "\\'")
-        .replace("\\\\'", "\\'")
-        .replace('\n', "\\n")
 }
 
-fn android(existing: &str, additions: &[(String, Message)]) -> String {
+fn array_item(text: &mut String, name: &str, index: usize, value: &str) -> Option<()> {
+    let name = regex::escape(name);
+    let array =
+        format!(r#"(?s)<string-array(?:\s[^<>]*?)?\sname="{name}"[^<>]*?>(.*?)</string-array>"#);
+    let whole = regex::Regex::new(&array)
+        .ok()?
+        .captures(text)?
+        .get(1)?
+        .range();
+    let item = regex::Regex::new(r"(?s)<item(?:\s*/>|\s*>.*?</item>)").ok()?;
+    let inner = text.get(whole.clone())?;
+    let items: Vec<_> = item.find_iter(inner).map(|found| found.range()).collect();
+    let new = format!("<item>{value}</item>");
+    if let Some(old) = items.get(index) {
+        text.replace_range(whole.start + old.start..whole.start + old.end, &new);
+        return Some(());
+    }
+    let last = items.last().map_or(0, |last| last.end);
+    let mut added = "\n        <item></item>".repeat(index - items.len());
+    _ = write!(added, "\n        {new}");
+    if items.is_empty() {
+        added.push_str("\n    ");
+    }
+    text.insert_str(whole.start + last, &added);
+    Some(())
+}
+
+fn android(existing: &str, additions: &[(String, Message)], source: Option<&str>) -> String {
     let mut text = if existing.trim().is_empty() {
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n</resources>\n".to_owned()
     } else {
@@ -327,32 +490,65 @@ fn android(existing: &str, additions: &[(String, Message)]) -> String {
     };
     let mut block = String::new();
     for (key, message) in additions {
+        let item = key
+            .rsplit_once('.')
+            .and_then(|(name, index)| Some((name, index.parse::<usize>().ok()?)))
+            .filter(|(name, _)| {
+                let has = |name: &str| {
+                    let name = format!("name=\"{name}\"");
+                    source.is_some_and(|text| text.contains(&name)) || existing.contains(&name)
+                };
+                has(name) && !has(key)
+            });
+        if let (Some((name, index)), Message::Text(value)) = (item, message) {
+            let value = android_escape(value);
+            if array_item(&mut text, name, index, &value).is_none()
+                && array_item(&mut block, name, index, &value).is_none()
+            {
+                _ = writeln!(block, "    <string-array name=\"{name}\"></string-array>");
+                _ = array_item(&mut block, name, index, &value);
+            }
+            continue;
+        }
+        let element = match message {
+            Message::Text(_) => "string",
+            Message::Plural(_) => "plurals",
+        };
         let pattern = regex::Regex::new(&format!(
-            r#"(?s)<string\s+name="{}"[^>]*?(?:/>|>.*?</string>)"#,
+            r#"(?s)<({element})((?:\s[^<>]*?)?\sname="{}"[^<>]*?)(?:/>|>.*?</{element}>)"#,
             regex::escape(key)
         ))
         .ok();
+        let mut replaced = |inner: &str| {
+            let old = pattern.as_ref().and_then(|re| re.captures(&text))?;
+            let new = format!("<{element}{}>{inner}</{element}>", old.get(2)?.as_str());
+            let range = old.get(0)?.range();
+            text.replace_range(range, &new);
+            Some(())
+        };
         match message {
             Message::Text(value) => {
-                let element = format!("<string name=\"{key}\">{}</string>", android_escape(value));
-                if let Some(re) = pattern.as_ref().filter(|re| re.is_match(&text)) {
-                    text = re.replace(&text, regex::NoExpand(&element)).into_owned();
-                } else {
+                let value = android_escape(value);
+                if replaced(&value).is_none() {
+                    let element = format!("<string name=\"{key}\">{value}</string>");
                     _ = writeln!(block, "    {element}");
                 }
             }
             Message::Plural(forms) => {
-                _ = writeln!(block, "    <plurals name=\"{key}\">");
-                for category in super::plural::CATEGORIES {
+                let mut items = "\n".to_owned();
+                for category in plural::CATEGORIES {
                     if let Some(value) = forms.get(category) {
                         _ = writeln!(
-                            block,
+                            items,
                             "        <item quantity=\"{category}\">{}</item>",
                             android_escape(value)
                         );
                     }
                 }
-                block.push_str("    </plurals>\n");
+                items.push_str("    ");
+                if replaced(&items).is_none() {
+                    _ = writeln!(block, "    <plurals name=\"{key}\">{items}</plurals>");
+                }
             }
         }
     }
@@ -374,11 +570,12 @@ fn strings(existing: &str, additions: &[(String, Message)]) -> Result<String> {
         let value = strings_escape(&message_text(message)?);
         let line = format!("\"{}\" = \"{value}\";", strings_escape(key));
         let re = regex::Regex::new(&format!(
-            r#"(?m)^\s*"{}"\s*=\s*"(?:[^"\\]|\\.)*"\s*;"#,
+            r#"(?m)^([ \t]*)"{}"\s*=\s*"(?:[^"\\]|\\.)*"\s*;"#,
             regex::escape(&strings_escape(key))
         ))?;
         if re.is_match(&text) {
-            text = re.replace(&text, regex::NoExpand(&line)).into_owned();
+            let kept = |found: &regex::Captures<'_>| format!("{}{line}", &found[1]);
+            text = re.replace(&text, kept).into_owned();
         } else {
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');
@@ -471,7 +668,9 @@ fn xcstrings(existing: &str, locale: &str, additions: &[(String, Message)]) -> R
     }
     let mut out = String::new();
     xcode_json(&root, 0, &mut out);
-    out.push('\n');
+    if existing.trim().is_empty() || existing.ends_with('\n') {
+        out.push('\n');
+    }
     Ok(out)
 }
 
@@ -633,6 +832,7 @@ mod tests {
             "fr",
             ".",
             &[("a.c".into(), text("C")), ("d".into(), text("D"))],
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -646,6 +846,7 @@ mod tests {
             "fr",
             ".",
             &[("a.c".into(), text("y"))],
+            None,
         )
         .unwrap();
         assert!(flat.contains("\"a.c\": \"y\""), "{flat}");
@@ -655,10 +856,11 @@ mod tests {
             "fr",
             ".",
             &[("b".into(), text("y"))],
+            None,
         )
         .unwrap();
         assert!(
-            wrapped.contains("\"b\": \"y\"") && wrapped.starts_with("{\n  \"fr\""),
+            wrapped.contains("\"b\": \"y\"") && wrapped.starts_with("{\"fr\": {\"a\": \"x\", "),
             "{wrapped}"
         );
     }
@@ -673,6 +875,7 @@ mod tests {
                 ("Hello".into(), text("Bonjour")),
                 ("New".into(), text("Nouveau")),
             ],
+            None,
         );
         let doc = parse(Kind::Po, &out, Some("fr"), ".");
         let entries = &doc.locales["fr"].entries;
@@ -690,6 +893,7 @@ mod tests {
                 ("b".into(), text("It's <b>x</b>")),
                 ("a".into(), text("AA")),
             ],
+            None,
         );
         assert!(
             out.contains("<string name=\"b\">It\\'s <b>x</b></string>"),

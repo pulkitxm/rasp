@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::Result;
 
 use super::aligned;
@@ -201,6 +203,34 @@ fn becomes(part: &str, formatted: &str, format: &impl Fn(&str) -> Result<String>
     Ok(false)
 }
 
+fn writes_a_line_twice(part: &str, original: &str, formatted: &str) -> bool {
+    let count = |text: &str| {
+        let mut lines: HashMap<String, usize> = HashMap::new();
+        for line in text
+            .lines()
+            .filter(|line| line.contains(char::is_alphanumeric))
+        {
+            *lines.entry(essence(line)).or_default() += 1;
+        }
+        lines
+    };
+    let (old, new) = (count(original), count(formatted));
+    count(part)
+        .iter()
+        .any(|(line, times)| Some(times) > old.get(line).max(new.get(line)))
+}
+
+fn holds(
+    part: &str,
+    original: &str,
+    formatted: &str,
+    format: &impl Fn(&str) -> Result<String>,
+) -> Result<bool> {
+    Ok(part == original
+        || part == formatted
+        || !writes_a_line_twice(part, original, formatted) && becomes(part, formatted, format)?)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Yaml {
     All,
@@ -256,8 +286,7 @@ fn chosen_part(
     let (mut start, mut end) = span.lines(original);
     if hunks.yaml_lines == 0 {
         for part in aligned::parts(original, formatted, (start, end)) {
-            if part == original || part == formatted || becomes(&part, formatted, &printer.format)?
-            {
+            if holds(&part, original, formatted, &printer.format)? {
                 return Ok(part);
             }
         }
@@ -266,7 +295,7 @@ fn chosen_part(
     loop {
         (start, end) = hunks.whole_runs(start, end);
         let part = hunks.within(start, end);
-        if part == original || part == formatted || becomes(&part, formatted, &printer.format)? {
+        if holds(&part, original, formatted, &printer.format)? {
             return Ok(part);
         }
         if start == 0 && end >= hunks.old.len() {

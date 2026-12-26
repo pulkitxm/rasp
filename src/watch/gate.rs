@@ -27,11 +27,13 @@ struct Judged {
 pub(super) struct Untouched {
     pub(super) later: BTreeSet<PathBuf>,
     pub(super) by_git: BTreeSet<PathBuf>,
+    pub(super) failed: BTreeSet<PathBuf>,
+    pub(super) moved_here: BTreeSet<PathBuf>,
 }
 
 impl Untouched {
     pub(super) fn holds(&self, path: &Path) -> bool {
-        self.later.contains(path) || self.by_git.contains(path)
+        self.later.contains(path) || self.by_git.contains(path) || self.moved_here.contains(path)
     }
 }
 
@@ -43,7 +45,7 @@ fn top(path: &Path) -> Option<&Path> {
 
 fn git_dir(top: &Path) -> PathBuf {
     let dir = top.join(".git");
-    std::fs::read_to_string(&dir)
+    rasp_write::read_to_string(&dir)
         .ok()
         .and_then(|text| Some(top.join(text.strip_prefix("gitdir:")?.trim())))
         .unwrap_or(dir)
@@ -59,7 +61,7 @@ fn ask(top: &Path, question: &[&str], names: &[&Path]) -> Option<Vec<Vec<u8>>> {
         .map(OsString::from)
         .chain(names.iter().map(|name| name.as_os_str().to_owned()))
         .collect();
-    let answer = git::output(dunce::simplified(top), &args).ok()?;
+    let answer = git::look(dunce::simplified(top), &args).ok()?.stdout;
     Some(
         answer
             .split(|byte| *byte == 0)
@@ -79,10 +81,8 @@ fn written_by_git(top: &Path, files: &BTreeSet<PathBuf>) -> Option<BTreeSet<Path
     }
     let mut by_git = BTreeSet::new();
     let mut unmerged = BTreeSet::new();
-    let (listed, edited) = std::thread::scope(|scope| {
-        let edited = scope.spawn(|| ask(top, &EDITED, &names));
-        (ask(top, &LIST, &names), edited.join().ok().flatten())
-    });
+    let edited = || ask(top, &EDITED, &names);
+    let (edited, listed) = rasp_write::both(edited, || ask(top, &LIST, &names));
     for line in listed? {
         let (Some(tag), Some(name)) = (line.first(), line.get(2..)) else {
             return None;
@@ -97,7 +97,7 @@ fn written_by_git(top: &Path, files: &BTreeSet<PathBuf>) -> Option<BTreeSet<Path
             _ = by_git.insert(path);
         }
     }
-    for name in edited? {
+    for name in edited.flatten()? {
         _ = by_git.remove(&top.join(git::name(&name)));
     }
     by_git.extend(unmerged);
@@ -302,5 +302,38 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(400));
         let (now, untouched) = gate.admit(&BTreeSet::from([edited.clone()]));
         assert!(now.is_empty() && untouched.by_git.contains(&edited));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_file_starts_no_program_that_git_settings_name() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = tempfile::tempdir().unwrap();
+        let top = folder.path().canonicalize().unwrap();
+        let file = save(top.join("a"), "1\n");
+        drop(save(top.join(".gitattributes"), "a filter=other\n"));
+        git(&top, &["init", "-q", "-b", "main"]);
+        git(&top, &["add", "-A"]);
+        git(&top, &["commit", "-qm", "one"]);
+        let mark = top.join(".git/mark");
+        let program = top.join(".git/program");
+        let text = format!("#!/bin/sh\necho ran $# >> '{}'\ncat\n", mark.display());
+        std::fs::write(&program, text).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for key in ["filter.other.clean", "core.fsmonitor"] {
+            git(&top, &["config", key, program.to_str().unwrap()]);
+        }
+        std::fs::write(&file, "2\n").unwrap();
+        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        let edited = std::fs::File::options().write(true).open(&file).unwrap();
+        edited.set_modified(before).unwrap();
+        git(&top, &["ls-files", "-m"]);
+        let ran = std::fs::read_to_string(&mark).unwrap();
+        assert!(ran.contains("ran 0") && ran.contains("ran 2"), "{ran}");
+        std::fs::remove_file(&mark).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let (now, _) = Gate::default().admit(&BTreeSet::from([file.clone()]));
+        assert!(!mark.exists());
+        assert_eq!(now, BTreeSet::from([file]));
     }
 }

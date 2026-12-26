@@ -33,7 +33,8 @@ use ruff_linter::source_kind::{SourceError, SourceKind};
 use ruff_linter::{warn_user_once, warn_user_once_by_message};
 use ruff_python_ast::{PySourceType, SourceType};
 use ruff_python_formatter::{
-    FormatModuleError, QuoteStyle, format_module_ast, format_module_source, format_range,
+    DocstringCode, FormatModuleError, PyFormatOptions, QuoteStyle, format_module_ast,
+    format_module_source, format_range,
 };
 use ruff_source_file::{LineIndex, LineRanges, OneIndexed, SourceFile, SourceFileBuilder};
 use ruff_text_size::{TextLen, TextRange, TextSize};
@@ -50,6 +51,8 @@ use crate::linked::{Linked, Unwritten, is_excluded, update_and};
 use crate::recall::format_key;
 use crate::session::{DepthLimit, Formatted};
 use crate::{spread, tokens};
+
+const DOCSTRING_RUNS: usize = 4;
 
 #[derive(Debug, Copy, Clone, is_macro::Is)]
 pub(crate) enum FormatMode {
@@ -77,7 +80,7 @@ impl FormatMode {
 pub(crate) fn format(
     cli: &FormatArguments,
     config_arguments: &ConfigArguments,
-    paths: Vec<Result<ResolvedFile, ignore::Error>>,
+    paths: Vec<Result<ResolvedFile, rasp_grep::ignore::Error>>,
     resolver: &Resolver<'_>,
     output_format: OutputFormat,
     limit: &DepthLimit,
@@ -506,6 +509,28 @@ fn broken_layout(
     })
 }
 
+fn settle_docstrings(
+    unformatted: &str,
+    mut formatted: String,
+    options: &PyFormatOptions,
+) -> Result<String, FormatModuleError> {
+    if options.docstring_code() != DocstringCode::Enabled || !unformatted.contains('\t') {
+        return Ok(formatted);
+    }
+    for _ in 0..DOCSTRING_RUNS {
+        let again = match format_module_source(&formatted, options.clone()) {
+            Ok(again) => again.into_code(),
+            Err(FormatModuleError::ParseError(_)) => break,
+            Err(error) => return Err(error),
+        };
+        if again == formatted {
+            break;
+        }
+        formatted = again;
+    }
+    Ok(formatted)
+}
+
 /// Format a [`SourceKind`], returning the transformed [`SourceKind`], or `None` if the source was
 /// unchanged.
 pub(crate) fn format_source(
@@ -552,8 +577,9 @@ pub(crate) fn format_source(
                 parsed.map_err(FormatModuleError::from).and_then(|parsed| {
                     may_break = tokens::may_break(unformatted, parsed.tokens());
                     let trivia = parsed.tokens().into();
-                    let formatted = format_module_ast(&parsed, &trivia, unformatted, options)?;
-                    Ok(formatted.print()?.into_code())
+                    let formatted =
+                        format_module_ast(&parsed, &trivia, unformatted, options.clone())?;
+                    settle_docstrings(unformatted, formatted.print()?.into_code(), &options)
                 })
             };
 
@@ -1054,7 +1080,7 @@ impl<'a> FormatResults<'a> {
 /// An error that can occur while formatting a set of files.
 #[derive(Error, Debug)]
 pub(crate) enum FormatCommandError {
-    Ignore(#[from] ignore::Error),
+    Ignore(#[from] rasp_grep::ignore::Error),
     Configuration(PathBuf, ScriptSettingsError),
     Parse {
         error: Box<DisplayParseError>,
@@ -1091,7 +1117,7 @@ impl FormatCommandError {
     fn path(&self) -> Option<&Path> {
         match self {
             Self::Ignore(err) => {
-                if let ignore::Error::WithPath { path, .. } = err {
+                if let rasp_grep::ignore::Error::WithPath { path, .. } = err {
                     Some(path.as_path())
                 } else {
                     None
@@ -1163,7 +1189,7 @@ impl Display for FormatCommandError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Ignore(err) => {
-                if let ignore::Error::WithPath { path, .. } = err {
+                if let rasp_grep::ignore::Error::WithPath { path, .. } = err {
                     write!(
                         f,
                         "{}{}{} {}",

@@ -15,11 +15,11 @@ use std::process::ExitCode;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use clap::{Args, ValueEnum};
 
 #[cfg(feature = "js")]
-pub(crate) use self::js::is_too_deep;
+pub(crate) use self::js::{is_too_deep, with_room};
 use self::report::{Report, Reporter};
 pub(crate) use self::units::{Unit, units};
 use crate::style::plural;
@@ -122,6 +122,7 @@ pub(crate) struct DeadcodeArgs {
         long,
         default_value_t = 0,
         value_name = "N",
+        value_parser = clap::value_parser!(u8).range(0..=100),
         help = "Python: minimum confidence (0-100) for reported code"
     )]
     min_confidence: u8,
@@ -208,6 +209,30 @@ fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
         )?;
     }
     Ok(all)
+}
+
+#[cfg(feature = "js")]
+fn say_named(
+    err: &mut dyn std::io::Write,
+    args: &DeadcodeArgs,
+    named: &[PathBuf],
+    cwd: &Path,
+) -> Result<()> {
+    let is_asked = args.fix_type.is_empty() || args.fix_type.iter().any(|kind| kind == "files");
+    if named.is_empty() || !args.allow_remove_files || !is_asked {
+        return Ok(());
+    }
+    let paths: Vec<String> = named
+        .iter()
+        .map(|path| crate::engine::relative(cwd, path))
+        .collect();
+    writeln!(
+        err,
+        "rasp deadcode: kept {} that other files name: {}",
+        plural(named.len(), "unused file"),
+        paths.join(", ")
+    )?;
+    Ok(())
 }
 
 fn python_across(folders: &[&Path]) -> (Vec<PathBuf>, Vec<PathBuf>) {
@@ -461,6 +486,22 @@ fn read_all(args: &DeadcodeArgs, target: &Target, paths: &[PathBuf], cwd: &Path)
 }
 
 #[cfg(feature = "js")]
+fn inside(workspace: &str, target: &Target) -> String {
+    let below = || {
+        let folder = Path::new(workspace).canonicalize().ok()?;
+        let root = target.root.canonicalize().ok()?;
+        let below = folder.strip_prefix(root).ok()?;
+        (target.discovered && folder.join("package.json").is_file())
+            .then(|| below.to_string_lossy().replace('\\', "/"))
+    };
+    match below() {
+        Some(below) if below.is_empty() => ".".to_owned(),
+        Some(below) => below,
+        None => workspace.to_owned(),
+    }
+}
+
+#[cfg(feature = "js")]
 fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Analysis)> {
     let root = if target.discovered {
         target.root.clone()
@@ -472,12 +513,13 @@ fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Anal
         production: args.production,
         strict: args.strict,
         include_entry_exports: args.include_entry_exports,
-        workspace: args.workspace.clone(),
+        workspace: args.workspace.as_ref().map(|name| inside(name, target)),
         include: args.include.clone(),
         exclude: args.exclude.clone(),
         only_dependencies: args.dependencies,
         only_exports: args.exports,
         only_files: args.files,
+        fix: args.fix,
         remove_files: args.fix && args.allow_remove_files,
     };
     let analysis = js::analyze(&root, &options)?;
@@ -510,12 +552,52 @@ fn analyze_python(
     python::analyze(&target.root, cwd, &options)
 }
 
+#[cfg(feature = "js")]
+const NAMES_SHOWN: usize = 10;
+
+#[cfg(feature = "js")]
+fn check_names(args: &DeadcodeArgs) -> Result<()> {
+    let known = report::Kind::ALL.map(report::Kind::key);
+    let include = args.include.iter().map(|kind| ("--include", kind));
+    let exclude = args.exclude.iter().map(|kind| ("--exclude", kind));
+    for (option, kind) in include.chain(exclude) {
+        if known.contains(&kind.as_str()) {
+            continue;
+        }
+        if js::config::KNIP_ALONE.contains(&kind.as_str()) {
+            if option == "--exclude" {
+                continue;
+            }
+            bail!("rasp does not report the issue type `{kind}` of {option}");
+        }
+        bail!(
+            "unknown issue type `{kind}` in {option}; known types are {}",
+            known.join(", ")
+        );
+    }
+    if let Some(kind) = args
+        .fix_type
+        .iter()
+        .find(|kind| !js::fix::TYPES.contains(&kind.as_str()))
+    {
+        bail!(
+            "unknown issue type `{kind}` in --fix-type; rasp fixes {}",
+            js::fix::TYPES.join(", ")
+        );
+    }
+    Ok(())
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "dispatches every language and reporter"
 )]
 pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let started = Instant::now();
+    #[cfg(feature = "js")]
+    check_names(args)?;
+    rasp_write::expect(rasp_write::Work::Lint);
+    rasp_write::start_workers(None)?;
     let cwd = dunce::canonicalize(std::env::current_dir()?)?;
     let paths: Vec<PathBuf> = args
         .paths
@@ -539,6 +621,10 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let mut removals: Option<js::fix::Plan> = None;
     #[cfg(feature = "js")]
     let mut unsure = Vec::new();
+    #[cfg(feature = "js")]
+    let mut has_workspace = args.workspace.is_none();
+    #[cfg(feature = "js")]
+    let mut names = Vec::new();
     let mut report = Report::default();
     let mut err = rasp_write::stderr();
     if targets.is_empty() {
@@ -582,6 +668,8 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 {
                     let (root, analysis) = analyze_js(args, &target)?;
                     refuse_too_deep()?;
+                    has_workspace |= analysis.has_workspace;
+                    names.extend(analysis.names);
                     for note in &analysis.unread {
                         writeln!(err, "warning: {note}")?;
                     }
@@ -612,7 +700,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     report.js.get_or_insert_with(Vec::new).extend(issues);
                 }
                 #[cfg(not(feature = "js"))]
-                anyhow::bail!("this rasp build has no JS support");
+                bail!("this rasp build has no JS support");
             }
             Lang::Python => {
                 #[cfg(feature = "python")]
@@ -630,7 +718,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     report.findings.extend(findings);
                 }
                 #[cfg(not(feature = "python"))]
-                anyhow::bail!("this rasp build has no Python support");
+                bail!("this rasp build has no Python support");
             }
             Lang::Rust => {
                 let findings = rust::analyze(&target.root, &cwd)?;
@@ -654,8 +742,19 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         }
     }
     #[cfg(feature = "js")]
+    if let Some(name) = args.workspace.as_ref().filter(|_| !has_workspace) {
+        let more = names.split_off(names.len().min(NAMES_SHOWN)).len();
+        let known = match (names.join(", "), more) {
+            (shown, _) if shown.is_empty() => "none found".to_owned(),
+            (shown, 0) => format!("found {shown}"),
+            (shown, more) => format!("found {shown} and {more} more"),
+        };
+        bail!("no workspace has the name or the folder `{name}`; {known}");
+    }
+    #[cfg(feature = "js")]
     if let Some(mut removals) = removals {
         removals.checked.extend(unsure);
+        let held = js::named_files::hold(&mut removals, &cwd)?;
         let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
         let applied = removals.apply(&types, args.allow_remove_files)?;
         writeln!(
@@ -670,6 +769,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 applied.kept
             )?;
         }
+        say_named(&mut err, args, &held, &cwd)?;
         unsaved.extend(applied.unsaved);
         left = applied.left;
     }
@@ -681,7 +781,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         unsaved.push(format!("cannot remove {}", left.join(", ")));
     }
     if !unsaved.is_empty() {
-        anyhow::bail!("{}", unsaved.join("\n"));
+        bail!("{}", unsaved.join("\n"));
     }
     let reporter = if args.make_whitelist {
         Reporter::Whitelist
@@ -689,7 +789,14 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         args.reporter
     };
     let mut out = rasp_write::stdout().lock();
-    report::render(&mut out, &report, reporter, args.sort_by_size)?;
+    if matches!(reporter, Reporter::Symbols | Reporter::Compact) {
+        let mut shown = Vec::new();
+        report::render(&mut shown, &report, reporter, args.sort_by_size)?;
+        let shown = String::from_utf8_lossy(&shown);
+        out.write_all(crate::style::visible_but_painted(&shown).as_bytes())?;
+    } else {
+        report::render(&mut out, &report, reporter, args.sort_by_size)?;
+    }
     if matches!(
         reporter,
         Reporter::Symbols | Reporter::Compact | Reporter::Markdown

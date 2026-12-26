@@ -1,3 +1,6 @@
+mod end_words;
+mod fixes;
+mod other;
 mod shader;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -66,7 +69,8 @@ impl Dialect {
     }
 }
 use crate::diagnostic::{Fix, LineIndex, Severity};
-use crate::skipped::{SHADER, Skipped};
+use crate::fmt::LeftAlone;
+use crate::skipped::{OTHER_LANGUAGE, SHADER, Skipped};
 
 pub(crate) static SHFMT: Tool = Tool {
     name: "shfmt",
@@ -186,9 +190,16 @@ fn shfmt_args(options: &ShellFormat) -> Vec<String> {
     args
 }
 
-pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
+fn no_shell_script(text: &str) -> Option<&'static str> {
     if shader::is_shader(text) {
-        return crate::fmt::LeftAlone::because(SHADER);
+        return Some(SHADER);
+    }
+    other::is_other_language(text).then_some(OTHER_LANGUAGE)
+}
+
+pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<String> {
+    if let Some(reason) = no_shell_script(text) {
+        return LeftAlone::because(reason);
     }
     let formatted = run_shfmt(path, text, options, true)?;
     if !formatted.is_empty() || text.trim().is_empty() {
@@ -216,18 +227,21 @@ fn format_together(
     files: &[Source<'_>],
     options: &ShellFormat,
 ) -> Result<Option<Results<Formatted>>> {
+    let alone = |(path, text): Source<'_>| {
+        no_shell_script(text).map(LeftAlone::because).or_else(|| {
+            end_words::may_start_with_a_dash(text)
+                .then(|| format(path, text, options).map(Formatted::from))
+        })
+    };
     let scripts: Vec<Source<'_>> = files
         .iter()
         .copied()
-        .filter(|(_, text)| !shader::is_shader(text))
+        .filter(|(_, text)| {
+            no_shell_script(text).is_none() && !end_words::may_start_with_a_dash(text)
+        })
         .collect();
     if scripts.is_empty() {
-        return Ok(Some(
-            files
-                .iter()
-                .map(|(_, text)| Ok((*text).to_owned().into()))
-                .collect(),
-        ));
+        return Ok(files.iter().map(|file| alone(*file)).collect());
     }
     if scripts.iter().any(|(path, _)| path.to_str().is_none()) {
         return Ok(None);
@@ -302,13 +316,7 @@ fn format_together(
             });
     Ok(files
         .iter()
-        .map(|(_, text)| {
-            if shader::is_shader(text) {
-                Some(Ok((*text).to_owned().into()))
-            } else {
-                formatted.next()
-            }
-        })
+        .map(|file| alone(*file).or_else(|| formatted.next()))
         .collect())
 }
 
@@ -380,9 +388,25 @@ fn shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> 
         args.push("--apply-ignore".to_owned());
     }
     args.push(format!("--filename={}", path.display()));
+    if !end_words::may_start_with_a_dash(text) {
+        return call_shfmt(path, text, &args);
+    }
+    let as_tree = [&args[..], &["--to-json".to_owned()]].concat();
+    let tree = call_shfmt(path, text, &as_tree);
+    match tree.and_then(|tree| end_words::mark(text, &tree)) {
+        Ok(None) => call_shfmt(path, text, &args),
+        Ok(Some(marked)) => marked.unmark(&call_shfmt(path, &marked.text, &args)?),
+        Err(error) => match call_shfmt(path, text, &args)? {
+            formatted if formatted.is_empty() => Ok(formatted),
+            _ => Err(error),
+        },
+    }
+}
+
+fn call_shfmt(path: &Path, text: &str, args: &[String]) -> Result<String> {
     let output = run_tool(
         &SHFMT,
-        &args,
+        args,
         Some(text),
         path.parent(),
         crate::child::Limits::per_file(1),
@@ -429,33 +453,36 @@ struct Replacement {
 }
 
 struct Indexed {
+    path: PathBuf,
     text: String,
     index: LineIndex,
+    script: OnceLock<fixes::Script>,
 }
 
 impl Indexed {
     fn read(path: &Path) -> Self {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let text = rasp_write::own_utf8(path).unwrap_or_default();
         let index = LineIndex::new(&text);
-        Self { text, index }
+        Self {
+            path: path.to_path_buf(),
+            text,
+            index,
+            script: OnceLock::new(),
+        }
     }
 
     fn offset(&self, line: usize, column: usize) -> usize {
         let start = self.index.start_of(line).unwrap_or(self.text.len());
         let rest = self.text.get(start..).unwrap_or("");
+        let before = column.saturating_sub(1);
+        if rest.get(..before).is_some_and(str::is_ascii) {
+            return start + before;
+        }
         start
             + rest
                 .char_indices()
-                .nth(column.saturating_sub(1))
+                .nth(before)
                 .map_or(rest.len(), |(at, _)| at)
-    }
-}
-
-fn keeps_meaning(code: u32, text: &str) -> bool {
-    match code {
-        2250 => true,
-        2006 => !text.starts_with("`(") && !text.contains(['\\', '#']) && !text.contains("case"),
-        _ => false,
     }
 }
 
@@ -489,7 +516,7 @@ pub(super) enum Flow {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let (scripts, shaders): (Vec<Script>, Vec<Skipped>) = files.par_iter().partition_map(|file| {
-        let bytes = rasp_write::read(file).unwrap_or_default();
+        let bytes = rasp_write::own_file(file).unwrap_or_default();
         let text = String::from_utf8_lossy(&bytes);
         let rel = crate::engine::relative(root, file);
         if shader::is_shader(&text) {
@@ -1021,11 +1048,14 @@ fn found(source: &Indexed, comment: Comment) -> Found {
     };
     let start = source.offset(comment.line, comment.column);
     let end = source.offset(comment.end_line, comment.end_column);
-    let safe = source
-        .text
-        .get(start..end)
-        .is_some_and(|text| keeps_meaning(comment.code, text));
-    let fixes = comment.fix.filter(|_| safe).map_or_else(Vec::new, |fix| {
+    let safe = |_: &_| {
+        let script = source
+            .script
+            .get_or_init(|| fixes::Script::new(&source.path, &source.text));
+        script.keeps_meaning(comment.code, &source.text, start, end)
+            && !other::is_other_language(&source.text)
+    };
+    let fixes = comment.fix.filter(safe).map_or_else(Vec::new, |fix| {
         fix.replacements
             .into_iter()
             .map(|r| Fix {
@@ -1051,7 +1081,41 @@ fn found(source: &Indexed, comment: Comment) -> Found {
 
 #[cfg(test)]
 mod tests {
-    use super::as_if_not_named;
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    use super::{Indexed, as_if_not_named};
+
+    fn counted(line: &str, column: usize) -> usize {
+        let mut places = line.char_indices().map(|(at, _)| at);
+        places.nth(column - 1).unwrap_or(line.len())
+    }
+
+    #[test]
+    fn many_places_on_one_long_line_are_found_without_counting_characters() {
+        let long = "x=$y; ".repeat(40_000);
+        let mixed = "\u{fc}x \u{1f600}y";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.sh");
+        std::fs::write(&path, format!("{long}\n{mixed}")).unwrap();
+        let script = Indexed::read(&path);
+        for column in 1..9 {
+            let place = script.offset(2, column);
+            assert_eq!(place, long.len() + 1 + counted(mixed, column), "{column}");
+        }
+        assert_eq!(script.offset(3, 1), long.len() + 1 + mixed.len());
+        let columns = || (long.len() - 200..long.len()).map(|at| at + 1);
+        let start = Instant::now();
+        let found: Vec<usize> = columns().map(|column| script.offset(1, column)).collect();
+        let taken = start.elapsed();
+        let start = Instant::now();
+        let expected: Vec<usize> = columns()
+            .map(|column| counted(black_box(&long), column))
+            .collect();
+        let by_counting = start.elapsed();
+        assert_eq!(found, expected);
+        assert!(taken * 2 < by_counting, "{taken:?} {by_counting:?}");
+    }
 
     #[test]
     fn an_absent_source_reads_as_one_that_was_not_named() {

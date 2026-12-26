@@ -12,14 +12,17 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use twox_hash::{XxHash3_64, XxHash3_128};
 
+pub(crate) mod passing;
+mod quiet;
 pub(crate) mod removal;
 mod stamp;
 mod table;
 
+pub(crate) use quiet::{Later, Quiet};
 use stamp::nanos;
 pub(crate) use stamp::{
-    FileState, Mark, Seen, Stamp, changed_since, keeps_folder_times, look_into, mark, names,
-    states, unchanged,
+    FileState, Mark, Seen, Stamp, changed_since, keeps_folder_times, link_mark, look_into, mark,
+    names, states, unchanged,
 };
 use table::{Entry, Fresh, OnDisk, Peek, Table};
 
@@ -141,7 +144,7 @@ pub(crate) fn disabled() -> bool {
     if rasp_write::is_holding() {
         return true;
     }
-    std::env::var_os("RASP_NO_CACHE").is_some_and(|value| !value.is_empty() && value != "0")
+    crate::variables::is_on("RASP_NO_CACHE")
 }
 
 pub(crate) fn configured_dir(root: &Path) -> Option<PathBuf> {
@@ -488,6 +491,10 @@ impl Pending {
     pub(crate) fn release_bytes(&mut self) {
         self.bytes = Vec::new();
     }
+
+    pub(crate) fn is_of(&self, text: &str) -> bool {
+        content(text.as_bytes()) == self.content
+    }
 }
 
 fn shard_of(hash: u64) -> usize {
@@ -752,7 +759,7 @@ impl ResultCache {
     }
 
     pub(crate) fn store_unchanged<T: Serialize>(&self, path: &Path, pending: Pending, value: &T) {
-        if std::fs::read(path).is_ok_and(|bytes| content(&bytes) == pending.content) {
+        if rasp_write::read(path).is_ok_and(|bytes| content(&bytes) == pending.content) {
             self.store(pending, value);
         }
     }

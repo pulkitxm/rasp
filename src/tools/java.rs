@@ -557,7 +557,7 @@ fn prepared(root: &Path, options: &JavaLint) -> Result<Prepared> {
     let config = candidates
         .iter()
         .map(|name| root.join(name))
-        .find(|path| path.is_file())
+        .find(|path| rasp_write::is_there(path))
         .map_or_else(
             || fallback.to_owned(),
             |path| path.to_string_lossy().into_owned(),
@@ -1176,7 +1176,8 @@ fn checkstyle_all(root: &Path, chunks: &[Vec<String>], rules: &Prepared) -> Resu
         Ok(linted) => return Ok(linted),
         Err(error) => error,
     };
-    if !config.is_file() {
+    let config = PathBuf::from(&rules.config);
+    if !rasp_write::is_there(&config) {
         return Err(failed);
     }
     let folder = rules.source.parent().unwrap_or(root);
@@ -1587,7 +1588,7 @@ fn project_paths<'a>(
         .iter()
         .any(|file| !Path::new(file).is_absolute())
         .then(|| {
-            let config = rasp_write::read_to_string(Path::new(&rules.config)).ok()?;
+            let config = rasp_write::own_text(Path::new(&rules.config))?;
             let folder = dunce::simplified(rules.source.parent()?);
             checkstyle_compat::basedir(&config, folder, &rules.properties)
         })
@@ -1771,7 +1772,7 @@ fn take(
     for error in report.processing_errors {
         let path = crate::engine::relative(root, &root.join(&error.filename));
         let problem = Problem::read(&error.message, &error.filename);
-        let text = || rasp_write::read(&root.join(&path)).unwrap_or_default();
+        let text = || rasp_write::own_file(&root.join(&path)).unwrap_or_default();
         let older = level
             .asked_for(&problem)
             .or_else(|| level.for_old_name(&problem, &String::from_utf8_lossy(&text())));
@@ -1843,7 +1844,7 @@ fn is_java_only(root: &Path, rules: &str) -> bool {
         ["category/java/", "rulesets/java/"]
             .iter()
             .any(|own| rules.starts_with(own))
-            || rasp_write::read_to_string(&root.join(rules)).is_ok_and(|text| reads_java(&text))
+            || rasp_write::own_text(&root.join(rules)).is_some_and(|text| reads_java(&text))
     })
 }
 

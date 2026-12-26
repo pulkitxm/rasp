@@ -26,10 +26,7 @@ fn site_packages(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for env in envs {
         for lib in ["lib", "Lib", "lib64"] {
-            let Ok(read) = std::fs::read_dir(env.join(lib)) else {
-                continue;
-            };
-            for entry in read.flatten() {
+            for entry in rasp_write::own_folder(&env.join(lib)) {
                 let site = entry.path().join("site-packages");
                 if site.is_dir() {
                     out.push(site);
@@ -51,10 +48,7 @@ fn site_packages(root: &Path) -> Vec<PathBuf> {
 fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
     let mut map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for site in site_packages(root) {
-        let Ok(read) = std::fs::read_dir(&site) else {
-            continue;
-        };
-        for entry in read.flatten() {
+        for entry in rasp_write::own_folder(&site) {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             let Some(stem) = name
@@ -63,8 +57,8 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
             else {
                 continue;
             };
-            let metadata = std::fs::read_to_string(path.join("METADATA"))
-                .or_else(|_| std::fs::read_to_string(path.join("PKG-INFO")))
+            let metadata = rasp_write::own_text(&path.join("METADATA"))
+                .or_else(|| rasp_write::own_text(&path.join("PKG-INFO")))
                 .unwrap_or_default();
             let package = metadata
                 .lines()
@@ -73,7 +67,7 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
                     || stem.split('-').next().unwrap_or(stem).to_owned(),
                     |n| n.trim().to_owned(),
                 );
-            let mut modules: BTreeSet<String> = std::fs::read_to_string(path.join("top_level.txt"))
+            let mut modules: BTreeSet<String> = rasp_write::own_text(&path.join("top_level.txt"))
                 .unwrap_or_default()
                 .lines()
                 .map(str::trim)
@@ -81,7 +75,7 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
                 .map(str::to_owned)
                 .collect();
             if modules.is_empty() {
-                for line in std::fs::read_to_string(path.join("RECORD"))
+                for line in rasp_write::own_text(&path.join("RECORD"))
                     .unwrap_or_default()
                     .lines()
                 {
@@ -111,10 +105,7 @@ fn installed(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
 }
 
 fn has_python_files(dir: &Path, deep: bool) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
+    rasp_write::folder_if_allowed(dir).iter().any(|entry| {
         let path = entry.path();
         path.extension().is_some_and(|ext| ext == "py")
             || (deep && path.is_dir() && has_python_files(&path, deep))
@@ -125,10 +116,7 @@ fn first_party(root: &Path, project: &Project) -> BTreeSet<String> {
     let mut out = project.settings.known_first_party.clone();
     out.extend(project.name.clone());
     for source in [root.to_path_buf(), root.join("src")] {
-        let Ok(read) = std::fs::read_dir(&source) else {
-            continue;
-        };
-        for entry in read.flatten() {
+        for entry in rasp_write::own_folder(&source) {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             if path.is_dir() {
@@ -256,25 +244,39 @@ fn ignored_rules(text: &str) -> Vec<String> {
         })
 }
 
-const PYTHON_MAGICS: [&str; 6] = ["capture", "prun", "python", "python3", "time", "timeit"];
+const PYTHON_CELLS: [&str; 9] = [
+    "capture", "debug", "ipytest", "prun", "pypy", "python", "python3", "time", "timeit",
+];
 
-fn runs_python(cell: &str) -> bool {
-    let first = cell.lines().find(|line| !line.trim().is_empty());
-    first
-        .and_then(|line| line.trim_start().strip_prefix("%%"))
-        .is_none_or(|magic| {
-            let mut words = magic.split_whitespace();
-            let name = words.next().unwrap_or_default();
-            PYTHON_MAGICS.contains(&name)
-                || (matches!(name, "file" | "writefile")
-                    && words.any(|word| Path::new(word).extension().is_some_and(|ext| ext == "py")))
-        })
+fn runs_python(magic: &str) -> bool {
+    let mut words = magic.split_whitespace();
+    let name = words.next().unwrap_or_default();
+    PYTHON_CELLS.contains(&name)
+        || (matches!(name, "file" | "writefile")
+            && words.any(|word| Path::new(word).extension().is_some_and(|ext| ext == "py")))
 }
 
-fn notebook_code(raw: &str) -> String {
-    let Ok(notebook) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return String::new();
-    };
+fn push_python(out: &mut String, cell: &str) {
+    let first = cell.lines().position(|line| !line.trim().is_empty());
+    let magic = first.and_then(|at| {
+        let line = cell.lines().nth(at)?;
+        Some((at, line.trim_start().strip_prefix("%%")?))
+    });
+    let is_python = magic.is_none_or(|(_, magic)| runs_python(magic));
+    for (at, line) in cell.lines().enumerate() {
+        if is_python && magic.is_none_or(|(first, _)| at != first) {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+}
+
+fn notebook_code(raw: &str) -> Result<String, String> {
+    if raw.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let notebook = serde_json::from_str::<serde_json::Value>(raw)
+        .map_err(|error| format!("it does not parse: {error}"))?;
     let mut out = String::new();
     for cell in notebook
         .get("cells")
@@ -293,26 +295,18 @@ fn notebook_code(raw: &str) -> String {
             Some(serde_json::Value::String(text)) => text.clone(),
             _ => String::new(),
         };
-        let is_python = runs_python(&text);
-        for line in text.lines() {
-            if is_python {
-                out.push_str(line);
-            }
-            out.push('\n');
-        }
+        push_python(&mut out, &text);
     }
-    out
+    Ok(out)
 }
 
 fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -> Vec<ImportSite> {
-    let walker = ignore::WalkBuilder::new(root)
-        .hidden(false)
-        .require_git(false)
-        .build();
-    let files: Vec<PathBuf> = walker
-        .filter_map(crate::skipped::or_walk_error)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+    _ = walk.hidden(false).require_git(false);
+    let files: Vec<PathBuf> = crate::skipped::walked(&walk)
+        .into_iter()
         .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
-        .map(ignore::DirEntry::into_path)
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|p| {
             p.extension()
                 .is_some_and(|e| e == "py" || (notebooks && e == "ipynb"))
@@ -338,24 +332,29 @@ fn imports(root: &Path, cwd: &Path, exclude: &[regex::Regex], notebooks: bool) -
                 None
             });
             let raw = raw.unwrap_or_default();
-            let mut visitor = Imports::default();
-            let source = if path.extension().is_some_and(|e| e == "ipynb") {
-                let source = notebook_code(&raw);
-                let options = ParseOptions::from(PySourceType::Ipynb);
-                if let Some(reason) = crate::nesting::python_too_deep(&source) {
-                    crate::deadcode::too_deep(path, &reason);
-                } else if let Mod::Module(module) = parse_unchecked(&source, options).syntax() {
-                    visitor.visit_body(&module.body);
-                }
-                source
+            let is_notebook = path.extension().is_some_and(|e| e == "ipynb");
+            let source = if is_notebook {
+                notebook_code(&raw).unwrap_or_else(|error| {
+                    left_out.unchecked(path, &error);
+                    String::new()
+                })
             } else {
-                if let Some(reason) = crate::nesting::python_too_deep(&raw) {
-                    crate::deadcode::too_deep(path, &reason);
-                } else if let Ok(parsed) = ruff_python_parser::parse_module(&raw) {
-                    visitor.visit_body(&parsed.syntax().body);
-                }
                 raw
             };
+            let mut visitor = Imports::default();
+            if let Some(reason) = crate::nesting::python_too_deep(&source) {
+                crate::deadcode::too_deep(path, &reason);
+            } else if is_notebook {
+                let parsed = parse_unchecked(&source, ParseOptions::from(PySourceType::Ipynb));
+                if let Some(error) = parsed.errors().first() {
+                    left_out.unchecked(path, &format!("it does not parse: {}", error.error));
+                }
+                if let Mod::Module(module) = parsed.syntax() {
+                    visitor.visit_body(&module.body);
+                }
+            } else if let Ok(parsed) = ruff_python_parser::parse_module(&source) {
+                visitor.visit_body(&parsed.syntax().body);
+            }
             let file = path
                 .strip_prefix(cwd)
                 .unwrap_or(path)

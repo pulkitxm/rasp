@@ -1,11 +1,19 @@
+#[cfg(unix)]
+mod first_look;
+#[cfg(unix)]
+mod late_events;
 mod random;
 #[cfg(unix)]
 #[path = "../support/running.rs"]
 mod running;
 #[cfg(unix)]
+#[path = "../support/signals.rs"]
+mod signals;
+#[cfg(unix)]
 mod unix;
 #[cfg(unix)]
 mod unseen_states;
+mod wake_ups;
 mod watching;
 
 use std::time::Duration;
@@ -228,6 +236,10 @@ fn a_save_that_changes_nothing_is_not_a_run() {
     project.write("a.js", "\ndebugger;\n");
     let nothing = watch.quiet(SILENCE);
     assert!(nothing.is_empty(), "{nothing:?}");
+    project.write("b.js", "debugger;\n");
+    let next = watch.next();
+    assert!(next.names("b.js:1:1"), "{next:?}");
+    assert!(next.has("1 new, 0 fixed, 2 remaining"), "{next:?}");
 }
 
 #[test]
@@ -242,7 +254,9 @@ fn fixes_and_formatting_do_not_start_another_run() {
 
     project.write("a.js", "var a   = 'x'  \r\nexport {a}   \n\n\n\n");
     project.write("b.py", "import os\nx   =  1   \n");
-    let summaries = watch.next_and_quiet(SILENCE);
+    let formatted = "var a = \"x\";\nexport { a };\n";
+    let files = [("a.js", formatted), ("b.py", "x = 1\n")];
+    let summaries = after_it_reads(&project, &mut watch, &files);
     let most = if cfg!(target_os = "linux") { 6 } else { 9 };
     assert!(
         (1..=most).contains(&summaries.len()),
@@ -250,11 +264,7 @@ fn fixes_and_formatting_do_not_start_another_run() {
         summaries.len(),
         watch.seen.join("\n")
     );
-    let js = project.read("a.js");
-    assert!(
-        js.contains("a = \"x\";") && js.ends_with("export { a };\n"),
-        "{js:?}"
-    );
+    assert_eq!(project.read("a.js"), formatted);
     assert_eq!(project.read("b.py"), "x = 1\n");
     assert_eq!(project.read("untouched.js"), "export   const b=1\n");
     assert!(
@@ -271,6 +281,7 @@ fn fixes_and_formatting_do_not_start_another_run() {
     project.write("b.py", "import os\nx = 1\n");
     let again = watch.next();
     assert!(again.has("checked 1 file"), "{again:?}");
+    until_it_reads(&project, &mut watch, "b.py", "x = 1\n");
     drop(watch.quiet(SILENCE));
     assert_eq!(project.read("b.py"), "x = 1\n");
 }
@@ -288,7 +299,7 @@ fn files_that_a_config_above_excludes_are_not_rewritten() {
     let messy = "import os\nx   =  1\n";
     project.write("kept/a.py", messy);
     project.write("b.py", messy);
-    let summaries = watch.next_and_quiet(SILENCE);
+    let summaries = after_it_reads(&project, &mut watch, &[("b.py", "x = 1\n")]);
     assert!(!summaries.is_empty());
     assert!(!watch.seen.concat().contains("kept/a.py"), "{summaries:?}");
     assert_eq!(project.read("b.py"), "x = 1\n");
@@ -321,7 +332,9 @@ fn a_file_that_a_fix_must_leave_alone_is_not_rewritten() {
     let messy = "export   const a=1  \n\n\n";
     project.write("kept.js", messy);
     project.write("free.js", messy);
-    let summaries = watch.next_and_quiet(SILENCE);
+    let free = [("free.js", "export const a = 1;\n")];
+    let summaries = after_it_reads(&project, &mut watch, &free);
+    watch.until_said("not changed");
     assert_eq!(project.read("kept.js"), messy, "{summaries:?}");
     assert_eq!(project.read("free.js"), "export const a = 1;\n");
     let seen = watch.seen.concat();
@@ -574,6 +587,17 @@ fn a_file_that_is_written_slowly_keeps_all_of_its_text() {
     }
 }
 
+fn after_it_reads(
+    project: &Project,
+    watch: &mut watching::Watch,
+    files: &[(&str, &str)],
+) -> Vec<watching::Summary> {
+    for (name, wanted) in files {
+        until_it_reads(project, watch, name, wanted);
+    }
+    watch.next_and_quiet(SILENCE * 2)
+}
+
 fn until_it_reads(project: &Project, watch: &mut watching::Watch, name: &str, wanted: &str) {
     let end = std::time::Instant::now() + Duration::from_secs(20);
     while !project.reads(name, wanted) {
@@ -656,9 +680,9 @@ fn a_file_that_holds_its_own_output_is_not_watched() {
         copy(&watch);
         drop(watch.quiet(Duration::from_millis(150)));
     }
+    watch.until_said("out.log holds");
     let summaries = watch.seen.iter().filter(|line| line.contains(" remaining"));
     assert!(summaries.count() <= 3, "{:#?}", watch.seen);
-    assert!(watch.seen.iter().any(|line| line.contains("out.log holds")));
     project.write("a.js", "export const a = 1;\n");
     drop(watch.until(|summary| summary.has(" 0 remaining")));
     project.write("out.log", "<<<<<<< a\n=======\n>>>>>>> b\n");
@@ -771,7 +795,9 @@ fn a_file_that_is_gone_before_it_was_seen_has_no_findings() {
         std::thread::sleep(Duration::from_millis(150));
     }
     project.write("a.py", "import sys\n");
-    let last = watch.until(|summary| summary.names("a.py:1:8"));
+    let is_last =
+        |summary: &watching::Summary| summary.names("a.py:1:8") && summary.has(" 1 remaining");
+    let last = watch.until(is_last);
     let last = watch.quiet(SILENCE).pop().unwrap_or(last);
     assert!(last.has(" 1 remaining"), "{}", watch.seen.join("\n"));
 }
@@ -915,7 +941,7 @@ fn a_config_in_a_folder_counts_for_the_files_below_it() {
     project.write("sub/rasp.toml", "[files]\nexclude = [\"kept.js\"]\n");
     drop(watch.until(|summary| summary.names("sub/left/c.js:1:1")));
     project.write("sub/rasp.toml", "[files\n");
-    drop(watch.quiet(SILENCE));
+    drop(watch.until(|summary| summary.has("not finished")));
     project.write("a.js", "let a;\n\n\ndebugger;\n");
     project.write("sub/rasp.toml", "");
     let last = watch.until(|summary| summary.has(" 3 remaining"));

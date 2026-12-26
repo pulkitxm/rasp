@@ -6,6 +6,10 @@ use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+#[path = "support/signals.rs"]
+mod signals;
+
 type Asked = Arc<(Mutex<Vec<(String, usize)>>, Condvar)>;
 type Handler = dyn Fn(&mut TcpStream, &str, usize, usize) + Send + Sync;
 
@@ -509,6 +513,7 @@ fn a_relative_tools_folder_works_for_files_in_subfolders() {
 #[cfg(target_os = "linux")]
 #[test]
 fn the_first_process_of_a_container_stops_during_a_download() {
+    signals::are_heard();
     let alone = [
         "--user",
         "--map-root-user",

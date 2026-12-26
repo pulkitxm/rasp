@@ -5,8 +5,9 @@ Translated to Rust and changed for rasp. */
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
-use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
+use rustc_hash::{FxHashMap, FxHasher};
 
 use super::{BYTES_PER_PENALTY, LineStrategy, UnwrappedLineFormatter};
 use crate::budget;
@@ -20,10 +21,37 @@ const NONE: u32 = u32::MAX;
 
 const NEW_LINE: u32 = 1 << 31;
 
+type SharedStack<'a> = Rc<Vec<ParenState<'a>>>;
+
 struct StateNode<'a> {
     state: LineState<'a>,
+    shared: Option<SharedStack<'a>>,
     next_with_same_hash: u32,
     is_examined: bool,
+}
+
+impl<'a> StateNode<'a> {
+    fn share_stack(&mut self) -> SharedStack<'a> {
+        let own = &mut self.state.stack.outer;
+        Rc::clone(
+            self.shared
+                .get_or_insert_with(|| Rc::new(std::mem::take(own))),
+        )
+    }
+
+    fn take_stack(&mut self) -> Option<Vec<ParenState<'a>>> {
+        let own = std::mem::take(&mut self.state.stack.outer);
+        self.shared.take().map_or(Some(own), Rc::into_inner)
+    }
+}
+
+fn is_same_stack<'a>(left: &[ParenState<'a>], right: &[ParenState<'a>]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .rev()
+            .all(|(left, right)| left.is_same(right))
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -49,12 +77,71 @@ impl Position {
             no_continuation: state.no_continuation,
         }
     }
+
+    const fn line_start(&self) -> LineStart {
+        (
+            self.start_of_line_level,
+            self.lowest_level_on_line,
+            self.start_of_string_literal,
+            self.no_continuation,
+        )
+    }
+
+    const fn columns(&self, start: u32) -> (usize, u32, u32) {
+        (self.next_token, start, self.column / u64::BITS)
+    }
+
+    const fn column_bit(&self) -> u64 {
+        1 << (self.column % u64::BITS)
+    }
+}
+
+type LineStart = (u32, u32, u32, bool);
+
+#[derive(Default)]
+struct Positions {
+    starts: FxHashMap<LineStart, u32>,
+    columns: FxHashMap<(usize, u32, u32), u64>,
+    reserved: usize,
+}
+
+const BYTES_PER_COLUMNS: usize = 2 * size_of::<((usize, u32, u32), u64)>();
+
+impl Positions {
+    fn holds(&self, position: &Position) -> bool {
+        self.starts
+            .get(&position.line_start())
+            .and_then(|start| self.columns.get(&position.columns(*start)))
+            .is_some_and(|columns| columns & position.column_bit() != 0)
+    }
+
+    fn insert(&mut self, position: &Position) -> bool {
+        let known = saturate(self.starts.len());
+        let start = *self.starts.entry(position.line_start()).or_insert(known);
+        let key = position.columns(start);
+        let bit = position.column_bit();
+        let before = self.columns.len();
+        let columns = self.columns.entry(key).or_default();
+        let is_new = *columns & bit == 0;
+        *columns |= bit;
+        if self.columns.len() > before {
+            budget::reserve(BYTES_PER_COLUMNS);
+            self.reserved += BYTES_PER_COLUMNS;
+        }
+        is_new
+    }
+}
+
+impl Drop for Positions {
+    fn drop(&mut self) {
+        budget::release(self.reserved);
+    }
 }
 
 #[derive(Default)]
 struct Examined {
     exact: FxHashMap<u64, u32>,
-    positions: FxHashSet<Position>,
+    positions: Positions,
     ignores_stack: bool,
 }
 
@@ -67,14 +154,12 @@ impl Examined {
         if state.ignore_stack_for_comparison {
             if !self.ignores_stack {
                 self.ignores_stack = true;
-                self.positions = nodes
-                    .iter()
-                    .filter(|node| node.is_examined)
-                    .map(|node| Position::new(&node.state))
-                    .collect();
+                for node in nodes.iter().filter(|node| node.is_examined) {
+                    self.positions.insert(&Position::new(&node.state));
+                }
                 self.exact = FxHashMap::default();
             }
-            return self.positions.insert(position);
+            return self.positions.insert(&position);
         }
 
         let hash = hash_state(&position, &state.stack);
@@ -135,7 +220,41 @@ fn same_stack<'a>(left: &ParenStack<'a>, right: &ParenStack<'a>) -> bool {
             .all(|(left, right)| left.equivalent(right))
 }
 
+const KNOWN_STACKS: usize = 1 << 14;
+
+#[derive(Default)]
+struct KnownStacks<'a>(Vec<Option<SharedStack<'a>>>);
+
+impl<'a> KnownStacks<'a> {
+    fn share(
+        &mut self,
+        before: SharedStack<'a>,
+        stack: Vec<ParenState<'a>>,
+    ) -> (SharedStack<'a>, Option<Vec<ParenState<'a>>>) {
+        if is_same_stack(&before, &stack) {
+            return (before, Some(stack));
+        }
+        self.0.resize(KNOWN_STACKS, None);
+        let mut hasher = FxHasher::default();
+        for paren in &stack {
+            hasher.write_u64(pair(paren.indent.total, paren.last_space));
+            hasher.write_u32(paren.nested_block_indent);
+        }
+        let at = usize::try_from(hasher.finish() % KNOWN_STACKS as u64).unwrap_or(0);
+        let Some(known) = self.0.get_mut(at) else {
+            return (Rc::new(stack), None);
+        };
+        if let Some(known) = known.as_ref().filter(|known| is_same_stack(known, &stack)) {
+            return (Rc::clone(known), Some(stack));
+        }
+        let shared = Rc::new(stack);
+        let old = known.replace(Rc::clone(&shared));
+        (shared, old.and_then(Rc::into_inner))
+    }
+}
+
 struct Search<'a> {
+    known: KnownStacks<'a>,
     trace: Vec<u32>,
     nodes: Vec<StateNode<'a>>,
     free: Vec<u32>,
@@ -144,9 +263,17 @@ struct Search<'a> {
 }
 
 impl<'a> Search<'a> {
-    fn push(&mut self, state: LineState<'a>, penalty: u32, previous: u32, new_line: bool) {
+    fn push(
+        &mut self,
+        state: LineState<'a>,
+        shared: Option<SharedStack<'a>>,
+        penalty: u32,
+        previous: u32,
+        new_line: bool,
+    ) {
         let node = StateNode {
             state,
+            shared,
             next_with_same_hash: NONE,
             is_examined: false,
         };
@@ -196,6 +323,7 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
         dry_run: bool,
     ) -> u32 {
         let mut search = Search {
+            known: KnownStacks::default(),
             trace: Vec::new(),
             nodes: Vec::new(),
             free: Vec::new(),
@@ -203,7 +331,8 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             reserved: BYTES_PER_SEARCH,
         };
         budget::reserve(BYTES_PER_SEARCH);
-        search.push(self.copy_state(&initial_state), 0, 0, false);
+        let first = self.copy_state(&initial_state, &initial_state.stack.outer);
+        search.push(first, None, 0, 0, false);
         let mut examined = Examined::default();
 
         let solution = loop {
@@ -227,10 +356,10 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             if examined.insert(&mut search.nodes, slot) {
                 let decision = next_token.decision.get();
                 if decision != Decision::Break {
-                    self.add_next_state(&mut search, penalty, index, slot, false);
+                    self.add_next_state(&mut search, &examined, penalty, index, slot, false);
                 }
                 if decision != Decision::Continue {
-                    self.add_next_state(&mut search, penalty, index, slot, true);
+                    self.add_next_state(&mut search, &examined, penalty, index, slot, true);
                 }
                 if !examined.ignores_stack {
                     continue;
@@ -240,15 +369,13 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
                 for (at, node) in (0..).zip(&mut search.nodes) {
                     if node.is_examined {
                         node.is_examined = false;
-                        self.spare_stacks
-                            .push(std::mem::take(&mut node.state.stack.outer));
+                        self.spare_stacks.extend(node.take_stack());
                         search.free.push(at);
                     }
                 }
             }
             if let Some(node) = search.nodes.get_mut(slot as usize) {
-                self.spare_stacks
-                    .push(std::mem::take(&mut node.state.stack.outer));
+                self.spare_stacks.extend(node.take_stack());
                 search.free.push(slot);
             }
         };
@@ -261,8 +388,11 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
                 self.apply_solution(&mut initial_state, search.path(best));
             }
         }
+        let known = std::mem::take(&mut search.known.0);
         self.spare_stacks
-            .extend(search.nodes.into_iter().map(|node| node.state.stack.outer));
+            .extend(known.into_iter().flatten().filter_map(Rc::into_inner));
+        self.spare_stacks
+            .extend(search.nodes.iter_mut().filter_map(StateNode::take_stack));
         let kept = self.spare_stacks.len().min(MAX_EXACT_STATES);
         for stack in self.spare_stacks.drain(kept..) {
             budget::release(bytes_of(&stack));
@@ -277,11 +407,11 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
         }
     }
 
-    fn copy_state(&mut self, state: &LineState<'a>) -> LineState<'a> {
+    fn copy_state(&mut self, state: &LineState<'a>, stack: &[ParenState<'a>]) -> LineState<'a> {
         let mut outer = self.spare_stacks.pop().unwrap_or_default();
         let known = bytes_of(&outer);
         outer.clear();
-        outer.extend_from_slice(&state.stack.outer);
+        outer.extend_from_slice(stack);
         budget::reserve(bytes_of(&outer) - known);
         let top = state.stack.top.clone();
         LineState {
@@ -293,25 +423,35 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
     fn add_next_state(
         &mut self,
         search: &mut Search<'a>,
+        examined: &Examined,
         mut penalty: u32,
         previous: u32,
         slot: u32,
         new_line: bool,
     ) {
-        let Some(StateNode {
-            state: previous_state,
-            ..
-        }) = search.nodes.get(slot as usize)
-        else {
+        let shares = examined.ignores_stack;
+        let Some(node) = search.nodes.get_mut(slot as usize) else {
             return;
         };
-        if new_line && !self.indenter.can_break(previous_state) {
+        let may_follow = |state: &LineState<'a>| {
+            if new_line {
+                self.indenter.can_break(state)
+            } else {
+                !self.indenter.must_break(state)
+            }
+        };
+        if !shares && !may_follow(&node.state) {
             return;
         }
-        if !new_line && self.indenter.must_break(previous_state) {
+        let before = shares.then(|| node.share_stack());
+        let stack = before
+            .as_ref()
+            .map_or(&node.state.stack.outer, |shared| shared);
+        let mut state = self.copy_state(&node.state, stack);
+        if shares && !may_follow(&state) {
+            self.spare_stacks.push(state.stack.outer);
             return;
         }
-        let mut state = self.copy_state(previous_state);
         let known = bytes_of(&state.stack.outer);
         if !self.format_children(
             LineStrategy::Optimize,
@@ -329,7 +469,19 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
                 .add_token_to_state(&mut state, new_line, true, 0),
         );
         budget::reserve(bytes_of(&state.stack.outer) - known);
-        search.push(state, penalty, previous, new_line);
+        if shares && state.next_token.is_some() && examined.positions.holds(&Position::new(&state))
+        {
+            search.trace.push(previous);
+            self.spare_stacks.push(state.stack.outer);
+            return;
+        }
+        let shared = before.map(|before| {
+            let outer = std::mem::take(&mut state.stack.outer);
+            let (shared, spare) = search.known.share(before, outer);
+            self.spare_stacks.extend(spare);
+            shared
+        });
+        search.push(state, shared, penalty, previous, new_line);
     }
 
     fn apply_solution(&mut self, state: &mut LineState<'a>, path: Vec<bool>) {

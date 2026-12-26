@@ -20,7 +20,7 @@ fn indented(count: usize, unit: &str, line: &str) -> String {
         + "pass\n"
 }
 
-fn generate(count: usize, line: impl Fn(usize) -> String) -> String {
+fn generate(count: usize, mut line: impl FnMut(usize) -> String) -> String {
     (0..count).fold(String::new(), |mut text, index| {
         text.push_str(&line(index));
         text
@@ -50,6 +50,8 @@ fn one_level_per_construct_in_every_syntax() {
         (format!("{} x\n", ">".repeat(n)), Syntax::Markdown),
         (format!("{} x\n", "> ".repeat(n)), Syntax::Markdown),
         (format!("{}x\n", "- ".repeat(n)), Syntax::Markdown),
+        (format!("{}\n", "> ".repeat(n)), Syntax::Markdown),
+        (format!("{}\n", "- ".repeat(n)), Syntax::Markdown),
         (format!("{}x\n", "- ".repeat(n)), Syntax::Yaml),
         (yaml, Syntax::Yaml),
         (wide_yaml, Syntax::Yaml),
@@ -412,4 +414,156 @@ fn hidden_depth_is_still_counted() {
             "{syntax:?} missed depth in {text:.120}"
         );
     }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_script_is_never_deeper_than_its_estimate() {
+    const TOKENS: [&str; 71] = [
+        "class",
+        "*",
+        "**",
+        "%",
+        "&",
+        "|",
+        "^",
+        "in",
+        "instanceof",
+        "as",
+        "satisfies",
+        "extends",
+        "of",
+        "typeof",
+        "void",
+        "delete",
+        "await",
+        "new",
+        "yield",
+        "do",
+        "else",
+        "if",
+        "for",
+        "while",
+        "return",
+        "case",
+        "default",
+        "x",
+        "1",
+        "1.",
+        ".5",
+        "é",
+        "#p",
+        "$",
+        "@",
+        "\\",
+        "`",
+        "${",
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        "<",
+        ">",
+        "</a>",
+        "<a",
+        "/>",
+        "=",
+        "==",
+        "=>",
+        "+",
+        "++",
+        "-",
+        "!",
+        "~",
+        "?",
+        "?.",
+        "??",
+        ":",
+        ";",
+        ",",
+        ".",
+        "...",
+        "/",
+        "//",
+        "/*",
+        "*/",
+        "'",
+        "\"",
+    ];
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        usize::try_from(state >> 33).unwrap() % below
+    };
+    for round in 0..20_000 {
+        let few = 1 + next(6);
+        let chosen: Vec<&str> = (0..few).map(|_| TOKENS[next(TOKENS.len())]).collect();
+        let text = generate(next(200), |_| {
+            let space = ["", " ", "\n"][next(3)];
+            format!("{}{space}", chosen[next(few)])
+        });
+        for syntax in [JS, TS] {
+            let (deep, most) = (nesting(&text, syntax), super::most_levels(text.as_bytes()));
+            assert!(deep <= most, "{round}: {deep} over {most} in {text:?}");
+            let deep = super::levels(usize::MAX, &text, syntax == JS);
+            assert!(deep <= most, "{round}: {deep} over {most} in {text:?}");
+        }
+    }
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_script_deeper_than_the_limit_is_found() {
+    for part in [
+        "(", "[", "{", "typeof ", "a=>", "!", "do ", "if(1)", "`${", "a?b:", "a.",
+    ] {
+        let text = part.repeat(200);
+        assert!(super::is_script_deeper_than(150, &text, false), "{part}");
+        assert!(!super::is_script_deeper_than(450, &text, false), "{part}");
+    }
+    assert!(!super::is_script_deeper_than(
+        150,
+        &"debugger;".repeat(200),
+        false
+    ));
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn a_chain_with_commas_and_semicolons_is_found() {
+    for part in [
+        "for(;;)",
+        "if(a,b)",
+        "(a,b)=>",
+        "a:for(;;)",
+        "a[b,c]=",
+        "a(b,c)**",
+        "a(b,c) in ",
+        "a/*,*/*",
+        "a/*;*/^",
+        "a==",
+        "a/*,*/>=",
+        "a/*,*/<=",
+    ] {
+        let text = part.repeat(5000);
+        assert!(super::is_chain_longer_than(4900, &text), "{part}");
+        assert!(!super::is_chain_longer_than(15_100, &text), "{part}");
+        assert!(super::needs_room(&text), "{part}");
+        let path = std::path::Path::new("a.js");
+        assert!(
+            super::is_script_too_deep(path, &part.repeat(12_100)),
+            "{part}"
+        );
+    }
+    assert!(super::is_too_deep(&"class extends ".repeat(1001), TS));
+    assert!(!super::is_too_deep(
+        &"class A extends B {}\nx = class {};\n".repeat(2000),
+        TS
+    ));
+    let text = "a(b, c);\n".repeat(20_000);
+    assert!(!super::is_chain_longer_than(1000, &text));
 }

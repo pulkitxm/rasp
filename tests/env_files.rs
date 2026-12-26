@@ -1,0 +1,165 @@
+use std::path::Path;
+use std::process::Command;
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn check(dir: &Path) -> (i32, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["env", "check"])
+        .current_dir(dir)
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .output()
+        .unwrap();
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    let said = format!("{}{}", text(&output.stdout), text(&output.stderr));
+    (output.status.code().unwrap(), said)
+}
+
+fn checked(files: &[(&str, &str)]) -> (i32, String) {
+    check(project(files).path())
+}
+
+fn found_in(schema: &str, env: &str) -> Vec<String> {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(folder.path().join(".git")).unwrap();
+    std::fs::write(folder.path().join(".env.schema"), schema).unwrap();
+    std::fs::write(folder.path().join(".env"), env).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["env", "check", "--format", "json"])
+        .current_dir(folder.path())
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("CI")
+        .env("RASP_TEST_PORT", "8080")
+        .env_remove("RASP_TEST_UNSET")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let read: serde_json::Value = serde_json::from_str(&text)
+        .unwrap_or_else(|_| panic!("{text}{}", String::from_utf8_lossy(&output.stderr)));
+    read["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| format!("{} {}", found["line"], found["message"].as_str().unwrap()))
+        .collect()
+}
+
+#[test]
+fn a_file_that_the_config_names_is_read_in_every_folder() {
+    let schema = "[env]\nfiles = [\"target/.env\"]\n[env.vars.A]\ntype = \"int\"\n";
+    let (code, said) = checked(&[("rasp.toml", schema), ("target/.env", "A=x\n")]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("target/.env"), "{said}");
+}
+
+#[test]
+fn a_name_or_a_glob_without_a_file_gets_a_warning() {
+    let schema =
+        "[env]\nfiles = [\".env\", \"config/x.env\", \"nope*\", \"./*.env\"]\n[env.vars.A]\n";
+    let (code, said) = checked(&[("rasp.toml", schema), (".env", "A=1\n")]);
+    assert_eq!(code, 0, "{said}");
+    for wanted in [
+        "[env].files names config/x.env, which is not there",
+        "[env].files has nope*, which matches no file",
+    ] {
+        assert!(said.contains(wanted), "{wanted}: {said}");
+    }
+    assert_eq!(said.matches("warning:").count(), 2, "{said}");
+}
+
+#[test]
+fn an_example_that_is_not_there_is_an_error() {
+    let schema = "[env]\nexample = \"env.txt\"\n[env.vars.A]\n";
+    let (code, said) = checked(&[("rasp.toml", schema), (".env", "A=1\n")]);
+    assert_eq!(code, 2, "{said}");
+    assert!(said.contains("[env].example names env.txt"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn only_an_unreadable_folder_that_a_glob_reaches_stops_the_check() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (closed, wanted) in [("apps/b", 2), ("data", 0)] {
+        let schema = "[env]\nfiles = [\"apps/*/.env\"]\n[env.vars.A]\n";
+        let files = [
+            ("rasp.toml", schema),
+            ("apps/a/.env", "A=1\n"),
+            ("apps/b/.env", "B=1\n"),
+            ("data/x", ""),
+        ];
+        let project = project(&files);
+        let folder = project.path().join(closed);
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_dir(&folder).is_ok() {
+            return;
+        }
+        let (code, said) = check(project.path());
+        if wanted == 2 {
+            assert_eq!(code, 2, "{said}");
+            assert!(said.contains("cannot read apps/b"), "{said}");
+        } else {
+            assert!(!said.contains("cannot read data"), "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_comment_after_the_equals_sign_is_no_value() {
+    let found = found_in(
+        "# @required\nKEY=\n# @type=int\nPORT=\nCOLOR=\n",
+        "KEY= # the key of the shop\nPORT=\t# 3000\nCOLOR=#ff0000\n",
+    );
+    assert_eq!(found, ["1 KEY is required but empty"]);
+}
+
+#[test]
+fn an_open_quote_hides_no_other_variable() {
+    let schema = "# @required\nA=\n# @required\nB=\n# @required\nC=\n";
+    let message = "1 A sets a quote";
+    for (env, line) in [
+        ("A=\"one\nB=\"two\"\nC=three\n", 1),
+        ("A=\"one\nB=two\nC=three\n", 1),
+        ("B='two'\nA='it is\nC=three # it's\n", 2),
+    ] {
+        let found = found_in(schema, env);
+        assert_eq!(
+            found,
+            [format!("{line} quoted value is never closed")],
+            "{message} {env}"
+        );
+    }
+    let found = found_in(schema, "A=\"one\ntwo\" # two lines\nB='x\n\ny'\nC=`z`\n");
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
+fn every_way_to_set_a_variable_is_read() {
+    let found = found_in(
+        "# @type=url\nLINK=\n# @type=int\nPORT=\nNAME=\n",
+        "LINK: https://example.com/?a=b\nexport\tPORT=3000\nNAME : x=y\n",
+    );
+    assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
+fn a_reference_to_another_variable_has_its_value() {
+    let found = found_in(
+        "# @type=int\nPORT=\n# @type=int\nWEB=\n# @type=url\nLINK=\n# @type=int\nSPARE=\n# @type=int\nOUTER=\n# @type=int\nPLAIN=\n# @type=int\nLOST=\nHOST=\n",
+        &"PORT=3000\nHOST=\"shop.test\"\nWEB=${PORT}\nLINK=\"http://${HOST}:$PORT/x\"\nSPARE=@RASP_TEST_UNSET:-4000}\nOUTER=${RASP_TEST_PORT}\nPLAIN='${PORT}'\nLOST=${RASP_TEST_UNSET}\n"
+            .replace('@', "${"),
+    );
+    assert_eq!(
+        found,
+        ["7 PLAIN must be an integer", "8 LOST must be an integer"]
+    );
+}

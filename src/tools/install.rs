@@ -679,7 +679,7 @@ pub(super) fn has_no_room(error: &anyhow::Error) -> bool {
 pub(super) fn spare_dir(create: bool) -> Option<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
     let user = nix::unistd::geteuid().as_raw();
-    let dir = std::env::temp_dir().join(format!("rasp-tools-{user}"));
+    let dir = tempfile::env::temp_dir().join(format!("rasp-tools-{user}"));
     if create {
         drop(std::fs::DirBuilder::new().mode(0o700).create(&dir));
     }
@@ -689,7 +689,7 @@ pub(super) fn spare_dir(create: bool) -> Option<PathBuf> {
 
 #[cfg(not(unix))]
 pub(super) fn spare_dir(create: bool) -> Option<PathBuf> {
-    let dir = std::env::temp_dir().join("rasp-tools");
+    let dir = tempfile::env::temp_dir().join("rasp-tools");
     if create {
         std::fs::create_dir_all(&dir).ok()?;
     }

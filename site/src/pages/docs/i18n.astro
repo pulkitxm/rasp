@@ -488,7 +488,8 @@ const S = {
     prefix counts as used. A conditional such as{" "}
     <code>t(open ? "a" : "b")</code> uses both keys. Unused keys are only
     reported once at least one key in code resolves, so a project rasp cannot
-    read does not flood you with warnings. Add your own wrappers to{" "}
+    read does not flood you with warnings. Undefined keys are not reported in
+    tests, specs and stories, which often use made-up keys. Add your own wrappers to{" "}
     <code>[i18n.usage] functions</code>, or pass <code>--no-usage</code> to skip
     the scan.
   </p>
@@ -506,7 +507,8 @@ const S = {
     </dt>
     <dd>
       The source locale. Default: detected as described above, then{" "}
-      <code>en</code>.
+      <code>en</code>. A locale that no file has is an error, here and in{" "}
+      <code>locales</code>.
     </dd>
     <dt>
       <code>locales</code>
@@ -520,7 +522,9 @@ const S = {
     </dt>
     <dd>
       Replace discovery with your own file templates. <code>{"{locale}"}</code>{" "}
-      and <code>{"{namespace}"}</code> mark the parts that vary.
+      and <code>{"{namespace}"}</code> mark the parts that vary. Before the
+      first locale file exists, templates that match nothing are a warning. When
+      rasp finds locale files in another place, they are an error.
     </dd>
     <dt>
       <code>exclude</code>
@@ -532,7 +536,7 @@ const S = {
       <code>key-separator</code>
     </dt>
     <dd>
-      How nested keys are joined. Default: <code>.</code>.
+      How nested keys are joined. It may not be empty. Default: <code>.</code>.
     </dd>
     <dt>
       <code>allow-untranslated</code>
@@ -602,8 +606,9 @@ const S = {
       <code>function</code>
     </dt>
     <dd>
-      The function written into JSX. Default: <code>t</code>.{" "}
-      <code>--function</code> wins.
+      The function written into JSX, such as <code>$t</code> or{" "}
+      <code>i18n.t</code>. Default: <code>t</code>. <code>--function</code>{" "}
+      wins.
     </dd>
     <dt>
       <code>attributes</code>
@@ -665,7 +670,10 @@ const S = {
     <dd>
       A file of more terms. A <code>.json</code> file maps terms to notes. Any
       other file has one <code>term = note</code> per line (<code>:</code> or a
-      tab also work), and lines starting with <code>#</code> are skipped.
+      tab also work), and lines starting with <code>#</code> are skipped. The
+      agent gets its text, so the file must be in the project: a path that leads
+      out of it, also through a symbolic link, ends the run with exit code
+      <code>2</code>.
     </dd>
     <dt>
       <code>instructions</code>

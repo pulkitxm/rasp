@@ -31,8 +31,10 @@ pub use gems::{GemSource, GemVersion, LockedGem, Lockfile};
 pub use registry::cop_names;
 pub use standard::is_standard;
 pub use store::ConfigStore;
+pub(crate) use value::inspect_sym;
 pub use value::{Map, Regexp, Value};
 
+use crate::cops::rspec::language::Language;
 use crate::cops::{Cops, is_built_in};
 use crate::directive::Registry;
 
@@ -97,6 +99,7 @@ pub struct Options {
     pub safe: bool,
     pub preview: Option<bool>,
     pub beside_files: bool,
+    pub files_from: Option<PathBuf>,
 }
 
 fn join_url(base: &str, url: &str) -> String {
@@ -198,6 +201,10 @@ impl CopConfig {
         self.get(key).map(Value::strings).unwrap_or_default()
     }
 
+    pub fn includes(&self, key: &str, text: &str) -> bool {
+        self.get(key).is_some_and(|value| value.includes(text))
+    }
+
     pub fn map(&self, key: &str) -> Option<&Map> {
         self.get(key)?.as_map()
     }
@@ -246,6 +253,7 @@ pub struct Config {
     all_cops: Map,
     path: Option<String>,
     cwd: String,
+    files_from: String,
     has_gemfile: bool,
     base_dir: String,
     options: Options,
@@ -254,6 +262,7 @@ pub struct Config {
     files: Files,
     target_ruby: TargetRuby,
     gems: OnceLock<Option<Lockfile>>,
+    rspec_language: OnceLock<Language>,
     warnings: Vec<String>,
     unsupported: Vec<Unsupported>,
     extensions: Vec<String>,
@@ -297,6 +306,11 @@ impl Config {
             all_cops: all_cops.0,
             map,
             path,
+            files_from: context
+                .options
+                .files_from
+                .as_deref()
+                .map_or_else(|| context.cwd.clone(), slashes),
             cwd: context.cwd.clone(),
             has_gemfile: context.gemfile().is_some(),
             base_dir,
@@ -305,6 +319,7 @@ impl Config {
             unlisted: CopConfig(Map::from([("Enabled".to_owned(), enabled)])),
             target_ruby,
             gems: OnceLock::new(),
+            rspec_language: OnceLock::new(),
             warnings,
             unsupported,
             registry: Cops::with_extensions(&extensions),
@@ -648,7 +663,7 @@ impl Config {
     pub fn gem_versions_in_target(&self) -> Option<&Lockfile> {
         self.gems
             .get_or_init(|| {
-                let text = std::fs::read_to_string(lockfile_path(&self.base_dir)?).ok()?;
+                let text = rasp_write::own_utf8(Path::new(&lockfile_path(&self.base_dir)?))?;
                 let local = |gems: &Lockfile| gems.values().any(LockedGem::is_local);
                 let gems = gems::parse_lockfile(&text);
                 Some(
@@ -657,6 +672,10 @@ impl Config {
                 )
             })
             .as_ref()
+    }
+
+    pub(crate) fn rspec_language(&self) -> &Language {
+        self.rspec_language.get_or_init(|| Language::new(self))
     }
 
     pub fn path_sourced_gems_in_target(&self) -> Option<Vec<&str>> {
@@ -676,12 +695,16 @@ impl Config {
         target_ruby::smart_path(path, &self.cwd)
     }
 
+    pub(crate) fn absolute(&self, path: &Path) -> String {
+        expand(&slashes(path), &self.files_from)
+    }
+
     pub fn path_relative_to_config(&self, path: &Path) -> String {
-        relative(&slashes(path), &self.base_dir, &self.cwd)
+        relative(&self.absolute(path), &self.base_dir, &self.cwd)
     }
 
     pub fn file_excluded(&self, path: &Path) -> bool {
-        let path = expand(&slashes(path), &self.cwd);
+        let path = self.absolute(path);
         let exclude = self.files.exclude.as_ref();
         exclude.is_some_and(|patterns| patterns.matches_each(&path, &path, &self.cwd))
     }
@@ -691,7 +714,7 @@ impl Config {
     }
 
     pub fn hidden_file_to_include(&self, path: &Path) -> bool {
-        let absolute = expand(&slashes(path), &self.cwd);
+        let absolute = self.absolute(path);
         absolute.contains("/.")
             && self.files.include.as_ref().is_some_and(|patterns| {
                 let relative = self.path_relative_to_config(path);
@@ -721,7 +744,7 @@ impl Config {
         if hidden && !patterns.may_match_hidden() {
             return false;
         }
-        let absolute = expand(&slashes(path), &self.cwd);
+        let absolute = self.absolute(path);
         patterns.matches_some(&relative, &absolute, &self.cwd, relevant)
     }
 
@@ -735,7 +758,7 @@ impl Config {
         if files.include.is_none() && files.exclude.is_none() {
             return true;
         }
-        let file = expand(&slashes(path), &self.cwd);
+        let file = self.absolute(path);
         let relative = relative(&file, &self.base_dir, &self.cwd);
         let included = files.include.as_ref().is_none_or(|patterns| {
             patterns.matches(&relative, &self.cwd)

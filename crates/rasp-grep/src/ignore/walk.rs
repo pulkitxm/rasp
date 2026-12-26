@@ -399,11 +399,26 @@ pub struct WalkBuilder {
     min_depth: Option<usize>,
     max_filesize: Option<u64>,
     follow_links: bool,
+    follow_links_to_parents: bool,
     same_file_system: bool,
     sorter: Option<Sorter>,
     threads: usize,
     skip: Option<Arc<Handle>>,
+    filter: Option<Filter>,
     global_gitignores_relative_to: OnceLock<Result<PathBuf, Arc<std::io::Error>>>,
+}
+
+pub(super) const MOST_OPEN: usize = 10;
+
+#[derive(Clone)]
+struct Filter(Arc<ChooseEntry>);
+
+type ChooseEntry = dyn Fn(&DirEntry) -> bool + Send + Sync;
+
+impl Filter {
+    fn leaves_out(filter: Option<&Self>, entry: &DirEntry) -> bool {
+        filter.is_some_and(|Filter(is_wanted)| !is_wanted(entry))
+    }
 }
 
 #[derive(Clone)]
@@ -420,6 +435,7 @@ impl std::fmt::Debug for WalkBuilder {
             .field("min_depth", &self.min_depth)
             .field("max_filesize", &self.max_filesize)
             .field("follow_links", &self.follow_links)
+            .field("follow_links_to_parents", &self.follow_links_to_parents)
             .field("same_file_system", &self.same_file_system)
             .field("sorter", &"<...>")
             .field("threads", &self.threads)
@@ -446,10 +462,12 @@ impl WalkBuilder {
             min_depth: None,
             max_filesize: None,
             follow_links: false,
+            follow_links_to_parents: false,
             same_file_system: false,
             sorter: None,
             threads: 0,
             skip: None,
+            filter: None,
             global_gitignores_relative_to: OnceLock::new(),
         }
     }
@@ -463,6 +481,10 @@ impl WalkBuilder {
     }
 
     pub fn build(&self) -> Walk {
+        self.build_with(MOST_OPEN)
+    }
+
+    pub(super) fn build_with(&self, most_open: usize) -> Walk {
         let follow_links = self.follow_links;
         let max_depth = self.max_depth;
         let min_depth = self.min_depth;
@@ -474,7 +496,7 @@ impl WalkBuilder {
                 if p == Path::new("-") {
                     (p.to_path_buf(), None)
                 } else {
-                    let mut wd = WalkDir::new(p);
+                    let mut wd = WalkDir::new(p).max_open(most_open);
                     wd = wd.follow_links(follow_links || p.is_file());
                     wd = wd.same_file_system(self.same_file_system);
                     if let Some(max_depth) = max_depth {
@@ -501,6 +523,7 @@ impl WalkBuilder {
             max_depth: self.max_depth,
             max_filesize: self.max_filesize,
             skip: self.skip.clone(),
+            filter: self.filter.clone(),
         }
     }
 
@@ -513,9 +536,11 @@ impl WalkBuilder {
             min_depth: self.min_depth,
             max_filesize: self.max_filesize,
             follow_links: self.follow_links,
+            follow_links_to_parents: self.follow_links_to_parents,
             same_file_system: self.same_file_system,
             threads: self.threads,
             skip: self.skip.clone(),
+            filter: self.filter.clone(),
         }
     }
 
@@ -543,6 +568,11 @@ impl WalkBuilder {
     pub fn follow_links(&mut self, yes: bool) -> &mut WalkBuilder {
         self.follow_links = yes;
         self.ig_builder.follow_links(yes);
+        self
+    }
+
+    pub fn follow_links_to_parents(&mut self, yes: bool) -> &mut WalkBuilder {
+        self.follow_links_to_parents = yes;
         self
     }
 
@@ -659,6 +689,14 @@ impl WalkBuilder {
         self
     }
 
+    pub fn filter_entry(
+        &mut self,
+        is_wanted: impl Fn(&DirEntry) -> bool + Send + Sync + 'static,
+    ) -> &mut WalkBuilder {
+        self.filter = Some(Filter(Arc::new(is_wanted)));
+        self
+    }
+
     pub fn skip_stdout(&mut self, yes: bool) -> &mut WalkBuilder {
         if yes {
             self.skip = stdout_handle().map(Arc::new);
@@ -697,7 +735,7 @@ impl WalkBuilder {
         result.as_ref().ok().map(|path| &**path)
     }
 
-    fn build_ignore(&self) -> Ignore {
+    pub(super) fn build_ignore(&self) -> Ignore {
         self.get_or_set_current_dir()
             .map(|cwd| self.ig_builder.build_with_cwd(Some(cwd.to_path_buf())))
             .unwrap_or_else(|| self.ig_builder.build())
@@ -712,6 +750,7 @@ pub struct Walk {
     max_depth: Option<usize>,
     max_filesize: Option<u64>,
     skip: Option<Arc<Handle>>,
+    filter: Option<Filter>,
 }
 
 impl Walk {
@@ -737,7 +776,7 @@ impl Walk {
         {
             return Ok(true);
         }
-        Ok(false)
+        Ok(Filter::leaves_out(self.filter.as_ref(), ent))
     }
 }
 
@@ -943,9 +982,11 @@ pub struct WalkParallel {
     max_depth: Option<usize>,
     min_depth: Option<usize>,
     follow_links: bool,
+    follow_links_to_parents: bool,
     same_file_system: bool,
     threads: usize,
     skip: Option<Arc<Handle>>,
+    filter: Option<Filter>,
 }
 
 impl WalkParallel {
@@ -1011,7 +1052,9 @@ impl WalkParallel {
                 min_depth: self.min_depth,
                 max_filesize: self.max_filesize,
                 follow_links: self.follow_links,
+                follow_links_to_parents: self.follow_links_to_parents,
                 skip: self.skip.clone(),
+                filter: self.filter.clone(),
             })
             .rev()
             .collect();
@@ -1232,7 +1275,9 @@ struct Worker<'s> {
     min_depth: Option<usize>,
     max_filesize: Option<u64>,
     follow_links: bool,
+    follow_links_to_parents: bool,
     skip: Option<Arc<Handle>>,
+    filter: Option<Filter>,
 }
 
 impl<'s> Worker<'s> {
@@ -1386,7 +1431,8 @@ impl<'s> Worker<'s> {
                 }
             };
             if dent.is_dir()
-                && let Err(err) = check_symlink_loop(ig, dent.path(), depth)
+                && let Err(err) =
+                    check_symlink_loop(ig, dent.path(), depth, self.follow_links_to_parents)
             {
                 return self.visitor.visit(Err(err));
             }
@@ -1406,7 +1452,7 @@ impl<'s> Worker<'s> {
         let should_skip_filesize = self.max_filesize.is_some_and(|max_filesize| {
             !dent.is_dir() && skip_filesize(max_filesize, dent.path(), &dent.metadata().ok())
         });
-        if !should_skip_filesize {
+        if !should_skip_filesize && !Filter::leaves_out(self.filter.as_ref(), &dent) {
             self.send(Work {
                 dent,
                 ignore: ig.clone(),
@@ -1480,13 +1526,17 @@ fn check_symlink_loop(
     ig_parent: &Ignore,
     child_path: &Path,
     child_depth: usize,
+    follow_links_to_parents: bool,
 ) -> Result<(), Error> {
     let hchild = Handle::from_path(child_path).map_err(|err| {
         Error::from(err)
             .with_path(child_path)
             .with_depth(child_depth)
     })?;
-    for ig in ig_parent.parents().take_while(|ig| !ig.is_root()) {
+    for ig in ig_parent
+        .parents()
+        .take_while(|ig| !ig.is_root() && !(follow_links_to_parents && ig.is_absolute_parent()))
+    {
         let h = Handle::from_path(ig.path()).map_err(|err| {
             Error::from(err)
                 .with_path(child_path)
@@ -1721,6 +1771,20 @@ mod tests {
         assert_eq!(got, mkpaths(expected), "single threaded");
         let got = walk_collect_parallel(prefix, builder);
         assert_eq!(got, mkpaths(expected), "parallel");
+    }
+
+    #[test]
+    fn filter() {
+        let td = tmpdir();
+        mkdirp(td.path().join("a/b/c"));
+        mkdirp(td.path().join("x/y"));
+        wfile(td.path().join("a/b/foo"), "");
+        wfile(td.path().join("x/y/foo"), "");
+        assert_paths(
+            td.path(),
+            WalkBuilder::new(td.path()).filter_entry(|entry| entry.file_name() != "a"),
+            &["x", "x/y", "x/y/foo"],
+        );
     }
 
     #[test]

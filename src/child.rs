@@ -14,7 +14,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::confined::Confined;
+mod heavy;
 mod listen;
+pub(crate) use heavy::patience;
 
 use crate::process_tree::{ProcessTree, runs};
 #[cfg(unix)]
@@ -127,13 +129,51 @@ pub(crate) fn enter_own_session() -> Option<ExitCode> {
     Some(ExitCode::from(127))
 }
 
+const RESERVE_NOTHING: [(&str, &str); 3] = [
+    ("RASP_RESERVES_NOTHING", "1"),
+    ("MALLOC_ARENA_MAX", "1"),
+    ("MIMALLOC_ARENA_RESERVE", "0"),
+];
+
+fn reserves_nothing() -> bool {
+    std::env::var_os(RESERVE_NOTHING[0].0).is_some()
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub(crate) fn reserve_no_space() {
+    use std::os::unix::process::CommandExt as _;
+    if !rasp_write::is_short_of_space() || reserves_nothing() {
+        return;
+    }
+    let Ok(program) = std::env::current_exe() else {
+        return;
+    };
+    let mut args = std::env::args_os();
+    let mut command = Command::new(program);
+    if let Some(name) = args.next() {
+        _ = command.arg0(name);
+    }
+    drop(command.args(args).envs(RESERVE_NOTHING).exec());
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+pub(crate) const fn reserve_no_space() {}
+
+pub(crate) fn let_it_reserve_space(command: &mut Command) {
+    if reserves_nothing() {
+        for (name, _) in RESERVE_NOTHING {
+            _ = command.env_remove(name);
+        }
+    }
+}
+
 pub(crate) struct Session {
     tree: ProcessTree,
     is_own: bool,
 }
 
 #[cfg(unix)]
-static SESSIONS: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+static SESSIONS: Mutex<BTreeMap<u32, Duration>> = Mutex::new(BTreeMap::new());
 
 #[cfg(unix)]
 const TIME_TO_END: Duration = Duration::from_secs(3);
@@ -148,7 +188,7 @@ impl Session {
         let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
         let tree = ProcessTree::foreground(command)?;
         if is_own {
-            _ = sessions.insert(tree.id());
+            _ = sessions.insert(tree.id(), time_to_end());
         }
         drop(sessions);
         Ok(Self { tree, is_own })
@@ -174,7 +214,7 @@ impl Session {
             return false;
         }
         let id = self.tree.id();
-        let was_running = end_sessions(&[id]);
+        let was_running = end_sessions(&[id], time_to_end());
         _ = SESSIONS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -193,7 +233,16 @@ impl Session {
 }
 
 #[cfg(unix)]
-fn end_sessions(sessions: &[u32]) -> bool {
+fn time_to_end() -> Duration {
+    if crate::pipeline::is_inside_a_run() {
+        TIME_TO_END_INSIDE
+    } else {
+        TIME_TO_END
+    }
+}
+
+#[cfg(unix)]
+fn end_sessions(sessions: &[u32], time: Duration) -> bool {
     use nix::sys::signal::Signal::{SIGCONT, SIGKILL, SIGSTOP, SIGTERM};
     if sessions.is_empty() {
         return false;
@@ -210,11 +259,6 @@ fn end_sessions(sessions: &[u32]) -> bool {
     for signal in [SIGSTOP, SIGTERM, SIGCONT] {
         signal_all(&members, is_in, signal);
     }
-    let time = if crate::pipeline::is_inside_a_run() {
-        TIME_TO_END_INSIDE
-    } else {
-        TIME_TO_END
-    };
     let asked = Instant::now();
     while asked.elapsed() < time {
         thread::sleep(Duration::from_millis(20));
@@ -361,7 +405,7 @@ pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn beside<T: Send + 'static>(
+pub(crate) fn beside<T: Send + 'static>(
     child: &mut ProcessTree,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> std::io::Result<JoinHandle<T>> {
@@ -427,6 +471,7 @@ pub(crate) struct Limits {
     pub(crate) time: Option<Duration>,
     pub(crate) memory: Option<u64>,
     since_output: bool,
+    leaves_nothing: bool,
 }
 
 static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
@@ -633,6 +678,40 @@ pub(crate) fn run_with_input(
     read(child, cancelled)
 }
 
+pub(crate) fn run_in_own_session_unless(
+    command: Command,
+    cancelled: &AtomicBool,
+) -> std::io::Result<Option<Finished>> {
+    let own = in_own_session(&command);
+    let is_own = own.is_some();
+    let mut command = own.unwrap_or(command);
+    let Session { tree, .. } = Session::start(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+        is_own,
+    )?;
+    #[cfg(unix)]
+    let id = tree.id();
+    #[cfg(unix)]
+    if is_own {
+        _ = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, GRACE_FOR_TASKS);
+    }
+    let finished = read(tree, cancelled);
+    #[cfg(unix)]
+    {
+        _ = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+    }
+    finished
+}
+
 struct Building;
 
 impl Drop for Building {
@@ -778,6 +857,14 @@ impl Limits {
                 .then(|| Duration::from_secs(configured.timeout).saturating_mul(files)),
             memory: (configured.memory > 0).then_some(configured.memory),
             since_output: false,
+            leaves_nothing: false,
+        }
+    }
+
+    pub(crate) const fn leaves_nothing(self) -> Self {
+        Self {
+            leaves_nothing: true,
+            ..self
         }
     }
 
@@ -1077,7 +1164,7 @@ impl Drop for Leftover {
     fn drop(&mut self) {
         let mut leftovers = leftovers();
         if leftovers.remove(&self.0) {
-            drop(std::fs::remove_file(&self.0));
+            remove(&self.0);
         }
     }
 }
@@ -1089,7 +1176,13 @@ fn leftovers() -> MutexGuard<'static, BTreeSet<PathBuf>> {
 fn remove_leftovers() {
     let left = held_within(&LEFTOVERS, LONGEST_END).map(|mut left| std::mem::take(&mut *left));
     for path in left.unwrap_or_default() {
-        drop(std::fs::remove_file(path));
+        remove(&path);
+    }
+}
+
+fn remove(path: &Path) {
+    if std::fs::remove_file(path).is_err() && path.is_dir() {
+        drop(std::fs::remove_dir_all(path));
     }
 }
 
@@ -1117,6 +1210,7 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let largest = heavy::largest_ended();
     let mut child = rasp_write::once_a_program_can_start(|| {
         let starting = STARTING.pass();
         let mut running = WHOLE_PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1142,6 +1236,10 @@ pub(crate) fn whole_project(command: &mut Command) -> std::io::Result<Output> {
     _ = running.remove(&child.id());
     drop(running);
     stop_if_rasp_ends();
+    let now = heavy::largest_ended();
+    if now > largest {
+        heavy::say_if_heavy(&tool_name(Path::new(command.get_program())), now);
+    }
     output
 }
 
@@ -1357,7 +1455,7 @@ fn attempt(
     let mut spent = Busy::default();
     let waited = supervise(&mut child, limits, slot, tool, watch, &mut spent);
     let busy = spent.at_most_since(started);
-    if !matches!(waited, Ok(Ok(_))) {
+    if limits.leaves_nothing || !matches!(waited, Ok(Ok(_))) {
         child.kill();
     }
     if let Some(writer) = writer {
@@ -1900,6 +1998,7 @@ fn fits(
 }
 
 fn record(slot: u64, tool: &str, rss: u64) {
+    heavy::say_if_heavy(tool, rss);
     if let Some(running) = RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -1966,7 +2065,7 @@ pub(crate) fn random() -> u64 {
 
 fn unused_folder() -> PathBuf {
     let name = format!("rasp-{:08x}", random() >> 32_u32);
-    let usual = std::env::temp_dir();
+    let usual = tempfile::env::temp_dir();
     let short = Path::new("/tmp").join(&name);
     if cfg!(unix)
         && usual.as_os_str().len() > LONGEST_TEMPORARY
@@ -2319,9 +2418,10 @@ fn undo_before_the_stop(written: &Blocked) -> Option<MutexGuard<'static, Option<
 fn end_the_rest() {
     #[cfg(unix)]
     if let Some(sessions) = held_within(&SESSIONS, LONGEST_END) {
-        let ids: Vec<u32> = sessions.iter().copied().collect();
+        let ids: Vec<u32> = sessions.keys().copied().collect();
+        let time = sessions.values().max().copied().unwrap_or_default();
         ids.iter().copied().for_each(ask_to_end);
-        _ = end_sessions(&ids);
+        _ = end_sessions(&ids, time);
     }
     end_the_companions();
     #[cfg(target_os = "linux")]

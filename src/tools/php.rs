@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use anyhow::{Result, bail};
 use rayon::prelude::*;
@@ -12,6 +13,8 @@ use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{Corrected, Crashed, Fixed, Found, Ran, run_tool};
 use crate::diagnostic::Severity;
+use crate::fmt::LeftAlone;
+use crate::lang::Lang;
 
 pub(crate) static MAGO: Tool = Tool {
     name: "mago",
@@ -104,28 +107,44 @@ fn oldest_allowed(constraint: &str) -> Option<(u32, u32)> {
         .min()
 }
 
-fn project_php(dir: &Path) -> Option<String> {
-    dir.ancestors().find_map(|dir| {
-        let text = std::fs::read(dir.join("composer.json")).ok()?;
+fn project_php(dir: &Path) -> Result<Option<String>, LeftAlone> {
+    let mut unread = None;
+    let version = dir.ancestors().find_map(|dir| {
+        let path = dir.join("composer.json");
+        let Some(text) = rasp_write::own_file(&path) else {
+            if unread.is_none() && path.is_file() {
+                unread = Some(path);
+            }
+            return None;
+        };
         let manifest: serde_json::Value = serde_json::from_slice(&text).ok()?;
         let (major, minor) = oldest_allowed(manifest.pointer("/require/php")?.as_str()?)?;
         Some(format!("{major}.{minor}"))
+    });
+    unread.map_or(Ok(version), |path| {
+        Err(super::project_formatter::unread_config(&path))
     })
 }
 
-pub(super) fn project_version(dir: &Path, fallback: Option<&str>) -> Option<String> {
+pub(super) fn project_version(
+    dir: &Path,
+    fallback: Option<&str>,
+) -> Result<Option<String>, LeftAlone> {
     let configured = std::env::var_os("MAGO_PHP_VERSION").is_some()
-        || dir
-            .ancestors()
-            .any(|dir| CONFIG_NAMES.iter().any(|name| dir.join(name).is_file()));
+        || dir.ancestors().any(|dir| {
+            CONFIG_NAMES
+                .iter()
+                .any(|name| rasp_write::is_there(&dir.join(name)))
+        });
     if configured {
-        return None;
+        return Ok(None);
     }
-    project_php(dir).or_else(|| fallback.map(str::to_owned))
+    Ok(project_php(dir)?.or_else(|| fallback.map(str::to_owned)))
 }
 
 fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
-    project_version(dir, fallback).map_or_default(|version| {
+    let version = project_version(dir, fallback).unwrap_or_else(|_| fallback.map(str::to_owned));
+    version.map_or_default(|version| {
         vec![
             format!("--php-version={version}"),
             "--allow-unsupported-php-version".to_owned(),
@@ -133,11 +152,19 @@ fn version_args(dir: &Path, fallback: Option<&str>) -> Vec<String> {
     })
 }
 
-fn workspace(root: &Path, file: &Path) -> PathBuf {
-    file.ancestors()
-        .skip(1)
-        .take_while(|dir| dir.starts_with(root))
-        .find(|dir| dir.join("mago.toml").is_file() || dir.join("composer.json").is_file())
+fn workspace(root: &Path, folder: &Path) -> PathBuf {
+    let nearest = |names: &[&str]| {
+        folder
+            .ancestors()
+            .take_while(|dir| dir.starts_with(root))
+            .find(|dir| {
+                names
+                    .iter()
+                    .any(|name| rasp_write::is_there(&dir.join(name)))
+            })
+    };
+    nearest(&CONFIG_NAMES)
+        .or_else(|| nearest(&["composer.json"]))
         .unwrap_or(root)
         .to_path_buf()
 }
@@ -204,11 +231,13 @@ struct Position {
 
 fn grouped(root: &Path, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
     let mut groups: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    let mut workspaces: HashMap<&Path, PathBuf> = HashMap::new();
     for file in files {
-        groups
-            .entry(workspace(root, file))
-            .or_default()
-            .push(file.clone());
+        let folder = file.parent().unwrap_or(root);
+        let dir = workspaces
+            .entry(folder)
+            .or_insert_with(|| workspace(root, folder));
+        groups.entry(dir.clone()).or_default().push(file.clone());
     }
     groups
 }
@@ -261,6 +290,38 @@ fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
         .collect())
 }
 
+fn run_mago(
+    mut args: Vec<String>,
+    names: &[String],
+    dir: &Path,
+    limits: crate::child::Limits,
+) -> Result<Output> {
+    args.extend(names.iter().map(|name| super::argument(name)));
+    if dir.to_str().is_some() {
+        return run_tool(&MAGO, &args, None, Some(dir), limits);
+    }
+    let copy = crate::child::private_temp_folder()?;
+    let copied = std::fs::canonicalize(copy.path())?;
+    for name in names
+        .iter()
+        .map(String::as_str)
+        .chain(CONFIG_NAMES)
+        .chain(["composer.json"])
+    {
+        let source = dir.join(name);
+        if source.is_file() {
+            let target = copied.join(name);
+            std::fs::create_dir_all(target.parent().unwrap_or(&copied))?;
+            _ = std::fs::copy(source, target)?;
+        }
+    }
+    let mut output = run_tool(&MAGO, &args, None, Some(&copied), limits)?;
+    output.stdout = String::from_utf8_lossy(&output.stdout)
+        .replace(&format!("{}/", copied.display()), "")
+        .into_bytes();
+    Ok(output)
+}
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     let mut fixed = Fixed::default();
     for (dir, files) in grouped(root, files) {
@@ -273,9 +334,21 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
 
 type Texts = BTreeMap<PathBuf, (PathBuf, Vec<u8>)>;
 
+fn reads_short_arrays(dir: &Path) -> bool {
+    project_version(dir, None).is_ok_and(|version| {
+        version
+            .and_then(|version| oldest_allowed(&version))
+            .is_none_or(|version| version >= (5, 4))
+    })
+}
+
 fn fix_group(root: &Path, dir: &Path, files: &[PathBuf], fixed: &mut Fixed) -> Result<()> {
-    let version = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
-    let rules = fixed_rules(dir, &version)?;
+    let place = std::path::absolute(dir)?;
+    let version = version_args(&place, Some(OLDEST_PHP));
+    let mut rules = fixed_rules(dir, &version)?;
+    if !reads_short_arrays(&place) {
+        rules.retain(|rule| rule != "array-style");
+    }
     if rules.is_empty() {
         return Ok(());
     }
@@ -305,27 +378,26 @@ fn fix_files(
         "--only".to_owned(),
         rules.join(","),
     ]);
-    args.extend(
-        files
-            .iter()
-            .map(|file| super::argument(&crate::engine::relative(dir, file))),
-    );
+    let names: Vec<String> = files
+        .iter()
+        .map(|file| crate::engine::relative(dir, file))
+        .collect();
     let texts: Texts = files
         .iter()
         .filter_map(|file| {
-            let text = std::fs::read(file).ok()?;
+            let text = rasp_write::own_file(file)?;
             Some((std::fs::canonicalize(file).ok()?, (file.clone(), text)))
         })
         .collect();
     let limits = crate::child::Limits::per_file(files.len());
-    let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+    let output = run_mago(args, &names, dir, limits)?;
     if output.status.success() && output.stdout.trim_ascii().is_empty() {
         return Ok(());
     }
     let Ok(offered) = serde_json::from_slice(&output.stdout) else {
         bail!("mago lint failed: {}", super::reason(&output));
     };
-    let offers = corrected(offered, texts);
+    let offers = corrected(dir, offered, texts);
     let broken = unparsed(&offers)?;
     let mut sound = Vec::with_capacity(offers.len());
     for (index, fix) in offers.into_iter().enumerate() {
@@ -404,7 +476,7 @@ const fn collide(one: &std::ops::Range<usize>, other: &std::ops::Range<usize>) -
     overlap || same_place
 }
 
-fn accept(chosen: &mut Vec<Edit>, text: &[u8], offered: Vec<Edit>) {
+fn accept((problems, chosen): &mut (usize, Vec<Edit>), text: &[u8], offered: Vec<Edit>) {
     let free = |(index, edit): (usize, &Edit)| {
         edit.safety == "safe"
             && text.get(edit.range.clone()).is_some()
@@ -413,26 +485,74 @@ fn accept(chosen: &mut Vec<Edit>, text: &[u8], offered: Vec<Edit>) {
                 .chain(offered.iter().take(index))
                 .any(|other| collide(&edit.range, &other.range))
     };
-    if offered.iter().enumerate().all(free) {
+    if !offered.is_empty() && offered.iter().enumerate().all(free) {
+        *problems += 1;
         chosen.extend(offered);
     }
 }
 
-fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
+fn holds_comment(code: &[u8]) -> bool {
+    let code = format!("<?php {}", String::from_utf8_lossy(code));
+    crate::quoting::lex(&code, Lang::Php).is_some_and(|lexed| !lexed.comments.is_empty())
+}
+
+fn starts_a_statement(before: &[u8]) -> bool {
+    let line = before.rsplit(|byte| *byte == b'\n').next();
+    (matches!(before, [.., b';' | b'{' | b'}' | b':']) || before.ends_with(b"<?php"))
+        && !line.is_some_and(holds_comment)
+}
+
+fn has_visibility(before: &[u8], after: &[u8]) -> bool {
+    let is_visibility = |word: Option<&[u8]>| {
+        let word = word.unwrap_or_default().to_ascii_lowercase();
+        matches!(&*word, b"public" | b"protected" | b"private")
+    };
+    let ends_word = |byte: &u8| !byte.is_ascii_alphanumeric() && *byte != b'_';
+    is_visibility(before.rsplit(ends_word).next()) || is_visibility(after.split(ends_word).next())
+}
+
+fn keeps_the_rest(rule: &str, path: &Path, text: &[u8], edit: &Edit) -> bool {
+    let (Some(before), Some(removed), Some(after)) = (
+        text.get(..edit.range.start),
+        text.get(edit.range.clone()),
+        text.get(edit.range.end..),
+    ) else {
+        return false;
+    };
+    let is_sound = match rule {
+        "no-self-assignment" => starts_a_statement(before.trim_ascii_end()),
+        "no-redundant-readonly" => {
+            has_visibility(before.trim_ascii_end(), after.trim_ascii_start())
+        }
+        "no-redundant-use" => !path.to_string_lossy().ends_with(".blade.php"),
+        _ => true,
+    };
+    is_sound && (!holds_comment(removed) || holds_comment(&edit.new_text))
+}
+
+fn corrected(dir: &Path, offered: Offered, texts: Texts) -> Vec<Corrected> {
     let unparsed: BTreeSet<PathBuf> = offered
         .issues
         .iter()
         .filter(|issue| UNREADABLE.contains(&issue.code.as_str()))
         .flat_map(|issue| &issue.annotations)
-        .filter_map(|found| std::fs::canonicalize(&found.span.file_id.path).ok())
+        .filter_map(|found| std::fs::canonicalize(dir.join(&found.span.file_id.path)).ok())
         .collect();
-    let mut chosen: HashMap<PathBuf, Vec<Edit>> = HashMap::new();
-    for (source, edits) in offered.issues.into_iter().flat_map(|issue| issue.edits) {
-        let Ok(path) = std::fs::canonicalize(&source.path) else {
+    let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
+    let edits = offered.issues.into_iter().flat_map(|issue| {
+        let code = issue.code;
+        let named = move |(source, edits)| (code.clone(), source, edits);
+        issue.edits.into_iter().map(named)
+    });
+    for (code, source, edits) in edits {
+        let Ok(path) = std::fs::canonicalize(dir.join(&source.path)) else {
             continue;
         };
         if let Some((_, text)) = texts.get(&path).filter(|_| !unparsed.contains(&path))
             && text.len() == source.size
+            && edits
+                .iter()
+                .all(|edit| keeps_the_rest(&code, &path, text, edit))
         {
             accept(chosen.entry(path).or_default(), text, edits);
         }
@@ -440,7 +560,7 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
     texts
         .into_iter()
         .filter_map(|(found, (path, before))| {
-            let mut edits = chosen.remove(&found)?;
+            let (problems, mut edits) = chosen.remove(&found)?;
             edits.sort_by_key(|edit| std::cmp::Reverse((edit.range.start, edit.range.end)));
             let mut after = before.clone();
             for edit in edits {
@@ -450,18 +570,20 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
                 path,
                 before,
                 after,
+                problems,
             })
         })
         .collect()
 }
 
-pub(super) const fn is_wide(bytes: &[u8]) -> bool {
+const fn is_wide(bytes: &[u8]) -> bool {
     matches!(bytes, [0xff, 0xfe, ..] | [0xfe, 0xff, ..])
 }
 
 fn starts_wide(path: &Path) -> bool {
     let mut mark = [0; 2];
-    std::fs::File::open(path).is_ok_and(|mut file| file.read_exact(&mut mark).is_ok())
+    rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
+        .is_ok_and(|mut file| file.read_exact(&mut mark).is_ok())
         && is_wide(&mark)
 }
 
@@ -505,9 +627,8 @@ fn lint_folder(root: &Path, dir: &Path, files: &[PathBuf]) -> Result<Linted> {
 fn check(root: &Path, dir: &Path, version: &[String], names: &[String]) -> Result<Vec<Found>> {
     let mut args = version.to_vec();
     args.extend(["lint", "--reporting-format", "json"].map(str::to_owned));
-    args.extend(names.iter().map(|name| super::argument(name)));
     let limits = crate::child::Limits::per_batch(names.len());
-    let output = run_tool(&MAGO, &args, None, Some(dir), limits)?;
+    let output = run_mago(args, names, dir, limits)?;
     if output.status.code().is_none() {
         return Err(Crashed(super::reason(&output)).into());
     }
@@ -569,9 +690,9 @@ mod tests {
     #[test]
     fn a_fix_is_taken_whole_or_not_at_all() {
         let text = b"a \xe9 texts";
-        let mut chosen = Vec::new();
+        let mut chosen = (0, Vec::new());
         accept(&mut chosen, text, vec![fix(0, 1), fix(5, 7)]);
-        assert_eq!(chosen.len(), 2);
+        assert_eq!((chosen.0, chosen.1.len()), (1, 2));
         for refused in [
             vec![fix(8, 9), fix(6, 8)],
             vec![Edit {
@@ -582,12 +703,12 @@ mod tests {
             vec![fix(8, 9), fix(8, 9)],
         ] {
             accept(&mut chosen, text, refused);
-            assert_eq!(chosen.len(), 2);
+            assert_eq!((chosen.0, chosen.1.len()), (1, 2));
         }
         accept(&mut chosen, text, vec![fix(1, 1), fix(7, 8)]);
-        assert_eq!(chosen.len(), 4);
+        assert_eq!((chosen.0, chosen.1.len()), (2, 4));
         accept(&mut chosen, text, vec![fix(1, 1)]);
-        assert_eq!(chosen.len(), 4);
+        assert_eq!((chosen.0, chosen.1.len()), (2, 4));
     }
 
     #[test]

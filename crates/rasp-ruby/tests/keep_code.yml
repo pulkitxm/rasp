@@ -1,5 +1,8 @@
 plugins:
+  - rubocop-minitest
   - rubocop-performance
+  - rubocop-rspec
+  - rubocop-sorbet
   - standard-custom
 
 AllCops:
@@ -17,4 +20,14 @@ Performance/IoReadlines:
   Enabled: true
 
 Standard/BlockSingleLineBraces:
+  Enabled: true
+
+Layout/SingleLineBlockChain:
+  Enabled: true
+
+Style/ConditionalAssignment:
+  EnforcedStyle: assign_inside_condition
+  IncludeTernaryExpressions: true
+
+Style/ClassMethodsDefinitions:
   Enabled: true

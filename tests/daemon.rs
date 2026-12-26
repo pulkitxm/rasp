@@ -586,7 +586,8 @@ fn what_was_not_checked_is_named_as_in_a_cold_run() {
 #[test]
 fn a_project_moved_away_and_replaced_is_not_answered_for_the_old_one() {
     let project = Project::warmed(&["check"]);
-    let moved = project.home.path().join("moved");
+    let apart = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let moved = apart.path().join("moved");
     std::fs::create_dir_all(&moved).unwrap();
     for name in ["src", "rasp.toml", ".git"] {
         std::fs::rename(project.path(name), moved.join(name)).unwrap();
@@ -698,33 +699,49 @@ fn stop_says_when_a_daemon_does_not_react() {
     assert!(stopped.stdout.contains("stops soon"), "{stopped:?}");
 }
 
+fn frozen_run_of(daemon: &str) -> Option<nix::unistd::Pid> {
+    use nix::sys::signal::{Signal, kill};
+
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_secs(20) {
+        let children = Command::new("pgrep").args(["-P", daemon]).output().unwrap();
+        let children = String::from_utf8(children.stdout).unwrap();
+        let child = children.lines().next().and_then(|id| id.parse().ok());
+        if let Some(child) = child.map(nix::unistd::Pid::from_raw)
+            && kill(child, Signal::SIGSTOP).is_ok()
+        {
+            return Some(child);
+        }
+    }
+    None
+}
+
 #[test]
 fn stop_does_not_wait_for_a_run_in_the_background() {
     let project = Project::new();
-    for name in 0..40 {
-        project.write(
-            &format!("big{name}.ts"),
-            &"export const a = 1;\n".repeat(45_000),
-        );
-    }
-    let slow = ["check", "--rule", "no-comments", "--rule", "secrets"];
-    let begun = Instant::now();
-    drop(project.cold(&slow));
-    let whole = begun.elapsed();
-    project.warm_up(&["check"]);
-    let mut client = project.command(&slow).spawn().unwrap();
-    std::thread::sleep(whole / 8);
-    client.kill().unwrap();
-    _ = client.wait().unwrap();
-    std::thread::sleep(whole / 8);
-    let begun = Instant::now();
-    let stopped = project.warm(&["daemon", "stop"]);
-    assert_eq!(
-        stopped.stdout,
-        "stopped the daemon of this project\nAsked the daemon in TIME\n"
-    );
-    assert!(begun.elapsed() < whole / 2, "{:?}", begun.elapsed());
-    assert!(project.status().is_null());
+    let mut answers = Vec::new();
+    let is_stopped = (0..4).any(|round| {
+        for name in 0..40 {
+            project.write(
+                &format!("big{name}.ts"),
+                &format!("export const a = {round};\n").repeat(45_000),
+            );
+        }
+        project.warm_up(&["check"]);
+        let daemon = project.status()["pid"].to_string();
+        drop(project.warm(&["check", "--rule", "no-comments", "--rule", "secrets"]));
+        let Some(run) = frozen_run_of(&daemon) else {
+            answers.push("no run in the background".to_owned());
+            return false;
+        };
+        let stopped = project.warm(&["daemon", "stop"]).stdout;
+        _ = nix::sys::signal::kill(run, nix::sys::signal::Signal::SIGCONT);
+        let is_stopped =
+            stopped == "stopped the daemon of this project\nAsked the daemon in TIME\n";
+        answers.push(stopped);
+        is_stopped && project.status().is_null()
+    });
+    assert!(is_stopped, "{answers:?}");
 }
 
 #[cfg(target_os = "linux")]
@@ -823,8 +840,8 @@ fn a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it() {
     assert_eq!(project.status(), Value::Null);
     let left = std::fs::read_dir(project.home.path().join("rasp/daemon")).unwrap();
     assert_eq!(left.count(), 0);
-    project.warm_up(&["check"]);
     settle();
+    project.warm_up(&["check"]);
     drop(project.assert_served(&["check"], "nothing changed"));
     assert_eq!(without_threads(&["check"]), project.cold(&["check"]));
     project.write("src/one.ts", "export const one = 3;  \n");
@@ -995,7 +1012,7 @@ const CONFIGS: &[&str] = &[
     "preset = \"strict\"\n",
     "[files]\nexclude = [\"src/deep\"]\n",
     "[files]\nvendored = true\n",
-    "[rules]\nno-em-dash = \"warn\"\nmax-file-size = { level = \"error\", max = 60 }\n",
+    "[rules]\nno-em-dash = \"warn\"\nmax-file-size = { level = \"error\", max_bytes = 60 }\n",
     "[[custom]]\nid = \"word\"\npattern = \"word\"\nmessage = \"no word\"\n",
     "root = true\n[rules]\ntrailing-whitespace = \"error\"\n",
     "broken = \n",

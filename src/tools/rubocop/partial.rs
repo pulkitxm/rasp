@@ -95,7 +95,7 @@ impl Partial {
     }
 
     pub(super) fn missing(&self) -> Option<Missing> {
-        let text = std::fs::read(self.dir.path().join("missing")).ok()?;
+        let text = rasp_write::read(&self.dir.path().join("missing")).ok()?;
         serde_json::from_slice(&text).ok()
     }
 }

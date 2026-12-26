@@ -30,6 +30,7 @@ mod cradle;
 mod crash;
 mod daemon;
 mod deadcode;
+mod deep_json;
 mod diagnostic;
 mod doctor;
 mod engine;
@@ -44,6 +45,9 @@ mod generate;
 mod github;
 mod glance;
 mod grammars;
+#[cfg(test)]
+#[path = "../tests/support/growth.rs"]
+mod growth;
 mod hooks;
 mod i18n;
 #[cfg(feature = "js")]
@@ -54,6 +58,7 @@ mod kept_spaces;
 mod lang;
 mod left_out;
 mod lenient_json;
+mod lint_formats;
 mod loc;
 mod lsp;
 mod markup;
@@ -68,8 +73,10 @@ mod oxlint;
 mod oxlint;
 mod pipeline;
 mod plain;
+mod preview;
 mod process_tree;
 mod progress;
+mod project_code;
 mod prose;
 #[cfg(feature = "python")]
 mod python;
@@ -92,13 +99,17 @@ mod style;
 mod survey;
 mod timings;
 mod tools;
+mod variables;
 mod watch;
 mod workspaces;
 mod write;
 mod yaml_quotes;
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+use etcetera::BaseStrategy as _;
 
 #[cfg(all(target_env = "musl", target_pointer_width = "64"))]
 #[global_allocator]
@@ -108,10 +119,42 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+#[cfg(unix)]
+fn holds_new_files(folder: &Path) -> bool {
+    use nix::unistd::{AccessFlags, access};
+    access(&folder.join("."), AccessFlags::W_OK | AccessFlags::X_OK).is_ok()
+}
+
+#[cfg(not(unix))]
+fn holds_new_files(folder: &Path) -> bool {
+    folder.is_dir()
+}
+
+fn leave_unusable_temp_folder() {
+    if holds_new_files(&std::env::temp_dir()) {
+        return;
+    }
+    let shared = ["/tmp", "/var/tmp"].map(PathBuf::from).into_iter();
+    let own = || {
+        let cache = etcetera::choose_base_strategy().ok()?.cache_dir();
+        let folder = cache.join("rasp").join("tmp");
+        std::fs::create_dir_all(&folder).ok()?;
+        Some(folder)
+    };
+    if let Some(folder) = shared
+        .filter(|folder| cfg!(unix) && holds_new_files(folder))
+        .chain(std::iter::once_with(own).flatten())
+        .find(|folder| tempfile::tempfile_in(folder).is_ok())
+    {
+        drop(tempfile::env::override_temp_dir(&folder));
+    }
+}
+
 fn main() -> ExitCode {
     if let Some(code) = child::enter_own_session() {
         return code;
     }
+    child::reserve_no_space();
     crash::watch();
     #[cfg(feature = "python")]
     ruff::listen_for_panics();
@@ -131,6 +174,7 @@ fn run() -> ExitCode {
         return ExitCode::from(2);
     }
     footer::start();
+    rasp_write::on_unread(skipped::unread_config);
     let mut args = std::env::args_os();
     let command = args.nth(1);
     if command.as_ref().is_some_and(|command| command == "grep") {
@@ -156,6 +200,7 @@ fn run() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
+    leave_unusable_temp_folder();
     let ran = cli::run();
     #[cfg(feature = "sql")]
     tools::end_sql_helpers();
@@ -179,8 +224,12 @@ fn run() -> ExitCode {
             with_unread(code, true)
         }
         Err(error) => {
+            let reason = format!("{error:#}");
+            if rasp_write::is_lack_of_space(&reason) {
+                drop(rasp_write::take_lack_of_space());
+            }
             let mut err = rasp_write::stderr().lock();
-            drop(writeln!(err, "rasp: {error:#}"));
+            drop(writeln!(err, "rasp: {}", style::visible_lines(&reason)));
             drop(err);
             with_unread(ExitCode::from(2), true)
         }
@@ -190,10 +239,14 @@ fn run() -> ExitCode {
 fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
     let code = keep::settle(&mut rasp_write::stderr().lock(), code);
     let unread = skipped::failures("rasp");
-    if unread.is_empty() && !(gate && python::has_unread()) {
+    let lack = rasp_write::take_lack_of_space();
+    if unread.is_empty() && lack.is_none() && !(gate && python::has_unread()) {
         return code;
     }
     let mut err = rasp_write::stderr().lock();
+    if let Some(lack) = &lack {
+        drop(writeln!(err, "rasp: {lack}"));
+    }
     for failure in &unread {
         drop(writeln!(
             err,
@@ -202,7 +255,8 @@ fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
             failure.message
         ));
     }
-    if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {
+    let is_answer = code == ExitCode::SUCCESS || code == ExitCode::from(1);
+    if is_answer && (gate || lack.is_some()) {
         ExitCode::from(2)
     } else {
         code

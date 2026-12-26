@@ -8,8 +8,6 @@ use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 use regex::{Captures, Regex};
 
-use super::build_scripts::text_of;
-
 const BUILT_IN: [&str; 2] = ["google_checks.xml", "sun_checks.xml"];
 
 const USUAL: &str = "config/checkstyle/checkstyle.xml";
@@ -73,7 +71,7 @@ pub(crate) fn declared(root: &Path) -> Option<Declared> {
 
 fn checkstyle_scripts(root: &Path) -> impl Iterator<Item = String> {
     gradle_files(root).into_iter().filter_map(|path| {
-        let text = rasp_write::read_to_string(&path).ok()?;
+        let text = rasp_write::own_text(&path)?;
         text.contains("heckstyle").then(|| for_all_files(&text))
     })
 }
@@ -147,7 +145,7 @@ pub(super) fn names_the_same(root: &Path, build: &Path, text: &str) -> bool {
                 .zip(second)
                 .all(|(first, second)| first.leads_to(&used) || second.leads_to(&used))
     };
-    is_used(text) || text_of(build).is_ok_and(|text| is_used(&for_all_files(&text)))
+    is_used(text) || rasp_write::own_text(build).is_some_and(|text| is_used(&for_all_files(&text)))
 }
 
 pub(super) fn missing(root: &Path) -> Option<String> {
@@ -224,8 +222,7 @@ impl Declared {
             });
         };
         properties.push(property("checkstyle.suppressions.file", suppressions));
-        let filtered = rasp_write::read_to_string(Path::new(&self.config))
-            .ok()
+        let filtered = rasp_write::own_utf8(Path::new(&self.config))
             .and_then(|text| with_suppressions(&text, suppressions));
         let Some(text) = filtered else {
             return Ok(Prepared {
@@ -298,7 +295,7 @@ struct Pom {
 }
 
 fn maven(root: &Path) -> Option<Declared> {
-    let text = text_of(&root.join("pom.xml")).ok()?;
+    let text = rasp_write::own_text(&root.join("pom.xml"))?;
     let pom = read_pom(&text)?;
     let named = |name: &str| pom.properties.get(name).cloned();
     let defaults = Locations {
@@ -500,7 +497,7 @@ fn of_a_module(root: &Path, name: &str) -> Option<PathBuf> {
     if name.is_empty() || Path::new(name).components().any(|part| !is_plain(part)) {
         return None;
     }
-    let pom = text_of(&root.join("pom.xml")).ok()?;
+    let pom = rasp_write::own_text(&root.join("pom.xml"))?;
     let mut files = MODULE.captures_iter(&pom).filter_map(|found| {
         let module = Path::new(found.get(1)?.as_str());
         let resources = module.join("src/main/resources");
@@ -527,17 +524,16 @@ fn of_the_modules(root: &Path) -> Option<Declared> {
     if !has(&["settings.gradle", "settings.gradle.kts"]) || has(&["checkstyle.xml", USUAL]) {
         return None;
     }
-    let mut modules: Vec<PathBuf> = std::fs::read_dir(root)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
+    let mut modules: Vec<PathBuf> = rasp_write::own_folder(root)
+        .iter()
+        .map(std::fs::DirEntry::path)
         .filter(|dir| dir.is_dir())
         .collect();
     modules.sort_unstable();
     let mut named = modules.iter().flat_map(|module| {
         let scripts = ["build.gradle", "build.gradle.kts"].map(|name| module.join(name));
         scripts.into_iter().filter_map(|script| {
-            let text = text_of(&script).ok()?;
+            let text = rasp_write::own_text(&script)?;
             let text = text.contains("heckstyle").then(|| for_all_files(&text))?;
             named_in_gradle(root, &text).or_else(|| named_in_gradle(module, &text))
         })
@@ -562,14 +558,11 @@ pub(super) fn gradle_files(root: &Path) -> Vec<PathBuf> {
             .map_or_default(|name| name.to_string_lossy());
         name.ends_with(".gradle") || name.ends_with(".gradle.kts")
     };
-    let mut top: Vec<PathBuf> = rasp_write::once_a_file_is_free(|| std::fs::read_dir(root))
-        .map_or_default(|entries| {
-            entries
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|path| is_script(path))
-                .collect()
-        });
+    let mut top: Vec<PathBuf> = rasp_write::own_folder(root)
+        .iter()
+        .map(std::fs::DirEntry::path)
+        .filter(|path| is_script(path))
+        .collect();
     top.sort_unstable();
     let starts: Vec<PathBuf> = GRADLE_DIRS
         .iter()
@@ -662,8 +655,8 @@ fn named_in_gradle(root: &Path, text: &str) -> Option<Declared> {
     let named = paths_in_gradle(root, text);
     let mut paths = named.into_iter().flat_map(|named| named.paths);
     let config = paths.find(|path| {
-        rasp_write::read_to_string(path)
-            .is_ok_and(|text| text.contains("<module") && text.contains("Checker"))
+        rasp_write::own_text(path)
+            .is_some_and(|text| text.contains("<module") && text.contains("Checker"))
     })?;
     Some(Declared {
         config: config.to_string_lossy().into_owned(),

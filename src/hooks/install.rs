@@ -18,18 +18,13 @@ pub(crate) fn script(hook: &str) -> String {
     let exe = std::env::current_exe()
         .ok()
         .and_then(|path| path.canonicalize().ok())
-        .map(|path| path.to_string_lossy().replace('\\', "/"))
-        .map(|path| {
-            path.strip_prefix("//?/")
-                .map_or_else(|| path.clone(), str::to_owned)
-        });
+        .map(|path| quoted(&path));
     let mut text = format!("#!/bin/sh\n{MARKER}\n");
     _ = writeln!(
         text,
         "if [ -n \"$RASP_BIN\" ]; then exec \"$RASP_BIN\" hooks run {hook} \"$@\"; fi"
     );
-    if let Some(exe) = exe {
-        let quoted = quote(&exe);
+    if let Some(quoted) = exe {
         _ = writeln!(
             text,
             "if [ -x {quoted} ]; then exec {quoted} hooks run {hook} \"$@\"; fi"
@@ -46,8 +41,34 @@ pub(crate) fn script(hook: &str) -> String {
     text
 }
 
+fn quoted(exe: &Path) -> String {
+    let Some(text) = exe.to_str() else {
+        let mut printed = String::new();
+        for byte in exe.as_os_str().as_encoded_bytes() {
+            _ = write!(printed, "\\{byte:03o}");
+        }
+        return format!("\"$(printf '{printed}')\"");
+    };
+    let text = text.replace('\\', "/");
+    quote(text.strip_prefix("//?/").unwrap_or(&text))
+}
+
 pub(crate) fn managed(path: &Path) -> bool {
     managed_text(path).is_some()
+}
+
+pub(crate) fn managed_in(root: &Path) -> Vec<String> {
+    let folder = git::toplevel(root).and_then(|top| git::hooks_dir(&top));
+    let entries = folder.and_then(|folder| Ok(std::fs::read_dir(folder)?));
+    let mut found: Vec<String> = entries.map_or_default(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .filter(|entry| managed(&entry.path()))
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect()
+    });
+    found.sort_unstable();
+    found
 }
 
 fn managed_text(path: &Path) -> Option<String> {

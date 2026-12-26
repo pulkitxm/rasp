@@ -91,6 +91,10 @@ pub fn run<'a>(node: &AstNode<'a>, ctx: &LintContext<'a>) {
     let Argument::AwaitExpression(await_expr) = argument else {
         return;
     };
+    if call_expr.arguments.len() > 1 {
+        ctx.diagnostic(expect_resolves(await_expr.span));
+        return;
+    }
     ctx.diagnostic_with_fix(expect_resolves(await_expr.span), |fixer| {
         let local = jest_expect_fn_call.local.as_ref();
         // Get the source text of the awaited expression (without the `await` keyword)

@@ -20,6 +20,8 @@ const COMPILE_ERRORS: [&str; 3] = [
 
 const CRASH: &str = "getting bulk fixes";
 
+const NO_LIBRARY: &str = "uri_does_not_exist";
+
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Deserialize)]
@@ -73,13 +75,27 @@ impl std::error::Error for Refusal {}
 struct Answer {
     message: String,
     edits: Vec<FileEdit>,
+    details: Vec<Details>,
     errors: Vec<Problem>,
+}
+
+#[derive(Deserialize)]
+struct Details {
+    path: PathBuf,
+    fixes: Vec<Applied>,
+}
+
+#[derive(Deserialize)]
+struct Applied {
+    occurrences: usize,
 }
 
 #[derive(Deserialize)]
 struct FileEdit {
     file: PathBuf,
     edits: Vec<Edit>,
+    #[serde(skip)]
+    problems: usize,
 }
 
 #[derive(Deserialize)]
@@ -186,7 +202,15 @@ impl Server {
 
     fn fixes<'a>(&mut self, included: impl Iterator<Item = &'a PathBuf>) -> Result<Vec<FileEdit>> {
         let included = serde_json::json!({ "included": included.collect::<Vec<_>>() });
-        Ok(self.ask("edit.bulkFixes", &included)?.edits)
+        let Answer {
+            mut edits, details, ..
+        } = self.ask("edit.bulkFixes", &included)?;
+        for edit in &mut edits {
+            let own = details.iter().filter(|details| details.path == edit.file);
+            let fixes = own.flat_map(|details| &details.fixes);
+            edit.problems = fixes.map(|fix| fix.occurrences).sum();
+        }
+        Ok(edits)
     }
 
     fn analyze<'a>(&mut self, roots: impl Iterator<Item = &'a PathBuf>) -> Result<()> {
@@ -232,6 +256,7 @@ impl Server {
 struct Text {
     before: String,
     now: String,
+    problems: usize,
 }
 
 impl Text {
@@ -240,7 +265,11 @@ impl Text {
             .strip_prefix(BYTE_ORDER_MARK)
             .unwrap_or(&before)
             .to_owned();
-        Self { before, now }
+        Self {
+            before,
+            now,
+            problems: 0,
+        }
     }
 
     fn has_parts(&self) -> bool {
@@ -273,7 +302,7 @@ fn whole(edits: Vec<FileEdit>, texts: &Texts, split: &mut BTreeSet<PathBuf>) -> 
     let mut left: Vec<(PathBuf, String)> = unasked
         .into_iter()
         .map(|edit| {
-            let text = std::fs::read_to_string(&edit.file).unwrap_or_default();
+            let text = rasp_write::own_text(&edit.file).unwrap_or_default();
             (edit.file, text)
         })
         .collect();
@@ -431,10 +460,16 @@ impl Job<'_> {
                 known = Some(server.errors.clone());
             }
             let mut shown = BTreeSet::new();
-            for FileEdit { file, edits } in edits {
+            for FileEdit {
+                file,
+                edits,
+                problems,
+            } in edits
+            {
                 if let Some(text) = texts.get_mut(&file) {
                     text.now = edited(&text.now, &edits)
                         .with_context(|| format!("cannot fix {}", file.display()))?;
+                    text.problems += problems;
                     _ = shown.insert(file);
                 }
             }
@@ -464,11 +499,19 @@ impl Job<'_> {
         let mut shown = changed.clone();
         while !changed.is_empty() {
             server.settle(shown.iter())?;
-            let broken = newly_broken(&server.errors, known);
+            let broken = more_errors(&server.errors, known, |_| true);
             let Some(first) = broken.first() else {
                 break;
             };
-            shown = self.guilty(changed, &broken);
+            let missing = more_errors(&server.errors, known, |code| code == NO_LIBRARY);
+            shown = self.guilty(
+                changed,
+                if missing.is_disjoint(changed) {
+                    &broken
+                } else {
+                    &missing
+                },
+            );
             for file in &shown {
                 _ = changed.remove(file);
                 if let Some(text) = texts.get_mut(file) {
@@ -514,8 +557,9 @@ impl Job<'_> {
             "--protocol=analyzer",
             "--suppress-analytics",
         ]);
-        if let Some(package) = packages.first() {
-            _ = command.current_dir(package);
+        let mut folders = packages.iter().flat_map(|package| package.ancestors());
+        if let Some(folder) = folders.find(|folder| folder.is_dir()) {
+            _ = command.current_dir(folder);
         }
         let mut users = self.members.that_use(packages);
         users.retain(|user| {
@@ -539,7 +583,7 @@ impl Job<'_> {
             .iter()
             .filter_map(|package| self.files.get(package))
             .flatten()
-            .filter_map(|file| Some((file.clone(), Text::new(std::fs::read_to_string(file).ok()?))))
+            .filter_map(|file| Some((file.clone(), Text::new(rasp_write::own_utf8(file)?))))
             .collect();
         if texts.is_empty() {
             return;
@@ -600,19 +644,24 @@ impl Job<'_> {
         }
         fixed.save(corrections.texts.into_iter().map(|(path, text)| Corrected {
             path,
+            problems: text.problems,
             after: text.after().into_bytes(),
             before: text.before.into_bytes(),
         }));
     }
 }
 
-fn newly_broken(now: &CompileErrors, known: &CompileErrors) -> BTreeSet<PathBuf> {
+fn more_errors(
+    now: &CompileErrors,
+    known: &CompileErrors,
+    is_counted: impl Fn(&str) -> bool,
+) -> BTreeSet<PathBuf> {
     now.iter()
         .filter(|(file, counts)| {
             let known = known.get(*file);
             counts.iter().any(|(code, count)| {
                 let known = known.and_then(|known| known.get(code));
-                *count > known.copied().unwrap_or(0)
+                is_counted(code) && *count > known.copied().unwrap_or(0)
             })
         })
         .map(|(file, _)| file.clone())
@@ -629,9 +678,8 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     for file in in_scope(root, files) {
         let file = dunce::simplified(&file).to_path_buf();
         let is_code = file.to_str().is_some_and(is_dart);
-        if let Some(package) = package(&file).filter(|_| is_code)
-            && !included.leaves_out(&package, &file)
-        {
+        let package = package(&file).unwrap_or_else(|| file.clone());
+        if is_code && !included.leaves_out(&package, &file) {
             packages.entry(package).or_default().push(file);
         }
     }

@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::ENGINE;
-use super::apart::{Answer, Asked, HELPER, READY, Reply, Request, Work, read_answer};
+use super::apart::{Answer, Asked, HELPER, READY, Reply, Request, Work, read_answer, why_silent};
 use super::dialect::Learned;
 use crate::child::{Limits, Question, Served, Stopped};
 
@@ -150,7 +150,10 @@ impl Helper {
                     warm: Mutex::new(BTreeSet::new()),
                 });
             }
-            Ok(Ok(_)) => NotStarted::Failed("its process gave no answer".to_owned()),
+            Ok(Ok(_)) => {
+                let why = served.end().map_or("its process was lost", why_silent);
+                return Err(NotStarted::Failed(why.to_owned()));
+            }
             Ok(Err(error)) => told(error),
             Err(stopped) => NotStarted::Hung(stopped.to_string()),
         };
@@ -247,7 +250,7 @@ fn tell_answers(replies: &mut BufReader<impl Read>, open: &Mutex<Open>) -> Optio
                 let asker = open.running.remove(&id)?;
                 open.start_the_next();
                 drop(open);
-                drop(asker.tell.send(Told::Reply(Box::new((reply, learned)))));
+                drop(asker.tell.send(Told::Reply(Box::new((reply, *learned)))));
             }
         }
     }

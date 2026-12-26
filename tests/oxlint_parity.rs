@@ -570,11 +570,26 @@ parity! {
     help_short => ["-h"];
     version => ["--version"];
     bad_flag => ["--no-such-flag"];
-    bad_format => ["--format", "nope"];
     bad_config => ["-c", "missing.json"];
     severity_without_filter => ["--report-unused-disable-directives-severity", "nope"];
     type_aware_without_tsgolint => ["--type-aware"];
     type_check_without_type_aware => ["--type-check"];
+}
+
+#[test]
+fn bad_format() {
+    let args = ["--format", "nope"];
+    let (expected_dir, actual_dir) = (project(), project());
+    let expected = run(&oxlint(), &[], &args, expected_dir.path());
+    assert_eq!(expected.status.code(), Some(1), "{expected:?}");
+    let actual = run(&rasp_bin(), &["lint"], &args, actual_dir.path());
+    assert_eq!(actual.status.code(), Some(2), "{actual:?}");
+    assert!(actual.stdout.is_empty(), "{actual:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&actual.stderr).trim_end(),
+        "rasp: `nope` is not an output format of rasp lint; use one of agent, azure, checkstyle, concise, default, full, github, gitlab, grouped, json, json-lines, junit, pylint, rdjson, sarif, stylish, unix"
+    );
+    assert_eq!(snapshot(actual_dir.path()), snapshot(expected_dir.path()));
 }
 
 #[test]

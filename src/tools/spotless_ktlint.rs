@@ -4,7 +4,6 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 use super::build_blocks::{blocks_where, without_comments, without_strings};
-use super::build_scripts::text_of;
 use super::spotless::{Settings, every_target, in_extension, plugins_in};
 
 pub(super) const OVERRIDE: &str = "editorConfigOverride";
@@ -118,9 +117,9 @@ fn defined_in(text: &str, name: &str) -> Option<String> {
 }
 
 fn defined_near(script: &Path, name: &str) -> Option<String> {
-    let mut near: Vec<_> = std::fs::read_dir(script.parent()?)
-        .ok()?
-        .filter_map(|entry| Some(entry.ok()?.path()))
+    let mut near: Vec<_> = rasp_write::own_folder(script.parent()?)
+        .iter()
+        .map(std::fs::DirEntry::path)
         .filter(|path| {
             path != script
                 && path.extension().is_some_and(|ext| {
@@ -132,7 +131,7 @@ fn defined_near(script: &Path, name: &str) -> Option<String> {
         .collect();
     near.sort();
     near.iter()
-        .find_map(|path| defined_in(&text_of(path).ok()?, name))
+        .find_map(|path| defined_in(&rasp_write::own_text(path)?, name))
 }
 
 fn overrides(

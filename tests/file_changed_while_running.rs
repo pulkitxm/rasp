@@ -4,6 +4,9 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
 
+#[path = "support/signals.rs"]
+mod signals;
+
 fn tool(directory: &Path, name: &str, script: &str) -> std::path::PathBuf {
     let path = directory.join(name);
     std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
@@ -183,6 +186,7 @@ fn a_clippy_fix_is_taken_back_when_rasp_ends_before_it_is_verified() {
 }
 
 fn end_before_a_fix_is_verified(save: &str) -> (String, String) {
+    signals::are_heard();
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
     let root = project.path().canonicalize().unwrap();
@@ -305,6 +309,7 @@ fn lint_fix_of_rust_names_a_file_saved_during_the_run_and_fixes_the_other_worksp
 
 #[test]
 fn cargo_ends_with_rasp_and_leaves_no_lockfile() {
+    signals::are_heard();
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
     let source = "pub fn one() -> i32 {\n    return 1;\n}\n";

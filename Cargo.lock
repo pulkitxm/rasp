@@ -4722,6 +4722,7 @@ name = "rasp-cfamily"
 version = "0.1.6"
 dependencies = [
  "rasp-crash",
+ "rasp-write",
  "regex",
  "rustc-hash",
  "tempfile",
@@ -4735,7 +4736,9 @@ dependencies = [
  "dunce",
  "globset",
  "indexmap",
+ "nix 0.32.0",
  "rasp-crash",
+ "rasp-write",
  "regex",
  "serde",
  "serde_json",
@@ -4871,6 +4874,7 @@ dependencies = [
  "rustix",
  "rustls",
  "rustls-native-certs",
+ "saphyr-parser",
  "schemars",
  "scraper",
  "seize",
@@ -4923,6 +4927,7 @@ name = "rasp-dart"
 version = "0.1.6"
 dependencies = [
  "dunce",
+ "rasp-write",
  "regex",
  "serde",
  "serde_json",
@@ -4978,6 +4983,7 @@ name = "rasp-infra"
 version = "0.1.6"
 dependencies = [
  "rasp-crash",
+ "rasp-write",
  "regex",
  "serde_json",
  "serde_yaml_ng",
@@ -5013,9 +5019,9 @@ version = "0.1.6"
 dependencies = [
  "bpaf",
  "fast-glob",
- "ignore",
  "oxc-schemars",
  "oxc_diagnostics",
+ "rasp-grep",
  "rasp-write",
  "rustc-hash",
  "serde",
@@ -5255,7 +5261,6 @@ version = "0.1.6"
 dependencies = [
  "bpaf",
  "cow-utils",
- "ignore",
  "memchr",
  "oxc-schemars",
  "oxc_allocator",
@@ -5267,6 +5272,7 @@ dependencies = [
  "oxc_semantic",
  "oxc_span",
  "oxc_str",
+ "rasp-grep",
  "rasp-oxc-config",
  "rasp-oxc-language-server",
  "rasp-oxc-linter",
@@ -5318,7 +5324,6 @@ dependencies = [
  "filetime",
  "globset",
  "globwalk",
- "ignore",
  "indexmap",
  "is-macro",
  "itertools 0.15.0",
@@ -5326,6 +5331,7 @@ dependencies = [
  "log",
  "path-absolutize 4.0.1",
  "rasp-crash",
+ "rasp-grep",
  "rasp-write",
  "rayon",
  "regex",
@@ -5400,6 +5406,7 @@ version = "0.1.6"
 dependencies = [
  "bumpalo",
  "fancy-regex 0.21.0",
+ "rasp-write",
  "regex",
  "rustc-hash",
  "serde",

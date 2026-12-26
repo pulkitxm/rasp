@@ -32,7 +32,7 @@ export const engines = [
 
 export const sources = [
   "rasp.toml [fmt], with [fmt.javascript], [fmt.json], [fmt.css], [fmt.markdown], [fmt.html], [fmt.yaml], [fmt.toml], [fmt.graphql], [fmt.python] and [[fmt.overrides]] tables. These win over everything else.",
-  'Prettier config: package.json "prettier", package.yaml, .prettierrc (JSON or YAML), .prettierrc.json, .json5, .yaml, .yml, .toml, and .prettierrc / prettier.config in js, cjs, mjs, ts, cts and mts. JavaScript configs are read without running them, following require() and import into other config files and shared config packages; a config that computes its options is evaluated with node. A string value loads a shared config from node_modules. overrides with files and excludeFiles apply per glob.',
+  'Prettier config: package.json "prettier", package.yaml, .prettierrc (JSON or YAML), .prettierrc.json, .json5, .yaml, .yml, .toml, and .prettierrc / prettier.config in js, cjs, mjs, ts, cts and mts. JavaScript configs are read without running them, following require() and import into other config files and shared config packages; a config that computes its options is code of the project, which `rasp fmt` does not run: it names the config and ends with exit code 2. When a task or a hook of rasp.toml starts `rasp fmt`, and in `rasp ci`, node evaluates that config. A string value loads a shared config from node_modules. overrides with files and excludeFiles apply per glob.',
   "Oxfmt config: .oxfmtrc.json, .oxfmtrc.jsonc, and oxfmt.config in ts and mts, including overrides and ignorePatterns. Next to a Prettier config in the same folder, the oxfmt config applies. The width is 100 unless the config or the nearest .editorconfig at or above it sets one, as in oxfmt. package.json keys keep their order, although oxfmt sorts them. .svelte files are left alone unless the config has the svelte option. sortImports, sortTailwindcss and jsdoc are reported as not supported.",
   "Biome config: biome.json or biome.jsonc, including extends, formatter, javascript.formatter, json.formatter, css.formatter, html.formatter, overrides and files.includes (or the older include and ignore). Under a Biome config, the languages Biome formats follow Biome; SCSS and Less use the nearest Prettier config or Biome's settings, and Markdown, YAML and TOML are left alone unless a Prettier config exists.",
   ".editorconfig: indent_style, indent_size, tab_width, max_line_length, end_of_line and quote_type, below the formatter config like Prettier does.",
@@ -162,10 +162,32 @@ export const biomeOptions: { option: string; support: string }[] = [
     support: "decide which files are formatted",
   },
   {
-    option: "css.parser.cssModules, css.parser.tailwindDirectives",
+    option:
+      "css.parser.cssModules, css.parser.tailwindDirectives, css.parser.allowWrongLineComments",
     support: "passed to the Biome CSS parser",
   },
-  { option: "useEditorconfig", support: "turns .editorconfig on or off" },
+  {
+    option: "delimiterSpacing, trailingNewline",
+    support: "JavaScript, TypeScript, JSON, CSS and GraphQL, as in Biome",
+  },
+  {
+    option: "useEditorconfig",
+    support:
+      "off by default, as in Biome; true reads indent_style, indent_size, end_of_line and insert_final_newline from the .editorconfig beside the root Biome config, and one line names a value Biome cannot read",
+  },
+  {
+    option: "files.maxSize",
+    support: "a larger file is not formatted, and one line names it",
+  },
+  {
+    option: "formatWithErrors",
+    support: "true is reported: rasp never changes a file with a syntax error",
+  },
+  {
+    option: "html.formatter.enabled",
+    support:
+      "true is reported: rasp formats HTML in the style of Prettier; of a Vue, Svelte or Astro file, only the first script is formatted, as in Biome without experimentalFullSupportEnabled",
+  },
   {
     option: "selfCloseVoidElements and anything else",
     support: "reported and ignored",

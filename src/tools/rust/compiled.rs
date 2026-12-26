@@ -99,6 +99,7 @@ pub(super) const NO_TARGET: &str = "not compiled by any target of its package he
 pub(super) struct Compiled {
     stopped: HashSet<Stopped>,
     refused: bool,
+    idle: bool,
     files: HashSet<PathBuf>,
     roots: HashSet<PathBuf>,
     as_text: HashSet<PathBuf>,
@@ -133,16 +134,20 @@ fn dep_infos(artifact: &Path) -> Vec<PathBuf> {
     if own.is_file() {
         return vec![own];
     }
+    if ["deps", "examples"]
+        .iter()
+        .any(|shared| folder.ends_with(shared))
+    {
+        return Vec::new();
+    }
     entries(folder)
         .filter(|path| path.extension().is_some_and(|extension| extension == "d"))
         .collect()
 }
 
 fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
-    std::fs::read_dir(folder)
+    rasp_write::own_folder(folder)
         .into_iter()
-        .flatten()
-        .flatten()
         .map(|entry| entry.path())
 }
 
@@ -197,7 +202,7 @@ impl Compiled {
             .collect();
         self.unsure |= infos.is_empty();
         for info in infos {
-            match std::fs::read_to_string(info) {
+            match rasp_write::read_to_string(&info) {
                 Ok(text) => {
                     for file in sources(&text) {
                         let file = canonical(&workspace.join(file));
@@ -309,7 +314,7 @@ impl Compiled {
         }
         let is_excused = targets.iter().any(|target| self.is_excused(target));
         let is_missed = is_excused || self.awaits_tests(targets);
-        (is_missed && std::fs::read_to_string(file).is_ok_and(|text| has_tests(&text)))
+        (is_missed && rasp_write::own_text(file).is_some_and(|text| has_tests(&text)))
             .then_some(is_excused)
     }
 
@@ -344,7 +349,7 @@ impl Compiled {
         for info in targets
             .iter()
             .flat_map(|target| fresh_dep_infos(target, &names, since))
-            .filter_map(|info| std::fs::read_to_string(info).ok())
+            .filter_map(|info| rasp_write::own_text(&info))
         {
             let files: Vec<PathBuf> = sources(&info)
                 .map(|file| canonical(&workspace.join(file)))
@@ -357,6 +362,10 @@ impl Compiled {
             self.read_by.entry(file.clone()).or_default().push(root);
             _ = self.files.insert(file);
         }
+    }
+
+    pub(super) const fn had_nothing_to_do(&mut self) {
+        self.idle = true;
     }
 
     pub(super) fn has(&self, file: &Path) -> bool {
@@ -400,7 +409,7 @@ impl Compiled {
         if self.files.contains(&file) {
             return (self.untested(&file) == Some(false)).then_some(NO_TESTS);
         }
-        if !self.refused && (self.unsure || self.files.is_empty()) {
+        if !self.refused && !self.idle && (self.unsure || self.files.is_empty()) {
             return None;
         }
         if !self.refused {
@@ -434,7 +443,28 @@ mod tests {
     use std::path::PathBuf;
 
     use super::super::harness::Lacking;
-    use super::{Compiled, NOT_COMPILED, NOT_REACHED, Stop, sources};
+    use super::{Compiled, NOT_COMPILED, NOT_REACHED, Stop, dep_infos, sources};
+
+    #[test]
+    fn a_target_is_asked_for_its_own_dependency_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let place = |rel: &str| {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            path
+        };
+        let script = place("build/app-3/build_script_build-3.d");
+        for folder in ["deps", "examples"] {
+            let good = place(&format!("{folder}/good-1.d"));
+            drop(place(&format!("{folder}/bad-2.d")));
+            let named = |name: &str| dep_infos(&dir.path().join(folder).join(name));
+            assert_eq!(named("libgood-1.rmeta"), [good]);
+            assert_eq!(named("libgone-4.rmeta"), Vec::<PathBuf>::new());
+        }
+        let built = dir.path().join("build/app-3/build-script-build");
+        assert_eq!(dep_infos(&built), [script]);
+    }
 
     #[test]
     fn an_error_covers_the_files_below_its_target_and_no_other_program() {

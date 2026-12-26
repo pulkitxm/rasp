@@ -1,4 +1,7 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 
@@ -27,7 +30,8 @@ impl Probe {
     }
 
     pub(crate) fn was_formatted(&self) -> bool {
-        std::fs::read_to_string(&self.path).is_ok_and(|text| !text.is_empty() && text != self.text)
+        rasp_write::read_to_string(&self.path)
+            .is_ok_and(|text| !text.is_empty() && text != self.text)
     }
 }
 
@@ -77,7 +81,10 @@ impl Mirror {
     }
 
     pub(crate) fn copy(&self, file: &Path) -> Result<()> {
-        write(&self.dir.path().join(mirrored(file)), &std::fs::read(file)?)
+        write(
+            &self.dir.path().join(mirrored(file)),
+            &rasp_write::read(file)?,
+        )
     }
 
     pub(crate) fn editorconfigs(&self, files: &[(&Path, &str)]) -> Result<()> {
@@ -88,7 +95,7 @@ impl Mirror {
                 continue;
             }
             if mirrored(&config) == Path::new(EDITORCONFIG) {
-                top.extend(std::fs::read(&config)?);
+                top.extend(rasp_write::read(&config)?);
             } else {
                 self.copy(&config)?;
             }
@@ -97,7 +104,7 @@ impl Mirror {
     }
 
     pub(crate) fn read(&self, target: &Path) -> Result<String> {
-        Ok(std::fs::read_to_string(self.dir.path().join(target))?)
+        Ok(rasp_write::read_to_string(&self.dir.path().join(target))?)
     }
 }
 
@@ -132,8 +139,25 @@ fn folders_above(files: &[(&Path, &str)]) -> Result<BTreeSet<PathBuf>> {
 
 fn mirrored(path: &Path) -> PathBuf {
     path.components()
-        .filter(|component| matches!(component, Component::Normal(_)))
+        .filter_map(|component| match component {
+            Component::Normal(name) => Some(readable(name)),
+            _ => None,
+        })
         .collect()
+}
+
+fn readable(name: &OsStr) -> Cow<'_, OsStr> {
+    if name.to_str().is_some() {
+        return Cow::Borrowed(name);
+    }
+    let mut text = String::new();
+    for chunk in name.as_encoded_bytes().utf8_chunks() {
+        text.push_str(chunk.valid());
+        for byte in chunk.invalid() {
+            _ = write!(text, "%{byte:02X}");
+        }
+    }
+    Cow::Owned(text.into())
 }
 
 fn common_dir(targets: &[PathBuf]) -> PathBuf {

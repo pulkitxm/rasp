@@ -187,6 +187,17 @@ pub fn start<T, E>(
     }
 }
 
+pub fn start_that_fit<T>(
+    threads: usize,
+    beside: usize,
+    start: impl FnMut(usize, usize) -> io::Result<T>,
+) -> io::Result<T> {
+    let own = SMALLEST;
+    let fit = crate::threads_that_fit(threads_or_cores(threads), crate::Stacks { own, beside });
+    let threads = *fit.as_ref().unwrap_or(&1);
+    self::start(threads, start).map_err(|error| fit.err().unwrap_or(error))
+}
+
 fn has_room(sizes: &[usize]) -> io::Result<()> {
     let mut held = Vec::with_capacity(sizes.len());
     for size in sizes {
@@ -257,7 +268,7 @@ fn run_once(most: usize, run: &mut (dyn FnMut(usize) + Send)) -> io::Result<()> 
     let stack = if most <= SMALLEST && !*IS_LIMITED {
         most
     } else {
-        start(1, |_, stack| {
+        start_that_fit(1, 0, |_, stack| {
             let stack = stack.min(most);
             probe(1, stack).map(|()| stack)
         })?

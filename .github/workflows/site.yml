@@ -143,7 +143,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
-        run: gh release upload "$TAG" packages/* --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" packages/* --repo "$GITHUB_REPOSITORY" --clobber
       - name: Leave the packages out of the site
         run: find repositories -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.apk' \) -delete
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -164,7 +164,8 @@ jobs:
         with:
           shared-key: test
           save-if: false
-      - run: cargo build --locked
+      - name: Build rasp from the crates that the tests share
+        run: cargo build --locked --config profile.dev.debug=0 --bin rasp --test deadcode_workspaces
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 24

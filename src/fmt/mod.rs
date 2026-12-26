@@ -2,10 +2,14 @@ mod aligned;
 #[cfg(feature = "js")]
 mod astro;
 #[cfg(feature = "js")]
+mod astro_exports;
+#[cfg(feature = "js")]
 mod biome;
 mod biome_extends;
 #[cfg(any(feature = "js", feature = "markup"))]
 mod block;
+#[cfg(feature = "js")]
+mod component;
 pub(crate) mod depth;
 pub(crate) mod discover;
 mod editorconfig;
@@ -18,6 +22,8 @@ mod liquid_code;
 mod markdown_lines;
 #[cfg(feature = "markup")]
 mod markup;
+#[cfg(feature = "js")]
+mod markup_scan;
 #[cfg(feature = "js")]
 mod mdx;
 mod node_config;
@@ -58,11 +64,13 @@ use serde::{Deserialize, Serialize};
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{
-    BIOME_FILES, Discovery, Group, Resolver, biome_settings, is_formatter_config,
+    BIOME_FILES, Discovery, Group, Resolver, biome_settings, ignore_files, is_formatter_config,
 };
 use self::external_cache::Found;
 #[cfg(feature = "js")]
 pub(crate) use self::mdx::listen_for_panics;
+#[cfg(feature = "js")]
+use self::options::AstroCompressHtml;
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
 use self::oxc::verbatim_lines;
@@ -344,14 +352,17 @@ pub(crate) fn thread_count() -> usize {
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
-    rasp_write::stack::start(thread_count(), |threads, stack| {
-        rasp_write::stack::probe(threads, stack).map_err(|error| error.to_string())?;
+    rasp_write::expect(rasp_write::Work::Format);
+    let beside = rasp_write::stack::SMALLEST;
+    rasp_write::stack::start_that_fit(thread_count(), beside, |threads, stack| {
+        rasp_write::stack::probe(threads, stack)?;
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .stack_size(stack)
             .build()
-            .map_err(|error| error.to_string())
+            .map_err(std::io::Error::other)
     })
+    .map_err(|error| error.to_string())
 });
 
 pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
@@ -504,6 +515,10 @@ fn format_or_leave(
     }) {
         bail!("{}, too deep to format", crate::nesting::fmt_reason());
     }
+    #[cfg(feature = "js")]
+    if options.only_the_script == Some(true) {
+        return component::format(path, options, text);
+    }
     format_kind(path, kind, text, options, kept)
 }
 
@@ -533,7 +548,12 @@ fn format_kind(
                 _ => None,
             };
             if page.is_some_and(|page| server_tags::has_in(page, text)) {
-                return Ok(leave());
+                let format = |text: &str| oxc::format(options, language, text);
+                let formatted = match language {
+                    oxc::Language::Html(variant) => server_tags::format(variant, text, format),
+                    _ => None,
+                };
+                return Ok(formatted.unwrap_or_else(leave));
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
@@ -555,6 +575,13 @@ fn format_kind(
                             .filter(|formatted| !server_tags::is_cms_page(variant, formatted))
                             .unwrap_or_else(leave)
                     })
+                }
+                oxc::Language::Html(HtmlishVariant::Astro)
+                    if options
+                        .astro_compress_html
+                        .is_some_and(|mode| mode != AstroCompressHtml::Jsx) =>
+                {
+                    format(text).map(|formatted| astro_exports::keep_whole(text, formatted))
                 }
                 oxc::Language::Html(_) => format(text).map(|formatted| {
                     if page.is_some_and(|page| server_tags::is_cms_page(page, &formatted)) {
@@ -791,7 +818,8 @@ impl Report {
             crate::skipped::take_unread()
                 .into_iter()
                 .filter(|(path, _)| {
-                    !broken.contains(path) && !resolver.is_listed(path, path.is_dir())
+                    crate::skipped::is_needed(path)
+                        || !broken.contains(path) && !resolver.is_listed(path, path.is_dir())
                 })
                 .map(|(path, reason)| Failed {
                     path: engine::relative(root, &path),
@@ -1030,6 +1058,13 @@ fn settle_external(
         return crate::tools::settle(path, text);
     }
     let format = |text: &str| crate::tools::format(tool, path, text, &home.config.fmt);
+    let since = crate::cache::Later::from_now();
+    let open =
+        || external_cache::Caches::open(root, vec![(tool, path.to_path_buf(), Arc::clone(home))]);
+    let early = external_cache::takes_longer_than_its_key(tool).then(open);
+    if let Some(caches) = &early {
+        caches.begin(tool, path);
+    }
     let first = match stable::first(text, format)? {
         Ok(first) => first,
         Err(settled) => return Ok(settled),
@@ -1037,16 +1072,18 @@ fn settle_external(
     if tool.is_built_in() {
         return stable::resume(text, first, format);
     }
-    let caches =
-        external_cache::Caches::open(root, vec![(tool, path.to_path_buf(), Arc::clone(home))]);
-    match caches.lookup_text(tool, path, rel, text) {
-        external_cache::Cached::Known(settled) => Ok(settled),
+    let is_guarded = early.is_some();
+    let caches = early.unwrap_or_else(open);
+    let pending = match caches.lookup_text(tool, path, rel, text) {
+        external_cache::Cached::Known(settled) => return Ok(settled),
         external_cache::Cached::Miss(pending) => {
-            let settled = stable::resume(text, first, format)?;
-            caches.store(tool, path, pending, &settled);
-            Ok(settled)
+            pending.filter(|_| is_guarded || caches.were_quiet(tool, path, since))
         }
-    }
+    };
+    let settled = stable::resume(text, first, format)?;
+    caches.store(tool, path, pending, text, &settled);
+    caches.keep();
+    Ok(settled)
 }
 
 const NOT_TEXT: [&str; 3] = [
@@ -1094,7 +1131,11 @@ const fn probes(tool: crate::tools::Formatter) -> Option<[&'static str; 2]> {
 }
 
 pub(crate) fn skips_the_name(rel: &str) -> bool {
-    engine::skip_by_name(rel) && Kind::detect(rel) != Some(RUST)
+    name_skip(rel).is_some() && Kind::detect(rel) != Some(RUST)
+}
+
+fn name_skip(rel: &str) -> Option<&'static str> {
+    engine::name_skip(rel).or_else(|| crate::keep::is_a_lockfile(rel).then_some("lock file"))
 }
 
 pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bool> {
@@ -1119,7 +1160,7 @@ pub(crate) fn left_out(root: &Path, rel: &str, resolver: &Resolver) -> Result<bo
         let is_minified = |included| Keep::skips_layout(rel, &head, included).is_some();
         return Ok(resolver.included(&path).is_ok_and(is_minified)
             || resolver
-                .resolve(&path, kind.group())
+                .resolve_file(&path, kind.group())
                 .is_ok_and(|settings| settings.skip));
     };
     if tool == crate::tools::Formatter::Rubocop {
@@ -1328,14 +1369,13 @@ pub(crate) fn run(
     let selected = to_format(request, groups, resolver, &named, &mut skipped)?;
     let (files, unhandled) = sorted_out(request, resolver, selected, mode.unknown, &mut skipped)?;
     let total = files.len();
-    let caches = external_caches(request.root, &files, resolver, view);
+    let caches = on_large_stacks(|| external_caches(request.root, &files, resolver, view))?;
     let (files, batched) = split_batched(files);
     fetch_ahead(&files, &caches);
     let done = AtomicUsize::new(total - files.len());
     let (php, files) = split_php(files);
     let (sql, files) = split_sql(files);
     let results = result_cache(request.root, view);
-    on_large_stacks(|| ())?;
     let format_one = |(path, rel, kind): &(PathBuf, String, Kind)| {
         count_file(&done, progress);
         if let Some(failed) = without_its_modules(request.root, rel, *kind) {
@@ -1370,18 +1410,17 @@ pub(crate) fn run(
             })
             .map(|outcome| (usize::MAX, outcome))
     };
-    if !batched.is_empty() {
-        rasp_write::start_workers(None)?;
-    }
+    let has_workers = batched.is_empty() || rasp_write::other_threads_have_workers();
     settings_last::read_before_writing(resolver, view, &files)?;
     let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(batched.len());
         let mut without_threads = Outcomes::new();
         for (tool, batch) in &batched {
             let work = || format_batch(*tool, batch, view, &caches, resolver);
-            match std::thread::Builder::new().spawn_scoped(scope, work) {
-                Ok(handle) => handles.push(handle),
-                Err(_) => without_threads.extend(work()),
+            let thread = || std::thread::Builder::new().spawn_scoped(scope, work).ok();
+            match has_workers.then(thread).flatten() {
+                Some(handle) => handles.push(handle),
+                None => without_threads.extend(on_large_stacks(work)?),
             }
         }
         let format_the_sql = || {
@@ -1402,8 +1441,9 @@ pub(crate) fn run(
             .chain(without_threads)
             .chain(without_a_thread.into_iter().flatten())
             .collect();
-        (outcomes, batched)
-    });
+        anyhow::Ok((outcomes, batched))
+    })?;
+    on_large_stacks(|| caches.keep())?;
     let mut outcomes = outcomes?;
     if files.iter().any(|file| settings_last::is_last(view, file)) {
         outcomes.extend(on_large_stacks(|| pass(true).collect::<Vec<_>>())?);
@@ -1454,7 +1494,7 @@ fn looked_at<'a>(
 fn is_left_out(resolver: &Resolver, path: &Path, kind: Kind) -> bool {
     !matches!(kind, Kind::External(_))
         && resolver
-            .resolve(path, kind.group())
+            .resolve_file(path, kind.group())
             .is_ok_and(|settings| settings.skip)
 }
 
@@ -1504,7 +1544,7 @@ impl Unformattable {
 }
 
 fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Unformattable> {
-    if let Some(reason) = engine::name_skip(rel)
+    if let Some(reason) = name_skip(rel)
         && (!asked || reason == "lock file" || Kind::detect(rel).is_some())
     {
         let known = asked || reason == "lock file" || Kind::detect(rel).is_some_and(Kind::native);
@@ -1572,7 +1612,7 @@ fn uncached(
     let Some(text) = engine::read_source(path, rel) else {
         return (!engine::skip_by_name(rel)).then(|| (FileOutcome::unread(path, rel), None));
     };
-    let settings = match resolver.resolve(path, kind.group()) {
+    let settings = match resolver.resolve_file(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
             let outcome = match error.downcast::<ConfigError>() {
@@ -1661,7 +1701,7 @@ fn cached(
         return None;
     }
     let not_text = || Some((FileOutcome::unread(path, rel), None));
-    let settings = match resolver.resolve(path, kind.group()) {
+    let settings = match resolver.resolve_file(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
             if engine::read_source(path, rel).is_none() {
@@ -1970,7 +2010,7 @@ fn external(
     };
     Some(match settled {
         Ok(settled) => {
-            caches.store(tool, path, pending, &settled);
+            caches.store(tool, path, pending, &text, &settled);
             finish(path, rel, &text, &settled, mode, &printer)
         }
         Err(error) => FileOutcome::external_error(rel, tool, &error),
@@ -2175,8 +2215,8 @@ fn format_home_batch(
                     .or_else(|error| LeftAlone::settled(error).map(Some));
                 match settled {
                     Ok(Some(settled)) => {
-                        caches.store(tool, file.path, file.pending, &settled);
                         let text = file.passes.original();
+                        caches.store(tool, file.path, file.pending, text, &settled);
                         Looked::Known(finish(
                             file.path,
                             file.rel,

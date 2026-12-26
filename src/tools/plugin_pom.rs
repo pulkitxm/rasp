@@ -39,7 +39,7 @@ impl Pom {
         artifact: &str,
         known: &[(&str, &str)],
     ) -> Option<Self> {
-        let text = text_of(path).ok()?;
+        let text = rasp_write::own_text(path)?;
         let is_set = |(name, _): &(&str, &str)| text.contains(&format!("<{name}>"));
         if !text.contains(artifact) && !known.iter().any(is_set) {
             return None;

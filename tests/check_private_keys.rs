@@ -1,6 +1,8 @@
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+
+#[path = "support/work.rs"]
+mod work;
 
 fn check(dir: &Path, format: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -1514,23 +1516,13 @@ fn a_file_full_of_key_starts_is_checked_in_time() {
         format!("{}\n{}", header(""), (lines.join("\n") + "\n").repeat(500)),
     )
     .unwrap();
-    let mut run = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["check", "--rule", "secrets", "--quiet"])
-        .current_dir(dir.path())
-        .env("RASP_NO_CACHE", "1")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let start = Instant::now();
-    while run.try_wait().unwrap().is_none() {
-        if start.elapsed() > Duration::from_secs(40) {
-            run.kill().unwrap();
-            assert!(!run.wait().unwrap().success());
-            panic!("the check did not end in 40 seconds");
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    drop(work::output(
+        40,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["check", "--rule", "secrets", "--quiet"])
+            .current_dir(dir.path())
+            .env("RASP_NO_CACHE", "1"),
+    ));
 }
 
 #[test]
@@ -1584,4 +1576,70 @@ fn a_short_key_apart_from_its_header_is_found_in_lines_of_any_width() {
             "{width}: {report}"
         );
     }
+}
+
+#[test]
+fn a_key_with_any_name_before_it_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    for (file, kind) in [
+        ("a.pem", "SM2 "),
+        ("b.pem", "ML-DSA-65 "),
+        ("c.pem", "X25519 "),
+    ] {
+        let text = format!(
+            "{}\n{}\n-----END\n",
+            header(kind),
+            wrapped_body(&short_key())
+        );
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for file in ["a.pem:1:1", "b.pem:1:1", "c.pem:1:1"] {
+        assert!(report.contains(file), "{file}: {report}");
+    }
+}
+
+#[test]
+fn a_key_in_base64_is_found_and_hidden() {
+    use base64::Engine;
+    let encoded = |text: &str| base64::engine::general_purpose::STANDARD.encode(text);
+    let block = |kind: &str| {
+        format!(
+            "{}\n{}\n-----END {kind}PRIVATE KEY-----\n",
+            header(kind),
+            wrapped_body(&short_key())
+        )
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let certificate = block("").replace("PRIVATE KEY", "CERTIFICATE");
+    let named = encoded(&format!(
+        "{}\n{}",
+        header(""),
+        "write the key here ".repeat(5)
+    ));
+    for (file, value) in [
+        ("plain.yaml", encoded(&block(""))),
+        ("rsa.yaml", encoded(&block("RSA "))),
+        ("openssh.yaml", encoded(&block("OPENSSH "))),
+        ("certificate.yaml", encoded(&certificate)),
+        ("named.yaml", named),
+    ] {
+        let text = format!("data:\n  tls.key: {value} \n");
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let report = check(dir.path(), "compact");
+    for file in ["plain.yaml:2:12", "rsa.yaml:2:12", "openssh.yaml:2:12"] {
+        assert!(report.contains(file), "{file}: {report}");
+    }
+    for file in ["certificate.yaml", "named.yaml"] {
+        assert!(!report.contains(file), "{file}: {report}");
+    }
+    for format in ["pretty", "json", "sarif", "github", "junit", "gitlab"] {
+        let report = check(dir.path(), format);
+        assert!(!report.contains("LS0tLS1C"), "{format}: {report}");
+    }
+}
+
+fn wrapped_body(key: &str) -> String {
+    pieces(&key.repeat(2), 64).join("\n")
 }

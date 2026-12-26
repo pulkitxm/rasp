@@ -209,7 +209,7 @@ pub(crate) fn may_list_ignored(cwd: &Path, config: &Config, user_args: &[OsStrin
                 [".ruff.toml", "ruff.toml", "pyproject.toml"].map(|name| dir.join(name))
             })
             .chain(find_user_settings_toml())
-            .filter_map(|file| Some((std::fs::read_to_string(&file).ok()?, file)))
+            .filter_map(|file| Some((rasp_write::own_text(&file)?, file)))
             .any(|(text, file)| {
                 text.contains("respect-gitignore") || (names_extend(&text) && extends(&file, &text))
             })
@@ -263,20 +263,25 @@ pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
     let dir = crate::cache::ruff_cache(root);
     Some(dir.as_deref().and_then(Path::to_str).map_or_else(
         || NO_CACHE.to_owned(),
-        |dir| toml::Table::from_iter([("cache-dir".to_owned(), dir.into())]).to_string(),
+        |dir| {
+            let dir = dir.replace('$', "$$");
+            toml::Table::from_iter([("cache-dir".to_owned(), dir.into())]).to_string()
+        },
     ))
 }
 
 pub(crate) fn overrides(
-    config: &Config,
-    root: &Path,
+    homes: &crate::config::Tree,
+    home: &crate::config::Home,
     targets: &[PathBuf],
     user_args: &[OsString],
     surveys: &crate::survey::Surveys,
 ) -> Result<(Vec<String>, Vec<Unreadable>, Option<Walked>)> {
+    let (config, root) = (&home.config, home.base.as_path());
     let mut values = settings(config);
+    let nested_configs = !fixed_config(user_args);
     let excluded =
-        crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args), surveys)?;
+        crate::ruff_excludes::excluded(homes, root, config, targets, nested_configs, surveys)?;
     if !excluded.globs.is_empty() {
         let globs = toml::Value::Array(
             excluded
@@ -523,10 +528,7 @@ fn with_ranges(command: clap::Command) -> clap::Command {
             clap::Arg::new("rasp_range_start")
                 .long("range-start")
                 .value_name("BYTE")
-                .help(
-                    "Only format from this byte offset, together with --range-end; a Python file \
-                     is formatted whole",
-                ),
+                .help("Only format from this byte offset, together with --range-end"),
         )
         .arg(
             clap::Arg::new("rasp_range_end")
@@ -1319,6 +1321,10 @@ fn format_found(files: ruff::Found<'_>, out: &mut (dyn Write + Send)) -> Result<
     })
 }
 
+pub(crate) fn byte_range(start: usize, end: usize) -> OsString {
+    format!("--range={}{start}-{end}", ruff::args::BYTES).into()
+}
+
 pub(crate) fn parse(
     mode: Mode,
     user_args: &[OsString],
@@ -1573,7 +1579,11 @@ fn check(
     ruff::refuse_sources_with(|source| {
         crate::nesting::python_too_deep(source).map(|reason| format!("{reason}, too deep to lint"))
     });
-    let hooks = ruff::Hooks { findings, reach };
+    let hooks = ruff::Hooks {
+        findings,
+        reach,
+        shown: crate::slash::tool_text,
+    };
     let status = crate::fmt::on_large_stacks(|| ruff::run_with(invocation.args, hooks));
     note_undone();
     status?
@@ -1745,7 +1755,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Mutex;
 
-    use ignore::{WalkBuilder, WalkState};
+    use rasp_grep::ignore::{WalkBuilder, WalkState};
     use ruff::removed::was_removed;
 
     use super::{extension, may_list_ignored, relayed};

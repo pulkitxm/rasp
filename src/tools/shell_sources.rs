@@ -541,7 +541,7 @@ fn searched_by_options(options: &str) -> Vec<String> {
 
 fn settings_in(folder: &Path) -> Vec<Settings> {
     let is_there = |name: &str| folder.join(name).symlink_metadata().is_ok();
-    let read = |name: &str| std::fs::read(folder.join(name));
+    let read = |name: &str| rasp_write::own_file(&folder.join(name));
     let own = CONFIGS
         .into_iter()
         .filter(|name| *name != EDITOR_CONFIG && is_there(name))
@@ -550,7 +550,7 @@ fn settings_in(folder: &Path) -> Vec<Settings> {
         .into_iter()
         .filter(|name| is_there(name))
         .map(|name| read(name).map(|bytes| settings_for_editors(&String::from_utf8_lossy(&bytes))))
-        .filter(|text| !text.as_ref().is_ok_and(String::is_empty))
+        .filter(|text| !text.as_ref().is_some_and(String::is_empty))
         .map(|text| Settings::of(&text.unwrap_or_default()));
     own.chain(for_editors).collect()
 }
@@ -573,7 +573,7 @@ fn configured_settings(folder: &Path) -> Settings {
     let mut all = Settings::default();
     let places = folder.ancestors();
     for config in places.flat_map(|dir| CONFIGS.map(|name| dir.join(name))) {
-        let Ok(bytes) = std::fs::read(&config) else {
+        let Some(bytes) = rasp_write::own_file(&config) else {
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);
@@ -1002,24 +1002,27 @@ mod tests {
     #[test]
     fn many_folders_and_many_names_are_looked_up_at_once() {
         let lines = |lines: Vec<String>| lines.join("\n");
-        let list = lines((0..1000).map(|at| format!("./p{at}/build.sh")).collect());
-        let mut scripts = vec![("ci/all.sh".to_owned(), list)];
-        for at in 0..1000 {
-            let copies = (0..20).map(|copy| format!("cp src/a{at}_{copy}.c /usr/x{at}/{copy}"));
-            let text = lines(copies.chain(["# run by ci/all.sh".to_owned()]).collect());
-            scripts.push((format!("p{at}/build.sh"), text));
-        }
-        scripts.push(("other.sh".to_owned(), String::new()));
         let head = "# shellcheck source-path=SCRIPTDIR disable=SC1091\n";
-        let scripts = scripts
-            .into_iter()
-            .map(|(rel, text)| Script::new(rel, &format!("{head}{text}")))
-            .collect();
+        let scripts = |count: usize| {
+            let list = lines((0..count).map(|at| format!("./p{at}/build.sh")).collect());
+            let mut scripts = vec![("ci/all.sh".to_owned(), list)];
+            for at in 0..count {
+                let copies = (0..20).map(|copy| format!("cp src/a{at}_{copy}.c /usr/x{at}/{copy}"));
+                let text = lines(copies.chain(["# run by ci/all.sh".to_owned()]).collect());
+                scripts.push((format!("p{at}/build.sh"), text));
+            }
+            scripts.push(("other.sh".to_owned(), String::new()));
+            (count, scripts)
+        };
         let dir = tempfile::tempdir().unwrap();
-        let started = std::time::Instant::now();
-        let library = Library::new(dir.path(), scripts);
-        assert_eq!(library.with_all_it_may_source([1]).len(), 1001);
-        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+        crate::growth::in_a_straight_line("scripts", 1000, scripts, |(count, scripts)| {
+            let scripts = scripts
+                .iter()
+                .map(|(rel, text)| Script::new(rel.clone(), &format!("{head}{text}")))
+                .collect();
+            let library = Library::new(dir.path(), scripts);
+            assert_eq!(library.with_all_it_may_source([1]).len(), count + 1);
+        });
     }
 
     #[test]

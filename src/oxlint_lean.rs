@@ -28,7 +28,7 @@ impl Rejected {
     }
 }
 
-pub(crate) fn parse(_: &[OsString]) -> Result<Invocation, Rejected> {
+pub(crate) fn invocation(_: &[OsString]) -> Result<Invocation, Rejected> {
     Err(Rejected)
 }
 
@@ -123,6 +123,10 @@ pub(crate) fn plugin(_: &str) -> Option<&'static str> {
 
 pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((name.to_owned(), None))
+}
+
+pub(crate) const fn takes(_: &str, _: &[serde_json::Value]) -> Result<(), String> {
+    Ok(())
 }
 
 pub(crate) fn validate(_: &serde_json::Value) -> Result<()> {

@@ -1,6 +1,9 @@
 #[cfg(unix)]
 #[path = "support/running.rs"]
 mod running;
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -146,6 +149,8 @@ fn a_terminated_rasp_takes_its_formatter_and_its_children_down() {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
 
+    signals::are_heard();
+
     let dir = project("");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(
@@ -190,6 +195,8 @@ fn a_formatter_that_starts_while_rasp_is_stopped_ends_too() {
 
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
+
+    signals::are_heard();
 
     let dir = project("");
     let tools = tempfile::tempdir().unwrap();

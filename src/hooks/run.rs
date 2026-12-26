@@ -13,7 +13,7 @@ use anyhow::{Context as _, Result, bail};
 use globset::GlobSet;
 use regex::Regex;
 
-use super::config::{HookCommand, HookConfig, Skip, SkipWhen};
+use super::config::{GIT_HOOKS, HookCommand, HookConfig, Skip, SkipWhen};
 use super::unstaged::{self, Unstaged};
 use super::{commit_msg, git};
 use crate::config;
@@ -498,20 +498,21 @@ fn quote_name(name: &Path) -> String {
     quote(&name.to_string_lossy())
 }
 
-fn fill(run: &str, files: &[(&str, Vec<String>)]) -> String {
-    files.iter().fold(run.to_owned(), |script, (name, files)| {
-        script.replace(name, &files.join(" "))
-    })
-}
-
-fn within_the_limit(run: &str, files: &[(&str, Vec<String>)]) -> Vec<String> {
-    let whole = fill(run, files);
+fn within_the_limit(
+    run: &str,
+    files: &BTreeMap<&str, Vec<String>>,
+    args: &[String],
+) -> Vec<String> {
+    let whole = filled(run, files, args);
     let length = |files: &[String]| files.iter().map(|file| file.len() + 1).sum::<usize>();
     let longest = files.iter().max_by_key(|(_, files)| length(files));
     let Some((name, names)) = longest.filter(|_| whole.len() > git::LONGEST_COMMAND) else {
         return vec![whole];
     };
-    let times = run.matches(name).count();
+    let times = placeholders(run)
+        .iter()
+        .filter(|(_, other)| other == name)
+        .count();
     let others = whole.len().saturating_sub(times * length(names));
     let room = git::LONGEST_COMMAND
         .saturating_sub(others)
@@ -521,11 +522,9 @@ fn within_the_limit(run: &str, files: &[(&str, Vec<String>)]) -> Vec<String> {
     }
     git::batches(names, room)
         .map(|part| {
-            let parts: Vec<(&str, Vec<String>)> = files
-                .iter()
-                .map(|(other, all)| (*other, if other == name { part } else { all }.to_vec()))
-                .collect();
-            fill(run, &parts)
+            let mut parts = files.clone();
+            drop(parts.insert(name, part.to_vec()));
+            filled(run, &parts, args)
         })
         .collect()
 }
@@ -544,10 +543,47 @@ struct Prepared {
     restage: Vec<PathBuf>,
 }
 
-const FILE_PLACEHOLDERS: &[&str] = &["{staged_files}", "{push_files}", "{all_files}", "{files}"];
+const FILE_PLACEHOLDERS: &[&str] = &["staged_files", "push_files", "all_files", "files"];
+
+fn placeholders(script: &str) -> Vec<(std::ops::Range<usize>, &str)> {
+    static NAME: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"\{((?:staged_|push_|all_)?files|[0-9])\}").ok());
+    NAME.as_ref()
+        .into_iter()
+        .flat_map(|regex| regex.captures_iter(script))
+        .filter_map(|found| Some((found.get(0)?.range(), found.get(1)?.as_str())))
+        .filter(|(range, _)| {
+            !script
+                .get(..range.start)
+                .is_some_and(|before| before.ends_with('$'))
+        })
+        .collect()
+}
+
+fn filled(script: &str, files: &BTreeMap<&str, Vec<String>>, args: &[String]) -> String {
+    let mut out = String::with_capacity(script.len());
+    let mut done = 0;
+    for (range, name) in placeholders(script) {
+        out.push_str(script.get(done..range.start).unwrap_or_default());
+        done = range.end;
+        if let Some(files) = files.get(name) {
+            out.push_str(&files.join(" "));
+        } else if name == "0" {
+            let all: Vec<String> = args.iter().map(|arg| quote(arg)).collect();
+            out.push_str(&all.join(" "));
+        } else if let Ok(number) = name.parse::<usize>() {
+            let arg = number.checked_sub(1).and_then(|at| args.get(at));
+            out.push_str(&arg.map_or_default(|arg| quote(arg)));
+        }
+    }
+    out.push_str(script.get(done..).unwrap_or_default());
+    out
+}
 
 pub(super) fn has_placeholder(run: &str) -> bool {
-    FILE_PLACEHOLDERS.iter().any(|name| run.contains(name))
+    placeholders(run)
+        .iter()
+        .any(|(_, name)| FILE_PLACEHOLDERS.contains(name))
         || (0..=9).any(|index| run.contains(&format!("{{{index}}}")))
 }
 
@@ -606,28 +642,20 @@ fn plan(
             return Ok(Plan::Skip(format!("there is no folder {root}")));
         }
     }
-    let mut script = command.run.replace(
-        "{0}",
-        &ctx.args
-            .iter()
-            .map(|arg| quote(arg))
-            .collect::<Vec<_>>()
-            .join(" "),
-    );
-    for index in 1..=9 {
-        let value = ctx.args.get(index - 1).map_or_default(|arg| quote(arg));
-        script = script.replace(&format!("{{{index}}}"), &value);
-    }
-    let mut filled: Vec<(&str, Vec<String>)> = Vec::new();
+    let wanted: BTreeSet<&str> = placeholders(&command.run)
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
+    let mut lists_of_files: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut chosen: Vec<(PathBuf, PathBuf)> = Vec::new();
     for placeholder in FILE_PLACEHOLDERS {
-        if !script.contains(placeholder) {
+        if !wanted.contains(placeholder) {
             continue;
         }
         let source = match *placeholder {
-            "{staged_files}" => ctx.staged(lists)?,
-            "{push_files}" => ctx.push(lists)?,
-            "{all_files}" => ctx.all(lists)?,
+            "staged_files" => ctx.staged(lists)?,
+            "push_files" => ctx.push(lists)?,
+            "all_files" => ctx.all(lists)?,
             _ => ctx.natural(lists)?,
         };
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
@@ -636,10 +664,10 @@ fn plan(
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
         let names = files.iter().map(|(_, name)| quote_name(name)).collect();
-        filled.push((placeholder, names));
+        drop(lists_of_files.insert(placeholder, names));
         chosen.extend(files);
     }
-    let used_files = !filled.is_empty();
+    let used_files = !lists_of_files.is_empty();
     if !used_files && filter.active() {
         let source = ctx.natural(lists)?;
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
@@ -669,7 +697,7 @@ fn plan(
     let selected = used_files.then(|| (crate::skipped::IGNORE_UNKNOWN.to_owned(), "1".to_owned()));
     let set = command.env.iter().map(|(k, v)| (k.clone(), v.clone()));
     Ok(Plan::Run(Prepared {
-        scripts: within_the_limit(&script, &filled),
+        scripts: within_the_limit(&command.run, &lists_of_files, ctx.args),
         dir,
         env: selected.into_iter().chain(set).collect(),
         restage,
@@ -714,17 +742,31 @@ pub(crate) fn give_script(command: &mut Command, script: &str) {
     }
 }
 
-fn path_with_rasp() -> Option<std::ffi::OsString> {
+fn path_with_tools(top: &Path, folder: &Path) -> Option<std::ffi::OsString> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.to_path_buf();
     let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let mut entries: Vec<PathBuf> = std::env::split_paths(&inherited).collect();
+    let mut entries: Vec<PathBuf> = [folder, top]
+        .iter()
+        .map(|place| place.join("node_modules").join(".bin"))
+        .filter(|tools| tools.is_dir())
+        .collect();
+    entries.dedup();
+    let has_tools = !entries.is_empty();
+    entries.extend(std::env::split_paths(&inherited));
     if entries.contains(&dir) {
-        return None;
+        if !has_tools {
+            return None;
+        }
+    } else {
+        entries.push(dir);
     }
-    entries.push(dir);
+    entries.retain(|entry| std::env::join_paths([entry]).is_ok());
     std::env::join_paths(entries).ok()
 }
+
+const LONG_SCRIPT: usize = 30_000;
+const TOO_LONG: &str = "the names of the files do not fit on one command line; commit fewer files at once, or let the command find its files itself instead of naming them with a placeholder such as {staged_files}";
 
 fn spawn(
     ctx: &Context<'_>,
@@ -741,6 +783,7 @@ fn spawn(
         .current_dir(&prepared.dir)
         .env("RASP_HOOK", ctx.hook)
         .env_remove(NO_REFS);
+    crate::child::let_it_reserve_space(&mut command);
     if ctx.has_no_refs {
         _ = command.env(NO_REFS, "1");
     }
@@ -749,7 +792,7 @@ fn spawn(
     {
         _ = command.env(PUSH_REMOTE, remote);
     }
-    if let Some(path) = path_with_rasp() {
+    if let Some(path) = path_with_tools(ctx.top, &prepared.dir) {
         _ = command.env("PATH", path);
     }
     _ = command.envs(prepared.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
@@ -764,10 +807,20 @@ fn spawn(
     } else {
         ProcessTree::foreground(&mut command)
     };
-    let mut child = started.with_context(|| format!("cannot start {}", shell().display()))?;
+    let mut child = started.with_context(|| {
+        if script.len() > LONG_SCRIPT {
+            format!(
+                "cannot start {}, perhaps because {TOO_LONG}",
+                shell().display()
+            )
+        } else {
+            format!("cannot start {}", shell().display())
+        }
+    })?;
     crate::process_tree::spare_the_started();
     if let (Some(data), Some(mut pipe)) = (ctx.stdin.clone(), child.take_stdin()) {
-        drop(std::thread::spawn(move || drop(pipe.write_all(&data))));
+        let write = move || drop(pipe.write_all(&data));
+        drop(crate::child::beside(&mut child, write)?);
     }
     Ok(child)
 }
@@ -849,8 +902,11 @@ struct Running {
     failure: Option<ExitStatus>,
 }
 
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
+fn drain<R: Read + Send + 'static>(
+    child: &mut ProcessTree,
+    pipe: Option<R>,
+) -> std::io::Result<std::thread::JoinHandle<Vec<u8>>> {
+    crate::child::beside(child, move || {
         let mut buffer = Vec::new();
         if let Some(mut pipe) = pipe {
             drop(pipe.read_to_end(&mut buffer));
@@ -872,7 +928,14 @@ fn run_parallel(
             Plan::Skip(reason) => Status::Skipped(reason),
             Plan::Run(mut prepared) => {
                 let mut left = std::mem::take(&mut prepared.scripts).into_iter();
-                let (child, readers) = captured(ctx, &prepared, &left.next().unwrap_or_default())?;
+                let script = left.next().unwrap_or_default();
+                let (child, readers) = match captured(ctx, &prepared, &script) {
+                    Ok(started) => started,
+                    Err(error) => {
+                        end_all(&mut running);
+                        return Err(error);
+                    }
+                };
                 running.push(Running {
                     index,
                     child,
@@ -895,7 +958,8 @@ fn run_parallel(
     let mut failed = false;
     while !running.is_empty() {
         let mut still = Vec::new();
-        for mut job in running {
+        let mut jobs = running.into_iter();
+        while let Some(mut job) = jobs.next() {
             let interrupted = is_interrupted();
             match job.child.try_wait()? {
                 None if (failed && fail_fast) || interrupted => {
@@ -914,7 +978,14 @@ fn run_parallel(
                     }
                     let next = job.left.next().filter(|_| !(failed && fail_fast));
                     if let Some(script) = next {
-                        let (child, readers) = captured(ctx, &job.prepared, &script)?;
+                        let (child, readers) = match captured(ctx, &job.prepared, &script) {
+                            Ok(started) => started,
+                            Err(error) => {
+                                end_all(&mut still);
+                                end_all(jobs.as_mut_slice());
+                                return Err(error);
+                            }
+                        };
                         job.child = child;
                         let before = std::mem::replace(&mut job.readers, readers);
                         job.output.extend(before.into_iter().flat_map(read_whole));
@@ -949,8 +1020,15 @@ fn captured(
     script: &str,
 ) -> Result<(ProcessTree, [std::thread::JoinHandle<Vec<u8>>; 2])> {
     let mut child = spawn(ctx, prepared, script, true)?;
-    let readers = [drain(child.take_stdout()), drain(child.take_stderr())];
+    let (stdout, stderr) = (child.take_stdout(), child.take_stderr());
+    let readers = [drain(&mut child, stdout)?, drain(&mut child, stderr)?];
     Ok((child, readers))
+}
+
+fn end_all(jobs: &mut [Running]) {
+    for job in jobs {
+        job.child.kill();
+    }
 }
 
 fn read_whole(reader: std::thread::JoinHandle<Vec<u8>>) -> Vec<u8> {
@@ -1034,13 +1112,13 @@ impl Piped {
     }
 }
 
-fn read_stdin(hook: &str, args: &[String]) -> (Option<Vec<u8>>, bool) {
+fn read_stdin(hook: &str, args: &[String]) -> Result<(Option<Vec<u8>>, bool)> {
     if !STDIN_HOOKS.contains(&hook) {
-        return (None, false);
+        return Ok((None, false));
     }
     let by_git = !args.is_empty();
     let patience = if by_git { FIRST_BYTE } else { BY_HAND };
-    let input = piped(patience);
+    let input = piped(patience)?;
     if matches!(input, Piped::Silent) {
         drop(writeln!(
             std::io::stderr(),
@@ -1048,26 +1126,26 @@ fn read_stdin(hook: &str, args: &[String]) -> (Option<Vec<u8>>, bool) {
             patience.as_secs_f32()
         ));
     }
-    match input {
+    Ok(match input {
         Piped::Terminal => (None, false),
         Piped::Silent => (Some(Vec::new()), false),
         Piped::Data(data) => {
             let has_no_refs = by_git && data.is_empty() && hook == "pre-push";
             (Some(data), has_no_refs)
         }
-    }
+    })
 }
 
-pub(crate) fn piped(patience: Duration) -> Piped {
+pub(crate) fn piped(patience: Duration) -> Result<Piped> {
     if std::io::stdin().is_terminal() {
-        return Piped::Terminal;
+        return Ok(Piped::Terminal);
     }
     within(std::io::stdin(), patience)
 }
 
-fn within(mut input: impl Read + Send + 'static, patience: Duration) -> Piped {
+fn within(mut input: impl Read + Send + 'static, patience: Duration) -> Result<Piped> {
     let (sender, receiver) = std::sync::mpsc::channel();
-    drop(std::thread::spawn(move || {
+    let read = move || {
         let mut data = Vec::new();
         let mut first = [0];
         let read = input.read(&mut first).unwrap_or(0);
@@ -1077,14 +1155,23 @@ fn within(mut input: impl Read + Send + 'static, patience: Duration) -> Piped {
             drop(input.read_to_end(&mut data));
         }
         drop(sender.send(data));
-    }));
+    };
+    let started = std::thread::Builder::new().spawn(read);
+    drop(started.context("cannot start a thread that reads stdin")?);
     if receiver.recv_timeout(patience).is_err() {
-        return Piped::Silent;
+        return Ok(Piped::Silent);
     }
-    receiver.recv().map_or(Piped::Silent, Piped::Data)
+    Ok(receiver.recv().map_or(Piped::Silent, Piped::Data))
 }
 
 pub(crate) fn run(options: &Options) -> Result<ExitCode> {
+    if !GIT_HOOKS.contains(&options.hook.as_str()) {
+        bail!(
+            "`{}` is not a git hook; known hooks are {}",
+            options.hook,
+            GIT_HOOKS.join(", ")
+        );
+    }
     let style = Style::detect(std::io::stderr().is_terminal());
     let skipping = Skipping::from_env();
     if skipping.as_ref().is_some_and(|s| s.skips(&options.hook)) {
@@ -1094,9 +1181,15 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
     let top = git::toplevel(&cwd)?;
     let loaded = config::load(&top, None)?;
     let Some(hook) = loaded.config.hooks.get(&options.hook) else {
+        if !GIT_HOOKS.contains(&options.hook.as_str()) {
+            bail!(
+                "`{}` is not a git hook; `rasp hooks list` shows the hooks of this project",
+                options.hook
+            );
+        }
         return Ok(ExitCode::SUCCESS);
     };
-    let (stdin, has_no_refs) = read_stdin(&options.hook, &options.args);
+    let (stdin, has_no_refs) = read_stdin(&options.hook, &options.args)?;
     let ctx = Context {
         top: &top,
         hook: &options.hook,
@@ -1114,6 +1207,9 @@ pub(crate) fn run(options: &Options) -> Result<ExitCode> {
         );
     }
     let problems = match options.args.first() {
+        None if options.hook == "commit-msg" && hook.conventional.is_some() => {
+            bail!("`rasp hooks run commit-msg` needs the file with the message, as git passes it");
+        }
         Some(file) if options.hook == "commit-msg" => {
             commit_msg::check(&top, &loaded.config, hook, &top.join(file), style)?
         }
@@ -1330,22 +1426,22 @@ mod tests {
     use std::io::Write as _;
     use std::time::Duration;
 
-    use super::{Piped, quote, within};
+    use super::{BTreeMap, Piped, git, quote, within, within_the_limit};
 
     #[test]
     fn stdin_is_read_when_something_arrives_in_time() {
         let (reader, mut writer) = std::io::pipe().unwrap();
-        let silent = within(reader, Duration::from_millis(50));
+        let silent = within(reader, Duration::from_millis(50)).unwrap();
         assert!(matches!(silent, Piped::Silent), "an open pipe says nothing");
         writer.write_all(b"late").unwrap();
 
         let (reader, mut writer) = std::io::pipe().unwrap();
         writer.write_all(b"refs").unwrap();
         drop(writer);
-        let data = within(reader, Duration::from_secs(20)).data();
+        let data = within(reader, Duration::from_secs(20)).unwrap().data();
         assert_eq!(data, b"refs", "all of it");
 
-        let closed = within(std::io::empty(), Duration::from_secs(20));
+        let closed = within(std::io::empty(), Duration::from_secs(20)).unwrap();
         assert_eq!(closed.data(), b"", "a closed stdin");
     }
 
@@ -1355,5 +1451,26 @@ mod tests {
         assert_eq!(quote("a b.ts"), "'a b.ts'", "space");
         assert_eq!(quote("it's"), r"'it'\''s'", "quote");
         assert_eq!(quote(""), "''", "empty");
+    }
+
+    #[test]
+    fn a_long_list_is_split_and_what_the_shell_or_a_file_name_says_stays() {
+        let names: Vec<String> = (0..12_000)
+            .map(|index| format!("'{{1}} {index:07}'"))
+            .collect();
+        let lists = BTreeMap::from([("staged_files", names.clone())]);
+        let args = ["{staged_files}".to_owned()];
+        let run = "tool ${files} ${staged_files} {1} {staged_files}";
+        let scripts = within_the_limit(run, &lists, &args);
+        assert!(scripts.len() > 1, "{}", scripts.len());
+        let start = "tool ${files} ${staged_files} '{staged_files}' ";
+        let given: Vec<&str> = scripts
+            .iter()
+            .map(|script| {
+                assert!(script.len() <= git::LONGEST_COMMAND, "{}", script.len());
+                script.strip_prefix(start).unwrap_or_default()
+            })
+            .collect();
+        assert_eq!(given.join(" "), names.join(" "), "each file once, in order");
     }
 }

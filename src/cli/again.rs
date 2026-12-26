@@ -111,7 +111,7 @@ fn start_threads(rest: &[OsString]) -> Result<()> {
     if !rest.iter().any(is_count) {
         return Ok(rasp_write::start_workers(None)?);
     }
-    oxlint::parse(&script_args(rest)).map_or(Ok(()), |script| script.start_threads())
+    oxlint::invocation(&script_args(rest)).map_or(Ok(()), |script| script.start_threads())
 }
 
 fn script_args(rest: &[OsString]) -> Vec<OsString> {
@@ -122,7 +122,7 @@ fn repeat_lint(setup: &Setup, mut answer: memory::Linted) -> Result<ExitCode> {
     let started = Instant::now();
     oxlint::leave_out(setup.home.config.files.vendored);
     let script = if answer.scripts {
-        match oxlint::parse(&script_args(&setup.extras.rest)) {
+        match oxlint::invocation(&script_args(&setup.extras.rest)) {
             Ok(script) => Some(script),
             Err(rejected) => return Ok(rejected.report()),
         }

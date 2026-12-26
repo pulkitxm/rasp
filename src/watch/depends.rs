@@ -227,7 +227,7 @@ fn mentioning<'a>(files: &[&'a PathBuf], names: &[String]) -> Vec<&'a PathBuf> {
     files
         .par_iter()
         .copied()
-        .filter(|file| std::fs::read(file).is_ok_and(|bytes| search.is_match(&bytes)))
+        .filter(|file| rasp_write::read(file).is_ok_and(|bytes| search.is_match(&bytes)))
         .collect()
 }
 
@@ -272,7 +272,7 @@ fn in_turn(
 }
 
 fn sourced_names(script: &Path) -> String {
-    let text = std::fs::read(script).unwrap_or_default();
+    let text = rasp_write::read(script).unwrap_or_default();
     String::from_utf8_lossy(&text)
         .lines()
         .filter(|line| line.contains("source") || line.contains(". "))
@@ -642,7 +642,7 @@ impl Search<'_> {
                     })
                 })
                 .filter_map(|file| {
-                    let text = std::fs::read_to_string(file).ok()?;
+                    let text = rasp_write::read_to_string(file).ok()?;
                     Some((unit(self.root, *language, file), text))
                 })
                 .collect();

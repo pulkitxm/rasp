@@ -9,6 +9,8 @@ type Paths = Arc<HashSet<Vec<u8>>>;
 type Known = (PathBuf, (SystemTime, u64), Paths);
 
 const TIMES_AND_OWNER: usize = 40;
+const MODE: usize = 24;
+const SUBMODULE: u32 = 0o160_000;
 const HASHES: [usize; 2] = [20, 32];
 
 pub(super) fn is_tracked(dir: &Path) -> bool {
@@ -55,7 +57,7 @@ pub(crate) fn index_file(top: &Path) -> Option<PathBuf> {
     if git.is_dir() {
         return Some(git.join("index"));
     }
-    let link = std::fs::read_to_string(git).ok()?;
+    let link = rasp_write::own_utf8(&git)?;
     let target = link.strip_prefix("gitdir:")?.trim();
     Some(top.join(target).join("index"))
 }
@@ -74,7 +76,7 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
     if let Some((_, _, paths)) = last.filter(|(known, at, _)| known == path && *at == changed) {
         return Some(paths);
     }
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = rasp_write::own_file(path)?;
     let mut paths = None;
     for index in output_paths(&bytes) {
         let Some(shared) = index.shared else {
@@ -87,8 +89,7 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let file = path.with_file_name(format!("sharedindex.{}", name.concat()));
-        let base = std::fs::read(file)
-            .ok()
+        let base = rasp_write::own_file(&file)
             .and_then(|bytes| paths_with(&bytes, shared.hash.len(), &shared.deleted));
         if let Some(base) = base {
             paths = Some(index.paths.into_iter().chain(base.paths).collect());
@@ -103,10 +104,10 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
 }
 
 pub(crate) fn tracked<T>(top: &Path, pick: impl Fn(&[u8]) -> Option<T>) -> Option<Vec<T>> {
-    let index = std::fs::read(index_file(top)?).ok()?;
+    let index = rasp_write::own_file(&index_file(top)?)?;
     HASHES.into_iter().find_map(|hash| {
         let mut found = Vec::new();
-        let end = names(&index, hash, |_, name| found.extend(pick(name)))?;
+        let end = names(&index, hash, |_, _, name| found.extend(pick(name)))?;
         (index.get(end..end + 4)? != b"link").then_some(found)
     })
 }
@@ -170,16 +171,19 @@ fn set_bits(bitmap: &[u8]) -> Option<HashSet<usize>> {
 
 fn paths_with(index: &[u8], hash: usize, deleted: &HashSet<usize>) -> Option<Index> {
     let mut paths = HashSet::new();
-    let end = names(index, hash, |entry, name| {
+    let end = names(index, hash, |entry, is_submodule, name| {
         if !deleted.contains(&entry) {
             add_paths(name, &mut paths);
+            if is_submodule && ends_in_output_dir(name) {
+                _ = paths.insert(name.to_vec());
+            }
         }
     })?;
     let shared = shared(index, hash, end);
     Some(Index { paths, shared })
 }
 
-fn names(index: &[u8], hash: usize, mut each: impl FnMut(usize, &[u8])) -> Option<usize> {
+fn names(index: &[u8], hash: usize, mut each: impl FnMut(usize, bool, &[u8])) -> Option<usize> {
     let flags = TIMES_AND_OWNER + hash;
     let number = |at: usize| {
         let bytes = index.get(at..at + 4)?.try_into().ok()?;
@@ -211,7 +215,7 @@ fn names(index: &[u8], hash: usize, mut each: impl FnMut(usize, &[u8])) -> Optio
         } else {
             start + (at + end - start + 1).next_multiple_of(8)
         };
-        each(entry, &name);
+        each(entry, number(start + MODE)? == SUBMODULE, &name);
     }
     Some(at)
 }
@@ -264,14 +268,20 @@ fn add_paths(name: &[u8], paths: &mut HashSet<Vec<u8>>) {
             _ = paths.insert(folder.to_vec());
         }
     }
-    let is_loose = OUTPUT_DIRS.iter().any(|output| {
-        name.get(..start)
-            .and_then(|folder| folder.strip_suffix(b"/")?.strip_suffix(output.as_bytes()))
-            .is_some_and(|parent| parent.is_empty() || parent.ends_with(b"/"))
-    });
+    let is_loose = name
+        .get(..start)
+        .and_then(|folder| folder.strip_suffix(b"/"))
+        .is_some_and(ends_in_output_dir);
     if is_loose && is_source(name) {
         _ = paths.insert(name.to_vec());
     }
+}
+
+fn ends_in_output_dir(path: &[u8]) -> bool {
+    OUTPUT_DIRS.iter().any(|output| {
+        path.strip_suffix(output.as_bytes())
+            .is_some_and(|parent| parent.is_empty() || parent.ends_with(b"/"))
+    })
 }
 
 #[cfg(test)]

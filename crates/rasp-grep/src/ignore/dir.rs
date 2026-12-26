@@ -12,7 +12,7 @@ use rasp_write::once_a_file_is_free;
 use crate::ignore::{
     gitignore::{self, Gitignore, GitignoreBuilder},
     overrides::{self, Override},
-    pathutil::{is_hidden_entry, strip_prefix},
+    pathutil::{is_hidden_entry, is_hidden_path_only, strip_prefix},
     types::{self, Types},
     walk::DirEntry,
     {Error, Match, PartialErrorBuilder},
@@ -361,6 +361,11 @@ impl Ignore {
         m
     }
 
+    pub(crate) fn leaves_out(&self, path: &Path, is_dir: bool) -> bool {
+        let m = self.matched(path, is_dir);
+        m.is_ignore() || m.is_none() && self.inner.opts.hidden && is_hidden_path_only(path)
+    }
+
     pub(crate) fn matched<'a, P: AsRef<Path>>(
         &'a self,
         path: P,
@@ -553,6 +558,10 @@ impl IgnoreRef<'_> {
     pub(crate) fn is_root(&self) -> bool {
         self.inner.parent.is_none()
     }
+
+    pub(crate) fn is_absolute_parent(&self) -> bool {
+        self.inner.is_absolute_parent
+    }
 }
 
 pub(crate) struct Parents<'a>(Option<IgnoreRef<'a>>);
@@ -739,7 +748,9 @@ pub(crate) fn create_gitignore<T: AsRef<OsStr>>(
     builder.case_insensitive(case_insensitive).unwrap();
     for name in names {
         let gipath = dir_for_ignorefile.join(name.as_ref());
-        if cfg!(windows) || gipath.exists() {
+        let can_end =
+            || std::fs::metadata(&gipath).is_ok_and(|found| found.is_file() || found.is_dir());
+        if cfg!(windows) || can_end() {
             errs.maybe_push_ignore_io(builder.add(gipath));
         }
     }

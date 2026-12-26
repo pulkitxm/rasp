@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use anyhow::Result;
 use colored::Colorize;
-use ignore::Error;
 use log::{debug, warn};
+use rasp_grep::ignore::Error;
 use ruff_linter::message::{RenderContext, create_panic_diagnostic};
 use ruff_python_ast::{SourceType, TomlSourceType};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -258,6 +258,12 @@ pub(crate) fn check(
                 ..Reach::of(&paths, &resolver)
             })
         });
+    }
+
+    if matches!(fix_mode, flags::FixMode::Apply) && !crate::linked::is_rehearsing() {
+        for (path, fixed) in all_diagnostics.fixed.iter() {
+            rasp_write::note_fixed(Path::new(path), fixed.counts().sum());
+        }
     }
 
     // Store the caches.

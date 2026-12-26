@@ -16,9 +16,10 @@ fn is_a_number(path: &Path) -> bool {
 }
 
 fn entries(folder: &Path) -> Vec<PathBuf> {
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let entries = rasp_write::list(folder).unwrap_or_default();
     entries
-        .map(|entry| entry.path())
+        .iter()
+        .map(std::fs::DirEntry::path)
         .filter(|path| is_a_number(path))
         .collect()
 }
@@ -45,7 +46,7 @@ fn writes(handle: &Path) -> bool {
     let info = handle
         .file_name()
         .and_then(|name| Some(handle.parent()?.with_file_name("fdinfo").join(name)));
-    info.and_then(|info| std::fs::read_to_string(info).ok())
+    info.and_then(|info| rasp_write::read_to_string(&info).ok())
         .is_some_and(|info| {
             info.lines()
                 .find_map(|line| line.strip_prefix("flags:"))
@@ -74,13 +75,19 @@ impl OpenFiles {
         let share = processes.len().div_ceil(MOST_THREADS).max(1);
         let handles: Vec<(PathBuf, PathBuf)> = std::thread::scope(|scope| {
             let mut threads = Vec::with_capacity(MOST_THREADS);
+            let mut own = Vec::new();
             for processes in processes.chunks(share) {
-                threads.push(scope.spawn(|| handles_of(processes)));
+                let work = || handles_of(processes);
+                match std::thread::Builder::new().spawn_scoped(scope, work) {
+                    Ok(thread) => threads.push(thread),
+                    Err(_) => own.extend(work()),
+                }
             }
             threads
                 .into_iter()
                 .filter_map(|thread| thread.join().ok())
                 .flatten()
+                .chain(own)
                 .collect()
         });
         let mut open = Self::default();

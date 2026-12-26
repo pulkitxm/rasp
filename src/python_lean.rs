@@ -236,13 +236,17 @@ pub(crate) const fn cache_dir(_: &Config, _: &Path) -> Option<String> {
 }
 
 pub(crate) fn overrides(
-    _: &Config,
-    _: &Path,
+    _: &crate::config::Tree,
+    _: &crate::config::Home,
     _: &[PathBuf],
     _: &[OsString],
     _: &crate::survey::Surveys,
 ) -> Result<(Vec<String>, Vec<Unreadable>, Option<Walked>)> {
     Ok((Vec::new(), Vec::new(), None))
+}
+
+pub(crate) fn byte_range(start: usize, end: usize) -> OsString {
+    format!("--range={start}-{end}").into()
 }
 
 pub(crate) fn parse(

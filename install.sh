@@ -5,11 +5,22 @@ repo="pulkitxm/rasp"
 default_dir="$HOME/.rasp/bin"
 dir="${RASP_INSTALL_DIR:-$default_dir}"
 
+for tool in curl tar; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    printf 'rasp: install %s first\n' "$tool" >&2
+    exit 1
+  fi
+done
+refused=""
+if curl --retry-connrefused --version >/dev/null 2>&1; then
+  refused="--retry-connrefused"
+fi
+
 fetch() {
   tries=3
   while :; do
     code=0
-    curl -fsSL --connect-timeout 20 --retry 3 --retry-connrefused --retry-max-time 60 "$@" || code=$?
+    curl -fsSL --connect-timeout 20 --retry 3 ${refused:+"$refused"} --retry-max-time 60 "$@" || code=$?
     tries=$((tries - 1))
     case "$code:$tries" in
       18:[1-9] | 35:[1-9] | 52:[1-9] | 56:[1-9] | 92:[1-9]) sleep 1 ;;
@@ -61,8 +72,10 @@ case "$tag" in
 esac
 base="https://github.com/$repo/releases/download/$tag"
 
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d 2>/dev/null || TMPDIR=/tmp mktemp -d 2>/dev/null)" ||
+  fail "could not create a temporary folder; set TMPDIR to a folder that you can write to"
+new=""
+trap 'rm -rf "$tmp" ${new:+"$new"}' EXIT
 
 say "Downloading rasp ${tag#v} for $target"
 fetch "$base/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "could not download $base/SHA256SUMS"
@@ -78,11 +91,14 @@ if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
   fail "checksum mismatch for $asset"
 fi
 
-tar -xJf "$tmp/$asset" -C "$tmp" rasp
+tar -xJf "$tmp/$asset" -C "$tmp" rasp ||
+  fail "could not unpack $asset; if tar found no xz above, install xz (xz-utils on Debian and Ubuntu) and try again"
 mkdir -p "$dir"
 dir="$(cd "$dir" && pwd)"
-install -m 755 "$tmp/rasp" "$dir/rasp"
-version="$("$dir/rasp" --version 2>/dev/null)" || fail "installed $dir/rasp but it does not run"
+new="$dir/.rasp.$$"
+install -m 755 "$tmp/rasp" "$new"
+version="$("$new" --version 2>/dev/null)" || fail "the downloaded rasp does not run in $dir, so nothing was installed"
+mv -f "$new" "$dir/rasp"
 say "Installed ${version} to $(tilde "$dir")/rasp"
 
 case ":$PATH:" in
@@ -131,16 +147,15 @@ bash_login_file() {
 }
 
 case "$shell_name" in
-  zsh) files="${ZDOTDIR:-$HOME}/.zshrc" ;;
+  zsh) set -- "${ZDOTDIR:-$HOME}/.zshrc" ;;
   bash)
-    files="$HOME/.bashrc"
+    set -- "$HOME/.bashrc"
     if [ "$os" = "apple-darwin" ]; then
-      files="$files
-$(bash_login_file)"
+      set -- "$@" "$(bash_login_file)"
     fi
     ;;
-  fish) files="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/rasp.fish" ;;
-  *) files="$HOME/.profile" ;;
+  fish) set -- "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/rasp.fish" ;;
+  *) set -- "$HOME/.profile" ;;
 esac
 
 mentions_dir() {
@@ -173,15 +188,17 @@ add_line() {
   printf '%s\n' "$line" >>"$1"
 }
 
-if [ "${RASP_NO_MODIFY_PATH:-}" = "1" ]; then
-  say "$(tilde "$dir") is not on PATH; RASP_NO_MODIFY_PATH=1, so no startup file was changed"
-  say "To use rasp, add it to PATH:  $now"
-  exit 0
-fi
+case "$(printf '%s' "${RASP_NO_MODIFY_PATH:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+  "" | 0 | false | no | off) ;;
+  *)
+    say "$(tilde "$dir") is not on PATH; RASP_NO_MODIFY_PATH=$RASP_NO_MODIFY_PATH, so no startup file was changed"
+    say "To use rasp, add it to PATH:  $now"
+    exit 0
+    ;;
+esac
 
 pending=""
-printf '%s\n' "$files" >"$tmp/files"
-while IFS= read -r file; do
+for file; do
   if mentions_dir "$file"; then
     say "$(tilde "$dir") is already on PATH in $(tilde "$file")"
   elif writable "$file"; then
@@ -191,7 +208,7 @@ while IFS= read -r file; do
     say "Could not write $(tilde "$file"); add this line to it yourself:  $line"
     pending=1
   fi
-done <"$tmp/files"
+done
 
 if [ -n "$pending" ]; then
   say "To use rasp now, run:  $now"

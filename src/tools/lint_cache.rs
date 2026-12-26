@@ -11,7 +11,7 @@ use super::SettingsKeys;
 use super::managed::Tool;
 use super::tool_key::{Key, contents};
 use super::{Found, Linter, docker, java_inputs, links, shell, shell_links};
-use crate::cache::{Lookup, Mark, Pending, ResultCache, changed_since, mark};
+use crate::cache::{Lookup, Pending, Quiet, ResultCache, changed_since};
 
 struct Policy {
     tools: Vec<&'static Tool>,
@@ -123,10 +123,11 @@ impl Dependency {
 
     pub(crate) fn observe(path: PathBuf, content: bool) -> Self {
         let state = match std::fs::metadata(&path) {
+            Err(error) if content && !rasp_write::is_absent(&error) => State::Unsure,
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
             Ok(meta) if content && meta.is_file() => {
-                contents(&path).map_or(State::Missing, |bytes| State::of(&bytes))
+                contents(&path).map_or(State::Unsure, |bytes| State::of(&bytes))
             }
             Ok(_) => State::File,
         };
@@ -211,6 +212,7 @@ pub(crate) struct Linted {
     pub(crate) unusable: Vec<super::Unusable>,
     pub(crate) lasting: BTreeSet<String>,
     pub(crate) behind: Vec<super::Behind>,
+    pub(crate) stopped: BTreeSet<super::Place>,
     pub(crate) settings: BTreeMap<String, u128>,
     pub(crate) refused: Vec<crate::fmt::discover::ConfigError>,
     pub(crate) uncacheable: BTreeSet<String>,
@@ -285,27 +287,23 @@ struct Inputs {
     key: Key,
     linter: Linter,
     namespace: u128,
-    seen: Vec<(PathBuf, Mark)>,
+    quiet: Quiet,
 }
 
 impl Inputs {
     fn of(key: Key, linter: Linter, namespace: u128, files: &[PathBuf]) -> Self {
-        let seen = key
-            .inputs()
-            .chain(files)
-            .map(|path| (path.clone(), mark(path)))
-            .chain(key.watched().iter().cloned())
-            .collect();
+        let quiet = key.quiet(files);
         Self {
             key,
             linter,
             namespace,
-            seen,
+            quiet,
         }
     }
 
-    fn unchanged(&self) -> bool {
-        self.seen.iter().all(|(path, before)| mark(path) == *before)
+    fn unchanged(&mut self) -> bool {
+        self.quiet.held()
+            && self.key.has_the_same_tools()
             && self.key.finish(&name(self.linter), rejects(self.linter)) == Some(self.namespace)
     }
 }
@@ -329,10 +327,10 @@ impl Prepared {
     }
 
     pub(crate) fn finish(self, fresh: &Linted) {
-        let Some(results) = self.results else {
+        let (Some(results), Some(mut inputs)) = (self.results, self.inputs) else {
             return;
         };
-        if self.inputs.is_some_and(|inputs| !inputs.unchanged()) {
+        if !inputs.unchanged() {
             return;
         }
         let is_of_one_file = |failure: &super::FileFailure| self.known.contains(&failure.path);
@@ -352,6 +350,7 @@ impl Prepared {
                 slot.push(item);
             }
         }
+        let mut later = inputs.quiet.later();
         let is_left_out = |rel: &String| {
             fresh.unlinted.contains(rel)
                 || fresh.uncacheable.contains(rel)
@@ -370,7 +369,10 @@ impl Prepared {
             let failed = failure.map(|failure| failure.reason.as_str());
             let found = by_path.remove(&rel).unwrap_or_default();
             let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
-            if deps.iter().any(|target| target.state == State::Unsure) {
+            if deps
+                .iter()
+                .any(|target| target.state == State::Unsure || !later.held(&target.path))
+            {
                 continue;
             }
             let used = fresh.settings.get(&rel).copied().unwrap_or(0);
@@ -531,7 +533,7 @@ fn add_inputs(
         key.part(Some(super::project_formatter::identity(files, setup)))?;
     }
     if linter == Linter::Hadolint {
-        key.files(docker::config_file(root));
+        key.files(docker::config_places(root));
     }
     key.env(policy.env_prefixes);
     Some(())

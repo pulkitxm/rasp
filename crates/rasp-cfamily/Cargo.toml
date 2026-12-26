@@ -15,6 +15,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+rasp-write = { version = "=0.1.6", path = "../rasp-write" }
 regex = "1.13"
 rasp-crash = { version = "=0.1.6", path = "../rasp-crash" }
 rustc-hash = "2.1"

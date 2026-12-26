@@ -300,8 +300,21 @@ pub(crate) const ENGINE_FAMILIES: &[&str] = &[
     "typos",
 ];
 
-pub(crate) fn is_known(id: &str, custom: &[&str]) -> bool {
-    id.contains('/') || meta(id).is_some() || ENGINE_FAMILIES.contains(&id) || custom.contains(&id)
+pub(crate) const CUSTOM: &str = "custom/";
+
+pub(crate) fn names_custom(name: &str, id: &str) -> bool {
+    name == id || name.strip_prefix(CUSTOM) == Some(id)
+}
+
+pub(crate) fn is_built_in(id: &str) -> bool {
+    meta(id).is_some() || ENGINE_FAMILIES.contains(&id)
+}
+
+fn is_known(id: &str, custom: &[&str]) -> bool {
+    let is_of_an_engine = id
+        .split_once('/')
+        .is_some_and(|(family, rule)| !rule.is_empty() && ENGINE_FAMILIES.contains(&family));
+    is_of_an_engine || is_built_in(id) || custom.iter().any(|custom| names_custom(id, custom))
 }
 
 pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
@@ -317,6 +330,16 @@ pub(crate) fn unknown(id: &str, place: &str, candidates: &[&str]) -> String {
 pub(crate) fn unknown_message(id: &str, place: &str, custom: &[&str]) -> Option<String> {
     if is_known(id, custom) {
         return None;
+    }
+    let own_settings = match id.split('/').next() {
+        Some("ruff") => Some("[lint.python] or ruff.toml"),
+        Some("oxlint") => Some(".oxlintrc.json or oxlint.config.ts"),
+        _ => None,
+    };
+    if let Some(own_settings) = own_settings {
+        return Some(format!(
+            "rule `{id}`{place} is not set by rasp.toml; use {own_settings} for it"
+        ));
     }
     let candidates: Vec<&str> = CATALOG
         .iter()
@@ -337,6 +360,60 @@ pub(crate) fn check_ids<'a>(
         .find_map(|id| unknown_message(id, place, custom))
     {
         anyhow::bail!("{message}");
+    }
+    Ok(())
+}
+
+enum Takes {
+    Count,
+    Patterns,
+    Paths,
+}
+
+fn option_of(rule: &str) -> Option<(&'static str, Takes)> {
+    match rule {
+        "max-lines" => Some(("max", Takes::Count)),
+        "max-file-size" => Some(("max_bytes", Takes::Count)),
+        "no-comments" => Some(("allow", Takes::Patterns)),
+        "debug-leftovers" => Some(("allow_paths", Takes::Paths)),
+        _ => None,
+    }
+}
+
+pub(crate) fn check_options(rule: &str, options: &toml::Table, place: &str) -> anyhow::Result<()> {
+    for (key, value) in options {
+        let Some((_, takes)) = option_of(rule).filter(|(name, _)| name == key) else {
+            let known = option_of(rule).map_or_else(
+                || "it takes only `level`".to_owned(),
+                |(name, _)| format!("it takes `level` and `{name}`"),
+            );
+            anyhow::bail!("unknown option `{key}` of rule `{rule}`{place}; {known}");
+        };
+        let texts = || {
+            let values = value.as_array()?;
+            values
+                .iter()
+                .map(toml::Value::as_str)
+                .collect::<Option<Vec<_>>>()
+        };
+        let wanted = match takes {
+            Takes::Count if value.as_integer().is_none_or(|count| count < 0) => {
+                "a whole number that is not negative"
+            }
+            Takes::Patterns | Takes::Paths if texts().is_none() => "a list of strings",
+            Takes::Patterns => {
+                for pattern in texts().unwrap_or_default() {
+                    if Regex::new(pattern).is_err() {
+                        anyhow::bail!(
+                            "`{key}` of rule `{rule}`{place} has an invalid pattern `{pattern}`"
+                        );
+                    }
+                }
+                continue;
+            }
+            Takes::Count | Takes::Paths => continue,
+        };
+        anyhow::bail!("`{key}` of rule `{rule}`{place} must be {wanted}, not `{value}`");
     }
     Ok(())
 }
@@ -710,9 +787,12 @@ static SECRET_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| 
         ("AWS access key", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
         (
             "GitHub token",
-            r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{60,}",
+            r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|\bghs_[0-9]+_eyJ[A-Za-z0-9_.-]{20,}|\bgithub_pat_[A-Za-z0-9_]{60,}",
         ),
-        ("GitLab token", r"\bglpat-[A-Za-z0-9_-]{20}\b"),
+        (
+            "GitLab token",
+            r"\bglpat-[A-Za-z0-9_-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9}|\.[0-9a-z]{9})?",
+        ),
         ("Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
         ("Stripe live key", r"\b(?:sk|rk)_live_[A-Za-z0-9]{20,}"),
         (
@@ -721,7 +801,7 @@ static SECRET_PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| 
         ),
         (
             "OpenAI key",
-            r"\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}",
+            r"\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b",
         ),
         ("Google API key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
         ("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
@@ -752,10 +832,26 @@ const SECRET_LITERALS: &[&str] = &[
     "sk-proj-",
     "sk-svcacct-",
     "sk-admin-",
+    "T3BlbkFJ",
     "AIza",
     "npm_",
     "PRIVATE KEY",
+    private_key::ENCODED_START,
 ];
+
+const EXAMPLES: &[&str] = &[
+    "16C7e42F292c6912E7710c838347Ae178B4a",
+    "1B4a2e77838347a7E420ce178F2E7c6912E16924",
+];
+
+fn is_an_example(token: &str) -> bool {
+    let body = token.get(SECRET_SHOWN_CHARS..).unwrap_or(token);
+    let is_of_a_token = |c: char| c.is_ascii_digit() || c.is_ascii_uppercase();
+    !body.contains(is_of_a_token)
+        || token.starts_with('A') && token.ends_with("EXAMPLE")
+        || EXAMPLES.iter().any(|example| body.starts_with(example))
+        || private_key::is_filled_up(&body.replace('-', ""))
+}
 
 static SECRET_HINT: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
     AhoCorasick::builder()
@@ -774,6 +870,9 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
     for (name, re) in SECRET_PATTERNS.iter() {
         for found in re.find_iter(ctx.text) {
+            if is_an_example(found.as_str()) {
+                continue;
+            }
             out.push(Finding::new(
                 found.start(),
                 found.end(),
@@ -784,6 +883,7 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     out.extend(
         private_key::find(ctx.text)
             .into_iter()
+            .chain(private_key::find_encoded(ctx.text))
             .map(|key| Finding::new(key.start, key.end, "possible private key committed")),
     );
 }
@@ -1028,6 +1128,10 @@ static DEBUG_RS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\bdbg!\
 static DEBUG_RB: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bbinding\.(?:pry|irb)\b|\bbyebug\b").ok());
 
+fn is_in_a_comment(lexed: &Lexed, at: usize) -> bool {
+    !lexed.has_doubtful_comments && lexed.comment_at(at).is_some()
+}
+
 pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
     if options
         .debug_allow_paths
@@ -1052,7 +1156,7 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
         for found in re.find_iter(line) {
             let start = offset + found.start();
             let at = start + found.as_str().len() - found.as_str().trim_start().len();
-            if ctx.lexed().in_string(at) {
+            if ctx.lexed().in_string(at) || is_in_a_comment(ctx.lexed(), at) {
                 continue;
             }
             out.push(Finding::new(
@@ -1133,13 +1237,16 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let blank = |c: char| matches!(c, '\n' | '\r' | ' ' | '\t');
     let ends = text.ends_with('\n');
     let last_line = text.rfind('\n').map_or(0, |at| at + 1);
-    let ends_blank = last_line > 0 && text.get(last_line..).unwrap_or("").trim().is_empty();
+    let trimmed = text.trim_end_matches(blank);
+    let keeps_its_end = has_extension(ctx.path, PATCHES) || trimmed.is_empty();
+    let ends_blank = last_line > 0
+        && text.get(last_line..).unwrap_or("").trim().is_empty()
+        && (ends || !keeps_its_end);
     let (finding, replacement) = if ends_blank {
-        let trimmed = text.trim_end_matches(blank);
         let tail = text.get(trimmed.len()..).unwrap_or("");
         let newline = if tail.contains("\r\n") { "\r\n" } else { "\n" };
         let lines = memchr::memchr_iter(b'\n', tail.as_bytes()).count();
-        if has_extension(ctx.path, PATCHES) || trimmed.is_empty() || ends && lines <= 1 {
+        if keeps_its_end || ends && lines <= 1 {
             return;
         }
         let start = trimmed.len() + tail.find(['\r', '\n']).unwrap_or(0);
@@ -1250,14 +1357,60 @@ pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if std::path::Path::new(ctx.path)
+fn is_read_with_comments(path: &str) -> bool {
+    let name = crate::lang::name_of(path).to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        ".cspell.json"
+            | ".mocharc.json"
+            | ".oxfmtrc.json"
+            | "asv.conf.json"
+            | "bundleconfig.json"
+            | "cspell.config.json"
+            | "cspell.json"
+            | "typedoc.json"
+    ) || ["api-extractor", "appsettings", "tsconfig-"]
+        .iter()
+        .any(|start| name.starts_with(start))
+}
+
+pub(crate) fn syntax_rule(path: &str) -> Option<(&'static str, &'static str)> {
+    match Lang::detect(path) {
+        Lang::Json if !holds_json_lines(path) => Some(("json-syntax", "JSON")),
+        Lang::Toml => Some(("toml-syntax", "TOML")),
+        _ => None,
+    }
+}
+
+fn holds_json_lines(path: &str) -> bool {
+    std::path::Path::new(path)
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
-    {
+}
+
+pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
+    if holds_json_lines(ctx.path) {
         return;
     }
     let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
+    if is_read_with_comments(ctx.path) {
+        let options = jsonc_parser::ParseOptions {
+            allow_loose_object_property_names: false,
+            allow_missing_commas: false,
+            allow_single_quoted_strings: false,
+            allow_hexadecimal_numbers: false,
+            allow_unary_plus_numbers: false,
+            ..Default::default()
+        };
+        let (at, why) = match jsonc_parser::parse_to_value(text, &options) {
+            Ok(Some(_)) => return,
+            Ok(None) => (text.len(), "it holds no value".to_owned()),
+            Err(error) => (error.range().start, error.kind().to_string()),
+        };
+        let offset = ctx.text.len() - text.len() + at;
+        out.push(Finding::new(offset, offset, format!("invalid JSON: {why}")));
+        return;
+    }
     if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(text) {
         let mark = ctx.text.len() - text.len();
         let offset = mark + offset_of(text, error.line(), error.column());
@@ -1269,8 +1422,28 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 
+static TAG_LINES: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*(?:(?:\{\{.*?\}\}|\{%.*?%\})[ \t\r]*)+$").ok());
+static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\{\{.*?\}\}|\{%.*?%\}").ok());
+static DOUBLED_TABLE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"\{\{\s*[\w."'-]+\s*=[^=]"#).ok());
+
+fn parses_without_tags(text: &str) -> bool {
+    let (Some(lines), Some(tag)) = (TAG_LINES.as_ref(), TAG.as_ref()) else {
+        return false;
+    };
+    let is_doubled = DOUBLED_TABLE.as_ref().is_some_and(|re| re.is_match(text));
+    !is_doubled && tag.is_match(text) && {
+        let rest = lines.replace_all(text, "");
+        toml::from_str::<toml::Table>(&tag.replace_all(&rest, "0")).is_ok()
+    }
+}
+
 pub(crate) fn toml_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if let Err(error) = toml::from_str::<toml::Table>(ctx.text) {
+        if parses_without_tags(ctx.text) {
+            return;
+        }
         let offset = error.span().map_or(0, |span| span.start);
         let message = error.message().to_owned();
         out.push(Finding::new(

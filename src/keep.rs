@@ -383,10 +383,9 @@ fn other_names(path: &Path) -> Vec<PathBuf> {
     if !rasp_write::is_linked(path) {
         return Vec::new();
     }
-    let beside = path.parent().and_then(|dir| std::fs::read_dir(dir).ok());
+    let beside = path.parent().map(rasp_write::own_folder);
     let beside: Vec<PathBuf> = beside
         .into_iter()
-        .flatten()
         .flatten()
         .map(|entry| entry.path())
         .collect();
@@ -513,7 +512,11 @@ pub(crate) fn forgive() {
 
 pub(crate) fn settle(out: &mut dyn Write, code: ExitCode) -> ExitCode {
     let has_left = HAS_LEFT.load(Ordering::Relaxed) && !IS_FORGIVEN.load(Ordering::Relaxed);
-    let notes = take_notes();
+    let left = take_left();
+    let mut notes = summary(NOT_CHANGED, &left);
+    if has_left && !left.is_empty() {
+        notes.push(include::advice(left.iter().map(|(keep, _)| *keep)));
+    }
     if !HUSHED.load(Ordering::Relaxed) {
         for note in notes {
             drop(writeln!(out, "note: {note}"));
@@ -527,9 +530,13 @@ pub(crate) fn settle(out: &mut dyn Write, code: ExitCode) -> ExitCode {
 }
 
 pub(crate) fn take_notes() -> Vec<String> {
+    summary(NOT_CHANGED, &take_left())
+}
+
+fn take_left() -> Vec<(Keep, String)> {
     HAS_LEFT.store(false, Ordering::Relaxed);
     let left = std::mem::take(&mut *LEFT.lock().unwrap_or_else(PoisonError::into_inner));
-    summary(NOT_CHANGED, &left.into_iter().collect::<Vec<_>>())
+    left.into_iter().collect()
 }
 
 const KEY_EXTENSIONS: &[&str] = &[
@@ -620,6 +627,14 @@ const LOCK_NAMES: &[&str] = &[
     ".pnp.cjs",
     ".pnp.loader.mjs",
 ];
+
+pub(crate) fn is_a_lockfile(rel: &str) -> bool {
+    if is_plain_source(rel_name(rel)) {
+        return false;
+    }
+    let name = rel_name(rel).to_ascii_lowercase();
+    matches!(name.rsplit_once('.'), Some((_, "lock" | "lockfile"))) || is_lock(&name)
+}
 
 fn is_lock(name: &str) -> bool {
     let mut known = crate::engine::SKIPPED_NAMES.iter().chain(LOCK_NAMES);
@@ -716,9 +731,7 @@ fn named_with_care(scope: &Scope, rel: &str, text: &str) -> Option<Keep> {
     {
         return Some(Keep::Recorded);
     }
-    let loud = rel_name(rel).starts_with(|c: char| c.is_ascii_uppercase());
-    (is_licence(&name, ext, loud, text) && scope.included.refuses(Keep::Licence))
-        .then_some(Keep::Licence)
+    (is_licence(rel, text) && scope.included.refuses(Keep::Licence)).then_some(Keep::Licence)
 }
 
 fn names_a_secret(text: &str) -> bool {
@@ -746,7 +759,7 @@ fn is_ml(text: &str) -> bool {
     lines.any(|line| line.starts_with("signature ") && line.contains('='))
 }
 
-fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
+pub(crate) fn is_licence(rel: &str, text: &str) -> bool {
     const NAMES: &[&str] = &[
         "license",
         "licenses",
@@ -761,7 +774,13 @@ fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
         "unlicence",
         "thirdpartynotices",
     ];
-    let stem = name.strip_suffix(ext).unwrap_or(name).trim_end_matches('.');
+    let loud = rel_name(rel).starts_with(|c: char| c.is_ascii_uppercase());
+    let name = rel_name(rel).to_ascii_lowercase();
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    let stem = name
+        .strip_suffix(ext)
+        .unwrap_or(&name)
+        .trim_end_matches('.');
     let (first, last) = (name.as_bytes().first(), stem.as_bytes().last());
     let known = NAMES.iter().any(|known| {
         let begins = || name.strip_prefix(known);
@@ -778,7 +797,7 @@ fn is_licence(name: &str, ext: &str, loud: bool, text: &str) -> bool {
             "md" | "markdown" => is_exact || grants(text),
             _ if TEMPLATES.contains(&ext) => is_exact || template_grants(text),
             _ => {
-                Lang::detect(name) == Lang::Text
+                Lang::detect(&name) == Lang::Text
                     && !literals::is_code(ext)
                     && (is_exact || says_licence(text))
             }
@@ -883,7 +902,7 @@ fn is_migration(folders: &[&str], name: &str) -> bool {
         let last = folder.rsplit(['_', '-', '.', ' ']).next();
         matches!(
             last,
-            Some("migration" | "migrations" | "migrate" | "drizzle")
+            Some("migration" | "migrations" | "migrate" | "evolutions" | "drizzle")
         ) || folder.ends_with("dbmigrations")
     });
     versioned
@@ -988,7 +1007,7 @@ const LONGEST_POINTER: u64 = 1024;
 pub(crate) fn is_pointer(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|found| found.is_file() && found.len() < LONGEST_POINTER)
-        && std::fs::read(path).is_ok_and(|bytes| bytes.starts_with(POINTER.as_bytes()))
+        && rasp_write::read(path).is_ok_and(|bytes| bytes.starts_with(POINTER.as_bytes()))
 }
 
 fn marked(scope: &Scope, rel: &str, text: &str, has_a_mark: &OnceCell<bool>) -> Option<Keep> {
@@ -1112,10 +1131,10 @@ pub(crate) fn summary(lead: &str, kept: &[(Keep, String)]) -> Vec<String> {
     kept.chunk_by(|a, b| a.0 == b.0)
         .filter_map(|group| {
             let (keep, _) = group.first()?;
-            let names: Vec<&str> = group
+            let names: Vec<_> = group
                 .iter()
                 .take(SHOWN)
-                .map(|(_, path)| path.as_str())
+                .map(|(_, path)| crate::style::visible(path))
                 .collect();
             let more = group.len().saturating_sub(SHOWN);
             let more = if more == 0 {

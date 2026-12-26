@@ -80,11 +80,11 @@ const guide: CommandGuide = {
           defs: [
             [
               "`files`",
-              "Globs, relative to the root, for the env files to check. When set, rasp searches subdirectories too, skipping `.git`, `node_modules`, `.rasp` and `target`.",
+              "Globs, relative to the root, for the env files to check. When set, rasp searches subdirectories too, skipping `.git`, `node_modules`, `.rasp` and `target`. A plain name is read wherever it is.",
             ],
             [
               "`example`",
-              "The example file to keep in sync. Default: `.env.example`.",
+              "The example file to keep in sync. Default: `.env.example`. When it does not exist yet, rasp warns if its name ends like one, in `.example`, `.sample`, `.template`, `.dist` or `.defaults`, and stops with exit code `2` for any other name.",
             ],
             [
               "`schema`",
@@ -162,7 +162,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "The exit code is `0` when there are no errors, `1` when there are errors (or warnings with `--deny-warnings`), and `2` when the command cannot run, for example because the schema is invalid.",
+        "The exit code is `0` when there are no errors, `1` when there are errors (or warnings with `--deny-warnings`), and `2` when the command cannot run, for example because the schema is invalid, `example` in `[env]` names a file that does not exist and whose name does not end like one, or a file or a folder that `files` reaches cannot be read. A name in `files` that is not there, such as `.env` on a fresh clone, and a glob that matches no file get a warning and do not change the exit code.",
       ],
     },
     {

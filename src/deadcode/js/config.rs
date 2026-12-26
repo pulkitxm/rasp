@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde_json::Value as Json;
 
 use super::super::glob::compile;
+use super::super::report::Kind;
 
 pub(crate) const CONFIG_FILES: &[&str] = &[
     "knip.json",
@@ -99,6 +100,92 @@ pub(super) fn strings(value: Option<&Json>) -> Option<Vec<String>> {
     }
 }
 
+fn issue_types(value: Option<&Json>) -> Vec<String> {
+    strings(value)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|kind| Kind::from_key(kind).is_some() || KNIP_ALONE.contains(&kind.as_str()))
+        .collect()
+}
+
+pub(crate) const KNIP_ALONE: [&str; 3] = ["catalog", "catalogReferences", "subpaths"];
+
+const LISTS: [&str; 11] = [
+    "entry",
+    "project",
+    "ignore",
+    "ignoreDependencies",
+    "ignoreBinaries",
+    "ignoreUnresolved",
+    "ignoreMembers",
+    "ignoreWorkspaces",
+    "include",
+    "exclude",
+    "tags",
+];
+
+fn check(value: &Json, is_json: bool, notes: &mut Vec<String>) -> Result<()> {
+    check_scope(value, is_json)?;
+    for (_, scope) in entries(value, "workspaces") {
+        check_scope(scope, is_json)?;
+    }
+    for (kind, level) in entries(value, "rules") {
+        check_type(kind, "rules", notes);
+        if !matches!(level.as_str(), Some("error" | "warn" | "off")) {
+            bail!("`rules.{kind}` must be \"error\", \"warn\" or \"off\", not {level}");
+        }
+    }
+    for key in ["include", "exclude"] {
+        for kind in strings(value.get(key)).unwrap_or_default() {
+            check_type(&kind, key, notes);
+            if key == "include" && KNIP_ALONE.contains(&kind.as_str()) {
+                notes.push(format!(
+                    "rasp does not report `{kind}`, which is in `include`"
+                ));
+            }
+        }
+    }
+    for (_, kinds) in entries(value, "ignoreIssues") {
+        for kind in strings(Some(kinds)).unwrap_or_default() {
+            check_type(&kind, "ignoreIssues", notes);
+        }
+    }
+    Ok(())
+}
+
+fn entries<'v>(value: &'v Json, key: &str) -> impl Iterator<Item = (&'v String, &'v Json)> {
+    let table = value.get(key).and_then(Json::as_object);
+    table.into_iter().flatten()
+}
+
+fn check_type(kind: &str, place: &str, notes: &mut Vec<String>) {
+    if Kind::from_key(kind).is_none() && !KNIP_ALONE.contains(&kind) {
+        notes.push(format!("ignored unknown issue type `{kind}` in `{place}`"));
+    }
+}
+
+fn check_scope(value: &Json, is_json: bool) -> Result<()> {
+    let is_list = |value: &Json| match value {
+        Json::String(_) => true,
+        Json::Array(items) => items.iter().all(Json::is_string),
+        _ => false,
+    };
+    for (key, setting) in value.as_object().into_iter().flatten() {
+        let key = key.as_str();
+        if is_json && LISTS.contains(&key) && !is_list(setting) {
+            bail!("`{key}` must be a string or a list of strings, not {setting}");
+        } else if is_json && key == "includeEntryExports" && !setting.is_boolean() {
+            bail!("`{key}` must be true or false, not {setting}");
+        } else if matches!(key, "workspaces" | "rules" | "ignoreIssues" | "paths")
+            && !setting.is_object()
+            && is_json
+        {
+            bail!("`{key}` must be an object, not {setting}");
+        }
+    }
+    Ok(())
+}
+
 const SCOPE_KEYS: &[&str] = &[
     "entry",
     "project",
@@ -128,6 +215,8 @@ const SCOPE_KEYS: &[&str] = &[
     "includeSubpathExports",
     "preprocessor",
     "preprocessorOptions",
+    "isIncludeEntryExports",
+    "ignoreCatalogs",
 ];
 
 const UNREAD_KEYS: &[&str] = &[
@@ -141,6 +230,8 @@ const UNREAD_KEYS: &[&str] = &[
     "tags",
     "treatConfigHintsAsErrors",
     "treatTagHintsAsErrors",
+    "isIncludeEntryExports",
+    "ignoreCatalogs",
 ];
 
 fn unread(name: &str, value: Option<&Json>) -> Vec<String> {
@@ -231,8 +322,8 @@ fn read_value(path: &Path) -> Result<Option<Json>> {
         .extension()
         .is_some_and(|e| e == "json" || e == "jsonc");
     if is_json {
-        let value: Json =
-            json5::from_str(&source).with_context(|| format!("cannot parse {}", path.display()))?;
+        let value: Json = crate::deep_json::from_str(&source)
+            .with_context(|| format!("cannot parse {}", path.display()))?;
         return Ok(Some(value));
     }
     #[cfg(feature = "js")]
@@ -251,7 +342,7 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
             CONFIG_FILES
                 .iter()
                 .map(|name| root.join(name))
-                .find(|path| path.is_file())
+                .find(|path| rasp_write::is_there(path))
         },
         |path| Some(path.to_path_buf()),
     );
@@ -281,15 +372,24 @@ pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
+    let is_json = file
+        .extension()
+        .is_some_and(|e| e == "json" || e == "jsonc");
     let mut unread = unread(&name, value.as_ref());
     unread.extend(super::depcheck::left_unread(root, &name));
+    if let Some(value) = &value {
+        let mut notes = Vec::new();
+        check(value, is_json, &mut notes)
+            .with_context(|| format!("invalid knip settings in {}", file.display()))?;
+        unread.extend(notes.iter().map(|note| format!("{name}: {note}")));
+    }
     let value = value.unwrap_or(Json::Null);
     let mut config = KnipConfig {
         file: Some(file),
         root: scope(&value),
         ignore_workspaces: strings(value.get("ignoreWorkspaces")).unwrap_or_default(),
-        include: strings(value.get("include")).unwrap_or_default(),
-        exclude: strings(value.get("exclude")).unwrap_or_default(),
+        include: issue_types(value.get("include")),
+        exclude: issue_types(value.get("exclude")),
         unread,
         ..KnipConfig::default()
     };
@@ -408,8 +508,9 @@ pub(crate) fn matches_name(patterns: &[String], name: &str) -> bool {
             .and_then(|p| p.rfind('/').map(|end| p.get(..end).unwrap_or("")))
             .map_or_else(
                 || {
-                    if pattern.contains('*') {
+                    if pattern.contains(['*', '+', '\\', '(', '|', '{', '^', '$']) {
                         compile(pattern).is_some_and(|r| r.is_match(name))
+                            || regex::Regex::new(pattern).is_ok_and(|r| r.is_match(name))
                     } else {
                         pattern == name
                     }

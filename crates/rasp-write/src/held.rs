@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::free::once_a_file_is_free;
+use crate::preview;
 use crate::turns::Turn;
+use crate::unread::although_replaced;
 
 struct Held {
     names: Vec<PathBuf>,
@@ -62,30 +64,43 @@ pub fn hold(names: Vec<PathBuf>, contents: Vec<u8>) {
 }
 
 pub fn is_holding() -> bool {
-    HELD.get().is_some()
+    HELD.get().is_some() || preview::is_previewing()
 }
 
 pub fn is_held(path: &Path) -> bool {
-    find(path).is_some()
+    find(path).is_some() || preview::text(path).is_some()
 }
 
 pub fn held(path: &Path) -> Option<Vec<u8>> {
-    find(path).map(|held| held.contents().clone())
+    find(path)
+        .map(|held| held.contents().clone())
+        .or_else(|| preview::text(path))
+}
+
+fn from_disk<T>(path: &Path, read: impl Fn(&Path) -> io::Result<T>) -> io::Result<T> {
+    crate::has_space_to_read(path)?;
+    although_replaced(|| once_a_file_is_free(|| read(path)))
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    held(path).map_or_else(|| once_a_file_is_free(|| std::fs::read(path)), Ok)
+    held(path).map_or_else(|| from_disk(path, |path| std::fs::read(path)), Ok)
 }
 
 pub fn read_to_string(path: &Path) -> io::Result<String> {
     match held(path) {
         Some(contents) => String::from_utf8(contents)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
-        None => once_a_file_is_free(|| std::fs::read_to_string(path)),
+        None => from_disk(path, |path| std::fs::read_to_string(path)),
     }
 }
 
-fn refused() -> io::Error {
+pub(crate) fn refused() -> io::Error {
+    if preview::is_previewing() {
+        return io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "a preview creates, moves and removes no file",
+        );
+    }
     io::Error::new(
         io::ErrorKind::PermissionDenied,
         "only the open file may change while its text is held in memory",

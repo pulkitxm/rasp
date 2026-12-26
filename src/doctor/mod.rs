@@ -273,7 +273,10 @@ fn write(
     let mut out = std::io::BufWriter::new(rasp_write::stdout().lock());
     match format {
         DoctorFormat::Pretty => {
-            report::pretty(&mut out, report, verbose)?;
+            let mut shown = Vec::new();
+            report::pretty(&mut shown, report, verbose)?;
+            let shown = String::from_utf8_lossy(&shown);
+            out.write_all(crate::style::visible_but_painted(&shown).as_bytes())?;
             crate::footer::say(format!(
                 "Scored {}",
                 crate::style::plural(report.summary.files, "file")
@@ -389,6 +392,31 @@ fn effective(
     merge::merge(packs, |loaded| pack::applies(loaded, &project), &user)
 }
 
+fn refuse_unknown_rules(
+    rules: &std::collections::BTreeMap<String, Severity>,
+    packs: &[pack::Loaded],
+) -> Result<()> {
+    let is_custom = |rule: &str| {
+        let mut custom = packs.iter().flat_map(|loaded| &loaded.pack.custom);
+        let id = rule.strip_prefix(crate::rules::CUSTOM).unwrap_or(rule);
+        custom.any(|known| known.id == id)
+    };
+    let is_known = |rule: &str| match rule.split_once('/') {
+        _ if is_custom(rule) => true,
+        Some((_, "")) => false,
+        Some(("swiftlint", _)) => true,
+        Some(("ruff", code)) => crate::python::ruff_code(code).is_some(),
+        Some(_) => crate::oxlint::rule(rule).is_some(),
+        None => crate::rules::is_built_in(rule),
+    };
+    if let Some(rule) = rules.keys().find(|rule| !is_known(rule)) {
+        anyhow::bail!(
+            "unknown rule `{rule}` in [doctor.rules]; `rasp doctor packs show <PACK>` lists the rules of a pack"
+        );
+    }
+    Ok(())
+}
+
 struct Excluded<'a> {
     root: &'a Path,
     tree: &'a crate::config::Tree,
@@ -421,6 +449,9 @@ fn evaluate(
     effective: &Effective,
     excluded: &Excluded<'_>,
 ) -> Result<Evaluated> {
+    rasp_write::has_space_to_work("rasp doctor", 32)?;
+    rasp_write::expect(rasp_write::Work::Score);
+    rasp_write::start_workers(None)?;
     let project = excluded.tree.home(excluded.root)?;
     let ignored = engines::ignored(effective, &project.config);
     let mut files = engines::Files::collect(root, paths, ignored, excluded)?;
@@ -618,7 +649,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
                 PacksCommand::Verify(verify) => inspect::verify(verify),
             };
         }
-        None => {}
+        None => rasp_write::has_space_to_work("rasp doctor", 32)?,
     }
     let started = Instant::now();
     let cwd = crate::canonical::working_folder()?;
@@ -631,6 +662,9 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         &specs(&args.packs, &project_config.doctor),
         args.locked,
     )?;
+    if args.packs.is_empty() {
+        refuse_unknown_rules(&project_config.doctor.rules, &packs)?;
+    }
     let effective = effective(&root, &packs, &project_config);
     let excluded = Excluded {
         root: &root,
@@ -664,7 +698,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
             .with_context(|| format!("cannot write {}", path.display()))?;
     }
     let format = args.format.unwrap_or_else(|| {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             DoctorFormat::Github
         } else {
             DoctorFormat::Pretty

@@ -1,12 +1,12 @@
 use std::ops::Range;
 
-use super::{LONGEST_RULE, apply_fixes, is_suppressed, suppressions};
+use super::{apply_fixes, is_rule_name, is_suppressed, named_rules, suppressions};
 use crate::diagnostic::{Fix, LineIndex};
 use crate::generate::Random;
-use crate::rules;
 
 struct OldSuppression {
     line: usize,
+    is_everything: bool,
     rules: Vec<String>,
     names: Vec<Range<usize>>,
 }
@@ -19,32 +19,19 @@ fn old_suppressions(text: &str, index: &LineIndex) -> Vec<OldSuppression> {
         let (next_line, rest) = rest
             .strip_prefix("-next-line")
             .map_or((false, rest), |r| (true, r));
-        let tail = rest.lines().next().unwrap_or("");
-        let separates = |c: char| c.is_whitespace() || c == ',';
-        let mut next = text.len() - rest.len();
-        let words: Vec<(usize, &str)> = tail
-            .split_inclusive(separates)
-            .map(|piece| {
-                let start = next;
-                next += piece.len();
-                (start, piece.trim_end_matches(separates))
-            })
-            .take_while(|(_, word)| {
-                !word.starts_with("--") && !word.starts_with("*/") && !word.starts_with("-->")
-            })
-            .filter(|(_, word)| {
-                !word.is_empty()
-                    && word
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '/')
-            })
-            .collect();
+        let named = named_rules(rest.lines().next().unwrap_or(""), text.len() - rest.len());
         found.push(OldSuppression {
             line: if next_line { line + 1 } else { line },
-            rules: words.iter().map(|(_, word)| (*word).to_owned()).collect(),
-            names: words
+            is_everything: named.is_everything,
+            rules: named
+                .words
                 .iter()
-                .filter(|(_, word)| word.starts_with("custom/") || rules::meta(word).is_some())
+                .map(|(_, word)| (*word).to_owned())
+                .collect(),
+            names: named
+                .words
+                .iter()
+                .filter(|(_, word)| is_rule_name(word))
                 .map(|(start, word)| *start..start + word.len())
                 .collect(),
         });
@@ -58,7 +45,7 @@ fn old_names(suppressions: &[OldSuppression]) -> Vec<Range<usize>> {
         .iter()
         .flat_map(|suppression| suppression.names.iter().cloned())
         .collect();
-    names.sort_by_key(|name| name.start);
+    names.sort_unstable_by_key(|name| (name.start, name.end));
     names.dedup();
     names
 }
@@ -69,7 +56,7 @@ fn old_is_suppressed(suppressions: &[OldSuppression], line: usize, rule: &str) -
         .iter()
         .skip(first)
         .take_while(|s| s.line == line)
-        .any(|s| s.rules.is_empty() || s.rules.iter().any(|r| r == rule))
+        .any(|s| s.is_everything || s.rules.iter().any(|r| r == rule))
 }
 
 fn old_apply_fixes(text: &str, mut edits: Vec<Fix>) -> Option<String> {
@@ -164,12 +151,6 @@ fn ignore_comments_are_read_like_the_old_parser_did() {
         }
     }
     assert!(silenced > 10_000 && named > 10_000, "{silenced} {named}");
-    assert!(
-        rules::CATALOG
-            .iter()
-            .all(|rule| rule.id.len() <= LONGEST_RULE),
-        "a rule name is too long"
-    );
 }
 
 #[test]

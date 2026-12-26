@@ -109,9 +109,12 @@ pub(crate) fn is_script(path: &Path) -> bool {
     may_be_script(path)
         && !crate::engine::is_stream(path)
         && path.is_file()
-        && std::fs::File::open(path)
-            .and_then(|file| file.take(256).read_to_end(&mut start))
-            .is_ok()
+        && crate::skipped::named(
+            path,
+            rasp_write::once_a_file_is_free(|| std::fs::File::open(path))
+                .and_then(|file| file.take(256).read_to_end(&mut start)),
+        )
+        .is_ok()
         && runs_ruby(&start)
 }
 
@@ -327,6 +330,7 @@ impl Configs {
                     let options = ConfigOptions {
                         beside_files: base.beside_files,
                         ignore_parent_exclusion: base.ignores_parents,
+                        files_from: Some(absolute(&self.root)),
                         ..ConfigOptions::default()
                     };
                     let environment = Environment::from_process();
@@ -403,6 +407,7 @@ impl Configs {
             let file = store.config_path(path).unwrap_or_default();
             let reason = error.to_string();
             let reason = reason.strip_prefix(&format!("{file}: ")).unwrap_or(&reason);
+            let reason = reason.replacen("\n(obsolete", " (obsolete", 1);
             let hint = path.parent().and_then(rubocop::bundle_hint);
             let hint = hint.map_or_default(|hint| format!(" ({hint})"));
             let (first, rest) = reason.split_at(reason.find('\n').unwrap_or(reason.len()));
@@ -412,7 +417,7 @@ impl Configs {
             .config_path(path)
             .is_some_and(|path| is_standard(&path));
         let line = self.command_line(path);
-        let may_run = line.held_back.is_empty();
+        let may_run = line.held_back.is_empty() && !is_kept_from_running(path);
         let can_run = rubocop::available() && may_run;
         if (rubocop::is_chosen() && may_run) || (config.is_err() && !is_standard && can_run) {
             return Ok(Engine::Installed(config));
@@ -489,6 +494,10 @@ impl Configs {
         }
         let remedy = match (is_standard, line.held_back.is_empty()) {
             (true, _) => "Run standardrb".to_owned(),
+            (false, true) if is_kept_from_running(path) => format!(
+                "Only RuboCop follows that, and with this configuration it can run code of the project, which `rasp fmt` never does; {}",
+                crate::project_code::WAY_OUT
+            ),
             (false, true) => "Install RuboCop and what the configuration asks for".to_owned(),
             (false, false) => format!(
                 "Take {} out of {options_file} and RUBOCOP_OPTS",
@@ -502,6 +511,10 @@ impl Configs {
             ),
         ))
     }
+}
+
+fn is_kept_from_running(path: &Path) -> bool {
+    crate::project_code::is_refused() && rubocop::code::is_in_the_setup_of(path)
 }
 
 fn gaps(config: &Config) -> Vec<String> {
@@ -590,7 +603,8 @@ pub(crate) fn note_skipped_links(
             .and_then(|name| name.to_str())
             .is_some_and(is_ruby)
     };
-    let is_ruby_project = root.join(".rubocop.yml").is_file() || root.join("Gemfile").is_file();
+    let is_ruby_project = rasp_write::is_there(&root.join(".rubocop.yml"))
+        || rasp_write::is_there(&root.join("Gemfile"));
     if !is_ruby_project && !checked.iter().any(|file| named_ruby(file)) {
         return Ok(());
     }
@@ -1105,7 +1119,7 @@ pub(crate) fn would_correct(
             .filter_map(|(file, config)| {
                 let _working = rasp_crash::working(TOOL, file);
                 let rel = crate::engine::relative(root, file);
-                let text = std::fs::read_to_string(file).ok()?;
+                let text = rasp_write::own_utf8(file)?;
                 let outcome = run(&rel, &text, config, corrections()).ok()?;
                 let made = outcome.offenses.into_iter();
                 let made = made.filter(|offense| offense.status == Status::Corrected);
@@ -1123,7 +1137,7 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Correcte
     let _working = rasp_crash::working(TOOL, file);
     let rel = crate::engine::relative(root, file);
     let path = Path::new(&rel);
-    let Ok(text) = String::from_utf8(std::fs::read(file)?) else {
+    let Ok(text) = String::from_utf8(rasp_write::read(file)?) else {
         bail!("left unchanged, because it is not UTF-8 text");
     };
     _ = take_given_up();
@@ -1152,7 +1166,10 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<Option<Correcte
     if output == text {
         return Ok(None);
     }
+    let made = outcome.offenses.iter();
+    let made = made.filter(|offense| offense.status == Status::Corrected);
     Ok(Some(Corrected {
+        problems: made.count(),
         path: file.to_path_buf(),
         before: text.into_bytes(),
         after: output.into_bytes(),
@@ -1376,7 +1393,7 @@ fn found(path: &str, offense: Offense) -> Found {
 
 fn lint_file(rel: &str, file: &Path, config: &Config) -> Result<Inspected> {
     let path = Path::new(rel);
-    runner::lint(rel, std::fs::read(file)?, config).map_err(|error| match error {
+    runner::lint(rel, rasp_write::read(file)?, config).map_err(|error| match error {
         Error::Config(reason) => {
             let file = PathBuf::from(config.loaded_path().unwrap_or(".rubocop.yml"));
             ConfigError::new(file, reason).into()

@@ -29,7 +29,7 @@ fn swiftformat_config(path: &Path) -> Option<PathBuf> {
         path.ancestors()
             .skip(1)
             .map(|dir| dir.join(name))
-            .find(|config| config.is_file())
+            .find(|config| rasp_write::is_there(config))
     };
     find(".swiftformat").filter(|_| find(".swift-format").is_none())
 }
@@ -89,7 +89,7 @@ fn format_configuration(path: &Path) -> Result<FormatConfiguration> {
     let Some(config) = config_path(path) else {
         return Ok(FormatConfiguration::default());
     };
-    let text = std::fs::read_to_string(&config)
+    let text = rasp_write::read_to_string(&config)
         .with_context(|| format!("cannot read {}", config.display()))?;
     FormatConfiguration::from_json(&text)
         .map_err(|error| anyhow!("cannot read {}: {error}", config.display()))
@@ -256,6 +256,17 @@ fn not_fixed(relative: &str, reason: &dyn std::fmt::Display) -> anyhow::Error {
     })
 }
 
+fn solved_problems(file: &Path, before: &str, after: &str, config: &Configuration) -> usize {
+    let check = |text: &str| lint::check(file, text, config).map(|checked| checked.violations);
+    let (Ok(before), Ok(after)) = (check(before), check(after)) else {
+        return 0;
+    };
+    super::solved(
+        before.iter().map(|found| found.rule.as_ref()),
+        after.iter().map(|found| found.rule.as_ref()),
+    )
+}
+
 fn corrected(
     file: &Path,
     relative: &str,
@@ -264,6 +275,7 @@ fn corrected(
 ) -> Result<Option<Corrected>> {
     match lint::fix(file, text, config) {
         Ok(fixed) => Ok((fixed != text).then(|| Corrected {
+            problems: solved_problems(file, text, &fixed, config),
             path: file.to_owned(),
             before: text.as_bytes().to_vec(),
             after: fixed.into_bytes(),

@@ -82,6 +82,9 @@ impl Workspace {
             }
         }
         let owned_by = |dep: &str, kinds: &BTreeSet<Kind>| {
+            if let Some(folder) = dep.strip_prefix("./") {
+                return by_path.get(folder).map(|owner| owner.0.clone());
+            }
             let all = owners.get(dep)?;
             all.iter()
                 .find(|owner| !owner.1.is_disjoint(kinds))
@@ -138,7 +141,9 @@ impl Workspace {
             .iter()
             .enumerate()
             .filter(|(_, p)| {
-                p.path == "." || relative == p.path || relative.starts_with(&format!("{}/", p.path))
+                (p.path == "." && !relative.starts_with("../"))
+                    || relative == p.path
+                    || relative.starts_with(&format!("{}/", p.path))
             })
             .max_by_key(|(_, p)| if p.path == "." { 0 } else { p.path.len() + 1 })
             .map(|(index, _)| index)
@@ -203,7 +208,67 @@ const GLOBAL_FILES: &[&str] = &[
     ".rasp.toml",
     "tsconfig.json",
     "tsconfig.base.json",
+    ".cargo/config.toml",
+    ".clang-format",
+    ".clang-tidy",
+    ".clippy.toml",
+    ".editorconfig",
+    ".hadolint.yaml",
+    ".hadolint.yml",
+    ".npmrc",
+    ".oxfmtrc.json",
+    ".oxfmtrc.jsonc",
+    ".oxlintrc.json",
+    ".oxlintrc.jsonc",
+    ".pnpmfile.cjs",
+    ".rubocop.yml",
+    ".ruff.toml",
+    ".rustfmt.toml",
+    ".shellcheckrc",
+    ".swiftlint.yml",
+    ".typos.toml",
+    "_typos.toml",
+    "biome.json",
+    "biome.jsonc",
+    "bunfig.toml",
+    "clippy.toml",
+    "oxlint.config.ts",
+    "ruff.toml",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    "typos.toml",
 ];
+
+const GLOBAL_STARTS: [&str; 4] = [
+    ".eslintrc",
+    ".prettierrc",
+    "eslint.config.",
+    "prettier.config.",
+];
+
+fn is_global(relative: &str) -> bool {
+    GLOBAL_FILES.contains(&relative)
+        || !relative.contains('/')
+            && GLOBAL_STARTS
+                .iter()
+                .any(|start| relative.starts_with(start))
+}
+
+pub(crate) fn global_files(root: &Path) -> Vec<(String, PathBuf)> {
+    let mut names: BTreeSet<String> = rasp_write::folder_if_allowed(root)
+        .into_iter()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| is_global(name))
+        .collect();
+    let nested = GLOBAL_FILES.iter().filter(|name| name.contains('/'));
+    names.extend(nested.map(|name| (*name).to_owned()));
+    names
+        .into_iter()
+        .map(|name| (name.clone(), root.join(name)))
+        .filter(|(_, path)| path.is_file())
+        .collect()
+}
 
 #[derive(Debug)]
 pub(crate) struct Affected {
@@ -213,6 +278,17 @@ pub(crate) struct Affected {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) unreadable: Vec<PathBuf>,
     pub(crate) changed: usize,
+}
+
+fn seen_from(root: &Path, file: &Path) -> String {
+    let mut up = String::new();
+    for folder in root.ancestors() {
+        if let Ok(relative) = file.strip_prefix(folder) {
+            return up + &relative.to_string_lossy().replace('\\', "/");
+        }
+        up.push_str("../");
+    }
+    file.to_string_lossy().into_owned()
 }
 
 pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
@@ -230,16 +306,14 @@ pub(crate) fn affected(workspace: &Workspace, base: &str) -> Result<Affected> {
     let mut files = Vec::new();
     let mut all = false;
     for file in &changed {
-        let Ok(relative) = file.strip_prefix(&root) else {
+        let relative = seen_from(&root, file);
+        if relative.starts_with("../") && workspace.owner_of(&relative).is_none() {
             continue;
-        };
-        let relative = relative.to_string_lossy().replace('\\', "/");
-        if GLOBAL_FILES.contains(&relative.as_str()) {
+        }
+        if is_global(&relative) {
             all = true;
         }
-        if let Some(index) = workspace.owner_of(&relative)
-            && workspace.packages.get(index).is_some_and(|p| p.path != ".")
-        {
+        if let Some(index) = workspace.owner_of(&relative) {
             _ = direct.insert(index);
         }
         files.push(file.clone());
@@ -272,26 +346,33 @@ pub(crate) fn affected_files(start: &Path, base: &str) -> Result<Option<HashSet<
         let Some(package) = workspace.packages.get(*index) else {
             continue;
         };
-        if package.path == "." {
-            continue;
-        }
-        let walk = ignore::WalkBuilder::new(workspace.abs(package))
+        let others: BTreeSet<PathBuf> = workspace
+            .packages
+            .iter()
+            .filter(|other| package.path == "." && other.path != ".")
+            .map(|other| workspace.abs(other))
+            .collect();
+        let mut walk = rasp_grep::ignore::WalkBuilder::new(workspace.abs(package));
+        _ = walk
             .hidden(false)
             .git_global(false)
-            .filter_entry(|entry| entry.file_name() != ".git")
-            .build();
-        for entry in walk {
-            match entry {
-                Ok(entry)
-                    if entry
+            .filter_entry(move |entry| {
+                entry.file_name() != ".git" && !others.contains(entry.path())
+            });
+        let (found, errors) = walk.found();
+        files.extend(
+            found
+                .into_iter()
+                .filter(|entry| {
+                    entry
                         .file_type()
-                        .is_some_and(|kind| !kind.is_dir() && !kind.is_symlink()) =>
-                {
-                    files.push(entry.into_path());
-                }
-                Ok(_) => {}
-                Err(error) => files.extend(failed_at(&error).map(Path::to_path_buf)),
-            }
+                        .is_some_and(|kind| !kind.is_dir() && !kind.is_symlink())
+                })
+                .map(rasp_grep::ignore::DirEntry::into_path),
+        );
+        for error in errors {
+            let error = crate::skipped::of_our_walk(error);
+            files.extend(failed_at(&error).map(Path::to_path_buf));
         }
     }
     Ok(Some(within_reach(files)))

@@ -1,17 +1,23 @@
 use std::fmt::Write as _;
 use std::process::Command;
 
+#[path = "support/work.rs"]
+mod work;
+
+const MOST_SECONDS: u64 = 10;
+
 fn formatted(source: &str) -> String {
     let project = tempfile::tempdir().unwrap();
     let path = project.path().join("a.md");
     std::fs::write(&path, source).unwrap();
     let mut runs = Vec::new();
     for _ in 0..2 {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["fmt", "--no-cache", "a.md"])
-            .current_dir(project.path())
-            .output()
-            .unwrap();
+        let output = work::output(
+            MOST_SECONDS,
+            Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["fmt", "--no-cache", "a.md"])
+                .current_dir(project.path()),
+        );
         assert!(
             output.status.success(),
             "{source:?}: {}",
@@ -150,13 +156,7 @@ fn a_tag_that_never_closes_changes_no_attribute_line_and_costs_no_time() {
             write!(source, "## Part {n}\n{{: #part-{n}}}\n\n").unwrap();
         }
         source.push_str("{% real %}\n");
-        let started = std::time::Instant::now();
         let after = formatted(&source);
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(20),
-            "{tag}: {:?}",
-            started.elapsed()
-        );
         if tag != "{{ {% x" {
             assert_eq!(after, source, "{tag}");
         }
@@ -166,13 +166,7 @@ fn a_tag_that_never_closes_changes_no_attribute_line_and_costs_no_time() {
 #[test]
 fn many_list_items_with_attribute_lines_cost_no_time() {
     let source = "- a\n{: .x}\n".repeat(20_000);
-    let started = std::time::Instant::now();
     assert_eq!(formatted(&source), source);
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(20),
-        "{:?}",
-        started.elapsed()
-    );
 }
 
 #[test]
@@ -182,4 +176,46 @@ fn a_list_with_indented_text_below_its_attribute_line_stays_as_written() {
         formatted(&format!("# A *b*\n\n{list}\n## C *d*\n")),
         format!("# A _b_\n\n{list}\n## C _d_\n")
     );
+}
+
+#[test]
+fn an_attribute_list_without_a_colon_stays_next_to_its_block() {
+    for (source, expected) in [
+        (
+            "> *a*\n{class=\"b c\" hidden=hidden}\n",
+            "> _a_\n{class=\"b c\" hidden=hidden}\n",
+        ),
+        (
+            "|a|b|\n|-|-|\n|1|2|\n{.wide #id}\n",
+            "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n{.wide #id}\n",
+        ),
+        (
+            "* a\n* b\n{ .annotate }\n\ntext\n",
+            "- a\n- b\n{ .annotate }\n\ntext\n",
+        ),
+        ("1. *a*\n{.x .y}\n2. b\n", "1. _a_\n{.x .y}\n2. b\n"),
+        ("*a*\n{#b}\nc\n", "_a_\n{#b}\nc\n"),
+        ("{.x}\n> *a*\n", "{.x}\n> _a_\n"),
+        ("> *a*\n> {.q}\n", "> _a_\n> {.q}\n"),
+        ("* a\n  {.b}\n* c\n", "- a\n  {.b}\n- c\n"),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn braces_that_hold_no_attributes_are_text() {
+    for line in [
+        "{a}", "{#if a}", "{a=}", "{.}", "{}", "{.a\"}", "{a={b}}", "{=a}",
+    ] {
+        assert_eq!(
+            formatted(&format!("> *a*\n{line}\n")),
+            format!("> _a_\n> {line}\n")
+        );
+    }
+}
+
+#[test]
+fn an_attribute_list_does_not_keep_the_indentation_of_later_blocks() {
+    assert_eq!(formatted(" * a\n{.x}\n\n  b\n"), "- a\n{.x}\n\nb\n");
 }

@@ -1,16 +1,19 @@
-use std::ffi::OsString;
+use std::borrow::Cow;
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{ExitCode, Termination};
 use std::sync::{Arc, OnceLock};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use oxlint::cli::{
     CliRunResult, CliRunner, LeftOut, LintCommand, init_tracing, lint_command, skip_files_with,
     skip_folders_with,
 };
 
 use crate::diagnostic::Fix;
+use crate::fmt::depth;
 use crate::lsp::details::{self, Repair};
 use crate::style::plural;
 use oxc_linter::{FixKind, PossibleFixes};
@@ -41,7 +44,51 @@ impl Rejected {
     }
 }
 
-pub(crate) fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
+fn mark(at: usize) -> OsString {
+    format!("\0above{at}").into()
+}
+
+fn without_folders_above(args: &[OsString]) -> Cow<'_, [OsString]> {
+    let goes_up = |arg: &OsString| {
+        let mut parts = Path::new(arg).components();
+        parts.any(|part| part == Component::ParentDir)
+    };
+    let end = args.iter().position(|arg| arg == "--");
+    let is_option = |at: usize, arg: &OsString| {
+        end.is_none_or(|end| at < end) && arg.as_encoded_bytes().starts_with(b"-")
+    };
+    let mut marked = args.to_vec();
+    let mut has_one = false;
+    for (at, arg) in marked.iter_mut().enumerate() {
+        if goes_up(arg) && !is_option(at, arg) {
+            *arg = mark(at);
+            has_one = true;
+        }
+    }
+    if !has_one {
+        return Cow::Borrowed(args);
+    }
+    let Some(command) = parse_shortened(&marked).or_else(|| parse_whole(&marked).ok()) else {
+        return Cow::Borrowed(args);
+    };
+    let paths: HashSet<&OsStr> = command.paths.iter().map(|path| path.as_os_str()).collect();
+    args.iter()
+        .enumerate()
+        .map(|(at, arg)| {
+            if paths.contains(&*mark(at)) {
+                crate::canonical::without_parents(Path::new(arg)).into_os_string()
+            } else {
+                arg.clone()
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn invocation(args: &[OsString]) -> Result<Invocation, Rejected> {
+    parse(&without_folders_above(args))
+}
+
+fn parse(args: &[OsString]) -> Result<Invocation, Rejected> {
     let command = match parse_shortened(args) {
         Some(command) => command,
         None => parse_whole(args).map_err(Rejected)?,
@@ -124,6 +171,7 @@ impl Invocation {
     }
 
     pub(crate) fn start_threads(&self) -> Result<()> {
+        rasp_write::expect(rasp_write::Work::Lint);
         if let Some(threads) = self.command.asked_threads() {
             crate::fmt::use_threads(threads);
         }
@@ -142,7 +190,7 @@ impl Invocation {
     }
 
     pub(crate) fn as_json(&self, args: &[OsString]) -> Result<Self> {
-        let mut json = parse(args).map_err(|rejected| {
+        let mut json = invocation(args).map_err(|rejected| {
             anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0)
         })?;
         json.command.paths.clone_from(&self.command.paths);
@@ -176,6 +224,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     guard();
     if command.lsp {
         crate::crash::may_restart(false);
+        rasp_write::can_start(cores()).context("cannot start the threads of the server")?;
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
@@ -270,9 +319,15 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     })
 }
 
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
 fn too_deep(script: &[u8], jsx: bool) -> Option<String> {
     crate::nesting::script_too_deep(script, jsx).map(|reason| format!("{reason}, too deep to lint"))
 }
+
+const MOST_NESTED: usize = 20_000;
 
 fn guard() {
     skip_files_with(crate::skipped::too_large);
@@ -280,6 +335,18 @@ fn guard() {
         oxc_linter::see_messages_with(see);
     }
     oxc_linter::on_unread_file(|path, reason| crate::skipped::unchecked(path, &reason));
+    oxc_linter::leave_out_unread_files_with(crate::skipped::leaves_out_video);
+    oxc_linter::leave_files_with(|path, text| {
+        let jsx = path
+            .extension()
+            .is_none_or(|ext| ext != "ts" && ext != "mts" && ext != "cts");
+        let is_too_deep = depth::is_script_too_deep(path, text)
+            || depth::is_script_deeper_than(MOST_NESTED, text, jsx);
+        is_too_deep.then(|| {
+            let most = depth::MAX_NESTING;
+            format!("it is nested too deeply, more than {most} levels deep, too deep to lint")
+        })
+    });
     oxc_linter::refuse_scripts_with(too_deep);
 }
 
@@ -366,6 +433,22 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((canonical, plugin))
 }
 
+pub(crate) fn takes(canonical: &str, options: &[serde_json::Value]) -> Result<(), String> {
+    let found = oxc_linter::rules::RULES.iter().find(|rule| {
+        let full = format!("{}/{}", rule.plugin_name(), rule.name());
+        oxc_linter::normalize_rule_name(&full) == canonical
+    });
+    let Some(rule) = found.filter(|_| !options.is_empty()) else {
+        return Ok(());
+    };
+    if !rule.has_config() {
+        return Err("oxlint's rule takes no options".to_owned());
+    }
+    rule.from_configuration(serde_json::Value::Array(options.to_vec()))
+        .map(drop)
+        .map_err(|error| format!("oxlint cannot read them, {error}"))
+}
+
 pub(crate) fn validate(config: &serde_json::Value) -> Result<()> {
     serde_json::from_value::<oxc_linter::Oxlintrc>(config.clone())
         .map(drop)
@@ -373,15 +456,16 @@ pub(crate) fn validate(config: &serde_json::Value) -> Result<()> {
 }
 
 pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
-    let command = parse(args)
+    let command = invocation(args)
         .map_err(|rejected| anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0))?;
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    _ = runner(command.command)
+    let result = runner(command.command)
         .with_cwd(root.to_path_buf())
         .run(&mut stdout, &mut stderr);
-    if stdout.is_empty() && !stderr.is_empty() {
-        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stderr).trim());
+    if could_not_run(&result) || stdout.is_empty() && !stderr.is_empty() {
+        let said = [stdout, stderr].concat();
+        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&said).trim());
     }
     Ok(stdout)
 }
@@ -450,6 +534,29 @@ mod tests {
             assert!(super::parse_shortened(&args).is_none(), "{given:?}");
             let rejected = super::parse(&args).unwrap_err();
             assert_eq!(format!("{:?}", rejected.0), format!("{expected:?}"));
+        }
+    }
+
+    #[test]
+    fn a_path_above_the_folder_is_named_in_full_and_an_option_keeps_its_value() {
+        for count in [1, 30] {
+            let mut given = vec!["--config".into(), "../ox.json".into(), "src/a.js".into()];
+            given.extend((0..count).map(|at| format!("../{at}.js").into()));
+            given.extend(["--".into(), "../-x.js".into()]);
+            let invocation = super::invocation(&given).unwrap();
+            let config = invocation.command.basic_options.config.clone();
+            assert_eq!(config, Some("../ox.json".into()));
+            let paths = invocation.paths();
+            assert_eq!(paths.len(), count + 2);
+            assert_eq!(paths[0], Path::new("src/a.js"));
+            let is_plain = |path: &std::path::PathBuf| {
+                let mut parts = path.components();
+                parts.all(|part| part != std::path::Component::ParentDir)
+            };
+            assert!(paths.iter().all(is_plain), "{paths:?}");
+            let last = paths.last().unwrap();
+            assert_eq!(last.file_name(), Some("-x.js".as_ref()));
+            assert!(last.is_absolute());
         }
     }
 

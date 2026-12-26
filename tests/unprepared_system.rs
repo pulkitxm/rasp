@@ -63,6 +63,58 @@ fn a_tool_that_cannot_start_does_not_stop_the_others() {
     assert_eq!(formatted, "debugger;\nconst a = 1;\n", "{said}");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tool_without_its_libraries_is_named_once_with_what_it_needs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let project = root.join("project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    for name in ["a.c", "b.c"] {
+        fs::write(project.join(name), "int main(void) { return 0; }\n").unwrap();
+    }
+    let tools = root.join("tools");
+    for build in ["", "-musl", "-part"] {
+        let folder = tools.join(format!("clang-tidy-23.1.7{build}/clang_tidy/data/bin"));
+        fs::create_dir_all(&folder).unwrap();
+        script(
+            &folder.join("clang-tidy"),
+            "#!/bin/sh\necho \"$0: error while loading shared libraries: libstdc++.so.6: cannot open shared object file: No such file or directory\" >&2\nexit 127\n",
+        );
+    }
+    let (output, said) = rasp(root, &["lint"], &[("RASP_TOOLS_DIR", tools)]);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    let reason = "this system does not have libstdc++.so.6, which clang-tidy needs; install it or set RASP_CLANG_TIDY to a build for this system";
+    assert_eq!(said.matches(reason).count(), 1, "{said}");
+}
+
+#[test]
+fn a_temporary_folder_that_cannot_be_used_stops_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let project = root.join("project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    script(
+        &root.join("formatter"),
+        "#!/bin/sh\nfor file in \"$@\"; do\n  case \"$file\" in\n    -*) ;;\n    *) echo 'class a ;' > \"$file\" || exit 1 ;;\n  esac\ndone\n",
+    );
+    let closed = root.join("closed");
+    fs::create_dir_all(&closed).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o500)).unwrap();
+    for temp in [root.join("missing"), root.join("formatter"), closed] {
+        fs::write(project.join("A.java"), "class a;\n").unwrap();
+        let env = [
+            ("RASP_GOOGLE_JAVA_FORMAT", root.join("formatter")),
+            ("RASP_NO_CACHE", PathBuf::from("1")),
+            ("TMPDIR", temp.clone()),
+        ];
+        let (output, said) = rasp(root, &["fmt"], &env);
+        assert_eq!(output.status.code(), Some(0), "{temp:?}: {said}");
+        let formatted = fs::read_to_string(project.join("A.java")).unwrap();
+        assert_eq!(formatted, "class a ;\n", "{temp:?}: {said}");
+    }
+}
+
 #[test]
 fn every_tool_gets_a_cache_folder_it_can_write() {
     let dir = tempfile::tempdir().unwrap();
@@ -105,6 +157,25 @@ fn init_without_a_network_gives_a_short_list_of_what_is_missing() {
     assert!(!said.contains("https://"), "{said}");
     assert!(
         said.contains("3 tools are missing, so rasp cannot check every file here; run `rasp init` again when the reasons above are solved, or set a variable such as RASP_MAGO to your own copy"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_task_names_the_shell_that_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let project = root.join("project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    fs::write(
+        project.join("rasp.toml"),
+        "[tasks.say]\nrun = \"echo hi\"\n",
+    )
+    .unwrap();
+    let (output, said) = rasp(root, &["run", "say"], &[("PATH", root.join("nothing"))]);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("cannot start the task with sh: No such file"),
         "{said}"
     );
 }

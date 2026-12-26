@@ -1,6 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "support/work.rs"]
+mod work;
+
+const MOST_SECONDS: u64 = 60;
+
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap().join("a project");
@@ -14,14 +19,15 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn lint(root: &Path, args: &[&str]) -> (Option<i32>, Vec<String>, Vec<String>) {
-    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--output-format", "json"])
-        .args(args)
-        .env("RASP_NO_CACHE", "1")
-        .env_remove("GITHUB_ACTIONS")
-        .current_dir(root)
-        .output()
-        .unwrap();
+    let output = work::output(
+        MOST_SECONDS,
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--output-format", "json"])
+            .args(args)
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .current_dir(root),
+    );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stderr)));
     let mut found: Vec<String> = report["diagnostics"]
@@ -1490,9 +1496,7 @@ fn a_circle_beside_many_errors_is_settled_quickly() {
         files.push((format!("u{at}.proto"), part("p", &imports, &message)));
     }
     let (_dir, root) = written(&files);
-    let started = std::time::Instant::now();
     let (_, found, failed) = lint(&root, &["."]);
-    assert!(started.elapsed().as_secs() < 60);
     assert_eq!(named(&found, "COMPILE").len(), 150 * 40 + 1);
     assert_eq!(failed, Vec::<String>::new());
 }
@@ -1964,5 +1968,46 @@ fn a_file_imported_under_two_paths_gives_the_same_reason_each_time() {
     let first = lint(&root, &["."]);
     for _ in 0..5 {
         assert_eq!(lint(&root, &["."]), first);
+    }
+}
+
+#[test]
+fn files_in_no_module_are_named_and_a_file_that_only_the_rules_ignore_is_still_compiled() {
+    let text = |package: &str| proto(package, "message foo_bar { string name = 1; }\n");
+    let (used, excluded, outside) = (text("a.v1"), text("ex.v1"), text("away.v1"));
+    let broken = "syntax = \"proto3\";\npackage ig.v1;\nmessage foo_bar {\n";
+    let newer = "version: v2\nmodules:\n  - path: proto\n    excludes:\n      - proto/ex\nlint:\n  ignore:\n    - proto/ig\n";
+    let older =
+        "version: v1\nbuild:\n  excludes:\n    - ex\nlint:\n  ignore:\n    - ig/v1/b.proto\n";
+    for (config, text) in [("buf.yaml", newer), ("proto/buf.yaml", older)] {
+        let (_dir, root) = project(&[
+            (config, text),
+            ("proto/a/v1/a.proto", &used),
+            ("proto/ig/v1/b.proto", broken),
+            ("proto/ex/v1/c.proto", &excluded),
+        ]);
+        let (code, found, failed) = lint(&root, &["proto"]);
+        assert_eq!(code, Some(1), "{config}: {failed:?}");
+        assert_eq!(named(&found, "COMPILE"), ["proto/ig/v1/b.proto:3"]);
+        assert_eq!(
+            named(&found, "MESSAGE_PASCAL_CASE"),
+            ["proto/a/v1/a.proto:3"]
+        );
+        assert_eq!(
+            skipped(&root, &["proto"]),
+            ["proto/ex/v1/c.proto: in no module of buf.yaml"],
+            "{config}"
+        );
+    }
+    let (_dir, root) = project(&[
+        ("buf.yaml", newer),
+        ("proto/a/v1/a.proto", &used),
+        ("away/v1/d.proto", &outside),
+    ]);
+    for paths in ["away", "."] {
+        assert_eq!(
+            skipped(&root, &[paths]),
+            ["away/v1/d.proto: in no module of buf.yaml"]
+        );
     }
 }

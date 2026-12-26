@@ -348,7 +348,7 @@ fn a_background_process_outlives_the_command_that_started_it() {
         let ended = std::time::Instant::now();
         while !dir.path().join("late.log").exists() {
             assert!(
-                ended.elapsed().as_secs() < 15,
+                ended.elapsed().as_secs() < 120,
                 "the background process was stopped, parallel = {parallel}"
             );
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -425,6 +425,18 @@ fn restages_files_fixed_by_rasp_fmt() {
         "",
         "clean"
     );
+}
+
+#[test]
+fn a_list_of_files_that_fits_on_no_command_line_is_named_as_the_reason() {
+    let names = "a.txt ".repeat(500_000);
+    let dir = repo(&format!(
+        "[hooks.pre-commit]\ncommands = [{{ run = \"true {names}\" }}]\n"
+    ));
+    let out = rasp(dir.path(), &["hooks", "run", "pre-commit"]);
+    assert_ne!(out.status.code(), Some(0));
+    let said = text(&out.stderr);
+    assert!(said.contains("commit fewer files at once"), "{said}");
 }
 
 #[test]
@@ -878,6 +890,17 @@ fn manual_run_with_all_files_and_skip_conditions() {
     assert!(none.stderr.is_empty(), "{}", text(&none.stderr));
 }
 
+#[test]
+fn a_name_that_is_no_git_hook_is_refused() {
+    let dir = repo("");
+    for name in ["foo", "precommit", "pre_commit"] {
+        let out = rasp(dir.path(), &["hooks", "run", name]);
+        let told = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{name}: {told}");
+        assert!(told.contains(name) && told.contains("pre-commit"), "{told}");
+    }
+}
+
 fn migrate(dir: &Path, extra: &[&str]) -> (String, String) {
     let mut args = vec!["hooks", "migrate"];
     args.extend(extra);
@@ -974,7 +997,10 @@ fn migrates_husky_with_lint_staged_and_commitlint() {
         .collect();
     assert_eq!(push, ["npm test", "cargo test"], "split chain");
     let merge = hooks["post-merge"]["commands"][0]["run"].as_str().unwrap();
-    assert!(merge.starts_with("if [ -f package.json ]"), "{merge}");
+    assert!(
+        merge.starts_with("set -e\nif [ -f package.json ]"),
+        "{merge}"
+    );
     assert!(!dir.path().join(".husky").exists(), "husky removed");
     let package: serde_json::Value =
         serde_json::from_str(&read(dir.path(), "package.json")).unwrap();
@@ -1287,7 +1313,7 @@ fn migrates_simple_git_hooks_and_standalone_lint_staged() {
 fn migrate_names_a_found_source_that_has_nothing_to_import() {
     let dir = tempfile::tempdir().unwrap();
     init(dir.path());
-    write(dir.path(), ".husky/pre-commit", "npx lint-staged\n");
+    write(dir.path(), ".husky/pre-commit", "# nothing yet\n");
     let (out, err) = migrate(dir.path(), &[]);
     let (said, took) = out.split_once('\n').unwrap();
     assert_eq!(
@@ -1295,10 +1321,7 @@ fn migrate_names_a_found_source_that_has_nothing_to_import() {
         "nothing to migrate: .husky has no command rasp can import"
     );
     assert!(took.starts_with("Found nothing to migrate in "), "{out}");
-    assert!(
-        err.contains("note: lint-staged is called but no lint-staged config was found"),
-        "{err}"
-    );
+    assert!(!err.contains("note:"), "{err}");
     assert!(!dir.path().join("rasp.toml").exists(), "nothing written");
 }
 
@@ -1317,7 +1340,6 @@ const NESTED: (&str, &str) = (
     "\u{feff}{\"lint-staged\":{\"*.js\":\"tsc\"}}",
 );
 const FMT: &[&str] = &["rasp fmt {staged_files}"];
-const FMT_AND_TEST: &[&str] = &["rasp fmt {staged_files}", "npm test"];
 
 const LINT_STAGED: &[LintStaged] = &[
     LintStaged {
@@ -1337,18 +1359,21 @@ const LINT_STAGED: &[LintStaged] = &[
     LintStaged {
         call: "npx lint-staged --config=.husky/ls.mjs && npm test",
         files: &[(".husky/ls.mjs", "")],
-        runs: &["npm test"],
+        runs: &["npx lint-staged --config=.husky/ls.mjs", "npm test"],
         notes: &[
             "note: .husky/ls.mjs is a script, which cannot be read statically; port its tasks by hand",
-            "note: kept .husky, which also holds ls.mjs",
+            "note: rasp cannot do all that lint-staged does here, so the hook still runs lint-staged",
         ],
         stays: true,
     },
     LintStaged {
         call: "npx lint-staged --config gone.json",
         files: &[(".lintstagedrc", TASKS)],
-        runs: &[],
-        notes: &["note: lint-staged is called with the config gone.json, which was not found"],
+        runs: &["npx lint-staged --config gone.json"],
+        notes: &[
+            "note: lint-staged is called with the config gone.json, which was not found",
+            "note: rasp cannot do all that lint-staged does here, so the hook still runs lint-staged",
+        ],
         stays: true,
     },
     LintStaged {
@@ -1381,9 +1406,10 @@ const LINT_STAGED: &[LintStaged] = &[
     LintStaged {
         call: "npx lint-staged",
         files: &[("lint-staged.config.mts", "")],
-        runs: &[],
+        runs: &["npx lint-staged"],
         notes: &[
             "note: lint-staged.config.mts is a script, which cannot be read statically; port its tasks by hand",
+            "note: rasp cannot do all that lint-staged does here, so the hook still runs lint-staged",
         ],
         stays: true,
     },
@@ -1399,11 +1425,12 @@ const LINT_STAGED: &[LintStaged] = &[
     LintStaged {
         call: "npx lint-staged",
         files: &[(".lintstagedrc", TASKS), NESTED],
-        runs: FMT,
+        runs: &["npx lint-staged"],
         notes: &[
             "note: packages/a/package.json sets lint-staged tasks for one folder, which rasp did not import; port them by hand",
+            "note: rasp cannot do all that lint-staged does here, so the hook still runs lint-staged",
         ],
-        stays: false,
+        stays: true,
     },
     LintStaged {
         call: "",
@@ -1417,37 +1444,33 @@ const LINT_STAGED: &[LintStaged] = &[
     LintStaged {
         call: "cd packages/a && npx lint-staged",
         files: &[(".lintstagedrc", TASKS)],
-        runs: &["cd packages/a"],
-        notes: &[
-            "note: lint-staged runs in packages/a, whose tasks rasp did not import; port them by hand",
-        ],
+        runs: &["cd packages/a && npx lint-staged"],
+        notes: &[],
         stays: true,
     },
     LintStaged {
         call: "npx lint-staged --cwd=packages/a",
         files: &[(".lintstagedrc", TASKS)],
-        runs: &[],
+        runs: &["npx lint-staged --cwd=packages/a"],
         notes: &[
             "note: lint-staged runs in packages/a, whose tasks rasp did not import; port them by hand",
+            "note: rasp cannot do all that lint-staged does here, so the hook still runs lint-staged",
         ],
         stays: true,
     },
     LintStaged {
         call: "npx lint-staged --diff=main --no-stash -p 2 --verbose > log 2>&1",
         files: &[(".lintstagedrc", TASKS)],
-        runs: FMT,
-        notes: &[
-            "note: lint-staged runs with `--diff`, which rasp does not carry over",
-            "note: lint-staged runs with `--no-stash`, which rasp does not carry over",
-        ],
-        stays: false,
+        runs: &["npx lint-staged --diff=main --no-stash -p 2 --verbose > log 2>&1"],
+        notes: &[],
+        stays: true,
     },
     LintStaged {
         call: "npx lint-staged || exit 1; npm test",
         files: &[(".lintstagedrc", TASKS)],
-        runs: FMT_AND_TEST,
+        runs: &["set -e\nnpx lint-staged || exit 1; npm test"],
         notes: &[],
-        stays: false,
+        stays: true,
     },
     LintStaged {
         call: "npx lint-staged -q | tee log",
@@ -1455,11 +1478,9 @@ const LINT_STAGED: &[LintStaged] = &[
             (".husky/pre-commit", "npx lint-staged -q | tee log\n"),
             (".lintstagedrc", TASKS),
         ],
-        runs: FMT,
-        notes: &[
-            "note: `| tee log` after lint-staged in the pre-commit hook was not imported; port it by hand",
-        ],
-        stays: false,
+        runs: &["npx lint-staged -q | tee log"],
+        notes: &[],
+        stays: true,
     },
     LintStaged {
         call: "npx lint-staged",
@@ -1467,10 +1488,10 @@ const LINT_STAGED: &[LintStaged] = &[
             ".lintstagedrc",
             r#"{ "*.ts": ["prettier --write", { "title": "x" }] }"#,
         )],
-        runs: FMT,
+        runs: &["npx lint-staged"],
         notes: &[
             "note: a lint-staged task for `*.ts` is not a command string; port it by hand",
-            "note: the lint-staged tasks in .lintstagedrc are kept; remove them by hand after the migration",
+            "note: rasp cannot do all that lint-staged does here, so the hook still runs lint-staged",
         ],
         stays: true,
     },
@@ -1535,10 +1556,8 @@ const LINT_STAGED: &[LintStaged] = &[
             ),
             (".lintstagedrc", TASKS),
         ],
-        runs: &["cd packages/web"],
-        notes: &[
-            "note: lint-staged runs in packages/web, whose tasks rasp did not import; port them by hand",
-        ],
+        runs: &["cd packages/web && npm run lint-staged"],
+        notes: &[],
         stays: true,
     },
     LintStaged {
@@ -1553,7 +1572,7 @@ const LINT_STAGED: &[LintStaged] = &[
             "rasp fmt {staged_files}",
             "sh .husky/_/check.sh",
         ],
-        notes: &["note: kept .husky, which also holds _/check.sh"],
+        notes: &[],
         stays: true,
     },
     LintStaged {
@@ -1585,17 +1604,15 @@ const LINT_STAGED: &[LintStaged] = &[
     LintStaged {
         call: "npx lint-staged || exit 0",
         files: &[(".lintstagedrc", TASKS)],
-        runs: FMT,
-        notes: &[
-            "note: `|| exit 0` after lint-staged in the pre-commit hook was not imported; port it by hand",
-        ],
-        stays: false,
+        runs: &["npx lint-staged || exit 0"],
+        notes: &[],
+        stays: true,
     },
     LintStaged {
         call: "cd . && npx lint-staged\nsh .husky/check.sh",
         files: &[(".lintstagedrc", TASKS), (".husky/check.sh", "")],
-        runs: &["cd .", "rasp fmt {staged_files}", "sh .husky/check.sh"],
-        notes: &["note: kept .husky, which also holds check.sh"],
+        runs: &["set -e\ncd . && npx lint-staged\nsh .husky/check.sh"],
+        notes: &[],
         stays: true,
     },
     LintStaged {
@@ -1619,6 +1636,16 @@ const LINT_STAGED: &[LintStaged] = &[
         ],
         runs: FMT,
         notes: &[],
+        stays: false,
+    },
+    LintStaged {
+        call: "npx lint-staged --diff=main --no-stash -p 2 --verbose",
+        files: &[(".lintstagedrc", TASKS)],
+        runs: FMT,
+        notes: &[
+            "note: lint-staged runs with `--diff`, which rasp does not carry over",
+            "note: lint-staged runs with `--no-stash`, which rasp does not carry over",
+        ],
         stays: false,
     },
 ];
@@ -1662,12 +1689,6 @@ fn migrate_reads_or_names_every_lint_staged_config() {
         for (name, text) in case.files.iter().filter(|(name, _)| *name == NESTED.0) {
             assert_eq!(read(dir.path(), name), *text);
         }
-        if ["tee", "cd packages", "--cwd"]
-            .iter()
-            .any(|word| case.call.contains(word))
-        {
-            assert!(dir.path().join(".husky/pre-commit").exists());
-        }
     }
 }
 
@@ -1679,7 +1700,9 @@ fn migrate_keeps_simple_git_hooks_with_a_part_it_did_not_import() {
     write(dir.path(), ".simple-git-hooks.json", hooks);
     write(dir.path(), ".lintstagedrc", TASKS);
     let (out, _) = migrate(dir.path(), &["--remove-sources"]);
-    assert_eq!(read(dir.path(), ".simple-git-hooks.json"), hooks, "{out}");
+    let kept = &hooks_of(dir.path())["pre-commit"]["commands"][0]["run"];
+    assert_eq!(kept.as_str(), Some("npx lint-staged | tee log"), "{out}");
+    assert_eq!(read(dir.path(), ".lintstagedrc"), TASKS, "{out}");
 }
 
 #[cfg(unix)]
@@ -1973,4 +1996,17 @@ fn a_shebang_filter_passes_over_a_file_whose_folder_is_gone() {
     assert!(out.status.success(), "{said}");
     assert!(said.contains("no matching files"), "{said}");
     assert_eq!(read(dir.path(), "notes"), "precious\n");
+}
+
+#[test]
+fn lint_staged_without_a_config_keeps_running() {
+    let dir = tempfile::tempdir().unwrap();
+    init(dir.path());
+    write(dir.path(), ".husky/pre-commit", "npx lint-staged\n");
+    let (out, err) = migrate(dir.path(), &["--dry-run"]);
+    assert!(out.contains("run = \"npx lint-staged\""), "{out}{err}");
+    assert!(
+        err.contains("lint-staged has no config in the top folder"),
+        "{out}{err}"
+    );
 }

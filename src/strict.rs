@@ -10,14 +10,14 @@ pub(crate) const VARIABLE: &str = "RASP_STRICT";
 pub(crate) const SKIPPED_FILE: &str = "RASP_SKIPPED_FILE";
 pub(crate) const REFUSED: &str = "strict mode: ";
 const NAMED: usize = 20;
+const LEAVE_OUT: &str = "to leave a file out, list it in `exclude` under [files] in rasp.toml";
 
 pub(crate) fn requested(flag: bool, configured: bool) -> bool {
     flag || configured || environment()
 }
 
 fn environment() -> bool {
-    std::env::var(VARIABLE)
-        .is_ok_and(|value| !matches!(value.trim(), "" | "0" | "false" | "no" | "off"))
+    crate::variables::is_on(VARIABLE)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +42,7 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
         return Ok(false);
     }
     tell_the_pipeline(skipped.len());
-    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+    if crate::variables::is_on("GITHUB_ACTIONS") {
         annotate(skipped)?;
     }
     let unexpected: Vec<Skipped> = skipped
@@ -67,6 +67,7 @@ pub(crate) fn conclude(skipped: &[Skipped], gate: Gate, quiet: bool) -> Result<b
         if unexpected.len() > NAMED {
             writeln!(err, "  and {} more", unexpected.len() - NAMED)?;
         }
+        writeln!(err, "{LEAVE_OUT}")?;
     }
     Ok(fails)
 }

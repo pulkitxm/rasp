@@ -267,8 +267,14 @@ fn a_video_with_the_extension_of_typescript_is_not_source() {
         packets.push(b'G');
         packets.extend([0xff; 187]);
     }
-    let dir = project(&[("intro.ts", &packets), ("a.ts", b"const a = 1;\n")]);
+    let dir = project(&[("intro.ts", &packets), ("a.ts", b"export const a = 1;\n")]);
     expect(dir.path(), &["fmt", "--check"], 0, "");
+    for arguments in [&["lint"][..], &["lint", "--output-format", "json"]] {
+        let output = run(dir.path(), arguments, b"");
+        let said = said(&output);
+        assert_eq!(output.status.code(), Some(0), "{said}");
+        assert!(!said.contains("utf-8"), "{said}");
+    }
 }
 
 #[test]
@@ -1141,4 +1147,25 @@ fn a_config_that_contradicts_itself_is_the_one_that_is_named() {
         printed.contains("could not lint .swiftlint.yml"),
         "{printed}"
     );
+}
+
+#[test]
+fn a_lockfile_is_passed_over_and_does_not_fail_a_run() {
+    let json = b"{\"version\":1,\n \"dependencies\":{}}\n";
+    let toml = b"lock-version='1.0'\n";
+    let files: &[(&str, &[u8])] = &[
+        ("packages.lock.json", json),
+        ("conan.lock", json),
+        ("pylock.toml", toml),
+        ("pylock.dev.toml", toml),
+    ];
+    let dir = project(files);
+    for arguments in [&["fmt"][..], &["fmt", "--check"], &["fmt", "--diff"]] {
+        expect(dir.path(), arguments, 0, "4 files skipped");
+    }
+    for (name, bytes) in files {
+        assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), *bytes);
+        let reason = format!("{name} is left out by its name (lock file)");
+        expect(dir.path(), &["fmt", "--check", name], 0, &reason);
+    }
 }

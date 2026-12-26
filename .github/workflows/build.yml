@@ -63,6 +63,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}
+      - if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-${{ matrix.target }}
+          lookup-only: ${{ github.event_name == 'schedule' }}
+          save-if: ${{ github.event_name == 'schedule' && matrix.target == 'x86_64-unknown-linux-musl' }}
       - if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - if: runner.os == 'Windows'

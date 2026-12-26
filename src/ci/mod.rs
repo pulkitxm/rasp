@@ -14,6 +14,7 @@ use std::process::ExitCode;
 use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand};
 
+use crate::hooks::install::managed_in;
 use crate::pipeline::cache::LOCK;
 use crate::pipeline::config::{DEFAULT_PIPELINE, Step};
 use crate::pipeline::{self, Detail, Done, Graph, Loaded, RunOptions, SelectionOptions, Status};
@@ -90,6 +91,7 @@ pub(crate) fn run(mut args: CiArgs) -> Result<ExitCode> {
         Some(CiCommand::Verify(args)) => record::verify(args),
         Some(CiCommand::Post(args)) => record::send(args),
         None => {
+            rasp_write::has_space_to_work("rasp ci", 24)?;
             let (mut loaded, _turn) = in_turn(&args)?;
             let records = record::is_wanted(&loaded, args.record);
             if records {
@@ -111,7 +113,9 @@ pub(crate) fn set_up(root: &Path) -> Result<ExitCode> {
     let mut code = ExitCode::SUCCESS;
     if import::has_a_file(root)? {
         if let Err(error) = import::import(root, &[], false) {
-            writeln!(std::io::stderr(), "rasp: {error:#}")?;
+            let error = format!("{error:#}");
+            let shown = crate::style::visible_lines(&error);
+            writeln!(std::io::stderr(), "rasp: {shown}")?;
             code = ExitCode::from(1);
         }
     } else {
@@ -222,17 +226,42 @@ fn local(loaded: &Loaded, target: &str, args: &CiArgs, records: bool) -> Result<
     let is_whole = is_of_it && only.is_empty() && args.selection.affected.is_none();
     let before = (is_of_it && (records || record::has_any(&loaded.root)))
         .then(|| record::Snapshot::take(loaded, config));
+    let hooks = managed_in(&loaded.root);
+    let vigil = (records && is_whole).then(|| record::watch(loaded));
     let done = pipeline::execute("rasp ci", &graph, loaded, &args.options, detail)?;
     match before {
         Some(Ok(before)) if !done.passed() => record::take_back(&before, loaded, records)?,
-        Some(before) if records && is_whole && done.passed() => {
-            record::keep(before, loaded, config, args.push)?;
+        Some(before) if done.passed() => {
+            if let Some(vigil) = vigil {
+                record::keep(before, vigil, loaded, config, args.push)?;
+            }
         }
         _ => {}
     }
+    replaced_hooks(&hooks, &loaded.root)?;
     summary(&graph, &done)?;
     done.report("rasp ci", &graph, &args.options)?;
     Ok(done.exit_code())
+}
+
+fn replaced_hooks(before: &[String], root: &Path) -> Result<()> {
+    if before.is_empty() {
+        return Ok(());
+    }
+    let now = managed_in(root);
+    let gone: Vec<&str> = before
+        .iter()
+        .filter(|name| !now.contains(name))
+        .map(String::as_str)
+        .collect();
+    if !gone.is_empty() {
+        writeln!(
+            pipeline::stdout(),
+            "note: a task replaced the {} hook of rasp, so git no longer runs it; put it back with `rasp hooks install --force`",
+            gone.join(" and ")
+        )?;
+    }
+    Ok(())
 }
 
 fn in_turn(args: &CiArgs) -> Result<(Loaded, Option<File>)> {

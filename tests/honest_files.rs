@@ -340,7 +340,7 @@ fn a_named_python_file_of_any_kind_is_not_called_skipped() {
 
 const MIXED: &[(&str, &[u8])] = &[
     ("ok.txt", b"fine\n"),
-    ("nul.ts", b"\0\n"),
+    ("null.ts", b"\0\n"),
     ("blob", b"a\0b"),
     ("logo.png", b"\x89PNG"),
     ("app.min.js", b"x\n"),
@@ -388,7 +388,7 @@ fn check_counts_what_it_did_not_read_in_every_format_and_on_every_run() {
             .collect();
         assert_eq!(
             named,
-            ["app.min.js", "blob", "logo.png", "nul.ts", "yarn.lock"]
+            ["app.min.js", "blob", "logo.png", "null.ts", "yarn.lock"]
         );
         let sarif = project.rasp(&["check", "--format", "sarif"]).json();
         let notes = &sarif["runs"][0]["invocations"][0]["toolExecutionNotifications"];
@@ -736,6 +736,50 @@ mod closed {
             open(&project.root().join(name));
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_closed_folder_is_named_by_the_schema_check_and_the_audit_of_a_folder() {
+        let project = Project::new(&[
+            ("package.json", b"{ \"workspaces\": [\"*\"] }\n"),
+            ("schema.json", b"{}\n"),
+            ("a.json", b"{ \"$schema\": \"./schema.json\" }\n"),
+            (
+                "index.html",
+                b"<!doctype html><html lang=\"en\"><title>a</title>\n",
+            ),
+            ("shut/b.json", b"{ \"$schema\": \"../gone.json\" }\n"),
+        ]);
+        let folder = project.root().join("shut");
+        if !close(&folder) {
+            return;
+        }
+        let validate = project.rasp(&["schema", "validate"]);
+        let audit = project.rasp(&["audit", "web", "--static-only", "."]);
+        let workspaces = project.rasp(&["workspaces"]);
+        open(&folder);
+        for ran in [validate, audit] {
+            assert_eq!(ran.code, Some(2), "{}", ran.both());
+            assert!(ran.stderr.contains("shut"), "{}", ran.both());
+        }
+        assert_eq!(workspaces.code, Some(0), "{}", workspaces.both());
+    }
+
+    #[test]
+    fn translations_are_not_merged_while_one_of_their_folders_is_closed() {
+        let project = Project::new(&[
+            ("words/a.json", b"{ \"a\": \"A\" }\n"),
+            ("words/shut/b.json", b"{ \"b\": \"B\" }\n"),
+        ]);
+        let folder = project.root().join("words/shut");
+        if !close(&folder) {
+            return;
+        }
+        let merge = project.rasp(&["i18n", "merge", "words"]);
+        open(&folder);
+        assert_eq!(merge.code, Some(2), "{}", merge.both());
+        assert!(merge.stderr.contains("shut"), "{}", merge.both());
+        assert!(!project.root().join("words.json").exists());
     }
 
     #[test]

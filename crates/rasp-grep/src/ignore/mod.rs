@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+pub use unread::Matcher;
 pub use walk::{
     DirEntry, ParallelVisitor, ParallelVisitorBuilder, Walk, WalkBuilder, WalkParallel, WalkState,
 };
@@ -10,6 +11,7 @@ pub mod gitignore;
 pub mod overrides;
 mod pathutil;
 pub mod types;
+mod unread;
 mod walk;
 
 #[derive(Debug)]

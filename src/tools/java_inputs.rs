@@ -262,11 +262,11 @@ fn is_unset(value: &str) -> bool {
 
 fn pmd_libraries(tool: &Tool) -> Option<String> {
     let folder = tool.binary().ok()?.parent()?.join("lib");
-    let mut jars: Vec<PathBuf> = rasp_write::once_a_file_is_free(|| std::fs::read_dir(&folder))
+    let mut jars: Vec<PathBuf> = rasp_write::list(&folder)
         .ok()?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<Result<_, _>>()
-        .ok()?;
+        .iter()
+        .map(std::fs::DirEntry::path)
+        .collect();
     if jars
         .iter()
         .any(|jar| PMD_FOLDERS.iter().any(|name| jar.ends_with(name)))

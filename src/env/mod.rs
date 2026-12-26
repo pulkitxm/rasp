@@ -2,13 +2,16 @@ mod dotenv;
 mod spec;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::LazyLock;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
 use clap::{Args, Subcommand};
 use globset::Glob;
+use regex::Regex;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -90,7 +93,37 @@ fn is_env_name(name: &str) -> bool {
         && !SKIPPED_SUFFIXES.iter().any(|s| name.ends_with(s))
 }
 
-fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
+fn is_there(path: &Path) -> bool {
+    path.is_file() || path.is_symlink() && !path.is_dir()
+}
+
+fn before_the_glob(pattern: &str) -> &str {
+    let pattern = pattern.trim_start_matches("./");
+    let end = pattern.find(['*', '?', '[', '{']).unwrap_or(pattern.len());
+    pattern.get(..end).unwrap_or(pattern)
+}
+
+fn name_if_it_may_hide_one(error: &ignore::Error, root: &Path, patterns: &[String]) {
+    let may_hold_one = match error {
+        ignore::Error::WithPath { path, .. } => {
+            let folder = format!("{}/", crate::engine::relative(root, path));
+            patterns.iter().any(|pattern| {
+                let start = before_the_glob(pattern);
+                start.starts_with(&folder) || folder.starts_with(start)
+            })
+        }
+        ignore::Error::WithDepth { err, .. } => {
+            return name_if_it_may_hide_one(err, root, patterns);
+        }
+        ignore::Error::Loop { .. } => false,
+        _ => true,
+    };
+    if may_hold_one {
+        crate::skipped::walk_error(error);
+    }
+}
+
+fn discover(root: &Path, config: &EnvConfig, warnings: &mut Vec<String>) -> Result<Vec<PathBuf>> {
     let Some(patterns) = &config.files else {
         let mut found: Vec<PathBuf> = std::fs::read_dir(root)?
             .filter_map(Result::ok)
@@ -102,14 +135,19 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
         return Ok(found);
     };
     let mut builder = globset::GlobSetBuilder::new();
-    for pattern in patterns {
+    let (globs, names): (Vec<String>, Vec<String>) = patterns
+        .iter()
+        .cloned()
+        .partition(|pattern| pattern.contains(['*', '?', '[', '{']));
+    for pattern in &globs {
         _ = builder.add(
             Glob::new(pattern.trim_start_matches("./"))
                 .with_context(|| format!("bad glob `{pattern}` in [env].files"))?,
         );
     }
     let set = builder.build()?;
-    let mut found: Vec<PathBuf> = ignore::WalkBuilder::new(root)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+    _ = walk
         .hidden(false)
         .git_ignore(false)
         .git_global(false)
@@ -123,15 +161,31 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
                     || name == "node_modules"
                     || name == ".rasp"
                     || name == "target"))
-        })
-        .build()
-        .filter_map(Result::ok)
+        });
+    let (entries, errors) = walk.found();
+    for error in errors {
+        name_if_it_may_hide_one(&crate::skipped::of_our_walk(error), root, &globs);
+    }
+    let matched: Vec<PathBuf> = entries
+        .into_iter()
         .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
-        .map(ignore::DirEntry::into_path)
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|path| {
             path.strip_prefix(root)
                 .is_ok_and(|relative| set.is_match(relative.to_string_lossy().replace('\\', "/")))
         })
+        .collect();
+    for pattern in &globs {
+        let glob = Glob::new(pattern.trim_start_matches("./"))?.compile_matcher();
+        if !matched
+            .iter()
+            .any(|path| glob.is_match(crate::engine::relative(root, path)))
+        {
+            warnings.push(format!("[env].files has {pattern}, which matches no file"));
+        }
+    }
+    let mut found: Vec<PathBuf> = matched
+        .into_iter()
         .filter(|path| {
             path.file_name().is_some_and(|name| {
                 !SKIPPED_SUFFIXES
@@ -140,7 +194,21 @@ fn discover(root: &Path, config: &EnvConfig) -> Result<Vec<PathBuf>> {
             })
         })
         .collect();
+    for name in names {
+        let path = root.join(name.trim_start_matches("./"));
+        if SKIPPED_SUFFIXES.iter().any(|end| name.ends_with(end)) {
+            continue;
+        }
+        if is_there(&path) {
+            found.push(path);
+        } else {
+            warnings.push(format!(
+                "[env].files names {name}, which is not there, so it was not checked"
+            ));
+        }
+    }
     found.sort();
+    found.dedup();
     Ok(found)
 }
 
@@ -201,8 +269,8 @@ impl Parsed {
 }
 
 fn load_file(path: &Path, reporter: &mut Reporter<'_>) -> Result<Parsed> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let text = rasp_write::read_to_string(path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
     let (entries, errors) = dotenv::parse(&text);
     for error in errors {
         reporter.push(
@@ -286,14 +354,55 @@ fn check_values(
     }
 }
 
-fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
-    let mut values = BTreeMap::new();
-    for file in parsed {
-        for entry in &file.entries {
-            drop(values.insert(entry.key.clone(), (entry.value.clone(), entry.line)));
-        }
+static REFERENCE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"\\?\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^{}]*))?\}|([A-Za-z_][A-Za-z0-9_]*))")
+        .ok()
+});
+
+fn expanded(entry: &Entry, entries: &BTreeMap<&str, &Entry>) -> String {
+    let mut value = entry.value.clone();
+    if entry.is_literal || !value.contains('$') {
+        return value;
     }
-    values
+    let Some(reference) = REFERENCE.as_ref() else {
+        return value;
+    };
+    for _ in 0..8 {
+        let next = reference.replace_all(&value, |found: &regex::Captures<'_>| {
+            let whole = found.get(0).map_or("", |whole| whole.as_str());
+            let name = found.get(1).or_else(|| found.get(3));
+            let name = name.map_or("", |name| name.as_str());
+            if whole.starts_with('\\') || name == entry.key {
+                return whole.to_owned();
+            }
+            let set = entries.get(name).map(|entry| entry.value.clone());
+            let set = set.filter(|value| !value.is_empty() || found.get(2).is_none());
+            set.or_else(|| std::env::var(name).ok())
+                .or_else(|| found.get(2).map(|text| text.as_str().to_owned()))
+                .unwrap_or_else(|| whole.to_owned())
+        });
+        if next == value {
+            break;
+        }
+        value = next.into_owned();
+    }
+    value
+}
+
+fn values_of(parsed: &[&Parsed]) -> BTreeMap<String, (String, usize)> {
+    let every = || parsed.iter().flat_map(|file| &file.entries);
+    if !every().any(|entry| !entry.is_literal && entry.value.contains('$')) {
+        let plain = |entry: &Entry| (entry.key.clone(), (entry.value.clone(), entry.line));
+        return every().map(plain).collect();
+    }
+    let mut entries = BTreeMap::new();
+    for file in parsed {
+        entries.extend(file.keys());
+    }
+    entries
+        .iter()
+        .map(|(key, entry)| ((*key).to_owned(), (expanded(entry, &entries), entry.line)))
+        .collect()
 }
 
 #[expect(
@@ -316,9 +425,10 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .map_or_else(|| root.join(".env.schema"), |s| root.join(s));
     let mut vars = BTreeMap::new();
     let mut files_checked = 0;
-    if schema_path.is_file() {
+    if is_there(&schema_path) {
         files_checked += 1;
-        let text = std::fs::read_to_string(&schema_path)?;
+        let text = rasp_write::read_to_string(&schema_path)
+            .with_context(|| format!("cannot read {}", schema_path.display()))?;
         let (parsed, errors) = spec::parse_schema(&text);
         for error in errors {
             reporter.push(
@@ -335,13 +445,26 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         anyhow::bail!("env schema {} does not exist", schema_path.display());
     }
     for (key, spec) in &config.vars {
+        if key.is_empty() || key.contains(|c: char| c.is_whitespace() || matches!(c, '=' | '#')) {
+            anyhow::bail!(
+                "`{key}` under [env.vars] is not the name of a variable; a name has no blank, `=` or `#`"
+            );
+        }
         if let Err(problem) = spec.check_definition() {
             anyhow::bail!("[env.vars.{key}] {problem}");
         }
         drop(vars.insert(key.clone(), spec.clone()));
     }
+    let mut warnings = Vec::new();
     let files = if args.files.is_empty() {
-        discover(&root, config)?
+        let found = discover(&root, config, &mut warnings)?;
+        if let Some(patterns) = config.files.as_ref().filter(|_| found.is_empty()) {
+            warnings = vec![format!(
+                "no file matches `files` in [env]: {}",
+                patterns.join(", ")
+            )];
+        }
+        found
     } else {
         args.files
             .iter()
@@ -352,6 +475,11 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
             })
             .collect::<Result<Vec<_>>>()?
     };
+    if !args.process {
+        for warning in &warnings {
+            writeln!(rasp_write::stderr().lock(), "warning: {warning}")?;
+        }
+    }
     let mut parsed = Vec::new();
     for file in &files {
         files_checked += 1;
@@ -360,7 +488,7 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     let base_path = root.join(".env");
     let base = parsed.iter().find(|p| p.path == base_path);
     let unchecked_base = match base {
-        None if base_path.is_file() => Some(load_file(
+        None if is_there(&base_path) => Some(load_file(
             &base_path,
             &mut Reporter {
                 root: &root,
@@ -407,7 +535,18 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .example
         .as_ref()
         .map_or_else(|| root.join(".env.example"), |e| root.join(e));
-    if example_path.is_file() {
+    if let Some(name) = config.example.as_ref().filter(|_| !is_there(&example_path)) {
+        if !SKIPPED_SUFFIXES.iter().any(|suffix| name.ends_with(suffix)) {
+            anyhow::bail!(
+                "[env].example names {name}, which is not a file; fix the name or remove it"
+            );
+        }
+        writeln!(
+            rasp_write::stderr().lock(),
+            "warning: the file of `example` in [env] does not exist yet: {name}"
+        )?;
+    }
+    if is_there(&example_path) {
         files_checked += 1;
         let example = load_file(&example_path, &mut reporter)?;
         let documented = example.keys();
@@ -496,9 +635,13 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
     let outcome = Outcome {
         diagnostics,
         files_checked,
+        failed: crate::skipped::failures("env"),
         duration: started.elapsed(),
         ..Outcome::default()
     };
+    for failure in &outcome.failed {
+        writeln!(rasp_write::stderr().lock(), "rasp: {}", failure.message)?;
+    }
     finish(&outcome, &root, args.format, args.quiet, args.deny_warnings)
 }
 
@@ -510,7 +653,7 @@ pub(crate) fn finish(
     deny_warnings: bool,
 ) -> Result<ExitCode> {
     let format = format.unwrap_or_else(|| {
-        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        if crate::variables::is_on("GITHUB_ACTIONS") {
             Format::Github
         } else {
             Format::Pretty
@@ -524,7 +667,9 @@ pub(crate) fn finish(
     }
     let failed =
         outcome.count(Severity::Error) > 0 || (deny_warnings && outcome.count(Severity::Warn) > 0);
-    Ok(if failed {
+    Ok(if !outcome.failed.is_empty() {
+        ExitCode::from(2)
+    } else if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS

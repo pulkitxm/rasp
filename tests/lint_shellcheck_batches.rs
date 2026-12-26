@@ -1,9 +1,19 @@
 #[cfg(unix)]
 #[path = "support/running.rs"]
 mod running;
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
 
 use std::path::Path;
 use std::process::Command;
+
+#[cfg(unix)]
+#[path = "support/time_limit.rs"]
+mod time_limit;
+#[cfg(unix)]
+#[path = "support/work.rs"]
+mod work;
 
 fn write(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
@@ -43,7 +53,10 @@ fn lint(root: &Path, shellcheck: Option<&Path>) -> serde_json::Value {
     if let Some(shellcheck) = shellcheck {
         _ = command.env("RASP_SHELLCHECK", shellcheck);
     }
-    let output = command.output().unwrap();
+    report(&command.output().unwrap())
+}
+
+fn report(output: &std::process::Output) -> serde_json::Value {
     serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stderr)))
 }
@@ -155,8 +168,8 @@ limited=
 for arg; do
   case $arg in
     --extended-analysis=false) limited=1 ;;
-    *heavy.sh) [ -n "$limited" ] || sleep 30 ;;
-    *worst.sh) sleep 30 ;;
+    *heavy.sh) [ -n "$limited" ] || sleep 600 ;;
+    *worst.sh) sleep 600 ;;
     *unreadable.sh) echo cannot read >&2; exit 2 ;;
   esac
   case $arg in
@@ -174,14 +187,18 @@ echo "{\"comments\":[$comments]}"
 #[cfg(unix)]
 #[test]
 fn a_script_past_the_limit_is_named_and_keeps_the_findings_of_all_others() {
-    let project = tempfile::tempdir().unwrap();
-    let tools = tempfile::tempdir().unwrap();
-    let shellcheck = fake_shellcheck(tools.path());
-    write(project.path(), "rasp.toml", "[limits]\ntimeout = 2\n");
-    for name in ["a", "b", "heavy", "worst"] {
-        write(project.path(), &format!("{name}.sh"), "#!/bin/sh\ntrue\n");
-    }
-    let report = lint(project.path(), Some(&shellcheck));
+    let run = |limit| {
+        let project = tempfile::tempdir().unwrap();
+        let tools = tempfile::tempdir().unwrap();
+        let shellcheck = fake_shellcheck(tools.path());
+        let limits = format!("[limits]\ntimeout = {limit}\n");
+        write(project.path(), "rasp.toml", &limits);
+        for name in ["a", "b", "heavy", "worst"] {
+            write(project.path(), &format!("{name}.sh"), "#!/bin/sh\ntrue\n");
+        }
+        lint(project.path(), Some(&shellcheck))
+    };
+    let (limit, report) = time_limit::enough(6, run, |report, _| rules(report).len() < 3);
     let found: Vec<String> = rules(&report).into_iter().map(|(path, _)| path).collect();
     assert_eq!(found, ["a.sh", "b.sh", "heavy.sh"], "{report}");
     let mut failed: Vec<&str> = report["failed"]
@@ -194,8 +211,10 @@ fn a_script_past_the_limit_is_named_and_keeps_the_findings_of_all_others() {
     assert_eq!(
         failed,
         [
-            "shellcheck could not lint heavy.sh: shellcheck timed out after 2s while it followed the data flow, so only the rules that work without it ran; SC2071 between variables, SC2086, SC2218, SC2223, SC2248, SC2317 to SC2320, SC2324 and SC2329 were left out",
-            "shellcheck could not lint worst.sh: shellcheck timed out after 2s",
+            format!(
+                "shellcheck could not lint heavy.sh: shellcheck timed out after {limit}s while it followed the data flow, so only the rules that work without it ran; SC2071 between variables, SC2086, SC2218, SC2223, SC2248, SC2317 to SC2320, SC2324 and SC2329 were left out"
+            ),
+            format!("shellcheck could not lint worst.sh: shellcheck timed out after {limit}s"),
         ],
         "{report}"
     );
@@ -204,28 +223,22 @@ fn a_script_past_the_limit_is_named_and_keeps_the_findings_of_all_others() {
 #[cfg(unix)]
 #[test]
 fn a_script_that_sources_a_library_past_the_limit_is_linted_with_it_but_without_data_flow() {
-    let project = tempfile::tempdir().unwrap();
-    let tools = tempfile::tempdir().unwrap();
-    let shellcheck = fake_shellcheck(tools.path());
-    write(project.path(), "rasp.toml", "[limits]\ntimeout = 2\n");
-    write(
-        project.path(),
-        "lib/heavy.sh",
-        "#!/bin/sh\n. ./lib/other.sh\n",
-    );
-    write(
-        project.path(),
-        "lib/other.sh",
-        "#!/bin/sh\n. ./lib/heavy.sh\n",
-    );
-    for at in 0..100 {
-        write(
-            project.path(),
-            &format!("use/{at}.sh"),
-            "#!/bin/sh\n. ./lib/heavy.sh\n",
-        );
-    }
-    let report = lint(project.path(), Some(&shellcheck));
+    let run = |limit| {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let tools = tempfile::tempdir().unwrap();
+        let shellcheck = fake_shellcheck(tools.path());
+        let limits = format!("[limits]\ntimeout = {limit}\n");
+        write(root, "rasp.toml", &limits);
+        write(root, "lib/heavy.sh", "#!/bin/sh\n. ./lib/other.sh\n");
+        write(root, "lib/other.sh", "#!/bin/sh\n. ./lib/heavy.sh\n");
+        for at in 0..100 {
+            let name = format!("use/{at}.sh");
+            write(root, &name, "#!/bin/sh\n. ./lib/heavy.sh\n");
+        }
+        lint(root, Some(&shellcheck))
+    };
+    let (_, report) = time_limit::enough(6, run, |report, _| rules(report).len() < 102);
     assert_eq!(rules(&report).len(), 102, "{report}");
     let failed = report["failed"].as_array().unwrap();
     assert_eq!(failed.len(), 102, "{report}");
@@ -403,6 +416,8 @@ fn an_interrupted_lint_leaves_no_copy_of_the_scripts() {
 #[cfg(target_os = "linux")]
 fn interrupt_a_lint_with(signal: nix::sys::signal::Signal) {
     use nix::sys::signal::kill;
+
+    signals::are_heard();
     let project = tempfile::tempdir().unwrap();
     let scratch = tempfile::tempdir().unwrap();
     let text = format!("#!/bin/sh\n. ./s1.sh\n{}", "echo $x\n".repeat(200));
@@ -584,15 +599,62 @@ fn a_changed_editorconfig_is_not_answered_from_the_cache() {
 
 #[cfg(unix)]
 #[test]
+fn a_library_that_shellcheck_opts_lets_in_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "app/a.sh",
+        "#!/bin/sh\n. ../lib.sh\necho \"$value\"\n",
+    );
+    let run = || {
+        let output = rasp(&dir.path().join("app"))
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .env("SHELLCHECK_OPTS", "-x")
+            .output()
+            .unwrap();
+        rules(&serde_json::from_slice(&output.stdout).unwrap())
+    };
+    write(dir.path(), "lib.sh", "#!/bin/sh\nvalue=1\n");
+    assert_eq!(run(), []);
+    write(dir.path(), "lib.sh", "#!/bin/sh\nother=1\n");
+    assert!(
+        run()
+            .iter()
+            .any(|(path, rule)| path == "a.sh" && rule.contains("SC2154"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_rcfile_that_shellcheck_opts_names_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/a.sh", "#!/bin/sh\nls $1\n");
+    let rcfile = dir.path().join("rcfile");
+    let run = || {
+        let output = rasp(&dir.path().join("app"))
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", dir.path().join("cache"))
+            .env("SHELLCHECK_OPTS", format!("--rcfile={}", rcfile.display()))
+            .output()
+            .unwrap();
+        rules(&serde_json::from_slice(&output.stdout).unwrap()).len()
+    };
+    std::fs::write(&rcfile, "disable=SC2086\n").unwrap();
+    assert_eq!(run(), 0);
+    std::fs::write(&rcfile, "").unwrap();
+    assert_eq!(run(), 1);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_long_line_full_of_paths_takes_no_time() {
     let project = tempfile::tempdir().unwrap();
     let paths = "\"/api/v0/item\":{\"source\":\"/etc/a b/0\"},/etc /usr ".repeat(4000);
     let text = format!("#!/bin/sh\ndata='{paths}'\necho \"$data\"\n");
     write(project.path(), "a.sh", &text);
-    let started = std::time::Instant::now();
-    let report = lint(project.path(), None);
+    let report = report(&work::output(20, &mut rasp(project.path())));
     assert_eq!(report["summary"]["complete"], true, "{report}");
-    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
 
 #[cfg(unix)]
@@ -918,6 +980,8 @@ fn an_interrupted_lint_leaves_no_shellcheck_running() {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
     use std::os::unix::fs::PermissionsExt as _;
+
+    signals::are_heard();
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
     let started = tools.path().join("started");

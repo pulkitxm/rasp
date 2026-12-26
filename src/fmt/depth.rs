@@ -4,6 +4,12 @@ use std::sync::LazyLock;
 use oxc_formatter_core::spec::{parse_front_matter, split_bom};
 
 pub(crate) const MAX_NESTING: usize = 1000;
+#[cfg(feature = "js")]
+const LONGEST_CHAIN: usize = 12_000;
+#[cfg(feature = "js")]
+const SHORT_CHAIN: usize = 3000;
+#[cfg(feature = "js")]
+const LONG_STRETCH: usize = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Syntax {
@@ -21,6 +27,154 @@ pub(crate) enum Syntax {
 
 pub(crate) fn is_too_deep(text: &str, syntax: Syntax, most: usize) -> bool {
     text.len() > most && nesting(text, syntax) > most
+}
+
+#[cfg(feature = "js")]
+pub(crate) fn is_script_deeper_than(most: usize, text: &str, jsx: bool) -> bool {
+    text.len() > most && most_levels(text.as_bytes()) > most && levels(most, text, jsx) > most
+}
+
+#[cfg(feature = "js")]
+fn levels(limit: usize, text: &str, jsx: bool) -> usize {
+    let script = Script {
+        most: limit,
+        ..Script::new(text.as_bytes(), 0, jsx)
+    };
+    script.run(Stop::End).0
+}
+
+#[cfg(feature = "js")]
+fn most_levels(bytes: &[u8]) -> usize {
+    const TWO_LEVELS: [u8; 2] = *b"([";
+    const ONE_LEVEL: [u8; 18] = *b"{`?=.<+-!~:*/%^&|>";
+    const STARTS_OF_KEYWORDS: [[u8; 2]; 13] = [
+        *b"ty", *b"vo", *b"de", *b"aw", *b"ne", *b"yi", *b"do", *b"in", *b"as", *b"sa", *b"ex",
+        *b"of", *b"cl",
+    ];
+    let of_byte = |byte: u8| {
+        let two = TWO_LEVELS.map(|one| u8::from(byte == one) * 2);
+        let one = ONE_LEVEL.map(|one| u8::from(byte == one));
+        two.iter().chain(&one).sum::<u8>()
+    };
+    let of_pair = |before: u8, byte: u8| {
+        let starts = STARTS_OF_KEYWORDS.map(|[a, b]| u8::from(before == a) & u8::from(byte == b));
+        starts.iter().fold(of_byte(byte), |all, one| all + one)
+    };
+    let Some((first, after)) = bytes.split_first() else {
+        return 0;
+    };
+    let (before, _) = bytes.split_at(after.len());
+    let (chunks, rest) = after.as_chunks::<64>();
+    let (chunks_before, rest_before) = before.as_chunks::<64>();
+    let whole: usize = chunks_before
+        .iter()
+        .zip(chunks)
+        .map(|(before, chunk)| {
+            let pairs = before.iter().zip(chunk);
+            usize::from(pairs.fold(0_u8, |all, (a, b)| all + of_pair(*a, *b)))
+        })
+        .sum();
+    let left = rest_before.iter().zip(rest);
+    let left: usize = left.map(|(a, b)| usize::from(of_pair(*a, *b))).sum();
+    usize::from(of_byte(*first)) + whole + left
+}
+
+#[cfg(feature = "js")]
+pub(crate) fn is_chain_longer_than(most: usize, text: &str) -> bool {
+    let is_deeper = |jsx| levels(most, text, jsx) > most;
+    text.len() > most
+        && most_levels(text.as_bytes()) > most
+        && [true, false].into_iter().all(is_deeper)
+}
+
+#[cfg(feature = "js")]
+pub(crate) fn is_script_too_deep(path: &std::path::Path, text: &str) -> bool {
+    let syntax = match super::extension(&path.to_string_lossy()).as_str() {
+        "vue" | "svelte" => Syntax::Markup { expressions: true },
+        "astro" => Syntax::Astro,
+        "ts" | "mts" | "cts" => Syntax::Script { jsx: false },
+        _ => Syntax::Script { jsx: true },
+    };
+    looks_deep(text) && is_too_deep(text, syntax, MAX_NESTING)
+        || is_chain_longer_than(LONGEST_CHAIN, text)
+}
+
+#[cfg(feature = "js")]
+fn looks_deep(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    nests_deeply(bytes)
+        || links_many(bytes)
+        || has_stretch(bytes, |stretch| {
+            let marks = |least: u8, most: u8| {
+                count(stretch, |byte| {
+                    (least..=most).contains(&byte) || byte == b'~'
+                })
+            };
+            marks(b':', b'?') > MAX_NESTING
+                || stretch.len() > 4 * SHORT_CHAIN && marks(b' ', b'-') > 2 * SHORT_CHAIN
+                || stretch.len() > LONG_STRETCH
+        })
+}
+
+#[cfg(feature = "js")]
+pub(crate) fn needs_room(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    nests_deeply(bytes)
+        || links_many(bytes)
+        || has_stretch(bytes, |_| true)
+        || bytes.len() > SHORT_CHAIN && most_levels(bytes) > SHORT_CHAIN
+}
+
+#[cfg(feature = "js")]
+pub(crate) fn count(bytes: &[u8], is: impl Fn(u8) -> bool) -> usize {
+    let part = |part: &[u8]| part.iter().map(|byte| u8::from(is(*byte))).sum::<u8>();
+    bytes
+        .chunks(240)
+        .map(|bytes| usize::from(part(bytes)))
+        .sum()
+}
+
+#[cfg(feature = "js")]
+fn nests_deeply(bytes: &[u8]) -> bool {
+    let opens = |byte| byte == b'(' || byte | 0x20 == b'{';
+    let closes = |byte| byte == b')' || byte | 0x20 == b'}';
+    let mut open = 0_usize;
+    bytes.len() > MAX_NESTING
+        && count(bytes, opens) > MAX_NESTING
+        && bytes.chunks(240).any(|part| {
+            open += count(part, opens);
+            let is_deep = open > MAX_NESTING;
+            open = open.saturating_sub(count(part, closes));
+            is_deep
+        })
+}
+
+#[cfg(feature = "js")]
+fn links_many(bytes: &[u8]) -> bool {
+    let repeats =
+        |word: &str, times: usize| memchr::memmem::find_iter(bytes, word).nth(times).is_some();
+    bytes.len() > 8 * SHORT_CHAIN
+        && count(bytes, |byte| matches!(byte, b'+' | b'&' | b'|' | b'?')) > SHORT_CHAIN
+        || bytes.len() > 10 * MAX_NESTING && repeats("else", MAX_NESTING)
+        || bytes.len() > LONG_STRETCH && repeats(").", LONGEST_CHAIN)
+}
+
+#[cfg(feature = "js")]
+fn has_stretch(bytes: &[u8], is_long: impl Fn(&[u8]) -> bool) -> bool {
+    let mut rest = bytes;
+    while let Some(start) = rest.get(..2 * MAX_NESTING) {
+        let end = if let Some(end) = memchr::memrchr2(b';', b',', start) {
+            end
+        } else {
+            let end = memchr::memchr2(b';', b',', rest).unwrap_or(rest.len());
+            if rest.get(..end).is_some_and(&is_long) {
+                return true;
+            }
+            end
+        };
+        rest = rest.get(end + 1..).unwrap_or(&[]);
+    }
+    false
 }
 
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
@@ -610,6 +764,9 @@ fn markdown(text: &str) -> usize {
         if body.is_empty() {
             tags.open.clear();
             html_block = false;
+            if markers > 0 {
+                deepest = deepest.max(indents.level(width) + markers);
+            }
             deepest = deepest.max(paragraph + emphasis.finish());
             paragraph = 0;
             continue;
@@ -1130,7 +1287,8 @@ const ARROW: usize = 4;
 const ASSIGN: usize = 5;
 const ANGLE: usize = 6;
 const LABEL: usize = 7;
-const CHAINS: usize = 8;
+const BINARY: usize = 8;
+const CHAINS: usize = 9;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stop {
@@ -1168,6 +1326,7 @@ struct Script<'b> {
     ended_operand: bool,
     newline: bool,
     pending_head: bool,
+    most: usize,
     patterns: Patterns,
     no_regex_before: usize,
     before: u8,
@@ -1180,6 +1339,8 @@ enum Word {
     Head,
     Unary,
     Label,
+    Class,
+    Statement,
     Operator,
     Relation,
     Operand,
@@ -1192,7 +1353,9 @@ const fn word_kind(word: &[u8]) -> Word {
         b"for" | b"while" | b"if" | b"with" => Word::Head,
         b"typeof" | b"void" | b"delete" | b"await" | b"new" | b"yield" => Word::Unary,
         b"case" | b"default" => Word::Label,
-        b"return" | b"throw" | b"in" | b"instanceof" | b"extends" | b"export" => Word::Operator,
+        b"class" => Word::Class,
+        b"return" | b"throw" | b"export" => Word::Statement,
+        b"in" | b"instanceof" | b"extends" => Word::Operator,
         b"of" | b"as" | b"satisfies" => Word::Relation,
         _ => Word::Operand,
     }
@@ -1219,6 +1382,7 @@ impl<'b> Script<'b> {
             ended_operand: false,
             newline: false,
             pending_head: false,
+            most: MAX_NESTING,
             patterns: Patterns::None,
             no_regex_before: 0,
             before: 0,
@@ -1291,7 +1455,7 @@ impl<'b> Script<'b> {
 
     fn end_statement(&mut self) {
         self.clear([
-            STATEMENT, UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL,
+            STATEMENT, UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL, BINARY,
         ]);
     }
 
@@ -1345,7 +1509,7 @@ impl<'b> Script<'b> {
     }
 
     fn run(mut self, stop: Stop) -> (usize, usize) {
-        self.scan(stop, MAX_NESTING);
+        self.scan(stop, self.most);
         (self.deepest, self.index)
     }
 
@@ -1552,16 +1716,22 @@ impl<'b> Script<'b> {
                 self.bump(UNARY);
                 self.operator();
             }
-            Word::Label => {
-                self.clear([LABEL, UNARY, MEMBER, ANGLE]);
-                self.operator();
+            Word::Class if self.expect_operand => {
+                self.bump(ARROW);
+                self.operand();
             }
-            Word::Relation if self.expect_operand => self.operand(),
-            Word::Operator | Word::Relation => {
+            Word::Label => {
+                self.clear([LABEL]);
                 self.end_operand_chain();
                 self.operator();
             }
-            Word::Unary | Word::Operand => self.operand(),
+            Word::Statement => {
+                self.end_operand_chain();
+                self.operator();
+            }
+            Word::Relation if self.expect_operand => self.operand(),
+            Word::Operator | Word::Relation => self.binary(),
+            Word::Unary | Word::Class | Word::Operand => self.operand(),
         }
     }
 
@@ -1715,7 +1885,7 @@ impl<'b> Script<'b> {
             }
             b',' => {
                 self.index += 1;
-                self.clear([UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL]);
+                self.clear([UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL, BINARY]);
                 self.operator();
             }
             b'?' => self.question(next),
@@ -1727,8 +1897,7 @@ impl<'b> Script<'b> {
             }
             b'=' if next == Some(b'=') => {
                 self.index += 2;
-                self.end_operand_chain();
-                self.operator();
+                self.binary();
             }
             b'=' => {
                 self.index += 1;
@@ -1771,12 +1940,31 @@ impl<'b> Script<'b> {
                 self.newline = newline;
                 self.word();
             }
-            _ => {
-                self.index += 1;
-                self.end_operand_chain();
-                self.operator();
-            }
+            _ => self.binary_sign(byte),
         }
+    }
+
+    fn binary_sign(&mut self, byte: u8) {
+        self.index += 1;
+        if byte == b'*' && self.bytes.get(self.index) == Some(&b'*') {
+            self.index += 1;
+            self.binary();
+            self.expect_operand = false;
+        }
+        if byte == b'\\' {
+            self.end_operand_chain();
+            self.operator();
+        } else {
+            self.binary();
+        }
+    }
+
+    fn binary(&mut self) {
+        self.end_operand_chain();
+        if self.most > MAX_NESTING && !self.expect_operand {
+            self.bump(BINARY);
+        }
+        self.operator();
     }
 
     fn colon(&mut self) {
@@ -1799,8 +1987,7 @@ impl<'b> Script<'b> {
             self.ended_operand = false;
         } else if next == Some(b'?') {
             self.index += 2;
-            self.end_operand_chain();
-            self.operator();
+            self.binary();
         } else if matches!(next, Some(b':' | b')' | b',' | b'=' | b';')) {
             self.index += 1;
         } else {
@@ -1827,8 +2014,7 @@ impl<'b> Script<'b> {
         }
         if matches!(next, Some(b'<' | b'=')) || self.expect_operand {
             self.index += if next == Some(b'<') { 2 } else { 1 };
-            self.end_operand_chain();
-            self.operator();
+            self.binary();
             return;
         }
         self.index += 1;
@@ -1872,8 +2058,7 @@ impl<'b> Script<'b> {
         self.index += run;
         if self.peek(0) == Some(b'=') {
             self.index += 1;
-            self.end_operand_chain();
-            self.operator();
+            self.binary();
             return;
         }
         let open = match self.frames.last() {

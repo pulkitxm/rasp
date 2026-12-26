@@ -432,7 +432,7 @@ rasp prints the source.
 
 - A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
 - When such a block starts on the line right below a list item or a quote, outside of its indent, it gets a blank line before it. Prettier reads that line as more text of the item and moves the block into it.
-- In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. A page without such a config is treated the same when one of the blocks above is indented by four spaces or more inside a list item. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
+- In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. A page without such a config is treated the same when one of the blocks above is indented by four spaces or more inside a list item. Text on the line below `[^1]:` stays there, as Python-Markdown reads it as the footnote. So does the line below `<!-- a --> text`, as the paragraph goes on there. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
@@ -742,6 +742,40 @@ event.type.startsWith("touch");
 
 rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
 
+## Lint: an unknown output format ends with exit code 2
+
+oxlint 1.98.0 answers `--format nope` with ``Error: couldn't parse `nope`: 'nope' is not a known format`` and exit code 1, the code that also stands for findings. `rasp lint` runs several linters and knows the formats of all of them, so it checks the name before any linter runs. It lists the formats it has and ends with exit code 2, its code for a usage error, whichever files the project holds.
+
+## JavaScript: `lint --fix` leaves out repairs that change what the code does
+
+`oxlint --fix` 1.98.0 also applies the repairs below. rasp reports the same findings and leaves the code as it is:
+
+| Rule                                    | Code                                  | What the repair of oxlint does                                                                                                                           |
+| --------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unicorn/no-useless-spread`             | `[...x.slice(1)]`                     | `x.slice(1)`, which may be a string, a typed array or an iterator. rasp removes the copy where the value is always a new array, such as `Object.keys(x)` |
+| `unicorn/no-useless-spread`             | `f(...[], x)`                         | `f(, x)`, a syntax error                                                                                                                                 |
+| `unicorn/no-unnecessary-await`          | `await 0;`                            | `0;`, so the code after it runs too early. `await await x` is repaired                                                                                   |
+| `unicorn/require-module-specifiers`     | `const a = 1; export {};`             | removes the `export {}` that makes the file a module                                                                                                     |
+| `unicorn/prefer-class-fields`           | `declare a: number;`                  | gives the field a value, a syntax error                                                                                                                  |
+| `unicorn/prefer-string-raw`             | `with { type: 'a\\b' }`               | writes a template, a syntax error                                                                                                                        |
+| `eslint/no-var`                         | `for (var i = 1 in x)`                | writes `let`, a syntax error                                                                                                                             |
+| `unicorn/text-encoding-identifier-case` | `charset === 'utf-8'`, `<p>UTF-8</p>` | `'utf8'`, and `<p>Uutf88</p>`. rasp repairs the encoding of `readFile`, `readFileSync`, `TextDecoder`, `<meta>` and `<form>`                             |
+| `unicorn/prefer-query-selector`         | `getElementById('a.b')`               | `querySelector('#a.b')`, another element                                                                                                                 |
+| `unicorn/prefer-single-call`            | `router.push(a); router.push(b);`     | `router.push(a, b);`. rasp joins the calls on a variable that starts as an array                                                                         |
+| `unicorn/prefer-dom-node-dataset`       | `x.getAttribute('data-a')`            | `x.dataset.a`, `undefined` in place of `null`                                                                                                            |
+| `unicorn/prefer-dom-node-text-content`  | `x.innerText`                         | `x.textContent`, which has the hidden text as well                                                                                                       |
+| `vitest/prefer-expect-resolves`         | `expect(await x, 'reason')`           | drops the reason                                                                                                                                         |
+
+A repair that would delete a comment together with code is left out as well. Two repairs get the parentheses that oxlint forgets: `[...await x].length` becomes `(await x).length`, and `await Promise.all([a ? b : c])` becomes `await (a ? b : c)`. `unicorn/prefer-at` does not report `x[x.length - 1]! += 1`, which `at` cannot write to.
+
+## JavaScript: rules of `jsPlugins` do not run
+
+The npm package of oxlint 1.98.0 runs the ESLint plugins that `jsPlugins` names. rasp runs every built-in rule, names the rules of `jsPlugins` that it left out in a warning, and exits as if they had found nothing. It reports no unused disable comment then and does not change `oxlint-suppressions.json`, because either may belong to a rule that did not run. A rule of a plugin that is neither built in nor in `jsPlugins` is an error, as in the npm package.
+
+## JavaScript: a template of `htm` keeps the case of its attributes
+
+Prettier 3.10.3 reads every `` html`...` `` as HTML, where the case of a name does not count, and writes `tabIndex` as `tabindex`. rasp does the same. The library `htm` makes elements of React or Preact from such a template, and there the names are properties: React focuses `<input autoFocus />` and not `<input autofocus />`. In a file that imports `htm`, such as `import { html } from "htm/preact"`, rasp keeps the names of tags and attributes as written.
+
 ## JavaScript: a template tag that is a statement stays on its line
 
 A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript reads the tag as a block inside a block, and Prettier 3.10.3 writes it over five lines:
@@ -798,6 +832,8 @@ rasp leaves the comma out when the project's PHP version is older than 8.4.
 
 mago 1.66.3 reads some code in another order than PHP. `$a instanceof $b instanceof $c` becomes `$a instanceof ($b instanceof $c)`, which PHP refuses at run time, and `(1.5)->a()` or `(eval($code))->a()` loses the parentheses that PHP needs. rasp reports such a file as failed and does not change it.
 
+It also reads the variable in `"Zeile $Ωl"` as text, because the name starts with a letter that is not ASCII, and writes `'Zeile $Ωl'`, which prints another text. rasp reports such a file as failed too. `"Zeile {$Ωl}"` is formatted.
+
 ## PHP: only the formatter's part of a mago config is checked
 
 mago 1.66.3 refuses to format when `mago.toml` has a wrong key anywhere. rasp reads the parts that decide the formatting, so a wrong key in `[linter]` or `[analyzer]` does not stop `rasp fmt`.
@@ -827,7 +863,7 @@ $a = (new Foo())->bar();
 
 The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
 
-When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. mago indents the end of a heredoc whatever the version is, which PHP 7.2 and older refuse, and so does rasp. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. It also leaves out mago's finding that code uses syntax of a newer PHP, because libraries often keep such code in a file that only a newer PHP loads. mago indents the end of a heredoc whatever the version is, which PHP 7.2 and older refuse, and so does rasp. With a mago config in the project or `MAGO_PHP_VERSION`, rasp prints what mago prints. A mago config in your home folder sets the layout, but not the PHP version of a project, so that everyone gets the same result.
 
 ## Java: a doc comment that never settles stays as written
 
@@ -1101,8 +1137,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   rasp does not choose a dialect, because a wrong one would change the string. The
   file fails and is named.
 - `postgres`, `redshift`, `duckdb`, `greenplum` and `materialize` read `"a""b"`,
-  one name with a quote in it, as two names, and `mysql` does so with `` `a``b` ``. rasp does not choose them for such
-  a file.
+  one name with a quote in it, as two names, and `mysql` does so with ``` `a``b` ```. rasp does not choose them for such
+  a file. When the dialect is set, rasp reads such a name as one, so that `AL02` does
+  not put `AS` into it.
 - `tsql` reads almost any words as the call of a procedure. rasp does not choose
   it for a file that calls a procedure without `EXEC`, or that holds `[]`, which
   `tsql` reads as a name.
@@ -1127,7 +1164,9 @@ When rasp chose the dialect itself, it differs from sqruff in these places:
   a database, because `ansi` turns `SELECT TOP 5 a` into `SELECT TOP 5 AS a`, and
   `SELECT a NOTNULL FROM t` of Postgres into `SELECT a AS NOTNULL FROM t`, which is
   another query. A type in mixed case, such as `String`, and `UUID` keep their case,
-  because ClickHouse knows them in that case alone.
+  because ClickHouse knows them in that case alone. Such a type, and a function that
+  is not well known, such as `multiIf`, also keep their case when no dialect is set
+  and nothing shows one.
 - `ansi` and MySQL read `#` as the start of a comment. In Postgres `#>`, `#>>`, `#-` and
   `#` are operators, in T-SQL `#t` is a table, and in Oracle `serial#` is a name. As
   `ansi`, sqruff neither checks nor formats the rest of such a line. Without a set
@@ -1343,8 +1382,10 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
   which some dialects join with the string before it, nor after a word such as
   `BINARY`, which sqruff reads as a column.
 - A word such as `FINAL` or `SEMI` after a table is no alias, so `AL01`, `AL05`
-  and `AM05` leave it alone. This matters most without a `dialect`.
-- `AM02` adds `DISTINCT` to `UNION` only where the dialect knows it, and `AM05`
+  and `AM05` leave it alone. This matters most without a `dialect`. Nor is the
+  function in `FROM t, LATERAL f(a)`, which several dialects of sqruff read so.
+- `AM02` adds `DISTINCT` to `UNION` only where the dialect is set and knows it,
+  because SQLite and SQL Server cannot read `UNION DISTINCT`, and `AM05`
   changes no join in ClickHouse, where `SEMI INNER JOIN` is an error.
 - `AL05` keeps every alias in ClickHouse and in a file with hints. Elsewhere it
   keeps an alias that is used in another place of the statement, the alias of a
@@ -1385,7 +1426,9 @@ report. For the rules it does apply, it leaves out the fixes that are not safe:
 - `CV02` changes functions only in queries, and keeps `NVL` in Oracle.
 - `CV07` removes brackets only around a query that is a whole statement, and
   keeps those of `SET VAR (a, b) = (SELECT 1, 2)` in Spark SQL.
-- `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone.
+- `CV06` and `ST12` leave MySQL files with a `DELIMITER` command alone. `CV06` puts
+  no `;` beside a client command such as `GO`, `\gset` or `\G`, nor beside code in
+  a comment of MySQL such as `/*!50503 SET a = 1 */;`, which ends with its own `;`.
 - `CV10` changes quotes only in BigQuery, Hive and Impala, and keeps those of
   `ADD FILE` and `ADD JAR`. Elsewhere double quotes mean a name, or a setting can
   make them mean one, such as `ANSI_QUOTES` in MySQL and
@@ -1524,11 +1567,42 @@ result.should
   - `Performance/ReverseEach` where the result of `each` is used, for example as the last line of a method, or where the list has another name that can change it. `reverse.each` after a call such as `map` or `keys` is corrected.
   - `flatten!` of `Performance/FlatMap` and `gsub!` of `Performance/Squeeze` where the result is used, and `map` with `break` in its block.
   - `Performance/DoubleStartEndWith` for a receiver that is a call, such as `io.gets`, and `Performance/RedundantMatch` for `value.match(/a/)`, which raises an error without a value, and for a pattern with named groups, which would assign local variables.
-- A correction of a plugin cop that would delete a comment is left out as well.
+- A correction of any cop that would delete a comment is left out as well, in `rasp fmt` too, unless the finding is about the comment itself. RuboCop loses the comment in `a do # note` with the block parameters on the next line (`Layout/MultilineBlockLayout`), and in `! # note` with the operand on the next line (`Layout/SpaceAfterNot`).
+- Corrections of rubocop-rspec 3.11.0, rubocop-minitest 0.41.0 and rubocop-sorbet 0.17.2 can change what a test checks or what a program does. rasp reports these findings and keeps the code. It never applies the corrections of these cops:
+  - `RSpec/ExpectActual` and `Minitest/LiteralAsActualArgument` swap the two sides of a comparison, but `IPAddr.new("1.2.3.4") == "1.2.3.4"` is true and the reverse is false.
+  - `RSpec/ChangeByZero`: a value that goes from `1` to `1.0` changes by 0, but it does change. `RSpec/BeEmpty`: `be_empty` also passes for an empty text, `match_array([])` does not. `RSpec/RedundantPredicateMatcher`: `not_to be_start_with("a")` fails for `nil`, `not_to start_with("a")` passes.
+  - `RSpec/IteratedExpectation` evaluates the matcher once for all elements. `RSpec/Yield`: `and_yield` evaluates its arguments when the stub is made and refuses a block with another number of parameters.
+  - `RSpec/SharedExamples` and `Minitest/TestMethodName` change a name that another file may use.
+  - `RSpec/ScatteredSetup`, `RSpec/ScatteredLet`, `RSpec/HooksBeforeExamples` and `RSpec/LetBeforeExamples`, also with `AutoCorrect: always`, `RSpec/LeadingSubject` and `RSpec/MultipleSubjects`: hooks and definitions would run in another order or replace each other.
+  - `RSpec/ReturnFromStub`: every call would get the same object, and RSpec refuses `and_return` after `not_to`. `RSpec/SortMetadata` runs the values in another order. `RSpec/ImplicitSubject`: `subject` can be a local variable.
+  - `Minitest/LifecycleHooksOrder`: a call such as `focus` in front of a test would apply to `setup`.
+  - `Minitest/GlobalExpectations` wraps a value that may be wrapped already, as in `result = _(5)`, and then compares the wrapper. In a method of another class `_` does not exist.
+  - `Minitest/AssertInDelta` and `Minitest/RefuteInDelta` compare with a tolerance of 0.001, so `assert_equal 0.0005, rate` would also pass for 0. `Minitest/AssertEmptyLiteral`: `assert_equal [], list` fails for `{}`, `assert_empty` passes.
+  - `Minitest/AssertMatch` runs the two sides in another order and does not set `$1`. `Minitest/RefuteMatch`: `refute value.match?(/a/)` raises an error for `nil`, `refute_match` passes. `Minitest/ReturnInTestMethod` turns a passed test into a skipped one.
+  - `Sorbet/SelectByIsA`: `grep` finds nothing in a hash. `Sorbet/BindingConstantWithoutTypeAlias` turns the constant into another object. `Sorbet/ObsoleteStrictMemoization` and `Sorbet/ForbidSigWithoutRuntime` add checks when the program runs. `Sorbet/VoidCheckedTests` changes the value that the method returns.
+- rasp applies the corrections of these cops only where the result stays the same:
+  - `RSpec/RedundantAround` for a hook in a group that runs its example and nothing else. `RSpec/EmptyHook`, with `AutoCorrect: always`, for every hook but `around`, which would not run the example. `RSpec/SingleArgumentMessageChain` for a plain name without a dot and a call without a block. `RSpec/ReceiveNever` for a stub without a count or another answer, such as `once` or `and_raise`.
+  - `RSpec/MetadataStyle` for names that occur once. `RSpec/ImplicitExpect` for an expectation that stands directly in an example, since `should` can be a method of another block. `RSpec/DuplicatedMetadata` for a tag that is repeated at the end of the arguments, but not for `describe :slow, :slow` or `it 'x', :a, name, :a`, where the first one belongs to the description.
+  - `Minitest/AssertEqual` where one side is a literal, since `assert_equal nil, nil` fails in Minitest 6. `Minitest/AssertPredicate` and `Minitest/RefutePredicate` for common methods of Ruby, such as `empty?`, since newer versions of Minitest ask the object with `respond_to?` first. `Minitest/AssertEmpty`, `Minitest/AssertIncludes` and their opposites for a call with a receiver, but not for `member?`, since a class can have it without `include?`.
+  - `Minitest/AssertInstanceOf`, `Minitest/AssertKindOf` and their opposites for variables and constants, since the two sides change places. `Minitest/AssertOperator` and `Minitest/RefuteOperator` for all operators but `=~`, `!~` and `===`, which can set `$1`. `assert a == b` is only reported while `Minitest/AssertEqual` is on, since `assert_operator a, :==, b` would be reported again. `Minitest/AssertPathExists` and `Minitest/RefutePathExists` for `::File`, since `File` can be a class of the project.
+- `crates/rasp-ruby/PARITY.md` lists the corrections of these plugins that delete code or break it whatever the values are.
+- `Style/BisectedAttrAccessor` removes the whole line of an `attr_writer`, with a comment or other code on it, and leaves a `sig` above it without a method, so the file no longer loads. rasp reports such a pair and leaves it.
 - `Standard/BlockSingleLineBraces` writes a block with `do` and `end` on one line with braces. A block with its own `rescue` or `ensure` cannot have braces, so the result of standard-custom 1.0.2 does not parse. rasp reports such a block and leaves it.
 - RuboCop reads some heredocs in another way than Ruby does. For a target below Ruby 3.3 it ends `<<A` at an indented `A`, and it takes the marker `' B'` for `B`. `fmt` and `lint --fix` read a heredoc like Ruby, and keep the text of one that two versions of Ruby read differently, such as a `<<~` with white space in an empty line that is wider than the rest. An installed RuboCop leaves alone a file with a heredoc that it misreads. `rasp lint` still reports what RuboCop reports.
 - A comment such as `# encoding: iso-8859-1` that becomes active because an empty line above it would go away leaves the file as it is. The line ends after `__END__` stay as they are, since the program can read them.
-- When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
+- RuboCop merges the corrections of all cops in one pass, also where two of them change the same text in the same way. `Style/UnlessElse` and `Style/NegatedIfElseCondition` then turn `unless !ready` with an `else` into `if ready` with the branches exchanged, so the wrong one runs. Outside the Layout department, rasp applies only one of two cops that change the same text. The other one works on the result in the next pass.
+- `Style/EvenOdd` turns `x % 2 == 0` into `x.even?`, which raises an error for `2.0`. rasp only reports it. `Style/OrAssignment` turns `x = 5 unless x` into `x ||= 5`, which has another value when `x` is set. rasp keeps it where the value is used, such as at the end of a method.
+- `Style/SoleNestedConditional` joins conditions without parentheses, so `if a` around `if b ? c : d` becomes `if a && b ? c : d`. rasp writes `if a && (b ? c : d)`, also for `and`, `in`, a range, an assignment, `=~` with a regular expression on the left, and a condition that ends in `defined? b` or `!b? c`. `Style/OneLineConditional` gets the same parentheses.
+- `Style/RedundantParentheses` turns `-((1).succ)` into `-1.succ`, and together with `Style/OperatorMethodCall` it turns `2 * (x.+(1))` into `2 * x + 1`. rasp keeps the parentheses of a number after a sign and writes `2 * x.+(1)`.
+- `Style/ConditionalAssignment` with `assign_inside_condition` only moves an assignment that is a statement of its own, and only into branches that bind tighter than the assignment. RuboCop turns `x = if a` with the branch `b and c` into `x = b and c`, and `a && t << (b ? c : d)` into a condition that runs without `a`.
+- A correction that moves code past other code can change which names are local variables. After `unless a; name = 1; else; puts name; end`, RuboCop writes `puts name` first, where `name` is a method call. The cops that exchange branches, or write a modifier instead of a block or the other way round, leave such code as it is. So does `Style/ConditionalAssignment`.
+- `Style/EmptyCaseCondition` turns `when 1..2` into `if 1..2`, which is not a range any more. rasp leaves ranges and regular expressions in such a `case` as they are.
+- `Style/RedundantParentheses` judges each pair of parentheses alone and removes all of them together, so `(a && (b && defined? c)) && d` becomes `a && b && defined? c && d`. rasp keeps the inner pair until the outer one is gone. It also applies `Style/RedundantParentheses`, `Style/RedundantBegin`, `Style/TernaryParentheses` and `Layout/SpaceInsideParens` one after the other.
+- `Style/RedundantCondition` turns `b ? a = b : a = c` into `b || a = c`. rasp writes `a = b || c`.
+- `Layout/SingleLineBlockChain` does not move a call into the text of a heredoc that opens on the same line.
+- No correction deletes a comment, unless the finding is about the comment itself. `Style/IfInsideElse`, for example, deletes a comment after the inner `end`. Outside the Layout department, no correction takes the text of a heredoc away from its opening.
+- `Style/IfWithSemicolon` turns `unless a; b else if c then d else e end end` into an `if a` that runs `b`. rasp exchanges the branches as well. `Style/UnlessElse` and `Style/NegatedIfElseCondition` can join a branch with the text in front of it. `unless a?` with `else c` and a second line becomes `if a? c`, which calls `a?` with `c`, and `unless a;b;else c end` becomes `if a; c elseb;end`. rasp corrects an `if` on one line with a space in front of the first branch, and one on several lines when the `else` branch starts on its own line.
+- When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp leaves out all corrections of each cop that breaks the syntax by itself. When the rest still breaks it, rasp applies none.
 
 ## HTML: the ends of a conditional comment stay in one piece
 
@@ -1591,6 +1665,34 @@ rasp prints what the plugin prints with `astroCompressHTML: "html"`:
   ><b>bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</b>)
 </p>
 ```
+
+## Astro: an exported statement stays in one piece before Astro 7
+
+The compiler of Astro 2 to 6 ends an `export` in the front matter at a line break outside of brackets, and behind a closing `}` or `]` of several lines. prettier-plugin-astro 1.1.2 wraps such a statement when it is too long. The page then no longer builds. When Astro 7 is not in use, rasp leaves a statement as written that the compiler reads to its end, but would cut after the change. "Astro: the project decides which line breaks are spaces" says how rasp finds that out.
+
+With `"astro": "^5.0.0"` and the source:
+
+```text
+---
+export type Size = "small" | "medium" | "large" | "extra-large" | "extra-extra-large" | "extra-huge";
+---
+```
+
+prettier-plugin-astro prints:
+
+```astro
+---
+export type Size =
+  | "small"
+  | "medium"
+  | "large"
+  | "extra-large"
+  | "extra-extra-large"
+  | "extra-huge";
+---
+```
+
+`astro build` then stops with `Unexpected "|"`. rasp keeps the line.
 
 ## HTML: Django and Jinja tags stay as written
 
@@ -1689,9 +1791,9 @@ Prettier prints the following, which renders one paragraph:
 
 rasp prints the source. This holds for `markdown` without a value and with the values `1`, `block`, `span` and `true`, in HTML files and in HTML code blocks.
 
-## HTML: pages with server code stay as written
+## HTML: server code stays as written
 
-Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it. Comments and scripts with a template type, such as `text/template`, do not count.
+Mako runs the lines that start with `%` and the code in `<%! %>`, and ERB, EJS and ASP run the code in `<% %>`. Prettier 3.10.3 reads both as text, joins the lines and removes repeated spaces, also inside strings. A `% endif` that shares its line with other text, or Python code on one line, does not run any more. rasp formats an HTML page around the `<% %>` tags of ERB, EJS and lodash when each tag is on one line, as in the `public/index.html` of Vue CLI. The text inside a tag stays as written, and rasp keeps the result only when every tag is still in the same place between the same elements and quotes. It leaves every other HTML page with such code as it is: one with a tag over several lines, with code lines of Mako, with a tag beside an element that has no closing tag, or with a tag as a value without quotes. An HTML code block in Markdown with server code stays as written too. `rasp fmt --check` reports such a page as not checked and fails; list it in `.prettierignore` to skip it. Comments and scripts with a template type, such as `text/template`, do not count.
 
 With the source:
 
@@ -2126,6 +2228,34 @@ start()
 
 rasp keeps the source.
 
+## Markdown: data between template tags stays as written
+
+A Liquid or Jekyll block can hold YAML that the tag reads, such as the options of a setting. Prettier 3.10.3 reads the lines as text and removes their indentation, so the YAML means something else. rasp keeps everything between `{% name %}` and `{% endname %}` when the first line below the tag is a YAML entry and the lines hold an entry or a block of text below a key, or start with two lower-case keys. In a list item the lines move with the item.
+
+With the source:
+
+```text
+{% configuration %}
+name:
+  description: >
+    The name to show.
+  required: true
+{% endconfiguration %}
+```
+
+Prettier prints:
+
+```text
+{% configuration %}
+name:
+description: >
+The name to show.
+required: true
+{% endconfiguration %}
+```
+
+rasp keeps the source.
+
 ## Markdown: the text between Hugo's `{{< >}}` tags stays as written
 
 Hugo hands the text between `{{< name >}}` and `{{< /name >}}` to the shortcode without reading it as Markdown. It can be code, TOML or a diagram. Prettier 3.10.3 formats it as Markdown: it drops the indentation, turns `*` into `_` and `* one` into `- one`. rasp prints the text as written when the closing tag is on a later line. A tag shown as code is not one, and neither is a pair in two items of a list or two rows of a table. In a list item the text moves with the item. A tag that spans several lines stays as written too, where Prettier prints its end as `> }}`, which Hugo cannot read.
@@ -2213,7 +2343,7 @@ second paragraph
 
 ## Markdown: attribute lines of kramdown and Python-Markdown stay next to their block
 
-Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
+Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Hugo and the attribute plugins of markdown-it write it without the colon, such as `{.wide #sizes}` or `{class="wide"}`. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
 
 With the source:
 
@@ -2447,7 +2577,7 @@ into this, where the first comment has swallowed `#ifndef OP`:
 // Opcodes. #ifndef OP #define OP(name) #endif OP(ADD)
 ```
 
-rasp formats none of these files.
+rasp formats none of these files, and no code block in Markdown with one of these names.
 
 ## Spelling: `--fix` changes prose, not code
 
@@ -2503,7 +2633,7 @@ ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
 
 ## Markdown: a math block without an end gets none
 
-Prettier 3.10.3 reads a line with only `$$` as the start of a math block that runs to the end of its quote, its list item or the file, and writes a second `$$` there. On GitHub, and wherever `$$` has no meaning, the new line is text on the page. rasp adds no `$$`. When the block is cut off because its next lines lack the `>` or the indent, rasp prints the quote or list and the text directly below it as written.
+Prettier 3.10.3 reads a line with only `$$` as the start of a math block that runs to the end of its quote, its list item or the file, and writes a second `$$` there. On GitHub, and wherever `$$` has no meaning, the new line is text on the page. rasp adds no `$$`. A line such as `$$ {#eq-a}` or `$$ (a)` ends the block with a label in Quarto and MyST; Prettier takes it for more of the formula, reads every `$$` after it the wrong way round and puts blank lines into the next formula. rasp ends the block there. When the block is cut off because its next lines lack the `>` or the indent, rasp prints the quote or list and the text directly below it as written.
 
 With the source:
 
@@ -2604,6 +2734,12 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
 
+The same goes for a page or template that ends with text and has no line break after it, such as a file that holds only `main/page`: mago adds a line break, which PHP prints, and rasp does not.
+
+## PHP: a constant named `SELF` keeps its name
+
+Every CodeIgniter 3 project has `define('SELF', ...)` in its `index.php`. mago 1.66.3 takes the constant for the keyword and writes `echo SELF;` as `echo self;`, and PHP then stops with "Undefined constant". rasp keeps the name, and that of a constant named `PARENT`. In `SELF::create()`, `new SELF` and `$a instanceof SELF` the word means the class, and rasp prints it in lower case like mago.
+
 ## Python: a file that ruff could not read again stays as written
 
 Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file as it is and names the star. A code block in Markdown still gets the layout of ruff.
@@ -2632,6 +2768,10 @@ restart() if (  # after a change
 ) else wait()
 ```
 
+## Python: code in a docstring with tabs settles in one run
+
+With `docstring-code-format`, ruff 0.17.7 measures the code in a docstring that is indented with tabs before it turns the tabs into spaces. A line that is then too long is only wrapped by the next `ruff format`. rasp repeats the run for such a file and writes the text that further runs of ruff do not change.
+
 ## Python: no dependency findings when the dependencies are dynamic
 
 `dynamic = ["dependencies"]` leaves the list to the build backend, for example
@@ -2643,8 +2783,13 @@ and leaves the dependency checks out. Test: `tests/deadcode_deptry.rs`.
 deptry also skips notebook cells whose `source` is one string instead of a list
 of lines. rasp reads both forms. In a notebook with a `%%bash` cell, `x = !ls` or
 `np?`, deptry finds a syntax error and drops every import of the notebook. rasp
-leaves out the cells in other languages and reads the rest. Test:
-`tests/deadcode_python.rs`.
+leaves out the cells in other languages and reads the rest. It names a notebook
+that does not parse and exits 2. Tests: `tests/deadcode_python.rs` and
+`tests/deadcode_held_back.rs`.
+
+## Dead code: a fix keeps files that other files name
+
+`knip --fix --allow-remove-files` deletes every file that no import reaches, also when a `Dockerfile`, a `Makefile`, a shell script or a workflow starts it. rasp still reports such a file, but keeps it, says which files it kept, and keeps the exports and dependencies that they use. It never changes a file that `[files] exclude` or `.raspignore` leaves out. Test: `tests/deadcode_held_back.rs`.
 
 ## Python: installed packages are not searched for dead code
 
@@ -2699,6 +2844,16 @@ mago 1.66.3 calls some fixes safe that change what a program does. rasp reports 
 | `use-compound-assignment`, `prefer-null-coalescing-assignment` | call a function in `$list[f()] = $list[f()] + 1` once and not twice                                                                                  |
 | `no-redundant-nullsafe`                                        | writes `$user?->{$user->key()} ?? 1` with `->`, and the call on `null` is then an error                                                              |
 | `no-protected-in-final`                                        | makes a property private that a trait declares as protected, which PHP refuses                                                                       |
+
+Some fixes rasp applies, but not everywhere:
+
+| Rule                                               | Where rasp leaves the code as it is                                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `no-self-assignment`                               | when `$a = $a;` is the whole body of an `if` or a loop without braces: without it, the next statement would become the body |
+| `no-redundant-readonly`                            | when `readonly` stands alone, as in `__construct(readonly int $x)`: without it, the class loses the property `$x`           |
+| `combine-consecutive-issets`, `no-redundant-isset` | when a comment stands between the parts, which the fix would delete                                                         |
+| `no-redundant-use`                                 | in a Blade template: mago does not see that `@if ($user instanceof User)` in the page uses the import                       |
+| `array-style`                                      | when `require.php` in `composer.json` allows PHP 5.3, which cannot read `[1]`                                               |
 
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
 
@@ -2866,6 +3021,10 @@ Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two v
 
 Sass 1 divides in `1 / - 2`, which gives `-0.5`, and it reads `1 / -2` as two numbers with a slash between them. Sass 2 reads both as two numbers. Every version reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, and between two minus signs. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
 
+## Shell: the end word of a here-document keeps its dash
+
+In `cat << -EOF` the here-document ends at a line `-EOF`. shfmt 3.15.0 drops the space and prints `cat <<-EOF`, which means something else: the shell then removes tabs and waits for a line `EOF`, so the rest of the script becomes part of the text. rasp keeps the space.
+
 ## Shell: `lint --fix` leaves out fixes that can change the script
 
 ShellCheck 0.12.0 offers fixes for a person to review, and most of them change what a script does. rasp reports these findings, and `lint --fix` leaves the script as it is:
@@ -2878,7 +3037,18 @@ rm -f $files
 rm -f "$files"
 ```
 
-`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#` and no `case` and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
+`lint --fix` applies two fixes, and only where they keep the meaning:
+
+- `` `date` `` becomes `$(date)` (SC2006). A shell reads the text in `$(...)` together with the script, and the text between backticks when the line runs, so some commands stay as they are: one with a backslash, a `#`, a parenthesis other than in `$(`, `|&`, `<<`, `! !`, a file name of digits before another redirection, or the words `case`, `esac`, `select`, `function`, `coproc` and `time`. Outside of bash the same is true for `[[`, a lone `{` and braces or brackets that do not match, which ksh refuses. A script stays as it is when an alias can come in: one that names `alias`, one for ksh or mksh, and one for another shell than bash that reads a file with `.` or `source`.
+- `$name` becomes `${name}` (SC2250) when the project turns that rule on. bash reads `$x{a,b}` as `$xa $xb` and `{$a,$b}c` as `$ac $bc`, so a variable in or before such a list keeps its form. The same is true before a letter outside ASCII, before a continued line and before more text inside of `${1:-...}`.
+
+Neither is applied in these places:
+
+- right after a dollar sign: in `"$` + a continued line + `` `date`" `` the result would start with `$$`, the process number
+- in a script with a translated string such as `$"Starting $name"`, because its text is the key of the translation
+- in a script that reads its own file, because it can keep a text or an archive there: `$0` or `$BASH_SOURCE` is the whole value of a variable, the file of a `<`, or an argument of a program other than a shell and commands such as `echo`, `dirname` and `test`
+
+A script that prints its own source in another way, for example with `declare -f`, or that opens its file by its plain name, sees the new text.
 
 ## Markdown: the label of a link stays as written
 
@@ -3080,7 +3250,7 @@ rasp also compares the tokens, comments and includes before and after. When the 
 
 ## Markdown: content of a list item below a template tag stays there
 
-Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none.
+Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none. Prettier also removes a line that holds only `>` when it stands directly above or below a tag in a quote. Without the tag, the two paragraphs around it become one, so rasp keeps the line.
 
 With the source:
 
@@ -3145,6 +3315,18 @@ uniform vec4 u_params[2]
 ```
 
 rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any line with `<<<`, with `<<` and no `;` at its end, with a quote at its end or with a text such as `src="` or `echo "` that it opens and does not close (lines that start with `#` do not count). A file of the second kind is still checked as a script when it has a here-document or a `# shellcheck` comment, when it has more lines that only a shell script has, such as `fi`, `echo hello`, `name=value`, a `$variable` or a `# comment`, than statements that end in `;` (such a line counts as a script line only when it starts with a command such as `cd`, or holds a `$(`, a backtick, `=$` or a `$variable` and no `=`), or when none of its lines looks like C code.
+
+## Files named `.sh` in another language are left alone
+
+A file can be named `.sh` and start with `#!/usr/bin/perl` or `#!/usr/bin/expect -f`. shfmt 3.15.0 reads it as bash and removes the semicolons of the Perl script:
+
+```perl
+#!/usr/bin/perl
+my $x = 1;
+print $x;
+```
+
+rasp does not format a file whose `#!` line runs a program for another language, such as `perl`, `python3`, `node`, `expect`, `tclsh`, `awk`, `csh` or `fish`, and `lint --fix` does not change it. `rasp lint` still reports SC1071 or SC1008 for it, as ShellCheck does.
 
 ## HTML: expressions of a Fluid template stay as written
 
@@ -3286,6 +3468,15 @@ broken, so a project with a documentation site got thousands of errors for
 links that work. rasp leaves these links out until `root_dir` is set in
 `lychee.toml`, and then reports the ones whose file is missing. Test:
 `links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known` in
+`tests/links_parity.rs`.
+
+## Markdown links: headings behind a byte order mark and in a folder count
+
+`[Setup](docs/#setup)` leads to the heading in `docs/README.md`, which GitHub
+shows for the folder. lychee 0.24.2 reports it as missing, and it does not find
+the first heading of a file that starts with a byte order mark. rasp finds
+both. Test:
+`links_to_headings_behind_a_byte_order_mark_and_in_a_folder_are_checked` in
 `tests/links_parity.rs`.
 
 ## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
@@ -3476,7 +3667,7 @@ For a few files, a second run of rustfmt changes its own output. rasp formats su
 
 ## Rust: a macro gets the tokens that were written
 
-rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, changes `1.0` to `1.` or back with the nightly option `float_literal_trailing_zero`, writes `a.0.1` as `a.0 .1` before style edition 2024, removes a `|` in front of the first pattern of a match arm, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines, adds or removes braces around the body of a closure or match arm, drops empty statements, drops an empty `<>` and a `+` at the end of bounds, writes `;` after `break` or `return` at the end of a block, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
+rustfmt 1.11.0 rewrites `m!(& &x, ((1)))` to `m!(&&x, (1))`. A macro that counts or prints its tokens then gives another result. rasp leaves such a call as it was written. That covers parentheses, `&&`, `||`, `->` and the other joined operators, `for<>`, literals and doc comments. Like rustfmt, it still changes the case of hexadecimal numbers, changes `1.0` to `1.` or back with the nightly option `float_literal_trailing_zero`, writes `a.0.1` as `a.0 .1` before style edition 2024, removes a `|` in front of the first pattern of a match arm, writes `vec!(..)` as `vec![..]`, adds or removes trailing commas, sorts `use` lines and splits or joins them with the nightly option `imports_granularity`, writes `(_, _)` as `(..)` with the nightly option `condense_wildcard_suffixes`, writes `> >` as `>>` in `assert_eq!` and `assert_ne!`, adds or removes braces around the body of a closure or match arm, drops empty statements, drops an empty `<>` and a `+` at the end of bounds, writes `;` after `break` or `return` at the end of a block, and may drop a single space at the end of a doc comment line. Only a macro that looks at those tokens one by one can see the difference.
 
 `stringify!`, `concat!`, `concat_bytes!`, `quote!`, `quote_spanned!`, `parse_quote!` and `parse_quote_spanned!` do look at them, so their arguments keep every token, also a trailing comma. `stringify!(a+b)` gives `"a+b"` and `stringify!(a + b)` gives `"a + b"`, so inside `stringify!` the spaces between tokens stay too, where rustfmt writes the second. The pattern of a `macro_rules!` arm also keeps every token, because `($a:expr, $b:expr,)` and `($a:expr, $b:expr)` accept different calls.
 
@@ -3506,7 +3697,7 @@ rasp moves the comment with its line. Elsewhere, when a comment behind a word wo
 
 This needs a nightly toolchain and `imports_granularity = "One"` or `"Crate"`. rustfmt 1.11.0 can join `use m::{x, Z};` and `use m::x::Y;` to `use m::{x::{self, Y}, Z};`. When `m` has a function or a macro `x` next to the module `x`, `self` imports the module only and the code no longer compiles, or calls another `x`. `use alloc::{vec, vec::Vec};` in a `no_std` crate loses `vec!` like that.
 
-rasp writes `use m::{x, x::Y, Z};`, a form that rustfmt also writes for other orders of the same imports, when the file has a call `x(..)`, `x::<T>(..)` or `x!(..)` or names `x` in an attribute, and for every import with a visibility, because other files may use the function. It looks at names and not at scopes, so this can happen for a module that has no such function. rasp does not see a function that is only passed on, as in `map(x)`, a constant, or a use in another file of a private import.
+rasp writes `use m::{x, x::Y, Z};`, a form that rustfmt also writes for other orders of the same imports, when the file has a call `x(..)`, `x::<T>(..)` or `x!(..)` or names `x` in an attribute, and for every import with a visibility, because other files may use the function. With `"Crate"`, `pub use x;` and `pub use x::Y;` still become `pub use x::{self, Y};`, because a path of one name is a crate since the 2018 edition. They stay apart in a file that defines a function or a macro `x` or has a `*` import, which may bring one. It looks at names and not at scopes, so this can happen for a module that has no such function. rasp does not see a function that is only passed on, as in `map(x)`, a constant, or a use in another file of a private import.
 
 ## Rust: a block doc comment keeps its stars
 

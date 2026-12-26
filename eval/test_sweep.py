@@ -251,6 +251,32 @@ class OutcomeTest(unittest.TestCase):
         )
         self.assertEqual(sweep.outcome("fmt", crash)["classes"], ["error exit"])
 
+    def test_an_exit_code_comes_with_every_reason_that_rasp_gave(self):
+        stderr = (
+            "warning: a.kt contains a NUL byte, so it was left unformatted\n"
+            "rasp: 2 files were not checked: 1 contains a NUL byte, 1 holds code\n"
+            "  a.kt: contains a NUL byte\n"
+            "  p.html: holds code\n"
+            "to leave a file out, list it in `exclude`\n"
+            "note: not changed, because they are lockfiles: a.lock\n"
+            "note: to leave these files out, list them\n"
+            "rasp: cannot check b.py: Expected a statement\n"
+            "  no reason of its own\n"
+            "rasp: boom\n"
+        )
+        record = sweep.outcome("fmt --check", self.result(exit=2, stderr=stderr))
+        self.assertEqual(
+            record["reasons"],
+            [
+                "a.kt: contains a NUL byte",
+                "p.html: holds code",
+                "not changed, because they are lockfiles: a.lock",
+                "b.py: Expected a statement",
+                "rasp: boom",
+            ],
+        )
+        self.assertNotIn("reasons", sweep.outcome("files", self.result(stderr=stderr)))
+
     def test_summary_groups_failures_by_class_and_command(self):
         def repo(name, failures):
             return {
@@ -442,6 +468,19 @@ class PeakMemoryTest(unittest.TestCase):
             self.assertEqual(sweep.peak_rss_mb(str(report), None), (2048.0, "time"))
             report.write_text("")
             self.assertEqual(sweep.peak_rss_mb(str(report), None), (None, "time"))
+
+
+class IdempotenceTest(unittest.TestCase):
+    def test_a_second_run_that_rewrites_a_file_is_not_idempotent(self):
+        self.assertFalse(sweep.is_idempotent(["a.kt"], 0, 0))
+        self.assertFalse(sweep.is_idempotent(["a.kt"], 1, 1))
+
+    def test_a_check_that_fails_after_a_fmt_that_passed_is_not_idempotent(self):
+        self.assertFalse(sweep.is_idempotent([], 0, 1))
+
+    def test_files_that_rasp_leaves_alone_do_not_change_on_a_second_run(self):
+        self.assertTrue(sweep.is_idempotent([], 1, 1))
+        self.assertTrue(sweep.is_idempotent([], 0, 0))
 
 
 class MissingTest(unittest.TestCase):

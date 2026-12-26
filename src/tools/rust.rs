@@ -24,7 +24,9 @@ use unconfirmed::Journal;
 
 mod as_text;
 mod compiled;
+mod conditional;
 mod harness;
+mod manifest_lints;
 mod settings;
 mod trouble;
 mod unconfirmed;
@@ -34,8 +36,8 @@ pub(crate) fn is_rust(name: &str) -> bool {
 }
 
 fn program(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(env) {
-        return Some(PathBuf::from(path));
+    if let Some(path) = crate::variables::path(env) {
+        return Some(path);
     }
     let name = if cfg!(windows) {
         format!("{name}.exe")
@@ -51,7 +53,7 @@ fn manifest_of(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .skip(1)
         .map(|dir| dir.join("Cargo.toml"))
-        .find(|manifest| manifest.is_file())
+        .find(|manifest| rasp_write::is_there(manifest))
 }
 
 fn keep_going(cargo: &Path, command: &Command) -> Result<Output> {
@@ -404,7 +406,7 @@ fn metadata(cargo: &Path, manifest: &Path, online: bool) -> Result<Workspace> {
     let configured = |dir: &Path| {
         ["config.toml", "config"]
             .iter()
-            .any(|name| dir.join(".cargo").join(name).is_file())
+            .any(|name| rasp_write::is_there(&dir.join(".cargo").join(name)))
     };
     let below_root = canonical(&manifest)
         .ancestors()
@@ -506,8 +508,7 @@ fn take_patches(found: &mut Workspace) {
 }
 
 fn joins_build_features(root: &Path) -> bool {
-    let manifest: toml::Table = std::fs::read_to_string(root.join("Cargo.toml"))
-        .ok()
+    let manifest: toml::Table = rasp_write::own_text(&root.join("Cargo.toml"))
         .and_then(|text| toml::from_str(&text).ok())
         .unwrap_or_default();
     let package = manifest.get("package");
@@ -723,8 +724,23 @@ struct CrateError {
 }
 
 impl CrateError {
+    fn order(&self) -> impl Ord + '_ {
+        (
+            &self.manifest,
+            &self.unit,
+            &self.path,
+            self.place,
+            &self.text,
+        )
+    }
+
     fn is_outside(&self, wanted: &BTreeSet<String>) -> bool {
         self.stops && self.place.is_some() && !wanted.contains(&self.path)
+    }
+
+    fn stopped_at(&self) -> Option<super::Place> {
+        let (line, column) = self.place.filter(|_| self.stops)?;
+        Some((self.rule.clone(), self.path.clone(), line, column))
     }
 
     fn reason(&self) -> String {
@@ -764,6 +780,16 @@ struct Offer {
     package: String,
     suggestion: rustfix::Suggestion,
     tests_may_need: Option<PathBuf>,
+}
+
+impl Offer {
+    fn paths(&self, root: &Path, workspace: &Workspace) -> BTreeSet<String> {
+        let solutions = self.suggestion.solutions.iter();
+        solutions
+            .flat_map(|solution| &solution.replacements)
+            .map(|replacement| told_path(root, &workspace.root, &replacement.snippet.file_name))
+            .collect()
+    }
 }
 
 #[derive(Default)]
@@ -904,6 +930,22 @@ impl Run {
         needed
     }
 
+    fn doubt_an_empty_answer(&mut self, output: &Output, packages: &[Package]) {
+        let is_empty = self.artifacts.is_empty() && self.found.is_empty();
+        if !is_empty || self.trouble.is_some() || !output.status.success() {
+            return;
+        }
+        let builds_any = |package: &Package| {
+            let mut targets = package.targets.iter();
+            targets.any(|target| package.builds(target))
+        };
+        if packages.iter().any(builds_any) {
+            self.trouble = Some(Trouble::Failed("it compiled nothing".to_owned()));
+        } else {
+            self.compiled.had_nothing_to_do();
+        }
+    }
+
     fn has_started(&self) -> bool {
         !self.built.is_empty() || !self.errors.is_empty()
     }
@@ -928,6 +970,7 @@ impl Run {
                 && !lacking.is_some_and(|lacking| lacking.supersedes(&event))
                 && let Some(message) = event.message
                 && matches!(message.level.as_str(), "error" | "warning")
+                && trouble::missing_target(&message).is_none()
             {
                 let from = From {
                     line,
@@ -987,8 +1030,7 @@ impl Run {
         if message.level == "error" && !message.is_a_summary() {
             self.record_error(&from, &path, &message);
         }
-        if message.primary().is_some()
-            && Path::new(&path).extension() != Some("rs".as_ref())
+        if Path::new(&path).extension() != Some("rs".as_ref())
             && let Some(target) = &from.target
         {
             let by = self.included.entry(path.clone()).or_default();
@@ -1003,17 +1045,17 @@ impl Run {
             .primary()
             .map_or((0, 0), |span| (span.line_start, span.column_start));
         if seen.insert((path.clone(), line, column, told)) {
-            self.record(from, path, &message);
+            self.record(root, from, path, &message);
         }
     }
 
     fn record_error(&mut self, from: &From<'_>, path: &str, message: &Message) {
         let (primary, stops) = (message.primary(), message.stops_the_crate());
+        self.compiled
+            .stop_at(from.line, if stops { Stop::Error } else { Stop::Lint });
         if primary.is_none() && !stops {
             return;
         }
-        self.compiled
-            .stop_at(from.line, if stops { Stop::Error } else { Stop::Lint });
         if stops {
             _ = self.broken.insert(Breakage {
                 package: from.package.clone(),
@@ -1034,10 +1076,21 @@ impl Run {
         }
     }
 
-    fn record(&mut self, from: From<'_>, path: String, message: &Message) {
-        let Some(span) = message.primary() else {
+    fn has_error(&self) -> bool {
+        let mut found = self.found.iter();
+        !self.errors.is_empty() || found.any(|item| item.severity == Severity::Error)
+    }
+
+    fn record(&mut self, root: &Path, from: From<'_>, path: String, message: &Message) {
+        if message.is_a_summary() || (message.primary().is_none() && message.stops_the_crate()) {
             return;
-        };
+        }
+        let (start, end) = message.primary().map_or(((1, 1), (1, 1)), |span| {
+            (
+                (span.line_start, span.column_start),
+                (span.line_end, span.column_end),
+            )
+        });
         let mut has_fix = false;
         if let Ok(Suggested { message: told }) = serde_json::from_str(from.line)
             && let Some(suggestion) = rustfix::collect_suggestions(
@@ -1045,6 +1098,10 @@ impl Run {
                 &HashSet::<String>::new(),
                 rustfix::Filter::MachineApplicableOnly,
             )
+            && !(message.code().starts_with("unused")
+                && std::fs::read_to_string(root.join(&path)).is_ok_and(|text| {
+                    conditional::may_need(&text, message.code(), &message.text, &suggestion)
+                }))
         {
             has_fix = true;
             self.offered.push(Offer {
@@ -1061,14 +1118,46 @@ impl Run {
                 Severity::Warn
             },
             path,
-            line: span.line_start,
-            column: span.column_start,
-            end_line: span.line_end,
-            end_column: span.column_end,
+            line: start.0,
+            column: start.1,
+            end_line: end.0,
+            end_column: end.1,
             message: message.text.clone(),
             fixes: Vec::new(),
             has_fix,
         });
+    }
+
+    fn read_manifest_lints(&mut self, root: &Path, workspace: &Workspace, stderr: &str) {
+        for told in manifest_lints::told(stderr) {
+            let manifest = canonical(&workspace.root.join(told.path));
+            let path = told_path(root, &workspace.root, told.path);
+            let packages = workspace.packages.iter();
+            let targets = packages
+                .filter(|package| canonical(&package.manifest_path) == manifest)
+                .flat_map(|package| &package.targets)
+                .map(|target| target.src_path.clone());
+            self.included
+                .entry(path.clone())
+                .or_default()
+                .extend(targets);
+            self.found.push(Found {
+                rule: told.rule,
+                severity: if told.is_error {
+                    Severity::Error
+                } else {
+                    Severity::Warn
+                },
+                path,
+                line: told.line,
+                column: told.column,
+                end_line: told.line,
+                end_column: told.column,
+                message: told.message.to_owned(),
+                fixes: Vec::new(),
+                has_fix: false,
+            });
+        }
     }
 }
 
@@ -1138,6 +1227,8 @@ struct Note {
 impl Message {
     fn is_a_summary(&self) -> bool {
         self.text.starts_with("aborting due to ")
+            || self.text.ends_with(" warning emitted")
+            || self.text.ends_with(" warnings emitted")
     }
 
     fn rule(&self) -> String {
@@ -1321,6 +1412,12 @@ fn may_write_lock(workspace: &Path) -> Result<()> {
     Ok(())
 }
 
+fn build_folders(workspace: &Workspace, target: Option<PathBuf>) -> Vec<PathBuf> {
+    let folder = workspace.build_directory.as_ref();
+    let folder = folder.unwrap_or(&workspace.target).clone();
+    std::iter::once(folder).chain(target).collect()
+}
+
 fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Result<Run> {
     let lock = workspace.root.join("Cargo.lock");
     let had_lock = lock.is_file() && rasp_crash::kept(NO_LOCK, &lock).is_none();
@@ -1358,7 +1455,8 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let packages = &workspace.packages;
     let output = keep_going(cargo, &command(&["--workspace", "--all-targets"]))?;
     let has_failed = !output.status.success();
-    let mut lacking = if has_failed {
+    let no_target = trouble::no_target(&output);
+    let mut lacking = if has_failed && no_target.is_none() {
         Lacking::of(&String::from_utf8_lossy(&output.stdout), packages)
     } else {
         Lacking::default()
@@ -1366,7 +1464,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let untested = (!lacking.is_empty())
         .then(|| keep_going(cargo, &command(&harness::selection(packages))))
         .transpose()?;
-    drop(made_by_cargo);
+    crate::cache::passing::take_away(&lock, || drop(made_by_cargo));
     let said = String::from_utf8_lossy(&output.stderr);
     if locked && has_failed && lockfile_refused(&said) {
         return Ok(Run {
@@ -1384,11 +1482,13 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     if let Some(output) = &untested {
         run.read(root, workspace, output, None);
     }
-    let has_error = !run.errors.is_empty();
-    run.trouble = trouble::of(&output, has_error || untested.is_some(), online).or_else(|| {
-        let output = untested.as_ref()?;
-        trouble::of(output, has_error, online)
-    });
+    run.errors.sort_by(|a, b| a.order().cmp(&b.order()));
+    run.read_manifest_lints(root, workspace, &said);
+    let has_error = run.has_error();
+    run.trouble = no_target
+        .or_else(|| trouble::of(&output, has_error || untested.is_some(), online))
+        .or_else(|| trouble::of(untested.as_ref()?, has_error, online));
+    run.doubt_an_empty_answer(&output, packages);
     let is_clean_without_tests = !has_error
         && run.trouble.is_none()
         && untested
@@ -1401,11 +1501,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         run.compiled.refuse(packages, lacking);
         run.compiled.add_stopped_tests(packages, &said);
         if run.compiled.needs_proof() {
-            let folder = workspace
-                .build_directory
-                .as_ref()
-                .unwrap_or(&workspace.target);
-            let folders: Vec<PathBuf> = std::iter::once(folder.clone()).chain(target).collect();
+            let folders = build_folders(workspace, target);
             run.compiled.prove(&workspace.root, &folders, started);
         }
     }
@@ -1459,6 +1555,7 @@ const NOT_CONFIRMED: &str = "cargo clippy stopped before it checked the fixes";
 struct Edit {
     packages: BTreeSet<String>,
     names: Vec<String>,
+    problems: usize,
 }
 
 type Edits = BTreeMap<String, Edit>;
@@ -1508,9 +1605,11 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
     let held = held(&checked);
     let mut shared = held_by_several(&held);
     shared.extend(linked_to_several(files, &checked, &held));
-    let mut fixed = BTreeSet::new();
+    let mut fixed = BTreeMap::new();
     let mut left = Left::new();
-    let mut notes = Vec::new();
+    let mut notes: Vec<String> = left_to_several(root, &checked, &shared)
+        .into_iter()
+        .collect();
     for (workspace, own, offered) in checked {
         let Some(offered) = offered else {
             continue;
@@ -1526,9 +1625,10 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Fixed {
             result.fail(error);
         }
     }
-    fixed.retain(|path| !left.contains_key(path));
+    fixed.retain(|path, _| !left.contains_key(path));
     let saved_now = |path: &&String| !super::saved_before(&root.join(path));
-    result.files = fixed.iter().filter(saved_now).count();
+    result.files = fixed.keys().filter(saved_now).count();
+    result.problems = fixed.values().sum();
     for note in notes {
         result.note(note);
     }
@@ -1631,7 +1731,7 @@ fn check(
     let before = own
         .iter()
         .filter_map(|file| {
-            let digest = XxHash3_128::oneshot(&rasp_write::read(file).ok()?);
+            let digest = XxHash3_128::oneshot(&rasp_write::own_file(file)?);
             Some((crate::engine::relative(root, file), digest))
         })
         .collect();
@@ -1669,13 +1769,40 @@ fn held_by_several(held: &[BTreeSet<PathBuf>]) -> BTreeSet<PathBuf> {
     shared
 }
 
+fn left_to_several(
+    root: &Path,
+    checked: &[(Workspace, Vec<PathBuf>, Option<Checked>)],
+    shared: &BTreeSet<PathBuf>,
+) -> Option<String> {
+    let mut left = BTreeSet::new();
+    for (workspace, own, offered) in checked {
+        let own: BTreeSet<String> = own
+            .iter()
+            .filter(|file| shared.contains(&canonical(file)))
+            .map(|file| crate::engine::relative(root, file))
+            .collect();
+        let offers = offered.iter().flat_map(|(_, run)| &run.offered);
+        let paths = offers.flat_map(|offer| offer.paths(root, workspace));
+        left.extend(paths.filter(|path| own.contains(path)));
+    }
+    let first = left.first()?;
+    Some(if left.len() == 1 {
+        format!("{first} was not fixed, because more than one Cargo workspace compiles it")
+    } else {
+        let others = crate::style::plural(left.len() - 1, "other file");
+        format!(
+            "{first} and {others} were not fixed, because more than one Cargo workspace compiles them"
+        )
+    })
+}
+
 fn fix_workspace(
     root: &Path,
     workspace: &Workspace,
     (mut before, mut offered): Checked,
     check: &dyn Fn() -> Result<Checked>,
     mut wanted: BTreeSet<String>,
-    (fixed, left, notes): (&mut BTreeSet<String>, &mut Left, &mut Vec<String>),
+    (fixed, left, notes): (&mut BTreeMap<String, usize>, &mut Left, &mut Vec<String>),
 ) -> Result<()> {
     let mut known = (offered.broken.clone(), offered.unchecked(workspace));
     let twins = twins(root, before.keys());
@@ -1686,6 +1813,10 @@ fn fix_workspace(
         left.extend(applied.left);
         wanted.retain(|path| !left.contains_key(path));
         let mut edits = applied.done;
+        if rasp_write::is_previewing() {
+            count(edits, fixed);
+            return Ok(());
+        }
         (before, offered) = loop {
             if edits.is_empty() {
                 return Ok(());
@@ -1731,12 +1862,23 @@ fn fix_workspace(
         for path in edits.keys() {
             crate::write::keep(&root.join(path));
         }
-        let confirmed = edits
-            .into_values()
-            .filter_map(|edit| edit.names.into_iter().next());
-        fixed.extend(confirmed.inspect(|path| super::keep_saved(&root.join(path))));
+        for edit in edits.values() {
+            if let Some(name) = edit.names.iter().next() {
+                let before = fixed.get(name).copied().unwrap_or_default();
+                super::keep_saved(&root.join(name), before + edit.problems);
+            }
+        }
+        count(edits, fixed);
     }
     Ok(())
+}
+
+fn count(edits: Edits, fixed: &mut BTreeMap<String, usize>) {
+    for edit in edits.into_values() {
+        if let Some(name) = edit.names.into_iter().next() {
+            *fixed.entry(name).or_default() += edit.problems;
+        }
+    }
 }
 
 fn unverified(root: &Path, workspace: &Workspace, run: &Run, edits: &Edits) -> Vec<String> {
@@ -1781,13 +1923,16 @@ fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> Vec<String> {
         return by_file;
     }
     let by_package = of(&|edit| {
-        !unchecked.is_disjoint(&edit.packages)
-            || broken
-                .iter()
-                .any(|new| edit.packages.contains(&new.package))
+        broken
+            .iter()
+            .any(|new| edit.packages.contains(&new.package))
     });
     if !by_package.is_empty() {
         return by_package;
+    }
+    let by_unchecked = of(&|edit| !unchecked.is_disjoint(&edit.packages));
+    if !by_unchecked.is_empty() {
+        return by_unchecked;
     }
     of(&|_| true)
 }
@@ -1806,19 +1951,14 @@ fn apply(
             .as_ref()
             .is_none_or(|holders| holders.missed(&root.join(path)).is_empty())
     };
-    for Offer {
-        package,
-        suggestion,
-        ..
-    } in &fixes.offered
-    {
+    for offer in &fixes.offered {
+        let Offer {
+            package,
+            suggestion,
+            ..
+        } = offer;
         let is_broken = fixes.broken.iter().any(|known| known.package == *package);
-        let paths: BTreeSet<String> = suggestion
-            .solutions
-            .iter()
-            .flat_map(|solution| &solution.replacements)
-            .map(|replacement| told_path(root, &workspace.root, &replacement.snippet.file_name))
-            .collect();
+        let paths = offer.paths(root, workspace);
         if paths.len() > 1 {
             continue;
         }
@@ -1826,11 +1966,12 @@ fn apply(
             if !wanted.contains(&path) || (is_broken && !is_read(&path)) {
                 continue;
             }
-            by_file
+            let (_, offered) = by_file
                 .entry(path)
-                .or_insert_with(|| (package.clone(), Vec::new()))
-                .1
-                .push(suggestion.clone());
+                .or_insert_with(|| (package.clone(), Vec::new()));
+            if !offered.contains(suggestion) {
+                offered.push(suggestion.clone());
+            }
         }
     }
     let mut applied = Applied::default();
@@ -1846,39 +1987,47 @@ fn apply(
             continue;
         };
         let file = root.join(&path);
-        let saved = std::fs::read_to_string(&file).and_then(|before| {
+        let saved = rasp_write::read_to_string(&file).and_then(|before| {
             if XxHash3_128::oneshot(before.as_bytes()) != *digest {
                 return Err(crate::write::changed());
             }
             let mut code = rustfix::CodeFix::new(&before);
-            for suggestion in suggestions.iter().rev() {
-                drop(code.apply(suggestion));
-            }
+            let applied = suggestions.iter().rev();
+            let problems = applied
+                .filter(|suggestion| code.apply(suggestion).is_ok())
+                .count();
             let after = code.finish().map_err(std::io::Error::other)?;
             if after == before {
-                return Ok(false);
+                return Ok(0);
             }
             let content = crate::keep::Change::Content;
             for name in &names {
                 let name = root.join(name);
                 if let Some(keep) = crate::keep::refused(&name, &before, &after, content) {
                     crate::keep::note_left(&name, keep);
-                    return Ok(false);
+                    return Ok(0);
                 }
             }
             journal.note(&file, &before, &after)?;
             crate::write::try_out(&file, &before, &after)?;
-            Ok(true)
+            Ok(problems.max(1))
         });
         match saved {
-            Ok(false) => {}
-            Ok(true) => {
+            Ok(0) => {}
+            Ok(problems) => {
                 let twins = names.iter().filter(|name| **name != path);
                 let packages = twins
                     .filter_map(|name| package_id(workspace, &root.join(name)))
                     .chain([package])
                     .collect();
-                drop(applied.done.insert(path, Edit { packages, names }));
+                drop(applied.done.insert(
+                    path,
+                    Edit {
+                        packages,
+                        names,
+                        problems,
+                    },
+                ));
             }
             Err(error) => drop(applied.left.insert(path, error)),
         }
@@ -1983,7 +2132,7 @@ fn paths(root: &Path, files: &[&PathBuf]) -> Vec<String> {
 }
 
 fn is_a_package(manifest: &Path) -> bool {
-    let text = crate::engine::read_text(manifest).unwrap_or_default();
+    let text = rasp_write::own_text(manifest).unwrap_or_default();
     toml::from_str::<toml::Table>(&text).map_or(true, |table| table.contains_key("package"))
 }
 
@@ -1994,7 +2143,7 @@ pub(super) fn in_package(file: &Path) -> bool {
 pub(super) fn in_template(file: &Path) -> bool {
     let is_template = |text: &str| text.contains("{{");
     manifest_of(file)
-        .and_then(|manifest| crate::engine::read_text(manifest).ok())
+        .and_then(|manifest| rasp_write::own_text(&manifest))
         .is_some_and(|text| {
             toml::from_str::<toml::Table>(&text).map_or_else(
                 |error| is_template(&error.to_string()),
@@ -2035,7 +2184,7 @@ fn settle(
         let files = sources.iter().map(|file| (*file).clone()).collect();
         linted
             .absent
-            .push(Absent::part_of_rust(program, what, install, files));
+            .push(Absent::part_of_rust(program, what, &install, files));
         return;
     }
     if let Some(note) = trouble.note(manifest) {
@@ -2111,12 +2260,15 @@ fn lint_workspace(
     let asked: Vec<&PathBuf> = files.iter().collect();
     let wanted: BTreeSet<String> = paths(root, &asked).into_iter().collect();
     settle_paths(root, &asked, &wanted, &mut run);
+    linted
+        .stopped
+        .extend(run.errors.iter().filter_map(CrateError::stopped_at));
     let trouble = run.trouble.take().map(|trouble| {
         let manifests = sources.iter().filter_map(|file| manifest_of(file));
         trouble.of_every(manifests)
     });
     let holders = (!run.is_stale() && run.failure.is_some()).then(|| Holders::of(workspace, &run));
-    let left = if trouble
+    let mut left = if trouble
         .as_ref()
         .is_some_and(|trouble| trouble.waiting_for().is_some())
     {
@@ -2138,6 +2290,21 @@ fn lint_workspace(
                 &mut failures,
                 linted,
             );
+        }
+        Some(trouble @ Trouble::NoTarget(_)) => {
+            let is_waiting = |unread: &Unread<'_>| ![NO_TARGET, AS_TEXT].contains(&unread.why);
+            let (waiting, others): (Vec<_>, Vec<_>) = left.into_iter().partition(is_waiting);
+            let files: Vec<PathBuf> = waiting.iter().map(|unread| unread.source.into()).collect();
+            left = others;
+            if !files.is_empty() {
+                settle(
+                    root,
+                    trouble,
+                    &manifest,
+                    &files.iter().collect::<Vec<_>>(),
+                    linted,
+                );
+            }
         }
         Some(trouble) => settle(root, trouble, &manifest, sources, linted),
         None => blame(
@@ -2330,6 +2497,9 @@ fn blame(
                     .copied()
                     .filter(|error| wanted.contains(&error.path) || is_own(error))
                     .collect();
+                if told.iter().any(|error| error.stopped_at().is_some()) {
+                    continue;
+                }
                 if let Some(error) = told.first() {
                     linted.behind.push(Behind {
                         failure: clippy_failure(path, error.reason()),
@@ -2592,7 +2762,7 @@ impl<'a> Holders<'a> {
 
     fn waits_with_features(&self, file: &Path) -> bool {
         self.waiting.contains(&canonical(file))
-            && crate::engine::read_text(file).is_ok_and(|text| text.contains("feature"))
+            && rasp_write::own_text(file).is_some_and(|text| text.contains("feature"))
     }
 }
 

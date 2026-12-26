@@ -20,7 +20,7 @@ fn read(path: &Path) -> Option<Json> {
 }
 
 pub(super) fn parsed(path: &Path, text: &str) -> Option<Json> {
-    let value = json5::from_str(text);
+    let value = crate::deep_json::from_str(text);
     if value.is_err() && holds_only_comments(text) {
         return None;
     }
@@ -53,13 +53,44 @@ fn extended(dir: &Path, specifier: &str) -> Option<PathBuf> {
             path.join("tsconfig.json"),
         ]
         .into_iter()
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| rasp_write::is_there(candidate))
     };
     if specifier.starts_with('.') || Path::new(specifier).is_absolute() {
         return found(dir.join(specifier));
     }
     dir.ancestors()
         .find_map(|parent| found(parent.join("node_modules").join(specifier)))
+}
+
+fn parents(value: &Json) -> Vec<&str> {
+    match value.get("extends") {
+        Some(Json::String(one)) => vec![one.as_str()],
+        Some(Json::Array(many)) => many.iter().filter_map(Json::as_str).collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub(super) fn chain(path: &Path) -> Vec<Json> {
+    let mut paths = vec![path.to_path_buf()];
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(path) = paths.get(at).cloned() {
+        at += 1;
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let Ok(value) = json5::from_str::<Json>(text.trim_start_matches('\u{feff}')) else {
+            continue;
+        };
+        let dir = path.parent().unwrap_or(&path);
+        for parent in parents(&value) {
+            if let Some(parent) = extended(dir, parent)
+                && !paths.contains(&parent)
+            {
+                paths.push(parent);
+            }
+        }
+        out.push(value);
+    }
+    out
 }
 
 fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
@@ -69,12 +100,7 @@ fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
     else {
         return options;
     };
-    let parents = match value.get("extends") {
-        Some(Json::String(one)) => vec![one.as_str()],
-        Some(Json::Array(many)) => many.iter().filter_map(Json::as_str).collect(),
-        _ => Vec::new(),
-    };
-    for parent in parents {
+    for parent in parents(&value) {
         if let Some(parent) = extended(dir, parent) {
             let inherited = load(&parent, seen);
             options.include = inherited.include.or(options.include);
@@ -107,7 +133,7 @@ fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
 
 pub(crate) fn included(root: &Path, dir: &Path) -> Option<Patterns> {
     let path = dir.join("tsconfig.json");
-    if !path.is_file() {
+    if !rasp_write::is_there(&path) {
         return None;
     }
     let options = load(&path, &mut HashSet::new());
@@ -150,9 +176,6 @@ pub(crate) fn folders(dir: &Path) -> Option<(String, Option<String>)> {
         super::rel_path(dir, Path::new(&path))
     };
     let out = rel(options.out?);
-    let inside = !out.is_empty() && !Path::new(&out).is_absolute();
-    inside.then(|| {
-        let source = options.source.map(rel);
-        (out, source.filter(|path| !Path::new(path).is_absolute()))
-    })
+    let source = options.source.map(rel).filter(|path| *path != out);
+    (!Path::new(&out).is_absolute()).then_some((out, source))
 }

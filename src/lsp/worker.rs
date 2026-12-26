@@ -60,10 +60,29 @@ pub(crate) enum Source {
     Disk,
 }
 
+#[cfg(unix)]
+mod bytes {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+    use std::path::{Path, PathBuf};
+
+    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
+        path.as_os_str().as_bytes().serialize(to)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<PathBuf, D::Error> {
+        Ok(OsString::from_vec(Vec::deserialize(from)?).into())
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Job {
+    #[cfg_attr(unix, serde(with = "bytes"))]
     pub(crate) folder: PathBuf,
     pub(crate) inside: bool,
+    #[cfg_attr(unix, serde(with = "bytes"))]
     pub(crate) file: PathBuf,
     pub(crate) text: String,
     pub(crate) source: Source,
@@ -82,6 +101,7 @@ pub(crate) struct Trailer {
 }
 
 pub(super) fn run(kind: Kind) -> Result<ExitCode> {
+    rasp_write::start_workers(None)?;
     rayon::join(|| (), crate::cli::warm);
     let mut input = Vec::new();
     _ = std::io::stdin().lock().read_to_end(&mut input)?;
@@ -131,7 +151,7 @@ pub(super) fn format(job: &Job, rest: Vec<OsString>) -> Result<ExitCode> {
 }
 
 fn state(kind: Kind, job: &Job, was_external: bool) -> State {
-    if !job.file.is_file() {
+    if !rasp_write::is_there(&job.file) {
         return State::Missing;
     }
     let kinds = if job.fix.is_empty() {
@@ -156,16 +176,18 @@ fn is_external(job: &Job) -> bool {
 
 pub(super) const MARK_BYTES: &[u8] = "\u{feff}".as_bytes();
 
-fn is_marked(file: &Path) -> bool {
-    let mut start = Vec::new();
-    std::fs::File::open(file)
-        .and_then(|file| file.take(3).read_to_end(&mut start))
-        .is_ok()
-        && start == MARK_BYTES
-}
-
-fn is_utf8(file: &Path) -> bool {
-    std::fs::read(file).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_ok())
+fn differs_on_disk(disk: &std::io::Result<Vec<u8>>) -> Option<String> {
+    let reason = match disk {
+        Ok(bytes) if std::str::from_utf8(bytes).is_ok() => return None,
+        Ok(_) => "on disk it is not valid UTF-8, so the command line may find something else",
+        Err(error) if rasp_write::is_absent(error) => return None,
+        Err(error) => {
+            return Some(format!(
+                "on disk it cannot be read, so the command line cannot check it: {error}"
+            ));
+        }
+    };
+    Some(reason.to_owned())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,7 +219,9 @@ fn compare(saved: &[u8], text: &str) -> Saved {
 }
 
 fn perform(kind: Kind, job: &Job) -> Trailer {
-    let marked = is_marked(&job.file) || job.source == Source::Buffer && job.marked;
+    let disk = rasp_write::once_a_file_is_free(|| std::fs::read(&job.file));
+    let is_marked = disk.as_ref().is_ok_and(|text| text.starts_with(MARK_BYTES));
+    let marked = is_marked || job.source == Source::Buffer && job.marked;
     let was_external = is_external(job);
     if job.source == Source::Buffer {
         let mut text = if marked {
@@ -215,15 +239,24 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
             ..Trailer::default()
         };
     }
-    let mut is_foreign = false;
+    let mut on_disk = None;
     let saved = match job.source {
         Source::Buffer => {
-            is_foreign = kind == Kind::Check && !is_utf8(&job.file);
+            if kind == Kind::Check {
+                on_disk = differs_on_disk(&disk);
+            }
             Saved::Same
         }
-        Source::Disk => {
-            std::fs::read(&job.file).map_or(Saved::Differs, |saved| compare(&saved, &job.text))
-        }
+        Source::Disk => match disk {
+            Ok(saved) => compare(&saved, &job.text),
+            Err(error) if rasp_write::is_absent(&error) => Saved::Differs,
+            Err(error) => {
+                return Trailer {
+                    refused: Some(format!("the file on disk cannot be read: {error}")),
+                    ..Trailer::default()
+                };
+            }
+        },
     };
     match saved {
         Saved::Same | Saved::Alike => {}
@@ -245,10 +278,8 @@ fn perform(kind: Kind, job: &Job) -> Trailer {
     }
     if job.fix.is_empty() {
         details::want();
-        if is_foreign {
-            let reason =
-                "on disk it is not valid UTF-8, so the command line may find something else";
-            details::unchecked(reason.to_owned(), false);
+        if let Some(reason) = on_disk {
+            details::unchecked(reason, false);
         }
         let refused = command(kind, &job.file, false);
         let recorded = details::take();
@@ -353,6 +384,10 @@ impl Project {
     fn excludes(&self, file: &Path) -> bool {
         crate::engine::is_excluded(&self.root, file, &self.home(file))
     }
+
+    fn hides_python(&self, file: &Path) -> bool {
+        self.at_root.excludes(file) && self.home(file).base == self.at_root.base
+    }
 }
 
 impl Place {
@@ -446,7 +481,7 @@ impl Place {
         let target = real(&self.file);
         let home = project.home(&target);
         is_vendored(&self.base, &self.file, project.vendored())
-            || project.at_root.excludes(&self.file)
+            || project.hides_python(&self.file)
             || project.excludes(&target)
             || crate::engine::is_left_out(&self.base, &self.file, |builder| {
                 _ = builder
@@ -462,7 +497,7 @@ impl Place {
 
     fn has_blocks_excluded_by_ruff(&self) -> bool {
         self.project.as_ref().is_some_and(|project| {
-            project.at_root.excludes(&self.file)
+            project.hides_python(&self.file)
                 || self.is_excluded_by_ruff(Mode::Format, &project.at_root, || false)
         })
     }
@@ -500,7 +535,19 @@ fn is_vendored(base: &Path, file: &Path, vendored: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Saved, compare};
+    use std::io::{Error, ErrorKind};
+
+    use super::{Saved, compare, differs_on_disk};
+
+    #[test]
+    fn what_the_command_line_finds_on_disk_is_said() {
+        let said = |disk| differs_on_disk(&disk).unwrap_or_default();
+        assert_eq!(said(Ok(b"a\n".to_vec())), "");
+        assert_eq!(said(Err(Error::from(ErrorKind::NotFound))), "");
+        assert!(said(Ok(b"\xe9\n".to_vec())).contains("not valid UTF-8"));
+        let closed = said(Err(Error::from(ErrorKind::PermissionDenied)));
+        assert!(closed.contains("cannot be read"), "{closed}");
+    }
 
     #[test]
     fn a_saved_file_is_known_by_its_lines() {

@@ -1,3 +1,7 @@
+#[cfg(unix)]
+#[path = "support/signals.rs"]
+mod signals;
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -1503,8 +1507,253 @@ fn mcp_lint_reports_and_fixes() {
     );
     assert_eq!(fixed["structuredContent"]["errors"], 0, "{fixed}");
     assert_eq!(fixed["structuredContent"]["files_fixed"], 1, "{fixed}");
+    assert_eq!(fixed["structuredContent"]["fixed"], 1, "{fixed}");
+    assert_eq!(fixed["structuredContent"]["dry_run"], false, "{fixed}");
+    assert!(fixed["structuredContent"].get("diff").is_none(), "{fixed}");
     let text = std::fs::read_to_string(dir.path().join("app.py")).unwrap();
     assert!(!text.contains("import os"), "{text}");
+}
+
+#[test]
+fn mcp_lint_and_spell_preview_without_writing() {
+    let dir = git_repo();
+    write_files(
+        dir.path(),
+        &[
+            ("app.py", "import os\nx = 1\nprint(x)\n"),
+            ("web.js", "import { a as a } from \"x\";\nexport { a };\n"),
+            ("Main.swift", "let abc = 1;\n"),
+            ("query.sql", "SELECT a  FROM b;\n"),
+            ("notes.md", concat!("We reci", "eve the mail.\n")),
+        ],
+    );
+    std::fs::hard_link(dir.path().join("Main.swift"), dir.path().join("Twin.swift")).unwrap();
+    let before = tree(dir.path());
+    let edited = |diff: &str, sign: char| -> Vec<String> {
+        diff.lines()
+            .filter(|line| line.starts_with(sign) && !line.starts_with(&sign.to_string().repeat(3)))
+            .map(str::to_owned)
+            .collect()
+    };
+    for arguments in [
+        json!({ "fix": true, "dry_run": true }),
+        json!({ "dry_run": true }),
+        json!({ "fix": false, "dry_run": true, "paths": ["."] }),
+    ] {
+        let reply = call_tool(dir.path(), "lint", &arguments);
+        let report = &reply["structuredContent"];
+        assert_eq!(report["dry_run"], true, "{reply}");
+        assert_eq!(report["failed"], json!([]), "{reply}");
+        let diff = report["diff"].as_str().unwrap();
+        for header in ["a/app.py", "a/web.js", "a/query.sql"] {
+            assert!(diff.contains(&format!("--- {header}\n")), "{diff}");
+        }
+        assert!(
+            edited(diff, '-').contains(&"-import os".to_owned()),
+            "{diff}"
+        );
+        for line in [
+            "+import { a } from \"x\";",
+            "+let abc = 1",
+            "+SELECT a FROM b;",
+        ] {
+            assert!(edited(diff, '+').contains(&line.to_owned()), "{diff}");
+        }
+        assert!(report["fixed"].as_u64().unwrap() >= 4, "{reply}");
+        let rules = report["diagnostics"].to_string();
+        assert!(rules.contains("ruff/F401"), "{reply}");
+        assert_eq!(tree(dir.path()), before, "a dry run wrote");
+    }
+    let reply = call_tool(
+        dir.path(),
+        "spell",
+        &json!({ "fix": true, "dry_run": true }),
+    );
+    let report = &reply["structuredContent"];
+    let diff = report["diff"].as_str().unwrap();
+    assert!(diff.contains("+We receive the mail.\n"), "{reply}");
+    assert_eq!(report["fixed"], 1, "{reply}");
+    assert_eq!(
+        report["diagnostics"].as_array().unwrap().len(),
+        1,
+        "{reply}"
+    );
+    assert_eq!(tree(dir.path()), before, "a dry run wrote");
+    let written = call_tool(dir.path(), "lint", &json!({ "fix": true }));
+    assert_eq!(written["structuredContent"]["dry_run"], false, "{written}");
+    assert_ne!(tree(dir.path()), before, "a real run writes");
+}
+
+#[test]
+fn a_tool_refuses_an_argument_it_does_not_know() {
+    let dir = untidy_repo();
+    let before = tree(dir.path());
+    let mut replies = talk(
+        dir.path(),
+        &[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })],
+    );
+    let listed = replies.remove(0)["result"]["tools"].take();
+    let tools = listed.as_array().unwrap();
+    assert!(tools.len() >= 15, "{listed}");
+    let calls: Vec<Value> = tools
+        .iter()
+        .enumerate()
+        .map(|(id, tool)| {
+            json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {
+                "name": tool["name"], "arguments": { "fix_it_all": true }
+            } })
+        })
+        .collect();
+    let replies = talk(dir.path(), &calls);
+    assert_eq!(replies.len(), tools.len());
+    for reply in &replies {
+        let tool = &tools[usize::try_from(reply["id"].as_u64().unwrap()).unwrap()];
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{tool}");
+        assert_eq!(reply["result"]["isError"], true, "{tool}: {reply}");
+        let told = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(told.contains("fix_it_all"), "{told}");
+        for known in tool["inputSchema"]["properties"]
+            .as_object()
+            .into_iter()
+            .flat_map(serde_json::Map::keys)
+        {
+            assert!(told.contains(known.as_str()), "{known}: {told}");
+        }
+    }
+    let near = call_tool(
+        dir.path(),
+        "fix",
+        &json!({ "paths": ["app.py"], "dryRun": true }),
+    );
+    assert_eq!(near["isError"], true, "{near}");
+    assert_eq!(tree(dir.path()), before, "a refused call wrote");
+}
+
+#[test]
+fn a_prompt_refuses_an_argument_it_does_not_know() {
+    let dir = git_repo();
+    let mut replies = talk(
+        dir.path(),
+        &[json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/list" })],
+    );
+    let listed = replies.remove(0)["result"]["prompts"].take();
+    let prompts = listed.as_array().unwrap();
+    assert!(!prompts.is_empty(), "{listed}");
+    for prompt in prompts {
+        let replies = talk(
+            dir.path(),
+            &[
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": {
+                "name": prompt["name"], "arguments": { "fix_it_all": "yes" }
+            } }),
+            ],
+        );
+        let told = replies[0]["error"]["message"].as_str().unwrap();
+        assert!(told.contains("fix_it_all"), "{prompt}: {told}");
+    }
+}
+
+#[test]
+fn mcp_ci_gives_the_findings_of_a_failed_built_in_task() {
+    let dir = git_repo();
+    write_files(
+        dir.path(),
+        &[
+            ("app.py", "import os\nx  =  1\nprint(x)\n"),
+            ("data.json", "{\"a\": \n"),
+        ],
+    );
+    let reply = call_tool(dir.path(), "ci", &json!({}));
+    let tasks = reply["structuredContent"]["tasks"].as_array().unwrap();
+    for (name, path, rule) in [
+        ("check", "data.json", "json-syntax"),
+        ("lint", "app.py", "ruff/F401"),
+    ] {
+        let task = tasks.iter().find(|task| task["id"] == name).unwrap();
+        assert_eq!(task["status"], "failed", "{reply}");
+        let found = task["diagnostics"].as_array().unwrap();
+        assert!(
+            found
+                .iter()
+                .any(|found| found["path"] == path && found["rule"] == rule),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+fn mcp_ci_says_how_many_failures_it_left_out() {
+    let dir = git_repo();
+    for number in 0..60 {
+        let path = dir.path().join(format!("bad{number}.swift"));
+        std::fs::write(path, "let = = (\n").unwrap();
+    }
+    let reply = call_tool(dir.path(), "ci", &json!({}));
+    let tasks = reply["structuredContent"]["tasks"].as_array().unwrap();
+    let task = tasks.iter().find(|task| task["id"] == "fmt").unwrap();
+    assert_eq!(task["status"], "failed", "{task}");
+    let shown = task["failed"].as_array().unwrap().len();
+    assert!(shown < 60, "{task}");
+    assert_eq!(task["failed_omitted"], 60 - shown, "{task}");
+}
+
+#[test]
+fn a_dry_run_names_a_script_that_would_not_be_written() {
+    let dir = git_repo();
+    std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+    write_files(
+        dir.path(),
+        &[
+            ("a.js", "import { a as a } from \"x\";\nexport { a };\n"),
+            (
+                "sub/.oxlintrc.json",
+                "{ \"rules\": { \"no-useless-rename\": \"off\" } }\n",
+            ),
+        ],
+    );
+    std::fs::hard_link(dir.path().join("a.js"), dir.path().join("sub/b.js")).unwrap();
+    let before = tree(dir.path());
+    let reply = call_tool(dir.path(), "lint", &json!({ "dry_run": true }));
+    let report = &reply["structuredContent"];
+    assert_eq!(report["fixed"], 0, "{reply}");
+    assert_eq!(report["diff"], "", "{reply}");
+    let failed = report["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{reply}");
+    assert!(failed[0]["message"].as_str().unwrap().contains("a.js"));
+    assert_eq!(tree(dir.path()), before, "a dry run wrote");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dry_run_keeps_what_failed_before_the_fixes_were_tried() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = git_repo();
+    write_files(dir.path(), &[("a.sh", "#!/bin/sh\necho hi\n")]);
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().join("shellcheck");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\ncase \"$*\" in *--version*) echo 'version: 0.11.0'; exit 0 ;; esac\nif [ -z \"$RASP_PREVIEW_DIFF\" ]; then echo broken >&2; exit 3; fi\necho '{\"comments\":[]}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "lint", "arguments": { "dry_run": true }
+    } });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .env("RASP_SHELLCHECK", &tool)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let failed = &reply["result"]["structuredContent"]["failed"];
+    assert!(failed.to_string().contains("broken"), "{reply}");
 }
 
 #[test]
@@ -1896,6 +2145,7 @@ fn mcp_runs_the_local_ci() {
 #[cfg(unix)]
 #[test]
 fn a_cancelled_ci_call_leaves_no_task_running() {
+    signals::are_heard();
     let dir = git_repo();
     write_files(
         dir.path(),
@@ -1936,4 +2186,146 @@ fn a_cancelled_ci_call_leaves_no_task_running() {
     assert!(!wait("finished", 8), "the task went on");
     drop(input);
     assert!(server.wait().unwrap().success(), "the server ends");
+}
+
+#[cfg(unix)]
+fn leaves_no_task_running(
+    (first, more): (&str, &str),
+    leave: impl FnOnce(&mut std::process::Child),
+) {
+    use std::time::{Duration, Instant};
+    let (dir, temporary) = (git_repo(), tempfile::tempdir().unwrap());
+    write_files(
+        dir.path(),
+        &[(
+            "rasp.toml",
+            &format!(
+                "[tasks.slow]\nrun = \"{first} for i in $(seq 600); do echo $i >> beats; sleep 0.1; done; echo late > finished\"\n{more}\n[pipelines.ci]\ntasks = [\"slow\"]\n"
+            ),
+        )],
+    );
+    let mut server = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .env("TMPDIR", temporary.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    writeln!(
+        server.stdin.as_mut().unwrap(),
+        "{}",
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "ci", "arguments": {} } })
+    )
+    .unwrap();
+    let beats = || std::fs::metadata(dir.path().join("beats")).map_or(0, |file| file.len());
+    let until = Instant::now() + Duration::from_mins(1);
+    while beats() == 0 {
+        assert!(Instant::now() < until, "the task did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    leave(&mut server);
+    _ = server.wait().unwrap();
+    let mut last = (beats(), Instant::now());
+    while last.1.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(50));
+        if beats() != last.0 {
+            last = (beats(), Instant::now());
+        }
+    }
+    assert!(!dir.path().join("finished").exists(), "the task went on");
+    let left: Vec<_> = std::fs::read_dir(temporary.path()).unwrap().collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_that_goes_away_leaves_no_task_running() {
+    leaves_no_task_running(("", ""), |server| {
+        drop(server.stdin.take());
+        drop(server.stdout.take());
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_that_reads_no_answer_any_more_leaves_no_task_running() {
+    leaves_no_task_running(("", ""), |server| {
+        drop(server.stdout.take());
+        let ping = json!({ "jsonrpc": "2.0", "id": 8, "method": "ping" });
+        writeln!(server.stdin.as_mut().unwrap(), "{ping}").unwrap();
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_that_is_ended_leaves_no_task_running() {
+    leaves_no_task_running(("", ""), ask_to_end);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_that_is_ended_leaves_no_task_running_that_ignores_the_signal() {
+    for more in ["", "source = \"ci.yml#slow\"\n"] {
+        leaves_no_task_running(("trap '' TERM;", more), ask_to_end);
+    }
+}
+
+#[cfg(unix)]
+fn ask_to_end(server: &mut std::process::Child) {
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(server.id()).unwrap());
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+}
+
+#[test]
+fn a_codex_config_keeps_its_windows_line_endings() {
+    let dir = git_repo();
+    let path = dir.path().join(".codex/config.toml");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let before = "# mine\r\nmodel = \"gpt-5\"\r\n";
+    std::fs::write(&path, before).unwrap();
+    let added = "\r\n[mcp_servers.rasp]\r\ncommand = \"rasp\"\r\nargs = [\"mcp\"]\r\n";
+    for (args, expected) in [
+        (
+            ["init", "--agents=codex"].as_slice(),
+            format!("{before}{added}"),
+        ),
+        (
+            ["init", "--agents=codex", "--undo"].as_slice(),
+            before.to_owned(),
+        ),
+    ] {
+        let output = rasp(dir.path(), args, "");
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            expected,
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn many_missing_translations_are_counted_and_not_all_listed() {
+    let dir = git_repo();
+    let texts = (0..3000).map(|n| (format!("key_{n}"), json!("text")));
+    let source = Value::Object(texts.collect()).to_string();
+    write_files(
+        dir.path(),
+        &[
+            ("rasp.toml", "[i18n]\npaths = [\"{locale}.json\"]\n"),
+            ("en.json", &source),
+            ("de.json", "{}"),
+        ],
+    );
+    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "i18n_check", "arguments": { "usage": false } } });
+    let output = rasp(dir.path(), &["mcp"], &request.to_string());
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = &reply["result"]["structuredContent"];
+    let listed = found["diagnostics"].as_array().unwrap().len();
+    assert_eq!(found["errors"], 3000, "{listed} listed");
+    assert_eq!(found["omitted"], 3000 - listed, "{listed} listed");
+    assert_eq!(found["locales"][0]["missing"], 3000, "{listed} listed");
+    assert!(output.stdout.len() < 200_000, "{}", output.stdout.len());
 }

@@ -89,10 +89,14 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
     fixed
 }
 
+fn correctable(path: &Path, text: &str, config: &Config) -> usize {
+    let (findings, _) = rasp_kotlin::lint(text, &path.to_string_lossy(), config);
+    findings.iter().filter(|finding| finding.fixable).count()
+}
+
 fn corrected(path: &Path) -> Result<Option<Corrected>> {
     super::project_formatter::kotlin_by_ktlint(path)?;
-    let text = rasp_write::read_to_string(path);
-    let (Ok(text), Ok(config)) = (text, load(path)) else {
+    let (Some(text), Ok(config)) = (rasp_write::own_utf8(path), load(path)) else {
         return Ok(None);
     };
     let Some(_working) = rasp_crash::working(ENGINE, path) else {
@@ -101,6 +105,11 @@ fn corrected(path: &Path) -> Result<Option<Corrected>> {
     match rasp_kotlin::format(&text, &path.to_string_lossy(), &config) {
         Ok(updated) => Ok(Some(Corrected {
             path: path.to_path_buf(),
+            problems: if updated == text {
+                0
+            } else {
+                correctable(path, &text, &config)
+            },
             before: text.into_bytes(),
             after: updated.into_bytes(),
         })),

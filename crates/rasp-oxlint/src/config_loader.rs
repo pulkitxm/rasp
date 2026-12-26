@@ -5,7 +5,7 @@ use std::{
 };
 
 use cow_utils::CowUtils;
-use ignore::DirEntry;
+use rasp_grep::ignore::DirEntry;
 use rayon::prelude::*;
 
 use oxc_config::{
@@ -99,34 +99,48 @@ pub fn discover_configs_in_ancestors<'a>(
 pub fn discover_configs_in_tree(
     root: &Path,
     base_config_path: &Path,
-) -> impl IntoIterator<Item = DiscoveredConfigFile> {
-    let walker = ignore::WalkBuilder::new(root)
-        .hidden(false) // don't skip hidden files
+) -> (Vec<DiscoveredConfigFile>, Vec<rasp_grep::ignore::Error>) {
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(root);
+    walk.hidden(false) // don't skip hidden files
         .parents(false) // disable gitignore from parent dirs
         .ignore(false) // disable .ignore files
         .git_global(false) // disable global gitignore
-        .follow_links(true)
-        .build_parallel();
+        .follow_links(true);
 
-    let (sender, receiver) = mpsc::channel::<Vec<DiscoveredConfigFile>>();
-    let mut builder =
-        ConfigWalkBuilder { sender, base_config_path: base_config_path.to_path_buf() };
-    walker.visit(&mut builder);
-    drop(builder);
-
-    receiver.into_iter().flatten()
+    let mut configs = Vec::new();
+    let mut errors = Vec::new();
+    drop(rasp_write::once_a_file_is_free(|| {
+        let (sender, receiver) = mpsc::channel::<Collected>();
+        let mut builder =
+            ConfigWalkBuilder { sender, base_config_path: base_config_path.to_path_buf() };
+        walk.build_parallel().visit(&mut builder);
+        drop(builder);
+        walk.threads(1);
+        configs.clear();
+        errors.clear();
+        for (found, unread) in receiver {
+            configs.extend(found);
+            errors.extend(unread);
+        }
+        errors.iter().find_map(rasp_grep::ignore::Error::refusal).map_or(Ok(()), Err)
+    }));
+    errors.retain(|error| error.io_error().is_some_and(|error| !rasp_write::is_absent(error)));
+    (configs, errors)
 }
+
+type Collected = (Vec<DiscoveredConfigFile>, Vec<rasp_grep::ignore::Error>);
 
 // Helper types for parallel directory walking
 struct ConfigWalkBuilder {
-    sender: mpsc::Sender<Vec<DiscoveredConfigFile>>,
+    sender: mpsc::Sender<Collected>,
     base_config_path: PathBuf,
 }
 
-impl<'s> ignore::ParallelVisitorBuilder<'s> for ConfigWalkBuilder {
-    fn build(&mut self) -> Box<dyn ignore::ParallelVisitor + 's> {
+impl<'s> rasp_grep::ignore::ParallelVisitorBuilder<'s> for ConfigWalkBuilder {
+    fn build(&mut self) -> Box<dyn rasp_grep::ignore::ParallelVisitor + 's> {
         Box::new(ConfigWalkCollector {
             configs: vec![],
+            errors: vec![],
             sender: self.sender.clone(),
             base_config_path: self.base_config_path.clone(),
         })
@@ -135,19 +149,24 @@ impl<'s> ignore::ParallelVisitorBuilder<'s> for ConfigWalkBuilder {
 
 struct ConfigWalkCollector {
     configs: Vec<DiscoveredConfigFile>,
-    sender: mpsc::Sender<Vec<DiscoveredConfigFile>>,
+    errors: Vec<rasp_grep::ignore::Error>,
+    sender: mpsc::Sender<Collected>,
     base_config_path: PathBuf,
 }
 
 impl Drop for ConfigWalkCollector {
     fn drop(&mut self) {
         let configs = std::mem::take(&mut self.configs);
-        self.sender.send(configs).unwrap();
+        let errors = std::mem::take(&mut self.errors);
+        self.sender.send((configs, errors)).unwrap();
     }
 }
 
-impl ignore::ParallelVisitor for ConfigWalkCollector {
-    fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> ignore::WalkState {
+impl rasp_grep::ignore::ParallelVisitor for ConfigWalkCollector {
+    fn visit(
+        &mut self,
+        entry: Result<DirEntry, rasp_grep::ignore::Error>,
+    ) -> rasp_grep::ignore::WalkState {
         match entry {
             Ok(entry) => {
                 // Skip `.git` and `node_modules` directories entirely - they are not part of the
@@ -156,14 +175,17 @@ impl ignore::ParallelVisitor for ConfigWalkCollector {
                     && (entry.file_name() == OsStr::new(GIT_DIR)
                         || entry.file_name() == OsStr::new(NODE_MODULES_DIR))
                 {
-                    return ignore::WalkState::Skip;
+                    return rasp_grep::ignore::WalkState::Skip;
                 }
                 if let Some(config) = to_discovered_config(&entry, &self.base_config_path) {
                     self.configs.push(config);
                 }
-                ignore::WalkState::Continue
+                rasp_grep::ignore::WalkState::Continue
             }
-            Err(_) => ignore::WalkState::Skip,
+            Err(error) => {
+                self.errors.push(error);
+                rasp_grep::ignore::WalkState::Skip
+            }
         }
     }
 }
@@ -1300,7 +1322,7 @@ mod test {
         std::fs::write(nested_dir.join(".oxlintrc.json"), r#"{ "rules": {} }"#).unwrap();
 
         let discovered: Vec<_> =
-            discover_configs_in_tree(root_dir.path(), &base_config).into_iter().collect();
+            discover_configs_in_tree(root_dir.path(), &base_config).0.into_iter().collect();
 
         // Should find the nested config but NOT the one inside node_modules
         assert_eq!(discovered.len(), 1, "Expected only 1 config (not the node_modules one)");
@@ -1332,7 +1354,7 @@ mod test {
         std::fs::write(nested_dir.join(".oxlintrc.json"), r#"{ "rules": {} }"#).unwrap();
 
         let discovered: Vec<_> =
-            discover_configs_in_tree(root_dir.path(), &base_config).into_iter().collect();
+            discover_configs_in_tree(root_dir.path(), &base_config).0.into_iter().collect();
 
         assert_eq!(discovered.len(), 1, "Expected only 1 config (not the .git one)");
         let path = match &discovered[0] {

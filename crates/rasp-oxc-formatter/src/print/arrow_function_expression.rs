@@ -289,7 +289,7 @@ impl<'a, 'b> ArrowFunctionLayout<'a, 'b> {
                     head,
                     middle,
                     tail: current,
-                    expand_signatures: should_break,
+                    expand_signatures: should_break && options.call_argument_layout.is_none(),
                     options,
                 }),
             };
@@ -432,14 +432,16 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
         // in its entirety.
         // A cast-wrapped body has no kind (see `is_cast_target`).
         let body_on_separate_line = !tail.get_expression().is_none_or(|expression| {
-            matches!(
+            (matches!(
                 expression,
                 Expression::ObjectExpression(_)
                     | Expression::ArrayExpression(_)
                     | Expression::SequenceExpression(_)
                     | Expression::JSXElement(_)
                     | Expression::JSXFragment(_)
-            ) && !is_cast_target(expression.span(), f)
+            ) || embed_hug(expression, None, f)
+                .unwrap_or_else(|| is_multiline_template_starting_on_same_line(expression, f)))
+                && !is_cast_target(expression.span(), f)
         });
 
         // An own-line comment before the tail body forces the body onto its own line even for the kinds above,

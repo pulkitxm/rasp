@@ -4,6 +4,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::sync::LazyLock;
 
 use anyhow::{Context as _, Error, Result, anyhow, bail};
 use mago_allocator::LocalArena;
@@ -15,19 +16,21 @@ use mago_formatter::Formatter;
 use mago_formatter::presets::FormatterPreset;
 use mago_formatter::settings::RawFormatSettings;
 use mago_php_version::PHPVersion;
-use mago_syntax::cst::{Construct, Expression, Literal, Node, Program};
+use mago_span::HasSpan;
+use mago_syntax::cst::{Construct, Expression, Literal, Node, Program, Statement};
 use mago_syntax::lexer::Lexer;
 use mago_syntax::parser::parse_file_with_settings;
 use mago_syntax::settings::{LexerSettings, ParserSettings};
 use mago_syntax::token::TokenKind;
 use mago_syntax_core::input::Input;
+use regex::Regex;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::php::{CONFIG_NAMES, MAGO, OLDEST_PHP, project_version};
 use super::php_meaning::{Meaning, Reordered, with_unix_lines};
-use super::tool_key::Key;
+use super::tool_key::{Above, Key};
 use crate::child::Stopped;
 use crate::fmt::discover::ConfigError;
 
@@ -361,7 +364,7 @@ impl Settings {
         if let Ok(value) = std::env::var("MAGO_NO_VERSION_CHECK") {
             settings.no_version_check = parse_bool(&value)?;
         }
-        if let Some(version) = project_version(dir, Some(OLDEST_PHP)) {
+        if let Some(version) = project_version(dir, Some(OLDEST_PHP))? {
             settings.php_version = version
                 .parse()
                 .map_err(|error| anyhow!("invalid PHP version {version}: {error}"))?;
@@ -501,10 +504,10 @@ fn local_config(dir: &Path) -> Option<PathBuf> {
     CONFIG_NAMES
         .into_iter()
         .map(|name| dir.join(name))
-        .find(|path| path.is_file())
+        .find(|path| rasp_write::is_there(path))
 }
 
-fn shared_config() -> Option<PathBuf> {
+fn shared_places() -> impl Iterator<Item = PathBuf> {
     let home = std::env::home_dir();
     [
         std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
@@ -514,14 +517,26 @@ fn shared_config() -> Option<PathBuf> {
     .into_iter()
     .flatten()
     .flat_map(|dir| shared_names().map(move |name| dir.join(name)))
-    .find(|path| path.is_file())
+}
+
+fn shared_config() -> Option<PathBuf> {
+    shared_places().find(|path| rasp_write::is_there(path))
+}
+
+pub(crate) fn places(files: &[PathBuf]) -> Vec<PathBuf> {
+    Above::the(files)
+        .dirs
+        .iter()
+        .flat_map(|dir| CONFIG_NAMES.map(|name| dir.join(name)))
+        .chain(shared_places())
+        .collect()
 }
 
 fn load_layer(path: &Path, visited: &mut HashSet<PathBuf>) -> Result<Value> {
     if !visited.insert(path.canonicalize()?) {
         bail!("{} extends itself", path.display());
     }
-    let text = std::fs::read_to_string(path)?;
+    let text = rasp_write::read_to_string(path)?;
     let extension = path
         .extension()
         .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
@@ -699,12 +714,22 @@ fn format_here(path: &Path, text: &str) -> Result<String> {
     if let Some(problem) = misread(program) {
         bail!("{problem}");
     }
+    let may_name = CONSTANTS.as_ref().is_none_or(|names| names.is_match(text));
+    let constants = if may_name {
+        constants(program)
+    } else {
+        Vec::new()
+    };
     let formatted = Formatter::new(&arena, settings.php_version, style).format(&file, program);
     let formatted = if settings.php_version < PHPVersion::PHP84 {
         without_exit_commas(formatted.to_vec(), lexer)
     } else {
         formatted.to_vec()
     };
+    let mut formatted = with_constants(formatted, &constants, short_tags)?;
+    if ends_in_an_open_line(program) {
+        formatted.truncate(formatted.trim_ascii_end().len());
+    }
     if formatted == text.as_bytes() {
         return Ok(text.to_owned());
     }
@@ -736,6 +761,67 @@ fn format_here(path: &Path, text: &str) -> Result<String> {
         bail!("mago would change the comments of this file, so it is left as it is");
     }
     Ok(String::from_utf8(output.contents.into_owned())?)
+}
+
+fn ends_in_an_open_line(program: &Program<'_>) -> bool {
+    matches!(
+        program.statements.last(),
+        Some(Statement::Inline(page)) if page.value.last().is_some_and(|byte| !byte.is_ascii_whitespace())
+    )
+}
+
+static CONSTANTS: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\b(?:S(?i:elf)|P(?i:arent))\b").ok());
+
+fn constants(program: &Program<'_>) -> Vec<(u32, Vec<u8>)> {
+    let mut classes = HashSet::new();
+    let mut found = Vec::new();
+    let mut pending = vec![Node::Program(program)];
+    while let Some(node) = pending.pop() {
+        let class = match node {
+            Node::Expression(Expression::Self_(name) | Expression::Parent(name)) => {
+                found.push((name.span.start.offset, name.value.to_vec()));
+                None
+            }
+            Node::Binary(binary) if binary.operator.is_instanceof() => Some(binary.rhs),
+            Node::Instantiation(new) => Some(new.class),
+            Node::StaticMethodCall(call) => Some(call.class),
+            Node::StaticMethodPartialApplication(call) => Some(call.class),
+            Node::StaticPropertyAccess(access) => Some(access.class),
+            Node::ClassConstantAccess(access) => Some(access.class),
+            _ => None,
+        };
+        classes.extend(class.map(HasSpan::start_offset));
+        node.visit_children(|child| pending.push(child));
+    }
+    found.retain(|(offset, _)| !classes.contains(offset));
+    found.sort_unstable();
+    found
+}
+
+fn with_constants(
+    mut text: Vec<u8>,
+    written: &[(u32, Vec<u8>)],
+    enable_short_tags: bool,
+) -> Result<Vec<u8>> {
+    if written.is_empty() {
+        return Ok(text);
+    }
+    let file = File::ephemeral(Cow::Borrowed(b""), Cow::Owned(text.clone()));
+    let arena = LocalArena::new();
+    let printed = constants(parse(&arena, &file, enable_short_tags));
+    let mut is_same = printed.len() == written.len();
+    for ((offset, lower), (_, name)) in printed.iter().zip(written) {
+        is_same &= lower.eq_ignore_ascii_case(name);
+        let start = usize::try_from(*offset)?;
+        if let Some(place) = text.get_mut(start..start + name.len()) {
+            place.copy_from_slice(name);
+        }
+    }
+    if !is_same {
+        bail!("mago would change the name of a constant, so this file is left as it is");
+    }
+    Ok(text)
 }
 
 fn without_exit_commas(text: Vec<u8>, lexer: LexerSettings) -> Vec<u8> {

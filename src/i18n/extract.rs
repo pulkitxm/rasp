@@ -384,6 +384,17 @@ mod jsx {
         source: &str,
         function: &str,
     ) -> Vec<super::Translator> {
+        if crate::deadcode::is_too_deep(source) {
+            return Vec::new();
+        }
+        crate::deadcode::with_room(source, || translators_of(path, source, function))
+    }
+
+    fn translators_of(
+        path: &std::path::Path,
+        source: &str,
+        function: &str,
+    ) -> Vec<super::Translator> {
         let allocator = Allocator::default();
         let source_type = oxc_linter::loader::source_type(path).unwrap_or_default();
         let parsed = Parser::new(&allocator, source, source_type).parse();
@@ -397,6 +408,18 @@ mod jsx {
     }
 
     pub(super) fn collect(
+        path: &std::path::Path,
+        source: &str,
+        attributes: &[String],
+        ignore: &[regex::Regex],
+    ) -> anyhow::Result<Vec<Candidate>> {
+        if crate::deadcode::is_too_deep(source) {
+            anyhow::bail!("cannot parse {}: it is nested too deeply", path.display());
+        }
+        crate::deadcode::with_room(source, || candidates(path, source, attributes, ignore))
+    }
+
+    fn candidates(
         path: &std::path::Path,
         source: &str,
         attributes: &[String],
@@ -799,6 +822,10 @@ pub(crate) struct Options<'a> {
     pub(crate) writes: bool,
 }
 
+fn read(path: &Path, rel: &str) -> Result<String> {
+    rasp_write::read_to_string(path).with_context(|| format!("cannot read {rel}"))
+}
+
 pub(crate) fn plan(
     files: &[(PathBuf, String)],
     existing: &BTreeMap<String, String>,
@@ -822,7 +849,7 @@ pub(crate) fn plan(
         let Some(syntax) = syntax_of(path) else {
             continue;
         };
-        let source = std::fs::read_to_string(path).with_context(|| format!("cannot read {rel}"))?;
+        let source = read(path, rel)?;
         _ = digests.insert(path.clone(), crate::cache::content(source.as_bytes()));
         let candidates = match collect(path, &source, &options.attributes, &options.ignore) {
             Ok(c) => c,
@@ -981,7 +1008,7 @@ fn free_key(
 pub(crate) fn rewrite(plan: &Plan, files: &[(PathBuf, String)]) -> Result<usize> {
     let mut updates = Vec::new();
     for (path, indexes) in &plan.files {
-        let read = std::fs::read_to_string(path)?;
+        let read = rasp_write::read_to_string(path)?;
         if plan.digests.get(path) != Some(&crate::cache::content(read.as_bytes())) {
             bail!(
                 "{} changed while rasp was running, so it was left alone; run rasp again",

@@ -206,7 +206,7 @@ pub(crate) struct WebArgs {
         long,
         help = "Lighthouse runs per page and form factor; the median counts, and a page that fails on timing gets as many runs once more"
     )]
-    pub(crate) runs: Option<usize>,
+    pub(crate) runs: Option<NonZeroUsize>,
     #[arg(
         long = "form-factor",
         value_enum,
@@ -234,6 +234,7 @@ pub(crate) struct WebArgs {
 }
 
 pub(crate) fn command(command: AuditCommand) -> Result<ExitCode> {
+    rasp_write::start_workers(None)?;
     match command {
         AuditCommand::Web(args) => web(&args),
         AuditCommand::Merge(args) => merged(&args),
@@ -306,6 +307,20 @@ fn refuse_outside(args: &WebArgs, web: &WebConfig, root: &Path, cwd: &Path) -> R
     Ok(())
 }
 
+fn refuse_lighthouse_options(args: &WebArgs) -> Result<()> {
+    let given = [
+        ("--runs", args.runs.is_some()),
+        ("--form-factor", !args.form_factors.is_empty()),
+        ("--chrome", args.chrome.is_some()),
+        ("--baseline", args.output.baseline.is_some()),
+        ("--update-baseline", args.output.update_baseline),
+    ];
+    if let Some((option, _)) = given.into_iter().find(|(_, is_given)| *is_given) {
+        bail!("{option} is for Lighthouse, which --static-only skips; drop one of the two");
+    }
+    Ok(())
+}
+
 fn only_urls(args: &WebArgs, web: &WebConfig) -> bool {
     let is_url = |target: &String| target.contains("://");
     if args.targets.is_empty() {
@@ -361,7 +376,7 @@ fn configured(args: &WebArgs, mut web: WebConfig, cwd: &Path) -> WebConfig {
     web.sample = args.sample.or(web.sample);
     web.jobs = args.jobs.or(web.jobs);
     web.timeout = args.timeout.unwrap_or(web.timeout);
-    web.runs = args.runs.unwrap_or(web.runs).max(1);
+    web.runs = args.runs.unwrap_or(web.runs);
     web
 }
 
@@ -545,11 +560,16 @@ fn default_jobs() -> usize {
 }
 
 fn default_format() -> ReportFormat {
-    if std::env::var_os("GITHUB_ACTIONS").is_some() {
+    if crate::variables::is_on("GITHUB_ACTIONS") {
         ReportFormat::Github
     } else {
         ReportFormat::Pretty
     }
+}
+
+fn report_dir(output: &OutputArgs, web: &WebConfig, root: &Path) -> Option<PathBuf> {
+    let configured = || web.output.as_ref().map(|folder| root.join(folder));
+    output.report_dir.clone().or_else(configured)
 }
 
 fn write_reports(dir: &Path, report: &Report) -> Result<()> {
@@ -565,6 +585,18 @@ fn write_reports(dir: &Path, report: &Report) -> Result<()> {
 struct Place {
     path: PathBuf,
     named: Option<String>,
+}
+
+fn write_in_the_project(output: &OutputArgs, web: &WebConfig, root: &Path) -> Result<()> {
+    let written = web.output.iter().filter(|_| output.report_dir.is_none());
+    for folder in written {
+        rasp_write::refuse_outside(root, folder, "[audit.web] output")?;
+    }
+    let updated = output.update_baseline && output.baseline.is_none();
+    for file in web.baseline.iter().filter(|_| updated) {
+        rasp_write::refuse_outside(root, file, "[audit.web] baseline")?;
+    }
+    Ok(())
 }
 
 fn baseline_place(output: &OutputArgs, web: &WebConfig, root: &Path) -> Result<Place> {
@@ -617,15 +649,11 @@ fn conclude(
             report::github(&mut out, &report)?;
             let mut shown = Vec::new();
             report::pretty(&mut shown, &report, Style { color: false })?;
-            write!(out, "{}", report::inert(&String::from_utf8_lossy(&shown)))?;
+            out.write_all(&report::inert(&shown))?;
         }
     }
     drop(out);
-    let report_dir = output
-        .report_dir
-        .clone()
-        .or_else(|| web.output.as_ref().map(|o| root.join(o)));
-    if let Some(dir) = report_dir {
+    if let Some(dir) = report_dir(output, web, root) {
         write_reports(&dir, &report)?;
     }
     crate::output::append_step_summary(&report::markdown(&report))?;
@@ -689,13 +717,28 @@ impl Pass<'_> {
                 .sites
                 .iter()
                 .any(|site| matches!(site.place, Kindred::Folder(_)));
+        let is_missing = |page: &pages::Page| {
+            let site = found.sites.get(page.site);
+            page.file.is_none() && site.is_some_and(|site| matches!(site.place, Kindred::Folder(_)))
+        };
+        if args.static_only
+            && !args.repair.fix
+            && !args.pages.is_empty()
+            && !found.pages.is_empty()
+            && found.pages.iter().all(is_missing)
+        {
+            bail!(
+                "--page {} matches no page of the folder",
+                args.pages.join(", ")
+            );
+        }
         if found.pages.is_empty() && !checks_folders {
             bail!(
                 "no page is left to audit; check include and exclude, or whether the site is built"
             );
         }
         let mut report = Report {
-            runs: web.runs,
+            runs: web.runs.get(),
             sites: found.sites.iter().map(|site| site.shown.clone()).collect(),
             sitemaps: std::mem::take(&mut found.sitemaps),
             notes: std::mem::take(&mut found.notes),
@@ -708,6 +751,11 @@ impl Pass<'_> {
             && args.shard.is_none_or(|shard| shard.index == 1)
         {
             static_pass(&mut report, &found, root, web, headers)?;
+            if args.static_only && report.static_pages == 0 && report.failed.is_empty() {
+                bail!(
+                    "no page was audited; check the exclude list under [audit.web.static], or whether the site is built"
+                );
+            }
         }
         report.left_out = std::mem::take(&mut found.left_out);
         if let Some(path) = self.baseline {
@@ -739,11 +787,11 @@ impl Pass<'_> {
                 Kindred::Live { .. } => None,
             });
         }
-        let store = Store::open(root, &runtime, web.runs);
+        let store = Store::open(root, &runtime, web.runs.get());
         if args.shard.is_some() {
             report.plan = Some(plan_print(
                 &jobs(found, &servers, web, None, None, limits),
-                web.runs,
+                web.runs.get(),
                 &runtime,
             ));
         }
@@ -755,7 +803,7 @@ impl Pass<'_> {
                     headers,
                     timeout: Duration::from_secs(web.timeout.get()),
                 },
-                runs: web.runs,
+                runs: web.runs.get(),
                 workers: web.jobs.map_or_else(default_jobs, NonZeroUsize::get),
                 store: &store,
                 fresh: args.no_cache || again.is_some(),
@@ -891,6 +939,7 @@ fn audited(args: &WebArgs, headers: Headers) -> Result<ExitCode> {
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let web = configured(args, loaded.config.audit.web, &cwd);
     web.validate()?;
+    write_in_the_project(&args.output, &web, &root)?;
     if args.repair.fix && only_urls(args, &web) {
         bail!("--fix needs the folder the site is built into, not only its URL");
     }
@@ -935,6 +984,13 @@ fn audited(args: &WebArgs, headers: Headers) -> Result<ExitCode> {
     if args.static_only && !web.static_audit.enabled {
         bail!("--static-only has nothing to do, because [audit.web.static] is not enabled");
     }
+    if args.static_only {
+        refuse_lighthouse_options(args)?;
+    }
+    if let Some(dir) = report_dir(&args.output, &web, &root) {
+        std::fs::create_dir_all(&dir)
+            .with_context(|| format!("cannot create {}", dir.display()))?;
+    }
     let pass = Pass {
         args,
         vendored: loaded.config.files.vendored,
@@ -961,6 +1017,7 @@ fn merged(args: &MergeArgs) -> Result<ExitCode> {
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let web = loaded.config.audit.web;
     web.validate()?;
+    write_in_the_project(&args.output, &web, &root)?;
     let place = baseline_place(&args.output, &web, &root)?;
     let mut report = merge::merge(merge::read(&args.reports)?)?;
     let baseline = Baseline::load(&place.path)?;

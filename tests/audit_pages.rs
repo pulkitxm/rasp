@@ -4,13 +4,18 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::Value;
 
 #[path = "support/running.rs"]
 mod running;
+#[path = "support/signals.rs"]
+mod signals;
 #[path = "support/time_limit.rs"]
 mod time_limit;
+
+const OLDER_THAN_THE_CLOCK_LAG: Duration = Duration::from_millis(50);
 
 const FAKE: &str = r#"#!/bin/sh
 . "$0.env"
@@ -93,7 +98,7 @@ struct Site {
 }
 
 fn let_files_grow_older_than_the_next_run() {
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    std::thread::sleep(Duration::from_millis(50));
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -107,7 +112,7 @@ fn settles(ready: &dyn Fn() -> bool) -> bool {
         if times == 3 {
             return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
     }
     false
 }
@@ -131,6 +136,7 @@ impl Site {
         for page in pages {
             site.page(page, "");
         }
+        std::thread::sleep(OLDER_THAN_THE_CLOCK_LAG);
         site
     }
 
@@ -165,6 +171,7 @@ impl Site {
 
     fn run_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
         self.tell(env);
+        std::thread::sleep(OLDER_THAN_THE_CLOCK_LAG);
         let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
         for name in [
             "GITHUB_ACTIONS",
@@ -691,6 +698,11 @@ fn an_interrupted_live_run_continues_and_a_finished_one_starts_again() {
     );
     drop(run());
     assert_eq!(site.log().len(), 4, "a live site may have changed");
+    let output = site.audit(&["--sitemap", "--report-dir", "rasp.toml/reports", &base]);
+    assert_eq!(output.status.code(), Some(2));
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("cannot create rasp.toml"), "{said}");
+    assert_eq!(site.log().len(), 4, "it says so before the audit");
 }
 
 #[test]
@@ -1051,6 +1063,7 @@ fn a_page_budget_can_name_one_of_several_sites() {
 
 #[test]
 fn a_timeout_and_a_signal_end_everything_the_audit_started() {
+    signals::are_heard();
     let site = Site::new(ONE, &["/hang/"]);
     let marker = site.root().join("fake").display().to_string();
     let running = || {
@@ -1125,6 +1138,18 @@ fn a_crash_handler_that_writes_after_chrome_leaves_no_folder() {
     assert!(settles(&|| site.root().join("log.late").exists()));
     let left: Vec<_> = std::fs::read_dir(scratch.path()).unwrap().collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn a_temporary_folder_that_is_missing_does_not_stop_the_audit() {
+    let site = Site::new(ONE, &["/about/"]);
+    let missing = site.root().join("missing").display().to_string();
+    let output = site.run_with(
+        &["audit", "web", "--chrome", "fake-chrome", "--no-static"],
+        &[("TMPDIR", &missing)],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(!Path::new(&missing).exists(), "{}", text(&output.stderr));
 }
 
 #[test]
@@ -1302,10 +1327,10 @@ fn stuck_workers_do_not_outlive_a_run_that_is_interrupted() {
         if started().lines().count() >= 8 {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        std::thread::sleep(Duration::from_millis(25));
     }
     assert!(started().lines().count() >= 8, "every worker is busy");
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    std::thread::sleep(Duration::from_millis(1500));
     let sent = std::time::Instant::now();
     drop(
         Command::new("kill")
@@ -1318,5 +1343,5 @@ fn stuck_workers_do_not_outlive_a_run_that_is_interrupted() {
     let left = Command::new("pgrep").args(["-f", folder]).output().unwrap();
     assert_eq!(text(&left.stdout), "", "after {took:?}");
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
-    assert!(took < std::time::Duration::from_secs(15), "{took:?}");
+    assert!(took < Duration::from_secs(15), "{took:?}");
 }

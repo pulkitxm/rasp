@@ -38,10 +38,6 @@ pub(crate) struct Plugin {
     pub(crate) ignore_unresolved: Vec<String>,
 }
 
-pub(crate) fn is_known(name: &str) -> bool {
-    PLUGINS.iter().any(|plugin| plugin.name == name)
-}
-
 impl Plugin {
     pub(crate) fn move_sources(&mut self, dir: &Path, settings: &[Json]) {
         let setting = |pointers: &[&str]| {
@@ -131,6 +127,10 @@ pub(crate) fn count() -> usize {
     PLUGINS.len()
 }
 
+pub(crate) fn is_known(name: &str) -> bool {
+    PLUGINS.iter().any(|plugin| plugin.name == name)
+}
+
 fn enabled_by(enabler: &str, deps: &BTreeSet<String>) -> bool {
     if let Some(body) = enabler.strip_prefix('/').and_then(|e| e.strip_suffix('/')) {
         let Ok(regex) = regex::Regex::new(body) else {
@@ -216,6 +216,10 @@ pub(crate) fn enabled(
                     custom_enabled(&plugin.name, ws_dir, root_dir, deps, is_root)
                 } else {
                     plugin.enablers.iter().any(|e| enabled_by(e, deps))
+                        || (matches!(plugin.name.as_str(), "netlify" | "vercel")
+                            && ["json", "toml"]
+                                .iter()
+                                .any(|ext| ws_dir.join(format!("{}.{ext}", plugin.name)).is_file()))
                 }
             }
         };

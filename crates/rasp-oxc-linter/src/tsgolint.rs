@@ -19,6 +19,7 @@ use oxc_diagnostics::{DiagnosticSender, DiagnosticService, NamedSource, OxcDiagn
 use oxc_span::{SourceType, Span};
 
 use super::{AllowWarnDeny, ConfigStore, DisableDirectives, ResolvedLinterState, read_to_string};
+use crate::fixer::note_fixed;
 use crate::service::may_fix;
 
 use crate::{
@@ -177,6 +178,10 @@ impl TsGoLintState {
             started: Some(StartedRun { state: self, resolved_configs, all_paths, process }),
         }
     }
+}
+
+fn text_of(path: &Path) -> String {
+    rasp_write::named(path, read_to_string(path)).unwrap_or_default()
 }
 
 fn held_texts(paths: &[Arc<OsStr>]) -> Option<FxHashMap<String, String>> {
@@ -404,7 +409,10 @@ impl TsGoLintRun {
                     }
                     let fixed_code = &*fix_result.fixed_code;
                     match file_system.write_unless_linked(&path, &source_text, fixed_code) {
-                        Ok(true) => report(&path, fixed_code, fix_result.messages),
+                        Ok(true) => {
+                            note_fixed(&path, &unfixed, &fix_result.messages);
+                            report(&path, fixed_code, fix_result.messages);
+                        }
                         Ok(false) => {
                             fixes.push(rasp_write::Fix::new(path, &*source_text, fixed_code));
                             held.push((unfixed, fix_result.messages));
@@ -419,7 +427,10 @@ impl TsGoLintRun {
                 let written = rasp_write::update_linked(&fixes, checked);
                 for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
                     let (text, messages) = match written {
-                        Ok(()) => (&fix.contents, left),
+                        Ok(()) => {
+                            note_fixed(&fix.path, &unfixed, &left);
+                            (&fix.contents, left)
+                        }
                         Err(error) => {
                             failed(&fix.path, &error);
                             (&fix.read, unfixed)
@@ -1158,10 +1169,7 @@ struct SourceTextCache(FxHashMap<PathBuf, String>);
 
 impl SourceTextCache {
     fn get_or_insert(&mut self, path: &Path) -> &str {
-        self.0
-            .entry(path.to_path_buf())
-            .or_insert_with(|| read_to_string(path).unwrap_or_default())
-            .as_str()
+        self.0.entry(path.to_path_buf()).or_insert_with(|| text_of(path)).as_str()
     }
 }
 
@@ -1300,11 +1308,7 @@ impl DiagnosticHandler {
             for path in paths {
                 if let Some(messages) = self.messages_not_requiring_fixes.get(&path) {
                     let source_text = source_text_cache.0.remove(&path).unwrap_or_else(|| {
-                        if !silent || should_fix {
-                            read_to_string(&path).unwrap_or_default()
-                        } else {
-                            String::new()
-                        }
+                        if !silent || should_fix { text_of(&path) } else { String::new() }
                     });
 
                     let filtered_messages: Vec<OxcDiagnostic> = diff_manager
@@ -1349,11 +1353,7 @@ impl DiagnosticHandler {
             .into_iter()
             .map(|(path, messages)| {
                 let source_text = source_text_cache.0.remove(&path).unwrap_or_else(|| {
-                    if !silent || should_fix {
-                        read_to_string(&path).unwrap_or_default()
-                    } else {
-                        String::new()
-                    }
+                    if !silent || should_fix { text_of(&path) } else { String::new() }
                 });
                 (path, source_text, messages)
             })

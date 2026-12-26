@@ -17,7 +17,7 @@ const TARGET_FOLDERS: &[(&str, &str)] = &[
 ];
 
 fn entries(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
-    std::fs::read_dir(dir).into_iter().flatten().flatten()
+    rasp_write::folder_if_allowed(dir).into_iter()
 }
 
 fn holds_sources(folder: &Path) -> bool {
@@ -207,20 +207,30 @@ impl Scope {
             let modules = modules_of(file, &text)?;
             Ok(modules.opts_out || !modules.skipped.is_empty())
         };
-        let may_skip = files
-            .par_iter()
-            .map(skips)
-            .try_reduce(|| false, |one, other| Ok(one || other))?;
+        let has_workers = rasp_write::has_workers();
+        let may_skip = if has_workers {
+            files
+                .par_iter()
+                .map(skips)
+                .try_reduce(|| false, |one, other| Ok(one || other))?
+        } else {
+            let mut skip = files.iter().map(skips);
+            skip.try_fold(false, |one, other| other.map(|other| one || other))?
+        };
         if !may_skip {
             return Ok(());
         }
-        let mut known: BTreeMap<PathBuf, Modules> = files
-            .into_par_iter()
-            .filter_map(|file| {
-                let modules = modules_of(&file, &read(&file)?);
-                Some(modules.map(|modules| (file, modules)))
-            })
-            .collect::<Result<_>>()?;
+        let declared = |file: PathBuf| {
+            let modules = modules_of(&file, &read(&file)?);
+            Some(modules.map(|modules| (file, modules)))
+        };
+        let mut known: BTreeMap<PathBuf, Modules> = if has_workers {
+            let known: Result<_> = files.into_par_iter().filter_map(declared).collect();
+            known?
+        } else {
+            let known: Result<_> = files.into_iter().filter_map(declared).collect();
+            known?
+        };
         let mut skipped = Vec::new();
         let mut waiting: Vec<Source> = roots.iter().cloned().collect();
         let mut seen = HashSet::new();
@@ -260,7 +270,7 @@ impl Scope {
 }
 
 fn read(file: &Path) -> Option<String> {
-    crate::engine::read_text(file).ok()
+    rasp_write::own_text(file)
 }
 
 fn modules_of(file: &Path, text: &str) -> Result<Modules> {

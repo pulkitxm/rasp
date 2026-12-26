@@ -234,3 +234,108 @@ fn code_blocks_of_a_site_page_keep_the_width_of_their_language() {
             .replace("\n  }\n}", "\n    }\n}")
     );
 }
+
+#[test]
+fn the_body_of_a_block_below_a_blank_line_moves_with_the_list_item() {
+    let page = "-   a
+
+    === \"B\"
+
+        ``` sh
+        c
+        ```
+
+        -   d
+
+    !!! note
+
+        e
+
+    f
+
+    -   g
+
+        ??? tip \"h\"
+
+            i
+";
+    let expected = "- a
+
+    === \"B\"
+
+        ``` sh
+        c
+        ```
+
+        -   d
+
+    !!! note
+
+        e
+
+    f
+
+    - g
+
+        ??? tip \"h\"
+
+            i
+";
+    for files in [
+        &[("mkdocs.yml", "site_name: a\n"), ("docs/a.md", page)][..],
+        &[("docs/a.md", page)],
+    ] {
+        assert_eq!(format(files, "docs/a.md"), expected);
+    }
+}
+
+#[test]
+fn a_link_definition_below_a_list_item_leaves_the_item_tight() {
+    let page = "* a [b]\n\n  [b]: c\n\n* d\n    * e [f]\n\n        [f]: g\n";
+    let files = [("mkdocs.yml", "site_name: a\n"), ("docs/a.md", page)];
+    assert_eq!(
+        format(&files, "docs/a.md"),
+        "- a [b]\n\n  [b]: c\n\n- d\n    - e [f]\n\n        [f]: g\n"
+    );
+}
+
+#[test]
+fn a_footnote_below_a_list_item_leaves_the_item_tight() {
+    let page = "* a [^1]\n\n  [^1]:\n    b\n    c\n\n* d\n";
+    let files = [("mkdocs.yml", "site_name: a\n"), ("docs/a.md", page)];
+    assert_eq!(
+        format(&files, "docs/a.md"),
+        "- a [^1]\n\n  [^1]:\n    b\n    c\n\n- d\n"
+    );
+}
+
+#[test]
+fn text_on_the_line_below_a_footnote_name_stays_in_the_footnote() {
+    let page = "a[^2]\n\n[^2]:\n  The text\n\n- b\n";
+    assert_eq!(
+        format(
+            &[("mkdocs.yml", "site_name: a\n"), ("docs/a.md", page)],
+            "docs/a.md"
+        ),
+        "a[^2]\n\n[^2]:\nThe text\n\n- b\n"
+    );
+}
+
+#[test]
+fn text_below_a_line_that_starts_with_a_comment_stays_in_its_paragraph() {
+    let page = "a\n<!-- b -->, c\nd\n\n<!-- e -->\n\nf\n";
+    assert_eq!(
+        format(
+            &[
+                ("mkdocs.yml", "site_name: a\n"),
+                ("docs/a.md", &page.replace("-->\n\n", "-->\n"))
+            ],
+            "docs/a.md"
+        ),
+        page
+    );
+    assert_eq!(
+        format(&[("a.md", page)], "a.md"),
+        "a\n<!-- b -->, c\n\nd\n\n<!-- e -->\n\nf\n"
+    );
+}

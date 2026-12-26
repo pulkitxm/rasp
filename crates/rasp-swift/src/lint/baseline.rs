@@ -22,7 +22,7 @@ struct Known {
 
 impl Baseline {
     pub fn read(path: &Path) -> Result<Self, String> {
-        std::fs::read_to_string(path)
+        rasp_write::read_to_string(path)
             .map_err(|error| error.to_string())
             .and_then(|text| Self::parse(&text))
     }

@@ -200,11 +200,32 @@ check "RASP_NO_MODIFY_PATH=1 installs rasp" [ -x "$home/.rasp/bin/rasp" ]
 check "RASP_NO_MODIFY_PATH=1 changes no startup file" only_rasp_files "$home"
 check "RASP_NO_MODIFY_PATH=1 says so" grep -q "RASP_NO_MODIFY_PATH=1" "$home.out"
 
+home="$(new_home opt-out-in-words)"
+install_into "$home" "$shell" RASP_NO_MODIFY_PATH=True RASP_VERSION="${version#rasp }"
+check "RASP_NO_MODIFY_PATH=True changes no startup file" only_rasp_files "$home"
+check "RASP_VERSION without a v installs that release" [ -x "$home/.rasp/bin/rasp" ]
+
+for value in 0 false No off ""; do
+  home="$(new_home "opt-in-$value")"
+  install_into "$home" "$shell" RASP_NO_MODIFY_PATH="$value"
+  check "RASP_NO_MODIFY_PATH=$value changes the startup file" grep -q "^Added ~/.rasp/bin to PATH in" "$home.out"
+done
+
 home="$(new_home on-path)"
 mkdir -p "$home/.rasp/bin"
 TEST_PATH="$home/.rasp/bin" install_into "$home" "$shell"
 check "already on PATH: changes no startup file" only_rasp_files "$home"
 check "already on PATH: goes straight to the next step" [ "$(tail -n 2 "$home.out" | head -n 1)" = "Installed $version to ~/.rasp/bin/rasp" ]
+
+home="$(new_home no-tmpdir)"
+check "TMPDIR that is missing: the install still succeeds" install_into "$home" "$shell" TMPDIR="$work/none"
+
+home="$(new_home "line
+break")"
+install_into "$home" "$shell"
+file="$(startup_files "$home" "$shell" | head -n 2)"
+check "home with a line break: the startup file gets the line" [ "$(lines_matching "$file" "$(expected_line "$shell" "\$HOME/.rasp/bin")")" = 1 ]
+check "home with a line break: no file beside it" [ ! -e "$work/line" ]
 
 if [ "$(id -u)" != 0 ]; then
   home="$(new_home read-only)"

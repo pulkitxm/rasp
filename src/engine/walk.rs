@@ -30,11 +30,9 @@ pub(crate) fn is_virtualenv(dir: &Path) -> bool {
 }
 
 fn holds_site_packages(lib: &Path) -> bool {
-    std::fs::read_dir(lib).is_ok_and(|entries| {
-        entries
-            .flatten()
-            .any(|entry| entry.path().join("site-packages").is_dir())
-    })
+    rasp_write::own_folder(lib)
+        .iter()
+        .any(|entry| entry.path().join("site-packages").is_dir())
 }
 const RASPIGNORE: &str = ".raspignore";
 const DOT_IGNORE: &str = ".ignore";
@@ -166,7 +164,7 @@ impl Walk<'_> {
             } else {
                 Some(dir.join(name))
             };
-            file.filter(|file| file.exists())
+            file.filter(|file| file.is_file() || file.is_dir())
                 .map_or_else(Gitignore::empty, |file| matcher(dir, &file, &mut errors))
         });
         if by_kind.iter().all(Gitignore::is_empty) {
@@ -181,18 +179,21 @@ impl Walk<'_> {
     }
 }
 
+fn is_of_raspignore(error: &ignore::Error) -> bool {
+    match error {
+        ignore::Error::Partial(errors) => errors.iter().any(is_of_raspignore),
+        ignore::Error::WithPath { path, err } => !err.is_io() && path.ends_with(RASPIGNORE),
+        _ => false,
+    }
+}
+
 fn matcher(dir: &Path, file: &Path, errors: &mut Vec<ignore::Error>) -> Gitignore {
     let mut builder = GitignoreBuilder::new(dir);
     let added = rasp_write::once_a_file_is_free(|| match builder.add(file) {
         Some(error) if error.is_io() => error.into_io_error().map_or(Ok(None), Err),
         added => Ok(added),
     });
-    errors.extend(added.unwrap_or_else(|error| {
-        rasp_write::refusal(&error).map(|error| ignore::Error::WithPath {
-            path: file.to_path_buf(),
-            err: Box::new(ignore::Error::Io(error)),
-        })
-    }));
+    errors.extend(rasp_write::named(file, added).flatten());
     builder.build().unwrap_or_else(|error| {
         errors.push(error);
         Gitignore::empty()
@@ -222,7 +223,7 @@ fn exclude_file(dir: &Path) -> Result<Option<PathBuf>, ignore::Error> {
     };
     let own = dir.join(own);
     let common = own.join("commondir");
-    if !common.exists() {
+    if !common.is_file() {
         return Ok(None);
     }
     Ok(first_line(&common)?.map(|common| own.join(common).join("info/exclude")))
@@ -352,7 +353,12 @@ impl Inside<'_> {
             .into_iter()
             .any(has)
         {
-            self.walk.layer(dir, has, folder.layer.clone(), false).0
+            let (layer, errors) = self.walk.layer(dir, has, folder.layer.clone(), false);
+            let own = errors.iter().filter(|error| is_of_raspignore(error));
+            for error in own.filter(|_| !self.walk.is_quiet()) {
+                crate::skipped::walk_error(error);
+            }
+            layer
         } else {
             folder.layer.clone()
         };

@@ -488,6 +488,7 @@ pub(crate) fn keep_formatted(root: &Path, file: &str, before: &str, text: String
 }
 
 fn format_settings(root: &Path, file: &str, text: &str) -> Option<String> {
+    crate::project_code::refuse();
     let tree = std::sync::Arc::new(crate::config::Tree::new(root, None).ok()?);
     let resolver = crate::fmt::Resolver::new(root, tree, crate::fmt::Discovery::Auto, &[]).ok()?;
     crate::fmt::format_file(root, &resolver, &root.join(file), file, text, None)

@@ -131,6 +131,28 @@ fn an_answer_is_not_kept_when_a_file_was_away_for_a_moment() {
 }
 
 #[test]
+fn an_answer_is_not_kept_when_a_folder_above_had_rules_for_a_moment() {
+    let mut scene = Scene::new();
+    let above = scene.top.clone();
+    scene.top = above.join("project");
+    for name in [".git/index", "a.ts"] {
+        scene.write(name);
+    }
+    let server = scene.server();
+    let begun = version(&server);
+    server.state().world.as_mut().unwrap().listen_above();
+    std::fs::write(above.join(".gitignore"), "a.ts").unwrap();
+    std::fs::remove_file(above.join(".gitignore")).unwrap();
+    assert!(!server.keep(&scene.job(), Ok(scene.shadow(&["a.ts"])), begun));
+    assert!(!answered(&server));
+    server.state().world.as_mut().unwrap().listen_above();
+    let begun = version(&server);
+    std::fs::write(above.join("other"), "").unwrap();
+    assert!(server.keep(&scene.job(), Ok(scene.shadow(&["a.ts"])), begun));
+    assert!(answered(&server));
+}
+
+#[test]
 fn a_file_that_was_only_there_for_a_moment_does_not_end_the_answers() {
     let scene = Scene::new();
     let server = scene.server();

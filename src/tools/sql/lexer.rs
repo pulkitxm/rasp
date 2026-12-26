@@ -276,7 +276,8 @@ pub(super) fn chosen_separator(command: &str) -> Option<&str> {
 fn is_sqlplus_command(word: &str, rest: &str) -> bool {
     let next = rest.split_whitespace().next().unwrap_or("");
     let is = |name: &str| word.eq_ignore_ascii_case(name);
-    let before = |names: &[&str]| names.iter().any(|name| next.eq_ignore_ascii_case(name));
+    let keyword = next.split('(').next().unwrap_or("");
+    let before = |names: &[&str]| names.iter().any(|name| keyword.eq_ignore_ascii_case(name));
     let statement = (is("set") && before(&["transaction", "role", "constraint", "constraints"]))
         || (is("execute") && before(&["immediate"]))
         || (is("exit") && before(&["when"]));
@@ -471,6 +472,26 @@ fn goes_on_behind_a_string(rest: &str) -> bool {
             '\n', '\r', ',', ')', ';', ':', '|', '=', '+', '<', '>', '!', '[',
         ])
         || starts_with_a_word_behind_a_string(rest)
+}
+
+pub(super) fn has_a_quote_in_a_name(text: &str, syntax: Syntax) -> bool {
+    let doubled = doubled_quote(syntax.dialect);
+    let mut tokens = Lexer::new(text, syntax);
+    memchr::memmem::find(text.as_bytes(), doubled.as_bytes()).is_some()
+        && tokens.any(|token| {
+            let is_quote = |letter: char| doubled.starts_with(letter);
+            let name = token.text.strip_prefix(is_quote);
+            let name = name.and_then(|name| name.strip_suffix(is_quote));
+            token.kind == Kind::Quoted && name.is_some_and(|name| name.contains(doubled))
+        })
+}
+
+pub(super) const fn doubled_quote(dialect: DialectKind) -> &'static str {
+    if joins_operators(dialect) {
+        "\"\""
+    } else {
+        "``"
+    }
 }
 
 pub(super) fn has_only_whole_strings(text: &str, dialect: DialectKind) -> bool {
@@ -969,7 +990,8 @@ impl<'a> Lexer<'a> {
                         && self.depth == 0
                         && (first == b'@' || is_sqlplus_command(word, rest)))
             }
-            DialectKind::Exasol | DialectKind::Ansi => first == b'/' && self.line_is("/"),
+            DialectKind::Exasol => first == b'/' && self.line_is("/"),
+            DialectKind::Ansi => self.depth == 0 && first == b'/' && self.line_is("/"),
             _ => false,
         };
         if alone {
@@ -1351,7 +1373,7 @@ impl<'a> Lexer<'a> {
         let end = self.comment_end(at);
         let code = match self.byte(at + 2) {
             b'!' => self.syntax.mysql() || self.syntax.ansi(),
-            b'M' => self.syntax.mysql() && self.byte(at + 3) == b'!',
+            b'M' => (self.syntax.mysql() || self.syntax.ansi()) && self.byte(at + 3) == b'!',
             b'+' => true,
             _ => false,
         };

@@ -48,6 +48,28 @@ fn decode(uri: &str) -> String {
         .into_owned()
 }
 
+fn finding(d: &Value) -> Finding {
+    Finding {
+        path: d["path"].as_str().unwrap().to_owned(),
+        line: d["line"].as_u64().unwrap(),
+        error: d["severity"] == "error",
+        rule: d["rule"].as_str().unwrap().to_owned(),
+    }
+}
+
+#[track_caller]
+pub(crate) fn json_lines(run: &Run) -> Vec<Finding> {
+    let read = |line: &str| -> Value {
+        serde_json::from_str(line).unwrap_or_else(|error| panic!("{error} in {run}"))
+    };
+    sorted(
+        run.stdout
+            .lines()
+            .map(|line| finding(&read(line)))
+            .collect(),
+    )
+}
+
 #[track_caller]
 pub(crate) fn json(run: &Run) -> Vec<Finding> {
     let value = run.json();
@@ -55,12 +77,7 @@ pub(crate) fn json(run: &Run) -> Vec<Finding> {
         .as_array()
         .unwrap_or_else(|| panic!("no diagnostics in {run}"))
         .iter()
-        .map(|d| Finding {
-            path: d["path"].as_str().unwrap().to_owned(),
-            line: d["line"].as_u64().unwrap(),
-            error: d["severity"] == "error",
-            rule: d["rule"].as_str().unwrap().to_owned(),
-        })
+        .map(finding)
         .collect();
     let errors = found.iter().filter(|finding| finding.error).count();
     assert_eq!(value["summary"]["errors"], errors, "{run}");

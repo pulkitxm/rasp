@@ -982,7 +982,7 @@ fn universal_newlines(text: &str) -> String {
 }
 
 fn is_test_file(path: &Path) -> bool {
-    let text = path.to_string_lossy();
+    let text = separators(&path.to_string_lossy());
     ["*/test/*", "*/tests/*", "*/test*.py", "*[-_]test.py"]
         .iter()
         .filter_map(|p| fnmatch(p, false))
@@ -1037,7 +1037,7 @@ fn walked(paths: &[PathBuf], only: Option<&Path>) -> impl Iterator<Item = PathBu
     paths.iter().flat_map(move |path| {
         let start = path.clone();
         let only = only.map(Path::to_path_buf);
-        ignore::WalkBuilder::new(path)
+        rasp_grep::ignore::WalkBuilder::new(path)
             .standard_filters(false)
             .parents(true)
             .git_ignore(by_git)
@@ -1055,30 +1055,23 @@ fn walked(paths: &[PathBuf], only: Option<&Path>) -> impl Iterator<Item = PathBu
             .add_custom_ignore_filename(".raspignore")
             .build()
             .flatten()
-            .map(ignore::DirEntry::into_path)
+            .map(rasp_grep::ignore::DirEntry::into_path)
     })
 }
 
-fn or_named(
-    entry: Result<ignore::DirEntry, ignore::Error>,
-    paths: &[PathBuf],
-) -> Option<ignore::DirEntry> {
-    entry
-        .map_err(|error| {
-            let mut inner = &error;
-            while let ignore::Error::WithDepth { err, .. } = inner {
-                inner = err;
-            }
-            if let ignore::Error::WithPath { path, .. } = inner
-                && walked(paths, Some(path)).any(|walked| walked == *path)
-            {
-                crate::skipped::walk_error(&error);
-            }
-        })
-        .ok()
+fn name(error: rasp_grep::ignore::Error, paths: &[PathBuf]) {
+    let mut inner = &error;
+    while let rasp_grep::ignore::Error::WithDepth { err, .. } = inner {
+        inner = err;
+    }
+    if let rasp_grep::ignore::Error::WithPath { path, .. } = inner
+        && walked(paths, Some(path)).any(|walked| walked == *path)
+    {
+        crate::skipped::walk_error(&crate::skipped::of_our_walk(error));
+    }
 }
 
-fn holds_installed_packages(entry: &ignore::DirEntry) -> bool {
+fn holds_installed_packages(entry: &rasp_grep::ignore::DirEntry) -> bool {
     entry.file_type().is_some_and(|kind| kind.is_dir())
         && (entry.file_name() == "node_modules" || crate::engine::is_virtualenv(entry.path()))
 }
@@ -1089,14 +1082,18 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
         if path.is_file() {
             out.push(path.clone());
         } else if path.is_dir() {
-            let walker = ignore::WalkBuilder::new(path)
+            let mut walk = rasp_grep::ignore::WalkBuilder::new(path);
+            let (entries, errors) = walk
                 .standard_filters(false)
                 .filter_entry(|entry| entry.depth() == 0 || !holds_installed_packages(entry))
-                .build();
-            let mut found: Vec<PathBuf> = walker
-                .filter_map(|entry| or_named(entry, paths))
+                .found();
+            for error in errors {
+                name(error, paths);
+            }
+            let mut found: Vec<PathBuf> = entries
+                .into_iter()
                 .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
-                .map(ignore::DirEntry::into_path)
+                .map(rasp_grep::ignore::DirEntry::into_path)
                 .filter(|p| p.extension().is_some_and(|e| e == "py"))
                 .collect();
             found.sort();
@@ -1191,6 +1188,20 @@ fn exclusions(patterns: &[String]) -> Vec<Regex> {
         .collect()
 }
 
+fn targets_of(root: &Path, options: &PythonOptions, configured: &[String]) -> Vec<PathBuf> {
+    let mut targets = options.paths.clone();
+    let only_base = targets.len() == 1 && targets.first().is_some_and(|p| p == root);
+    if only_base && !configured.is_empty() {
+        targets = configured.iter().map(|p| root.join(p)).collect();
+        let gone = configured.iter().zip(&targets);
+        for (name, _) in gone.filter(|(_, target)| !target.exists()) {
+            let reason = format!("`paths` in [tool.vulture] names {name}, which does not exist");
+            crate::skipped::unchecked(&root.join("pyproject.toml"), &reason);
+        }
+    }
+    targets
+}
+
 pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<Finding> {
     let config = vulture_config_of(root, cwd);
     let pick = |cli: &[String], file: Vec<String>| if cli.is_empty() { file } else { cli.to_vec() };
@@ -1208,11 +1219,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
     } else {
         config.min_confidence.unwrap_or(0)
     };
-    let mut targets = options.paths.clone();
-    let only_base = targets.len() == 1 && targets.first().is_some_and(|p| p == root);
-    if only_base && !config.paths.is_empty() {
-        targets = config.paths.iter().map(|p| root.join(p)).collect();
-    }
+    let targets = targets_of(root, options, &config.paths);
     let files = collect(&targets, &exclude);
     let left_out = LeftOut::new(&targets, &files);
     let is_elsewhere = |path: &Path| options.elsewhere.iter().any(|dir| path.starts_with(dir));
@@ -1371,6 +1378,15 @@ mod tests {
         ));
         let messages: Vec<&str> = found.iter().map(|f| f.0.as_str()).collect();
         assert_eq!(messages, ["unused import 'unused'"]);
+    }
+
+    #[test]
+    fn a_folder_of_tests_is_known_by_the_separators_of_every_system() {
+        let file = |names: [&str; 3]| is_test_file(&names.iter().collect::<PathBuf>());
+        assert!(file(["shop", "tests", "prices.py"]));
+        assert!(file(["shop", "src", "test_prices.py"]));
+        assert!(file(["shop", "src", "prices_test.py"]));
+        assert!(!file(["shop", "src", "prices.py"]));
     }
 
     #[test]

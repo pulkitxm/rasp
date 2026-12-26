@@ -7,7 +7,7 @@ use regex::{Captures, Regex};
 use super::build_blocks::{
     Block, blocks_where, java_part_of_pom, java_part_of_script, without_strings,
 };
-use super::build_scripts::{applied_by, text_of, with_plugin_ids, with_properties};
+use super::build_scripts::{applied_by, with_plugin_ids, with_properties};
 use super::java::{Imports, Steps, Style};
 use super::plugin_pom::published_parent;
 use super::spotless::{Fence, Settings, in_extension, in_pom, listed, matches_below, matters};
@@ -74,6 +74,7 @@ struct Build {
     ktfmt: Option<PathBuf>,
     ktlint: BTreeMap<PathBuf, BTreeSet<String>>,
     unread_parent: Option<(PathBuf, String)>,
+    unread_script: Option<PathBuf>,
 }
 
 #[derive(Debug, Default)]
@@ -326,8 +327,9 @@ fn is_plugin_source(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ["groovy", "java", "kt"].iter().any(|own| ext == *own))
         && path.components().any(|part| part.as_os_str() == "main")
-        && text_of(path)
-            .is_ok_and(|text| text.contains("SpotlessExtension") || text.contains("ktfmt.cli.Main"))
+        && rasp_write::own_text(path).is_some_and(|text| {
+            text.contains("SpotlessExtension") || text.contains("ktfmt.cli.Main")
+        })
 }
 
 fn is_script(path: &Path) -> bool {
@@ -339,21 +341,21 @@ fn is_script(path: &Path) -> bool {
 }
 
 fn scripts_below(dir: &Path) -> Vec<PathBuf> {
-    ignore::WalkBuilder::new(dir)
+    let mut walk = rasp_grep::ignore::WalkBuilder::new(dir);
+    _ = walk
         .filter_entry(|entry| entry.file_name() != "build")
-        .sort_by_file_path(Path::cmp)
-        .build()
-        .filter_map(Result::ok)
-        .map(ignore::DirEntry::into_path)
+        .sort_by_file_name(Ord::cmp);
+    walk.own()
+        .into_iter()
+        .map(rasp_grep::ignore::DirEntry::into_path)
         .filter(|path| path.is_file() && (is_script(path) || is_plugin_source(path)))
         .collect()
 }
 
 fn scripts_in(dir: &Path) -> Vec<PathBuf> {
-    let mut scripts: Vec<PathBuf> = rasp_write::once_a_file_is_free(|| std::fs::read_dir(dir))
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| Some(entry.ok()?.path()))
+    let mut scripts: Vec<PathBuf> = rasp_write::own_folder(dir)
+        .iter()
+        .map(std::fs::DirEntry::path)
         .filter(|path| is_script(path) && path.is_file())
         .collect();
     scripts.sort();
@@ -364,7 +366,7 @@ fn convention_scripts(dir: &Path) -> Vec<PathBuf> {
     let mut names: BTreeSet<String> = ["gradle", "buildSrc"].map(str::to_owned).into();
     for settings in ["settings.gradle", "settings.gradle.kts"] {
         let path = dir.join(settings);
-        let text = text_of(&path).unwrap_or_default();
+        let text = rasp_write::own_text(&path).unwrap_or_default();
         names.extend(
             INCLUDED_BUILD
                 .captures_iter(&without_comments(&path, &text))
@@ -392,7 +394,7 @@ fn shared_scripts(dir: &Path) -> Vec<PathBuf> {
         .collect();
     let mut scripts = convention_scripts(dir);
     for script in &own {
-        let text = text_of(script).unwrap_or_default();
+        let text = rasp_write::own_text(script).unwrap_or_default();
         for applied in applied_by(dir, &text) {
             if !scripts.contains(&applied) && !own.contains(&applied) && !real.contains(&applied) {
                 scripts.push(applied);
@@ -588,6 +590,7 @@ struct Scripts {
     gradle_files: Vec<Change>,
     ktfmt: Option<PathBuf>,
     ktlint: BTreeMap<PathBuf, BTreeSet<String>>,
+    unread_script: Option<PathBuf>,
 }
 
 impl Change {
@@ -638,18 +641,15 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
     let mut gradle_files = Vec::new();
     let mut found: Vec<Vec<Change>> = Vec::new();
     let mut chosen = 0;
+    let mut unread_script = None;
     for path in scripts {
-        let text = match text_of(&path) {
-            Ok(text) => without_comments(&path, &text),
-            Err(error) => {
-                note(&path, |build| {
-                    format!(
-                        "could not read {build}, so what it sets up for a formatter does not count: {error}"
-                    )
-                });
-                continue;
+        let Some(text) = rasp_write::own_text(&path) else {
+            if path.exists() {
+                unread_script = Some(path);
             }
+            continue;
         };
+        let text = without_comments(&path, &text);
         let is_pom = is_pom(&path);
         let text = if is_pom {
             with_properties(&text)
@@ -710,6 +710,7 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
         gradle_files,
         ktfmt,
         ktlint,
+        unread_script,
     }
 }
 
@@ -718,7 +719,7 @@ fn is_applied_by(dir: &Path, script: &Path) -> bool {
         return false;
     };
     scripts_in(dir).iter().any(|path| {
-        let text = text_of(path).unwrap_or_default();
+        let text = rasp_write::own_text(path).unwrap_or_default();
         let text = super::build_blocks::without_comments(&text);
         let (_, outside) = blocks_where(&text, |header| SHARED.is_match(header));
         outside
@@ -730,7 +731,7 @@ fn is_applied_by(dir: &Path, script: &Path) -> bool {
 fn parent_poms(dir: &Path) -> Vec<PathBuf> {
     let mut poms = Vec::new();
     let mut pom = dir.join("pom.xml");
-    while let Some(parent) = text_of(&pom).ok().and_then(|text| {
+    while let Some(parent) = rasp_write::own_text(&pom).and_then(|text| {
         let found = RELATIVE_PATH
             .captures(&without_comments(&pom, &text))?
             .get(1)?
@@ -843,7 +844,8 @@ impl Lane {
 
 fn by_prettier(dir: &Path) -> Option<Change> {
     let mut setups = PRETTIER_SETUPS.iter().map(|name| dir.join(name));
-    let build = setups.find(|path| text_of(path).is_ok_and(|text| text.contains(PRETTIER_JAVA)))?;
+    let build = setups
+        .find(|path| rasp_write::own_text(path).is_some_and(|text| text.contains(PRETTIER_JAVA)))?;
     Some(Change {
         formatter: Some(Java::Other(PRETTIER_JAVA)),
         settings: Settings::default(),
@@ -875,13 +877,15 @@ fn together(changes: Vec<Change>) -> Vec<Change> {
 
 fn ktfmt_of_kempt(dir: &Path) -> Option<PathBuf> {
     let path = dir.join(".kempt.toml");
-    let config: toml::Table = toml::from_str(&text_of(&path).ok()?).ok()?;
+    let config: toml::Table = toml::from_str(&rasp_write::own_text(&path)?).ok()?;
     config.contains_key(KTFMT).then_some(path)
 }
 
 fn build_below(known: &mut Build, dir: &Path) {
     known.ktfmt = ktfmt_of_kempt(dir).or_else(|| known.ktfmt.take());
-    let is_anchored = ANCHORS.iter().any(|name| dir.join(name).is_file());
+    let is_anchored = ANCHORS
+        .iter()
+        .any(|name| rasp_write::is_there(&dir.join(name)));
     let projects = Arc::clone(&known.projects);
     let mut lanes = [
         &mut known.java,
@@ -900,7 +904,11 @@ fn build_below(known: &mut Build, dir: &Path) {
     if !is_anchored {
         return;
     }
-    if known.root.is_none() || SETTINGS.iter().any(|name| dir.join(name).is_file()) {
+    if known.root.is_none()
+        || SETTINGS
+            .iter()
+            .any(|name| rasp_write::is_there(&dir.join(name)))
+    {
         known.root = Some(dir.to_path_buf());
     }
     let projects = included_projects(dir);
@@ -928,6 +936,7 @@ fn build_below(known: &mut Build, dir: &Path) {
     let mut found = Scripts::default();
     for scripts in all {
         known.ktfmt = scripts.ktfmt.or_else(|| known.ktfmt.take());
+        known.unread_script = scripts.unread_script.or_else(|| known.unread_script.take());
         known.ktlint.extend(scripts.ktlint);
         found.java.extend(scripts.java);
         found.kotlin.extend(scripts.kotlin);
@@ -946,8 +955,9 @@ fn build_below(known: &mut Build, dir: &Path) {
     }
 }
 
+static BUILDS: LazyLock<Mutex<HashMap<PathBuf, Arc<Build>>>> = LazyLock::new(Mutex::default);
+
 fn build_of(dir: &Path) -> Arc<Build> {
-    static BUILDS: LazyLock<Mutex<HashMap<PathBuf, Arc<Build>>>> = LazyLock::new(Mutex::default);
     let mut builds = BUILDS.lock().unwrap_or_else(PoisonError::into_inner);
     let mut below = Vec::new();
     let mut known = Arc::new(Build::default());
@@ -966,6 +976,18 @@ fn build_of(dir: &Path) -> Arc<Build> {
         drop(builds.insert(dir.to_path_buf(), Arc::clone(&known)));
     }
     known
+}
+
+pub(crate) fn forget_builds() {
+    let mut builds = BUILDS.lock().unwrap_or_else(PoisonError::into_inner);
+    builds.clear();
+}
+
+pub(super) fn unread_config(path: &Path) -> LeftAlone {
+    LeftAlone::new(format!(
+        "{} cannot be read, and it may say how to format this file",
+        crate::slash::path(dunce::simplified(path))
+    ))
 }
 
 static NOTES: LazyLock<Mutex<BTreeMap<String, BTreeSet<String>>>> = LazyLock::new(Mutex::default);
@@ -1027,6 +1049,9 @@ pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<S
     let own = build.java.own.as_ref();
     if !configured && own.is_none_or(|java| java.formatter.is_none()) {
         build.note_unread_parent("set `style` in `[fmt.java]` to choose");
+    }
+    if !configured && own.is_none_or(|java| java.formatter.is_none()) {
+        build.is_known()?;
     }
     let Some(setup) = own.cloned() else {
         return Ok(Steps::default());
@@ -1183,7 +1208,7 @@ pub(super) fn modules(root: &Path) -> Modules {
         )
     });
     let is_unclear = |name: &&str| {
-        text_of(&root.join(name)).is_ok_and(|text| {
+        rasp_write::own_text(&root.join(name)).is_some_and(|text| {
             let text = super::build_blocks::without_comments(&text);
             let rest = INCLUDED_PROJECTS.replace_all(&text, |found: &Captures<'_>| {
                 let names = found.get(0).map_or("", |names| names.as_str());
@@ -1207,7 +1232,7 @@ pub(super) fn modules(root: &Path) -> Modules {
 fn included_projects(root: &Path) -> Projects {
     let mut projects = Projects::default();
     for name in SETTINGS {
-        let Ok(text) = text_of(&root.join(name)) else {
+        let Some(text) = rasp_write::own_text(&root.join(name)) else {
             continue;
         };
         let text = super::build_blocks::without_comments(&text);
@@ -1267,7 +1292,7 @@ pub(super) fn unread_by_ktlint(root: &Path, dirs: &BTreeSet<&Path>) -> Vec<Strin
 
 fn sets_up_ktlint(dir: &Path) -> bool {
     dir.ancestors().any(|dir| {
-        rasp_write::read_to_string(&dir.join(".editorconfig")).is_ok_and(|text| {
+        rasp_write::own_text(&dir.join(".editorconfig")).is_some_and(|text| {
             text.lines()
                 .any(|line| line.trim_start().starts_with("ktlint"))
         })
@@ -1275,6 +1300,12 @@ fn sets_up_ktlint(dir: &Path) -> bool {
 }
 
 impl Build {
+    fn is_known(&self) -> Result<(), LeftAlone> {
+        self.unread_script
+            .as_deref()
+            .map_or(Ok(()), |script| Err(unread_config(script)))
+    }
+
     fn note_unread_parent(&self, way_out: &str) {
         let Some((pom, parent)) = &self.unread_parent else {
             return;
@@ -1311,7 +1342,7 @@ impl Build {
 }
 
 fn sets_code_style(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join(".editorconfig")).is_ok_and(|text| {
+    rasp_write::own_text(&dir.join(".editorconfig")).is_some_and(|text| {
         text.lines()
             .map(str::trim_start)
             .skip_while(|line| !line.starts_with('['))
@@ -1375,7 +1406,7 @@ pub(crate) fn kotlin_by_ktlint(path: &Path) -> Result<(), LeftAlone> {
         if !sets_up_ktlint(&dir) {
             build.note_unread_parent("set `ktlint_code_style` in .editorconfig to choose");
         }
-        return Ok(());
+        return build.is_known();
     };
     setup.covers(path, build.project.as_deref())?;
     match setup.unread_overrides() {
@@ -1411,5 +1442,28 @@ mod tests {
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(super::scripts_in(&link).len(), 2);
         assert_eq!(super::shared_scripts(&link).len(), 0);
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+
+    #[test]
+    fn a_file_is_left_alone_when_its_build_cannot_be_read() {
+        for (build, source) in [("pom.xml", "A.java"), ("build.gradle.kts", "A.kt")] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+            let build = dir.path().join(build);
+            std::fs::write(&build, "").unwrap();
+            std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0o000)).unwrap();
+            if std::fs::File::open(&build).is_ok() {
+                return;
+            }
+            let source = dir.path().join(source);
+            let left = if source.extension().is_some_and(|ext| ext == "kt") {
+                super::kotlin_by_ktlint(&source)
+            } else {
+                super::java_steps(&source, false, false).map(|_| ())
+            };
+            let reason = left.unwrap_err().to_string();
+            assert!(reason.contains("cannot be read"), "{reason}");
+        }
     }
 }

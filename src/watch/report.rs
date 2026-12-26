@@ -5,7 +5,7 @@ use anyhow::Result;
 
 use super::findings::{Changes, Failure, Findings};
 use crate::diagnostic::{Diagnostic, Severity};
-use crate::style::{Style, duration, plural, thousands};
+use crate::style::{Style, duration, plural, reads_codes, thousands};
 
 const MOST_CHANGED: usize = 20;
 const MOST_REMAINING: usize = 10;
@@ -28,19 +28,26 @@ pub(super) struct Summary {
     pub(super) took: Duration,
 }
 
+fn print(text: &[u8]) -> Result<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    let mut out = std::io::stdout().lock();
+    out.write_all(text)?;
+    out.flush()?;
+    Ok(())
+}
+
 impl Screen {
     pub(super) fn new() -> Self {
         Self {
             style: Style::stdout(),
-            clears: std::io::stdout().is_terminal(),
+            clears: std::io::stdout().is_terminal() && reads_codes(),
         }
     }
 
     pub(super) fn say(self, text: &str) -> Result<()> {
-        let mut out = std::io::stdout().lock();
-        writeln!(out, "{}", self.style.dim(text))?;
-        out.flush()?;
-        Ok(())
+        print(format!("{}\n", self.style.dim(text)).as_bytes())
     }
 
     pub(super) fn show(self, summary: &Summary, findings: &Findings) -> Result<String> {
@@ -49,9 +56,7 @@ impl Screen {
             write!(text, "{CLEAR}")?;
         }
         summarize(&mut text, summary, findings, self.clears, self.style)?;
-        let mut out = std::io::stdout().lock();
-        out.write_all(&text)?;
-        out.flush()?;
+        print(&text)?;
         let text = String::from_utf8_lossy(&text);
         Ok(text.lines().last().unwrap_or_default().to_owned())
     }
