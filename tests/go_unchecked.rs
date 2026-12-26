@@ -118,6 +118,7 @@ fn empty() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
 
+const HOWEVER_OLD_THE_FILES_ARE: &str = "goindex=0";
 const VERSIONED: &str = "module example.com/app\n\ngo 1.21\n\nrequire example.com/missing v1.0.0\n";
 const PRINTF: &str = "import \"fmt\"\n\nfunc F() {\n\tfmt.Printf(\"%d\\n\", \"x\")\n}\n";
 const MISSING: &str = "import _ \"example.com/missing\"\n\nfunc G(x int) {\n\tx = x\n\tfmt.Printf(\"%d\\n\", \"x\")\n}\n";
@@ -741,7 +742,10 @@ fn a_file_that_is_not_built_here_and_cannot_be_read_is_named() {
     let project = go_project(&left_out_files()[..2]);
     let text = b"package app\n\n// \xff\n";
     std::fs::write(project.root().join("l_plan9.go"), text).unwrap();
-    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let env: [(&str, &Path); 2] = [
+        ("RASP_GO", &go),
+        ("GODEBUG", Path::new(HOWEVER_OLD_THE_FILES_ARE)),
+    ];
     let report = project.lint(&env);
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     assert_eq!(
@@ -1101,6 +1105,159 @@ fn a_folder_that_go_refuses_is_not_taken_for_another_of_that_name() {
     assert_eq!(report.code, Some(2));
 }
 
+#[test]
+fn a_finding_in_a_folder_that_rasp_leaves_out_is_told_only_when_asked_for() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let source = format!("package dep\n\n{PRINTF}");
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a/a.go", &source),
+        ("third_party/dep/dep.go", &source),
+        (
+            "third_party/bad/bad.go",
+            "package bad\n\nvar B int = \"\"\n",
+        ),
+    ]);
+    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let bad = "third_party/bad/bad.go:3 govet/compile";
+    let report = project.lint(&env);
+    assert_eq!(report.rules, ["a/a.go:6 govet/printf", bad]);
+    let report = project.lint_paths(&["third_party/dep"], &env);
+    let dep = "third_party/dep/dep.go:6 govet/printf";
+    assert_eq!(report.rules, ["a/a.go:6 govet/printf", bad, dep]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_go_named_from_the_current_folder_runs_in_every_module() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let project = Project::new(&[
+        ("below/go.mod", "module example.com/below\n\ngo 1.21\n"),
+        ("below/a.go", &format!("package below\n\n{PRINTF}")),
+    ]);
+    std::fs::create_dir_all(project.root().join("tools")).unwrap();
+    let script = format!("#!/bin/sh\nexec '{}' \"$@\"\n", go.display());
+    let own = project.root().join("tools/go");
+    std::fs::write(&own, script).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&own, mode).unwrap();
+    let report = project.lint(&[("RASP_GO", Path::new("tools/go"))]);
+    assert_eq!(
+        report.rules,
+        ["below/a.go:6 govet/printf"],
+        "{:?}",
+        report.failed
+    );
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+}
+
+#[test]
+fn a_module_without_packages_is_still_checked_for_tidiness() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let cache = empty();
+    let env: [(&str, &Path); 2] = [("RASP_GO", &go), ("GOMODCACHE", cache.path())];
+    let tidy = "module example.com/tools\n\ngo 1.21\n";
+    let project = Project::new(&[("tools/go.mod", tidy)]);
+    let report = project.lint(&env);
+    assert!(report.rules.is_empty(), "{:?}", report.rules);
+    assert_eq!(report.code, Some(0), "{}", report.stderr);
+    let stale = "example.com/gone v1.0.0 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n";
+    std::fs::write(project.root().join("tools/go.sum"), stale).unwrap();
+    let report = project.lint(&env);
+    assert_eq!(report.rules, ["tools/go.mod:1 gomod/tidy"]);
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_go_whose_list_knows_no_fields_still_tells_which_files_are_built() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(real) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let tools = empty();
+    let go = tools.path().join("go");
+    let script = format!(
+        r#"#!/bin/sh
+for arg; do case "$arg" in -json=*)
+  echo "invalid boolean value \"${{arg#-json=}}\" for -json: parse error" >&2
+  exit 2;;
+esac; done
+exec '{}' "$@"
+"#,
+        real.display()
+    );
+    std::fs::write(&go, script).unwrap();
+    std::fs::set_permissions(&go, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a.go", "package app\n"),
+        ("a_plan9.go", "package app\n\nfunc F(x int) {\n\tx = x\n}\n"),
+        ("b/b.go", "package b\n\nvar B int = \"\"\n"),
+        ("c/c.go", "package c\n\nimport _ \"example.com/app/b\"\n"),
+    ]);
+    let report = project.lint(&[("RASP_GO", &go)]);
+    assert_eq!(
+        report.rules,
+        ["a_plan9.go:4 govet/assign", "b/b.go:3 govet/compile"],
+        "{}",
+        report.stderr
+    );
+    assert_eq!(
+        report.skipped,
+        [
+            "a_plan9.go: left out of the Go build here",
+            "c/c.go: not reached, because a package it imports does not compile"
+        ],
+        "{}",
+        report.stderr
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_newer_go_that_was_downloaded_before_is_used() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let tools = empty();
+    let go = tools.path().join("go");
+    let script = r#"#!/bin/sh
+if [ "$GOTOOLCHAIN" = local ]; then
+  echo 'go: go.mod requires go >= 1.99.1 (running go 1.24.13; GOTOOLCHAIN=local)' >&2
+  exit 1
+fi
+case "$1" in
+version) echo "go version $FOUND linux/amd64" ;;
+vet) printf '{"example.com/app": {"printf": [{"posn": "%s/a.go:3:2", "message": "a call"}]}}\n' "$PWD" ;;
+list) printf '{"Dir": "%s", "GoFiles": ["a.go"]}\n' "$PWD" ;;
+esac
+"#;
+    std::fs::write(&go, script).unwrap();
+    std::fs::set_permissions(&go, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = Project::new(&[
+        ("go.mod", "module example.com/app\n\ngo 1.99.1\n"),
+        ("a.go", "package app\n\nfunc f() {}\n"),
+    ]);
+    let lint = |found: &str| project.lint(&[("RASP_GO", &go), ("FOUND", Path::new(found))]);
+    let report = lint("go1.99.1");
+    assert_eq!(report.rules, ["a.go:3 govet/printf"], "{}", report.stderr);
+    assert_eq!(report.code, Some(1), "{}", report.stderr);
+    let report = lint("go1.24.13");
+    assert_eq!(report.code, Some(2), "{}", report.stderr);
+    assert!(
+        report.stderr.contains("needs a newer Go than the one here"),
+        "{}",
+        report.stderr
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn no_go_command_may_use_the_network() {
@@ -1112,7 +1269,7 @@ fn no_go_command_may_use_the_network() {
     let tools = empty();
     let (log, asked) = (tools.path().join("log"), tools.path().join("go"));
     let script = format!(
-        "#!/bin/sh\necho \"$1 $GOPROXY $GONOPROXY $GOTOOLCHAIN\" >> '{}'\nexec '{}' \"$@\"\n",
+        "#!/bin/sh\necho \"$1 $GOPROXY $GONOPROXY $GONOSUMDB $GOTOOLCHAIN\" >> '{}'\nexec '{}' \"$@\"\n",
         log.display(),
         go.display(),
     );
@@ -1133,10 +1290,11 @@ fn no_go_command_may_use_the_network() {
     assert_eq!(
         calls,
         [
-            "env off none local",
-            "list off none local",
-            "mod off none local",
-            "vet off none local"
+            "env off none * local",
+            "list off none * local",
+            "mod off none * local",
+            "version off none * auto",
+            "vet off none * local"
         ]
         .into()
     );
@@ -1214,7 +1372,10 @@ fn a_left_out_go_file_stays_named_when_its_comment_is_fixed() {
             "//go:build ignore\n\npackage {{.Name}}\n\nfunc F() {}\n",
         ),
     ]);
-    let env: [(&str, &Path); 1] = [("RASP_GO", &go)];
+    let env: [(&str, &Path); 2] = [
+        ("RASP_GO", &go),
+        ("GODEBUG", Path::new(HOWEVER_OLD_THE_FILES_ARE)),
+    ];
     let named = ["b.go", "text.go"].map(|file| format!("{file}: left out of the Go build here"));
     let report = project.lint(&env);
     assert_eq!(report.rules, ["b.go:5 govet/buildtag"]);

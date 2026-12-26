@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result, bail};
@@ -15,13 +16,18 @@ pub(super) struct Module<'a> {
     pub(super) dir: &'a Path,
     pub(super) online: bool,
     pub(super) outside_workspace: AtomicBool,
+    has_newer_go: OnceLock<bool>,
 }
 
 pub(super) fn stay_offline(command: &mut Command) {
     _ = command
         .env("GOPROXY", "off")
         .env("GONOPROXY", "none")
-        .env("GOTOOLCHAIN", "local");
+        .env("GONOSUMDB", "*");
+}
+
+pub(super) fn stay_with_this_go(command: &mut Command) {
+    _ = command.env("GOTOOLCHAIN", "local");
 }
 
 impl<'a> Module<'a> {
@@ -31,6 +37,7 @@ impl<'a> Module<'a> {
             dir,
             online,
             outside_workspace: AtomicBool::new(false),
+            has_newer_go: OnceLock::new(),
         }
     }
 
@@ -43,15 +50,58 @@ impl<'a> Module<'a> {
             crate::child::whole_project(self.command(args).envs(settings.iter().copied()))
                 .with_context(|| self.lost())
         };
-        let output = run()?;
+        let mut output = run()?;
         if vet_output::is_outside_workspace(&String::from_utf8_lossy(&output.stderr)) {
             self.outside_workspace.store(true, Ordering::Relaxed);
+            output = run()?;
+        }
+        if !self.online
+            && let Some(version) = vet_output::too_old_go(&String::from_utf8_lossy(&output.stderr))
+            && *self
+                .has_newer_go
+                .get_or_init(|| self.has_downloaded(version))
+        {
             return run();
         }
         Ok(output)
     }
 
+    pub(super) fn list(
+        &self,
+        settings: &[(&str, &str)],
+        flags: &[&str],
+        fields: &str,
+    ) -> Result<Output> {
+        let list = |json: &str| {
+            let args = [&["list", "-e"], flags, &[json, "./..."]].concat();
+            self.run_with(settings, &args)
+        };
+        let output = list(&format!("-json={fields}"))?;
+        if vet_output::knows_no_fields(&String::from_utf8_lossy(&output.stderr)) {
+            return list("-json");
+        }
+        Ok(output)
+    }
+
+    fn has_downloaded(&self, running: &str) -> bool {
+        let mut command = self.any_go(&["version"]);
+        crate::child::whole_project(&mut command).is_ok_and(|output| {
+            let said = String::from_utf8_lossy(&output.stdout);
+            let version = said.split_whitespace().nth(2);
+            output.status.success()
+                && version.is_some_and(|version| version != format!("go{running}"))
+        })
+    }
+
     fn command(&self, args: &[&str]) -> Command {
+        let mut command = self.any_go(args);
+        if !self.online && self.has_newer_go.get() != Some(&true) {
+            stay_with_this_go(&mut command);
+        }
+        command
+    }
+
+    fn any_go(&self, args: &[&str]) -> Command {
         let mut command = Command::new(self.go);
         _ = command
             .args(args)
@@ -370,14 +420,10 @@ pub(super) fn built_files(module: &Module<'_>) -> Option<HashSet<PathBuf>> {
 
 fn listed_files(module: &Module<'_>, settings: &[(&str, &str)]) -> Option<HashSet<PathBuf>> {
     let output = module
-        .run_with(
+        .list(
             settings,
-            &[
-                "list",
-                "-e",
-                "-json=Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
-                "./...",
-            ],
+            &[],
+            "Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles",
         )
         .ok()?;
     let mut built = HashSet::new();
