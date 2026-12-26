@@ -204,6 +204,21 @@ class JudgeTest(unittest.TestCase):
             verdict = gate.judge([result("a/b", row)], known, ["a/b"])
             self.assertEqual(len(verdict["new"]), news)
 
+    def test_a_known_exit_code_covers_only_the_files_that_it_names(self):
+        failure = {"class": "error exit", "command": "deadcode"}
+        entry = {**failure, "repo": "a/a", "files": ["old/*.py"], "issue": 7}
+        said = ["old/a.py: no Python 3", "new.py: no Python 3", "rasp: boom"]
+        command = {"classes": ["error exit"], "reasons": said}
+        swept = {"stability": {"commands": {"deadcode": command}}}
+        found = {
+            **failure,
+            "detail": gate.detail(swept, failure),
+            **gate.messages(swept, failure),
+        }
+        verdict = gate.judge([result("a/a", found)], [entry], ["a/a"])
+        self.assertEqual([row["messages"] for row in verdict["new"]], [said[1:]])
+        self.assertEqual([row["messages"] for row in verdict["known"]], [said[:1]])
+
     def test_a_known_failure_with_a_count_covers_no_more_findings_than_that(self):
         entry = {
             "repo": "a/a",

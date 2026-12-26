@@ -373,15 +373,20 @@ def detail(result, failure):
         )[:300]
     if failure["class"] == "orphan":
         return ", ".join(command["orphans"][:3])
+    if failure["class"] in ("exit 1", "error exit") and command.get("reasons"):
+        return "; ".join(command["reasons"])[:300]
     if failure["class"] in ("high memory", "memory limit") and "heaviest" in command:
         return "{mb} MB in {command}".format(**command["heaviest"])[:300]
     return command.get("stderr_tail", "")[-300:]
 
 
 def messages(result, failure):
+    command = result["stability"]["commands"].get(failure["command"], {})
+    if failure["class"] in ("exit 1", "error exit"):
+        reasons = command.get("reasons")
+        return {"messages": reasons} if reasons else {}
     if failure["class"] != "tool failure":
         return {}
-    command = result["stability"]["commands"][failure["command"]]
     failed = command["tool_failures"]
     return {
         "messages": [entry["message"] for entry in failed],

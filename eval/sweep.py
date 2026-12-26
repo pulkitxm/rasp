@@ -601,6 +601,22 @@ def unformattable(name, result, root=None):
     return sorted(set(filter(None, files))) or ["(not listed)"]
 
 
+UNCHECKED = re.compile(r"rasp: [\d,]+ files? (?:was|were) not checked: ")
+SAID = re.compile(r"note: (?=not changed, )|rasp: cannot check |(?=rasp: |error: )")
+
+
+def reasons(stderr):
+    said, listing = [], False
+    for line in run.ANSI.sub("", stderr).splitlines():
+        if listing and line.startswith("  "):
+            said.append(line.strip())
+            continue
+        listing = UNCHECKED.match(line) is not None
+        if not listing and (lead := SAID.match(line)):
+            said.append(line[lead.end() :])
+    return [reason[:300] for reason in said]
+
+
 def outcome(name, result, root=None):
     if result is None:
         return dict(SKIPPED)
@@ -647,6 +663,8 @@ def outcome(name, result, root=None):
         record["unformattable"] = failed_files[:50]
     if not crashed(result) and tool_panic(result):
         record["tool_panic"] = tool_panic(result)
+    if any(kind.split()[0] in ("exit", "error") for kind in classes):
+        record["reasons"] = reasons(result["stderr"])
     if classes:
         record["classes"] = classes
         record["stderr_tail"] = run.ANSI.sub("", result["stderr"])[-TAIL:]
