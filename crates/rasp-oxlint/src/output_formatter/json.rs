@@ -6,12 +6,12 @@ use rustc_hash::FxHashSet;
 use serde::Serialize;
 
 use oxc_diagnostics::{
-    Error, JSONReportHandler,
+    Error,
     reporter::{DiagnosticReporter, DiagnosticResult},
 };
 use oxc_linter::{RuleCategory, rules::RULES};
 
-use crate::output_formatter::InternalFormatter;
+use crate::output_formatter::{InternalFormatter, json_report};
 
 #[derive(Debug, Default)]
 pub struct JsonOutputFormatter {
@@ -133,22 +133,8 @@ impl DiagnosticReporter for JsonReporter {
 
 impl JsonReporter {
     pub(super) fn render(&mut self) -> String {
-        format_json(&mut self.diagnostics)
+        json_report::array(&std::mem::take(&mut self.diagnostics))
     }
-}
-
-/// <https://github.com/fregante/eslint-formatters/tree/ae1fd9748596447d1fd09625c33d9e7ba9a3d06d/packages/eslint-formatter-json>
-fn format_json(diagnostics: &mut Vec<Error>) -> String {
-    let handler = JSONReportHandler::new();
-    let mut output = String::from("[");
-    for (index, error) in diagnostics.drain(..).enumerate() {
-        if index > 0 {
-            output.push_str(",\n");
-        }
-        handler.render_report(&mut output, error.as_ref()).unwrap();
-    }
-    output.push(']');
-    output
 }
 
 #[cfg(test)]

@@ -428,6 +428,8 @@ fn a_broken_config_elsewhere_does_not_touch_a_report_on_stdin() {
 fn a_named_stream_is_still_linted_and_formatted() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input");
+    std::fs::write(dir.path().join("a.js"), "export const a = 1;\n").unwrap();
+    std::fs::write(dir.path().join("a.sql"), "select 1\n").unwrap();
     for source in [
         "import os\nx  =  1\n",
         "#!/usr/bin/python3\nimport os\nx  =  1\n",
@@ -435,6 +437,8 @@ fn a_named_stream_is_still_linted_and_formatted() {
         std::fs::write(&input, source).unwrap();
         for args in [
             vec!["lint", "/dev/stdin"],
+            vec!["lint", "/dev/stdin", "a.js"],
+            vec!["lint", "/dev/stdin", "a.sql"],
             vec!["fmt", "--check", "/dev/stdin"],
         ] {
             let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -444,8 +448,11 @@ fn a_named_stream_is_still_linted_and_formatted() {
                 .output()
                 .unwrap();
             assert_ne!(out.status.code(), Some(0), "{args:?}: {out:?}");
-            let noise = String::from_utf8_lossy(&out.stderr);
-            assert!(!noise.contains("no linter"), "{args:?}: {out:?}");
+            let said = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !said.contains("no linter") && !said.contains("not linted"),
+                "{args:?}: {out:?}"
+            );
         }
     }
 }

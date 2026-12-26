@@ -124,6 +124,17 @@ pub(crate) fn record(diagnostic: &Diagnostic, detail: impl FnOnce() -> Detail) {
         });
 }
 
+pub(crate) fn lose_repairs(found: &Key, now: &Diagnostic) {
+    if !wanted() {
+        return;
+    }
+    let mut recorded = RECORDED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(item) = recorded.iter_mut().find(|item| item.key == *found) {
+        item.key = Key::of(now);
+        item.detail.repairs.clear();
+    }
+}
+
 #[cfg(feature = "python")]
 struct Lines {
     text: String,

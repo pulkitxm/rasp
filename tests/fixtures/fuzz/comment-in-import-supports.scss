@@ -1,0 +1,4 @@
+@import 'a' layer supports( (a:b) and (c:d) /* x */) print , screen;
+@import 'a' supports((a:b) or (c:d) /* x */);
+@import 'a' supports(not (a:b) /* x */) screen, print;
+@import 'a' supports(/* p */ (a:b) /* x */ /* y */) /* z */ screen, print /* w */;

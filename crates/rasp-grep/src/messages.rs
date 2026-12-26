@@ -7,6 +7,8 @@ use std::{
 
 use bstr::{ByteSlice, ByteVec};
 
+use crate::ignore;
+
 static MESSAGES: AtomicBool = AtomicBool::new(false);
 
 static IGNORE_MESSAGES: AtomicBool = AtomicBool::new(false);
@@ -114,7 +116,7 @@ fn escape_path(path: &Path) -> Cow<'_, Path> {
 }
 
 fn escape_error(err: ignore::Error) -> ignore::Error {
-    use ignore::Error;
+    use crate::ignore::Error;
 
     let fix = |path: PathBuf| escape_path(&path).into_owned();
     let fix_err = |err: Box<Error>| Box::new(escape_error(*err));
@@ -146,7 +148,7 @@ mod tests {
 
     #[test]
     fn escape_error_paths() {
-        use ignore::Error;
+        use crate::ignore::Error;
 
         let glob = Error::Glob {
             glob: Some("{\x1b".into()),

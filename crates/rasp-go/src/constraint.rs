@@ -49,6 +49,24 @@ impl Expr {
         }
     }
 
+    pub(crate) fn can_match_without(&self, tag: &str) -> bool {
+        self.holds(true, tag)
+    }
+
+    fn holds(&self, wanted: bool, never: &str) -> bool {
+        match self {
+            Self::Tag(name) => !wanted || name != never,
+            Self::Not(operand) => operand.holds(!wanted, never),
+            Self::And(left, right) if wanted => left.holds(true, never) && right.holds(true, never),
+            Self::Or(left, right) if !wanted => {
+                left.holds(false, never) && right.holds(false, never)
+            }
+            Self::And(left, right) | Self::Or(left, right) => {
+                left.holds(wanted, never) || right.holds(wanted, never)
+            }
+        }
+    }
+
     pub(crate) fn and(left: Self, right: Self) -> Self {
         Self::And(Box::new(left), Box::new(right))
     }

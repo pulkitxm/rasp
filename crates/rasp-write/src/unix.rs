@@ -5,7 +5,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use tempfile::TempPath;
+use nix::sys::resource::{Resource, getrlimit};
+use tempfile::{NamedTempFile, TempPath};
 
 use crate::swap::{Exchange, kept, old_name};
 use crate::{parent, permit};
@@ -114,12 +115,26 @@ pub(crate) fn copy_whole(target: &Path, staged: &Path) -> io::Result<()> {
     std::fs::copy(target, staged).map(drop)
 }
 
+pub(crate) type Identity = (u64, u64);
+
 #[derive(Debug)]
 pub(crate) struct Seen(Metadata);
 
 impl Seen {
+    pub(crate) fn identity(&self) -> Identity {
+        (self.0.dev(), self.0.ino())
+    }
+
+    pub(crate) fn has_other_names(&self) -> bool {
+        self.0.nlink() > 1
+    }
+
     pub(crate) fn at(path: &Path) -> io::Result<Self> {
         std::fs::symlink_metadata(path).map(Self)
+    }
+
+    pub(crate) fn behind(path: &Path) -> io::Result<Self> {
+        std::fs::metadata(path).map(Self)
     }
 
     pub(crate) fn of(file: &File) -> io::Result<Self> {
@@ -136,8 +151,7 @@ impl Seen {
     }
 
     pub(crate) fn same_file(&self, other: &Self) -> bool {
-        let place = |file: &Metadata| (file.dev(), file.ino());
-        place(&self.0) == place(&other.0) && self.same_rights(other)
+        self.identity() == other.identity() && self.same_rights(other)
     }
 
     pub(crate) fn same_state(&self, other: &Self) -> bool {
@@ -151,8 +165,90 @@ impl Seen {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct Rights {
+    metadata: Metadata,
+    capability: Option<Vec<u8>>,
+}
+
+impl Rights {
+    pub(crate) fn of(file: &File, seen: Seen) -> Self {
+        Self {
+            metadata: seen.0,
+            capability: capability(file),
+        }
+    }
+
+    fn are_lost_in_a_write(&self) -> bool {
+        const AS_ANOTHER: u32 = 0o6000;
+        self.metadata.mode() & AS_ANOTHER != 0 || self.capability.is_some()
+    }
+
+    pub(crate) fn try_on(&self, target: &Path, copy: &NamedTempFile) -> io::Result<()> {
+        if self.are_lost_in_a_write() {
+            copy_attributes(target, &self.metadata, copy.as_file(), copy.path())?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn keep(&self, file: &File) -> io::Result<()> {
+        if !self.are_lost_in_a_write() {
+            return Ok(());
+        }
+        file.set_permissions(self.metadata.permissions())?;
+        if let Some(capability) = &self.capability {
+            give_capability(file, capability)?;
+        }
+        if file.metadata()?.mode() == self.metadata.mode() {
+            Ok(())
+        } else {
+            Err(io::Error::other("its permissions could not be kept"))
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+const CAPABILITY: &str = "security.capability";
+
+#[cfg(target_os = "linux")]
+fn capability(file: &File) -> Option<Vec<u8>> {
+    xattr::FileExt::get_xattr(file, CAPABILITY).ok().flatten()
+}
+
+#[cfg(target_os = "linux")]
+fn give_capability(file: &File, capability: &[u8]) -> io::Result<()> {
+    xattr::FileExt::set_xattr(file, CAPABILITY, capability)
+}
+
+#[cfg(not(target_os = "linux"))]
+const fn capability(_: &File) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+const fn give_capability(_: &File, _: &[u8]) -> io::Result<()> {
+    Ok(())
+}
+
+pub(crate) fn open_to_rewrite(path: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).write(true).open(path)
+}
+
 pub(crate) fn patient<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     act()
+}
+
+pub(crate) fn within_limit(size: usize) -> io::Result<()> {
+    let (limit, _) = getrlimit(Resource::RLIMIT_FSIZE)?;
+    if u64::try_from(size).is_ok_and(|size| size <= limit) {
+        Ok(())
+    } else {
+        Err(nix::errno::Errno::EFBIG.into())
+    }
+}
+
+pub(crate) const fn is_in_use(_: &io::Error) -> bool {
+    false
 }
 
 pub(crate) const fn hold(file: File) -> Option<File> {

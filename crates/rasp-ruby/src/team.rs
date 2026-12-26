@@ -9,7 +9,6 @@ use crate::kind::Kind;
 use crate::meaning::fingerprint;
 use crate::parse::parse;
 use crate::rewriter::Corrector;
-use crate::source::Source;
 
 pub(crate) const SCRIPT_PERMISSION: &str = "Lint/ScriptPermission";
 
@@ -236,7 +235,7 @@ fn keeping_the_layout_meaning<'a, 'r>(
     }
     let meaning = fingerprint(file.root);
     let keeps_meaning = |corrector: Corrector<'a>| {
-        let source = Source::new(&file.src.path, corrector.process());
+        let source = file.src.read_alike(corrector.process());
         let parsed = parse(&source, config.target_ruby_version());
         parsed.is_valid() && fingerprint(parsed.tree.root()) == meaning
     };
@@ -274,7 +273,7 @@ fn corrected<'a>(
     let changed = |corrector: Corrector<'a>| (!corrector.is_empty()).then(|| corrector.process());
     let all = changed(merged(file, results.iter().copied()))?;
     let is_valid = |text: &str| {
-        let source = Source::new(&file.src.path, text.to_owned());
+        let source = file.src.read_alike(text.to_owned());
         parse(&source, config.target_ruby_version()).is_valid()
     };
     if !keep_valid || is_valid(&all) {

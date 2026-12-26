@@ -23,6 +23,7 @@ const MOST_RESTARTS: usize = 3;
 pub(super) struct Job {
     pub(super) whole: Option<Whole>,
     pub(super) restarts: usize,
+    pub(super) is_awaited: bool,
     delta: Delta,
     foreign: BTreeSet<PathBuf>,
     late: BTreeSet<PathBuf>,
@@ -131,6 +132,7 @@ impl Job {
 
     pub(super) fn follow(&mut self, later: Self) {
         self.whole = self.whole.or(later.whole);
+        self.is_awaited |= later.is_awaited;
         self.add(later.delta, later.foreign, later.late);
     }
 }
@@ -381,7 +383,7 @@ impl Work {
         let started = Instant::now();
         let fixed = self.fix_later()?;
         if !self.fixing.is_empty() {
-            drop(send.send(Message::Fixed));
+            drop(send.send(Message::Fixed(fixed)));
         }
         let files = match self.files() {
             Ok(files) => files,
@@ -401,7 +403,6 @@ impl Work {
         } else {
             self.dependents(&files)?
         };
-        outcome.failed.extend(fixed);
         outcome.took = started.elapsed();
         Some(outcome)
     }
@@ -500,7 +501,11 @@ impl Work {
                     writer.format(files)?;
                 }
                 failed.retain(Failure::must_be_told);
-                failed.extend(writer.failed);
+                for failure in writer.failed {
+                    if failed.iter().all(|told| told.message != failure.message) {
+                        failed.push(failure);
+                    }
+                }
                 Some(writer.untouched)
             },
         )?;

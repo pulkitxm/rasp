@@ -216,7 +216,7 @@ pub(crate) fn prefetch(tools: impl IntoIterator<Item = &'static Tool>) {
     }
     for tool in tools {
         if tool.native() && !tool.is_installed() {
-            drop(std::thread::spawn(|| drop(tool.binary())));
+            drop(std::thread::Builder::new().spawn(|| drop(tool.binary())));
         }
     }
 }
@@ -599,6 +599,10 @@ const BUSY_RETRIES: u32 = 6;
 const CANNOT_START: &str = "it cannot start here, because it was built for another system or the program in its first line is missing";
 
 pub(crate) fn spawn(command: &mut Command) -> std::io::Result<ProcessTree> {
+    rasp_write::once_a_program_can_start(|| spawn_now(command))
+}
+
+pub(crate) fn spawn_now(command: &mut Command) -> std::io::Result<ProcessTree> {
     let spawned = retry(
         Duration::from_millis(10),
         ErrorKind::ExecutableFileBusy,

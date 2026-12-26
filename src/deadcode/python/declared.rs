@@ -178,7 +178,7 @@ impl Reader<'_> {
         if !seen.insert(path.to_path_buf()) {
             return;
         }
-        let Ok(text) = crate::deadcode::read_text(path) else {
+        let Some(text) = crate::skipped::text(path) else {
             return;
         };
         for (index, line) in text.lines().enumerate() {
@@ -329,8 +329,9 @@ pub(super) struct Project {
 }
 
 pub(super) fn read(root: &Path, cwd: &Path) -> Project {
-    let text = crate::deadcode::read_text(root.join("pyproject.toml")).unwrap_or_default();
-    let doc = text.parse::<toml::Table>().unwrap_or_default();
+    let path = root.join("pyproject.toml");
+    let text = crate::skipped::text(&path).unwrap_or_default();
+    let doc = crate::skipped::parsed(&path, &text, text.parse::<toml::Table>()).unwrap_or_default();
     let tool = |name: &str| doc.get("tool").and_then(|tools| tools.get(name));
     let settings = Settings::read(tool("deptry"));
     let project = doc.get("project").and_then(toml::Value::as_table);

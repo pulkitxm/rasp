@@ -3223,6 +3223,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8863b587001c1b9a8a4e36008cebc6b3612cb1226fe2de94858e06092687b608"
 
 [[package]]
+name = "md-5"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+dependencies = [
+ "cfg-if",
+ "digest",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4772,6 +4782,7 @@ dependencies = [
  "etcetera",
  "faccess",
  "fancy-regex 0.21.0",
+ "filedescriptor",
  "flate2",
  "globset",
  "grep-searcher",
@@ -4796,6 +4807,7 @@ dependencies = [
  "mago-syntax",
  "mago-syntax-core",
  "markdown",
+ "md-5",
  "memchr",
  "mimalloc",
  "nix 0.32.0",
@@ -4803,6 +4815,7 @@ dependencies = [
  "notify 9.0.1",
  "notify-debouncer-mini",
  "nu-ansi-term",
+ "openssl-probe",
  "oxc_allocator",
  "oxc_ast",
  "oxc_ast_visit",
@@ -4862,10 +4875,12 @@ dependencies = [
  "rustls-native-certs",
  "schemars",
  "scraper",
+ "seize",
  "semver",
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sha1",
  "sha2",
  "signal-hook",
  "similar 3.3.0",
@@ -4886,6 +4901,7 @@ dependencies = [
  "typos-cli",
  "typos-dict",
  "unicase",
+ "unicode-ident",
  "ureq",
  "url",
  "webpki-root-certs",
@@ -4922,13 +4938,21 @@ version = "0.1.6"
 dependencies = [
  "anyhow",
  "bstr",
+ "crossbeam-channel",
+ "crossbeam-deque",
+ "globset",
  "grep",
- "ignore",
  "lexopt",
  "log",
+ "memchr",
+ "rasp-write",
+ "regex-automata",
+ "same-file",
  "serde_json",
  "termcolor",
  "textwrap",
+ "walkdir",
+ "winapi-util",
 ]
 
 [[package]]
@@ -5194,6 +5218,7 @@ dependencies = [
  "rasp-oxc-config",
  "rasp-oxc-language-server",
  "rasp-oxc-linter",
+ "rasp-write",
  "rayon",
  "rustc-hash",
  "serde",
@@ -5237,6 +5262,7 @@ dependencies = [
  "colored",
  "fern",
  "filetime",
+ "globset",
  "globwalk",
  "ignore",
  "indexmap",
@@ -5244,7 +5270,6 @@ dependencies = [
  "itertools 0.15.0",
  "jiff",
  "log",
- "notify 9.0.1",
  "path-absolutize 4.0.1",
  "rasp-write",
  "rayon",
@@ -5333,6 +5358,7 @@ name = "rasp-write"
 version = "0.1.6"
 dependencies = [
  "nix 0.32.0",
+ "rayon",
  "rustix",
  "similar 3.3.0",
  "tempfile",
@@ -6599,6 +6625,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4eceb519ec34d8290aaf6e46f435102f2bfa63f22b05a144fb16ab266d3b198"
 dependencies = [
  "stable_deref_trait",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]

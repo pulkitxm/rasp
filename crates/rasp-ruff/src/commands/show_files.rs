@@ -6,9 +6,10 @@ use itertools::Itertools;
 
 use ruff_linter::warn_user_once;
 use ruff_python_ast::{SourceType, TomlSourceType};
-use ruff_workspace::resolver::{ResolvedFile, RootProject, project_files_in_path};
+use ruff_workspace::resolver::{ResolvedFile, RootProject};
 
 use crate::args::ConfigArguments;
+use crate::discover::project_files_in_path;
 
 /// Show the list of files to be checked based on current settings.
 pub(crate) fn show_files(

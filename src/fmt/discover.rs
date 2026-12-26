@@ -375,6 +375,7 @@ pub(crate) struct Resolver {
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
     python_sites: Mutex<HashMap<PathBuf, Arc<[PathBuf]>>>,
     editorconfigs: Mutex<HashMap<PathBuf, Arc<[Arc<EditorConfig>]>>>,
+    own_editorconfigs: Mutex<HashMap<PathBuf, Option<Arc<EditorConfig>>>>,
     #[cfg(feature = "js")]
     astro_projects: Mutex<HashMap<PathBuf, Option<AstroCompressHtml>>>,
     ignores: Vec<Gitignore>,
@@ -427,6 +428,7 @@ impl Resolver {
             prettier_cache: Mutex::new(HashMap::new()),
             python_sites: Mutex::new(HashMap::new()),
             editorconfigs: Mutex::new(HashMap::new()),
+            own_editorconfigs: Mutex::new(HashMap::new()),
             #[cfg(feature = "js")]
             astro_projects: Mutex::new(HashMap::new()),
             ignores,
@@ -581,6 +583,25 @@ impl Resolver {
         found
     }
 
+    fn own_editorconfig(&self, dir: &Path) -> Option<Arc<EditorConfig>> {
+        if let Some(found) = self
+            .own_editorconfigs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(dir)
+        {
+            return found.clone();
+        }
+        let found = EditorConfig::read(&dir.join(".editorconfig")).map(Arc::new);
+        drop(
+            self.own_editorconfigs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(dir.to_path_buf(), found.clone()),
+        );
+        found
+    }
+
     fn editorconfigs(&self, dir: &Path) -> Arc<[Arc<EditorConfig>]> {
         if let Some(found) = self
             .editorconfigs
@@ -590,13 +611,13 @@ impl Resolver {
         {
             return Arc::clone(found);
         }
-        let own = EditorConfig::read(&dir.join(".editorconfig"));
+        let own = self.own_editorconfig(dir);
         let above = dir
             .parent()
             .filter(|_| !own.as_ref().is_some_and(|own| own.root))
             .map_or_default(|parent| self.editorconfigs(parent));
         let found = match own {
-            Some(own) => above.iter().cloned().chain([Arc::new(own)]).collect(),
+            Some(own) => above.iter().cloned().chain([own]).collect(),
             None => above,
         };
         drop(
@@ -617,6 +638,10 @@ impl Resolver {
             return Ok(Arc::clone(home));
         }
         self.tree.home(path.parent().unwrap_or(path))
+    }
+
+    pub(crate) fn included(&self, path: &Path) -> Result<crate::keep::Included> {
+        Ok((&self.home(path)?.config.fix).into())
     }
 
     fn rasp_for(&self, path: &Path) -> Result<Option<Arc<RaspLayers>>> {
@@ -729,7 +754,7 @@ impl Resolver {
         if editorconfig {
             let unlimited =
                 !matches!(origin, Origin::Biome | Origin::Oxfmt) && group != Group::Python;
-            let read = |dir: &Path| EditorConfig::read(&dir.join(".editorconfig")).map(Arc::new);
+            let read = |dir: &Path| self.own_editorconfig(dir);
             let mut above = external
                 .iter()
                 .flat_map(|external| external.path.ancestors().skip(1));

@@ -1,14 +1,21 @@
 mod private_key;
 
-use std::cell::LazyCell;
+use std::borrow::Cow;
+use std::cell::{Cell, LazyCell, OnceCell};
 use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, MatchKind};
 use regex::Regex;
 
-use crate::comments;
+use crate::comments::{self, Comment, Lexed};
 use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
+use crate::glance::Glance;
+use crate::keep::{self, Literals};
+use crate::kept_spaces::{
+    Place, Places, Spaces, has_extension, keeps_blank_lines, keeps_missing_newline,
+    reads_crlf_as_lf,
+};
 use crate::lang::Lang;
 
 #[derive(Debug)]
@@ -16,6 +23,118 @@ pub(crate) struct FileCtx<'a> {
     pub(crate) path: &'a str,
     pub(crate) text: &'a str,
     pub(crate) lang: Lang,
+    pub(crate) glance: Glance,
+    lexed: OnceCell<Lexed>,
+    reads_comments: OnceCell<bool>,
+    last_comment: Cell<(Option<usize>, bool)>,
+    places: OnceCell<Places<'a>>,
+    literals: OnceCell<Literals>,
+    yaml_values: OnceCell<Vec<std::ops::Range<usize>>>,
+}
+
+impl<'a> FileCtx<'a> {
+    pub(crate) fn new(path: &'a str, text: &'a str, lang: Lang) -> Self {
+        Self {
+            path,
+            text,
+            lang,
+            glance: Glance::of(text),
+            lexed: OnceCell::new(),
+            reads_comments: OnceCell::new(),
+            last_comment: Cell::new((None, false)),
+            places: OnceCell::new(),
+            literals: OnceCell::new(),
+            yaml_values: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn lexed(&self) -> &Lexed {
+        self.lexed.get_or_init(|| {
+            crate::quoting::fish(self.path, self.text)
+                .unwrap_or_else(|| comments::lex(self.text, self.lang))
+        })
+    }
+
+    pub(crate) fn places(&self) -> &Places<'a> {
+        self.places.get_or_init(|| Places::new(self))
+    }
+
+    pub(crate) fn place(&self, at: usize) -> Place {
+        if has_extension(self.path, ELIXIR) && self.places().is_unknown(at) {
+            return self
+                .elixir_comment(at)
+                .map_or_else(|| keep::Places::new(self).at(at), |_| Place::Comment);
+        }
+        let place = self.places().at(at);
+        let is_sure = place == Place::Comment || self.is_read_exactly(at);
+        if place != Place::Value && !is_sure && keep::Places::new(self).at(at) == Place::Value {
+            Place::Value
+        } else {
+            place
+        }
+    }
+
+    fn comment(&self, at: usize) -> Option<Cow<'_, Comment>> {
+        self.places()
+            .comment(at)
+            .map(Cow::Borrowed)
+            .or_else(|| self.elixir_comment(at).map(Cow::Owned))
+    }
+
+    fn elixir_comment(&self, at: usize) -> Option<Comment> {
+        if !has_extension(self.path, ELIXIR) || self.literals().holds(at) {
+            return None;
+        }
+        let begin = self
+            .text
+            .get(..at)?
+            .rfind('\n')
+            .map_or(0, |newline| newline + 1);
+        let line = self.text.get(begin..)?.lines().next()?;
+        let body = line.trim_start();
+        body.starts_with('#').then(|| Comment {
+            start: begin + line.len() - body.len(),
+            end: begin + line.len(),
+            body: body.trim_end().to_owned(),
+        })
+    }
+
+    fn is_read_by_literals_alone(&self, at: usize) -> bool {
+        self.lang == Lang::Text
+            && self.places().is_unknown(at)
+            && (has_extension(self.path, ELIXIR) || self.literals().is_of_a_page())
+    }
+
+    fn is_read_exactly(&self, at: usize) -> bool {
+        let has_mixed_text = self.lang.is_js_family()
+            || matches!(
+                self.lang,
+                Lang::CSharp | Lang::Html | Lang::Vue | Lang::Svelte | Lang::Astro
+            );
+        !has_mixed_text && !self.places().is_unknown(at) && self.literals().is_of_a_known_language()
+    }
+
+    pub(crate) fn yaml_values(&self) -> &[std::ops::Range<usize>] {
+        self.yaml_values.get_or_init(|| {
+            if self.lang == Lang::Yaml {
+                keep::yaml_values(self.text)
+            } else {
+                Vec::new()
+            }
+        })
+    }
+
+    pub(crate) fn literals(&self) -> &Literals {
+        self.literals.get_or_init(|| {
+            Literals::with(self.path, self.text, |lang| {
+                if lang == self.lang {
+                    self.lexed().strings.clone()
+                } else {
+                    comments::lex(self.text, lang).strings
+                }
+            })
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -310,7 +429,7 @@ fn directive(body: &str) -> bool {
 }
 
 pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Finding>) {
-    for comment in comments::find(ctx.text, ctx.lang) {
+    for comment in ctx.lexed().every_comment() {
         if directive(&comment.body)
             || options
                 .comment_allow
@@ -329,151 +448,211 @@ pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Fi
     }
 }
 
-const EM_DASH: &str = "\u{2014}";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
-    Comment,
-    Prose,
-    Code,
-    Value,
-}
-
-struct Places {
-    lexed: comments::Lexed,
-    yaml_blocks: Vec<std::ops::Range<usize>>,
-    outside: Place,
-}
-
-impl Places {
-    fn new(ctx: &FileCtx<'_>) -> Self {
-        let extension = std::path::Path::new(ctx.path).extension();
-        let outside = match ctx.lang {
-            Lang::Markdown => Place::Prose,
-            Lang::Text
-                if extension.is_some_and(|ext| {
-                    ["txt", "rst", "adoc"]
-                        .iter()
-                        .any(|prose| ext.eq_ignore_ascii_case(prose))
-                }) =>
-            {
-                Place::Prose
-            }
-            lang if lang.is_code() => Place::Code,
-            _ => Place::Value,
-        };
-        Self {
-            lexed: comments::lex(ctx.text, ctx.lang),
-            yaml_blocks: if ctx.lang == Lang::Yaml {
-                yaml_blocks(ctx.text)
-            } else {
-                Vec::new()
-            },
-            outside,
-        }
-    }
-
-    fn at(&self, at: usize) -> Place {
-        let after = self.yaml_blocks.partition_point(|block| block.start <= at);
-        let in_block = self
-            .yaml_blocks
-            .get(..after)
-            .and_then(<[_]>::last)
-            .is_some_and(|block| block.contains(&at));
-        if in_block || self.lexed.in_string(at) {
-            Place::Value
-        } else if self.lexed.comment_at(at).is_some() {
-            Place::Comment
-        } else {
-            self.outside
-        }
-    }
-}
-
-fn opens_yaml_block(line: &str) -> bool {
-    let code = line.split(" #").next().unwrap_or(line);
-    let last = code.split_whitespace().next_back().unwrap_or("");
-    !code.trim_start().starts_with('#')
-        && last.starts_with(['|', '>'])
-        && last
-            .chars()
-            .skip(1)
-            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-'))
-}
-
-fn yaml_blocks(text: &str) -> Vec<std::ops::Range<usize>> {
-    let mut blocks = Vec::new();
-    let mut open: Option<(usize, usize)> = None;
-    let mut offset = 0;
-    for line in text.split_inclusive('\n') {
-        let mut rest = line.trim_start_matches(' ');
-        let indent = line.len() - rest.len();
-        if let Some((start, parent)) = open
-            && !line.trim().is_empty()
-            && indent <= parent
-        {
-            blocks.push(start..offset);
-            open = None;
-        }
-        offset += line.len();
-        if open.is_none() && opens_yaml_block(line) {
-            let mut parent = indent;
-            while let Some(item) = rest.strip_prefix("- ").map(str::trim_start)
-                && !item.starts_with(['|', '>'])
-            {
-                parent += rest.len() - item.len();
-                rest = item;
-            }
-            open = Some((offset, parent));
-        }
-    }
-    blocks.extend(open.map(|(start, _)| start..text.len()));
-    blocks
-}
-
-static KEPT_IN_PROSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+static READ_BY_TOOLS: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?ms)^[ \t>]*```.*?(?:^[ \t>]*```|\z)|^[ \t>]*~~~.*?(?:^[ \t>]*~~~|\z)|(?-s:``.+?``|`[^`\n]+`|\]\([^)\n]*\)|\[\[[^\]\n]*\]\]|https?://\S+)",
+        r"\brubocop:|\bstandard:disable\b|@(?:openapi|swagger|api)\b|@[\w\\]+\(|^//\s*@[A-Z]|^#(?:SBATCH|PBS|BSUB)\b",
     )
     .ok()
 });
 
+static IMPORTS_C: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*(?:import\b[\s(]*)?"C"\s*(?:$|[;)]|//|/\*)"#).ok());
+
+static OUTPUT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new("(?i)output:").ok());
+
+fn shows_an_output(text: &str) -> bool {
+    OUTPUT.as_ref().is_none_or(|regex| regex.is_match(text))
+}
+
+static READS_MAKEFILE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"MAKEFILE_LIST|\b(?:grep|sed|awk)\b[^\n]*\b[Mm]akefile\b").ok());
+
+fn is_in_a_doctest(ctx: &FileCtx<'_>, comment: &Comment) -> bool {
+    const LONGEST_DOC: usize = 400;
+    if ctx.lang != Lang::Rust {
+        return false;
+    }
+    if !comment.body.starts_with("//") {
+        return comment.body.contains("```");
+    }
+    let before = ctx.text.get(..comment.start).unwrap_or("");
+    let before = before.rfind('\n').and_then(|line| before.get(..line));
+    let doc = before
+        .unwrap_or("")
+        .lines()
+        .rev()
+        .take(LONGEST_DOC)
+        .take_while(|line| line.trim_start().starts_with("//"));
+    let (mut fences, mut length) = (0_usize, 0_usize);
+    for line in doc {
+        fences += usize::from(line.contains("```"));
+        length += 1;
+    }
+    fences % 2 == 1 || (fences > 0 && length == LONGEST_DOC)
+}
+
+fn is_read_by_a_program(ctx: &FileCtx<'_>, comment: &Comment) -> bool {
+    let (start, is_read) = ctx.last_comment.get();
+    if start == Some(comment.start) {
+        return is_read;
+    }
+    let is_read = reads(ctx, comment);
+    ctx.last_comment.set((Some(comment.start), is_read));
+    is_read
+}
+
+fn reads(ctx: &FileCtx<'_>, comment: &Comment) -> bool {
+    let is_read_whole = *ctx.reads_comments.get_or_init(|| {
+        match crate::grammars::read_as(ctx.path, ctx.text, ctx.lang) {
+            Lang::Go => {
+                IMPORTS_C
+                    .as_ref()
+                    .is_none_or(|regex| regex.is_match(ctx.text))
+                    || (ctx.path.ends_with("_test.go") && shows_an_output(ctx.text))
+            }
+            Lang::Shell => crate::quoting::may_read_its_comments(ctx.text),
+            Lang::Makefile => READS_MAKEFILE
+                .as_ref()
+                .is_none_or(|regex| regex.is_match(ctx.text)),
+            _ => false,
+        }
+    });
+    is_read_whole
+        || is_in_a_doctest(ctx, comment)
+        || directive(&comment.body)
+        || READ_BY_TOOLS
+            .as_ref()
+            .is_some_and(|regex| regex.is_match(&comment.body))
+}
+
+const LONGEST_ASIDE: usize = 500;
+const EM_DASH: &str = "\u{2014}";
+
+fn is_in_a_range(before: &str, after: &str) -> bool {
+    let is_digit = |c: char| c.is_ascii_digit();
+    let mut near = before.chars().rev().take(LONGEST_ASIDE);
+    let last = near.find(|c| *c != ' ');
+    let mut near = after.chars().take(LONGEST_ASIDE);
+    last.is_some_and(is_digit) && near.find(|c| *c != ' ').is_some_and(is_digit)
+}
+
+fn is_in_a_name(before: &str, after: &str) -> bool {
+    let is_path = |side: &mut dyn Iterator<Item = char>| {
+        side.take(LONGEST_ASIDE)
+            .take_while(|c| !c.is_whitespace())
+            .any(|c| "/\\=@_#&".contains(c))
+    };
+    is_path(&mut before.chars().rev()) || is_path(&mut after.chars())
+}
+
+struct LineQuotes<'a> {
+    text: &'a str,
+    start: usize,
+    end: usize,
+    at: usize,
+    before: [usize; 3],
+    total: [usize; 3],
+}
+
+impl<'a> LineQuotes<'a> {
+    const fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            start: 0,
+            end: 0,
+            at: 0,
+            before: [0; 3],
+            total: [0; 3],
+        }
+    }
+
+    fn count(&self, from: usize, to: usize) -> [usize; 3] {
+        let bytes = self.text.as_bytes();
+        let is_letter = |at: Option<usize>| {
+            at.and_then(|at| bytes.get(at))
+                .is_some_and(|byte| byte.is_ascii_alphanumeric() || !byte.is_ascii())
+        };
+        let mut found = [0; 3];
+        for (by, byte) in bytes.get(from..to).unwrap_or(&[]).iter().enumerate() {
+            let at = from + by;
+            match byte {
+                b'"' => found[0] += 1,
+                b'`' => found[1] += 1,
+                b'\'' if !(is_letter(at.checked_sub(1)) && is_letter(Some(at + 1))) => {
+                    found[2] += 1;
+                }
+                _ => {}
+            }
+        }
+        found
+    }
+
+    fn hold(&mut self, (from, to): (usize, usize), at: usize, kinds: usize) -> bool {
+        if at >= self.end || self.start < from {
+            let before = self.text.as_bytes().get(from..at).unwrap_or(&[]);
+            self.start = from + memchr::memrchr(b'\n', before).map_or(0, |line| line + 1);
+            let rest = self.text.as_bytes().get(at..to).unwrap_or(&[]);
+            self.end = at + memchr::memchr(b'\n', rest).unwrap_or(rest.len());
+            self.at = self.start;
+            self.before = [0; 3];
+            self.total = self.count(self.start, self.end);
+        }
+        let more = self.count(self.at, at);
+        self.at = at;
+        for (sum, more) in self.before.iter_mut().zip(more) {
+            *sum += more;
+        }
+        let odd = |count: &usize| count % 2 == 1;
+        self.before.iter().take(kinds).any(odd) || self.total.iter().take(kinds).any(odd)
+    }
+}
+
 fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
     const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
     let before = text.get(from..start).unwrap_or("");
-    let before = before.rsplit(['\n', '|']).next().unwrap_or("");
     let after = text.get(end..).unwrap_or("");
-    let after = after.split(['\n', '|']).next().unwrap_or("");
-    let quoted = before.ends_with(QUOTES) && after.starts_with(QUOTES);
-    !quoted && before.contains(char::is_alphanumeric) && after.contains(char::is_alphanumeric)
+    let is_inside = |c: &char| !matches!(c, '\n' | '|');
+    let is_quoted = before.ends_with(QUOTES) && after.starts_with(QUOTES);
+    let is_in_a_run = before.ends_with(EM_DASH) || after.starts_with(EM_DASH);
+    !is_quoted
+        && !is_in_a_run
+        && !is_in_a_range(before, after)
+        && !is_in_a_name(before, after)
+        && before
+            .chars()
+            .rev()
+            .take(LONGEST_ASIDE)
+            .take_while(is_inside)
+            .any(char::is_alphanumeric)
+        && after
+            .chars()
+            .take(LONGEST_ASIDE)
+            .take_while(is_inside)
+            .any(char::is_alphanumeric)
 }
 
 pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
+    if ctx.glance.is_ascii {
+        return;
+    }
     let bytes = ctx.text.as_bytes();
     let mut found = memchr::memmem::find_iter(bytes, EM_DASH.as_bytes()).peekable();
     if found.peek().is_none() {
         return;
     }
-    let places = Places::new(ctx);
-    let mut kept = KEPT_IN_PROSE
-        .iter()
-        .filter(|_| places.outside == Place::Prose)
-        .flat_map(|re| re.find_iter(ctx.text))
-        .peekable();
+    let mut quotes = LineQuotes::new(ctx.text);
     for at in found {
         let end = at + EM_DASH.len();
-        while kept.next_if(|span| span.end() <= at).is_some() {}
-        let fixable = match places.at(at) {
-            Place::Comment => {
-                let from = places
-                    .lexed
-                    .comment_at(at)
-                    .map_or(0, |comment| comment.start);
-                between_words(ctx.text, from, at, end)
-            }
+        let fixable = match ctx.place(at) {
+            Place::Comment => ctx.comment(at).is_some_and(|comment| {
+                let mark = if comment.body.starts_with("#'") { 2 } else { 0 };
+                !quotes.hold((comment.start + mark, comment.end), at, 3)
+                    && !is_read_by_a_program(ctx, &comment)
+                    && between_words(ctx.text, comment.start, at, end)
+            }),
             Place::Prose => {
-                kept.peek().is_none_or(|span| at < span.start())
-                    && between_words(ctx.text, 0, at, end)
+                let kinds = if ctx.lang == Lang::Markdown { 1 } else { 3 };
+                !quotes.hold((0, ctx.text.len()), at, kinds) && between_words(ctx.text, 0, at, end)
             }
             Place::Code | Place::Value => false,
         };
@@ -597,13 +776,13 @@ pub(crate) fn shown_line(line: &str) -> String {
     mask_secrets(line).chars().take(LINE_SHOWN_CHARS).collect()
 }
 
-pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn mask_secrets(line: &str) -> Cow<'_, str> {
     let patterns: &[(&str, Regex)] = if may_hold_a_secret(line) {
         &SECRET_PATTERNS
     } else if private_key::may_start_in(line) {
         &[]
     } else {
-        return std::borrow::Cow::Borrowed(line);
+        return Cow::Borrowed(line);
     };
     let mut hidden: Vec<(usize, usize)> = patterns
         .iter()
@@ -618,12 +797,12 @@ pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
         })
         .collect();
     if hidden.is_empty() {
-        return std::borrow::Cow::Borrowed(line);
+        return Cow::Borrowed(line);
     }
     hidden.sort_unstable();
     let mut hidden = hidden.into_iter().peekable();
     let mut hidden_to = 0;
-    std::borrow::Cow::Owned(
+    Cow::Owned(
         line.char_indices()
             .map(|(at, c)| {
                 while let Some((_, end)) = hidden.next_if(|&(start, _)| start <= at) {
@@ -642,7 +821,7 @@ fn holds(text: &str, literals: &[&str]) -> bool {
 }
 
 pub(crate) fn conflict_markers(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if !holds(ctx.text, &["<<<<<<<", ">>>>>>>", "|||||||"]) {
+    if !ctx.glance.may_hold_markers || !holds(ctx.text, &["<<<<<<<", ">>>>>>>", "|||||||"]) {
         return;
     }
     let mut offset = 0;
@@ -662,7 +841,7 @@ pub(crate) fn conflict_markers(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-const fn is_invisible(c: char) -> bool {
+pub(crate) const fn is_invisible(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}' | '\u{00AD}')
 }
 
@@ -723,46 +902,96 @@ fn shapes_text(c: char, before: Option<char>, after: Option<char>) -> bool {
 }
 
 pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if ctx.text.is_ascii() {
+    if ctx.glance.is_ascii {
         return;
     }
-    let places = LazyCell::new(|| Places::new(ctx));
-    let mut chars = ctx.text.char_indices().peekable();
-    let mut last = None;
-    while let Some((at, c)) = chars.next() {
-        let before = last.replace(c);
-        if !is_invisible(c) || (at == 0 && c == '\u{FEFF}') {
+    let is_page = ctx.lang == Lang::Html || has_extension(ctx.path, &["xml", "svg", "xhtml"]);
+    let (mut last_visible, mut run_end) = (None, 0);
+    let mut next_visible = (0, None);
+    for at in memchr::memchr3_iter(0xC2, 0xE2, 0xEF, ctx.text.as_bytes()) {
+        let Some(c) = ctx
+            .text
+            .get(at..)
+            .and_then(|rest| rest.chars().next())
+            .filter(|c| is_invisible(*c) && !(at == 0 && *c == '\u{FEFF}'))
+        else {
             continue;
+        };
+        let end = at + c.len_utf8();
+        let before = ctx.text.get(..at).and_then(|text| text.chars().next_back());
+        let after = ctx.text.get(end..).and_then(|text| text.chars().next());
+        if run_end != at || at == 0 {
+            last_visible = before;
         }
-        if shapes_text(c, before, chars.peek().map(|&(_, after)| after)) {
+        run_end = end;
+        if shapes_text(c, before, after) {
             continue;
         }
         let finding = Finding::new(
             at,
-            at + c.len_utf8(),
+            end,
             format!("invisible character U+{:04X}", u32::from(c)),
         );
-        out.push(if places.at(at) == Place::Value {
-            finding
+        if at >= next_visible.0 {
+            let after = ctx.text.get(end..).unwrap_or("");
+            next_visible = after
+                .char_indices()
+                .find(|&(_, next)| !is_invisible(next))
+                .map_or((ctx.text.len(), None), |(by, next)| (end + by, Some(next)));
+        }
+        let place = ctx.place(at);
+        let is_read = |comment: Cow<'_, Comment>| is_read_by_a_program(ctx, &comment);
+        let reason = if is_page && place != Place::Comment || place == Place::Value {
+            Some(keep::VALUE)
+        } else if place == Place::Comment && ctx.comment(at).is_some_and(is_read) {
+            Some("not fixed: a program reads this comment")
+        } else if holds_apart(c, place, last_visible, next_visible.1) {
+            Some("not fixed: it keeps two characters apart")
+        } else if place == Place::Code && may_be_in_a_name(ctx.lang, c) {
+            Some("not fixed: it may be part of a name")
         } else {
-            finding.with_fix("")
+            None
+        };
+        out.push(match reason {
+            Some(reason) => finding.without_fix(reason),
+            None => finding.with_fix(""),
         });
     }
 }
 
+fn holds_apart(c: char, place: Place, before: Option<char>, after: Option<char>) -> bool {
+    let is_mark = |c: char| c.is_ascii_punctuation();
+    if place != Place::Code {
+        return [before, after].into_iter().flatten().any(is_mark);
+    }
+    let is_operator = |c: char| is_mark(c) && !"()[]{},;".contains(c);
+    let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let both = |is: &dyn Fn(char) -> bool| before.is_some_and(is) && after.is_some_and(is);
+    matches!(c, '\u{FEFF}' | '\u{200C}' | '\u{200D}') && (both(&is_word) || both(&is_operator))
+}
+
+const fn may_be_in_a_name(lang: Lang, c: char) -> bool {
+    match lang {
+        Lang::Swift | Lang::C | Lang::Cpp => true,
+        _ => lang.is_js_family() && matches!(c, '\u{200C}' | '\u{200D}'),
+    }
+}
+
 pub(crate) fn no_smart_quotes(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if ctx.text.is_ascii() || !ctx.lang.is_code() {
+    if ctx.glance.is_ascii || !ctx.lang.is_code() {
         return;
     }
-    let places = LazyCell::new(|| Places::new(ctx));
-    for (at, c) in ctx.text.char_indices() {
+    for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\xE2\x80") {
+        let Some(c) = ctx.text.get(at..).and_then(|rest| rest.chars().next()) else {
+            continue;
+        };
         let replacement = match c {
             '\u{2018}' | '\u{2019}' => "'",
             '\u{201C}' | '\u{201D}' => "\"",
             _ => continue,
         };
         let finding = Finding::new(at, at + c.len_utf8(), "curly quote in code");
-        out.push(if places.at(at) == Place::Value {
+        out.push(if ctx.place(at) == Place::Value {
             finding
         } else {
             finding.with_fix(replacement)
@@ -798,13 +1027,12 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
         return;
     }
     let Some(re) = re.as_ref() else { return };
-    let lexed = LazyCell::new(|| comments::lex(ctx.text, ctx.lang));
     let mut offset = 0;
     for line in ctx.text.split_inclusive('\n') {
         for found in re.find_iter(line) {
             let start = offset + found.start();
             let at = start + found.as_str().len() - found.as_str().trim_start().len();
-            if lexed.in_string(at) {
+            if ctx.lexed().in_string(at) {
                 continue;
             }
             out.push(Finding::new(
@@ -817,71 +1045,45 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
     }
 }
 
-fn has_extension(ctx: &FileCtx<'_>, extensions: &[&str]) -> bool {
-    std::path::Path::new(ctx.path)
-        .extension()
-        .is_some_and(|ext| {
-            extensions
-                .iter()
-                .any(|known| ext.eq_ignore_ascii_case(known))
-        })
-}
-
 const PATCHES: &[&str] = &["patch", "diff"];
-const TABLES: &[&str] = &["csv", "tsv", "tab"];
+const BATCH_FILES: &[&str] = &["bat", "cmd"];
+const ESCAPED_BLANK: &str = "not fixed: the next line would join this one";
+const ELIXIR: &[&str] = &["ex", "exs"];
+const TABLES: &[&str] = &["csv", "tsv", "tab", "psv"];
 
 pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if ctx.lang == Lang::Markdown || has_extension(ctx, PATCHES) || has_extension(ctx, TABLES) {
+    if !ctx.glance.may_end_in_blanks
+        || ctx.lang == Lang::Markdown
+        || has_extension(ctx.path, PATCHES)
+        || has_extension(ctx.path, TABLES)
+    {
         return;
     }
     let bytes = ctx.text.as_bytes();
+    let spaces = Spaces::new(ctx);
     let mut start = 0;
     for end in memchr::memchr_iter(b'\n', bytes).chain([bytes.len()]) {
         let line = ctx.text.get(start..end).unwrap_or("");
         if matches!(line.as_bytes().last(), Some(b' ' | b'\t' | b'\r')) {
             let content = line.trim_end_matches('\r');
-            let kept = content.trim_end_matches([' ', '\t']);
-            if kept.len() < content.len() {
-                out.push(
-                    Finding::new(
-                        start + kept.len(),
-                        start + content.len(),
-                        "trailing whitespace",
-                    )
-                    .with_fix(""),
-                );
+            let kept = content.trim_end_matches([' ', '\t', '\r']);
+            let run = content.get(kept.len()..).unwrap_or("");
+            if let Some(blank) = run.find([' ', '\t']) {
+                let (from, to) = (start + kept.len() + blank, start + content.len());
+                let finding = Finding::new(from, to, "trailing whitespace");
+                out.push(if ctx.lang == Lang::PowerShell && kept.ends_with('`') {
+                    finding.without_fix(ESCAPED_BLANK)
+                } else if !ctx.is_read_exactly(from) && ctx.literals().keeps_blank(ctx.text, from) {
+                    finding.without_fix(ctx.literals().reason())
+                } else if spaces.keep(from, to) && !ctx.is_read_by_literals_alone(to) {
+                    finding.without_fix(spaces.reason(to))
+                } else {
+                    finding.with_fix("\r".repeat(run.matches('\r').count() - blank))
+                });
             }
         }
         start = end + 1;
     }
-}
-
-static YAML_BLOCK_HEADER: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?:^|\s)[|>][1-9]?([+-]?)[1-9]?(?:\s+#.*)?\s*$").ok());
-
-fn chomping_of_last_yaml_block<'a>(ctx: &FileCtx<'a>) -> Option<&'a str> {
-    if ctx.lang != Lang::Yaml {
-        return None;
-    }
-    let header = YAML_BLOCK_HEADER.as_ref()?;
-    let mut outermost = None;
-    let mut inner = usize::MAX;
-    for line in ctx.text.lines().rev() {
-        let indent = line.len() - line.trim_start_matches(' ').len();
-        if indent >= inner || line.trim().is_empty() {
-            continue;
-        }
-        if inner != usize::MAX
-            && let Some(found) = header.captures(line)
-        {
-            outermost = found.get(1).map(|chomping| chomping.as_str());
-        }
-        inner = indent;
-        if indent == 0 {
-            break;
-        }
-    }
-    outermost
 }
 
 pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
@@ -889,41 +1091,88 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if text.is_empty() {
         return;
     }
-    if !text.ends_with('\n') {
+    let is_batch = has_extension(ctx.path, BATCH_FILES);
+    let blank = |c: char| matches!(c, '\n' | '\r' | ' ' | '\t');
+    let ends = text.ends_with('\n');
+    let last_line = text.rfind('\n').map_or(0, |at| at + 1);
+    let ends_blank = last_line > 0 && text.get(last_line..).unwrap_or("").trim().is_empty();
+    let (finding, replacement) = if ends_blank {
+        let trimmed = text.trim_end_matches(blank);
+        let tail = text.get(trimmed.len()..).unwrap_or("");
+        let newline = if tail.contains("\r\n") { "\r\n" } else { "\n" };
+        let lines = memchr::memchr_iter(b'\n', tail.as_bytes()).count();
+        if has_extension(ctx.path, PATCHES) || trimmed.is_empty() || ends && lines <= 1 {
+            return;
+        }
+        let start = trimmed.len() + tail.find(['\r', '\n']).unwrap_or(0);
+        let message = if ends {
+            "extra blank lines at end of file"
+        } else {
+            "missing final newline"
+        };
+        (Finding::new(start, text.len(), message), newline)
+    } else {
+        let returns = is_batch || mostly_ends_in_crlf(text);
         let finding = Finding::new(text.len(), text.len(), "missing final newline");
-        let is_value = chomping_of_last_yaml_block(ctx).is_some_and(|chomping| chomping != "-");
-        out.push(if is_value {
-            finding
-        } else {
-            finding.with_fix("\n")
-        });
-        return;
-    }
-    if has_extension(ctx, PATCHES) {
-        return;
-    }
-    let trimmed = text.trim_end_matches(['\n', '\r']);
-    let newline = if text.ends_with("\r\n") { "\r\n" } else { "\n" };
-    if text.len() - trimmed.len() > newline.len() && !trimmed.is_empty() {
-        let finding = Finding::new(
-            trimmed.len(),
-            text.len(),
-            "extra blank lines at end of file",
-        );
-        out.push(if chomping_of_last_yaml_block(ctx) == Some("+") {
-            finding
-        } else {
-            finding.with_fix(newline)
-        });
-    }
+        (finding, if returns { "\r\n" } else { "\n" })
+    };
+    let reason = if ends_blank && has_extension(ctx.path, TABLES) {
+        Some(keep::VALUE)
+    } else if (ctx.lang == Lang::Php || !ctx.is_read_exactly(text.len()))
+        && ctx.literals().keeps_end(text)
+    {
+        Some(ctx.literals().reason())
+    } else if ends_blank && keeps_blank_lines(ctx)
+        || !ends
+            && !is_whole_table(ctx)
+            && !ctx.is_read_by_literals_alone(text.len())
+            && keeps_missing_newline(ctx)
+    {
+        Some(ctx.places().reason(text.len()))
+    } else {
+        None
+    };
+    out.push(match reason {
+        Some(reason) => finding.without_fix(reason),
+        None => finding.with_fix(replacement),
+    });
+}
+
+fn is_whole_table(ctx: &FileCtx<'_>) -> bool {
+    has_extension(ctx.path, TABLES)
+        && memchr::memchr_iter(b'"', ctx.text.as_bytes())
+            .count()
+            .is_multiple_of(2)
+}
+
+fn mostly_ends_in_crlf(text: &str) -> bool {
+    let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
+    memchr::memmem::find_iter(text.as_bytes(), b"\r\n").count() * 2 > lines
 }
 
 pub(crate) fn no_crlf(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if has_extension(ctx, PATCHES) {
+    if has_extension(ctx.path, PATCHES) || has_extension(ctx.path, BATCH_FILES) {
         return;
     }
+    let kept = LazyCell::new(|| {
+        if ctx.is_read_exactly(ctx.text.len()) {
+            return None;
+        }
+        let literals = ctx.literals();
+        literals
+            .keeps_carriage_returns(ctx.path, ctx.text)
+            .then(|| literals.reason())
+    });
     for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\r\n") {
-        out.push(Finding::new(at, at + 2, "CRLF line ending").with_fix("\n"));
+        let returns = ctx.text.get(..=at).unwrap_or("");
+        let start = returns.trim_end_matches('\r').len();
+        let finding = Finding::new(at, at + 2, "CRLF line ending");
+        let is_value = || !reads_crlf_as_lf(ctx.lang) && ctx.places().keep_line_end(at);
+        out.push(match *kept {
+            Some(reason) => finding.without_fix(reason),
+            None if is_value() => finding.without_fix(ctx.places().reason(at)),
+            None => finding.with_span_fix(start, at + 2, "\n"),
+        });
     }
 }
 
@@ -952,7 +1201,7 @@ static TODO: LazyLock<Option<Regex>> =
 
 pub(crate) fn todo_comments(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     let Some(re) = TODO.as_ref() else { return };
-    for comment in comments::find(ctx.text, ctx.lang) {
+    for comment in ctx.lexed().every_comment() {
         if let Some(found) = re.find(&comment.body) {
             out.push(Finding::new(
                 comment.start,
@@ -970,8 +1219,10 @@ pub(crate) fn json_syntax(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     {
         return;
     }
-    if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(ctx.text) {
-        let offset = offset_of(ctx.text, error.line(), error.column());
+    let text = ctx.text.strip_prefix('\u{feff}').unwrap_or(ctx.text);
+    if let Err(error) = serde_json::from_str::<serde::de::IgnoredAny>(text) {
+        let mark = ctx.text.len() - text.len();
+        let offset = mark + offset_of(text, error.line(), error.column());
         out.push(Finding::new(
             offset,
             offset,
@@ -1018,14 +1269,24 @@ mod tests {
         text: &str,
         check: impl Fn(&FileCtx<'_>, &mut Vec<Finding>),
     ) -> Vec<Finding> {
-        let ctx = FileCtx {
-            path,
-            text,
-            lang: Lang::detect(path),
-        };
+        let ctx = FileCtx::new(path, text, Lang::detect(path));
         let mut out = Vec::new();
         check(&ctx, &mut out);
         out
+    }
+
+    #[test]
+    fn every_invisible_character_is_found_among_others() {
+        let all: Vec<char> = ('\0'..=char::MAX)
+            .filter(|c| super::is_invisible(*c))
+            .collect();
+        assert_eq!(all.len(), 15, "{all:?}");
+        for c in all {
+            for text in [format!("a{c}b\n"), format!("\u{a9}\u{2028}{c}\u{ff01}\n")] {
+                let found = run("a.txt", &text, invisible_unicode);
+                assert_eq!(found.len(), 1, "{text:?}");
+            }
+        }
     }
 
     #[test]
@@ -1199,9 +1460,10 @@ mod tests {
             let mut offset = 0;
             for line in text.split_inclusive('\n') {
                 let content = line.trim_end_matches(['\n', '\r']);
-                let kept = content.trim_end_matches([' ', '\t']);
-                if kept.len() < content.len() {
-                    wanted.push((offset + kept.len(), offset + content.len()));
+                let kept = content.trim_end_matches([' ', '\t', '\r']);
+                let blank = content.get(kept.len()..).unwrap().find([' ', '\t']);
+                if let Some(blank) = blank {
+                    wanted.push((offset + kept.len() + blank, offset + content.len()));
                 }
                 offset += line.len();
             }

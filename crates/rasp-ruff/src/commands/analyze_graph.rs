@@ -1,4 +1,5 @@
 use crate::args::{AnalyzeGraphArgs, ConfigArguments};
+use crate::discover::project_files_in_path;
 use crate::resolve::resolve;
 use crate::{ExitStatus, resolve_default_files};
 use anyhow::Result;
@@ -13,7 +14,7 @@ use ruff_linter::package::PackageRoot;
 use ruff_linter::source_kind::SourceKind;
 use ruff_linter::{warn_user, warn_user_once};
 use ruff_python_ast::SourceType;
-use ruff_workspace::resolver::{ResolvedFile, match_exclusion, project_files_in_path};
+use ruff_workspace::resolver::{ResolvedFile, match_exclusion};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};

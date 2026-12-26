@@ -222,6 +222,57 @@ fn a_saved_file_is_checked_again_at_once() {
 }
 
 #[test]
+fn a_list_or_a_signature_of_other_files_is_followed() {
+    let digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    let args = &["check", "--format", "json"];
+    let project = Project::new();
+    project.write(".gitignore", "dist/\n");
+    project.write("SHA256SUMS", &format!("{digest}  other.py\n"));
+    project.write("dist/SHA256SUMS", &format!("{digest}  other.py\n"));
+    project.warm_up(args);
+    settle();
+    let is_kept = |run: &Run| run.stdout.contains("not fixed");
+    assert!(!is_kept(
+        &project.assert_served(args, "an unchanged project")
+    ));
+    let steps = [
+        ("SHA256SUMS", format!("{digest}  src/two.py\n"), true),
+        ("SHA256SUMS", format!("{digest}  other.py\n"), false),
+        (
+            "dist/SHA256SUMS",
+            format!("{digest}  ../src/two.py\n"),
+            true,
+        ),
+        ("dist/SHA256SUMS", format!("{digest}  other.py\n"), false),
+        (
+            "dist/new.sha256",
+            format!("{digest}  ../src/two.py\n"),
+            true,
+        ),
+        ("dist/new.sha256", String::new(), false),
+        (
+            "src/two.py.asc",
+            "-----BEGIN PGP SIGNATURE-----\n".to_owned(),
+            true,
+        ),
+        (
+            "src/two.py.asc",
+            "-----BEGIN PGP PUBLIC KEY\n".to_owned(),
+            false,
+        ),
+    ];
+    for (name, text, wanted) in steps {
+        project.write(name, &text);
+        let what = format!("{name}: {text}");
+        let run = project.assert_right(args, &what);
+        assert_eq!(is_kept(&run), wanted, "{what} {run:?}");
+        project.warm_up(args);
+        settle();
+        drop(project.assert_served(args, &what));
+    }
+}
+
+#[test]
 fn an_edit_that_keeps_size_and_modification_time_is_seen() {
     let project = Project::warmed(&["check"]);
     let path = project.path("src/one.ts");

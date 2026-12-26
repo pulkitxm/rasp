@@ -63,8 +63,8 @@ fn nested(depth: usize) -> Vec<(&'static str, String)> {
         format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
     };
     vec![
-        ("styles.css", wrap("a{", "color:red;", "}") + "\n"),
-        ("styles.scss", wrap("a{", "color:red;", "}") + "\n"),
+        ("styles.css", wrap("a {", "color:red;", "}") + "\n"),
+        ("styles.scss", wrap("a {", "color:red;", "}") + "\n"),
         ("quotes.md", format!("{} x\n", ">".repeat(depth))),
         ("quotes.mdx", format!("{} x\n", ">".repeat(depth))),
         ("array.mdx", format!("{{{}}}\n", brackets(depth - 1))),
@@ -386,32 +386,29 @@ fn cached_depth_checks_follow_edits() {
 #[cfg(target_os = "linux")]
 fn formatting_stops_with_an_error_when_large_stacks_cannot_be_allocated() {
     let (_dir, root) = project(&[("a.json", "{\"a\":1}\n".to_owned())]);
-    let run = |limit: &str| {
-        Command::new("sh")
-            .arg("-c")
-            .arg(r#"ulimit -v "$1" && exec "$0" fmt ."#)
-            .arg(env!("CARGO_BIN_EXE_rasp"))
-            .arg(limit)
-            .env("RAYON_NUM_THREADS", "64")
-            .current_dir(&root)
-            .output()
-            .unwrap()
-    };
-    let output = ["2000000", "2020000", "2040000"]
-        .map(run)
-        .into_iter()
-        .find(|output| output.status.code().is_some())
-        .unwrap();
-    let text = printed(&output);
-    assert_eq!(output.status.code(), Some(2), "{text}");
-    assert!(
-        text.contains("cannot start formatter threads with 64 MiB stacks"),
-        "{text}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(root.join("a.json")).unwrap(),
-        "{\"a\":1}\n"
-    );
+    for limit in ["1400000", "1600000", "2000000"] {
+        for _ in 0..3 {
+            let output = Command::new("sh")
+                .arg("-c")
+                .arg(r#"ulimit -v "$1" && exec "$0" fmt ."#)
+                .arg(env!("CARGO_BIN_EXE_rasp"))
+                .arg(limit)
+                .env("RAYON_NUM_THREADS", "64")
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            let text = printed(&output);
+            assert_eq!(output.status.code(), Some(2), "{limit}: {text}");
+            assert!(
+                text.contains("cannot start formatter threads with 64 MiB stacks"),
+                "{limit}: {text}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("a.json")).unwrap(),
+                "{\"a\":1}\n"
+            );
+        }
+    }
 }
 
 #[test]

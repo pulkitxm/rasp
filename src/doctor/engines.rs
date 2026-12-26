@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -134,7 +135,7 @@ impl Files {
             let home = excluded.tree.home(seen.parent().unwrap_or(excluded.root))?;
             let plan = match plans.entry(home.key().to_path_buf()) {
                 Entry::Occupied(known) => known.into_mut(),
-                Entry::Vacant(new) => new.insert(crate::engine::Plan::new(&home.config, &[])?),
+                Entry::Vacant(new) => new.insert(crate::engine::Plan::new(&home, &[])?),
             };
             let is_off = plan
                 .switch(&["swiftlint"])
@@ -402,13 +403,14 @@ fn ruff(root: &Path, files: &[PathBuf], effective: &Effective) -> Result<Vec<Dia
             .current_dir(root)
             .stdin(std::process::Stdio::null())
             .output()?;
-        if !output.status.success() {
-            bail!(
-                "ruff failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
-        }
         let text = String::from_utf8_lossy(&output.stdout);
+        if !output.status.success() {
+            let reason = String::from_utf8_lossy(&output.stderr);
+            if text.trim().is_empty() {
+                bail!("ruff failed: {}", reason.trim());
+            }
+            write!(rasp_write::stderr().lock(), "{reason}")?;
+        }
         let (diagnostics, _) = crate::pipeline::parse_lint(&text, root, root)
             .context("ruff printed output rasp cannot read")?;
         found.extend(diagnostics.into_iter().map(|mut diagnostic| {

@@ -5,6 +5,8 @@ use std::sync::{Mutex, PoisonError};
 use ruff_linter::source_kind::SourceError;
 use ruff_notebook::NotebookError;
 
+use crate::linked::Unwritten;
+
 #[derive(Debug)]
 pub enum Undone {
     Read(io::Error),
@@ -42,11 +44,19 @@ pub(crate) fn is_closed(path: &Path, error: &SourceError) -> bool {
     closed
 }
 
-pub(crate) fn save(path: &Path, read: impl AsRef<[u8]>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    rasp_write::update(path, read, bytes).inspect_err(|error| {
-        record(
-            path,
-            Undone::Write(io::Error::new(error.kind(), error.to_string())),
-        );
-    })
+pub(crate) fn unsaved(path: &Path, error: &io::Error) {
+    record(
+        path,
+        Undone::Write(io::Error::new(error.kind(), error.to_string())),
+    );
+}
+
+pub(crate) fn save(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    contents: impl Into<Vec<u8>>,
+    unwritten: &Unwritten,
+) -> io::Result<()> {
+    crate::linked::update(path, read.as_ref(), contents, unwritten)
+        .inspect_err(|error| unsaved(path, error))
 }

@@ -200,6 +200,7 @@ pub(super) struct Tree {
     output_files: BTreeSet<PathBuf>,
     standard_output: Vec<Stamp>,
     just_left_out: Vec<PathBuf>,
+    written_again: BTreeSet<PathBuf>,
     folders: BTreeSet<PathBuf>,
     debouncer: Debouncer<Listening>,
     pub(super) python: Arc<PythonFiles>,
@@ -355,6 +356,7 @@ impl Tree {
             output_files: BTreeSet::new(),
             standard_output: standard_output(),
             just_left_out: Vec::new(),
+            written_again: BTreeSet::new(),
             folders: BTreeSet::new(),
             debouncer,
             python: Arc::default(),
@@ -581,7 +583,11 @@ impl Tree {
             let known = self.files.insert(file.clone(), now);
             match known {
                 None => _ = delta.created.insert(file),
-                Some(known) if known.holds_the_same(&now) => {}
+                Some(known) if known.holds_the_same(&now) => {
+                    if !Stamp::are_same(known.stamp, now.stamp) {
+                        _ = self.written_again.insert(file);
+                    }
+                }
                 Some(_) => _ = delta.changed.insert(file),
             }
         }
@@ -636,6 +642,10 @@ impl Tree {
                 .iter()
                 .any(|line| memchr::memmem::find(&end, line.as_bytes()).is_some())
         })
+    }
+
+    pub(super) fn written_again(&mut self) -> BTreeSet<PathBuf> {
+        std::mem::take(&mut self.written_again)
     }
 
     pub(super) fn just_left_out(&mut self) -> Vec<PathBuf> {

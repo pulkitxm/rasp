@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
@@ -287,13 +287,27 @@ impl Unstaged {
 
     pub(crate) fn put_back(mut self) -> Back {
         let top = self.top.clone();
-        let known = self.known();
-        self.kept
-            .retain(|kept| kept.is_untouched(&top) || kept.join(&top).is_err());
+        let mut known = self.known();
+        let mut joined_aside = BTreeSet::new();
+        self.kept.retain(|kept| {
+            if kept.is_untouched(&top) {
+                return true;
+            }
+            match kept.join(&top) {
+                Ok(Joined::InPlace) => false,
+                Ok(Joined::Aside(read)) => {
+                    _ = joined_aside.insert(kept.file.clone());
+                    drop(known.insert(kept.file.clone(), Content::Text(read)));
+                    true
+                }
+                Err(_) => true,
+            }
+        });
         let apart: Vec<String> = self
             .kept
             .iter()
             .filter(|kept| known.contains_key(&kept.file) && kept.is_text())
+            .filter(|kept| !joined_aside.contains(&kept.file))
             .map(|kept| kept.file.clone())
             .collect();
         Back {
@@ -301,6 +315,11 @@ impl Unstaged {
             ..self.move_back(&known)
         }
     }
+}
+
+enum Joined {
+    InPlace,
+    Aside(Vec<u8>),
 }
 
 impl Kept {
@@ -370,7 +389,7 @@ impl Kept {
         Ok(())
     }
 
-    fn join(&self, top: &Path) -> Result<()> {
+    fn join(&self, top: &Path) -> Result<Joined> {
         let (Some(at), Some(Content::Text(staged)), true) =
             (&self.at, &self.staged, self.is_text())
         else {
@@ -382,10 +401,15 @@ impl Kept {
         };
         let mut base = tempfile::NamedTempFile::new()?;
         base.write_all(staged)?;
+        let edited = fs::read(at)?;
         let merged = git::merge(top, [&now, base.path(), at])?;
+        if rasp_write::is_linked(at) {
+            crate::write::update(at, edited, merged)?;
+            return Ok(Joined::Aside(read));
+        }
         crate::write::update(&now, read, merged)?;
         fs::set_permissions(&now, at.metadata()?.permissions())?;
-        Ok(())
+        Ok(Joined::InPlace)
     }
 }
 
