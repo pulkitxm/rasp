@@ -565,11 +565,17 @@ fn a_table_with_doubled_braces_is_no_tag_of_a_template() {
     let dir = project(&[
         ("table.toml", "serde = {{ version = \"1\" }}\n"),
         ("list.toml", "points = [{{ x = 1 }}, {{ x = 2 }}]\n"),
-        ("test.toml", "a = {{ x == 1 }}\nb = {{ $y = 2 }}\n"),
+        ("empty.toml", "a = {{ }}\n"),
+        ("quoted.toml", "a = {{ \"b c\" = 1 }}\n"),
+        ("part.toml", "a = {{ b.'c d'.e = 1 }}\n"),
+        (
+            "test.toml",
+            "a = {{ x == 1 }}\nb = {{ $y = 2 }}\nc = {{ helper \"a b\" key=\"b\" }}\n",
+        ),
     ]);
     let run = compact(dir.path(), &["--rule", "toml-syntax"]);
-    for name in ["table.toml", "list.toml"] {
-        assert!(run.stdout.contains(name), "{name}: {}", run.both());
+    for name in ["table", "list", "empty", "quoted", "part"].map(|name| format!("{name}.toml")) {
+        assert!(run.stdout.contains(&name), "{name}: {}", run.both());
     }
     assert!(!run.stdout.contains("test.toml"), "{}", run.both());
 }

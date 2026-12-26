@@ -1322,7 +1322,7 @@ static TAG_LINES: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?m)^[ \t]*(?:(?:\{\{.*?\}\}|\{%.*?%\})[ \t\r]*)+$").ok());
 static TAG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\{\{.*?\}\}|\{%.*?%\}").ok());
 static DOUBLED_TABLE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"\{\{\s*[\w."'-]+\s*=[^=]"#).ok());
+    LazyLock::new(|| Regex::new(r#"\{\{\s*(?:\}\}|(?:[\w.-]|"[^"\n]*"|'[^'\n]*')+\s*=[^=])"#).ok());
 
 fn parses_without_tags(text: &str) -> bool {
     let (Some(lines), Some(tag)) = (TAG_LINES.as_ref(), TAG.as_ref()) else {
