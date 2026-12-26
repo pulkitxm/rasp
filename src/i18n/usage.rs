@@ -6,7 +6,7 @@ use regex::Regex;
 
 use super::message::pattern;
 
-use super::formats::line_at;
+use super::formats::{Kind, line_at};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Usage {
@@ -50,6 +50,11 @@ static MEMBER: LazyLock<Regex> =
 
 static KEYISH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_$][\w.:-]*$"));
 
+static SYMBOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|[^\w:])(?::)([a-z_]\w+)"));
+
+static CONTEXT: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"^\s*,\s*\{[^)]{0,400}?\bcontext\s*[:,}]"));
+
 static ATTRS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
         r"\b(?:i18nKey|i18n-key|keypath|v-t|data-i18n|translate)\s*=\s*\{{?\s*{STRING}"
@@ -87,7 +92,7 @@ pub(crate) struct Matcher {
     regex: Regex,
     #[cfg(feature = "js")]
     names: std::collections::HashSet<String>,
-    #[cfg(feature = "js")]
+    ruby: Regex,
     segments: Option<std::collections::HashSet<String>>,
 }
 
@@ -99,11 +104,35 @@ impl Matcher {
         functions.sort_by_key(|f| std::cmp::Reverse(f.len()));
         Self {
             regex: call_regex(&functions),
+            ruby: ruby_regex(extra),
             #[cfg(feature = "js")]
             names: functions.into_iter().collect(),
-            #[cfg(feature = "js")]
             segments: None,
         }
+    }
+}
+
+impl Matcher {
+    pub(crate) fn knows(&self, text: &str, separator: &str) -> bool {
+        let last = text.rsplit(['.', ':']).next().unwrap_or(text);
+        let last = last.rsplit(separator).next().unwrap_or(last);
+        self.segments
+            .as_ref()
+            .is_some_and(|segments| segments.contains(last))
+    }
+}
+
+pub(crate) fn reads(rel: &str, kind: Kind) -> bool {
+    let ext = Path::new(rel).extension().and_then(|ext| ext.to_str());
+    match ext.unwrap_or_default() {
+        "kt" | "java" | "xml" => kind == Kind::Android,
+        "swift" | "m" | "mm" => matches!(kind, Kind::Strings | Kind::Xcstrings),
+        "dart" => matches!(kind, Kind::Arb | Kind::Json | Kind::Yaml),
+        "py" => false,
+        _ => !matches!(
+            kind,
+            Kind::Android | Kind::Strings | Kind::Xcstrings | Kind::Arb
+        ),
     }
 }
 
@@ -192,13 +221,13 @@ fn scan_ast(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Option
     for (start, end, _) in &ranges {
         if let Some(slice) = text.get(*start..*end) {
             let blank: String = slice
-                .chars()
-                .map(|c| if c == '\n' { '\n' } else { ' ' })
+                .bytes()
+                .map(|byte| if byte == b'\n' { '\n' } else { ' ' })
                 .collect();
             template.replace_range(*start..*end, &blank);
         }
     }
-    found.extend(scan_regex(rel, &template, &matcher.regex, separator));
+    found.extend(scan_regex(rel, &template, matcher, separator));
     Some(found)
 }
 
@@ -209,7 +238,21 @@ fn scan_ast(_: &str, _: &str, _: &Matcher, _: &str) -> Option<Vec<Usage>> {
 
 pub(crate) fn scan_file(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<Usage> {
     scan_ast(rel, text, matcher, separator)
-        .unwrap_or_else(|| scan_regex(rel, text, &matcher.regex, separator))
+        .unwrap_or_else(|| scan_regex(rel, text, matcher, separator))
+}
+
+fn ruby_regex(extra: &[String]) -> Regex {
+    let names: Vec<String> = extra
+        .iter()
+        .filter(|name| !name.contains(['$', '.']))
+        .map(|name| regex::escape(name))
+        .chain(["I18n\\.t".into(), "I18n\\.translate".into()])
+        .chain(["t".into(), "translate".into()])
+        .collect();
+    pattern(&format!(
+        r#"(?:^|[^\w'"$.:@-])(?:{})!?(?:\s*\(\s*|[ \t]+)(?::?"((?:[^"\\\n]|\\.)+)"|'((?:[^'\\\n]|\\.)+)'|:([A-Za-z_]\w*))"#,
+        names.join("|")
+    ))
 }
 
 fn call_regex(functions: &[String]) -> Regex {
@@ -263,7 +306,10 @@ fn string_of(captures: &regex::Captures<'_>, first: usize) -> Option<(String, bo
 }
 
 fn rails_scope(rel: &str) -> Option<String> {
-    let rest = rel.strip_prefix("app/views/")?;
+    let (before, rest) = rel.split_once("app/views/")?;
+    if !before.is_empty() && !before.ends_with('/') {
+        return None;
+    }
     let without_ext = rest.split('.').next()?;
     Some(
         without_ext
@@ -278,7 +324,7 @@ fn rails_scope(rel: &str) -> Option<String> {
     clippy::too_many_lines,
     reason = "one pass per call syntax over the same file text and offsets"
 )]
-fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<Usage> {
+fn scan_regex(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Vec<Usage> {
     let mut found = Vec::new();
     let mut push = |key: String,
                     dynamic: bool,
@@ -369,7 +415,25 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
         ))
     });
     let mut seen_offsets = std::collections::HashSet::new();
-    for re in [Some(functions), bound.as_ref()].into_iter().flatten() {
+    let is_ruby = matches!(ext, "erb" | "haml" | "slim" | "rb");
+    let calls = is_ruby.then(|| matcher.ruby.captures_iter(text));
+    for captures in calls.into_iter().flatten() {
+        let Some(literal) = [1, 2, 3].iter().find_map(|at| captures.get(*at)) else {
+            continue;
+        };
+        _ = seen_offsets.insert(literal.start());
+        let whole = literal.as_str();
+        let interpolated = captures.get(1).and_then(|_| whole.split_once("#{"));
+        let key = interpolated.map_or(whole, |(prefix, _)| prefix);
+        let (key, soft) = match (key.strip_prefix('.'), rails_scope(rel)) {
+            (Some(lazy), Some(scope)) => (format!("{scope}{separator}{lazy}"), false),
+            (Some(lazy), None) => (lazy.to_owned(), !rel.contains("app/controllers/")),
+            (None, _) => (unescape(key), false),
+        };
+        let is_dynamic = interpolated.is_some();
+        push(key, is_dynamic, soft, true, Vec::new(), literal.start());
+    }
+    for re in [Some(&matcher.regex), bound.as_ref()].into_iter().flatten() {
         for captures in re.captures_iter(text) {
             let Some((key, dynamic, at)) = string_of(&captures, 2) else {
                 continue;
@@ -390,26 +454,45 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
             } else {
                 Vec::new()
             };
-            let key = match (scope, key.strip_prefix('.')) {
-                (_, Some(lazy)) if matches!(ext, "erb" | "haml" | "slim" | "rb") => {
-                    rails_scope(rel).map_or_else(
-                        || lazy.to_owned(),
-                        |scope| format!("{scope}{separator}{lazy}"),
-                    )
-                }
-                (Some(ns), _) if !ns.is_empty() && !key.contains(':') => {
+            let key = match scope {
+                Some(ns) if !ns.is_empty() && !key.contains(':') => {
                     format!("{ns}{separator}{key}")
                 }
                 _ => key,
             };
+            let rest = captures.get(0).and_then(|call| text.get(call.end()..));
+            let mut alternatives: Vec<String> = alternatives;
+            if rest.is_some_and(|rest| CONTEXT.is_match(rest)) {
+                let forms: Vec<String> = std::iter::once(&key)
+                    .chain(&alternatives)
+                    .map(|name| format!("{name}_"))
+                    .collect();
+                alternatives.extend(forms.iter().cloned());
+                push(String::new(), true, true, true, forms, at);
+            }
             push(key, dynamic, false, unbound, alternatives, at);
         }
     }
     for re in [&*ATTRS, &*FORMATJS] {
         for captures in re.captures_iter(text) {
-            if let Some((key, dynamic, at)) = string_of(&captures, 1)
-                && seen_offsets.insert(at)
-            {
+            let Some((key, dynamic, at)) = string_of(&captures, 1) else {
+                continue;
+            };
+            let start = captures.get(0).map_or(0, |attribute| attribute.start());
+            let before = text.get(..start).unwrap_or_default();
+            let name = text.get(start..at).unwrap_or_default();
+            let is_an_expression = name.starts_with("v-t") || before.ends_with(':');
+            let quoted = key
+                .strip_prefix('\'')
+                .and_then(|key| key.strip_suffix('\''))
+                .filter(|key| !key.contains('\''));
+            let (key, at) = match quoted {
+                Some(inner) if is_an_expression => (inner.to_owned(), at + 1),
+                _ if is_an_expression => continue,
+                _ => (key, at),
+            };
+            let is_html = name.starts_with("translate") && matches!(key.as_str(), "yes" | "no");
+            if !is_html && seen_offsets.insert(at) {
                 push(key, dynamic, false, false, Vec::new(), at);
             }
         }
@@ -489,6 +572,14 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
                 chain.start(),
             );
         }
+        for symbol in SYMBOL.captures_iter(if is_ruby { text } else { "" }) {
+            if let Some(name) = symbol.get(1)
+                && !seen_offsets.contains(&name.start())
+            {
+                let key = name.as_str().to_owned();
+                push(key, false, true, true, Vec::new(), name.start());
+            }
+        }
         let mut regions = vec![(0, text)];
         while let Some((base, region)) = regions.pop() {
             for captures in LITERAL.captures_iter(region) {
@@ -505,15 +596,29 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
                     }
                     continue;
                 }
+                if let Some(double) = captures.get(2) {
+                    let inner = double.as_str();
+                    let at = base + double.start();
+                    if inner.contains(['\'', '`']) {
+                        regions.push((at, inner));
+                    }
+                    if is_ruby
+                        && !seen_offsets.contains(&at)
+                        && let Some((prefix, _)) = inner.split_once("#{")
+                        && prefix.contains(separator)
+                        && KEYISH.is_match(prefix.trim_end_matches(['.', '_', '-']))
+                    {
+                        push(prefix.to_owned(), true, true, true, Vec::new(), at);
+                        continue;
+                    }
+                }
                 let Some((key, dynamic, offset)) = string_of(&captures, 1) else {
                     continue;
                 };
                 let at = base + offset;
-                if dynamic
-                    || seen_offsets.contains(&at)
-                    || key.len() > 200
-                    || !KEYISH.is_match(&key)
-                {
+                let is_a_key =
+                    || KEYISH.is_match(&key) || key.contains(' ') && matcher.knows(&key, separator);
+                if dynamic || seen_offsets.contains(&at) || key.len() > 200 || !is_a_key() {
                     continue;
                 }
                 let alternatives = qualify(&key);
@@ -526,7 +631,7 @@ fn scan_regex(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<
 
 pub(crate) fn scanned(path: &Path, rel: &str, include: Option<&globset::GlobSet>) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    let is_code = CODE_EXTS.contains(&ext)
+    let is_code = CODE_EXTS.contains(&ext) && !rel.ends_with(".min.js")
         || (ext == "xml"
             && (rel.contains("/layout")
                 || rel.ends_with("AndroidManifest.xml")
@@ -559,17 +664,8 @@ pub(crate) fn scan(
             ),
         )
     });
-    #[cfg_attr(
-        not(feature = "js"),
-        expect(unused_mut, reason = "segments only filter the AST scan")
-    )]
     let mut matcher = Matcher::new(extra_functions);
-    #[cfg(feature = "js")]
-    {
-        matcher.segments = segments;
-    }
-    #[cfg(not(feature = "js"))]
-    drop(segments);
+    matcher.segments = segments;
     let mut usages: Vec<Usage> = files
         .par_iter()
         .filter(|(path, rel)| scanned(path, rel, include))

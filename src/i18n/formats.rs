@@ -6,7 +6,9 @@ use anyhow::{Context, Result};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 use serde::Serialize;
-use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{
+    Deserialize, Deserializer, EnumAccess, MapAccess, SeqAccess, VariantAccess, Visitor,
+};
 
 use super::plural;
 
@@ -269,6 +271,10 @@ impl<'de> Visitor<'de> for NodeVisitor {
         }
         Ok(Node::Map(items))
     }
+    fn visit_enum<A: EnumAccess<'de>>(self, tagged: A) -> Result<Node, A::Error> {
+        let (_, value) = tagged.variant::<String>()?;
+        value.newtype_variant::<Node>()
+    }
 }
 
 #[derive(Debug)]
@@ -291,7 +297,37 @@ pub(crate) fn parse_node(text: &str, json: bool) -> std::result::Result<Node, (u
         serde_json::from_str::<Node>(text).map_err(|e| (e.line(), e.to_string()))
     } else {
         serde_yaml_ng::from_str::<Node>(text)
+            .map(merged)
             .map_err(|e| (e.location().map_or(1, |l| l.line()), e.to_string()))
+    }
+}
+
+fn merged(node: Node) -> Node {
+    match node {
+        Node::Map(items) => {
+            let mut own = Vec::with_capacity(items.len());
+            let mut inherited = Vec::new();
+            for (key, value) in items {
+                match (key.as_str(), merged(value)) {
+                    ("<<", Node::Map(items)) => inherited.extend(items),
+                    ("<<", Node::Seq(maps)) => {
+                        inherited.extend(maps.into_iter().flat_map(|map| match map {
+                            Node::Map(items) => items,
+                            _ => Vec::new(),
+                        }));
+                    }
+                    (_, value) => own.push((key, value)),
+                }
+            }
+            for (key, value) in inherited {
+                if !own.iter().any(|(name, _)| *name == key) {
+                    own.push((key, value));
+                }
+            }
+            Node::Map(own)
+        }
+        Node::Seq(items) => Node::Seq(items.into_iter().map(merged).collect()),
+        other => other,
     }
 }
 
@@ -313,19 +349,20 @@ fn tree(kind: Kind, text: &str, locale: Option<&str>, separator: &str, json: boo
         doc.error = Some((1, "the top level must be an object of keys".to_owned()));
         return doc;
     };
+    let top = match (locale, top.as_slice()) {
+        (Some(hint), [(key, Node::Other(text))])
+            if !json && text.is_empty() && is_same_locale(key, hint) =>
+        {
+            Vec::new()
+        }
+        _ => top,
+    };
     let all_locales = !top.is_empty()
         && top
             .iter()
             .all(|(k, v)| plural::is_locale(k) && matches!(v, Node::Map(_)));
     let wrapped = match (locale, top.as_slice()) {
-        (Some(hint), [(key, Node::Map(_))])
-            if key.eq_ignore_ascii_case(hint)
-                || key
-                    .replace('_', "-")
-                    .eq_ignore_ascii_case(&hint.replace('_', "-")) =>
-        {
-            Some(key.clone())
-        }
+        (Some(hint), [(key, Node::Map(_))]) if is_same_locale(key, hint) => Some(key.clone()),
         _ => None,
     };
     if kind == Kind::Arb {
@@ -407,6 +444,11 @@ fn tree(kind: Kind, text: &str, locale: Option<&str>, separator: &str, json: boo
     }
     drop(doc.locales.insert(locale.unwrap_or("").to_owned(), catalog));
     doc
+}
+
+fn is_same_locale(key: &str, hint: &str) -> bool {
+    key.replace('_', "-")
+        .eq_ignore_ascii_case(&hint.replace('_', "-"))
 }
 
 fn lookup(

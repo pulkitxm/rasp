@@ -148,6 +148,16 @@ fn object_string(object: &ObjectExpression<'_>, name: &str) -> Option<Key> {
     })
 }
 
+fn has_property(object: &ObjectExpression<'_>, name: &str) -> bool {
+    object.properties.iter().any(|property| {
+        matches!(
+            property,
+            ObjectPropertyKind::ObjectProperty(property)
+                if property.key.static_name().is_some_and(|key| key.as_str() == Some(name))
+        )
+    })
+}
+
 pub(super) fn namespace_of(call: &CallExpression<'_>, factory: &str) -> (String, bool) {
     let argument = if factory == "getFixedT" {
         call.arguments.get(1)
@@ -252,6 +262,19 @@ impl Scanner<'_> {
             usage.alternatives = tails;
         }
         self.found.push(usage);
+    }
+
+    fn literal(&mut self, value: &str, at: u32) {
+        let is_a_key = keyish(value) || self.segments.is_some() && value.contains(' ');
+        if value.is_empty() || value.len() > 200 || !is_a_key || !self.known(value) {
+            return;
+        }
+        let usage = Usage {
+            soft: true,
+            unbound: true,
+            ..self.usage(value.to_owned(), at)
+        };
+        self.push(usage, true);
     }
 
     fn lookup(&self, name: &str) -> Option<&Binding> {
@@ -400,6 +423,12 @@ impl Scanner<'_> {
                 _ => None,
             })
             .filter(|k| !k.dynamic && !k.value.is_empty());
+        let context = call.arguments.iter().any(|argument| {
+            matches!(
+                argument.as_expression().map(Expression::get_inner_expression),
+                Some(Expression::ObjectExpression(object)) if has_property(object, "context")
+            )
+        });
         let mut keys = Vec::new();
         keys_of(first, &mut keys);
         for mut key in keys {
@@ -408,7 +437,20 @@ impl Scanner<'_> {
             {
                 key.value = format!("{}:{}", ns.value, key.value);
             }
+            let has_context = !key.dynamic && context;
             self.emit_key(key, scope.clone());
+            if has_context && let Some(last) = self.found.last_mut() {
+                let forms: Vec<String> = vec![format!("{}_", last.key)];
+                last.alternatives.clone_from(&forms);
+                let usage = Usage {
+                    key: String::new(),
+                    dynamic: true,
+                    soft: true,
+                    alternatives: forms,
+                    ..last.clone()
+                };
+                self.push(usage, true);
+            }
         }
         true
     }
@@ -606,15 +648,27 @@ impl<'a> Visit<'a> for Scanner<'_> {
         let Some(value) = it.value.as_str() else {
             return;
         };
-        if value.is_empty() || value.len() > 200 || !keyish(value) || !self.known(value) {
-            return;
+        self.literal(value, it.span.start + 1);
+    }
+
+    fn visit_template_literal(&mut self, it: &TemplateLiteral<'a>) {
+        let key = template_key(it);
+        if !self.consumed.contains(&it.span.start) {
+            if !key.dynamic {
+                self.literal(&key.value, key.at);
+            } else if key.value.contains(self.separator)
+                && keyish(key.value.trim_end_matches(['.', '_', '-']))
+            {
+                let usage = Usage {
+                    dynamic: true,
+                    soft: true,
+                    unbound: true,
+                    ..self.usage(key.value, key.at)
+                };
+                self.push(usage, true);
+            }
         }
-        let usage = Usage {
-            soft: true,
-            unbound: true,
-            ..self.usage(value.to_owned(), it.span.start + 1)
-        };
-        self.push(usage, true);
+        walk::walk_template_literal(self, it);
     }
 }
 
@@ -670,12 +724,15 @@ pub(crate) fn scan_blocks(
         };
         scanner.visit_program(&parsed.program);
         for at in std::mem::take(&mut scanner.unqualified) {
-            let alternatives = scanner
-                .found
-                .get(at)
-                .map_or_else(Vec::new, |u| scanner.qualify(&u.key));
+            let alternatives = scanner.found.get(at).map_or_else(Vec::new, |usage| {
+                std::iter::once(&usage.key)
+                    .chain(&usage.alternatives)
+                    .filter(|name| !name.is_empty() || !usage.soft)
+                    .flat_map(|name| scanner.qualify(name))
+                    .collect()
+            });
             if let Some(usage) = scanner.found.get_mut(at) {
-                usage.alternatives = alternatives;
+                usage.alternatives.extend(alternatives);
             }
         }
         found.append(&mut scanner.found);

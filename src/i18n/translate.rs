@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::check::{self, LoadedBundle};
+use super::check::{self, LoadedBundle, Plurals, Reading};
 use super::config::{AgentDef, I18nConfig};
 use super::discover::{SOURCE_MARKER, TEMPLATE_MARKER};
 use super::formats::{Kind, Message};
@@ -41,17 +41,16 @@ pub(crate) struct Item {
     pub(crate) file: String,
     #[serde(skip)]
     pub(crate) units_from: Option<PathBuf>,
+    #[serde(skip)]
+    pub(crate) syntax: message::Syntax,
+    #[serde(skip)]
+    pub(crate) category: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Scope {
     pub(crate) untranslated: bool,
     pub(crate) fuzzy: bool,
-}
-
-fn plural_suffix(key: &str) -> Option<(&str, &str)> {
-    let (base, category) = key.rsplit_once('_')?;
-    plural::is_category(category).then_some((base, category))
 }
 
 struct Assessment<'a> {
@@ -61,6 +60,7 @@ struct Assessment<'a> {
     config: &'a I18nConfig,
     allow_keys: Option<&'a globset::GlobSet>,
     scope: Scope,
+    syntax: message::Syntax,
 }
 
 fn assess(
@@ -75,10 +75,14 @@ fn assess(
     let problem = check::compare(
         source,
         &existing.message,
-        context.plural_locale,
-        context.nplurals,
-        true,
-        true,
+        &Reading {
+            locale: context.plural_locale,
+            nplurals: context.nplurals,
+            untranslated_ok: true,
+            same_language: true,
+            syntax: context.syntax,
+            category: None,
+        },
     )
     .into_iter()
     .find(|f| f.rule != "untranslated" && f.rule != "fuzzy")
@@ -140,13 +144,7 @@ pub(crate) fn collect(
                     .map(|(_, p)| p.clone())
                     .filter(|_| bundle.bundle.source_file.is_some());
                 let nplurals = translated.and_then(|t| t.nplurals);
-                let groups: BTreeSet<&str> = source
-                    .entries
-                    .keys()
-                    .filter_map(|k| plural_suffix(k))
-                    .filter(|(_, c)| *c == "other")
-                    .map(|(b, _)| b)
-                    .collect();
+                let plurals = Plurals::of(&bundle.bundle, source, config.separator());
                 let mut push = |key: String,
                                 source: Message,
                                 reason: &'static str,
@@ -168,6 +166,7 @@ pub(crate) fn collect(
                     } else {
                         format!("{namespace}:{key}")
                     };
+                    let category = plurals.form(&key).map(|form| form.category.to_owned());
                     items.push(Item {
                         locale: LoadedBundle::display_locale(&target),
                         id,
@@ -184,10 +183,12 @@ pub(crate) fn collect(
                         plural_locale: plural_locale.clone(),
                         file: file.clone(),
                         units_from: units_from.clone(),
+                        syntax: bundle.bundle.syntax(),
+                        category,
                     });
                 };
                 for (key, located) in &source.entries {
-                    if plural_suffix(key).is_some_and(|(b, _)| groups.contains(b)) {
+                    if plurals.form(key).is_some() {
                         continue;
                     }
                     let existing = translated.and_then(|t| t.entries.get(key));
@@ -202,6 +203,7 @@ pub(crate) fn collect(
                             config,
                             allow_keys: allow_keys.as_ref(),
                             scope,
+                            syntax: bundle.bundle.syntax(),
                         },
                     );
                     if let Some(reason) = reason {
@@ -212,19 +214,14 @@ pub(crate) fn collect(
                         push(key.clone(), source_message, reason, problem);
                     }
                 }
-                let plural_keys = groups.iter().flat_map(|base| {
-                    plural::categories(&plural_locale)
-                        .iter()
-                        .map(move |c| (*base, format!("{base}_{c}")))
-                });
-                for (base, key) in plural_keys {
+                for (key, other) in plurals.required(&plural_locale) {
                     let missing = translated
                         .and_then(|t| t.entries.get(&key))
                         .is_none_or(|t| t.entry.message.is_empty());
                     let reference = source
                         .entries
                         .get(&key)
-                        .or_else(|| source.entries.get(&format!("{base}_other")));
+                        .or_else(|| source.entries.get(&other));
                     if let Some(reference) = reference.filter(|_| missing) {
                         push(key, reference.entry.message.clone(), "missing", None);
                     }
@@ -298,9 +295,7 @@ pub(crate) fn prompt(
         if let Some(forms) = &item.forms {
             drop(entry.insert("forms".to_owned(), json!(forms)));
         }
-        if let Some((_, category)) =
-            plural_suffix(&item.key).filter(|_| matches!(item.source, Message::Text(_)))
-        {
+        if let Some(category) = &item.category {
             drop(entry.insert(
                 "note".to_owned(),
                 json!(format!("plural form `{category}` of {}", item.locale)),
@@ -470,10 +465,14 @@ pub(crate) fn apply(
         let findings = check::compare(
             &item.source,
             &candidate,
-            &item.plural_locale,
-            item.nplurals,
-            true,
-            true,
+            &Reading {
+                locale: &item.plural_locale,
+                nplurals: item.nplurals,
+                untranslated_ok: true,
+                same_language: true,
+                syntax: item.syntax,
+                category: item.category.as_deref(),
+            },
         );
         if let Some(problem) = findings
             .iter()

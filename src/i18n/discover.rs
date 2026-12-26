@@ -6,7 +6,8 @@ use regex::Regex;
 
 use super::config::I18nConfig;
 use super::formats::Kind;
-use super::plural::is_locale;
+use super::message::Syntax;
+use super::plural::{is_locale, language};
 
 pub(crate) const LOCALE_TOKEN: &str = "{locale}";
 pub(crate) const NAMESPACE_TOKEN: &str = "{namespace}";
@@ -35,6 +36,7 @@ const SKIPPED_DIRS: &[&str] = &[
     ".git",
     "bower_components",
     ".turbo",
+    ".yarn",
     ".output",
     "storybook-static",
 ];
@@ -75,6 +77,22 @@ pub(crate) struct Bundle {
 }
 
 impl Bundle {
+    pub(crate) fn syntax(&self) -> Syntax {
+        match (self.kind, self.framework) {
+            (Kind::Android | Kind::Strings | Kind::Xcstrings, _) => Syntax::Printf,
+            (Kind::Po, framework) if framework != Some("lingui") => Syntax::Printf,
+            (Kind::Yaml, Some("rails")) | (Kind::Json | Kind::Yaml, Some("i18next")) => {
+                Syntax::Names
+            }
+            (Kind::Xliff, _) | (_, None) => Syntax::Any,
+            _ => Syntax::Icu,
+        }
+    }
+
+    pub(crate) fn has_nested_plurals(&self) -> bool {
+        self.kind == Kind::Yaml && matches!(self.framework, None | Some("rails"))
+    }
+
     pub(crate) fn expected_path(&self, locale: &str, namespace: &str) -> String {
         let locale = if self.kind == Kind::Android {
             android_qualifier(locale)
@@ -428,7 +446,7 @@ pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Pr
     } else {
         BTreeMap::new()
     };
-    let frameworks = frameworks(root);
+    let mut frameworks = Frameworks::default();
     let source_hint = source_hint(root, &files);
     let bundles = groups
         .into_iter()
@@ -447,7 +465,7 @@ pub(crate) fn discover(root: &Path, config: &crate::config::Config) -> Result<Pr
                 })
         })
         .map(|((template, kind), (_, files))| {
-            let framework = framework_for(kind, &template, &frameworks);
+            let framework = frameworks.of_bundle(kind, root, &template);
             Bundle {
                 source_file: sources.get(&template).cloned(),
                 template,
@@ -495,15 +513,14 @@ fn pair_xliff_sources(groups: &mut Groups) -> BTreeMap<String, String> {
     sources
 }
 
-fn framework_for(kind: Kind, template: &str, frameworks: &[&'static str]) -> Option<&'static str> {
+fn framework_for(kind: Kind, frameworks: &[&'static str]) -> Option<&'static str> {
     match kind {
         Kind::Android => return Some("android"),
         Kind::Strings | Kind::Xcstrings => return Some("ios"),
         Kind::Arb => return Some("flutter"),
         _ => {}
     }
-    if kind == Kind::Yaml && template.starts_with("config/locales") && frameworks.contains(&"rails")
-    {
+    if kind == Kind::Yaml && frameworks.contains(&"rails") {
         return Some("rails");
     }
     if kind == Kind::Po && frameworks.contains(&"lingui") {
@@ -512,6 +529,28 @@ fn framework_for(kind: Kind, template: &str, frameworks: &[&'static str]) -> Opt
     frameworks.iter().copied().find(|f| {
         !matches!(*f, "rails" | "flutter" | "lingui") || (*f == "lingui" && kind == Kind::Json)
     })
+}
+
+#[derive(Default)]
+struct Frameworks {
+    by_dir: BTreeMap<PathBuf, Vec<&'static str>>,
+}
+
+impl Frameworks {
+    fn of_bundle(&mut self, kind: Kind, root: &Path, template: &str) -> Option<&'static str> {
+        let path = root.join(template);
+        path.ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .find_map(|dir| {
+                let found = self
+                    .by_dir
+                    .entry(dir.to_path_buf())
+                    .or_insert_with(|| frameworks(dir));
+                framework_for(kind, found)
+            })
+            .or_else(|| framework_for(kind, &[]))
+    }
 }
 
 pub(crate) fn frameworks(root: &Path) -> Vec<&'static str> {
@@ -526,6 +565,7 @@ pub(crate) fn frameworks(root: &Path) -> Vec<&'static str> {
         ("\"react-intl\"", "formatjs"),
         ("\"@formatjs/", "formatjs"),
         ("\"svelte-i18n\"", "svelte-i18n"),
+        ("\"i18next-icu\"", "i18next-icu"),
         ("\"next-i18next\"", "i18next"),
         ("\"react-i18next\"", "i18next"),
         ("\"i18next\"", "i18next"),
@@ -637,7 +677,9 @@ pub(crate) fn resolve_source(
         return source;
     }
     if let Some(source) = hint.and_then(present) {
-        return source;
+        let size = |code: &String| counts.get(code).copied().unwrap_or_default();
+        let base = present(&language(&source)).filter(|base| size(base) > size(&source));
+        return base.unwrap_or(source);
     }
     for code in ["en", "en-US", "en_US", "en-GB", "en_GB"] {
         if let Some(found) = present(code) {

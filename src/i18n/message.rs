@@ -18,6 +18,26 @@ pub(crate) struct Analysis {
     pub(crate) error: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Syntax {
+    Any,
+    Icu,
+    Names,
+    Printf,
+}
+
+impl Syntax {
+    const fn has_printf(self) -> bool {
+        matches!(self, Self::Any | Self::Printf)
+    }
+
+    const fn is_plain(self) -> bool {
+        matches!(self, Self::Names | Self::Printf)
+    }
+}
+
+static NAME: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\{+\s*-?\s*([\w.$-]+)\s*(?:,[^{}]*)?\}+"));
 static DOUBLE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"\{\{\s*-?\s*([^{}\s,]+)\s*(?:,\s*[^{}]*)?\}\}"));
 static BRANCHING: LazyLock<Regex> =
@@ -41,7 +61,7 @@ pub(crate) fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("constant pattern")
 }
 
-pub(crate) fn analyze(text: &str) -> Analysis {
+pub(crate) fn analyze(text: &str, syntax: Syntax) -> Analysis {
     let mut analysis = Analysis::default();
     for capture in TAG.captures_iter(if text.contains('<') { text } else { "" }) {
         let close = capture.get(1).is_some_and(|m| !m.as_str().is_empty());
@@ -57,7 +77,11 @@ pub(crate) fn analyze(text: &str) -> Analysis {
         *analysis.tags.entry(token).or_default() += 1;
     }
     let mut positional = 0;
-    for capture in PRINTF.captures_iter(if text.contains('%') { text } else { "" }) {
+    for capture in PRINTF.captures_iter(if syntax.has_printf() && text.contains('%') {
+        text
+    } else {
+        ""
+    }) {
         let whole = capture.get(0).map_or("", |m| m.as_str());
         if whole == "%%" {
             continue;
@@ -95,14 +119,26 @@ pub(crate) fn analyze(text: &str) -> Analysis {
         }
         return analysis;
     }
-    let chars: Vec<char> = text.chars().collect();
-    let mut parser = Icu {
-        chars: &chars,
-        at: 0,
-        analysis: &mut analysis,
-    };
-    if let Err(error) = parser.message(0, false) {
-        parser.analysis.error = Some(error);
+    if !syntax.is_plain() || BRANCHING.is_match(text) {
+        let chars: Vec<char> = text.chars().collect();
+        let mut read = analysis.clone();
+        let mut parser = Icu {
+            chars: &chars,
+            at: 0,
+            analysis: &mut read,
+        };
+        let error = parser.message(0, false).err();
+        if error.is_none() || !syntax.is_plain() {
+            read.error = error;
+            return read;
+        }
+    }
+    for capture in NAME.captures_iter(if text.contains('{') { text } else { "" }) {
+        let name = capture.get(1).map_or("", |m| m.as_str());
+        *analysis
+            .placeholders
+            .entry(format!("{{{name}}}"))
+            .or_default() += 1;
     }
     analysis
 }
@@ -186,8 +222,26 @@ impl Icu<'_> {
             .map_or_default(|s| s.iter().collect())
     }
 
+    fn literal(&mut self) -> Option<String> {
+        let rest = self.chars.get(self.at + 1..)?;
+        let end = rest.iter().position(|c| *c == '\'')?;
+        let after = rest.get(end + 1..)?;
+        let blanks = after.iter().take_while(|c| c.is_whitespace()).count();
+        (after.get(blanks) == Some(&'}')).then(|| {
+            self.at += end + blanks + 2;
+            rest.get(..end).map_or_default(|text| text.iter().collect())
+        })
+    }
+
     fn argument(&mut self, depth: usize) -> Result<(), String> {
         self.skip_ws();
+        if self.peek() == Some('\'')
+            && let Some(text) = self.literal()
+        {
+            self.at += 1;
+            self.record(format!("{{'{text}'}}"));
+            return Ok(());
+        }
         let name = self.word();
         if name.is_empty() {
             return Err(format!("empty argument name at character {}", self.at + 1));
@@ -321,7 +375,11 @@ pub(crate) fn has_letters(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{analyze, has_letters};
+    use super::{Analysis, Syntax, has_letters};
+
+    fn analyze(text: &str) -> Analysis {
+        super::analyze(text, Syntax::Any)
+    }
 
     #[test]
     fn icu_arguments_and_plural_branches() {
