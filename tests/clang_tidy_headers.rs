@@ -589,3 +589,36 @@ fn a_header_is_not_read_in_a_language_that_clang_gives_up_on() {
         .collect();
     assert_eq!(missing, [("own.h", 2)]);
 }
+
+#[test]
+fn the_macros_of_a_header_are_not_called_unused() {
+    const UNUSED: &str = "clang-tidy/clang-diagnostic-unused-macros";
+    let header = b"#ifndef PART_H\n#define PART_H\n#define SIZE 4\nstatic inline int part(void) { return (int)sizeof(sizeof(int)); }\n#endif\n";
+    let flags = ["-Wunused-macros", "-Werror"];
+    for place in ["compile_commands.json", "compile_flags.txt", ".clang-tidy"] {
+        let (_dir, root) = project(&[
+            ("src/part.h", header),
+            (
+                "src/main.c",
+                b"#include \"part.h\"\n#define LEFT 1\nint m(void) { return part(); }\n",
+            ),
+        ]);
+        match place {
+            "compile_commands.json" => listed(&root, "src/main.c", &flags),
+            "compile_flags.txt" => std::fs::write(root.join(place), flags.join("\n")).unwrap(),
+            _ => {
+                let config = "Checks: 'bugprone-*'\nExtraArgs: ['-Weverything', '-Werror']\n";
+                std::fs::write(root.join(place), config).unwrap();
+            }
+        }
+        let linted = lint(&root, &["."], None);
+        clean(&linted);
+        assert_eq!(
+            linted.lines(UNUSED, "src/part.h"),
+            Vec::<u64>::new(),
+            "{place}"
+        );
+        assert_eq!(linted.lines(UNUSED, "src/main.c"), [2], "{place}");
+        assert_eq!(linted.lines(RULE, "src/part.h"), [4], "{place}");
+    }
+}

@@ -214,6 +214,8 @@ const INCLUDES: [&str; 2] = ["--extra-arg=-Xclang", "--extra-arg=-H"];
 
 const DRIVER: &str = "--extra-arg=-v";
 
+const MACROS_OF_A_HEADER: &str = "--extra-arg=-Wno-unused-macros";
+
 const COMPILE_ERROR: &str = "clang-tidy/clang-diagnostic-error";
 
 pub(crate) fn lint(
@@ -1369,6 +1371,9 @@ impl Tidy<'_> {
                     .flat_map(|arg| ["-Xclang", arg])
                     .map(|arg| format!("--extra-arg={arg}")),
             );
+        }
+        if is_header(rel) {
+            args.push(MACROS_OF_A_HEADER.to_owned());
         }
         args.push(DRIVER.to_owned());
         let listed = self
