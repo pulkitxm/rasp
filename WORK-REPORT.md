@@ -12,7 +12,7 @@ Base: `land-64` at f707c7a469b3516df7928c904c090b2a7d56e325, which holds #982 (`
 | `agents-truthful` | 773a93ce3 | inside both |
 | `pipeline-far` | b55c6c41f | merged; it came to origin without `wip-` before the last tests |
 | `hostile-project` | 2fa5f84b8 | merged; it came to origin without `wip-` before the last tests |
-| `windows-here` | | not in: only `wip-windows-here` existed when the last tests started |
+| `windows-here` | 927c3a5e1 | merged; it came to origin without `wip-` before the last tests |
 
 ## Conflicts, and how both sides stay in force
 
@@ -28,6 +28,8 @@ Base: `land-64` at f707c7a469b3516df7928c904c090b2a7d56e325, which holds #982 (`
 - `hostile-project` merged without a conflict, but two things of the other branches needed its rules:
   - `crates/rasp-write/src/preview.rs`: a preview (`dry_run` of the agent tools) showed the diff of a file behind a link that leads out of the project, though a real run refuses it. The preview refuses it now too. The test in `crates/rasp-write/tests/preview.rs` covers it.
   - `src/lint_formats.rs`: the reports `agent` and `azure`, new for every language with agents-truthful, printed control characters of names and texts raw. They are shown as `\x1B` now. `names_and_texts_of_a_project_send_nothing_to_the_terminal` runs both formats too.
+  - `src/ci/import/mod.rs` and `rasp plan`: `rasp ci import`, new with local-ci-real, printed the names of jobs, steps and actions raw, so a workflow could send commands to the terminal. The names, the notes and the diff show control characters as `\x1B` now, and `rasp plan` does too. The git calls of the import and of `resolve_base` go through the call that switches off the programs in the git settings. Tests: `an_imported_workflow_sends_nothing_to_the_terminal`, and `the_git_settings_of_a_project_start_no_program` runs `plan --affected` and `ci import --dry-run` too.
+- `windows-here` merged without a conflict. Nothing in it touches what the other branches guarantee.
 
 ## Faults and fixes
 
@@ -37,7 +39,10 @@ Base: `land-64` at f707c7a469b3516df7928c904c090b2a7d56e325, which holds #982 (`
 4. `rasp mcp` that got SIGTERM waited 3 seconds for its `rasp ci` and then killed it. For a task from an imported workflow that `rasp ci` itself waits 3 seconds before it kills what is left, so with a task that ignores the signal it was a race who came first, and the task stayed when the outer one won. The outer one now waits 5 seconds, the same as for a cancelled call. New test: `a_server_that_is_ended_leaves_no_task_running_that_ignores_the_signal`, for a plain task and for one of a workflow. The race is won most of the time without the fix, as the inner one begins some milliseconds earlier.
 5. `rasp ci` that was ended by a signal left two empty files in the temporary folder for each task that ran, and `rasp mcp` left the folder with its report, also after each cancelled call. They are removed now (`Leftover`). Found because 30 rounds of the tests left 450 of them. The tests about tasks that stay behind now also look into the temporary folder.
 6. `i18n_apply` compared each translation with each message. It looks them up now.
-7. sqruff: a fix that was fine was thrown away when only the count of the solved problems failed. The count is left at its least value now.
+7. Together the branches needed 3.1% more instructions for `lint warm` and for `python lint warm`, over the limit of 3%, though each branch alone stayed below it. Two causes, both from `hostile-project`, are cheaper now and do the same:
+   - Every script over 20,000 bytes was read a second time to find its depth. `most_levels` in `src/fmt/depth.rs` first counts the characters and words that can add a level. Only a script where that count is over the limit is read in full. `a_script_is_never_deeper_than_its_estimate` compares both for 20,000 made-up scripts, `a_script_deeper_than_the_limit_is_found` checks each way to nest.
+   - The look for control characters in each finding is paid for by not copying the text of a finding when there are no colours (`Style::dimmed`).
+8. sqruff: a fix that was fine was thrown away when only the count of the solved problems failed. The count is left at its least value now.
 
 ## Known limits
 
