@@ -206,6 +206,9 @@ TEST_PATH="$home/.rasp/bin" install_into "$home" "$shell"
 check "already on PATH: changes no startup file" only_rasp_files "$home"
 check "already on PATH: goes straight to the next step" [ "$(tail -n 2 "$home.out" | head -n 1)" = "Installed $version to ~/.rasp/bin/rasp" ]
 
+home="$(new_home no-tmpdir)"
+check "TMPDIR that is missing: the install still succeeds" install_into "$home" "$shell" TMPDIR="$work/none"
+
 if [ "$(id -u)" != 0 ]; then
   home="$(new_home read-only)"
   file="$(startup_files "$home" "$shell" | head -n 1)"

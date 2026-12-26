@@ -61,7 +61,8 @@ case "$tag" in
 esac
 base="https://github.com/$repo/releases/download/$tag"
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d 2>/dev/null || TMPDIR=/tmp mktemp -d 2>/dev/null)" ||
+  fail "could not create a temporary folder; set TMPDIR to a folder that you can write to"
 trap 'rm -rf "$tmp"' EXIT
 
 say "Downloading rasp ${tag#v} for $target"
