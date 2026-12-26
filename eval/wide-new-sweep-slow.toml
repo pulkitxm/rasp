@@ -1,0 +1,754 @@
+# Entries for eval/wide.toml from the branch sweep-slow, sweep of 2026-12-26.
+# Rows marked `replaces` take the place of an entry with a lower count.
+
+[[known]]
+repo = "bazelbuild/bazel"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-branch-clone"
+count = 10
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bazelbuild/bazel"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-infinite-loop"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bazelbuild/bazel"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 21
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bazelbuild/bazel"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-unused-local-non-trivial-variable"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "bazelbuild/bazel"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 211
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+# replaces
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 7
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+# replaces
+[[known]]
+repo = "valkey-io/valkey"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 213
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+# replaces
+[[known]]
+repo = "valkey-io/valkey"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 18
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 4
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 5
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 29
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 809
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-excess-initializers"
+count = 4
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-gnu-folding-constant"
+count = 4
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 5
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 6
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-int-conversion"
+count = 12
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-pragma-system-header-outside-header"
+count = 1
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "arendst/Tasmota"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-undef-true"
+count = 139
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-inconsistent-declaration-parameter-name"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+# replaces
+[[known]]
+repo = "SerenityOS/serenity"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/readability-redundant-declaration"
+count = 3
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 436
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 210
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 352
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 5316
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-gnu-folding-constant"
+count = 65
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-ignored-pragmas"
+count = 25
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 21
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "ValveSoftware/Proton"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 294
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-macro-parentheses"
+count = 17
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-reserved-identifier"
+count = 394
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-#warnings"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-c23-extensions"
+count = 1
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-deprecated-non-prototype"
+count = 4
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1643
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-gnu-folding-constant"
+count = 2
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-ignored-attributes"
+count = 2
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 27
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 87
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-incompatible-library-redeclaration"
+count = 1
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-pragma-system-header-outside-header"
+count = 1
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "reactos/reactos"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-visibility"
+count = 6
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+# replaces
+[[known]]
+repo = "dotnet/runtime"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 1411
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+# replaces
+[[known]]
+repo = "dotnet/runtime"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 35
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-signed-bitwise"
+count = 1
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "netdata/netdata"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-function-declaration"
+count = 5
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+# replaces
+[[known]]
+repo = "CocoaLumberjack/CocoaLumberjack"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-error"
+count = 17
+issue = 794
+reason = "0.1.6 did not find the headers of the project or read a C++ header as C, and the finding came from the broken parse"
+
+[[known]]
+repo = "CocoaLumberjack/CocoaLumberjack"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/clang-diagnostic-implicit-int"
+count = 4
+issue = 794
+reason = "clang-tidy gives these only when it reads the C++ header as C, as 0.1.6 did"
+
+[[known]]
+repo = "plainhub/plain-app"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and rustc on the dependency plain_libs needs 2.6 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "firecrawl/firecrawl"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and rustc on the dependency chromiumoxide_cdp 0.9.1 needs 2.4 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "nrwl/nx"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on packages/nx/src/lib.rs needs 2.2 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "denoland/deno"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on cli/lib.rs needs 2.2 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "zed-industries/zed"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on crates/editor/src/editor.rs needs 2.3 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "dani-garcia/vaultwarden"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and rustc on the dependency diesel 2.4.1 needs 2.0 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "LadybirdBrowser/ladybird"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on Libraries/LibWeb/Rust/src/lib.rs needs 3.7 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "meilisearch/meilisearch"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on crates/meilisearch/tests/integration.rs needs 2.3 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "aaif-goose/goose"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and clippy-driver on crates/goose/src/lib.rs needs 2.9 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "juspay/hyperswitch"
+class = "high memory"
+command = "lint"
+reason = "cargo clippy builds the project and its crates, and rustc on the dependency diesel 2.3.12 needs 11 GB; rasp sets it no limit and names cargo when it passes 3 GB"
+
+[[known]]
+repo = "helix-editor/helix"
+class = "high memory"
+command = "lint"
+reason = "the build script of the project compiles runtime/grammars/sources/gitcommit/src/parser.c with the C compiler, whose cc1 needs 4.8 GB; rasp names cargo when it passes 3 GB"
+
+[[known]]
+repo = "lizongying/my-tv"
+class = "high memory"
+command = "lint"
+reason = "Checkstyle 14.5.0 needs up to a quarter of the memory of the machine for the generated app/src/main/java/com/lizongying/mytv/proto/Ysp.java of 1.4 MB; rasp says so when it passes 3 GB"
+
+[[known]]
+repo = "akka/akka-core"
+class = "high memory"
+command = "lint"
+reason = "the JVM of Checkstyle 14.5.0 fills up to a quarter of the memory of the machine, here 2.4 GB"
+
+[[known]]
+repo = "termux/termux-packages"
+class = "high memory"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs 2.2 GB on build-package.sh"
+
+[[known]]
+repo = "nelvko/clashctl"
+class = "high memory"
+command = "lint"
+reason = "the data flow analysis of ShellCheck 0.12.0 needs more than 4096 MiB on install.sh; the rules that work without it run"
+
+[[known]]
+repo = "google/googletest"
+class = "high memory"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs 3.5 GB for googlemock/test/gmock_all_test.cc, which includes the other tests; rasp says so"
+
+[[known]]
+repo = "Kunzisoft/KeePassDX"
+class = "high memory"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs more than 4096 MiB for crypto/src/main/jni/aes/aes/aestab.c and tablegen.c; rasp stops it and names both files"
+
+[[known]]
+repo = "googleapis/googleapis"
+class = "high memory"
+command = "lint"
+reason = "rasp links the 7558 proto files of one module, 77 MB of text, and needs 2.1 GB for them, in proportion to their size"
+
+[[known]]
+repo = "YunaiV/ruoyi-vue-pro"
+class = "high memory"
+command = "fmt"
+reason = "each SQL file is parsed as a whole, and the schemas in sql/ of about 3 MB each are parsed at once"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "high memory"
+command = "fmt"
+reason = "each SQL file is parsed as a whole, and the largest, samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/PostDeploymentScripts/pds110-ins-app-countries.sql, has 3 MB"
+
+[[known]]
+repo = "microsoft/sql-server-samples"
+class = "high memory"
+command = "fmt --check"
+reason = "each SQL file is parsed as a whole, and the largest, samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/PostDeploymentScripts/pds110-ins-app-countries.sql, has 3 MB"
+
+[[known]]
+repo = "radareorg/radare2"
+class = "tool failure"
+command = "lint"
+tools = ["clang-tidy"]
+files = [
+  "libr/arch/p/arc/gnu/arc-ext-tbl.h",
+  "libr/arch/p/arc/gnu/arc-fxi.h",
+  "libr/arch/p/arc/gnu/arc-nps400-tbl.h",
+  "libr/arch/p/arc/gnu/arc-opc.c",
+  "libr/arch/p/arc/gnu/arc-regs.h",
+  "libr/arch/p/arc/gnu/arc-tbl.h",
+]
+message = "clang-tidy used more than 120s of processor time"
+reason = "the bugprone checks of clang-tidy 23.1.7 need about the limit of 120 s for arc-opc.c, which includes the 1.2 MB table arc-tbl.h and the other headers; rasp names the six files"
+
+[[known]]
+repo = "milvus-io/milvus"
+class = "tool failure"
+command = "lint"
+tools = ["clang-tidy"]
+files = [
+  "internal/core/src/index/scalar/bitmap/BitmapIndexReaderTest.cpp",
+  "internal/core/src/index/scalar/ngram/NgramIndexReaderTest.cpp",
+  "internal/core/src/index/scalar/text/TextIndexArtifactTest.cpp",
+]
+message = "clang-tidy crashed on it"
+reason = "clang-tidy 23.1.7 crashes in its own parser on these tests when GoogleTest is not installed, also without rasp"
+
+[[known]]
+repo = "realm/realm-swift"
+class = "tool failure"
+command = "lint"
+tools = ["clang-tidy"]
+message = "Realm/RLMClassInfo.mm: clang-tidy crashes on it in bugprone-pointer-arithmetic-on-polymorphic-object"
+reason = "a fault of that check in clang-tidy 23.1.7; rasp names it and runs the other checks"
+
+[[known]]
+repo = "Kunzisoft/KeePassDX"
+class = "tool failure"
+command = "lint"
+tools = ["clang-tidy"]
+files = [
+  "crypto/src/main/jni/aes/aes/aestab.c",
+  "crypto/src/main/jni/aes/aes/tablegen.c",
+]
+message = "clang-tidy used more than 4096 MiB of memory"
+reason = "the macros of the AES tables expand to nested expressions that clang-tidy 23.1.7 cannot hold in 4096 MiB; rasp names both files"
+
+[[known]]
+repo = "vercel/turborepo"
+class = "download failed"
+command = "gate"
+message = "cloud.acme.test/go@v0.110.0: unrecognized import path"
+reason = "crates/turborepo-trace-testkit/fixtures/go/nocache names a module on a host that does not exist"
+
+[[known]]
+repo = "tuist/tuist"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "TelegramMessenger/Telegram-Android"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "rust-lang/rust"
+class = "gate error"
+command = "lint"
+reason = "The last release, 0.1.6, can need more than the 600 seconds of the gate here, so there is nothing to compare with."
+
+[[known]]
+repo = "Qloapps/QloApps"
+class = "gate error"
+command = "gate"
+reason = "The last release, 0.1.6, needs more than the 12 GB of the gate for rasp lint here, so there is nothing to compare with."
+
+[[known]]
+repo = "openai/codex"
+class = "gate error"
+command = "gate"
+reason = "The last release, 0.1.6, needs more than the 12 GB of the gate for rasp lint here, so there is nothing to compare with."
+
+[[known]]
+repo = "tuist/tuist"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds nine Cargo projects of the repository, which can take more than the 600 seconds of the gate; rasp needs 142 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "dbt-labs/dbt"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds the project with its crates, which can take more than the 600 seconds of the gate; rasp needs 23 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "hoppscotch/hoppscotch"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds seven Cargo projects, with OpenSSL and GTK, which can take more than the 600 seconds of the gate; rasp needs 4 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "anomalyco/opencode"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds ten Cargo projects of the repository, which can take more than the 600 seconds of the gate; rasp needs 17 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "FuelLabs/fuel-core"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds the project with its crates, which can take more than the 600 seconds of the gate; rasp needs 2 s here for the rest and names clippy after 5 minutes"
+
+[[known]]
+repo = "ggml-org/llama.cpp"
+class = "timeout"
+command = "lint"
+reason = "clang-tidy 23.1.7 needs 1135 s of processor time for the 1857 C and C++ files; rasp names it after 5 minutes"
+
+[[known]]
+repo = "YunaiV/ruoyi-vue-pro"
+class = "high memory"
+command = "fmt --check (after fmt)"
+reason = "each SQL file is parsed as a whole, and the schemas in sql/ of about 3 MB each are parsed at once"
+
+[[known]]
+repo = "microsoft/PowerToys"
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-narrowing-conversions"
+count = 1133345
+issue = 794
+reason = "all but a few are in rnnoise_data_little.c, for which clang-tidy 23.1.7 needs about the limit of 120 s; rasp names the file when it is stopped"
+
+[[known]]
+repo = "T8RIN/ImageToolbox"
+class = "timeout"
+command = "fmt --check"
+reason = "ktlint 2.0.0 runs about twice over 4312 files, in as many JVMs as total_memory allows; rasp names it after 5 minutes"
+
+[[known]]
+repo = "TelegramMessenger/Telegram-Android"
+class = "timeout"
+command = "lint"
+reason = "Checkstyle 14.5.0 needs about 40 s for each MB of the 79 MB of Java; rasp names it after 5 minutes"
+
+[[known]]
+repo = "NationalSecurityAgency/ghidra"
+class = "timeout"
+command = "lint"
+reason = "Checkstyle 14.5.0 checks 15939 Java files of 104 MB; rasp names it after 5 minutes"
+
+[[known]]
+repo = "rust-lang/rust"
+class = "timeout"
+command = "lint"
+reason = "cargo clippy builds the compiler and its tools, which can take more than the 600 seconds of the gate; rasp names clippy after 5 minutes"
+
+[[known]]
+repo = "rapid7/metasploit-framework"
+class = "tool failure"
+command = "lint"
+tools = ["rubocop"]
+message = "railgun/def/windows/api_constants.rb"
+reason = "RuboCop needs quadratic time for this file of 2.4 MB and passes the limit of 120 s; rasp names it and checks all others"
