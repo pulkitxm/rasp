@@ -688,3 +688,48 @@ fn ignore_patterns_from_every_pack_keep_files_out_of_every_engine() {
         "the only Python file is ignored"
     );
 }
+
+#[test]
+fn javascript_advice_fits_the_oldest_node_that_each_package_supports() {
+    let app = "import fs from \"fs\";\n\nexport const names = (text) => fs.readFileSync(text, \"utf8\").replace(/a/g, \"b\");\n";
+    let manifest =
+        |node: &str| format!("{{ \"name\": \"shop\", \"engines\": {{ \"node\": \"{node}\" }} }}\n");
+    let (_dir, root) = project(&[
+        ("package.json", &manifest(">=10")),
+        ("src/app.js", app),
+        ("new/package.json", &manifest(">=20")),
+        ("new/app.js", app),
+    ]);
+    let rules = rules(&report(&root, &[]));
+    for rule in [
+        "unicorn/prefer-node-protocol",
+        "unicorn/prefer-string-replace-all",
+    ] {
+        assert!(rules.contains(&format!("new/app.js:{rule}")), "{rules:?}");
+        assert!(!rules.contains(&format!("src/app.js:{rule}")), "{rules:?}");
+    }
+}
+
+#[test]
+fn a_test_without_expect_is_a_finding_only_where_the_runner_has_expect() {
+    let test = "describe(\"cart\", () => {\n  it(\"adds\", () => {\n    cart.add(1).should.equal(1);\n  });\n});\n";
+    let manifest = |runner: &str| {
+        format!("{{ \"name\": \"shop\", \"devDependencies\": {{ \"{runner}\": \"*\" }} }}\n")
+    };
+    let (_dir, root) = project(&[
+        ("a/package.json", &manifest("mocha")),
+        ("a/cart.test.js", test),
+        ("b/package.json", &manifest("vitest")),
+        ("b/cart.test.js", test),
+    ]);
+    let rules = rules(&report(&root, &[]));
+    let rule = "vitest/expect-expect";
+    assert!(
+        rules.contains(&format!("b/cart.test.js:{rule}")),
+        "{rules:?}"
+    );
+    assert!(
+        !rules.contains(&format!("a/cart.test.js:{rule}")),
+        "{rules:?}"
+    );
+}

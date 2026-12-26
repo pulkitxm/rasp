@@ -14,6 +14,19 @@ use crate::config::{Config, Tree};
 use crate::diagnostic::{Diagnostic, Severity};
 
 const TARGETS: std::ops::RangeInclusive<u32> = 7..=15;
+const OLDEST_NODE: &[(&str, u32)] = &[
+    ("eslint/no-var", 6),
+    ("eslint/prefer-template", 6),
+    ("promise/prefer-await-to-then", 8),
+    ("unicorn/prefer-string-replace-all", 15),
+    ("unicorn/prefer-node-protocol", 16),
+    ("unicorn/prefer-at", 17),
+    ("unicorn/no-array-reverse", 20),
+    ("unicorn/no-array-sort", 20),
+];
+const EXPECT_RULE: &str = "vitest/expect-expect";
+const EXPECT_RUNNERS: &[&str] = &["vitest", "jest", "@jest/globals", "bun-types", "@types/bun"];
+
 pub(crate) fn ignored(effective: &Effective, project: &Config) -> Vec<String> {
     let mut ignored = effective.ignore_patterns.clone();
     for pattern in &project.files.exclude {
@@ -358,6 +371,7 @@ fn oxlint(
     let text = String::from_utf8(stdout).context("oxlint printed invalid UTF-8")?;
     let (found, _) = crate::pipeline::parse_lint(&text, root, root)
         .context("oxlint printed output rasp cannot read")?;
+    let mut packages = BTreeMap::new();
     Ok(found
         .into_iter()
         .map(|mut diagnostic| {
@@ -366,7 +380,74 @@ fn oxlint(
             diagnostic.source = Some("oxlint".to_owned());
             diagnostic
         })
+        .filter(|diagnostic| {
+            let path = root.join(&diagnostic.path);
+            fits_packages(root, &path, &diagnostic.rule, &mut packages)
+        })
         .collect())
+}
+
+#[derive(Default)]
+struct Package {
+    node: Option<u32>,
+    has_expect: bool,
+}
+
+fn oldest_node(range: &str) -> Option<u32> {
+    let oldest_in = |alternative: &str| {
+        let spaced = alternative.replace([' ', '='], "");
+        let lower = spaced.trim_start_matches(['>', '^', '~', 'v']);
+        let digits = lower.trim_start_matches(|c: char| c.is_ascii_digit());
+        lower.strip_suffix(digits)?.parse().ok()
+    };
+    range.split("||").map(oldest_in).min().flatten()
+}
+
+fn package_in(dir: &Path) -> Package {
+    let read = || {
+        let text = crate::engine::read_text(dir.join("package.json")).ok()?;
+        serde_json::from_str::<Value>(&text).ok()
+    };
+    let Some(manifest) = read() else {
+        return Package::default();
+    };
+    Package {
+        node: manifest
+            .pointer("/engines/node")
+            .and_then(Value::as_str)
+            .and_then(oldest_node),
+        has_expect: ["dependencies", "devDependencies"].iter().any(|key| {
+            let listed = manifest.get(key).and_then(Value::as_object);
+            listed.is_some_and(|names| EXPECT_RUNNERS.iter().any(|name| names.contains_key(*name)))
+        }),
+    }
+}
+
+fn fits_packages(
+    root: &Path,
+    file: &Path,
+    rule: &str,
+    known: &mut BTreeMap<PathBuf, Package>,
+) -> bool {
+    let needed = OLDEST_NODE.iter().find(|(name, _)| *name == rule);
+    if needed.is_none() && rule != EXPECT_RULE {
+        return true;
+    }
+    let dirs = file
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(root));
+    for dir in dirs {
+        let package = known
+            .entry(dir.to_path_buf())
+            .or_insert_with(|| package_in(dir));
+        match (needed, package.node) {
+            (Some((_, needed)), Some(oldest)) => return oldest >= *needed,
+            (None, _) if package.has_expect => return true,
+            _ => {}
+        }
+    }
+    needed.is_some()
 }
 
 fn oldest_python(requires: &str) -> Option<u32> {
@@ -583,6 +664,24 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(oldest_python(requires), minor, "{requires}");
+        }
+    }
+
+    #[test]
+    fn the_oldest_node_is_read_from_every_kind_of_range() {
+        for (range, major) in [
+            (">=10", Some(10)),
+            (">= 18.12", Some(18)),
+            ("^20.19.0 || >=22.12.0", Some(20)),
+            ("v16.x", Some(16)),
+            (">=0.8", Some(0)),
+            (">=14 <21", Some(14)),
+            ("14 || 16", Some(14)),
+            ("<21", None),
+            ("*", None),
+            ("* || >=20", None),
+        ] {
+            assert_eq!(oldest_node(range), major, "{range}");
         }
     }
 
