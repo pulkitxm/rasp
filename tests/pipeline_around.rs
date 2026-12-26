@@ -132,3 +132,29 @@ fn a_lint_step_in_a_folder_sees_the_files_that_its_own_belong_to() {
     write(root, "pk/b/b.proto", &proto("pk.b"));
     passes(root, "lint", true);
 }
+
+#[test]
+fn a_lint_step_over_scripts_sees_every_file_of_the_project() {
+    let project = project(&[
+        ("rasp.toml", TASKS),
+        ("pk/a/x.ts", "export const a = 1;\n"),
+        ("pk/a/run.sh", "#!/bin/sh\necho a\n"),
+        ("pk/b/y.ts", "export const b = 1;\n"),
+        ("lib/names.sh", "echo b\n"),
+    ]);
+    let root = project.path();
+    for task in ["lint", "fmt"] {
+        passes(root, task, false);
+        passes(root, task, true);
+    }
+    for (name, text) in [
+        ("pk/b/y.ts", "export const b = 2;\n"),
+        ("lib/names.sh", "echo c\n"),
+        ("pk/b/new.txt", "one\n"),
+    ] {
+        write(root, name, text);
+        passes(root, "lint", false);
+        passes(root, "lint", true);
+        passes(root, "fmt", true);
+    }
+}
