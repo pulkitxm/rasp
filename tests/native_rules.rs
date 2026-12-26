@@ -388,3 +388,63 @@ fn examples_and_placeholders_of_tokens_are_no_secrets() {
     assert_eq!(run.code, Some(0), "{}", run.both());
     assert!(!run.stdout.contains("[secrets]"), "{}", run.both());
 }
+
+#[test]
+fn tokens_in_the_longer_formats_are_found_and_hidden() {
+    let random = |length: usize| -> String {
+        "k3J9xQ2mR7vT4wZ8pL1n"
+            .chars()
+            .cycle()
+            .take(length)
+            .collect()
+    };
+    let files = [
+        ("refresh.env", ["ghr_", &random(76)].concat()),
+        (
+            "installation.env",
+            [
+                "ghs_",
+                "1234567_",
+                "eyJ",
+                &random(20),
+                ".",
+                &random(30),
+                ".",
+                &random(30),
+            ]
+            .concat(),
+        ),
+        (
+            "routable.env",
+            ["glpat-", &random(44), ".01.", "120a3b4c5"].concat(),
+        ),
+        (
+            "long.env",
+            ["glpat-", &random(27), ".", "120a3b4c5"].concat(),
+        ),
+        (
+            "openai.env",
+            ["sk-", &random(20), "T3Blbk", "FJ", &random(20)].concat(),
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    for (file, token) in &files {
+        std::fs::write(dir.path().join(file), format!("TOKEN={token}\n")).unwrap();
+    }
+    let run = rasp(
+        dir.path(),
+        &["check", "--rule", "secrets", "--format", "json"],
+    );
+    let report: Value = serde_json::from_str(&run.stdout).unwrap();
+    for (file, token) in &files {
+        let found = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|found| found["path"] == *file)
+            .unwrap_or_else(|| panic!("{file}: {}", run.both()));
+        let (shown, rest) = token.split_at(4);
+        let hidden = "*".repeat(rest.len());
+        assert_eq!(found["source"], format!("TOKEN={shown}{hidden}"), "{file}");
+    }
+}
