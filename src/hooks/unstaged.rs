@@ -114,7 +114,7 @@ fn in_the_way(top: &Path, file: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-fn has_its_folders(top: &Path, file: &Path) -> Result<()> {
+fn has_its_place(top: &Path, file: &Path) -> Result<()> {
     let name = file.display();
     if let Some(path) = in_the_way(top, file) {
         bail!(
@@ -122,13 +122,20 @@ fn has_its_folders(top: &Path, file: &Path) -> Result<()> {
             path.display()
         );
     }
+    if top
+        .join(file)
+        .symlink_metadata()
+        .is_ok_and(|found| found.is_dir())
+    {
+        bail!(
+            "{name} is staged as a file, but a folder is in its place; move the folder away or unstage {name}"
+        );
+    }
     Ok(())
 }
 
 pub(crate) fn set_aside(top: &Path, files: &[PathBuf]) -> Result<Unstaged> {
-    files
-        .iter()
-        .try_for_each(|file| has_its_folders(top, file))?;
+    files.iter().try_for_each(|file| has_its_place(top, file))?;
     let mut unstaged = Unstaged {
         top: top.to_owned(),
         dir: dir(top)?,
@@ -173,7 +180,7 @@ impl Unstaged {
             let from = self.top.join(file);
             let at = self.dir.join(file);
             let there = from.symlink_metadata().is_ok();
-            has_its_folders(&self.top, file)?;
+            has_its_place(&self.top, file)?;
             let missing = from
                 .ancestors()
                 .skip(1)
