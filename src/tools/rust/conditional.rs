@@ -142,7 +142,7 @@ static MEMBER: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 #[derive(Debug, PartialEq, Eq)]
-struct Import {
+pub(super) struct Import {
     name: String,
     is_a_trait: bool,
 }
@@ -166,9 +166,17 @@ impl Import {
     }
 }
 
-fn imported(message: &str) -> impl Iterator<Item = Import> {
+pub(super) fn imported(message: &str) -> impl Iterator<Item = Import> {
     let quoted = message.split('`').skip(1).step_by(2);
     quoted.filter_map(Import::of)
+}
+
+pub(super) fn may_reach(text: &str, imports: &[Import]) -> bool {
+    let code = code_of(text);
+    ["super", "crate"].iter().any(|above| names(&code, above))
+        && imports
+            .iter()
+            .any(|import| import.name == "*" || import.may_serve(&code))
 }
 
 pub(super) fn may_need(text: &str, code: &str, message: &str, fix: &Suggestion) -> bool {
@@ -216,7 +224,7 @@ pub(super) fn may_need(text: &str, code: &str, message: &str, fix: &Suggestion) 
 
 #[cfg(test)]
 mod tests {
-    use super::{code_of, conditional, imported, is_a_module_elsewhere, names};
+    use super::{code_of, conditional, imported, is_a_module_elsewhere, may_reach, names};
 
     fn found(text: &str) -> Vec<&str> {
         conditional(&code_of(text))
@@ -313,5 +321,16 @@ mod tests {
             assert!(!serves("c::D", code), "{code}");
             assert!(!serves("c::D as _", code), "{code}");
         }
+    }
+
+    #[test]
+    fn a_file_reaches_an_import_only_through_a_module_above_it() {
+        let imports: Vec<_> = imported("unused imports: `Map` and `a::*`")
+            .take(1)
+            .collect();
+        assert!(may_reach("use super::Map;", &imports));
+        assert!(may_reach("fn a() -> crate::b::Map {}", &imports));
+        assert!(!may_reach("use b::Map;", &imports));
+        assert!(!may_reach("use super::Other; // Map", &imports));
     }
 }

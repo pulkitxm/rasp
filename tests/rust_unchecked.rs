@@ -2367,6 +2367,28 @@ fn a_rust_fix_keeps_a_trait_whose_methods_only_conditional_code_calls() {
     );
 }
 
+#[test]
+fn a_rust_fix_keeps_an_import_that_a_file_for_another_system_reaches() {
+    let source = "mod os;\npub(crate) use std::collections::HashMap;\nuse std::collections::HashSet;\npub use os::k;\n";
+    let project = Project::of(&[
+        ("Cargo.toml", package("app", "[features]\nx = []\n")),
+        ("src/lib.rs", source.to_owned()),
+        (
+            "src/os/mod.rs",
+            "#[cfg(feature = \"x\")]\npub mod far;\npub fn k() {}\n".to_owned(),
+        ),
+        (
+            "src/os/far.rs",
+            "pub fn a(_: crate::HashMap<u8, u8>) {}\n".to_owned(),
+        ),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let left = std::fs::read_to_string(project.root().join("src/lib.rs")).unwrap();
+    let wanted = source.replace("use std::collections::HashSet;\n", "");
+    assert_eq!(left, wanted, "{}", report.stderr);
+    assert_eq!(report.rules, ["src/lib.rs:2 rustc/unused_imports"]);
+}
+
 const RETURNS_ONE: &str = "pub fn one() -> u8 {\n    return 1;\n}\n";
 const RETURNED_ONE: &str = "pub fn one() -> u8 {\n    1\n}\n";
 
