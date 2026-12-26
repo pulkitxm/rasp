@@ -173,3 +173,31 @@ fn a_pattern_finds_what_the_package_managers_find() {
         ]
     );
 }
+
+#[test]
+fn a_yarn_workspace_may_have_workspaces_of_its_own() {
+    let dir = repo(&[
+        (".yarnrc.yml", "nodeLinker: node-modules\n"),
+        ("yarn.lock", ""),
+        ("package.json", r#"{"workspaces": ["packages/*"]}"#),
+        (
+            "packages/tests/package.json",
+            r#"{"name": "tests", "workspaces": ["core", "specs/*"]}"#,
+        ),
+        ("packages/tests/core/package.json", r#"{"name": "core"}"#),
+        (
+            "packages/tests/specs/a/package.json",
+            r#"{"name": "a", "dependencies": {"core": "workspace:^"}}"#,
+        ),
+    ]);
+    let found = graph(dir.path(), &[]);
+    assert_eq!(
+        paths(&found),
+        [
+            "packages/tests",
+            "packages/tests/core",
+            "packages/tests/specs/a"
+        ]
+    );
+    assert_eq!(dependencies(&found, "packages/tests/specs/a"), ["core"]);
+}

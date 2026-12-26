@@ -325,6 +325,37 @@ fn js_kind(root: &Path, package: Option<&Json>) -> Kind {
     }
 }
 
+fn workspace_patterns(workspaces: &Json) -> Vec<String> {
+    if workspaces.is_array() {
+        strings(Some(workspaces))
+    } else {
+        strings(workspaces.get("packages"))
+    }
+}
+
+fn add_nested(root: &Path, paths: &mut Vec<String>) -> Result<()> {
+    let mut at = 0;
+    while let Some(path) = paths.get(at).cloned() {
+        at += 1;
+        let folder = root.join(&path);
+        let manifest = json(&folder.join("package.json"))?;
+        let Some(workspaces) = manifest.as_ref().and_then(|json| json.get("workspaces")) else {
+            continue;
+        };
+        for nested in expand(&folder, &workspace_patterns(workspaces), "package.json")? {
+            let nested = if path.is_empty() {
+                nested
+            } else {
+                format!("{path}/{nested}")
+            };
+            if !paths.contains(&nested) {
+                paths.push(nested);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn js(root: &Path, found: &mut Found) -> Result<()> {
     let package = json(&root.join("package.json"))?;
     let pnpm = read(&root.join("pnpm-workspace.yaml"))?;
@@ -345,15 +376,17 @@ fn js(root: &Path, found: &mut Found) -> Result<()> {
         let Some(workspaces) = package.as_ref().and_then(|p| p.get("workspaces")) else {
             return Ok(());
         };
-        let patterns = if workspaces.is_array() {
-            strings(Some(workspaces))
-        } else {
-            strings(workspaces.get("packages"))
-        };
-        (js_kind(root, package.as_ref()), patterns)
+        (
+            js_kind(root, package.as_ref()),
+            workspace_patterns(workspaces),
+        )
     };
     _ = found.kinds.insert(kind);
-    for path in expand(root, &patterns, "package.json")? {
+    let mut paths = expand(root, &patterns, "package.json")?;
+    if kind == Kind::Yarn && root.join(".yarnrc.yml").is_file() {
+        add_nested(root, &mut paths)?;
+    }
+    for path in paths {
         if let Some(member) = js_member(root, &path, kind)? {
             found.members.push(member);
         }
