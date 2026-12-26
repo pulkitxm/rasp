@@ -249,8 +249,19 @@ fn write_jsx(value: &str, path: &Path<'_>, f: &mut Fmt<'_, '_>) {
         Markup::Checked => Some(MdxCode::CheckedJsx),
         Markup::AsWritten => None,
     };
-    let code = code.filter(|_| !value.contains(JSX_ROOT) && !numbers_items_behind_tabs(value));
+    let code = code.filter(|_| {
+        !value.contains(JSX_ROOT)
+            && !numbers_items_behind_tabs(value)
+            && !is_directly_below_a_container(path)
+    });
     write_code_or_raw(value, &format!("<{JSX_ROOT}>{value}</{JSX_ROOT}>"), code, path, f);
+}
+
+fn is_directly_below_a_container(path: &Path<'_>) -> bool {
+    path.previous().zip(path.parent).is_some_and(|(previous, parent)| {
+        (previous.is_list() || previous.kind == Kind::Blockquote)
+            && !blank_between(path, previous, parent.node)
+    })
 }
 
 fn numbers_items_behind_tabs(value: &str) -> bool {
