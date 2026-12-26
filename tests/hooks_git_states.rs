@@ -273,3 +273,28 @@ fn a_repository_with_long_object_names_can_delete_a_branch() {
     let said = passes(&deleted);
     assert!(said.contains("no matching files"), "{said}");
 }
+
+#[test]
+fn a_push_checks_what_only_a_merge_changed() {
+    let project = project("pre-push", "echo files: {push_files}");
+    let there = project.room.path().join("there.git");
+    start(&there, &["--bare"]);
+    project.put("a.txt", "1\n");
+    project.put("b.txt", "1\n");
+    project.save();
+    drop(project.git(&["checkout", "-q", "-b", "one"]));
+    project.put("a.txt", "2\n");
+    project.save();
+    drop(project.git(&["checkout", "-q", "main"]));
+    project.put("b.txt", "2\n");
+    project.save();
+    drop(project.git(&["remote", "add", "origin", "../there.git"]));
+    let args = ["push", "-q", "--no-verify", "origin", "main", "one"];
+    drop(project.git(&args));
+    drop(project.git(&["merge", "-q", "--no-commit", "one"]));
+    project.put("c.txt", "only in the merge\n");
+    project.save();
+    let pushed = run(project.path(), "git", &["push", "origin", "HEAD:new"]);
+    let said = passes(&pushed);
+    assert!(said.contains("files: c.txt\n"), "{said}");
+}
