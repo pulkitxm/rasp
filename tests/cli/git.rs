@@ -809,8 +809,8 @@ fn a_scoped_run_leaves_git_lfs_pointers_out_and_names_them() {
     repo.write("long.py", format!("{POINTER}{}", "# x\n".repeat(300)));
     repo.git(&["add", "-A"]);
     let found = paths(repo.rasp(&["lint", "--staged", "--format", "json"]));
+    assert!(found.contains(&"long.py".to_owned()), "{found:?}");
     assert!(found.iter().all(|path| path == "long.py"), "{found:?}");
-    assert!(!found.is_empty());
 }
 
 #[test]

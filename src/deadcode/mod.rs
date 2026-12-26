@@ -288,7 +288,7 @@ fn once_each(found: Vec<Target>) -> Vec<Target> {
     }
     let mut all: Vec<Target> = kept.into_iter().map(|(_, target)| target).collect();
     all.extend(python);
-    all.sort_by(|a, b| a.lang.cmp(&b.lang));
+    all.sort_by_key(|target| target.lang);
     all
 }
 
