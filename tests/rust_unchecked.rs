@@ -2164,3 +2164,29 @@ fn a_dependency_that_cannot_be_chosen_is_told_with_its_cause() {
         "{said}"
     );
 }
+
+#[test]
+fn a_rust_target_that_is_not_installed_is_named_with_the_way_to_install_it() {
+    let settings = "[build]\ntarget = \"x86_64-unknown-redox\"\n";
+    for source in [EQUAL.to_owned(), format!("#![no_std]\n{EQUAL}")] {
+        let project = Project::of(&[
+            ("Cargo.toml", package("app", "")),
+            (".cargo/config.toml", settings.to_owned()),
+            ("src/lib.rs", source),
+        ]);
+        let report = project.lint(&[]);
+        assert_eq!(report.rules, Vec::<String>::new());
+        assert_eq!(report.code, Some(2), "{}", report.stderr);
+        assert_eq!(
+            report.skipped,
+            ["src/lib.rs: not linted without the Rust target"]
+        );
+        assert!(
+            report
+                .stderr
+                .contains("run `rustup target add x86_64-unknown-redox`"),
+            "{}",
+            report.stderr
+        );
+    }
+}

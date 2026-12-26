@@ -887,6 +887,7 @@ impl Run {
                 && !lacking.is_some_and(|lacking| lacking.supersedes(&event))
                 && let Some(message) = event.message
                 && matches!(message.level.as_str(), "error" | "warning")
+                && trouble::missing_target(&message).is_none()
             {
                 let from = From {
                     line,
@@ -1318,7 +1319,8 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
     let packages = &workspace.packages;
     let output = keep_going(cargo, &command(&["--workspace", "--all-targets"]))?;
     let has_failed = !output.status.success();
-    let mut lacking = if has_failed {
+    let no_target = trouble::no_target(&output);
+    let mut lacking = if has_failed && no_target.is_none() {
         Lacking::of(&String::from_utf8_lossy(&output.stdout), packages)
     } else {
         Lacking::default()
@@ -1345,10 +1347,9 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         run.read(root, workspace, output, None);
     }
     let has_error = !run.errors.is_empty();
-    run.trouble = trouble::of(&output, has_error || untested.is_some(), online).or_else(|| {
-        let output = untested.as_ref()?;
-        trouble::of(output, has_error, online)
-    });
+    run.trouble = no_target
+        .or_else(|| trouble::of(&output, has_error || untested.is_some(), online))
+        .or_else(|| trouble::of(untested.as_ref()?, has_error, online));
     let is_clean_without_tests = !has_error
         && run.trouble.is_none()
         && untested
@@ -1957,7 +1958,7 @@ fn settle(
         let files = sources.iter().map(|file| (*file).clone()).collect();
         linted
             .absent
-            .push(Absent::part_of_rust(program, what, install, files));
+            .push(Absent::part_of_rust(program, what, &install, files));
         return;
     }
     if let Some(note) = trouble.note(manifest) {
@@ -2038,7 +2039,7 @@ fn lint_workspace(
         trouble.of_every(manifests)
     });
     let holders = (!run.is_stale() && run.failure.is_some()).then(|| Holders::of(workspace, &run));
-    let left = if trouble
+    let mut left = if trouble
         .as_ref()
         .is_some_and(|trouble| trouble.waiting_for().is_some())
     {
@@ -2060,6 +2061,21 @@ fn lint_workspace(
                 &mut failures,
                 linted,
             );
+        }
+        Some(trouble @ Trouble::NoTarget(_)) => {
+            let is_waiting = |unread: &Unread<'_>| ![NO_TARGET, AS_TEXT].contains(&unread.why);
+            let (waiting, others): (Vec<_>, Vec<_>) = left.into_iter().partition(is_waiting);
+            let files: Vec<PathBuf> = waiting.iter().map(|unread| unread.source.into()).collect();
+            left = others;
+            if !files.is_empty() {
+                settle(
+                    root,
+                    trouble,
+                    &manifest,
+                    &files.iter().collect::<Vec<_>>(),
+                    linted,
+                );
+            }
         }
         Some(trouble) => settle(root, trouble, &manifest, sources, linted),
         None => blame(
