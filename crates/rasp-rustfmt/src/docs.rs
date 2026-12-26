@@ -234,7 +234,7 @@ fn expanded(line: &str) -> String {
 
 fn trim_line(line: &str) -> &str {
     let line = line.trim_end_matches('\r');
-    if line.ends_with("  ") && !line.trim().is_empty() {
+    if (line.ends_with("  ") || line.trim_end().ends_with('\\')) && !line.trim().is_empty() {
         line
     } else {
         line.trim_end()
@@ -441,16 +441,20 @@ fn unescaped(text: &str) -> Option<String> {
 struct Markdown {
     lines: Vec<String>,
     in_paragraph: bool,
-    in_quote: bool,
+    quotes: usize,
+    outer_quotes: usize,
     list: Option<usize>,
     content: usize,
+    is_empty_item: bool,
     in_table: bool,
     in_html: bool,
+    in_nested_html: bool,
+    opens_raw: bool,
 }
 
 impl Markdown {
     fn drop_last_break(&mut self) {
-        _ = self.lines.pop_if(|line| line == "\\");
+        _ = self.lines.pop_if(|line| line.trim_end() == "\\");
     }
 
     fn ends_list(&self, indent: usize) -> bool {
@@ -469,8 +473,11 @@ impl Markdown {
 
     fn html(&mut self, line: &str) -> bool {
         let text = line.trim();
-        if self.ends_list(columns(line)) && text.starts_with('<') {
+        let is_left = self.list.is_some_and(|base| columns(line) <= base);
+        if is_left && (!self.in_paragraph && text.starts_with('<') || starts_html(text, true)) {
             self.list = None;
+            self.content = 0;
+            self.in_nested_html = false;
         }
         let starts = self.list.is_none()
             && !self.in_table
@@ -479,11 +486,12 @@ impl Markdown {
                 .trim_start_matches('<')
                 .trim_start_matches('/')
                 .starts_with(|c: char| c.is_ascii_alphabetic())
-            && starts_html(text, true);
+            && (starts_html(text, true) || !self.in_paragraph && is_lone_tag(text));
         let lower = text.to_ascii_lowercase();
         let keeps_spaces = ["<pre", "<script", "<style", "<textarea"]
             .iter()
             .any(|tag| lower.contains(tag));
+        self.opens_raw = keeps_spaces && (self.in_html || starts);
         if text.is_empty() || keeps_spaces || !(self.in_html || starts) {
             self.in_html = false;
             return false;
@@ -526,12 +534,19 @@ impl Markdown {
                 self.lines.push(String::new());
             }
             self.in_paragraph = false;
-            self.in_quote = false;
+            self.quotes = 0;
+            self.outer_quotes = 0;
+            self.in_nested_html = false;
+            if std::mem::take(&mut self.is_empty_item) {
+                self.content = 0;
+            }
             self.in_table = false;
             return;
         }
+        self.in_nested_html &= self.list.is_none() || indent >= self.content;
         if self.ends_list(indent) && !starts_item(text, false) {
             self.list = None;
+            self.content = 0;
         }
         if !self.in_paragraph {
             self.content = self.content.min(indent);
@@ -542,37 +557,69 @@ impl Markdown {
                 return;
             }
         }
-        let quoted = text.strip_prefix('>').map(str::trim);
+        let Contents {
+            text: content,
+            quotes,
+            outer_quotes,
+            width,
+        } = contents(text);
+        let quoted = text
+            .starts_with('>')
+            .then(|| text.trim_start_matches([' ', '\t', '>']))
+            .filter(|_| quotes <= self.outer_quotes);
+        let is_in_item = self.list.is_none() || indent >= self.content;
+        let is_inside = is_in_item && quotes >= self.quotes;
+        if self.in_nested_html && is_inside && !content.is_empty() {
+            self.start(indent, text);
+            return;
+        }
+        self.in_nested_html = false;
+        let is_fresh = !self.in_paragraph || width > 0 || quotes > self.quotes;
+        let is_html = starts_html(content, true) || is_fresh && is_lone_tag(content);
+        let ends_paragraph =
+            content.is_empty() || starts_heading(content) || is_html || is_rule(content);
         if self.in_paragraph && !self.in_table && indent >= self.content.plus(4) {
             self.append(text);
         } else if let Some(quoted) = quoted.filter(|quoted| {
-            self.in_paragraph && self.in_quote && !quoted.is_empty() && !starts_block(quoted, true)
+            self.in_paragraph
+                && is_in_item
+                && !self.in_table
+                && !quoted.is_empty()
+                && !starts_item(quoted, false)
+                && !starts_block(quoted, true)
         }) {
             self.append(quoted);
-        } else if !is_rule(text)
-            && starts_item(
-                text,
-                self.in_paragraph && (self.list.is_none() || indent >= self.content),
-            )
-        {
+        } else if !is_rule(text) && starts_item(text, self.in_paragraph && is_inside) {
             let base = *self.list.get_or_insert(indent);
             self.start(indent.saturating_sub(base), text);
-            self.in_paragraph = true;
-            self.content = indent.plus(item_width(text));
-        } else if self.in_paragraph && !self.in_table && !starts_block(text, true) {
+            self.in_paragraph = !ends_paragraph;
+            self.in_nested_html = is_html;
+            self.is_empty_item = content.is_empty();
+            self.quotes = quotes;
+            self.outer_quotes = outer_quotes;
+            self.content = indent.plus(width);
+        } else if self.in_paragraph
+            && !self.in_table
+            && (!starts_block(text, true) || !is_inside && underlines(text) && !is_rule(text))
+        {
             self.append(text);
         } else {
+            if !is_in_item && self.list.is_some_and(|base| indent <= base) {
+                self.list = None;
+                self.content = 0;
+            }
+            self.in_nested_html = is_html;
             let base = self.list.unwrap_or(indent);
             self.start(indent.saturating_sub(base), text);
-            self.in_paragraph = !(starts_heading(text)
-                || is_rule(text)
-                || self.in_paragraph && underlines(text)
-                || text.starts_with("<!") && text.ends_with('>')
-                || quoted == Some(""));
-            self.in_quote = quoted.is_some();
+            self.is_empty_item = false;
+            self.in_paragraph = !(ends_paragraph || self.in_paragraph && underlines(text));
+            self.quotes = quotes;
+            self.outer_quotes = outer_quotes;
         }
         if line.ends_with("  ") || text.ends_with('\\') {
-            self.lines.push("\\".to_owned());
+            let is_literal = text.ends_with('\\') && line.ends_with(' ');
+            let mark = if is_literal { "\\ " } else { "\\" };
+            self.lines.push(mark.to_owned());
         }
     }
 }
@@ -626,10 +673,11 @@ fn starts_block(text: &str, interrupts: bool) -> bool {
         || interrupts && underlines(text)
         || starts_heading(text)
         || starts_html(text, interrupts)
-        || text.starts_with(if interrupts { "[^" } else { "[" }) && text.contains("]:")
-        || ["---", "***", "===", "___"]
-            .iter()
-            .any(|rule| text.starts_with(rule))
+        || text.starts_with(if interrupts { "[^" } else { "[" })
+            && text
+                .split_once(']')
+                .is_some_and(|(_, rest)| rest.starts_with(':'))
+        || is_rule(text)
 }
 
 fn starts_heading(text: &str) -> bool {
@@ -716,28 +764,128 @@ fn starts_html(text: &str, interrupts: bool) -> bool {
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    !interrupts || tag.starts_with(['!', '?']) || HTML_BLOCKS.contains(&name.as_str())
+    let is_raw_end =
+        tag.starts_with('/') && ["pre", "script", "style", "textarea"].contains(&name.as_str());
+    !interrupts
+        || tag.starts_with(['!', '?'])
+        || !is_raw_end && HTML_BLOCKS.contains(&name.as_str())
 }
 
-fn separates_table(line: &str) -> bool {
-    line.contains('-')
-        && line.contains('|')
-        && line
-            .bytes()
-            .all(|byte| matches!(byte, b'-' | b'|' | b':' | b' ' | b'\t' | b'>'))
+fn is_lone_tag(text: &str) -> bool {
+    text.strip_prefix('<')
+        .and_then(|tag| tag.strip_suffix('>'))
+        .is_some_and(|tag| {
+            let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-';
+            let tag = tag.trim_end_matches('/');
+            let (name, attributes) = tag.split_once([' ', '\t']).unwrap_or((tag, ""));
+            let name = name.strip_prefix('/').unwrap_or(name);
+            name.starts_with(|c: char| c.is_ascii_alphabetic())
+                && name.chars().all(is_name)
+                && !tag.contains(['<', '>'])
+                && are_attributes(attributes)
+        })
+}
+
+fn are_attributes(text: &str) -> bool {
+    let is_first = |c: char| c.is_ascii_alphabetic() || matches!(c, '_' | ':');
+    let mut rest = text.trim_start();
+    while !rest.is_empty() {
+        if !rest.starts_with(is_first) {
+            return false;
+        }
+        rest = rest
+            .trim_start_matches(|c| is_first(c) || c.is_ascii_digit() || matches!(c, '.' | '-'))
+            .trim_start();
+        let Some(value) = rest.strip_prefix('=').map(str::trim_start) else {
+            continue;
+        };
+        rest = if let Some(mark) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+            let Some((_, after)) = value.get(1..).and_then(|value| value.split_once(mark)) else {
+                return false;
+            };
+            after
+        } else {
+            value.trim_start_matches(|c: char| {
+                !c.is_whitespace() && !matches!(c, '"' | '\'' | '=' | '`')
+            })
+        }
+        .trim_start();
+    }
+    true
+}
+
+fn cells(row: &str) -> Vec<&str> {
+    let row = row.trim();
+    let row = row.strip_prefix('|').unwrap_or(row);
+    let row = row.strip_suffix('|').unwrap_or(row);
+    let mut is_escaped = false;
+    row.split(|c| {
+        let is_bar = c == '|' && !is_escaped;
+        is_escaped = c == '\\' && !is_escaped;
+        is_bar
+    })
+    .collect()
+}
+
+fn separates_table(head: &str, line: &str) -> bool {
+    let row = line.trim_start_matches([' ', '\t', '>']);
+    if !row.contains('|') || starts_item(row, false) {
+        return false;
+    }
+    let cells_below = cells(row);
+    let is_line = |cell: &&str| {
+        let cell = cell.trim();
+        let dashes = cell.strip_prefix(':').unwrap_or(cell);
+        let dashes = dashes.strip_suffix(':').unwrap_or(dashes);
+        !dashes.is_empty() && dashes.bytes().all(|byte| byte == b'-')
+    };
+    let head = head.trim_end();
+    let found = contents(head);
+    cells_below.iter().all(is_line)
+        && cells(found.text).len() == cells_below.len()
+        && (found.width == 0 || columns(line) >= columns(head).plus(found.width))
 }
 
 fn inner(line: &str) -> &str {
-    let mut text = line.trim_start();
+    contents(line).text
+}
+
+struct Contents<'a> {
+    text: &'a str,
+    quotes: usize,
+    outer_quotes: usize,
+    width: usize,
+}
+
+fn contents(line: &str) -> Contents<'_> {
+    let line = line.trim_start();
+    let mut text = line;
+    let mut quotes = 0_usize;
+    let mut outer_quotes = None;
+    let mut width = 0;
     loop {
-        let rest = if starts_item(text, false) {
-            text.get(item_width(text)..)
+        if starts_item(text, false) && !is_rule(text) {
+            let item = text;
+            _ = outer_quotes.get_or_insert(quotes);
+            text = text.get(item_width(text)..).unwrap_or_default();
+            if quotes == 0 {
+                width = if text.is_empty() {
+                    width.plus(item_width(item))
+                } else {
+                    line.len().minus(text.len())
+                };
+            }
+            text = text.trim_start();
+        } else if let Some(rest) = text.strip_prefix('>') {
+            text = rest.trim_start();
+            quotes = quotes.plus(1);
         } else {
-            text.strip_prefix('>')
-        };
-        match rest {
-            Some(rest) => text = rest.trim_start(),
-            None => return text,
+            return Contents {
+                text,
+                quotes,
+                outer_quotes: outer_quotes.unwrap_or(quotes),
+                width,
+            };
         }
     }
 }
@@ -778,12 +926,16 @@ struct Raw {
 }
 
 impl Raw {
-    fn starting(line: &str) -> Option<Self> {
+    fn starting(line: &str, opens_raw: bool) -> Option<Self> {
         let content = inner(line);
         let text = content.to_ascii_lowercase();
-        let (_, end) = RAW_BLOCKS
-            .iter()
-            .find(|(start, end)| starts_raw(&text, start) && !text.contains(end))?;
+        let (_, end) = RAW_BLOCKS.iter().find(|(start, end)| {
+            starts_raw(&text, start) && !text.contains(end)
+                || opens_raw
+                    && text
+                        .rsplit_once(start)
+                        .is_some_and(|(_, rest)| !rest.contains(end))
+        })?;
         let in_quote = line.trim_start().starts_with('>');
         let item = line.trim_start();
         Some(Self {
@@ -811,7 +963,7 @@ fn fence_of(line: &str) -> Option<(&str, &str)> {
     let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let rest = line.trim_start_matches(mark);
     let (fence, info) = line.split_at_checked(line.len().checked_sub(rest.len())?)?;
-    (fence.len() >= 3).then_some((fence, info.trim()))
+    (fence.len() >= 3 && !(mark == '`' && info.contains(mark))).then_some((fence, info.trim()))
 }
 
 struct Fence<'a> {
@@ -856,8 +1008,11 @@ fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
         {
             push_code(&mut markdown.lines, &block.code, false);
         }
-        let is_nested = line.trim_start().starts_with('>') || starts_item(line.trim_start(), false);
-        let fence = fence_of(if is_nested { inner(line) } else { line });
+        let continues = markdown.in_paragraph && markdown.list.is_none() && markdown.quotes == 0;
+        let is_nested =
+            line.trim_start().starts_with('>') || starts_item(line.trim_start(), continues);
+        let fence = fence_of(if is_nested { inner(line) } else { line })
+            .filter(|_| open.is_some() || columns(line) < markdown.content.plus(4));
         if let Some(block) = &mut open {
             if fence.is_some_and(|(mark, info)| mark.starts_with(block.mark) && info.is_empty()) {
                 push_code(
@@ -886,7 +1041,7 @@ fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
                 is_rust: is_rust(info) && !is_nested,
                 code: Vec::new(),
             });
-        } else if let Some(found) = Raw::starting(line) {
+        } else if let Some(found) = Raw::starting(line, markdown.opens_raw) {
             markdown.lines.push(line.trim_end().to_owned());
             markdown.in_paragraph = false;
             reads_code &= line.starts_with('<');
@@ -895,7 +1050,14 @@ fn canonical_markdown(text: &str, mut reads_code: bool) -> String {
             markdown.lines.push(line.trim_end().to_owned());
             markdown.in_paragraph = false;
         } else {
-            markdown.in_table |= lines.peek().is_some_and(|(next, _)| separates_table(next));
+            let row = contents(line);
+            markdown.in_table &= row.width == 0
+                && row.quotes == markdown.quotes
+                && !starts_block(row.text, true)
+                && !starts_item(row.text, false);
+            markdown.in_table |= lines
+                .peek()
+                .is_some_and(|(next, _)| separates_table(line, next));
             markdown.line(line);
         }
     }
