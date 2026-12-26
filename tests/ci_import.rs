@@ -3117,3 +3117,20 @@ fn what_a_left_out_target_is_made_of_is_imported_on_its_own() {
     let said = ok(root, &["ci", "import"]);
     assert!(said.contains("may be checks: web-test;"), "{said}");
 }
+
+#[test]
+fn the_check_of_the_gradle_wrapper_is_named() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: gradle/actions/wrapper-validation@v4\n      - run: cargo test\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(
+        said.contains("a / gradle/actions/wrapper-validation: "),
+        "{said}"
+    );
+    assert!(
+        read(root, "rasp.toml").contains("tasks = [\"a\"]"),
+        "{said}"
+    );
+}

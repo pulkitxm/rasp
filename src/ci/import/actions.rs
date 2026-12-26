@@ -28,6 +28,9 @@ const NOT_NEEDED: &[&str] = &[
     "styfle/cancel-workflow-action",
     "browser-actions/setup-chrome",
     "nrwl/nx-set-shas",
+];
+
+const VALIDATES_THE_WRAPPER: &[&str] = &[
     "gradle/actions/wrapper-validation",
     "gradle/wrapper-validation-action",
 ];
@@ -124,6 +127,10 @@ pub(super) fn of(uses: &str, with: &dyn Fn(&str) -> Option<String>) -> Action {
     let is = |known: &&&str| known.eq_ignore_ascii_case(name);
     if NOT_NEEDED.iter().any(|known| is(&known)) {
         return Action::Skip;
+    }
+    if VALIDATES_THE_WRAPPER.iter().any(|known| is(&known)) {
+        let why = "compares the Gradle wrapper with the checksums that Gradle publishes";
+        return Action::Refuse(why);
     }
     if let Some((_, tool, keys)) = TOOLS
         .iter()
