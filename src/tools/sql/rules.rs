@@ -788,6 +788,7 @@ impl Spacing {
             return false;
         };
         changes_a_word(left, last, first, joins)
+            || !joins && takes_a_member_apart(last, right.raw())
             || changes_an_account(left.raw(), right.raw(), last)
             || (OPERATOR.contains(last)
                 && if joins { OPERATOR } else { "=<>/|&^#" }.contains(first))
@@ -803,6 +804,12 @@ fn changes_a_word(left: &ErasedSegment, last: char, first: char, joins: bool) ->
             || ("'\"".contains(first) && (joins || prefix))
             || (joins && keyword && first == '.')
             || (joins && left.raw().eq_ignore_ascii_case("delimiter")))
+}
+
+fn takes_a_member_apart(last: char, right: &str) -> bool {
+    let number = right.strip_prefix('.');
+    number.is_some_and(|number| number.starts_with(|digit: char| digit.is_ascii_digit()))
+        && (last.is_alphanumeric() || "_)]`\"".contains(last))
 }
 
 fn changes_an_account(left: &str, right: &str, last: char) -> bool {

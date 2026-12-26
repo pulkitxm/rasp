@@ -1761,3 +1761,14 @@ fn a_name_with_a_quote_in_it_stays_one_name() {
         }
     }
 }
+
+#[test]
+fn a_file_is_formatted_with_a_part_of_a_tuple_behind_a_bracket() {
+    let text = "SELECT  length((f([1], [2])).1), (a).2, b[1].1 FROM t;\n";
+    for result in formatted("clickhouse", "layout", text) {
+        assert_eq!(
+            squeezed(&result),
+            "SELECT length((f([1], [2])).1), (a).2, b[1].1 FROM t;"
+        );
+    }
+}
