@@ -65,6 +65,7 @@ Choices:
 
 - macOS and Windows themselves, only the check above with stand-ins for their compilers.
 - swift-format, which is not in this container. The guard for lost comments is tested with other tools.
+- Deleting `wip-leftover-formatters`: the server refused it with 403, as this session may push branches but not delete them. The branch holds only an older state of this one and can be deleted.
 
 ## What the random search still finds
 
