@@ -1797,13 +1797,16 @@ fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> Vec<String> {
         return by_file;
     }
     let by_package = of(&|edit| {
-        !unchecked.is_disjoint(&edit.packages)
-            || broken
-                .iter()
-                .any(|new| edit.packages.contains(&new.package))
+        broken
+            .iter()
+            .any(|new| edit.packages.contains(&new.package))
     });
     if !by_package.is_empty() {
         return by_package;
+    }
+    let by_unchecked = of(&|edit| !unchecked.is_disjoint(&edit.packages));
+    if !by_unchecked.is_empty() {
+        return by_unchecked;
     }
     of(&|_| true)
 }

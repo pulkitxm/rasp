@@ -2259,3 +2259,33 @@ fn a_file_that_generated_code_only_embeds_is_not_called_checked() {
         ["exercises/one.rs: only read as text by an include_str! or include_bytes!"]
     );
 }
+
+#[test]
+fn a_rust_fix_stays_when_only_a_crate_below_does_not_compile_with_its_own() {
+    let shared = "use std::fmt::Write;\n";
+    let first = "mod one {\n    include!(\"shared.rs\");\n}\nmod two {\n    include!(\"shared.rs\");\n    pub fn f(s: &mut String) {\n        _ = write!(s, \"a\");\n    }\n}\npub use two::f;\n";
+    let last = "pub fn g(s: &mut String) -> i32 {\n    a::f(s);\n    return 1;\n}\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"a\", \"b\"]\n",
+        ),
+        ("a/Cargo.toml", &package("a", "")),
+        ("a/src/lib.rs", first),
+        ("a/src/shared.rs", shared),
+        (
+            "b/Cargo.toml",
+            &package("b", "[dependencies]\na = { path = \"../a\" }\n"),
+        ),
+        ("b/src/lib.rs", last),
+    ]);
+    let report = project.lint_paths(&["--fix", "."], &[]);
+    let read = |rel: &str| std::fs::read_to_string(project.root().join(rel)).unwrap();
+    assert_eq!(read("a/src/shared.rs"), shared, "{}", report.stderr);
+    assert_eq!(
+        read("b/src/lib.rs"),
+        last.replace("return 1;", "1"),
+        "{}",
+        report.stderr
+    );
+}
