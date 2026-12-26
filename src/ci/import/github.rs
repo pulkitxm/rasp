@@ -1288,7 +1288,11 @@ fn command(run: &str, step: &Yaml, place: &Place<'_>) -> Result<Step, String> {
         ..Step::default()
     };
     let run = expr::fill(run, &scope).map_err(|expression| unknown(&expression))?;
-    let shell = yaml::text(step, "shell").or_else(|| place.shell.map(str::to_owned));
+    let shell = yaml::text(step, "shell")
+        .or_else(|| place.shell.map(str::to_owned))
+        .map(|shell| expr::fill(&shell, &scope).map_err(|expression| unknown(&expression)))
+        .transpose()?
+        .filter(|shell| !shell.trim().is_empty());
     match shell
         .as_deref()
         .map(|shell| shell.split_whitespace().next().unwrap_or_default())

@@ -2697,7 +2697,10 @@ fn an_install_whose_scripts_publish_is_left_out() {
             ("package.json", package),
             ("ship.js", "require('child_process').execSync('git push')\n"),
             ("web/package.json", package),
-            ("web/ship.js", "require('child_process').execSync('git push')\n"),
+            (
+                "web/ship.js",
+                "require('child_process').execSync('git push')\n",
+            ),
         ];
         let runs: Vec<String> = installs
             .iter()
@@ -2907,4 +2910,15 @@ fn a_job_that_checks_out_one_branch_says_that_it_runs_on_your_files() {
     write(root, CI, &job(&steps("${{ github.head_ref }}")));
     let said = ok(root, &["ci", "import"]);
     assert!(!said.contains("checks out"), "{said}");
+}
+
+#[test]
+fn a_shell_may_come_from_the_matrix() {
+    let dir = project(".");
+    let root = dir.path();
+    let file = "on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        platform:\n          - {os: ubuntu-latest, shell: bash}\n          - {os: windows-latest, shell: cmd}\n    runs-on: ${{ matrix.platform.os }}\n    defaults:\n      run:\n        shell: ${{ matrix.platform.shell }}\n    steps:\n      - run: cargo test\n";
+    write(root, CI, file);
+    let said = ok(root, &["ci", "import"]);
+    assert!(!said.contains("${{"), "{said}");
+    assert!(read(root, "rasp.toml").contains("cargo test"));
 }
