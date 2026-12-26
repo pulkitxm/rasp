@@ -20,6 +20,8 @@ const COMPILE_ERRORS: [&str; 3] = [
 
 const CRASH: &str = "getting bulk fixes";
 
+const NO_LIBRARY: &str = "uri_does_not_exist";
+
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
 #[derive(Deserialize)]
@@ -464,11 +466,19 @@ impl Job<'_> {
         let mut shown = changed.clone();
         while !changed.is_empty() {
             server.settle(shown.iter())?;
-            let broken = newly_broken(&server.errors, known);
+            let broken = more_errors(&server.errors, known, |_| true);
             let Some(first) = broken.first() else {
                 break;
             };
-            shown = self.guilty(changed, &broken);
+            let missing = more_errors(&server.errors, known, |code| code == NO_LIBRARY);
+            shown = self.guilty(
+                changed,
+                if missing.is_disjoint(changed) {
+                    &broken
+                } else {
+                    &missing
+                },
+            );
             for file in &shown {
                 _ = changed.remove(file);
                 if let Some(text) = texts.get_mut(file) {
@@ -607,13 +617,17 @@ impl Job<'_> {
     }
 }
 
-fn newly_broken(now: &CompileErrors, known: &CompileErrors) -> BTreeSet<PathBuf> {
+fn more_errors(
+    now: &CompileErrors,
+    known: &CompileErrors,
+    is_counted: impl Fn(&str) -> bool,
+) -> BTreeSet<PathBuf> {
     now.iter()
         .filter(|(file, counts)| {
             let known = known.get(*file);
             counts.iter().any(|(code, count)| {
                 let known = known.and_then(|known| known.get(code));
-                *count > known.copied().unwrap_or(0)
+                is_counted(code) && *count > known.copied().unwrap_or(0)
             })
         })
         .map(|(file, _)| file.clone())

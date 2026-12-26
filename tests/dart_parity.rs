@@ -1708,6 +1708,50 @@ fn rules_of_a_package_that_is_not_installed_give_a_warning_and_no_error() {
 }
 
 #[test]
+fn lint_fix_keeps_the_fixes_in_files_that_import_a_file_it_takes_back() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let common = "export 'package:old/old.dart';\n";
+    let (_dir, root) = demo(&[
+        ("old/pubspec.yaml", PUBSPEC),
+        (
+            "old/lib/old.dart",
+            "@Deprecated('Use fresh')\nlibrary;\n\nclass Made {}\n",
+        ),
+        (
+            "old/lib/fix_data.yaml",
+            "version: 1\ntransforms:\n  - title: 'Move'\n    date: 2026-01-01\n    library: 'package:old/old.dart'\n    changes:\n      - kind: 'replacedBy'\n        newLibrary: 'package:fresh/fresh.dart'\n",
+        ),
+        ("app/pubspec.yaml", PUBSPEC),
+        (
+            "app/analysis_options.yaml",
+            "linter:\n  rules:\n    - unnecessary_new\n",
+        ),
+        (
+            "app/.dart_tool/package_config.json",
+            r#"{"configVersion":2,"packages":[{"name":"old","rootUri":"../../old","packageUri":"lib/","languageVersion":"3.10"}]}"#,
+        ),
+        ("app/lib/common.dart", common),
+        (
+            "app/lib/user.dart",
+            "import 'common.dart';\n\nMade made() => new Made();\n",
+        ),
+    ]);
+    let output = rasp(&root, Some(&dart), &["lint", "--fix", "app"]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    let text = |name: &str| std::fs::read_to_string(root.join("app/lib").join(name)).unwrap();
+    assert_eq!(text("common.dart"), common, "{said}");
+    assert_eq!(
+        text("user.dart"),
+        "import 'common.dart';\n\nMade made() => Made();\n",
+        "{said}"
+    );
+    assert!(said.contains("app/lib/common.dart was not fixed"), "{said}");
+    assert!(!said.contains("app/lib/user.dart"), "{said}");
+}
+
+#[test]
 fn rules_that_every_package_finds_give_no_warning_above_the_packages() {
     let Some(dart) = official() else {
         return;
