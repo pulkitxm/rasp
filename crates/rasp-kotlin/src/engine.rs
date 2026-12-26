@@ -71,6 +71,8 @@ pub struct Failure {
     pub message: String,
 }
 
+type Fixing = BTreeSet<&'static str>;
+
 #[derive(Debug, Default)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -80,6 +82,7 @@ pub struct Emitter {
     autocorrect: bool,
     rule: &'static str,
     fixed: bool,
+    fixing: Fixing,
     stopped: bool,
     idle: bool,
     held: bool,
@@ -101,7 +104,10 @@ impl Emitter {
     pub fn emit(&mut self, offset: usize, message: impl Into<Cow<'static, str>>) -> bool {
         self.push(offset, message.into(), !self.held);
         let fix = self.autocorrect && !self.held && self.budget.check(0).is_ok();
-        self.fixed |= fix;
+        if fix {
+            self.fixed = true;
+            _ = self.fixing.insert(self.rule);
+        }
         fix
     }
 
@@ -781,6 +787,17 @@ fn drop_split_semicolons(tree: &mut Tree, joined: &[Node]) {
 }
 
 pub fn format_once(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    format_and_note(source, path, config, &mut Fixing::new())
+}
+
+fn format_and_note(
+    source: &str,
+    path: &str,
+    config: &Config,
+    fixing: &mut Fixing,
+) -> Result<String, Failure> {
+    #[cfg(test)]
+    tests::RUNS.with(|runs| runs.set(runs.get() + 1));
     let mut session = Session::new(source, path, config)?;
     let joined = accessor_semicolons(&session.tree, false);
     let mut text = session.text();
@@ -790,7 +807,9 @@ pub fn format_once(source: &str, path: &str, config: &Config) -> Result<String, 
             autocorrect: true,
             ..Emitter::default()
         };
-        session.run(&mut emitter)?;
+        let done = session.run(&mut emitter);
+        fixing.append(&mut emitter.fixing);
+        done?;
         if !emitter.fixed {
             break;
         }
@@ -841,9 +860,14 @@ fn limited(limit: Limit) -> Failure {
     }
 }
 
-fn settle(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+fn settle(
+    source: &str,
+    path: &str,
+    config: &Config,
+    fixing: &mut Fixing,
+) -> Result<String, Failure> {
     let mut seen = vec![source.to_owned()];
-    let mut text = format_once(source, path, config)?;
+    let mut text = format_and_note(source, path, config, fixing)?;
     loop {
         if let Some(first) = seen.iter().position(|earlier| *earlier == text) {
             return Ok(seen.swap_remove(first));
@@ -851,7 +875,7 @@ fn settle(source: &str, path: &str, config: &Config) -> Result<String, Failure> 
         if seen.len() > MAX_SETTLE_RUNS {
             return Err(broken("Formatting does not settle on one result"));
         }
-        let next = format_once(&text, path, config).map_err(|failure| {
+        let next = format_and_note(&text, path, config, fixing).map_err(|failure| {
             if failure.limit.is_some() {
                 return failure;
             }
@@ -903,8 +927,13 @@ fn on_own_lines(source: &str, comments: &BTreeSet<usize>) -> String {
     text
 }
 
-fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    let mut settled = settle(source, path, config)?;
+fn format_stable(
+    source: &str,
+    path: &str,
+    config: &Config,
+    fixing: &mut Fixing,
+) -> Result<String, Failure> {
+    let mut settled = settle(source, path, config, fixing)?;
     let mut parted = BTreeSet::new();
     loop {
         if settled == source {
@@ -918,7 +947,7 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
         if parted.len() == known {
             return Err(would(change.what));
         }
-        settled = settle(&on_own_lines(source, &parted), path, config)?;
+        settled = settle(&on_own_lines(source, &parted), path, config, fixing)?;
     }
 }
 
@@ -941,29 +970,62 @@ fn keeps_bars(before: &str, after: &str) -> bool {
     before.matches('|').count() == after.matches('|').count()
 }
 
-fn format_with_bars(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    let formatted = format_stable(source, path, config);
+struct Safe {
+    text: String,
+    is_whole: bool,
+}
+
+impl Safe {
+    const fn whole(text: String) -> Self {
+        Self {
+            text,
+            is_whole: true,
+        }
+    }
+
+    const fn part(text: String) -> Self {
+        Self {
+            text,
+            is_whole: false,
+        }
+    }
+}
+
+fn format_with_bars(
+    source: &str,
+    path: &str,
+    config: &Config,
+    fixing: &mut Fixing,
+) -> Result<Safe, Failure> {
+    let formatted = format_stable(source, path, config, fixing);
     let is_kept = match &formatted {
         Ok(text) => keeps_bars(source, text),
-        Err(failure) => is_final(failure) || !source.contains('|'),
+        Err(failure) => {
+            is_final(failure)
+                || !source.contains('|')
+                || !fixing
+                    .iter()
+                    .any(|rule| property(rule) == WHEN_ENTRY_BRACING)
+        }
     };
     if is_kept {
-        return formatted;
+        return formatted.map(Safe::whole);
     }
-    let unbraced = format_stable(source, path, &config.without_rule(WHEN_ENTRY_BRACING));
+    let unbraced = config.without_rule(WHEN_ENTRY_BRACING);
+    let unbraced = format_stable(source, path, &unbraced, fixing);
     let Some(unbraced) = unless_limited(unbraced)?.filter(|text| keeps_bars(source, text)) else {
-        return formatted.and(Err(broken(CHANGED)));
+        return Err(formatted.err().unwrap_or_else(|| broken(CHANGED)));
     };
-    Ok(unless_limited(format_stable(&unbraced, path, config))?
-        .filter(|braced| keeps_bars(source, braced))
-        .unwrap_or(unbraced))
+    let braced = unless_limited(format_stable(&unbraced, path, config, fixing))?;
+    let braced = braced.filter(|braced| keeps_bars(source, braced));
+    Ok(Safe::part(braced.unwrap_or(unbraced)))
 }
 
 const fn is_final(failure: &Failure) -> bool {
     failure.limit.is_some() || failure.line > 0 || failure.rule.is_some()
 }
 
-fn unless_limited(result: Result<String, Failure>) -> Result<Option<String>, Failure> {
+fn unless_limited<T>(result: Result<T, Failure>) -> Result<Option<T>, Failure> {
     match result {
         Ok(text) => Ok(Some(text)),
         Err(failure) if failure.limit.is_some() => Err(failure),
@@ -971,26 +1033,32 @@ fn unless_limited(result: Result<String, Failure>) -> Result<Option<String>, Fai
     }
 }
 
+fn property(rule: &str) -> String {
+    format!("ktlint_{}", rule.replace(':', "_"))
+}
+
 fn without_crashed(config: &Config, rule: &str) -> Config {
-    config.without_rule(&format!("ktlint_{}", rule.replace(':', "_")))
+    config.without_rule(&property(rule))
 }
 
 fn format_without_culprits(
     source: &str,
     path: &str,
     config: &Config,
+    suspects: &[&str],
 ) -> Result<Option<String>, Failure> {
     let format_without = |off: &[&str]| {
         let config = off
             .iter()
             .fold(config.clone(), |config, rule| config.without_rule(rule));
-        unless_limited(format_with_bars(source, path, &config))
+        let formatted = format_with_bars(source, path, &config, &mut Fixing::new());
+        unless_limited(formatted.map(|formatted| formatted.text))
     };
-    let mut off = RISKY.to_vec();
+    let mut off = suspects.to_vec();
     let Some(mut best) = format_without(&off)? else {
         return Ok(None);
     };
-    let (first, second) = RISKY.split_at(RISKY.len() >> 1);
+    let (first, second) = suspects.split_at(suspects.len() >> 1);
     let mut groups = vec![second, first];
     while let Some(group) = groups.pop() {
         let mut fewer = off.clone();
@@ -1008,23 +1076,33 @@ fn format_without_culprits(
     Ok(Some(best))
 }
 
-fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    let formatted = format_with_bars(source, path, config);
-    if formatted.as_ref().err().is_none_or(is_final) {
-        return formatted;
+fn format_safely(source: &str, path: &str, config: &Config) -> Result<Safe, Failure> {
+    let mut fixing = Fixing::new();
+    let failure = match format_with_bars(source, path, config, &mut fixing) {
+        Err(failure) if !is_final(&failure) => failure,
+        formatted => return formatted,
+    };
+    let fixing: BTreeSet<String> = fixing.into_iter().map(property).collect();
+    let mut suspects = RISKY.to_vec();
+    suspects.retain(|rule| fixing.contains(*rule));
+    for suspects in [&suspects, RISKY] {
+        if !suspects.is_empty()
+            && let Some(text) = format_without_culprits(source, path, config, suspects)?
+        {
+            return Ok(Safe::part(text));
+        }
     }
-    format_without_culprits(source, path, config)?.map_or(formatted, Ok)
+    Err(failure)
 }
 
 fn format_until_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    if let Some(text) = unless_limited(format_stable(source, path, config))?
-        && keeps_bars(source, &text)
-    {
-        return Ok(text);
+    let first = format_safely(source, path, config)?;
+    if first.is_whole {
+        return Ok(first.text);
     }
-    let mut text = format_safely(source, path, config)?;
+    let mut text = first.text;
     for _ in 0..MOST_ROUNDS {
-        let next = format_safely(&text, path, config)?;
+        let next = format_safely(&text, path, config)?.text;
         if next == text {
             return unless_changed(source, text, path, config);
         }
@@ -1110,10 +1188,27 @@ pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::time::Duration;
 
     use super::*;
     use crate::budget::Limits;
+
+    thread_local! {
+        pub static RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn a_rule_that_breaks_a_file_is_found_in_few_runs() {
+        let source = "class A(val e:Int) {\n    val a = - -e\n    val  b = when (e) {\n        1 -> 2\n        else -> { 3 }\n    } || d\n}\n";
+        let mut config = Config::from_properties(HashMap::new());
+        config.careful = true;
+        RUNS.with(|runs| runs.set(0));
+        let text = format_until_stable(source, "A.kt", &config).unwrap();
+        assert!(text.contains("= - -e") && text.contains("1 -> {"), "{text}");
+        let runs = RUNS.with(std::cell::Cell::get);
+        assert!((8..=30).contains(&runs), "{runs}");
+    }
 
     #[test]
     fn a_suppression_is_looked_up_for_the_rules_it_names_only() {
