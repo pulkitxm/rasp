@@ -14,12 +14,8 @@ fn action_ref() -> String {
 }
 
 fn default_branch(root: &Path) -> String {
-    std::process::Command::new("git")
-        .args(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])
-        .current_dir(root)
-        .output()
+    crate::hooks::git::look(root, &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])
         .ok()
-        .filter(|out| out.status.success())
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .and_then(|name| {
             name.trim()

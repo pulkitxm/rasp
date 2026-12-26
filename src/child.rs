@@ -1886,7 +1886,7 @@ pub(crate) fn random() -> u64 {
 
 fn unused_folder() -> PathBuf {
     let name = format!("rasp-{:08x}", random() >> 32_u32);
-    let usual = std::env::temp_dir();
+    let usual = tempfile::env::temp_dir();
     let short = Path::new("/tmp").join(&name);
     if cfg!(unix)
         && usual.as_os_str().len() > LONGEST_TEMPORARY

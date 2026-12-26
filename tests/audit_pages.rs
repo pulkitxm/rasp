@@ -1123,6 +1123,18 @@ fn a_crash_handler_that_writes_after_chrome_leaves_no_folder() {
 }
 
 #[test]
+fn a_temporary_folder_that_is_missing_does_not_stop_the_audit() {
+    let site = Site::new(ONE, &[]);
+    let missing = site.root().join("missing").display().to_string();
+    let output = site.run_with(
+        &["audit", "web", "--chrome", "fake-chrome", "--no-static"],
+        &[("TMPDIR", &missing)],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(!Path::new(&missing).exists(), "{}", text(&output.stderr));
+}
+
+#[test]
 fn a_program_that_keeps_naming_the_folder_does_not_hold_rasp_back() {
     let site = Site::new(ONE, &["/stays/"]);
     let started = std::time::Instant::now();
