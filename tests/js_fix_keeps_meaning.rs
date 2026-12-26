@@ -121,3 +121,28 @@ fn an_element_that_is_written_to_is_not_read_with_at() {
 ";
     assert_eq!(fixed_by("unicorn/prefer-at", "a.ts", source), source);
 }
+
+#[test]
+fn a_field_that_cannot_hold_a_value_gets_none() {
+    let source = "export class A {
+  declare a: number;
+  b!: number;
+  constructor() {
+    this.a = 1;
+    this.b = 2;
+  }
+}
+export class B {
+  constructor() {
+    this.c = 1;
+  }
+  set c(value: number) {
+    console.log(value);
+  }
+}
+";
+    assert_eq!(
+        fixed_by("unicorn/prefer-class-fields", "a.ts", source),
+        source
+    );
+}
