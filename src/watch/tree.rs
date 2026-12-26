@@ -46,6 +46,7 @@ struct Known {
     stamp: Option<Stamp>,
     content: Option<u128>,
     is_from_before: bool,
+    is_forgotten: bool,
 }
 
 #[cfg(not(windows))]
@@ -108,6 +109,7 @@ const fn standard_output() -> Vec<Stamp> {
 impl Known {
     fn holds_the_same(&self, other: &Self) -> bool {
         match (self.content, other.content) {
+            _ if self.is_forgotten => false,
             (None, None) => self
                 .stamp
                 .zip(other.stamp)
@@ -563,6 +565,7 @@ impl Tree {
                 && let Some(stamp) = stamp(path)
             {
                 known.stamp = Some(stamp);
+                known.is_forgotten = false;
                 known.content = content(path);
                 texts.extend(self.text(path).map(|text| (path.clone(), text)));
             }
@@ -965,7 +968,7 @@ impl Tree {
 
     pub(super) fn forget_content(&mut self, path: &Path) {
         if let Some(known) = self.files.get_mut(path) {
-            known.stamp = None;
+            known.is_forgotten = true;
             known.content = None;
         }
     }
@@ -1100,6 +1103,7 @@ enum Look {
 fn look(path: &Path, known: Option<Known>, named: bool) -> Look {
     let now = stamp(path);
     if let Some(known) = known
+        && !known.is_forgotten
         && known.stamp == now
         && (!named || now.is_some_and(|now| now.settled()))
     {
@@ -1111,6 +1115,7 @@ fn look(path: &Path, known: Option<Known>, named: bool) -> Look {
             stamp: Some(now),
             content: (!large).then(|| content(path)).flatten(),
             is_from_before: false,
+            is_forgotten: false,
         })
     })
 }
@@ -1177,6 +1182,30 @@ mod tests {
             drop(file);
             drop(tree.update(&BTreeSet::from([path.clone()]), false).unwrap());
             assert_eq!(tree.is_recent(&path), is_recent, "{name}");
+        }
+    }
+    #[test]
+    #[cfg(unix)]
+    fn a_text_that_was_forgotten_is_new_and_its_file_is_still_known() {
+        let (folder, mut tree) = tree_of(&[("a.js", "let a;")]);
+        let path = tree.root.join("a.js");
+        let told = BTreeSet::from([path.clone()]);
+        let older = folder.path().with_extension("older");
+        std::fs::write(&older, "let b;").unwrap();
+        let ago = SystemTime::now() - Duration::from_secs(5);
+        for name in [&path, &older] {
+            let file = std::fs::File::options().write(true).open(name).unwrap();
+            file.set_modified(ago).unwrap();
+        }
+        drop(tree.update(&told, false).unwrap());
+        for has_moved_here in [false, true] {
+            tree.forget_content(&path);
+            if has_moved_here {
+                std::fs::rename(&older, &path).unwrap();
+            }
+            let delta = tree.update(&told, false).unwrap();
+            assert_eq!(delta.changed, told);
+            assert_eq!(tree.is_moved(&path), has_moved_here);
         }
     }
 }
