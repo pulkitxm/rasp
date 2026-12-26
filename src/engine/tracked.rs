@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+use std::io::{Read, Seek};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -10,6 +12,7 @@ type Known = (PathBuf, (SystemTime, u64), Paths);
 
 const TIMES_AND_OWNER: usize = 40;
 const HASHES: [usize; 2] = [20, 32];
+const PIECE: u64 = 64 << 10;
 
 pub(super) fn is_tracked(dir: &Path) -> bool {
     known(dir).is_some_and(|(paths, rel)| paths.contains(rel.as_bytes()))
@@ -103,11 +106,17 @@ fn tracked_paths(path: &Path) -> Option<Paths> {
 }
 
 pub(crate) fn tracked<T>(top: &Path, pick: impl Fn(&[u8]) -> Option<T>) -> Option<Vec<T>> {
-    let index = std::fs::read(index_file(top)?).ok()?;
+    picked(std::fs::File::open(index_file(top)?).ok()?, pick)
+}
+
+fn picked<T>(mut index: impl Read + Seek, pick: impl Fn(&[u8]) -> Option<T>) -> Option<Vec<T>> {
     HASHES.into_iter().find_map(|hash| {
+        index.rewind().ok()?;
+        let mut index = Pieces::new(&mut index);
         let mut found = Vec::new();
-        let end = names(&index, hash, |_, name| found.extend(pick(name)))?;
-        (index.get(end..end + 4)? != b"link").then_some(found)
+        _ = names(&mut index, hash, |_, name| found.extend(pick(name)))?;
+        let next = index.next(|index| index.first_chunk::<4>().copied())?;
+        (&next != b"link").then_some(found)
     })
 }
 
@@ -170,7 +179,7 @@ fn set_bits(bitmap: &[u8]) -> Option<HashSet<usize>> {
 
 fn paths_with(index: &[u8], hash: usize, deleted: &HashSet<usize>) -> Option<Index> {
     let mut paths = HashSet::new();
-    let end = names(index, hash, |entry, name| {
+    let end = names(&mut Pieces::new(index), hash, |entry, name| {
         if !deleted.contains(&entry) {
             add_paths(name, &mut paths);
         }
@@ -179,41 +188,100 @@ fn paths_with(index: &[u8], hash: usize, deleted: &HashSet<usize>) -> Option<Ind
     Some(Index { paths, shared })
 }
 
-fn names(index: &[u8], hash: usize, mut each: impl FnMut(usize, &[u8])) -> Option<usize> {
-    let flags = TIMES_AND_OWNER + hash;
-    let number = |at: usize| {
-        let bytes = index.get(at..at + 4)?.try_into().ok()?;
-        Some(u32::from_be_bytes(bytes))
+struct Pieces<R> {
+    source: R,
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl<R: Read> Pieces<R> {
+    const fn new(source: R) -> Self {
+        Self {
+            source,
+            bytes: Vec::new(),
+            at: 0,
+        }
+    }
+
+    fn ahead(&self) -> &[u8] {
+        self.bytes.get(self.at..).unwrap_or_default()
+    }
+
+    fn read_more(&mut self) -> Option<()> {
+        let done = self.at.min(self.bytes.len());
+        drop(self.bytes.drain(..done));
+        self.at -= done;
+        let mut piece = self.source.by_ref().take(PIECE);
+        (piece.read_to_end(&mut self.bytes).ok()? > 0).then_some(())
+    }
+
+    fn next<T>(&mut self, look: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
+        loop {
+            if let Some(found) = look(self.ahead()) {
+                return Some(found);
+            }
+            self.read_more()?;
+        }
+    }
+}
+
+struct Entry {
+    bits: u16,
+    dropped: usize,
+    name: Range<usize>,
+}
+
+fn entry(index: &[u8], flags: usize, compressed: bool) -> Option<Entry> {
+    let bits = u16::from_be_bytes(*index.get(flags..)?.first_chunk()?);
+    let start = flags + if bits & 0x4000 == 0 { 2 } else { 4 };
+    let (dropped, read) = if compressed {
+        dropped_bytes(index.get(start..)?)?
+    } else {
+        (0, 0)
     };
-    let compressed = number(4)? == 4;
+    let start = start + read;
+    let end = start + memchr::memchr(0, index.get(start..)?)?;
+    Some(Entry {
+        bits,
+        dropped,
+        name: start..end,
+    })
+}
+
+fn names(
+    index: &mut Pieces<impl Read>,
+    hash: usize,
+    mut each: impl FnMut(usize, &[u8]),
+) -> Option<usize> {
+    let [_, _, _, _, version @ .., a, b, c, d] =
+        index.next(|index| index.first_chunk::<12>().copied())?;
+    let compressed = u32::from_be_bytes(version) == 4;
     let mut name: Vec<u8> = Vec::new();
-    let mut at = 12;
-    for entry in 0..usize::try_from(number(8)?).ok()? {
-        let start = at;
-        let bits = u16::from_be_bytes(index.get(at + flags..at + flags + 2)?.try_into().ok()?);
-        at += flags + if bits & 0x4000 == 0 { 2 } else { 4 };
-        let kept = if compressed {
-            let (dropped, read) = dropped_bytes(index.get(at..)?)?;
-            at += read;
-            name.len().checked_sub(dropped)?
+    let mut end = 12;
+    index.at = end;
+    for at in 0..usize::try_from(u32::from_be_bytes([a, b, c, d])).ok()? {
+        let flags = TIMES_AND_OWNER + hash;
+        let found = index.next(|index| entry(index, flags, compressed))?;
+        name.truncate(if compressed {
+            name.len().checked_sub(found.dropped)?
         } else {
             0
-        };
-        let rest = index.get(at..)?;
-        let end = memchr::memchr(0, rest)?;
-        name.truncate(kept);
-        name.extend_from_slice(rest.get(..end)?);
-        if usize::from(bits & 0x0fff) != name.len().min(0x0fff) {
+        });
+        let length = found.name.end + 1;
+        name.extend_from_slice(index.ahead().get(found.name)?);
+        if usize::from(found.bits & 0x0fff) != name.len().min(0x0fff) {
             return None;
         }
-        at = if compressed {
-            at + end + 1
+        let length = if compressed {
+            length
         } else {
-            start + (at + end - start + 1).next_multiple_of(8)
+            length.next_multiple_of(8)
         };
-        each(entry, &name);
+        index.at += length;
+        end += length;
+        each(at, &name);
     }
-    Some(at)
+    Some(end)
 }
 
 fn shared(index: &[u8], hash: usize, mut at: usize) -> Option<Shared> {
@@ -276,9 +344,11 @@ fn add_paths(name: &[u8], paths: &mut HashSet<Vec<u8>>) {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::collections::HashSet;
+    use std::io::{Cursor, Read, Seek, SeekFrom};
 
-    use super::{output_paths, set_bits, tracked};
+    use super::{PIECE, output_paths, picked, set_bits, tracked};
 
     fn paths(index: &[u8]) -> HashSet<Vec<u8>> {
         output_paths(index)
@@ -376,6 +446,42 @@ mod tests {
                 assert_eq!(tracked(dir.path(), all), None);
                 save(whole.split_at(whole.len() - 9).0);
                 assert_eq!(tracked(dir.path(), all), None);
+            }
+        }
+    }
+
+    struct Watched<'c>(Cursor<Vec<u8>>, &'c Cell<usize>);
+
+    impl Read for Watched<'_> {
+        fn read(&mut self, piece: &mut [u8]) -> std::io::Result<usize> {
+            self.1.set(self.1.get().max(piece.len()));
+            self.0.read(piece)
+        }
+    }
+
+    impl Seek for Watched<'_> {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            self.0.seek(to)
+        }
+    }
+
+    #[test]
+    fn a_large_index_is_read_in_pieces() {
+        let names: Vec<String> = (0..5000)
+            .map(|at| format!("{}/{at}.js", "a".repeat(at % 90)))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        for version in [2, 4] {
+            for hash in [20, 32] {
+                let mut whole = index(version, hash, &names);
+                let piece = usize::try_from(PIECE).unwrap();
+                assert!(whole.len() > 4 * piece);
+                whole.extend([0; 20]);
+                let largest = Cell::new(0);
+                let all = |name: &[u8]| Some(String::from_utf8(name.to_vec()).unwrap());
+                let found = picked(Watched(Cursor::new(whole), &largest), all);
+                assert_eq!(found.unwrap(), names, "{version} {hash}");
+                assert!(largest.get() <= piece);
             }
         }
     }
