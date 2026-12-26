@@ -380,6 +380,16 @@ fn a_fix_of_a_tracked_file_in_an_ignored_folder_is_staged() {
     assert_eq!(project.git(&["status", "--porcelain"]), "");
 }
 
+#[test]
+fn a_file_with_the_name_of_an_argument_is_passed_as_it_is() {
+    let project = project("pre-commit", "cat {staged_files} {1} > ../seen");
+    project.put("a{1}.txt", "text\n");
+    drop(project.git(&["add", "-A"]));
+    drop(passes(&project.commit()));
+    let seen = std::fs::read_to_string(project.room.path().join("seen")).unwrap();
+    assert_eq!(seen, "text\n");
+}
+
 #[cfg(unix)]
 fn stopped(parallel: bool, signal: rustix::process::Signal) {
     use std::os::unix::process::CommandExt as _;

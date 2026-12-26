@@ -498,12 +498,10 @@ fn quote_name(name: &Path) -> String {
     quote(&name.to_string_lossy())
 }
 
-fn join(files: &[(PathBuf, PathBuf)]) -> String {
-    files
-        .iter()
-        .map(|(_, relative)| quote_name(relative))
-        .collect::<Vec<_>>()
-        .join(" ")
+fn fill(run: &str, files: &[(&str, Vec<String>)]) -> String {
+    files.iter().fold(run.to_owned(), |script, (name, files)| {
+        script.replace(name, &files.join(" "))
+    })
 }
 
 #[derive(Debug)]
@@ -582,14 +580,24 @@ fn plan(
             return Ok(Plan::Skip(format!("there is no folder {root}")));
         }
     }
-    let mut script = command.run.clone();
-    let mut used_files = false;
+    let mut script = command.run.replace(
+        "{0}",
+        &ctx.args
+            .iter()
+            .map(|arg| quote(arg))
+            .collect::<Vec<_>>()
+            .join(" "),
+    );
+    for index in 1..=9 {
+        let value = ctx.args.get(index - 1).map_or_default(|arg| quote(arg));
+        script = script.replace(&format!("{{{index}}}"), &value);
+    }
+    let mut filled: Vec<(&str, Vec<String>)> = Vec::new();
     let mut chosen: Vec<(PathBuf, PathBuf)> = Vec::new();
     for placeholder in FILE_PLACEHOLDERS {
         if !script.contains(placeholder) {
             continue;
         }
-        used_files = true;
         let source = match *placeholder {
             "{staged_files}" => ctx.staged(lists)?,
             "{push_files}" => ctx.push(lists)?,
@@ -601,9 +609,11 @@ fn plan(
         if files.is_empty() && !command.always_run {
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
-        script = script.replace(placeholder, &join(&files));
+        let names = files.iter().map(|(_, name)| quote_name(name)).collect();
+        filled.push((placeholder, names));
         chosen.extend(files);
     }
+    let used_files = !filled.is_empty();
     if !used_files && filter.active() {
         let source = ctx.natural(lists)?;
         let files = filter.apply(ctx.top, &lists.set_aside, &source)?;
@@ -611,18 +621,6 @@ fn plan(
             return Ok(Plan::Skip("no matching files".to_owned()));
         }
         chosen = files;
-    }
-    script = script.replace(
-        "{0}",
-        &ctx.args
-            .iter()
-            .map(|arg| quote(arg))
-            .collect::<Vec<_>>()
-            .join(" "),
-    );
-    for index in 1..=9 {
-        let value = ctx.args.get(index - 1).map_or_default(|arg| quote(arg));
-        script = script.replace(&format!("{{{index}}}"), &value);
     }
     let restage = if command.stage_fixed.unwrap_or(stage_fixed) {
         let staged: BTreeSet<PathBuf> = ctx.staged(lists)?.into_iter().collect();
@@ -645,7 +643,7 @@ fn plan(
     let selected = used_files.then(|| (crate::skipped::IGNORE_UNKNOWN.to_owned(), "1".to_owned()));
     let set = command.env.iter().map(|(k, v)| (k.clone(), v.clone()));
     Ok(Plan::Run(Prepared {
-        script,
+        script: fill(&script, &filled),
         dir,
         env: selected.into_iter().chain(set).collect(),
         restage,
