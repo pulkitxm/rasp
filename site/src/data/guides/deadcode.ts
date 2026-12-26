@@ -369,7 +369,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "`[tool.vulture]` `min_confidence`, `ignore_names`, `ignore_decorators`, `exclude`, `paths`",
-              "Defaults for the matching options. A flag on the command line replaces the value from the file.",
+              "Defaults for the matching options. A flag on the command line replaces the value from the file. A folder you name follows the file of the current folder, except `paths`, when it has no `[tool.vulture]` of its own.",
             ],
             [
               "`[tool.deptry]` `known_first_party`",

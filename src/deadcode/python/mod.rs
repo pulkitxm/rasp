@@ -1124,17 +1124,11 @@ struct VultureConfig {
     min_confidence: Option<u8>,
 }
 
-fn vulture_config(root: &Path) -> VultureConfig {
+fn vulture_config(root: &Path) -> Option<VultureConfig> {
     let path = root.join("pyproject.toml");
-    let Some(text) = crate::skipped::text(&path) else {
-        return VultureConfig::default();
-    };
-    let Some(doc) = crate::skipped::parsed(&path, &text, text.parse::<toml::Table>()) else {
-        return VultureConfig::default();
-    };
-    let Some(table) = doc.get("tool").and_then(|t| t.get("vulture")) else {
-        return VultureConfig::default();
-    };
+    let text = crate::skipped::text(&path)?;
+    let doc = crate::skipped::parsed(&path, &text, text.parse::<toml::Table>())?;
+    let table = doc.get("tool")?.get("vulture")?;
     let list = |key: &str| -> Vec<String> {
         table
             .get(key)
@@ -1146,7 +1140,7 @@ fn vulture_config(root: &Path) -> VultureConfig {
                     .collect()
             })
     };
-    VultureConfig {
+    Some(VultureConfig {
         paths: list("paths"),
         exclude: list("exclude"),
         ignore_names: list("ignore_names"),
@@ -1155,7 +1149,19 @@ fn vulture_config(root: &Path) -> VultureConfig {
             .get("min_confidence")
             .and_then(toml::Value::as_integer)
             .and_then(|v| u8::try_from(v).ok()),
-    }
+    })
+}
+
+fn vulture_config_of(root: &Path, cwd: &Path) -> VultureConfig {
+    vulture_config(root)
+        .or_else(|| {
+            (root != cwd).then_some(())?;
+            Some(VultureConfig {
+                paths: Vec::new(),
+                ..vulture_config(cwd)?
+            })
+        })
+        .unwrap_or_default()
 }
 
 fn exclusions(patterns: &[String]) -> Vec<Regex> {
@@ -1173,7 +1179,7 @@ fn exclusions(patterns: &[String]) -> Vec<Regex> {
 }
 
 pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<Finding> {
-    let config = vulture_config(root);
+    let config = vulture_config_of(root, cwd);
     let pick = |cli: &[String], file: Vec<String>| if cli.is_empty() { file } else { cli.to_vec() };
     let ignore_names: Vec<Regex> = pick(&options.ignore_names, config.ignore_names)
         .iter()

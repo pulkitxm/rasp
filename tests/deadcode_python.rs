@@ -72,3 +72,31 @@ fn carriage_returns_alone_end_lines() {
         ["a.py:3 unused import 'os'"]
     );
 }
+
+#[test]
+fn a_named_folder_follows_the_vulture_settings_of_the_current_one() {
+    let files = [
+        (
+            "pyproject.toml",
+            "[tool.vulture]\nignore_names = [\"legacy_*\"]\npaths = [\"other\"]\n",
+        ),
+        (
+            "src/a.py",
+            "def legacy_one():\n    return 1\n\n\ndef idle():\n    return 2\n",
+        ),
+        ("other/b.py", "import os\n"),
+    ];
+    assert_eq!(
+        findings(&files, &["src"]),
+        ["src/a.py:5 unused function 'idle'"]
+    );
+    let mut own = files.to_vec();
+    own.push(("src/pyproject.toml", "[tool.vulture]\nignore_names = []\n"));
+    assert_eq!(
+        findings(&own, &["src"]),
+        [
+            "src/a.py:1 unused function 'legacy_one'",
+            "src/a.py:5 unused function 'idle'"
+        ]
+    );
+}
