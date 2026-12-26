@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use oxc_markdown_parser::ast::{Block, Root};
+use crate::parser::ast::{Block, Root};
 
 use crate::tag_lines::visit;
 
