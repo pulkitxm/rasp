@@ -18,7 +18,7 @@ const guide: CommandGuide = {
               [
                 "Filled by",
                 "`rasp run`, for every task that passes",
-                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and seven linters of `rasp lint`, per file",
+                "`rasp check`, `rasp spell`, `rasp fmt`, `rasp i18n check` and eight linters of `rasp lint`, per file",
               ],
               [
                 "Location",
@@ -46,7 +46,7 @@ const guide: CommandGuide = {
     {
       title: "What rasp lint caches",
       blocks: [
-        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, Checkstyle, PMD, actionlint and lychee per file, so a repeat run checks only files that changed. A stored result is used only while nothing it depends on has changed:",
+        "`rasp lint` keeps the findings of shellcheck, hadolint, ktlint, Checkstyle, PMD, clang-tidy, actionlint and lychee per file, so a repeat run checks only files that changed. A stored result is used only while nothing it depends on has changed:",
         {
           list: [
             "the tool itself: its path, size and modification time, for ktlint, Checkstyle and PMD the Java it runs on, and for hadolint and actionlint, which are compiled into rasp, the ShellCheck that checks the scripts in their files, so an upgrade starts over;",
@@ -55,6 +55,7 @@ const guide: CommandGuide = {
             "environment variables the tool reads: those starting with `SHELLCHECK_`, `HADOLINT_`, `KTLINT_` and `LYCHEE_`;",
             "for Checkstyle and PMD, the config rasp picked and each file it names, such as suppressions, headers and import control;",
             "for Checkstyle and PMD, the options in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS` and `OPENJ9_JAVA_OPTIONS`, and the language, from `LANG` and `LC_` variables or on macOS and Windows from what Java says it uses;",
+            "for clang-tidy, `.clang-tidy`, `compile_flags.txt` and `compile_commands.json`, every file that the source includes, and variables that name include folders, such as `CPATH`;",
             "for lychee, each local file and anchor a link points to: editing or deleting a target lints the files that link to it again.",
           ],
         },
@@ -68,6 +69,7 @@ const guide: CommandGuide = {
             "Checkstyle, while its config has a `cacheFile`, a file named by a URL, an unknown property, or a file in a property that is not known to name one;",
             "PMD, while a ruleset refers to one outside PMD, or the project has a `category` or `rulesets` folder that PMD could read instead of its own;",
             "Checkstyle and PMD, while a rule reads other files through an XPath function or an XML entity, a config file they read is not UTF-8 or names a document type that Checkstyle does not ship, or rasp had to leave out a rule the config names;",
+            "clang-tidy, while its flags name a file with more flags, a config or modules, as `@file`, `--config` and `-fmodules` do;",
             "any linter's findings for a file that changed while it ran.",
           ],
         },
@@ -92,7 +94,7 @@ const guide: CommandGuide = {
         {
           code: cacheStats,
         },
-        "The `fmt` line counts files that a formatter built into rasp checked. For one that would change, rasp keeps only the number of lines, so `rasp fmt --check` does not format it again, while `rasp fmt` and `--diff` do. Files an external formatter handles, such as shfmt, and Rust files get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. Dart files are stored the same way under `fmt-dart`, with the options that `analysis_options.yaml`, the package configuration and `pubspec.yaml` give each file as part of the key. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
+        "The `fmt` line counts files that a formatter built into rasp checked. For one that would change, rasp keeps only the number of lines, so `rasp fmt --check` does not format it again, while `rasp fmt` and `--diff` do. Files an external formatter handles, such as shfmt, and C, C++, PHP, Rust and Swift files get a line per tool, such as `fmt-shfmt`, and are stored whether or not they needed changes, along with the formatted text, so neither `rasp fmt --check` nor `rasp fmt` runs the tool again for them. Dart files are stored the same way under `fmt-dart`, with the options that `analysis_options.yaml`, the package configuration and `pubspec.yaml` give each file as part of the key. When the cache holds results of projects whose root directory no longer exists, such as deleted checkouts or temporary folders, a last line says so:",
         {
           code: cacheStale,
         },
@@ -106,7 +108,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--json",
-              text: "Print `dir`, `repos`, `entries`, `bytes`, a `tools` object with `entries` and `bytes` per tool, `cargo_builds` with `count` and `bytes`, and `stale_repos`.",
+              text: "Print `dir`, `repos`, `entries`, `bytes`, a `tools` object with `entries` and `bytes` per tool, `cargo_builds` with `count` and `bytes`, `ruff_bytes`, `limit` with `bytes` and `used`, and `stale_repos`.",
             },
           ],
         },
@@ -119,7 +121,7 @@ const guide: CommandGuide = {
     {
       title: "rasp cache clean",
       blocks: [
-        "Deletes the task cache of the current project, its per-file results, the cargo builds `rasp lint` made for it, and the results of every project that no longer exists, and prints one line for each:",
+        "Deletes the task cache of the current project, its per-file results, the cargo builds `rasp lint` made for it, ruff's cache for it, and the results of every project that no longer exists, and prints one line for each:",
         {
           code: cacheClean,
         },
@@ -127,7 +129,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--all",
-              text: "Delete the per-file results and cargo builds of every project, not just this one. The task cache of the current project is deleted as usual; other projects' `.rasp/cache` directories are left alone.",
+              text: "Delete the per-file results, cargo builds and ruff's cache of every project, not just this one. The task cache of the current project is deleted as usual; other projects' `.rasp/cache` directories are left alone.",
             },
           ],
         },
@@ -154,7 +156,7 @@ const guide: CommandGuide = {
           defs: [
             [
               "`RASP_CACHE_DIR`",
-              "Moves both caches. The task cache uses the directory itself, the result cache its `results` subdirectory, the cargo builds of `rasp lint` its `cargo-target` subdirectory and ruff's cache its `ruff` subdirectory, each with one directory per project. A relative value is resolved from the project root, a cache directory inside the project gets a `.gitignore` with `*` and is never checked, and `rasp cache clean` reports the shared directory on one line. Projects that share the directory also share its task cache: `rasp cache clean` in one of them keeps the others' file results but deletes every project's task results, so their next `rasp run` starts uncached.",
+              "Moves both caches. The task cache uses the directory itself, the schemas that `rasp schema validate` downloads its `schemas` subdirectory, the result cache its `results` subdirectory, the cargo builds of `rasp lint` its `cargo-target` subdirectory and ruff's cache its `ruff` subdirectory, each with one directory per project. A relative value is resolved from the project root, a cache directory inside the project gets a `.gitignore` with `*` and is never checked, and `rasp cache clean` reports the shared directory on one line. Projects that share the directory also share its task cache: `rasp cache clean` in one of them keeps the others' file results but deletes every project's task results, so their next `rasp run` starts uncached.",
             ],
             [
               "`RASP_NO_CACHE`",

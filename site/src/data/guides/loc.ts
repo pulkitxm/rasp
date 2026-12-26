@@ -96,7 +96,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "-v, --verbose",
-              text: "Repeat to log more. Once prints files with an unknown extension.",
+              text: "Repeat to log more. Once prints every unknown file extension.",
             },
           ],
         },
@@ -164,7 +164,7 @@ const guide: CommandGuide = {
         },
         "The last line, with the file count and how long it took, goes to stderr and only when stderr is a terminal, so a redirected table stays the same. `--output` formats and `--streaming` never print it.",
         "`--output json` prints an object keyed by language. Each value has `code`, `comments`, `blanks`, a `reports` array with one entry per file, and `children` for embedded languages. A `Total` key sums them all.",
-        "The exit code is `0` on success. A path that does not exist prints `Error: 'nope' not found.` and exits `1`.",
+        "The exit code is `0` on success. A path that does not exist prints `Error: 'nope' not found.` and exits `1`. An unknown flag, a bad value or a mistake in `[loc]` exits `2`.",
       ],
     },
     {

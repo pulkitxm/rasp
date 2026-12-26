@@ -142,24 +142,30 @@ openapi.json`}</code></pre>
       <code>target</code>, <code>dist</code>, <code>build</code>,{" "}
       <code>out</code>, <code>.next</code>, <code>.nuxt</code>,{" "}
       <code>.svelte-kit</code>, <code>.turbo</code>, <code>.vercel</code>,{" "}
-      <code>.output</code>, <code>coverage</code>, <code>vendor</code>,{" "}
-      <code>__pycache__</code>, <code>.venv</code>, <code>venv</code>,{" "}
-      <code>.mypy_cache</code>, <code>.ruff_cache</code>,{" "}
-      <code>.pytest_cache</code>, <code>.tox</code>, <code>.git</code>,{" "}
-      <code>.terraform</code>, <code>.gradle</code>, <code>Pods</code>,{" "}
-      <code>.expo</code>, <code>.astro</code>, <code>.cache</code>,{" "}
-      <code>.parcel-cache</code>, <code>storybook-static</code> or{" "}
-      <code>bower_components</code>, or in <code>site-packages</code> or a
-      Python virtualenv of any name (a folder with <code>pyvenv.cfg</code> and,
-      in it, <code>bin/python</code>, <code>Scripts/python.exe</code>, an
-      activate script or a <code>site-packages</code> folder under{" "}
-      <code>lib</code>). A <code>target</code>, <code>dist</code>,{" "}
-      <code>build</code>, <code>out</code> or <code>coverage</code> folder that
-      holds source is checked, see{" "}
+      <code>.output</code>, <code>coverage</code>, <code>__pycache__</code>,{" "}
+      <code>.venv</code>, <code>venv</code>, <code>.mypy_cache</code>,{" "}
+      <code>.ruff_cache</code>, <code>.pytest_cache</code>, <code>.tox</code>,{" "}
+      <code>.git</code>, <code>.terraform</code>, <code>.gradle</code>,{" "}
+      <code>Pods</code>, <code>.expo</code>, <code>.astro</code>,{" "}
+      <code>.cache</code>, <code>.parcel-cache</code>,{" "}
+      <code>storybook-static</code> or <code>bower_components</code>, or in{" "}
+      <code>site-packages</code> or a Python virtualenv of any name (a folder
+      with <code>pyvenv.cfg</code> and, in it, <code>bin/python</code>,{" "}
+      <code>Scripts/python.exe</code>, an activate script or a{" "}
+      <code>site-packages</code> folder under <code>lib</code>). A{" "}
+      <code>target</code>, <code>dist</code>, <code>build</code>,{" "}
+      <code>out</code> or <code>coverage</code> folder that holds source is
+      checked, see{" "}
       <a href="/docs/commands/check/">
         <code>rasp check</code>
       </a>
       .
+    </li>
+    <li>
+      It sits inside a folder for vendored code: <code>vendor</code>,{" "}
+      <code>external</code>, <code>third_party</code> or <code>3rdparty</code>,
+      also in spellings such as <code>thirdparty</code> and{" "}
+      <code>3rd-party</code>, unless <code>[files] vendored = true</code>.
     </li>
   </ul>
   <p>
@@ -225,8 +231,9 @@ rasp: cannot read secrets: permission denied; make the folder readable, or add i
         <td>
           Yes, next to the tool's own ignore files (<code>.rgignore</code>,{" "}
           <code>.fdignore</code>, <code>.tokeignore</code>).{" "}
-          <code>--no-ignore-dot</code> or <code>--no-ignore</code> turns it off,
-          as with the original tools.
+          <code>--no-ignore</code> turns it off, and so does{" "}
+          <code>--no-ignore-dot</code> in <code>rasp grep</code> and{" "}
+          <code>rasp loc</code>, as with the original tools.
         </td>
       </tr>
       <tr>

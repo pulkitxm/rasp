@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -11,7 +12,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
-const [home, chromePath, scratch] = process.argv.slice(1);
+const [home, chromePath, scratch, holder] = process.argv.slice(1);
 let chrome;
 let stopping = false;
 const CLEANUP_MS = 10000;
@@ -20,14 +21,6 @@ const GONE_FOR = 5;
 
 const endChrome = () => {
   if (chrome?.exitCode !== null || chrome.signalCode !== null) return;
-  if (process.platform === "win32") {
-    const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
-    spawnSync(
-      join(system, "taskkill.exe"),
-      ["/PID", String(chrome.pid), "/T", "/F"],
-      { stdio: "ignore" },
-    );
-  }
   chrome.kill("SIGKILL");
 };
 const clear = () => {
@@ -41,6 +34,19 @@ const endNow = (target) => {
   try {
     process.kill(target, "SIGKILL");
   } catch {}
+};
+
+const isInOwnGroup = (other) => {
+  if (process.platform !== "linux") return true;
+  try {
+    const stat = readFileSync(`/proc/${other}/stat`, "latin1");
+    const group = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
+    return (
+      readlinkSync("/proc/self") === `${process.pid}` && group === process.pid
+    );
+  } catch {
+    return false;
+  }
 };
 
 const othersNameTheFolder = () => {
@@ -57,7 +63,7 @@ const othersNameTheFolder = () => {
     .map((line) => line.trim().split(/\s+/, 2).map(Number))
     .filter(([other]) => other !== process.pid && other !== pid);
   for (const [other, group] of others) {
-    if (group === process.pid) endNow(other);
+    if (group === process.pid && isInOwnGroup(other)) endNow(other);
   }
   return others.length > 0;
 };
@@ -124,8 +130,9 @@ const startChrome = async () => {
   if (stopping) throw new Error("the audit was stopped");
   const profile = mkdtempSync(join(scratch, "chrome-"));
   chrome = spawn(
-    chromePath,
+    holder ?? chromePath,
     [
+      ...(holder ? [chromePath] : []),
       ...Launcher.defaultFlags(),
       "--headless=new",
       "--no-sandbox",
@@ -136,7 +143,11 @@ const startChrome = async () => {
       "about:blank",
     ],
     {
-      env: { ...process.env, BREAKPAD_DUMP_LOCATION: scratch },
+      env: {
+        ...process.env,
+        ...(holder && { RASP_OWN_SESSION: "1" }),
+        BREAKPAD_DUMP_LOCATION: scratch,
+      },
       stdio: ["ignore", "ignore", "pipe"],
     },
   );

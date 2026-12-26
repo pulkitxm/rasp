@@ -37,11 +37,17 @@ fn no_command_loses_a_file_when_few_files_may_be_open() {
     for number in 0..300 {
         let folder = dir.path().join(format!("d{number}/e"));
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join(".gitignore"), "*.log\n").unwrap();
-        std::fs::write(folder.join("a.log"), "text\n").unwrap();
-        std::fs::write(folder.join("a.txt"), "text\n").unwrap();
-        std::fs::write(folder.with_file_name("a.py"), "text = 1\n").unwrap();
-        std::fs::write(folder.with_file_name("b.js"), "export const text = 1;\n").unwrap();
+        for (name, text) in [
+            ("e/.gitignore", "*.log\n"),
+            ("e/a.log", "text\n"),
+            ("e/a.txt", "text\n"),
+            ("pyproject.toml", "[tool.ruff]\nline-length = 90\n"),
+            ("a.py", "import os\n"),
+            (".oxlintrc.json", "{\"rules\":{\"no-var\":\"error\"}}\n"),
+            ("b.js", "var text = 1;\nconsole.log(text);\n"),
+        ] {
+            std::fs::write(folder.with_file_name(name), text).unwrap();
+        }
     }
     for args in [
         "grep -j32 -c text",

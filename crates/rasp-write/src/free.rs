@@ -90,6 +90,18 @@ pub fn once_a_program_can_start<T>(start: impl FnMut() -> io::Result<T>) -> io::
     UNTIL_A_PROGRAM_STARTS.open(start)
 }
 
+pub fn refusal(error: &io::Error) -> Option<io::Error> {
+    let code = error.raw_os_error()?;
+    has_too_many_open_files(error).then(|| io::Error::from_raw_os_error(code))
+}
+
+pub fn refusal_in_walk(error: &ignore::Error) -> Option<io::Error> {
+    match error {
+        ignore::Error::Partial(errors) => errors.iter().find_map(refusal_in_walk),
+        error => error.io_error().and_then(refusal),
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use std::io;
