@@ -1178,7 +1178,13 @@ fn is_own_project(manifest: &Path) -> bool {
         })
 }
 
-fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> (Vec<PathBuf>, HashSet<PathBuf>) {
+struct Files {
+    own: Vec<PathBuf>,
+    separate: HashSet<PathBuf>,
+    tsconfigs: Vec<PathBuf>,
+}
+
+fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> Files {
     let walker = ignore::WalkBuilder::new(root)
         .hidden(false)
         .git_ignore(true)
@@ -1203,7 +1209,9 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> (Vec<PathBuf>, HashSe
                 }
             };
             if entry.file_type().is_some_and(|t| !t.is_dir())
-                && (is_script(entry.path()) || entry.file_name() == "package.json")
+                && (is_script(entry.path())
+                    || entry.file_name() == "package.json"
+                    || entry.file_name().to_str().is_some_and(is_tsconfig))
             {
                 drop(tx.send(entry.into_path()));
             }
@@ -1211,8 +1219,11 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> (Vec<PathBuf>, HashSe
         })
     });
     drop(tx);
-    let (mut files, manifests): (Vec<PathBuf>, Vec<PathBuf>) =
+    let (mut files, others): (Vec<PathBuf>, Vec<PathBuf>) =
         rx.into_iter().partition(|path| is_script(path));
+    let (manifests, mut tsconfigs): (Vec<PathBuf>, Vec<PathBuf>) = others
+        .into_iter()
+        .partition(|path| path.ends_with("package.json"));
     let separate: HashSet<PathBuf> = manifests
         .iter()
         .filter(|manifest| is_own_project(manifest))
@@ -1220,9 +1231,15 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> (Vec<PathBuf>, HashSe
         .filter(|dir| !owned.contains(*dir))
         .map(Path::to_path_buf)
         .collect();
-    files.retain(|file| !is_separate(file, &separate, owned));
-    files.sort();
-    (files, separate)
+    for list in [&mut files, &mut tsconfigs] {
+        list.retain(|file| !is_separate(file, &separate, owned));
+        list.sort();
+    }
+    Files {
+        own: files,
+        separate,
+        tsconfigs,
+    }
 }
 
 fn is_separate(file: &Path, separate: &HashSet<PathBuf>, owned: &HashSet<PathBuf>) -> bool {
@@ -2151,57 +2168,51 @@ fn config_aliases(ws: &Ws) -> Vec<alias::Mapping> {
     out
 }
 
-#[expect(
-    clippy::case_sensitive_file_extension_comparisons,
-    reason = "tsconfig names are lowercase by convention"
-)]
-fn tsconfig_refs(dir: &Path) -> Vec<String> {
+fn is_tsconfig(name: &str) -> bool {
+    (name.starts_with("tsconfig") || name.starts_with("jsconfig"))
+        && Path::new(name).extension().is_some_and(|ext| ext == "json")
+}
+
+fn tsconfig_refs(dir: &Path, tsconfigs: &[PathBuf]) -> Vec<String> {
     let mut out = Vec::new();
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    for entry in read.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !(name.starts_with("tsconfig") || name.starts_with("jsconfig"))
-            || !name.ends_with(".json")
+    for path in tsconfigs {
+        if path.parent() == Some(dir)
+            && let Some(text) = crate::skipped::text(path)
         {
-            continue;
+            drop(tsconfig::parsed(path, &text));
         }
-        let path = entry.path();
-        let Some(text) = crate::skipped::text(&path) else {
-            continue;
-        };
-        let Some(value) = tsconfig::parsed(&path, &text) else {
-            continue;
-        };
-        match value.get("extends") {
-            Some(Json::String(s)) => out.push(s.clone()),
-            Some(Json::Array(items)) => {
-                out.extend(items.iter().filter_map(|v| v.as_str().map(str::to_owned)));
+        for value in tsconfig::chain(path) {
+            match value.get("extends") {
+                Some(Json::String(s)) => out.push(s.clone()),
+                Some(Json::Array(items)) => {
+                    out.extend(items.iter().filter_map(|v| v.as_str().map(str::to_owned)));
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        let options = value.get("compilerOptions");
-        if options.and_then(|o| o.get("importHelpers")) == Some(&Json::Bool(true)) {
-            out.push("tslib".to_owned());
-        }
-        if let Some(Json::Array(types)) = options.and_then(|o| o.get("types")) {
-            for t in types.iter().filter_map(Json::as_str) {
-                out.push(t.to_owned());
-                out.push(types_package(t.split('/').next().unwrap_or(t)));
+            let options = value.get("compilerOptions");
+            if options.and_then(|o| o.get("importHelpers")) == Some(&Json::Bool(true)) {
+                out.push("tslib".to_owned());
             }
-        }
-        if let Some(Json::String(source)) = options.and_then(|o| o.get("jsxImportSource")) {
-            out.push(source.clone());
-        }
-        if let Some(Json::Array(plugins)) = options.and_then(|o| o.get("plugins")) {
-            out.extend(
-                plugins
-                    .iter()
-                    .filter_map(|p| p.get("name").and_then(Json::as_str).map(str::to_owned)),
-            );
+            if let Some(Json::Array(types)) = options.and_then(|o| o.get("types")) {
+                for t in types.iter().filter_map(Json::as_str) {
+                    out.push(t.to_owned());
+                    out.push(types_package(t.split('/').next().unwrap_or(t)));
+                }
+            }
+            if let Some(Json::String(source)) = options.and_then(|o| o.get("jsxImportSource")) {
+                out.push(source.clone());
+            }
+            if let Some(Json::Array(plugins)) = options.and_then(|o| o.get("plugins")) {
+                out.extend(
+                    plugins
+                        .iter()
+                        .filter_map(|p| p.get("name").and_then(Json::as_str).map(str::to_owned)),
+                );
+            }
         }
     }
+    out.sort();
+    out.dedup();
     out
 }
 
@@ -2262,7 +2273,7 @@ fn candidates(value: &str) -> Vec<String> {
 }
 
 fn flat_routes(folder: &Path, deep: bool) -> Vec<PathBuf> {
-    let (mut files, _) = project_files(folder, &HashSet::new());
+    let mut files = project_files(folder, &HashSet::new()).own;
     files.retain(|path| {
         let inside = path.strip_prefix(folder).unwrap_or(path);
         let named = path
@@ -2728,7 +2739,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     workspace_dirs.sort_by_key(|(d, _)| std::cmp::Reverse(d.as_os_str().len()));
 
     let owned_dirs: HashSet<PathBuf> = workspaces.iter().map(|w| w.dir.clone()).collect();
-    let (all_files, separate) = project_files(root, &owned_dirs);
+    let Files {
+        own: all_files,
+        separate,
+        tsconfigs: all_tsconfigs,
+    } = project_files(root, &owned_dirs);
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
     for file in all_files {
         if let Some((dir, ws)) = workspace_dirs.iter().find(|(d, _)| file.starts_with(d))
@@ -2736,6 +2751,14 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         {
             let rel = rel_path(dir, &file);
             list.push((file, rel));
+        }
+    }
+
+    let mut tsconfigs: Vec<Vec<PathBuf>> = vec![Vec::new(); workspaces.len()];
+    for path in all_tsconfigs {
+        let holder = workspace_dirs.iter().find(|(dir, _)| path.starts_with(dir));
+        if let Some(list) = holder.and_then(|(_, ws)| tsconfigs.get_mut(*ws)) {
+            list.push(path);
         }
     }
 
@@ -2972,7 +2995,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         config_texts.extend(pages.code.into_iter().map(|code| (index, code)));
         config_texts.extend(css_dependencies(&ws.dir).into_iter().map(|d| (index, d)));
         config_texts.extend(COMPILERS.iter().map(|name| (index, (*name).to_owned())));
-        for reference in tsconfig_refs(&ws.dir) {
+        let tsconfigs = tsconfigs.get(index).map_or_default(Vec::as_slice);
+        for reference in tsconfig_refs(&ws.dir, tsconfigs) {
             config_texts.push((index, reference));
         }
         if index == 0 && !production {

@@ -62,6 +62,37 @@ fn extended(dir: &Path, specifier: &str) -> Option<PathBuf> {
         .find_map(|parent| found(parent.join("node_modules").join(specifier)))
 }
 
+fn parents(value: &Json) -> Vec<&str> {
+    match value.get("extends") {
+        Some(Json::String(one)) => vec![one.as_str()],
+        Some(Json::Array(many)) => many.iter().filter_map(Json::as_str).collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub(super) fn chain(path: &Path) -> Vec<Json> {
+    let mut paths = vec![path.to_path_buf()];
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(path) = paths.get(at).cloned() {
+        at += 1;
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let Ok(value) = json5::from_str::<Json>(text.trim_start_matches('\u{feff}')) else {
+            continue;
+        };
+        let dir = path.parent().unwrap_or(&path);
+        for parent in parents(&value) {
+            if let Some(parent) = extended(dir, parent)
+                && !paths.contains(&parent)
+            {
+                paths.push(parent);
+            }
+        }
+        out.push(value);
+    }
+    out
+}
+
 fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
     let mut options = Options::default();
     let path = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -69,12 +100,7 @@ fn load(path: &Path, seen: &mut HashSet<PathBuf>) -> Options {
     else {
         return options;
     };
-    let parents = match value.get("extends") {
-        Some(Json::String(one)) => vec![one.as_str()],
-        Some(Json::Array(many)) => many.iter().filter_map(Json::as_str).collect(),
-        _ => Vec::new(),
-    };
-    for parent in parents {
+    for parent in parents(&value) {
         if let Some(parent) = extended(dir, parent) {
             let inherited = load(&parent, seen);
             options.include = inherited.include.or(options.include);

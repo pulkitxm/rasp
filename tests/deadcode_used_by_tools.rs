@@ -67,3 +67,24 @@ fn an_unused_enum_is_a_type() {
     ]);
     assert_eq!(found, ["types Color"]);
 }
+
+#[test]
+fn the_configurations_that_a_tsconfig_extends_name_packages_too() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.ts","devDependencies":{"tslib":"2","@types/google.maps":"3","idle":"1"}}"#,
+        ),
+        ("index.ts", "console.log(1);\n"),
+        ("tsconfig.json", r#"{"extends":"./config/base.json"}"#),
+        (
+            "config/base.json",
+            r#"{"compilerOptions":{"importHelpers":true}}"#,
+        ),
+        (
+            "maps/tsconfig.json",
+            r#"{"compilerOptions":{"types":["google.maps"]}}"#,
+        ),
+    ]);
+    assert_eq!(found, ["devDependencies idle"]);
+}
