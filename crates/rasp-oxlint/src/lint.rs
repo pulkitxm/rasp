@@ -222,10 +222,10 @@ impl CliRunner {
         }
 
         let walker = Walk::new(&paths, &self.cwd, &ignore_options, override_builder);
-        if let Err(error) = rasp_write::can_start(rayon::current_num_threads()) {
-            return threads_refused(stdout, "look for files", &error);
-        }
-        let mut paths = walker.paths();
+        let mut paths = match walker.paths() {
+            Ok(paths) => paths,
+            Err(error) => return threads_refused(stdout, "look for files", &error),
+        };
 
         // NAPI tests build `oxlint` with `testing` feature enabled.
         // In NAPI tests, sort file paths if oxlint is run with `--threads 1`.

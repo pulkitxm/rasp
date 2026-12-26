@@ -6,7 +6,7 @@ use std::{
     sync::mpsc,
 };
 
-use ignore::{DirEntry, overrides::Override};
+use ignore::{DirEntry, ParallelVisitorBuilder as _, overrides::Override};
 use oxc_config::{all_paths_have_vcs_boundary, configure_walk_builder};
 use oxc_linter::LINTABLE_EXTENSIONS;
 use rayon::prelude::*;
@@ -49,8 +49,13 @@ impl Default for Extensions {
     }
 }
 
+enum Walker {
+    Files(Box<ignore::Walk>),
+    Folders(ignore::WalkParallel, usize),
+}
+
 pub struct Walk {
-    inner: ignore::WalkParallel,
+    inner: Walker,
     /// The file extensions to include during the traversal.
     extensions: Extensions,
     skip_folder: Option<SkipFolder>,
@@ -148,22 +153,38 @@ impl Walk {
         let respect_gitignore = !options.no_ignore.vcs;
         // `require_git` is inert once the git layer is off, so skip the boundary stats.
         let has_vcs_boundary = respect_gitignore && all_paths_have_vcs_boundary(paths, cwd);
+        // Use the same thread count as rayon (controlled by `--threads`)
+        let threads = rayon::current_num_threads();
         let inner = configure_walk_builder(&mut inner, has_vcs_boundary, respect_gitignore)
             .follow_links(true)
-            // Use the same thread count as rayon (controlled by `--threads`)
-            .threads(rayon::current_num_threads())
-            .build_parallel();
+            .threads(threads);
+        let inner = if paths.iter().all(|path| path.is_file()) {
+            Walker::Files(Box::new(inner.build()))
+        } else {
+            Walker::Folders(inner.build_parallel(), threads)
+        };
         let skip_folder = SKIP_FOLDER.get().copied().filter(|_| !options.no_ignore.cli);
         Self { inner, extensions: Extensions::default(), skip_folder }
     }
 
-    pub fn paths(self) -> Vec<Arc<OsStr>> {
+    pub fn paths(self) -> std::io::Result<Vec<Arc<OsStr>>> {
         let (sender, receiver) = mpsc::channel::<Vec<Arc<OsStr>>>();
         let mut builder =
             WalkBuilder { sender, extensions: self.extensions, skip_folder: self.skip_folder };
-        self.inner.visit(&mut builder);
+        match self.inner {
+            Walker::Files(files) => {
+                let mut collector = builder.build();
+                for entry in files {
+                    _ = collector.visit(entry);
+                }
+            }
+            Walker::Folders(folders, threads) => {
+                rasp_write::can_start(threads)?;
+                folders.visit(&mut builder);
+            }
+        }
         drop(builder);
-        receiver.into_iter().flatten().collect()
+        Ok(receiver.into_iter().flatten().collect())
     }
 
     #[cfg_attr(not(test), expect(dead_code))]
@@ -213,6 +234,7 @@ mod test {
         )
         .with_extensions(Extensions(["js"].to_vec()))
         .paths()
+        .unwrap()
         .into_iter()
         .map(|path| Path::new(&path).strip_prefix(root).unwrap().to_string_lossy().to_string())
         .collect::<Vec<_>>();
@@ -244,6 +266,7 @@ mod test {
         let mut paths = Walk::new(&fixtures, &fixture, &ignore_options, Some(override_builder))
             .with_extensions(Extensions(["js", "vue"].to_vec()))
             .paths()
+            .unwrap()
             .into_iter()
             .map(|path| {
                 Path::new(&path).strip_prefix(&fixture).unwrap().to_string_lossy().to_string()
