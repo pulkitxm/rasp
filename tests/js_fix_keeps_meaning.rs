@@ -224,3 +224,12 @@ fn a_missing_attribute_and_a_rendered_text_are_not_read_another_way() {
         source
     );
 }
+
+#[test]
+fn the_message_of_an_expectation_stays() {
+    let config = r#"{ "plugins": ["vitest"], "categories": { "correctness": "off" }, "rules": { "vitest/prefer-expect-resolves": "warn" } }"#;
+    let source = "import { expect, it } from 'vitest';
+it('a', async () => { expect(await b, 'a reason').toBe(1); });
+";
+    assert_eq!(fixed_file("a.test.js", config, source), source);
+}
