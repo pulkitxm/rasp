@@ -603,6 +603,35 @@ fn lint_fix_in_bash_takes_no_account_of_aliases_from_other_files() {
 }
 
 #[test]
+fn lint_fix_knows_the_shell_that_a_settings_file_names() {
+    if official("RASP_PARITY_SHELLCHECK", "shellcheck").is_none() {
+        return;
+    }
+    let script = "x=`date`\necho \"$x\"\n";
+    let fixed = script.replace("`date`", "$(date)");
+    for (settings, options, expected) in [
+        ("shell=ksh\n", "", script),
+        ("disable=SC1090\nshell=ksh\n", "", script),
+        ("shell=bash\n", "-s ksh", script),
+        ("shell=bash\n", "", &fixed),
+    ] {
+        let dir = project();
+        let path = dir.path().join("in a/fixed.sh");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, script).unwrap();
+        std::fs::write(dir.path().join(".shellcheckrc"), settings).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["lint", "--fix", "."])
+            .current_dir(dir.path())
+            .env("SHELLCHECK_OPTS", options)
+            .output()
+            .unwrap();
+        let after = std::fs::read_to_string(path).unwrap();
+        assert_eq!(after, expected, "{settings} {options} {output:?}");
+    }
+}
+
+#[test]
 fn lint_fix_puts_braces_only_around_the_same_variable() {
     let head = "#!/bin/bash\n# shellcheck enable=require-variable-braces\nx=a\nn=a\n";
     let kept = [

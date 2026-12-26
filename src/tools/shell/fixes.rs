@@ -1,3 +1,5 @@
+use std::path::Path;
+
 #[derive(Clone, Copy)]
 pub(super) struct Script {
     bash: bool,
@@ -6,7 +8,7 @@ pub(super) struct Script {
 }
 
 impl Script {
-    pub(super) fn new(text: &str) -> Self {
+    pub(super) fn new(path: &Path, text: &str) -> Self {
         let head = text.lines().next().unwrap_or_default();
         let directive = text
             .lines()
@@ -17,6 +19,7 @@ impl Script {
         Self {
             bash,
             aliases: shell.contains("ksh")
+                || is_ksh_by_settings(path)
                 || text.contains("alias")
                 || text.contains("BASH_ALIASES")
                 || !bash && text.lines().any(reads_another_file),
@@ -50,6 +53,21 @@ impl Script {
             && !has_a_number_as_file(inner)
             && (self.bash || reads_alike_in_every_shell(inner))
     }
+}
+
+fn is_ksh_by_settings(path: &Path) -> bool {
+    let config = |dir: &Path| {
+        [".shellcheckrc", "shellcheckrc"]
+            .iter()
+            .find_map(|name| std::fs::read_to_string(dir.join(name)).ok())
+    };
+    let nearest = path.ancestors().skip(1).find_map(config);
+    let options = std::env::var("SHELLCHECK_OPTS").unwrap_or_default();
+    options.contains("ksh")
+        || nearest.is_some_and(|config| {
+            let mut lines = config.lines().map(str::trim_start);
+            lines.any(|line| line.starts_with("shell=") && line.contains("ksh"))
+        })
 }
 
 const KEYWORDS: [&str; 6] = ["case", "coproc", "esac", "function", "select", "time"];

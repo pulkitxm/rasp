@@ -429,6 +429,7 @@ struct Replacement {
 }
 
 struct Indexed {
+    path: PathBuf,
     text: String,
     index: LineIndex,
     script: OnceLock<fixes::Script>,
@@ -439,6 +440,7 @@ impl Indexed {
         let text = std::fs::read_to_string(path).unwrap_or_default();
         let index = LineIndex::new(&text);
         Self {
+            path: path.to_path_buf(),
             text,
             index,
             script: OnceLock::new(),
@@ -1021,7 +1023,7 @@ fn found(source: &Indexed, comment: Comment) -> Found {
     let safe = |_: &_| {
         let script = source
             .script
-            .get_or_init(|| fixes::Script::new(&source.text));
+            .get_or_init(|| fixes::Script::new(&source.path, &source.text));
         script.keeps_meaning(comment.code, &source.text, start, end)
     };
     let fixes = comment.fix.filter(safe).map_or_else(Vec::new, |fix| {
