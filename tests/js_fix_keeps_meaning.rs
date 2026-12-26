@@ -68,3 +68,18 @@ export const b = (parent) => ({ ...{ __proto__: parent } });
 ";
     assert_eq!(fixed(source), source);
 }
+
+#[test]
+fn an_await_of_a_plain_value_still_waits() {
+    let source = "export async function a(log) {
+  await 0;
+  log();
+  await null;
+}
+";
+    assert_eq!(fixed(source), source);
+    assert_eq!(
+        fixed("export const a = async (x) => { await (await x); };\n"),
+        "export const a = async (x) => { await x; };\n"
+    );
+}
