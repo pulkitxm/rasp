@@ -1,0 +1,103 @@
+use std::process::Command;
+
+fn written(files: &[(&str, &str)], reply: &str, read: &str) -> String {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join(".git")).unwrap();
+    for (path, content) in files.iter().chain([&("reply.json", reply)]) {
+        let path = folder.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["i18n", "translate", "--apply", "reply.json"])
+        .current_dir(folder.path())
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("CI")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    let error = String::from_utf8_lossy(&output.stderr);
+    let text = std::fs::read_to_string(folder.path().join(read));
+    text.unwrap_or_else(|_| panic!("{said}{error}"))
+}
+
+#[test]
+fn a_json_catalog_keeps_its_form() {
+    let en = "{\n  \"a\": {\"x\": \"X x\", \"y\": \"Y y\"},\n  \"list\": [\"One\", \"Two\"],\n  \"b\": {\"c\": \"C c\"},\n  \"end\": \"End\"\n}\n";
+    let de = "{\r\n    \"a\": {\"x\": \"\\u00dcber\"},\r\n    \"list\": [ \"Eins\" ],\r\n    \"end\" : \"Ende\"\r\n}";
+    let reply = "{\"de\": {\"a.y\": \"Y ü\", \"list.1\": \"Zwei\", \"b.c\": \"C ß\"}}";
+    let found = written(
+        &[("locales/en.json", en), ("locales/de.json", de)],
+        reply,
+        "locales/de.json",
+    );
+    assert_eq!(
+        found,
+        "{\r\n    \"a\": {\"x\": \"\\u00dcber\", \"y\": \"Y ü\"},\r\n    \"list\": [ \"Eins\", \"Zwei\" ],\r\n    \"end\" : \"Ende\",\r\n    \"b\": {\r\n        \"c\": \"C ß\"\r\n    }\r\n}"
+    );
+}
+
+#[test]
+fn a_key_is_written_in_the_place_that_the_source_gives_it() {
+    let en = "{\n  \"Save it. Now\": \"\",\n  \"menu.home\": \"Home page\",\n  \"tips\": [\"First tip\", {\"text\": \"Second tip\"}],\n  \"deep\": {\"a.b\": \"Deep one\"}\n}\n";
+    let reply = "{\"de\": {\"menu.home\": \"Start\", \"tips.0\": \"Eins\", \"tips.1.text\": \"Zwei\", \"deep.a.b\": \"Tief\"}}";
+    let found = written(
+        &[
+            ("locales/en.json", en),
+            ("locales/fr.json", "{\"menu.home\": \"Accueil\"}\n"),
+            ("locales/de.json", "{}\n"),
+        ],
+        reply,
+        "locales/de.json",
+    );
+    let read: serde_json::Value = serde_json::from_str(&found).unwrap();
+    assert_eq!(
+        read,
+        serde_json::json!({
+            "menu.home": "Start",
+            "tips": ["Eins", {"text": "Zwei"}],
+            "deep": {"a.b": "Tief"},
+        }),
+        "{found}"
+    );
+}
+
+#[test]
+fn a_yaml_catalog_keeps_its_comments_and_its_quotes() {
+    let en = "en:\n  save: Save it\n  yes_or_no:\n    no: \"No\"\n    time: at noon\n  long: Long text\n  days:\n  - Monday\n  - Tuesday\n  posts:\n    one: One post\n    other: \"%{count} posts\"\n";
+    let pl = "# Translated by hand\n---\npl:\n  # The button\n  save: 'Zapisz' # short\n  long: |\n    Tekst:\n      dalej: tak\n  days:\n  - Poniedziałek\n...\n";
+    let reply = "{\"pl\": {\"yes_or_no.no\": \"no\", \"yes_or_no.time\": \"12:30\", \"days.1\": \"Wtorek\", \"posts.one\": \"Wpis\", \"posts.few\": \"%{count} wpisy\", \"posts.many\": \"%{count} wpisów\", \"posts.other\": \"%{count} wpisu\"}}";
+    let found = written(
+        &[
+            ("Gemfile", "gem \"rails\"\n"),
+            ("config/locales/en.yml", en),
+            ("config/locales/pl.yml", pl),
+        ],
+        reply,
+        "config/locales/pl.yml",
+    );
+    assert_eq!(
+        found,
+        "# Translated by hand\n---\npl:\n  # The button\n  save: 'Zapisz' # short\n  long: |\n    Tekst:\n      dalej: tak\n  days:\n  - Poniedziałek\n  - Wtorek\n  yes_or_no:\n    \"no\": \"no\"\n    time: \"12:30\"\n  posts:\n    one: Wpis\n    few: \"%{count} wpisy\"\n    many: \"%{count} wpisów\"\n    other: \"%{count} wpisu\"\n...\n"
+    );
+}
+
+#[test]
+fn a_new_yaml_catalog_has_the_root_of_the_source() {
+    let files = [
+        ("locales/en.yaml", "hello: Hello there\n"),
+        ("locales/fr.yaml", "hello: Bonjour\n"),
+        ("locales/de.yaml", "# later\n"),
+    ];
+    let reply = "{\"de\": {\"hello\": \"Hallo\"}}";
+    let found = written(&files, reply, "locales/de.yaml");
+    assert_eq!(found, "# later\nhello: Hallo\n");
+    let files = [
+        ("Gemfile", "gem \"rails\"\n"),
+        ("config/locales/en.yml", "en:\n  hello: Hello there\n"),
+        ("config/locales/de.yml", "de:\n"),
+    ];
+    let found = written(&files, reply, "config/locales/de.yml");
+    assert_eq!(found, "de:\n  hello: Hallo\n");
+}

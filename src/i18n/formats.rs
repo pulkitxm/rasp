@@ -207,7 +207,7 @@ pub(crate) fn line_at(text: &str, offset: usize) -> usize {
         .map_or(1, |prefix| memchr::memchr_iter(b'\n', prefix).count() + 1)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Node {
     Str(String),
     Map(Vec<(String, Self)>),
@@ -684,7 +684,7 @@ pub(crate) fn yaml_lines(text: &str, separator: &str) -> HashMap<String, Vec<usi
     out
 }
 
-fn yaml_key(line: &str) -> Option<(String, &str)> {
+pub(crate) fn yaml_key(line: &str) -> Option<(String, &str)> {
     if let Some(quote) = line.chars().next().filter(|c| *c == '"' || *c == '\'') {
         let end = line.get(1..)?.find(quote)? + 1;
         let key = line.get(1..end)?.to_owned();

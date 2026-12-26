@@ -7,6 +7,7 @@ pub(crate) mod extract;
 pub(crate) mod formats;
 pub(crate) mod message;
 pub(crate) mod plural;
+mod splice;
 pub(crate) mod split;
 pub(crate) mod translate;
 pub(crate) mod usage;

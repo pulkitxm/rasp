@@ -138,11 +138,9 @@ pub(crate) fn collect(
                     (_, None) => root.join(bundle.bundle.expected_path(&target, namespace)),
                 };
                 let file = super::discover::normalize(path.strip_prefix(root).unwrap_or(&path));
-                let units_from = source
-                    .files
-                    .first()
-                    .map(|(_, p)| p.clone())
-                    .filter(|_| bundle.bundle.source_file.is_some());
+                let units_from = source.files.first().map(|(_, p)| p.clone()).filter(|_| {
+                    bundle.bundle.kind != Kind::Xliff || bundle.bundle.source_file.is_some()
+                });
                 let nplurals = translated.and_then(|t| t.nplurals);
                 let plurals = Plurals::of(&bundle.bundle, source, config.separator());
                 let mut push = |key: String,
