@@ -109,7 +109,8 @@ fn search(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {
 
     let mut matched = false;
     let mut searched = false;
-    let mut stats = (args.stats().is_some() || args.tally()).then(grep::printer::Stats::new);
+    let mut stats = args.counts_matches().then(grep::printer::Stats::new);
+    let mut listed = 0;
     let mut searcher = args.search_worker(
         args.matcher()?,
         args.searcher()?,
@@ -131,6 +132,7 @@ fn search(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {
             }
         };
         matched = matched || search_result.has_match();
+        listed += u64::from(search_result.lists_path());
         if let Some(ref mut stats) = stats {
             *stats += search_result.stats().unwrap();
         }
@@ -140,6 +142,9 @@ fn search(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {
     }
     if args.has_implicit_path() && !searched {
         eprint_nothing_searched();
+    }
+    if args.tallies_paths() {
+        record(Tally::Files(listed));
     }
     if let Some(ref stats) = stats {
         if args.tally() {
@@ -154,13 +159,15 @@ fn search(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {
 }
 
 fn search_parallel(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     let started_at = std::time::Instant::now();
     let haystack_builder = args.haystack_builder();
     let bufwtr = args.buffer_writer();
-    let stats = (args.stats().is_some() || args.tally())
+    let stats = args
+        .counts_matches()
         .then(|| std::sync::Mutex::new(grep::printer::Stats::new()));
+    let listed = AtomicU64::new(0);
     let matched = AtomicBool::new(false);
     let searched = AtomicBool::new(false);
 
@@ -172,6 +179,7 @@ fn search_parallel(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {
     args.walk_builder()?.build_parallel().run(|| {
         let bufwtr = &bufwtr;
         let stats = &stats;
+        let listed = &listed;
         let matched = &matched;
         let searched = &searched;
         let haystack_builder = &haystack_builder;
@@ -188,6 +196,9 @@ fn search_parallel(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {
                 Ok(search_result) => {
                     if search_result.has_match() {
                         matched.store(true, Ordering::SeqCst);
+                    }
+                    if search_result.lists_path() {
+                        listed.fetch_add(1, Ordering::Relaxed);
                     }
                     if let Some(ref locked_stats) = *stats {
                         let mut stats = locked_stats.lock().unwrap();
@@ -222,6 +233,9 @@ fn search_parallel(args: &HiArgs, mode: SearchMode) -> anyhow::Result<bool> {
     });
     if args.has_implicit_path() && !searched.load(Ordering::SeqCst) {
         eprint_nothing_searched();
+    }
+    if args.tallies_paths() {
+        record(Tally::Files(listed.into_inner()));
     }
     if let Some(ref locked_stats) = stats {
         let stats = locked_stats.lock().unwrap();

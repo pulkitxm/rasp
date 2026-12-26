@@ -1,6 +1,8 @@
+use std::sync::atomic::Ordering;
+
 use crate::files::config::Config;
 use crate::files::exit_codes::{ExitCode, merge_exitcodes};
-use crate::files::walk::WorkerResult;
+use crate::files::walk::{FOUND, WorkerResult};
 
 use super::CommandSet;
 
@@ -22,6 +24,7 @@ pub(crate) fn job(
                 continue;
             }
         };
+        _ = FOUND.fetch_add(1, Ordering::Relaxed);
 
         let code = cmd.execute(
             dir_entry.stripped_path(config),
@@ -42,7 +45,10 @@ pub(crate) fn batch(
     let paths = results
         .into_iter()
         .filter_map(|worker_result| match worker_result {
-            WorkerResult::Entry(dir_entry) => Some(dir_entry.into_stripped_path(config)),
+            WorkerResult::Entry(dir_entry) => {
+                _ = FOUND.fetch_add(1, Ordering::Relaxed);
+                Some(dir_entry.into_stripped_path(config))
+            }
             WorkerResult::Error(err) => {
                 if config.show_filesystem_errors {
                     print_error!("{}", err);

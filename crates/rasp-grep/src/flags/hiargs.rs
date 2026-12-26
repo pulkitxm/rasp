@@ -525,7 +525,7 @@ impl HiArgs {
             .separator_field_context(self.field_context_separator.clone().into_bytes())
             .separator_field_match(self.field_match_separator.clone().into_bytes())
             .separator_path(self.path_separator)
-            .stats(self.stats.is_some() || self.tally)
+            .stats(self.counts_matches())
             .trim_ascii(self.trim);
 
         if self.threads == 1 {
@@ -549,7 +549,7 @@ impl HiArgs {
             .path_terminator(self.path_terminator)
             .separator_field(b":".to_vec())
             .separator_path(self.path_separator)
-            .stats(self.stats.is_some() || self.tally)
+            .stats(self.counts_matches())
             .build(wtr)
     }
 
@@ -676,6 +676,18 @@ impl HiArgs {
 
     pub(crate) fn tally(&self) -> bool {
         self.tally
+    }
+
+    pub(crate) fn tallies_paths(&self) -> bool {
+        self.tally
+            && matches!(
+                self.mode,
+                Mode::Search(SearchMode::FilesWithMatches | SearchMode::FilesWithoutMatch)
+            )
+    }
+
+    pub(crate) fn counts_matches(&self) -> bool {
+        self.stats.is_some() || (self.tally && !self.tallies_paths())
     }
 
     pub(crate) fn enable_tally(&mut self) {
