@@ -70,6 +70,19 @@ fn output(dir: &Path, args: &[&str]) -> String {
     )
 }
 
+fn fed(dir: &Path, args: &[&str], text: &str) -> std::process::Output {
+    let input = dir.join("input.txt");
+    std::fs::write(&input, text).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("RASP_NO_CACHE", "1")
+        .stdin(std::fs::File::open(input).unwrap())
+        .output()
+        .unwrap()
+}
+
 fn backslashed(text: &str) -> Vec<String> {
     let pattern = Regex::new(
         r"(?i)(?:src|docs|packages|ui|temp|local|appdata|users|runneradmin|runner|\.)\\{1,2}[a-z0-9._~@-]",
@@ -124,6 +137,59 @@ fn lint_prints_forward_slashes() {
         ("src/app.py", "lint --output-format gitlab"),
         ("src/app.py", "lint --show-files"),
     ]);
+}
+
+const WITH_BACKSLASHES: &str = concat!(
+    "import os\n",
+    "SETTINGS = {\n",
+    "    \"filename\": \"src\\\\app.py\",\n",
+    "    \"path\": \"C:\\\\data\\\\new\",\n",
+    "}\n",
+    "print(SETTINGS, r\"\"\"\n",
+    "src\\app: a\\b\n",
+    " --> docs\\guide\n",
+    "\"\"\")\n",
+);
+
+#[test]
+fn a_fixed_standard_input_keeps_its_backslashes() {
+    let dir = project();
+    let wanted = WITH_BACKSLASHES.replace("import os\n", "");
+    for args in [
+        &["lint", "--fix", "-"][..],
+        &["lint", "--fix", "--stdin-filename", r"src\app.py", "-"],
+    ] {
+        let out = fed(dir.path(), args, WITH_BACKSLASHES);
+        assert_eq!(String::from_utf8_lossy(&out.stdout), wanted, "{args:?}");
+    }
+    write(dir.path(), "ruff.toml", "fix = true\n");
+    let out = fed(dir.path(), &["lint", "-"], WITH_BACKSLASHES);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), wanted);
+}
+
+#[test]
+fn a_finding_in_standard_input_names_its_file_with_forward_slashes() {
+    let dir = project();
+    let args = ["lint", "--stdin-filename", r"src\app.py", "-"];
+    let out = fed(dir.path(), &args, WITH_BACKSLASHES);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("--> src/app.py:1:8"), "{text}");
+    assert!(text.contains(r#""filename": "src\\app.py","#), "{text}");
+}
+
+#[test]
+fn a_patch_keeps_the_backslashes_of_the_code() {
+    let dir = project();
+    write(dir.path(), "src/app.py", WITH_BACKSLASHES);
+    for line in ["lint --diff src/app.py", "fmt --diff src/app.py"] {
+        let args: Vec<&str> = line.split_whitespace().collect();
+        let text = output(dir.path(), &args);
+        assert!(text.contains("--- src/app.py"), "{line}: {text}");
+        assert!(
+            text.contains(r#""filename": "src\\app.py","#),
+            "{line}: {text}"
+        );
+    }
 }
 
 #[test]
