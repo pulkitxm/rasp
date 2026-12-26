@@ -1226,6 +1226,7 @@ fn collect(root: &Path, lintable: &Lintable<'_>, options: LintOptions, jobs: usi
     let results = run_bounded(work, jobs, |(share, home, files, track)| {
         let linter = &share.0;
         let timer = crate::timings::Timer::start();
+        let _patience = crate::child::patience(linter.tool(), files.len());
         let linted = match linter {
             Linter::Actionlint => Ok(actions::lint(root, &files, &lintable.without_shellcheck)),
             Linter::Java => java::lint(root, &files, &home.config.lint.java, java_rules.get(share)),

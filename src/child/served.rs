@@ -95,6 +95,7 @@ impl Limits {
             time: Some(TIME_TO_START),
             memory: None,
             since_output: false,
+            leaves_nothing: false,
         }
     }
 
@@ -323,6 +324,7 @@ mod tests {
                 time,
                 memory,
                 since_output: false,
+                leaves_nothing: false,
             }
             .enough_to_start();
             (limits.time, limits.memory)
@@ -355,6 +357,7 @@ mod tests {
                 time: Some(time),
                 memory: None,
                 since_output: false,
+                leaves_nothing: false,
             };
             let question = process.question(limits);
             question.start();
@@ -376,6 +379,7 @@ mod tests {
             time: Some(Duration::from_millis(200)),
             memory: None,
             since_output: false,
+            leaves_nothing: false,
         };
         let (early, late) = (process.question(limits), process.question(limits));
         early.start();
