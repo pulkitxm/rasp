@@ -863,7 +863,9 @@ impl<'a> Session<'a> {
         #[cfg(test)]
         #[cfg(target_os = "linux")]
         wake_ups::meanwhile(&self.tree.root);
-        delta.changed.retain(|path| path.exists());
+        for path in delta.changed.extract_if(.., |path| !path.exists()) {
+            self.tree.forget_content(&path);
+        }
         Some(failed)
     }
 

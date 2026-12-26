@@ -654,3 +654,12 @@ fn a_file_that_has_to_wait_once_more_is_looked_at_later() {
     };
     at_every_moment(prepare, Step::LookAtTheGate, Lock, Unlock);
 }
+
+#[test]
+fn a_file_that_is_away_right_after_its_fix_is_checked_when_it_is_back() {
+    let prepare = |explorer: &mut Explorer| {
+        let world = &explorer.world;
+        world.act(&mut world.events(), Save(JS));
+    };
+    at_every_moment(prepare, Step::HearOfChanges, MoveAway(JS), MoveBack(JS));
+}

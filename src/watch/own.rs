@@ -75,8 +75,8 @@ pub(super) fn until_settled<State>(
             settled.rounds.entry(path.clone()).or_default().push(text);
             let before = settled.texts.insert(path.clone(), text);
             let holds_the_same = before.is_some_and(|before| before.content == text.content);
-            let is_the_same = before
-                .is_some_and(|before| holds_the_same && Stamp::are_same(before.stamp, text.stamp));
+            let is_the_same =
+                before.is_some_and(|before| holds_the_same && before.stamp == text.stamp);
             if is_the_same || (holds_the_same && !rewritten.insert(path.clone())) {
                 continue;
             }
@@ -354,6 +354,32 @@ mod tests {
         std::fs::rename(&away, &file.path).unwrap();
         assert!(unsettled.later.contains(&file.path));
         assert!(!is_own(&own, &file));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_file_that_is_away_while_the_tool_looks_gets_another_round() {
+        let file = File::new();
+        let mut own = Own::default();
+        file.save("a ");
+        let away = file.path.with_extension("away");
+        let mut rounds = 0;
+        let unsettled = settle_once(&mut own, &file, || {
+            rounds += 1;
+            if rounds == 1 {
+                std::fs::rename(&file.path, &away).unwrap();
+                std::thread::sleep(Duration::from_millis(20));
+                std::fs::rename(&away, &file.path).unwrap();
+            } else {
+                let text = file.read();
+                if text != text.trim() {
+                    file.save(text.trim());
+                }
+            }
+            Untouched::default()
+        });
+        assert_eq!(file.read(), "a");
+        assert!(is_own(&own, &file) && unsettled.again.is_empty());
     }
 
     #[test]

@@ -589,7 +589,7 @@ impl Tree {
             match known {
                 None => _ = delta.created.insert(file),
                 Some(known) if known.holds_the_same(&now) => {
-                    if !Stamp::are_same(known.stamp, now.stamp) {
+                    if known.stamp != now.stamp {
                         _ = self.written_again.insert(file);
                     }
                 }
