@@ -524,3 +524,39 @@ a = b || c
 b ? a = b : a = c
 ==
 a = b || c
+@@ Style/RedundantHeredocDelimiterQuotes
+p <<~'T'
+  a
+
+  b
+T
+==
+p <<~T
+  a
+
+  b
+T
+@@ Layout/TrailingWhitespace
+p <<~T
+  a
+    
+  b
+T
+==
+p <<~T
+  a
+  #{'  '}
+  b
+T
+@@ Layout/HeredocIndentation
+p <<T
+
+a
+  b
+T
+==
+p <<~T
+
+  a
+    b
+T

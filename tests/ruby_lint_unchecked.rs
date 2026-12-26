@@ -618,3 +618,97 @@ fn a_cop_that_does_not_exist_still_stops_rubocop() {
     );
     assert_eq!(report.code, Some(2));
 }
+
+fn path_with(rubocop: &Path) -> PathBuf {
+    let path = std::env::var_os("PATH").unwrap();
+    let paths = std::iter::once(rubocop.parent().unwrap().to_path_buf());
+    PathBuf::from(std::env::join_paths(paths.chain(std::env::split_paths(&path))).unwrap())
+}
+
+const NO_FOO: &str = "module RuboCop\n  module Cop\n    module Local\n      class NoFoo < Base\n        extend AutoCorrector\n        def on_send(node)\n          return unless %i[foo bar].include?(node.method_name)\n          add_offense(node, message: 'No foo.') { |fix| fix.replace(node, node.method?(:foo) ? 'bar' : 'foo') }\n        end\n      end\n    end\n  end\nend\n";
+
+#[test]
+fn a_folder_with_its_own_cops_is_checked_next_to_one_with_a_missing_gem() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let path = path_with(&rubocop);
+    let cops = format!("require: ./nofoo.rb\n{QUIET}");
+    let missing = format!("require: rubocop-graphql\n{QUIET}");
+    for accepted in ["", "[ruby]\nallow_unfollowed_settings = true\n"] {
+        let project = Project::new(&[
+            ("rasp.toml", accepted),
+            ("a/.rubocop.yml", &missing),
+            ("a/x.rb", "# frozen_string_literal: true\n\nputs 1\n"),
+            ("b/.rubocop.yml", &cops),
+            ("b/nofoo.rb", NO_FOO),
+            ("b/x.rb", "# frozen_string_literal: true\n\nfoo\n"),
+        ]);
+        for env in [("RASP_RUBOCOP", &*rubocop), ("PATH", &*path)] {
+            let report = project.lint(&[env]);
+            let found = "b/x.rb:3 rubocop/Local/NoFoo".to_owned();
+            assert!(report.rules.contains(&found), "{:?}", report.rules);
+            assert!(
+                !report.failed.iter().any(|told| told.contains("nofoo")),
+                "{:?}",
+                report.failed
+            );
+        }
+    }
+}
+
+#[test]
+fn corrections_that_undo_each_other_leave_the_file_and_are_told() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let path = path_with(&rubocop);
+    let config = format!("require: ./nofoo.rb\n{QUIET}");
+    let endless = "# frozen_string_literal: true\n\nfoo\nputs( 1 )\n";
+    for env in [("RASP_RUBOCOP", &*rubocop), ("PATH", &*path)] {
+        let project = Project::new(&[
+            (".rubocop.yml", &config),
+            ("nofoo.rb", NO_FOO),
+            ("a.rb", endless),
+            ("b.rb", "# frozen_string_literal: true\n\nputs 1  \n"),
+        ]);
+        let output = Project::command(&project.root(), &["--fix", "a.rb", "b.rb"], &[env]);
+        let text = |name: &str| std::fs::read_to_string(project.root().join(name)).unwrap();
+        let told = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(text("a.rb"), endless, "{told}");
+        assert_eq!(text("b.rb"), "# frozen_string_literal: true\n\nputs 1\n");
+        assert!(
+            told.contains("a.rb: left unchanged, because the corrections of Local/NoFoo undo"),
+            "{told}"
+        );
+    }
+}
+
+#[test]
+fn a_file_that_only_rubocop_knows_to_exclude_is_not_counted_as_checked() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let path = path_with(&rubocop);
+    let clean = "# frozen_string_literal: true\n\nputs 1\n";
+    let other = format!("{QUIET}  # end\n").replace("AllCops:\n", "AllCops:\n  Exclude: [gen/*]\n");
+    let loops = "AllCops:\n  NewCops: disable\n  Exclude:\n<% %w[gen].each do |dir| %>\n    - <%= dir %>/*\n<% end %>\n";
+    let option = ("-c other.yml\n", QUIET, &*other);
+    for (options, config, other) in [option, ("", loops, "")] {
+        let project = Project::new(&[
+            (".rubocop", options),
+            (".rubocop.yml", config),
+            ("other.yml", other),
+            ("ok.rb", clean),
+            ("gen/a.rb", "x  = 1\n"),
+        ]);
+        for env in [("RASP_RUBOCOP", &*rubocop), ("PATH", &*path)] {
+            let args = ["--output-format", "json", "ok.rb", "gen"];
+            let output = Project::command(&project.root(), &args, &[env]);
+            let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report["filesChecked"], 1, "{options}{report}");
+            assert_eq!(report["skipped"][0]["path"], "gen/a.rb", "{report}");
+            assert_eq!(output.status.code(), Some(0), "{report}");
+        }
+    }
+}

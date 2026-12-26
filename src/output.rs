@@ -228,6 +228,9 @@ pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Re
             plural(outcome.fixes_applied, "problem"),
             plural(outcome.files_fixed, "file")
         )?;
+    } else if outcome.files_fixed > 0 {
+        let mark = style.passed(!outcome.skipped.is_empty());
+        writeln!(out, "{mark} fixed {}", plural(outcome.files_fixed, "file"))?;
     }
     if errors + warnings == 0 {
         if outcome.failed.is_empty() {
@@ -342,7 +345,9 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
             "errors": outcome.count(Severity::Error),
             "warnings": outcome.count(Severity::Warn),
             "fixable": outcome.diagnostics.iter().filter(|d| d.fixable).count(),
-            "fixesApplied": outcome.fixes_applied,
+            "filesFixed": outcome.files_fixed,
+            "fixesApplied": (outcome.fixes_applied > 0 || outcome.files_fixed == 0)
+                .then_some(outcome.fixes_applied),
             "complete": outcome.failed.is_empty(),
         }),
         failed: &outcome.failed,

@@ -797,6 +797,48 @@ fn a_dead_or_silent_daemon_only_costs_the_wait() {
     drop(project.assert_served(&["check"], "started again"));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_refused_thread_is_named_by_a_daemon_and_by_what_asks_it() {
+    let project = Project::new();
+    let without_threads = |args: &[&str]| {
+        let mut command = project.command(args);
+        finish(
+            &command
+                .env("RUST_MIN_STACK", "281474976710656")
+                .output()
+                .unwrap(),
+        )
+    };
+    let serve = without_threads(&["daemon", "serve"]);
+    assert_eq!(serve.code, Some(2), "{serve:?}");
+    assert!(
+        serve
+            .stderr
+            .starts_with("rasp: cannot start the thread that answers: "),
+        "{serve:?}"
+    );
+    assert_eq!(project.status(), Value::Null);
+    let left = std::fs::read_dir(project.home.path().join("rasp/daemon")).unwrap();
+    assert_eq!(left.count(), 0);
+    project.warm_up(&["check"]);
+    settle();
+    drop(project.assert_served(&["check"], "nothing changed"));
+    assert_eq!(without_threads(&["check"]), project.cold(&["check"]));
+    project.write("src/one.ts", "export const one = 3;  \n");
+    let changed = without_threads(&["check"]);
+    assert_eq!(changed.code, Some(2), "{changed:?}");
+    assert!(
+        changed
+            .stderr
+            .starts_with("rasp: cannot start the threads that check files: "),
+        "{changed:?}"
+    );
+    drop(project.assert_served(&["check"], "with threads"));
+    let stopped = without_threads(&["daemon", "stop"]);
+    assert_eq!(stopped.code, Some(0), "{stopped:?}");
+}
+
 #[test]
 fn a_replaced_binary_gets_its_own_daemon_and_the_old_one_ends() {
     let project = Project::new();
