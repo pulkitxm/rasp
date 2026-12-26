@@ -335,6 +335,24 @@ fn merged(node: Node) -> Node {
     }
 }
 
+fn top_level(node: Node, locale: Option<&str>, json: bool) -> Option<Vec<(String, Node)>> {
+    let is_null = |node: &Node| matches!(node, Node::Other(text) if !json && text.is_empty());
+    match (node, locale) {
+        (Node::Map(mut top), Some(hint)) => {
+            if let [(key, value)] = top.as_mut_slice()
+                && is_null(value)
+                && plural::is_locale(key)
+                && plural::same_language(key, hint)
+            {
+                *value = Node::Map(Vec::new());
+            }
+            Some(top)
+        }
+        (Node::Map(top), None) => Some(top),
+        (node, _) => is_null(&node).then(Vec::new),
+    }
+}
+
 fn tree(kind: Kind, text: &str, locale: Option<&str>, separator: &str, json: bool) -> Document {
     let mut doc = Document::default();
     let node = match parse_node(text, json) {
@@ -349,7 +367,7 @@ fn tree(kind: Kind, text: &str, locale: Option<&str>, separator: &str, json: boo
     } else {
         yaml_lines(text, separator)
     };
-    let Node::Map(top) = node else {
+    let Some(top) = top_level(node, locale, json) else {
         doc.error = Some((1, "the top level must be an object of keys".to_owned()));
         return doc;
     };
@@ -359,14 +377,16 @@ fn tree(kind: Kind, text: &str, locale: Option<&str>, separator: &str, json: boo
             .all(|(k, v)| plural::is_locale(k) && matches!(v, Node::Map(_)));
     let wrapped = match (locale, top.as_slice()) {
         (Some(hint), [(key, Node::Map(_))])
-            if key.eq_ignore_ascii_case(hint)
-                || key
-                    .replace('_', "-")
-                    .eq_ignore_ascii_case(&hint.replace('_', "-")) =>
+            if is_same_locale(key, hint)
+                || !json && plural::is_locale(key) && plural::same_language(key, hint) =>
         {
             Some(key.clone())
         }
         _ => None,
+    };
+    let locale = match (&wrapped, locale) {
+        (Some(root), Some(hint)) if !is_same_locale(root, hint) => Some(root.as_str()),
+        _ => locale,
     };
     if kind == Kind::Arb {
         let locale = top
@@ -449,6 +469,11 @@ fn tree(kind: Kind, text: &str, locale: Option<&str>, separator: &str, json: boo
     doc
 }
 
+fn is_same_locale(key: &str, hint: &str) -> bool {
+    key.replace('_', "-")
+        .eq_ignore_ascii_case(&hint.replace('_', "-"))
+}
+
 fn lookup(
     lines: &HashMap<String, Vec<usize>>,
     key: &str,
@@ -506,6 +531,7 @@ fn flatten(
                     .copied()
                     .unwrap_or(1);
                 match value {
+                    Node::Other(s) if s.is_empty() => {}
                     Node::Str(s) | Node::Other(s) => {
                         catalog.push(path, Message::Text(s.clone()), line);
                     }

@@ -112,3 +112,37 @@ fn a_yaml_merge_key_gives_its_keys() {
     assert_eq!(missing.len(), 1, "{found:?}");
     assert!(missing[0].contains("de is missing `page.no`"), "{found:?}");
 }
+
+#[test]
+fn a_locale_without_messages_has_no_key_with_its_name() {
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        ("config/locales/en.yml", "en:\n  hello: Hello there\n"),
+        ("config/locales/bs.yml", "bs:\n"),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(of(&found, "extra-key"), Vec::<String>::new(), "{found:?}");
+    assert_eq!(of(&found, "missing-key").len(), 1, "{found:?}");
+}
+
+#[test]
+fn a_rails_file_belongs_to_the_locale_it_names() {
+    let folder = project(&[
+        ("Gemfile", RAILS),
+        (
+            "config/application.rb",
+            "# config.i18n.default_locale = :hu\nconfig.i18n.default_locale = 'en'\n",
+        ),
+        ("config/locales/en/a.yml", "en:\n  hello: Hello there\n"),
+        ("config/locales/hu-HU/a.yml", "hu:\n  hello: Szia uram\n"),
+        ("config/locales/tl/a.yml", "---\n"),
+        ("config/locales/sk-SK/a.yml", "sk:\n"),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(of(&found, "extra-key"), Vec::<String>::new(), "{found:?}");
+    assert_eq!(of(&found, "parse-error"), Vec::<String>::new(), "{found:?}");
+    let missing = of(&found, "missing-key");
+    assert_eq!(missing.len(), 2, "{found:?}");
+    assert!(missing[0].contains("sk is missing `hello`"), "{found:?}");
+    assert!(missing[1].contains("tl is missing `hello`"), "{found:?}");
+}
