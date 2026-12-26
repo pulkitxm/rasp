@@ -6,13 +6,12 @@ use std::sync::Mutex;
 use anyhow::{Result, bail};
 use ruff_python_ast::SourceType;
 use ruff_workspace::FormatterSettings;
-use ruff_workspace::resolver::{
-    ResolvedFile, Resolver, RootProject, match_any_exclusion, match_exclusion,
-    project_files_in_path,
-};
+use ruff_workspace::resolver::{ResolvedFile, RootProject, match_any_exclusion, match_exclusion};
 
 use crate::args::{Args, Command, ConfigArguments, FormatArguments};
+use crate::discover::{Resolver, project_files_in_path};
 use crate::reach::Reach;
+use crate::removed::was_removed;
 use crate::{ExitStatus, commands, resolve, resolve_default_files};
 
 pub struct Project {
@@ -102,7 +101,9 @@ impl Project {
     }
 
     pub fn find(&self) -> Result<Found<'_>> {
-        let (paths, resolver) = project_files_in_path(&self.cli.files, &self.root, &self.config)?;
+        let (mut paths, resolver) =
+            project_files_in_path(&self.cli.files, &self.root, &self.config)?;
+        paths.retain(|path| !path.as_ref().is_err_and(was_removed));
         Ok(Found {
             project: self,
             paths,

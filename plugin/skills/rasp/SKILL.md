@@ -17,7 +17,7 @@ rasp check --fix --changed
 rasp fmt --changed
 ```
 
-All three write files and apply only safe fixes. Each command prints what is left.
+All three write files, apply only safe fixes and print what is left.
 
 ## Fix what is left
 
@@ -45,8 +45,16 @@ rasp lint --changed
 rasp check --changed
 ```
 
-rasp hooks report the same findings, and end with `+N more` when the list is cut. Fix every listed error, then run these commands to see the rest.
+rasp hooks report the same findings, and end with `+N more` when the list is cut. Fix every listed error, then run these commands again.
+
+## Before a commit, a push or a release
+
+```sh
+rasp ci
+```
+
+This runs the project's CI here. When a task fails, fix the cause and run it again.
 
 ## MCP
 
-When the `rasp` MCP server is connected, use its tools instead of the commands above. Call `context` for a project summary. After edits call `check`, `lint` and `format` with the `paths` you changed, or with `changed: true`. `fix`, `format` and `lint` with `fix: true` write files: pass `dry_run: true` first to see the diff. Call `spell` and `deadcode` when asked about misspellings or unused code, `audit` when asked about the speed, accessibility or SEO of a site (build it first), `audit_fix` to repair what it finds in the source (pass `dry_run: true` first), and `explain` for a rule. Read `rasp://rules` and `rasp://config` for the rule catalog and the active configuration.
+When the `rasp` MCP server is connected, use its tools instead of the commands above. Call `context` for a project summary. After edits call `check`, `lint` and `format` with the `paths` you changed, or with `changed: true`. `fix`, `format` and `lint` with `fix: true` write files: pass `dry_run: true` first to see the diff. Call `spell` and `deadcode` when asked about misspellings or unused code, `audit` when asked about the speed, accessibility or SEO of a site (build it first), `audit_fix` to repair what it finds in the source (pass `dry_run: true` first), `ci` before a commit, push or release, and `explain` for a rule. Read `rasp://rules` and `rasp://config` for the rule catalog and the active configuration.

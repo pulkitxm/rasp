@@ -1339,24 +1339,29 @@ fn what_a_config_prints_neither_slows_it_down_nor_replaces_it() {
 }
 
 #[test]
-fn formatter_threads_follow_the_flag_then_the_environment_up_to_64() {
-    let cores = std::thread::available_parallelism()
-        .map_or(1, std::num::NonZeroUsize::get)
-        .min(64);
-    for (flag, environment, threads) in [
-        (Some(2), Some("3"), 2),
-        (None, Some("3"), 3),
-        (Some(1000), None, 64),
-        (None, Some("1000"), 64),
-        (None, Some("0"), cores),
-        (None, Some("many"), cores),
-        (None, None, cores),
+#[cfg(feature = "js")]
+fn an_editorconfig_is_read_once_for_every_kind_of_config() {
+    for (config, text) in [
+        (".prettierrc", "semi: true\n"),
+        (".oxfmtrc.json", "{}\n"),
+        (
+            "biome.json",
+            "{\"formatter\":{\"useEditorconfig\":true,\"indentStyle\":\"space\"}}\n",
+        ),
     ] {
-        let environment = environment.map(str::to_owned);
-        assert_eq!(
-            super::threads_asked_for(flag, environment),
-            threads,
-            "{flag:?}"
-        );
+        let project = Project::new(&[(config, text), (".editorconfig", "[*]\nindent_size = 7\n")]);
+        let resolver = project.resolver("");
+        let width = |rel: &str| {
+            resolver
+                .resolve(&project.root().join(rel), super::Group::Script)
+                .unwrap_or_else(|e| panic!("{e:#}"))
+                .options
+                .tab_width
+        };
+        assert_eq!(width("a.js"), Some(7), "{config}");
+        std::fs::remove_file(project.root().join(".editorconfig"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(width("b.js"), Some(7), "{config}");
+        assert_eq!(width("deep/er/c.js"), Some(7), "{config}");
     }
 }

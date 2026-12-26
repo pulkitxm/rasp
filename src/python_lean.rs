@@ -94,6 +94,29 @@ pub(crate) struct Linted {
     pub(crate) reach: Option<Reach>,
 }
 
+impl Linted {
+    pub(crate) fn add(&mut self, more: Self) {
+        self.code = self.code.max(more.code);
+        self.found = self.found.take().or(more.found);
+        self.reach = self.reach.take().or(more.reach);
+    }
+}
+
+pub(crate) trait Listing: std::fmt::Debug + Send + Sync {
+    fn top(&self) -> Option<&Path>;
+    fn folders(&self) -> Vec<&Path>;
+    fn paths(&self) -> Vec<&Path>;
+    fn unentered(&self) -> Vec<&Path>;
+}
+
+pub(crate) const fn warm_up(_: &Path) {}
+
+pub(crate) const fn expect_files(_: usize) {}
+
+pub(crate) const fn walkers(_: usize) -> usize {
+    0
+}
+
 pub(crate) const fn repeatable_warnings() -> Option<Vec<String>> {
     None
 }
@@ -254,6 +277,14 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     Ok(0)
 }
 
+pub(crate) const fn has_unread() -> bool {
+    false
+}
+
+pub(crate) const fn unread() -> Vec<(PathBuf, String)> {
+    Vec::new()
+}
+
 pub(crate) fn lint(_: Invocation, _: &Path) -> Result<Linted> {
     Ok(Linted::default())
 }
@@ -270,10 +301,18 @@ pub(crate) fn run_here(_: Invocation) -> Result<u8> {
     Ok(0)
 }
 
+pub(crate) fn rehearse(_: Vec<Invocation>) {}
+
 impl Invocation {
+    pub(crate) const fn may_write(&self) -> bool {
+        false
+    }
+
     pub(crate) const fn maps(&self, _: &Path) -> Result<bool> {
         Ok(false)
     }
+
+    pub(crate) fn use_listing(&self, _: Option<std::sync::Arc<dyn Listing>>) {}
 
     pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
         Ok(Self {
@@ -309,7 +348,13 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
     })
 }
 
-pub(crate) fn is_left_out(_: Mode, _: &Path, _: &Path, _: impl FnOnce() -> bool) -> bool {
+pub(crate) fn is_left_out(
+    _: Mode,
+    _: &Path,
+    _: &Path,
+    _: &Config,
+    _: impl FnOnce() -> bool,
+) -> bool {
     false
 }
 

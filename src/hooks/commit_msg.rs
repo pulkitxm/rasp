@@ -170,8 +170,7 @@ pub(crate) fn attribution(message: &str, allow: &[String], severity: Severity) -
 }
 
 pub(crate) fn em_dash(message: &str, severity: Severity) -> Vec<Problem> {
-    let path = "COMMIT_EDITMSG";
-    let ctx = FileCtx::new(path, message, Lang::detect(path));
+    let ctx = FileCtx::new("COMMIT_EDITMSG", message, Lang::detect("COMMIT_EDITMSG"));
     let mut findings = Vec::new();
     rules::no_em_dash(&ctx, &mut findings);
     findings

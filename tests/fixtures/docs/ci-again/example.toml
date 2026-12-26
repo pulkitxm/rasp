@@ -1,0 +1,15 @@
+os = ["linux", "macos"]
+
+[[step]]
+git = ["init", "-q", "-b", "main"]
+
+[[step]]
+rasp = ["ci", "import"]
+show = "none"
+
+[[step]]
+rasp = ["ci"]
+show = "none"
+
+[[step]]
+rasp = ["ci"]

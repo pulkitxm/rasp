@@ -5,6 +5,7 @@
 
 mod alias;
 mod binaries;
+mod blocks;
 pub(crate) mod config;
 mod exports;
 pub(crate) mod fix;
@@ -26,6 +27,7 @@ use oxc_resolver::{ResolveError, ResolveOptions, Resolver, TsconfigDiscovery};
 use rayon::prelude::*;
 use serde_json::Value as Json;
 
+pub(crate) use self::blocks::is_too_deep;
 use self::config::{KnipConfig, Scope, matches_name};
 use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind};
 use self::plugins::Plugin;
@@ -433,6 +435,24 @@ fn is_script(path: &Path) -> bool {
         .is_some_and(|e| parse::SCRIPT_EXTENSIONS.contains(&e))
 }
 
+fn read_module(path: &Path, strings: bool) -> Module {
+    if !is_script(path) {
+        return Module::default();
+    }
+    let source = crate::engine::read_bytes(path)
+        .and_then(|bytes| {
+            String::from_utf8(bytes)
+                .map_err(|error| crate::skipped::unchecked(path, &error))
+                .ok()
+        })
+        .unwrap_or_default();
+    let module = parse::parse(path, &source, strings);
+    if let Some(reason) = &module.broken {
+        crate::skipped::unchecked(path, &format!("it does not parse: {reason}"));
+    }
+    module
+}
+
 const ASSET_EXTENSIONS: &[&str] = &[
     "avif", "css", "eot", "gif", "html", "ico", "jpeg", "jpg", "json", "less", "mp3", "otf", "png",
     "sass", "scss", "sh", "styl", "stylus", "svg", "ttf", "webp", "woff", "woff2", "yaml", "yml",
@@ -541,6 +561,17 @@ impl Graph<'_> {
             match resolver.resolve_file(from, clean) {
                 Ok(resolution) => return Ok(resolution.into_path_buf()),
                 Err(ResolveError::Builtin { .. }) => builtin = true,
+                Err(ResolveError::Json(error)) => {
+                    let reason = format!("it does not parse: {}", error.message);
+                    crate::skipped::unchecked(&error.path, &reason);
+                }
+                Err(ResolveError::TsconfigLoadFailed { path, source }) => {
+                    let reason = match *source {
+                        ResolveError::Json(error) => error.message,
+                        other => other.to_string(),
+                    };
+                    crate::skipped::unchecked(&path, &format!("it cannot be loaded: {reason}"));
+                }
                 Err(_) => {}
             }
         }
@@ -742,14 +773,7 @@ impl Graph<'_> {
             let parsed: Vec<Parsed> = frontier
                 .par_iter()
                 .map(|path| {
-                    let source = crate::engine::read_bytes(path)
-                        .and_then(|bytes| String::from_utf8(bytes).ok())
-                        .unwrap_or_default();
-                    let mut module = if is_script(path) {
-                        parse::parse(path, &source, self.string_files.contains(path))
-                    } else {
-                        Module::default()
-                    };
+                    let mut module = read_module(path, self.string_files.contains(path));
                     let mut imports: Vec<(Target, Option<PathBuf>)> = module
                         .imports
                         .iter()
@@ -771,12 +795,13 @@ impl Graph<'_> {
                         });
                         imports.push((Target::Skip, Some(file)));
                     }
-                    for (pos, url) in std::mem::take(&mut module.urls) {
-                        let specifier = if url.starts_with(['.', '/']) {
-                            url
-                        } else {
-                            format!("./{url}")
-                        };
+                    let urls = std::mem::take(&mut module.urls).into_iter();
+                    let urls = urls.map(|(pos, url)| {
+                        let is_path = url.starts_with(['.', '/']);
+                        (pos, if is_path { url } else { format!("./{url}") })
+                    });
+                    let named: Vec<_> = urls.chain(std::mem::take(&mut module.named)).collect();
+                    for (pos, specifier) in named {
                         let (target, Some(file)) = self.target(path, &specifier) else {
                             continue;
                         };
@@ -951,12 +976,14 @@ impl Marker<'_> {
 }
 
 fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
-    let listed = crate::engine::read_text(root.join("pnpm-workspace.yaml"))
-        .ok()
-        .and_then(|text| serde_yaml_ng::from_str::<Json>(&text).ok())
+    let pnpm = root.join("pnpm-workspace.yaml");
+    let listed = crate::skipped::text(&pnpm)
+        .and_then(|text| {
+            crate::skipped::parsed(&pnpm, &text, serde_yaml_ng::from_str::<Json>(&text))
+        })
         .and_then(|doc| doc.get("packages").cloned())
         .or_else(|| {
-            let text = crate::engine::read_text(root.join("package.json")).ok()?;
+            let text = crate::skipped::text(&root.join("package.json"))?;
             let manifest: Json = serde_json::from_str(&text).ok()?;
             let workspaces = manifest.get("workspaces")?;
             workspaces.get("packages").or(Some(workspaces)).cloned()
@@ -987,8 +1014,10 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     for manifest in config_matches(root, &workspace_patterns(root, config)) {
         if let Some(dir) = manifest.parent()
             && dir != root
-            && crate::engine::read_text(&manifest)
-                .is_ok_and(|text| serde_json::from_str::<Json>(&text).is_ok())
+            && crate::skipped::text(&manifest).is_some_and(|text| {
+                let value = serde_json::from_str::<Json>(&text);
+                crate::skipped::parsed(&manifest, &text, value).is_some()
+            })
         {
             dirs.push((rel_path(root, dir), dir.to_path_buf()));
         }
@@ -1005,9 +1034,11 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     let mut list: Vec<Ws> = dirs
         .into_iter()
         .map(|(rel, dir)| {
-            let manifest_text =
-                crate::deadcode::read_text(dir.join("package.json")).unwrap_or_default();
-            let manifest: Json = serde_json::from_str(&manifest_text).unwrap_or(Json::Null);
+            let path = dir.join("package.json");
+            let manifest_text = crate::skipped::text(&path).unwrap_or_default();
+            let manifest = serde_json::from_str(&manifest_text);
+            let manifest =
+                crate::skipped::parsed(&path, &manifest_text, manifest).unwrap_or(Json::Null);
             let deps = names(manifest.get("dependencies"));
             let dev = names(manifest.get("devDependencies"));
             let peer: BTreeSet<String> = names(manifest.get("peerDependencies"))
@@ -1125,8 +1156,7 @@ fn expand(patterns: &[String], production: bool) -> Vec<String> {
 }
 
 fn is_own_project(manifest: &Path) -> bool {
-    crate::deadcode::read_text(manifest)
-        .ok()
+    crate::skipped::text(manifest)
         .and_then(|text| serde_json::from_str::<Json>(&text).ok())
         .is_some_and(|manifest| {
             [
@@ -1252,7 +1282,7 @@ fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
         if path.extension().is_none_or(|e| e != "md") {
             continue;
         }
-        let Ok(text) = crate::engine::read_text(path) else {
+        let Some(text) = crate::skipped::text(path) else {
             continue;
         };
         for found in import.captures_iter(&text) {
@@ -1291,7 +1321,7 @@ fn css_dependencies(dir: &Path) -> Vec<String> {
         if path
             .extension()
             .is_some_and(|e| e == "css" || e == "scss" || e == "pcss")
-            && let Ok(text) = crate::deadcode::read_text(path)
+            && let Some(text) = crate::skipped::text_in_any_encoding(path)
         {
             out.extend(
                 regex
@@ -1328,7 +1358,7 @@ const BUNDLER_PACKAGES: &[&str] = &[
 ];
 
 fn build_script_inputs(root: &Path, ws: &Ws, path: &Path) -> Option<(Vec<PathBuf>, Vec<Patterns>)> {
-    let source = crate::engine::read_text(path).ok()?;
+    let source = crate::skipped::text(path)?;
     if !BUNDLER_PACKAGES.iter().any(|name| source.contains(name)) {
         return None;
     }
@@ -1345,7 +1375,7 @@ fn build_script_inputs(root: &Path, ws: &Ws, path: &Path) -> Option<(Vec<PathBuf
 }
 
 fn config_inputs(root: &Path, ws: &Ws, plugin: &str, path: &Path) -> (Vec<PathBuf>, Vec<Patterns>) {
-    let source = crate::engine::read_text(path).unwrap_or_default();
+    let source = crate::skipped::text(path).unwrap_or_default();
     source_inputs(root, ws, plugin, path, &source)
 }
 
@@ -1357,7 +1387,7 @@ fn mocha_settings(path: &Path, text: &str) -> Option<Json> {
     let script = format!("module.exports = {text}");
     parse::config_object(Path::new("mocharc.js"), &script)
         .filter(Json::is_object)
-        .or_else(|| serde_yaml_ng::from_str(text).ok())
+        .or_else(|| crate::skipped::parsed(path, text, serde_yaml_ng::from_str(text)))
 }
 
 fn mocha_tests(root: &Path, dir: &Path, settings: &Json) -> Patterns {
@@ -1716,13 +1746,18 @@ fn find_configs(dir: &Path, lists: &[&[String]]) -> Vec<Vec<PathBuf>> {
 
 const HTML_PLUGINS: &[&str] = &["bun", "electron-vite", "parcel", "vite", "webpack", "wxt"];
 
-type Pages = (Vec<PathBuf>, Vec<Patterns>);
+#[derive(Default)]
+struct Pages {
+    scripts: Vec<PathBuf>,
+    globs: Vec<Patterns>,
+    code: Vec<String>,
+}
 
 fn vite_roots(ws: &Ws) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for path in ws.plugins.iter().flat_map(|plugin| &plugin.files) {
         if is_script(path)
-            && let Ok(text) = crate::engine::read_text(path)
+            && let Some(text) = crate::skipped::text(path)
             && let Some(config) = parse::config_object(path, &text)
             && let Some(root) = config.get("root").and_then(Json::as_str)
         {
@@ -1747,7 +1782,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
         .iter()
         .any(|plugin| HTML_PLUGINS.contains(&plugin.name.as_str()))
     {
-        return (Vec::new(), Vec::new());
+        return Pages::default();
     }
     let mut roots = vec![ws.dir.clone()];
     roots.extend(vite_roots(ws));
@@ -1781,7 +1816,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
         .chain(named.iter().map(|(_, path)| path))
         .collect();
     for path in configs {
-        let Ok(text) = crate::engine::read_text(path) else {
+        let Some(text) = crate::skipped::text_in_any_encoding(path) else {
             continue;
         };
         let near = path.parent().unwrap_or(&ws.dir);
@@ -1792,17 +1827,21 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
     }
     pages.sort();
     pages.dedup();
-    let mut out = Vec::new();
-    let mut globs = Vec::new();
+    let mut found = Pages::default();
     for root in &roots {
         for page in &pages {
             let path = root.join(page.trim_start_matches('/'));
-            let Ok(text) = crate::engine::read_text(&path) else {
+            let Some(text) = crate::skipped::text(&path) else {
                 continue;
             };
             let dir = path.parent().unwrap_or(root);
             let page = html::page(&path, &text);
-            globs.extend(page.globs.iter().map(|glob| {
+            if let Some(reason) = &page.broken {
+                let reason = format!("a module in it does not parse: {reason}");
+                crate::skipped::unchecked(&path, &reason);
+            }
+            found.code.extend(page.code);
+            found.globs.extend(page.globs.iter().map(|glob| {
                 let patterns: Vec<String> = glob
                     .iter()
                     .map(|pattern| {
@@ -1823,7 +1862,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
                     || vec![dir.join(script)],
                     |rest| vec![root.join(rest), root.join("public").join(rest)],
                 );
-                out.extend(
+                found.scripts.extend(
                     bases
                         .into_iter()
                         .filter(|p| p.is_file() && is_script(p))
@@ -1832,7 +1871,7 @@ fn html_entries(root_dir: &Path, ws: &Ws) -> Pages {
             }
         }
     }
-    (out, globs)
+    found
 }
 
 fn is_html(token: &str) -> bool {
@@ -1879,10 +1918,11 @@ fn workflow_scripts(root: &Path) -> Vec<String> {
         if !path.extension().is_some_and(|e| e == "yml" || e == "yaml") {
             continue;
         }
-        let Ok(text) = crate::deadcode::read_text(&path) else {
+        let Some(text) = crate::skipped::text(&path) else {
             continue;
         };
-        let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text) else {
+        let value = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text);
+        let Some(value) = crate::skipped::parsed(&path, &text, value) else {
             continue;
         };
         let mut runs = Runs::new();
@@ -1961,8 +2001,10 @@ fn hook_scripts(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(read) = std::fs::read_dir(root.join(".husky")) {
         for entry in read.flatten() {
-            if entry.file_type().is_ok_and(|t| !t.is_dir())
-                && let Ok(text) = crate::deadcode::read_text(entry.path())
+            let is_hidden = entry.file_name().as_encoded_bytes().starts_with(b".");
+            if !is_hidden
+                && entry.file_type().is_ok_and(|t| !t.is_dir())
+                && let Some(text) = crate::skipped::text_in_any_encoding(&entry.path())
             {
                 out.push(text);
             }
@@ -1974,8 +2016,10 @@ fn hook_scripts(root: &Path) -> Vec<String> {
         ".lefthook.yml",
         "lefthook-local.yml",
     ] {
-        if let Ok(text) = crate::deadcode::read_text(root.join(name))
-            && let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
+        let path = root.join(name);
+        if let Some(text) = crate::skipped::text(&path)
+            && let value = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
+            && let Some(value) = crate::skipped::parsed(&path, &text, value)
         {
             let mut runs = Runs::new();
             yaml_runs(&value, None, &mut runs);
@@ -2043,7 +2087,7 @@ fn with_imports(mut files: Vec<PathBuf>, folder: &Path) -> Vec<PathBuf> {
     let mut at = 0;
     while let Some(path) = files.get(at).cloned() {
         at += 1;
-        let source = crate::engine::read_text(&path).unwrap_or_default();
+        let source = crate::skipped::text(&path).unwrap_or_default();
         let dir = path.parent().unwrap_or(folder);
         for import in parse::parse(&path, &source, false).imports {
             if files.len() >= ALIAS_FILES || !import.specifier.starts_with('.') {
@@ -2074,7 +2118,7 @@ fn config_aliases(ws: &Ws) -> Vec<alias::Mapping> {
     }
     for path in &alias_sources(ws) {
         let dir = path.parent().unwrap_or(&ws.dir);
-        let source = crate::engine::read_text(path).unwrap_or_default();
+        let source = crate::skipped::text(path).unwrap_or_default();
         for (key, target) in parse::config_aliases(path, &source) {
             let key = key.trim_end_matches("/*").trim_end_matches('/');
             let target = target
@@ -2115,10 +2159,11 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
         {
             continue;
         }
-        let Ok(text) = crate::deadcode::read_text(entry.path()) else {
+        let path = entry.path();
+        let Some(text) = crate::skipped::text(&path) else {
             continue;
         };
-        let Ok(value) = json5::from_str::<Json>(&text) else {
+        let Some(value) = tsconfig::parsed(&path, &text) else {
             continue;
         };
         match value.get("extends") {
@@ -2234,7 +2279,7 @@ fn routed_files(dir: &Path) -> Vec<PathBuf> {
                 &["react-router.config.{js,jsx,ts,tsx,mjs,mts}".to_owned()],
             )
             .iter()
-            .filter_map(|path| crate::engine::read_text(path).ok())
+            .filter_map(|path| crate::skipped::text(path))
             .find_map(|text| Some(pattern.captures(&text)?.get(1)?.as_str().to_owned()))
         })
         .unwrap_or_else(|| "app".to_owned());
@@ -2261,7 +2306,7 @@ fn routed_files(dir: &Path) -> Vec<PathBuf> {
     let mut at = 0;
     while let Some(routes) = files.get(at).cloned() {
         at += 1;
-        let source = crate::engine::read_text(&routes).unwrap_or_default();
+        let source = crate::skipped::text(&routes).unwrap_or_default();
         if source.contains("flatRoutes") {
             let listed = root_directory
                 .iter()
@@ -2524,7 +2569,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .iter()
                 .filter(|path| is_script(path))
                 .filter_map(|path| {
-                    let text = crate::deadcode::read_text(path).ok()?;
+                    let text = crate::skipped::text(path)?;
                     parse::config_object(path, &text)
                 })
                 .collect();
@@ -2643,7 +2688,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         pages::Pages::default()
     };
     let is_module = |path: &Path| {
-        crate::deadcode::read_text(path).is_ok_and(|source| parse::is_module(path, &source))
+        crate::skipped::text(path).is_some_and(|source| parse::is_module(path, &source))
     };
 
     let used_by_files: Vec<BTreeSet<&str>> = workspaces
@@ -2816,7 +2861,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .map(|(_, path)| path);
             for path in plugin.files.iter().chain(named) {
                 if path.file_name().is_some_and(|n| n != "package.json") {
-                    let text = crate::deadcode::read_text(path).unwrap_or_default();
+                    let text = crate::skipped::text_in_any_encoding(path).unwrap_or_default();
                     config_texts.extend(
                         implied_dependencies(&plugin.name, &text)
                             .into_iter()
@@ -2834,7 +2879,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path.clone());
                 } else if path.file_name().is_some_and(|n| n != "package.json")
-                    && let Ok(text) = crate::deadcode::read_text(path)
+                    && let Some(text) = crate::skipped::text_in_any_encoding(path)
                 {
                     entries.extend(json_scripts(&ws.dir, path, &text));
                     config_texts.push((index, text));
@@ -2844,7 +2889,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 let base = base_dir(pattern);
                 if !base.is_empty() && base == pattern.as_str() && !is_script(Path::new(base)) {
                     let path = ws.dir.join(base);
-                    if let Ok(text) = crate::deadcode::read_text(&path) {
+                    if let Some(text) = crate::skipped::text_in_any_encoding(&path) {
                         config_texts.push((index, text));
                     }
                 }
@@ -2859,9 +2904,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             entries.extend(files);
             config_patterns.extend(patterns);
         }
-        let (scripts, globs) = html_entries(root, ws);
-        entries.extend(scripts);
-        config_patterns.extend(globs);
+        let pages = html_entries(root, ws);
+        entries.extend(pages.scripts);
+        config_patterns.extend(pages.globs);
+        config_texts.extend(pages.code.into_iter().map(|code| (index, code)));
         config_texts.extend(css_dependencies(&ws.dir).into_iter().map(|d| (index, d)));
         config_texts.extend(COMPILERS.iter().map(|name| (index, (*name).to_owned())));
         for reference in tsconfig_refs(&ws.dir) {
@@ -2919,7 +2965,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
                 } else if path.is_file()
-                    && let Ok(text) = crate::engine::read_text(&path)
+                    && let Some(text) = crate::skipped::text_in_any_encoding(&path)
                 {
                     config_texts.push((index, text));
                 }
@@ -3036,7 +3082,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let used = marker.used;
 
     let mut issues: Vec<Issue> = Vec::new();
-    let mut plan = fix::Plan::default();
+    let manifests = workspaces.iter().map(|w| w.dir.join("package.json"));
+    let mut plan = fix::Plan {
+        checked: project_sets
+            .iter()
+            .flatten()
+            .cloned()
+            .chain(manifests)
+            .collect(),
+        ..fix::Plan::default()
+    };
     let ws_of = |node: &Node| node.ws.and_then(|w| workspaces.get(w));
     let ignored = |node: &Node| {
         root_ignore.matches(&node.rel)
@@ -3081,7 +3136,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
             let name = path.to_string_lossy();
             if name.ends_with(".d.ts") || name.ends_with(".d.mts") || name.ends_with(".d.cts") {
-                let source = crate::deadcode::read_text(path).unwrap_or_default();
+                let source = crate::skipped::text(path).unwrap_or_default();
                 let module = parse::parse(path, &source, false);
                 if is_ambient(&module, &source) {
                     continue;
@@ -3202,8 +3257,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 if let Some(range) = export.fix {
                     plan.exports.push(fix::Removal {
                         path: node.path.clone(),
+                        digest: node.module.digest,
                         kind,
-                        name: export.name.clone(),
                         range,
                     });
                 }

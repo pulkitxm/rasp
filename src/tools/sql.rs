@@ -96,6 +96,7 @@ pub(crate) fn settle(path: &Path, text: &str) -> Result<Settled> {
     match apart::run(Work::Settle, path, text) {
         Reply::Settled(settled) => Ok(settled),
         Reply::Failed(reason) | Reply::Crashed(reason) => bail!("{reason}"),
+        Reply::Stopped(stopped) => Err(stopped.into()),
         _ => bail!(NO_ANSWER),
     }
 }
@@ -195,6 +196,7 @@ pub(crate) fn keeps_code(path: &Path, before: &str, formatted: &str, after: &str
     match apart::run(work, path, before) {
         Reply::Keeps(kept) => Ok(kept),
         Reply::Failed(reason) | Reply::Crashed(reason) => bail!("{reason}"),
+        Reply::Stopped(stopped) => Err(stopped.into()),
         _ => bail!(NO_ANSWER),
     }
 }
@@ -296,7 +298,7 @@ fn ask_for_verdicts(
     };
     match apart::run(work, root, stdin.unwrap_or_default()) {
         Reply::Scoped(verdicts) if verdicts.len() == files.len() => Ok(Some(verdicts)),
-        Reply::Crashed(_) => Ok(None),
+        Reply::Crashed(_) | Reply::Stopped(_) => Ok(None),
         Reply::Failed(reason) => bail!("{reason}"),
         _ => bail!(NO_ANSWER),
     }
@@ -424,6 +426,9 @@ fn fix_and_save(root: &Path, file: &Path) -> Fixed {
         Reply::Crashed(reason) => {
             fixed.fail(refused(format!("no fix was applied, because {reason}")));
         }
+        Reply::Stopped(stopped) => {
+            fixed.fail(refused(format!("no fix was applied, because {stopped}")));
+        }
         reply => {
             let path = crate::engine::relative(root, file);
             let reason = match reply {
@@ -544,6 +549,7 @@ fn lint_files(replies: Vec<(String, Reply)>) -> Linted {
                 unparsed
             }
             Reply::Failed(reason) | Reply::Crashed(reason) => Some(reason),
+            Reply::Stopped(stopped) => Some(stopped.to_string()),
             _ => Some(NO_ANSWER.to_owned()),
         };
         linted.failed.extend(reason.map(|reason| FileFailure {
@@ -566,6 +572,7 @@ fn lint_file(file: &Path, rel: &str, text: &str) -> Result<Reply> {
         end_line: line,
         end_column: column,
         message,
+        has_fix: false,
         fixes: Vec::new(),
     };
     let used = config::hash_of(&settings);
@@ -615,12 +622,14 @@ fn lint_file(file: &Path, rel: &str, text: &str) -> Result<Reply> {
                         } else {
                             Severity::Error
                         };
-                        found(
+                        let mut item = found(
                             format!("sqruff/{}", violation.rule_code()),
                             severity,
                             (violation.line_no, violation.line_pos),
                             result.message(violation),
-                        )
+                        );
+                        item.has_fix = violation.fixable;
+                        item
                     }),
             )
             .collect(),

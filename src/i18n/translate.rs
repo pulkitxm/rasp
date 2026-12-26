@@ -496,6 +496,9 @@ pub(crate) fn apply(
             .or_default()
             .push((item.key.clone(), candidate));
     }
+    if !dry_run {
+        crate::keep::refuse_now(writes.keys().map(|(path, ..)| path))?;
+    }
     for ((path, kind, locale, units_from), additions) in writes {
         applied.written += additions.len();
         applied.files.push(super::discover::normalize(

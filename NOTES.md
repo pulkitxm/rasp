@@ -34,3 +34,14 @@ Main brought the daemon, `rasp watch`, `rasp lsp`, the Dart port, `audit --fix` 
 - **Files that rasp leaves out by design.** When rasp cannot tell under a memory limit whether a Rust file is left out, the file is not excused and stays named.
 - **Nesting limit of `audit --fix`.** It uses the limit of `rasp fmt`, which gets lower with the stack.
 - **Stacks of `rasp lsp`.** Main starts the shared threads while it prepares the command line, with small stacks. The nesting limits of this branch count on large ones, so that work now runs on large stacks and an editor gets the same findings for a deeply nested script as `rasp lint`.
+
+## The fifth merge
+
+Main brought `rasp ci`, files whose content or layout is kept, its own linear lexer, JSON reports and line rules, and a check that threads could start.
+
+- **How threads start.** `rasp_write::start_workers` of main starts the shared threads of oxlint, ruff and the walk, now with the large stacks of this branch. They and the threads of the formatter share the rule for how many to start, and both start fewer under a memory limit. A test of main expected `rasp fmt` to stop where 64 large stacks do not fit. It gives way to the tests of this branch, where rasp goes on with fewer.
+- **Python files that are nested too deep.** Main has its own list of files that ruff could not check. The refused files of this branch now go through it, so they are named in every output format. The exit code is 2 for `--diff`, `--fix-only` and `--add-noqa`, and 1 elsewhere, where the file has a finding.
+- **Rules, reports and comments.** Where main had made the same code linear, its version stays. The tests that compared this branch with the code before it are gone for `src/comments.rs` and `src/rules.rs`, since main changed what those find. The macOS job of this branch is gone too: main runs every test on macOS. `tests/hard_inputs` still measures both. In the new lexer of main, runs of quotes, `#` and `$` took quadratic time, which is fixed here. Template literals in comments are still read without a limit on their depth.
+- **Names that are not UTF-8.** This branch checks such files where the tool can take them, so main no longer refuses them all. The others are named, and the exit code is now 2 as on main.
+- **Results of linters in the cache.** The key of a file holds what main put in it and the hash of its sqruff settings.
+- **`rasp deadcode`.** A script or a Python file that is nested too deep still stops the analysis before anything is removed. For a script in a `.vue`, `.svelte`, `.astro` or `.mdx` file the lower limit of main comes first: rasp names the file, goes on, and removes nothing.

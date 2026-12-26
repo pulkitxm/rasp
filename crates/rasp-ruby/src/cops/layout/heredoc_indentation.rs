@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::shared::heredoc::{indent_level, reindent};
+use crate::cops::shared::heredoc::{counts_blank_lines, indent_level, reindent};
 use crate::cops::shared::reparse::is_correction;
 use crate::kind::Kind;
 use crate::meaning::fingerprint;
@@ -109,7 +109,8 @@ impl<'a> Cop<'a> for HeredocIndentation {
         let has_tabs = text
             .lines()
             .any(|line| line.trim_start_matches(' ').starts_with('\t'));
-        let is_kept = !has_tabs
+        let has_two_readings = cx.keeps_code() && counts_blank_lines(node);
+        let is_kept = !(has_tabs || has_two_readings)
             || is_correction(cx, correct, |corrected, original, _| {
                 fingerprint(Some(corrected)) == fingerprint(Some(original))
             });

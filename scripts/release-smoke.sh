@@ -127,6 +127,17 @@ if [[ "$archive" == *-linux-musl.* ]]; then
   readelf -h -r "$binary" >"$out" 2>&1
   expect "starts without relocating" 0 $? "EXEC (Executable file)" "There are no relocations in this file."
 fi
+if [[ "$archive" == *-apple-darwin.* ]]; then
+  checks=$((checks + 1))
+  otool -L "$binary" >"$out" 2>&1
+  code=$?
+  for library in Foundation.framework/Versions/C IOKit.framework libobjc libiconv; do
+    if grep -qF -- "$library" "$out"; then
+      code="0 but links $library"
+    fi
+  done
+  expect "links no unused library" 0 "$code" "libSystem"
+fi
 
 echo "release smoke: $((checks - fails)) of $checks passed in $((SECONDS - started))s"
 [ "$fails" -eq 0 ]

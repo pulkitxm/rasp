@@ -110,7 +110,7 @@ pub use crate::{
     },
     service::{
         LintService, LintServiceOptions, OsFileSystem, RuntimeFileSystem, SeeMessages,
-        messages_are_seen, refuse_scripts_with, see_messages_with,
+        messages_are_seen, on_unread_file, refuse_scripts_with, see_messages_with,
     },
     suppression::{OxlintSuppressionFileAction, SuppressionManager},
     timing::{RuleTimingRecord, RuleTimingSource, RuleTimingStore},

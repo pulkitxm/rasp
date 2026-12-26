@@ -108,10 +108,9 @@ Measured the cache in 3ms`;
       <code>.raspignore</code>
     </a>{" "}
     and <code>files.exclude</code>, and skipping build and dependency folders,
-    binary files and files that are not UTF-8. Each file is read once and every
-    enabled rule runs on it in the same pass. Formatters, linters and the spell
-    checker are compiled into the binary, so most languages need no subprocess
-    at all.
+    and binary files. Each file is read once and every enabled rule runs on it
+    in the same pass. Formatters, linters and the spell checker are compiled
+    into the binary, so most languages need no subprocess at all.
   </p>
   <p>
     <code>rasp lint</code> runs the official tools it manages, such as
@@ -188,7 +187,8 @@ rasp check src/payments`}</code></pre>
       <a href="/docs/rules/max-file-size/">
         <code>max-file-size</code>
       </a>{" "}
-      budget are never read or cached; they are reported from their size alone.
+      budget and over 10 MiB are never read or cached; they are reported from
+      their size alone.
     </li>
     <li>
       <code>rasp spell</code>: the misspellings in each file.
@@ -206,9 +206,10 @@ rasp check src/payments`}</code></pre>
     </li>
     <li>
       <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
-      actionlint, lychee and sqruff for each file, except online link checks.
-      See <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
-      for what each result depends on.
+      Checkstyle, PMD, actionlint, lychee and sqruff for each file, except
+      online link checks. See{" "}
+      <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a> for
+      what each result depends on.
     </li>
     <li>
       <code>rasp i18n check</code>: the keys each source file uses, for the

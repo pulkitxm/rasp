@@ -145,9 +145,11 @@ fn a_module_left_out_of_formatting_stays_left_out_under_every_limit() {
         if code == Some(0) {
             assert_ne!(was_formatted, deep, "ulimit -v {limit}: {text}");
             passed += 1;
+        }
+        if was_formatted != deep {
+            let expected = "fn c() {\n    let c = (1);\n}\n";
+            assert_eq!(was_formatted, expected, "ulimit -v {limit}: {text}");
             std::fs::write(project.path().join("src/bin/c.rs"), &deep).unwrap();
-        } else {
-            assert_eq!(was_formatted, deep, "ulimit -v {limit}: {text}");
         }
     }
     assert!(passed > 0, "no limit was enough");

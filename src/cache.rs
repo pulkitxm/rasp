@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -18,7 +18,8 @@ mod table;
 
 use stamp::nanos;
 pub(crate) use stamp::{
-    FileState, Seen, Stamp, keeps_folder_times, look_into, names, states, unchanged,
+    FileState, Mark, Seen, Stamp, changed_since, keeps_folder_times, look_into, mark, names,
+    states, unchanged,
 };
 use table::{Entry, Fresh, OnDisk, Peek, Table};
 
@@ -354,16 +355,10 @@ struct Stored {
 
 type LastSeen = Option<(u64, SystemTime)>;
 
-#[expect(
-    clippy::verbose_file_reads,
-    reason = "the stamp has to come from the file that is read"
-)]
 fn read(path: &Path) -> std::io::Result<(Stamp, Vec<u8>)> {
     let mut file = File::open(path)?;
     let state = FileState::of(path, &file.metadata()?);
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(usize::try_from(state.len).unwrap_or(usize::MAX))?;
-    _ = file.read_to_end(&mut bytes)?;
+    let bytes = crate::engine::read_whole(&mut file, state.len)?;
     Ok((state.stamp, bytes))
 }
 
@@ -475,33 +470,16 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    pub(crate) fn take_bytes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.bytes)
+    }
+
     pub(crate) fn release_bytes(&mut self) {
         self.bytes = Vec::new();
     }
 
-    pub(crate) fn take_bytes(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.bytes)
-    }
-}
-
-pub(crate) struct Computed<T> {
-    pub(crate) value: T,
-    pub(crate) cacheable: bool,
-}
-
-impl<T> Computed<T> {
-    pub(crate) const fn keep(value: T) -> Self {
-        Self {
-            value,
-            cacheable: true,
-        }
-    }
-
-    pub(crate) const fn skip(value: T) -> Self {
-        Self {
-            value,
-            cacheable: false,
-        }
+    pub(crate) fn still_holds(&self, path: &Path) -> bool {
+        std::fs::read(path).is_ok_and(|bytes| content(&bytes) == self.content)
     }
 }
 
@@ -765,12 +743,6 @@ impl ResultCache {
         }))
     }
 
-    pub(crate) fn store_unchanged<T: Serialize>(&self, path: &Path, pending: Pending, value: &T) {
-        if std::fs::read(path).is_ok_and(|bytes| content(&bytes) == pending.content) {
-            self.store(pending, value);
-        }
-    }
-
     pub(crate) fn store<T: Serialize>(&self, pending: Pending, value: &T) {
         if rasp_write::stack::smallest_in_use() < rasp_write::stack::SMALLEST {
             return;
@@ -794,24 +766,10 @@ impl ResultCache {
     pub(crate) fn get_or_compute<T, F>(&self, path: &Path, rel: &str, compute: F) -> Option<T>
     where
         T: Serialize + DeserializeOwned,
-        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
+        F: FnOnce(Option<Vec<u8>>) -> Option<T>,
     {
-        self.get_valid_or_compute(path, rel, |_| true, compute)
-    }
-
-    pub(crate) fn get_valid_or_compute<T, V, F>(
-        &self,
-        path: &Path,
-        rel: &str,
-        valid: V,
-        compute: F,
-    ) -> Option<T>
-    where
-        T: Serialize + DeserializeOwned,
-        V: Fn(&T) -> bool,
-        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
-    {
-        self.settle(path, self.lookup(path, (rel, 0), valid), compute)
+        let read = || crate::engine::read_bytes(path);
+        self.settle(read, self.lookup(path, (rel, 0), |_| true), compute)
     }
 
     pub(crate) fn get_or_compute_known<T, F>(
@@ -823,31 +781,33 @@ impl ResultCache {
     ) -> Option<T>
     where
         T: Serialize + DeserializeOwned,
-        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
+        F: FnOnce(Option<Vec<u8>>) -> Option<T>,
     {
+        let read = || crate::engine::read_known(path, state.len);
         self.settle(
-            path,
+            read,
             self.lookup_known(path, (rel, 0), state, |_| true),
             compute,
         )
     }
 
-    fn settle<T, F>(&self, path: &Path, found: Lookup<T>, compute: F) -> Option<T>
+    fn settle<T, F>(
+        &self,
+        read: impl FnOnce() -> Option<Vec<u8>>,
+        found: Lookup<T>,
+        compute: F,
+    ) -> Option<T>
     where
         T: Serialize,
-        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
+        F: FnOnce(Option<Vec<u8>>) -> Option<T>,
     {
         match found {
             Lookup::Hit(value) => Some(value),
-            Lookup::Miss(None) => {
-                compute(crate::engine::read_bytes(path)).map(|computed| computed.value)
-            }
+            Lookup::Miss(None) => compute(read()),
             Lookup::Miss(Some(mut pending)) => {
-                let computed = compute(Some(pending.take_bytes()))?;
-                if computed.cacheable {
-                    self.store(pending, &computed.value);
-                }
-                Some(computed.value)
+                let value = compute(Some(std::mem::take(&mut pending.bytes)))?;
+                self.store(pending, &value);
+                Some(value)
             }
         }
     }

@@ -23,6 +23,7 @@ use crate::{
         call_expression::is_test_each_pattern,
         expression::is_member_expression_without_chain_wrappers,
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        suppressed::FormatSuppressedNode,
         tailwindcss::{
             tailwind_context_for_callee, tailwind_context_for_class_list,
             write_tailwind_template_element,
@@ -125,8 +126,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TemplateElement<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTemplateLiteralType<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        let outside_braces = self.types.iter().enumerate().find(|(index, ty)| {
+            self.quasis.get(*index).is_none_or(|quasi| quasi.span.end > ty.span().start)
+        });
+        if let Some((_, ty)) = outside_braces {
+            f.context_mut().refuse_type_outside_braces(ty.span());
+            return FormatSuppressedNode(self.span).fmt(f);
+        }
         let template = TemplateLike::TSTemplateLiteralType(self);
-        write!(f, template);
+        write!(f, [line_suffix_boundary(), template]);
     }
 }
 
@@ -397,7 +405,18 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTemplateExpression<'a, '_> {
                     f.context().comments().comments_before_character(e.span().end, b'}');
                 FormatTrailingComments::Comments(trailing_comments).fmt(f);
             }
-            TemplateExpression::TSType(t) => write!(f, t),
+            TemplateExpression::TSType(t) => {
+                t.fmt(f);
+                let comments = f.context().comments();
+                let end = t.span().end;
+                let end = comments
+                    .comments_before_character(end, b'}')
+                    .last()
+                    .map_or(end, |last| last.span.end);
+                // Also the ones that the type left in its own parentheses
+                let unclaimed = comments.comments_before(end);
+                FormatTrailingComments::Comments(unclaimed).fmt(f);
+            }
         });
 
         // Intern the expression to check if it will break

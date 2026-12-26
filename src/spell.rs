@@ -18,6 +18,11 @@ pub(crate) fn run(
 
 #[cfg(feature = "spell")]
 mod dictionary;
+#[cfg(feature = "spell")]
+mod prose;
+
+#[cfg(feature = "spell")]
+mod tokens;
 
 #[cfg(feature = "spell")]
 mod checker {
@@ -29,11 +34,12 @@ mod checker {
     use anyhow::Result;
     use rayon::prelude::*;
 
-    use crate::cache::Computed;
     use crate::config::Group;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, IgnoreRules, Outcome, Request};
+    use crate::keep::Scope;
     use crate::skipped::Skipped;
+    use crate::write::{Fix, Linked, update_linked};
 
     use super::RULE;
     use super::dictionary::Spelling;
@@ -268,11 +274,15 @@ mod checker {
         }
     }
 
+    const GIT_CRYPT: &[u8] = b"\0GITCRYPT\0";
+
     struct Source {
         text: String,
         raw: Option<Vec<u8>>,
         lossless: bool,
     }
+
+    const MOST_ROUNDS: usize = 5;
 
     fn read(path: &Path, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
         decode(engine::read_bytes(path)?, explicit, policy)
@@ -281,12 +291,18 @@ mod checker {
     fn decode(bytes: Vec<u8>, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
         use content_inspector::ContentType;
 
+        if bytes.starts_with(GIT_CRYPT) {
+            return None;
+        }
         match content_inspector::inspect(&bytes) {
             ContentType::UTF_8 | ContentType::UTF_8_BOM => Some(utf8(bytes)),
             ContentType::UTF_16LE => utf16(encoding_rs::UTF_16LE, &bytes),
             ContentType::UTF_16BE => utf16(encoding_rs::UTF_16BE, &bytes),
             ContentType::BINARY | ContentType::UTF_32LE | ContentType::UTF_32BE => {
-                (explicit || policy.binary).then(|| utf8(bytes))
+                (explicit || policy.binary).then(|| Source {
+                    lossless: false,
+                    ..utf8(bytes)
+                })
             }
         }
     }
@@ -314,6 +330,16 @@ mod checker {
         }
     }
 
+    fn is_odd_utf16(bytes: &[u8]) -> bool {
+        use content_inspector::ContentType;
+
+        match content_inspector::inspect(bytes) {
+            ContentType::UTF_16LE => encoding_rs::UTF_16LE.decode_with_bom_removal(bytes).1,
+            ContentType::UTF_16BE => encoding_rs::UTF_16BE.decode_with_bom_removal(bytes).1,
+            _ => false,
+        }
+    }
+
     fn utf16(encoding: &'static encoding_rs::Encoding, bytes: &[u8]) -> Option<Source> {
         let (text, had_errors) = encoding.decode_with_bom_removal(bytes);
         (!had_errors).then(|| Source {
@@ -323,37 +349,49 @@ mod checker {
         })
     }
 
-    fn find(text: &str, resolved: &Resolved<'_>) -> Vec<Finding> {
-        find_in(text, text.as_bytes(), resolved)
+    fn find(keeps: &Scope, rel: &str, text: &str, resolved: &Resolved<'_>) -> Vec<Finding> {
+        find_in(keeps, rel, text, text.as_bytes(), resolved)
     }
 
-    fn find_in(text: &str, raw: &[u8], resolved: &Resolved<'_>) -> Vec<Finding> {
+    fn find_in(
+        keeps: &Scope,
+        rel: &str,
+        text: &str,
+        raw: &[u8],
+        resolved: &Resolved<'_>,
+    ) -> Vec<Finding> {
         let policy = &resolved.policy;
         let ignored: Vec<std::ops::Range<usize>> = policy
             .ignore
             .iter()
             .flat_map(|pattern| pattern.find_iter(text).map(|found| found.range()))
             .collect();
-        typos::check_bytes(raw, policy.tokenizer, &resolved.spelling())
-            .filter(|typo| {
-                let first = typo.byte_offset;
-                let last = (first + typo.typo.len()).saturating_sub(1);
-                !ignored
-                    .iter()
-                    .any(|range| range.contains(&first) || range.contains(&last))
-            })
-            .filter_map(|typo| {
-                let start = typo.byte_offset;
-                let end = start + typo.typo.len();
-                describe(&typo).map(|(message, fix)| {
-                    let finding = Finding::new(start, end, message);
-                    match fix {
-                        Some(fix) => finding.with_fix(fix),
-                        None => finding,
-                    }
+        let mut found: Vec<Finding> =
+            super::tokens::check(raw, policy.tokenizer, &resolved.spelling())
+                .filter(|typo| {
+                    let first = typo.byte_offset;
+                    let last = (first + typo.typo.len()).saturating_sub(1);
+                    !ignored
+                        .iter()
+                        .any(|range| range.contains(&first) || range.contains(&last))
                 })
-            })
-            .collect()
+                .filter_map(|typo| {
+                    let start = typo.byte_offset;
+                    let end = start + typo.typo.len();
+                    describe(&typo).map(|(message, fix)| {
+                        let finding = Finding::new(start, end, message);
+                        match fix {
+                            Some(fix) => finding.with_fix(fix),
+                            None => finding,
+                        }
+                    })
+                })
+                .collect();
+        crate::keep::guard(keeps, rel, text, &mut found.iter_mut().collect::<Vec<_>>());
+        if !rel.is_empty() {
+            super::prose::fix_only_prose(rel, text, &mut found);
+        }
+        found
     }
 
     fn describe<'t>(typo: &'t typos::Typo<'t>) -> Option<(String, Option<&'t str>)> {
@@ -382,12 +420,16 @@ mod checker {
         let Some(name) = path.file_name() else {
             return Vec::new();
         };
-        find(&name.to_string_lossy(), resolved)
+        find(&Scope::default(), "", &name.to_string_lossy(), resolved)
             .into_iter()
             .map(|finding| format!("file name {}", finding.message))
             .collect()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "reads, fixes and reports in one parallel pass"
+    )]
     pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
@@ -403,6 +445,15 @@ mod checker {
         let too_big = std::sync::Mutex::new(Vec::new());
         let left_out = std::sync::Mutex::new(Vec::new());
         let unsaved = std::sync::Mutex::new(Vec::new());
+        let linked = std::sync::Mutex::new(Vec::new());
+        let fail = |path: &Path, error| {
+            let error = engine::Unsaved::new(path, error).into();
+            push(&unsaved, engine::ToolFailure::new("spell", &error));
+        };
+        let settle = |count| {
+            _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+            _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
+        };
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
             .flat_map_iter(|(scope, path)| {
@@ -413,11 +464,16 @@ mod checker {
                 let home = &scope.group.home;
                 let rel = home.rel(path);
                 let level = scope.plan.engine_level(RULE, &rel);
+                let keeps = &scope.plan.keeps;
                 let leave_out = |reason: &str| {
                     let shown = home.shown(request.root, &rel);
                     push(&left_out, Skipped::new(&shown, reason));
                 };
-                let mut found = (|| {
+                let from_root = |mut found: Vec<Diagnostic>| {
+                    engine::show_from(request.root, scope, &mut found);
+                    found
+                };
+                from_root((|| {
                     let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off)
                     else {
                         leave_out(crate::skipped::TURNED_OFF);
@@ -436,38 +492,45 @@ mod checker {
                     }
                     if let Some(reason) = unread_kind(&rel, policy) {
                         leave_out(reason);
-                        return diagnose(path, &rel, level, &resolved, None);
+                        return diagnose(keeps, path, &rel, level, &resolved, None);
                     }
-                    let (left, cached): (Option<String>, Vec<Diagnostic>) = scope
+                    let (left, mut cached): (Option<String>, Vec<Diagnostic>) = scope
                         .results
                         .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                             let (left, source) = bytes.map_or_else(
                                 || (lost(path, &unread), None),
                                 |bytes| readable(bytes, &rel, &resolved),
                             );
-                            Some(Computed::keep((
-                                left.map(str::to_owned),
-                                diagnose(path, &rel, level, &resolved, source),
-                            )))
+                            let found = diagnose(keeps, path, &rel, level, &resolved, source);
+                            Some((left.map(str::to_owned), found))
                         })
                         .unwrap_or_default();
                     if let Some(reason) = left {
                         leave_out(&reason);
                     }
+                    keep_beside(path, &mut cached);
                     if !request.fix || !cached.iter().any(|d| d.fixable) {
                         return cached;
                     }
-                    let (count, updated) = match fixed(path, level, &resolved) {
-                        Ok(Some(fixed)) => fixed,
-                        Ok(None) => return cached,
-                        Err(failure) => {
-                            push(&unsaved, failure);
+                    let Some((count, text, updated)) = fixed(keeps, path, &rel, &resolved) else {
+                        return cached;
+                    };
+                    let is_written = match engine::overwrite_unless_linked(
+                        path,
+                        &text,
+                        &updated,
+                        crate::keep::Change::Content,
+                    ) {
+                        Ok(is_written) => is_written,
+                        Err(error) => {
+                            fail(path, error);
                             return cached;
                         }
                     };
-                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                    _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                    diagnose(
+                    let fix =
+                        (!is_written).then(|| Fix::new(path.as_path(), text, updated.as_str()));
+                    let left = diagnose(
+                        keeps,
                         path,
                         &rel,
                         level,
@@ -477,16 +540,38 @@ mod checker {
                             raw: None,
                             lossless: true,
                         }),
-                    )
-                })();
-                if !scope.at_root {
-                    for diagnostic in &mut found {
-                        diagnostic.path = home.shown(request.root, &diagnostic.path);
-                    }
-                }
-                found
+                    );
+                    let Some(fix) = fix else {
+                        settle(count);
+                        return left;
+                    };
+                    let held = (count, from_root(left), from_root(cached));
+                    push(&linked, Linked { fix, held });
+                    Vec::new()
+                })())
             })
             .collect();
+        let linked = unlocked(linked);
+        let examined = files
+            .iter()
+            .filter(|(scope, path)| {
+                let level = scope.plan.engine_level(RULE, &scope.group.home.rel(path));
+                let resolved = speller.policy(path).filter(|_| level != Severity::Off);
+                resolved.is_some_and(|resolved| resolved.policy.check_files)
+            })
+            .map(|(_, path)| path.as_path());
+        for ((count, fixed, left), path, written) in update_linked(linked, examined) {
+            diagnostics.extend(match written {
+                Ok(()) => {
+                    settle(count);
+                    fixed
+                }
+                Err(error) => {
+                    fail(&path, error);
+                    left
+                }
+            });
+        }
         progress(files.len());
         diagnostics.sort();
         let mut notes = unlocked(too_big);
@@ -511,24 +596,46 @@ mod checker {
         })
     }
 
-    fn fixed(
-        path: &Path,
-        level: Severity,
+    fn corrected(
+        keeps: &Scope,
+        rel: &str,
+        text: &str,
         resolved: &Resolved<'_>,
-    ) -> Result<Option<(usize, String)>, engine::ToolFailure> {
+    ) -> (Option<String>, usize) {
+        let mut count = 0;
+        let mut latest: Option<String> = None;
+        for _ in 0..MOST_ROUNDS {
+            let now = latest.as_deref().unwrap_or(text);
+            let found = tagged(find(keeps, rel, now, resolved), Severity::Error);
+            let edits = engine::wanted_fixes(now, &found);
+            let more = edits.len();
+            let Some(next) = engine::apply_fixes(now, edits) else {
+                break;
+            };
+            count += more;
+            latest = Some(next);
+        }
+        (latest, count)
+    }
+
+    fn keep_beside(path: &Path, found: &mut [Diagnostic]) {
+        if found.iter().any(|item| item.fixable)
+            && let Some(keep) = crate::keep::by_any_name(path)
+        {
+            engine::keep_all(found, keep);
+        }
+    }
+
+    fn fixed(
+        keeps: &Scope,
+        path: &Path,
+        rel: &str,
+        resolved: &Resolved<'_>,
+    ) -> Option<(usize, String, String)> {
         let source = read(path, resolved.explicit, &resolved.policy);
-        let Some(Source { text, .. }) = source.filter(|source| source.lossless) else {
-            return Ok(None);
-        };
-        let edits = engine::wanted_fixes(&text, &tagged(find(&text, resolved), level));
-        let count = edits.len();
-        let Some(updated) = engine::apply_fixes(&text, edits) else {
-            return Ok(None);
-        };
-        crate::write::update(path, &text, &updated).map_err(|error| {
-            engine::ToolFailure::new("spell", &engine::Unsaved::new(path, error).into())
-        })?;
-        Ok(Some((count, updated)))
+        let Source { text, .. } = source.filter(|source| source.lossless)?;
+        let (updated, count) = corrected(keeps, rel, &text, resolved);
+        Some((count, text, updated?))
     }
 
     fn too_large(rel: &str, size: u64) -> String {
@@ -574,16 +681,18 @@ mod checker {
         rel: &str,
         resolved: &Resolved<'_>,
     ) -> (Option<&'static str>, Option<Source>) {
+        let is_odd = is_odd_utf16(&bytes);
         let source = decode(bytes, resolved.explicit, &resolved.policy);
         let reason = if crate::fmt::Kind::detect(rel).is_some() {
             "contains a NUL byte"
         } else {
             "binary"
         };
-        (source.is_none().then_some(reason), source)
+        ((is_odd || source.is_none()).then_some(reason), source)
     }
 
     fn diagnose(
+        keeps: &Scope,
         path: &Path,
         rel: &str,
         level: Severity,
@@ -613,7 +722,13 @@ mod checker {
         else {
             return diagnostics;
         };
-        let mut found = find_in(&text, raw.as_deref().unwrap_or(text.as_bytes()), resolved);
+        let mut found = find_in(
+            keeps,
+            rel,
+            &text,
+            raw.as_deref().unwrap_or(text.as_bytes()),
+            resolved,
+        );
         if !lossless {
             for finding in &mut found {
                 finding.fix = None;
@@ -644,7 +759,9 @@ mod checker {
                 config: 0,
             };
             let found = find(
-                &format!("let {word} = 1;\nfn calculate() {{}}\n"),
+                &crate::keep::Scope::default(),
+                "a.rs",
+                &format!("// this is {word} one that they use\nfn calculate() {{}}\n"),
                 &resolved,
             );
             assert_eq!(found.len(), 1, "one typo");

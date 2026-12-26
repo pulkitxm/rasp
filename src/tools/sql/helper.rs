@@ -19,7 +19,7 @@ pub(super) struct Helper {
 }
 
 enum Told {
-    Reply(Reply, Learned),
+    Reply(Box<(Reply, Learned)>),
     Panicked(String),
     Ended,
 }
@@ -57,7 +57,7 @@ impl Open {
 }
 
 pub(super) enum Outcome {
-    Answered(Reply, Learned),
+    Answered(Box<(Reply, Learned)>),
     Panicked(String),
     Stopped(Stopped),
     Ended,
@@ -88,18 +88,26 @@ impl NotStarted {
 
 impl Helper {
     fn start(threads: usize) -> Result<Self, NotStarted> {
-        let mut started = Self::start_once(threads);
+        Self::try_to_start(threads, false)
+    }
+
+    fn start_patiently(threads: usize) -> Result<Self, NotStarted> {
+        Self::try_to_start(threads, true)
+    }
+
+    fn try_to_start(threads: usize, waits: bool) -> Result<Self, NotStarted> {
+        let mut started = Self::start_once(threads, waits);
         for pause in PAUSES {
             if !matches!(started, Err(NotStarted::Failed(_))) {
                 break;
             }
             std::thread::sleep(pause);
-            started = Self::start_once(threads);
+            started = Self::start_once(threads, waits);
         }
         started
     }
 
-    fn start_once(threads: usize) -> Result<Self, NotStarted> {
+    fn start_once(threads: usize, waits: bool) -> Result<Self, NotStarted> {
         static STARTING: Mutex<()> = Mutex::new(());
         let told = |error: std::io::Error| NotStarted::Failed(error.to_string());
         let one_at_a_time = lock(&STARTING);
@@ -120,7 +128,13 @@ impl Helper {
         let command = command
             .arg(HELPER)
             .env("RAYON_NUM_THREADS", threads.to_string());
-        let (served, mut replies) = Served::start(command, SQRUFF).map_err(told)?;
+        let mut start = || Served::start(command, SQRUFF);
+        let started = if waits {
+            rasp_write::once_a_program_can_start(start)
+        } else {
+            start()
+        };
+        let (served, mut replies) = started.map_err(told)?;
         drop(one_at_a_time);
         let mut greeting = String::new();
         let question = served.question(Limits::to_start());
@@ -170,7 +184,7 @@ impl Helper {
             return Outcome::Ended;
         }
         match (answer.recv(), question.finish()) {
-            (Ok(Told::Reply(reply, learned)), _) => Outcome::Answered(reply, learned),
+            (Ok(Told::Reply(answer)), _) => Outcome::Answered(answer),
             (_, Err(stopped)) => Outcome::Stopped(stopped),
             (Ok(Told::Panicked(reason)), _) => Outcome::Panicked(reason),
             (Ok(Told::Ended), _) => Outcome::Ended,
@@ -231,7 +245,7 @@ fn tell_answers(replies: &mut BufReader<impl Read>, open: &Mutex<Open>) -> Optio
                 let asker = open.running.remove(&id)?;
                 open.start_the_next();
                 drop(open);
-                drop(asker.tell.send(Told::Reply(reply, learned)));
+                drop(asker.tell.send(Told::Reply(Box::new((reply, learned)))));
             }
         }
     }
@@ -268,7 +282,7 @@ pub(super) fn shared() -> Result<Arc<Helper>, String> {
         let threads = most_at_once();
         let started = Helper::start(threads).or_else(|_| {
             let place = Place::wait_for(1);
-            let started = Helper::start(threads);
+            let started = Helper::start_patiently(threads);
             drop(place);
             started
         });
@@ -351,15 +365,20 @@ pub(super) fn ask_alone(
 ) -> Result<(Outcome, std::io::Result<ExitStatus>), String> {
     let mut place = Place::wait_for(most_alone());
     let mut started = Helper::start(place.threads);
+    let mut shared = None;
     if started.is_err() {
         drop(place);
+        if let Some(helper) = shared.insert(lock(&SHARED)).take() {
+            drop(helper.end());
+        }
         place = Place::wait_for(1);
-        started = Helper::start(place.threads);
+        started = Helper::start_patiently(place.threads);
     }
     let helper = started.map_err(NotStarted::reason)?;
     let outcome = helper.ask(request, limits);
     let ended = helper.end();
     drop(place);
+    drop(shared);
     Ok((outcome, ended))
 }
 
@@ -399,8 +418,10 @@ mod tests {
         answers
             .iter()
             .map(|answer| match answer.recv() {
-                Ok(Told::Reply(Reply::Text(text), _)) => text,
-                Ok(Told::Reply(other, _)) => panic!("{other:?}"),
+                Ok(Told::Reply(answer)) => match answer.0 {
+                    Reply::Text(text) => text,
+                    other => panic!("{other:?}"),
+                },
                 Ok(Told::Panicked(reason)) => format!("panicked: {reason}"),
                 Ok(Told::Ended) => "ended".to_owned(),
                 Err(_) => "never started".to_owned(),

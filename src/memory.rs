@@ -259,10 +259,16 @@ impl Memory {
         _ = self.watched.get_or_init(|| Watched::now(&self.root));
     }
 
-    pub(crate) fn keep<T: Serialize>(&self, trail: Trail, reach: &Reach, answer: &T) -> Option<()> {
+    pub(crate) fn record<T: Serialize>(
+        &self,
+        trail: Trail,
+        reach: &Reach,
+        answer: &T,
+    ) -> Option<Record> {
         let watched = self.watched.get()?.as_ref()?;
         if crate::skipped::any()
             || rasp_write::stack::smallest_in_use() < rasp_write::stack::SMALLEST
+            || crate::keep::has_left()
             || !cache::keeps_folder_times(&self.root)
             || !on_one_device(&trail)
             || !reach.ignores_like_git
@@ -288,11 +294,17 @@ impl Memory {
             named.extend(named_by(config, &self.root, &trail)?);
         }
         named.extend(reach.sources.iter().chain(&reach.modules).cloned());
+        let (folders, lists) = crate::keep::looked_into();
+        named.extend(folders);
         let mut late: Vec<(PathBuf, Seen)> = trail
             .configs
             .iter()
             .map(|config| (config.clone(), Seen::now(config)))
             .collect();
+        late.extend(lists.into_iter().map(|list| {
+            let seen = Seen::now(&list);
+            (list, seen)
+        }));
         let unseen = unseen_folders(&self.root, &trail, &named, watched.since, &mut late)?;
         for (git, _) in trail.files.iter().filter(|(path, _)| path.ends_with(GIT)) {
             look_into_git(git, reach.enters_git.then_some(watched.since), &mut late)?;
@@ -357,10 +369,33 @@ impl Memory {
         .ok()?;
         bytes.extend(postcard::to_stdvec(answer).ok()?);
         let folder = cache::ruff_cache(&self.root)?.join(FOLDER);
-        std::fs::create_dir_all(&folder).ok()?;
-        _ = cache::write_checked(&folder, &folder.join(&self.name), bytes).ok()?;
-        forget_oldest(&folder);
-        Some(())
+        Some(Record {
+            file: folder.join(&self.name),
+            folder,
+            bytes,
+        })
+    }
+}
+
+pub(crate) struct Record {
+    folder: PathBuf,
+    file: PathBuf,
+    bytes: Vec<u8>,
+}
+
+impl Record {
+    pub(crate) fn with<T: Serialize>(mut self, more: &T) -> Option<Self> {
+        self.bytes.extend(postcard::to_stdvec(more).ok()?);
+        Some(self)
+    }
+
+    pub(crate) fn keep(self) {
+        if crate::skipped::any() || std::fs::create_dir_all(&self.folder).is_err() {
+            return;
+        }
+        if cache::write_checked(&self.folder, &self.file, self.bytes).is_ok() {
+            forget_oldest(&self.folder);
+        }
     }
 }
 

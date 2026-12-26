@@ -462,3 +462,26 @@ fn a_part_behind_a_linked_folder_is_not_taken_for_its_namesake() {
     assert_eq!(linted.found, [], "{:?}", linted.failed);
     assert_eq!(linted.failed.len(), 1, "{:?}", linted.failed);
 }
+
+#[test]
+fn a_config_that_cannot_be_read_is_named_for_a_header_read_through_a_source() {
+    let (dir, root) = project(&[
+        ("include/.clang-tidy", b"Checks: [\n  broken: {\n"),
+        ("include/a.h", b"point origin(void);\n"),
+        (
+            "src/a.c",
+            b"typedef struct { int x; } point;\n#include \"../include/a.h\"\n",
+        ),
+    ]);
+    let cache = dir.path().join("cache");
+    for cache in [None, Some(cache.as_path()), Some(cache.as_path())] {
+        let linted = lint(&root, &["."], cache);
+        assert_eq!(linted.failed.len(), 1, "{:?}", linted.failed);
+        assert!(
+            linted.failed[0].contains("include/a.h: include/.clang-tidy could not be read"),
+            "{:?}",
+            linted.failed
+        );
+        assert_ne!(linted.code, Some(0));
+    }
+}

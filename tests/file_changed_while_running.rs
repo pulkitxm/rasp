@@ -124,7 +124,7 @@ fn clippy_fixes_leave_a_file_saved_while_cargo_was_running() {
             tools.path(),
             "cargo",
             &format!(
-                "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\n{save}\ncat <<'REPORT'\n{report}\nREPORT\nfi;;\nesac",
+                "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\n{save}\ncat <<'REPORT'\n{report}\nREPORT\nfi\necho '{{\"reason\":\"build-finished\",\"success\":true}}';;\nesac",
                 root.join("Cargo.toml").display()
             ),
         );
@@ -168,6 +168,21 @@ fn a_file_and_a_link_to_it_are_fixed_and_formatted_together() {
 
 #[test]
 fn a_clippy_fix_is_taken_back_when_rasp_ends_before_it_is_verified() {
+    for (save, expected) in [
+        ("", "pub fn a() {}\n"),
+        ("// saved\n", "pub fn b() {}\n// saved\n"),
+    ] {
+        let (now, told) = end_before_a_fix_is_verified(save);
+        assert_eq!(now, expected, "{told}");
+        assert_eq!(
+            told.contains("its fix could not be taken out"),
+            !save.is_empty(),
+            "{told}"
+        );
+    }
+}
+
+fn end_before_a_fix_is_verified(save: &str) -> (String, String) {
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
     let root = project.path().canonicalize().unwrap();
@@ -177,17 +192,17 @@ fn a_clippy_fix_is_taken_back_when_rasp_ends_before_it_is_verified() {
         tools.path(),
         "cargo",
         &format!(
-            "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\ncat <<'REPORT'\n{report}\nREPORT\nelse\n: > \"$0.verifies\"\nsleep 60\nfi;;\nesac",
+            "case \"$1\" in\nlocate-project) echo '{}';;\nmetadata) exec cargo \"$@\";;\nclippy)\nif grep -q 'fn a' src/lib.rs; then\ncat <<'REPORT'\n{report}\nREPORT\nelse\n: > \"$0.verifies\"\nsleep 60\nfi\necho '{{\"reason\":\"build-finished\",\"success\":true}}';;\nesac",
             root.join("Cargo.toml").display()
         ),
     );
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+    let child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--fix"])
         .current_dir(&root)
         .env("RASP_CARGO", &cargo)
         .env("RASP_NO_CACHE", "1")
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -196,13 +211,15 @@ fn a_clippy_fix_is_taken_back_when_rasp_ends_before_it_is_verified() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "pub fn b() {}\n");
+    std::fs::write(&path, format!("pub fn b() {{}}\n{save}")).unwrap();
     let sent = Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()
         .unwrap();
     assert!(sent.success());
-    assert!(!child.wait().unwrap().success());
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "pub fn a() {}\n");
+    let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    (std::fs::read_to_string(&path).unwrap(), text(&output))
 }
 
 #[test]
@@ -320,4 +337,70 @@ fn lint_fix_of_rust_names_a_file_saved_during_the_run_and_fixes_the_other_worksp
         "{}",
         text(&output)
     );
+}
+
+#[test]
+fn cargo_ends_with_rasp_and_leaves_no_lockfile() {
+    let project = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let source = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    let lib = project.path().join("src/lib.rs");
+    std::fs::create_dir_all(project.path().join("src")).unwrap();
+    std::fs::write(
+        project.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    std::fs::write(&lib, source).unwrap();
+    let parked = tools.path().join("parked");
+    let cargo = tool(
+        tools.path(),
+        "cargo",
+        &format!(
+            "if [ \"$1\" = clippy ]; then\n: > Cargo.lock\nsleep 300 &\necho $! > '{}'\nwait\nfi\nexec cargo \"$@\"",
+            parked.display()
+        ),
+    );
+    let lock = project.path().join("Cargo.lock");
+    for arguments in [&["lint"][..], &["lint", "--fix"][..]] {
+        for signal in ["-INT", "-TERM", "-HUP"] {
+            drop(std::fs::remove_file(&parked));
+            let mut rasp = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(arguments)
+                .current_dir(project.path())
+                .env("RASP_CARGO", &cargo)
+                .env("RASP_NO_CACHE", "1")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            let started = std::time::Instant::now();
+            let asleep = loop {
+                let written = std::fs::read_to_string(&parked).unwrap_or_default();
+                if let Some(id) = written.strip_suffix('\n') {
+                    break id.to_owned();
+                }
+                assert!(started.elapsed().as_secs() < 60, "cargo was never started");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert!(lock.exists());
+            let sent = Command::new("kill")
+                .args([signal, &rasp.id().to_string()])
+                .status()
+                .unwrap();
+            assert!(sent.success());
+            assert!(!rasp.wait().unwrap().success());
+            assert!(!lock.exists(), "{arguments:?} {signal}");
+            let state = Command::new("ps")
+                .args(["-o", "stat=", "-p", &asleep])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
+            assert!(
+                state.is_empty() || state.starts_with('Z'),
+                "{arguments:?} {signal}: cargo still runs"
+            );
+            assert_eq!(std::fs::read_to_string(&lib).unwrap(), source);
+        }
+    }
 }

@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use oxc_formatter_htmlish::HtmlishVariant;
 use regex::Regex;
 
 fn pattern(text: &str) -> Option<Regex> {
@@ -14,9 +15,8 @@ static TEMPLATE_SCRIPT: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static SCRIPT_END: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"(?i)</script\s*>"));
 static MAKO_LINE: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"(?m)^[ \t]*%[ \t]*end(?:if|for|while|try|with)[ \t]*\r?$"));
-pub(super) fn has(html: &str) -> bool {
-    is_cms_page(html)
-        || MAKO_LINE.as_ref().is_some_and(|line| line.is_match(html))
+fn has(html: &str) -> bool {
+    MAKO_LINE.as_ref().is_some_and(|line| line.is_match(html))
         || html.contains("<%") && outside_browser_code(html).contains("<%")
 }
 
@@ -108,8 +108,13 @@ impl Ahead {
     }
 }
 
-fn is_cms_page(html: &str) -> bool {
-    !html.trim_start().starts_with('<')
+pub(super) fn has_in(variant: HtmlishVariant, html: &str) -> bool {
+    has(html) || is_cms_page(variant, html)
+}
+
+pub(super) fn is_cms_page(variant: HtmlishVariant, html: &str) -> bool {
+    matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml)
+        && !html.trim_start().starts_with('<')
         && html.lines().any(|line| {
             let line = line.trim_end();
             line.len() > 1 && line.bytes().all(|byte| byte == b'=')
@@ -121,7 +126,9 @@ mod before;
 
 #[cfg(test)]
 mod tests {
-    use super::has;
+    use oxc_formatter_htmlish::HtmlishVariant;
+
+    use super::has_in;
 
     #[test]
     fn code_that_runs_on_the_server_is_found() {
@@ -133,7 +140,7 @@ mod tests {
             "url = \"/blog\"\n\n[posts]\n==\n<p>x</p>",
             "==\r\n<p>x</p>",
         ] {
-            assert!(has(page), "{page}");
+            assert!(has_in(HtmlishVariant::Html, page), "{page}");
         }
     }
 
@@ -147,7 +154,7 @@ mod tests {
             "<pre>\nTitle\n=====\n</pre>",
             "a == b\n<p>x</p>",
         ] {
-            assert!(!has(page), "{page}");
+            assert!(!has_in(HtmlishVariant::Html, page), "{page}");
         }
     }
 }

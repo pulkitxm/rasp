@@ -465,20 +465,24 @@ fn a_header_with_the_register_of_c_is_not_read_as_cpp() {
     assert_read_as_c(&[]);
 }
 
-#[test]
-fn a_header_with_the_register_of_c_is_not_read_as_cpp_for_windows() {
-    let settings = b"Checks: 'clang-diagnostic-*,bugprone-reserved-identifier'\nExtraArgs: ['--target=x86_64-pc-windows-msvc']\n";
-    assert_read_as_c(&[(".clang-tidy", settings)]);
-}
+const FOR_WINDOWS: (&str, &[u8]) = (
+    ".clang-tidy",
+    b"Checks: 'clang-diagnostic-*,bugprone-reserved-identifier'\nExtraArgs: ['--target=x86_64-pc-windows-msvc']\n",
+);
 
 #[test]
-fn a_header_that_only_objective_c_includes_is_not_read_as_objective_cpp() {
+fn a_header_with_the_register_of_c_is_not_read_as_cpp_for_windows() {
+    assert_read_as_c(&[FOR_WINDOWS]);
+}
+
+fn assert_read_as_objective_c(settings: &[(&str, &[u8])]) {
     let header = b"#import <Own/Missing.h>\n@class A;\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nvoid *_kept(void);\n#ifdef __cplusplus\n}\n#endif\n";
     let user = b"#import \"kept.h\"\n";
     let app: (&str, &[u8]) = ("app/app.cpp", b"int main() { return 0; }\n");
     for others in [&[][..], &[app]] {
         let mut files: Vec<(&str, &[u8])> = vec![("kept.h", header), ("kept.m", user)];
         files.extend(others);
+        files.extend(settings);
         let (dir, root) = project(&files);
         let cache = dir.path().join("cache");
         let lines = || {
@@ -496,5 +500,100 @@ fn a_header_that_only_objective_c_includes_is_not_read_as_objective_cpp() {
         assert_eq!(lines(), [6]);
         std::fs::remove_file(root.join("kept.m")).unwrap();
         assert_eq!(lines(), [0; 0]);
+    }
+}
+
+#[test]
+fn a_header_that_only_objective_c_includes_is_not_read_as_objective_cpp() {
+    assert_read_as_objective_c(&[]);
+}
+
+#[test]
+fn a_header_that_only_objective_c_includes_is_not_read_as_objective_cpp_for_windows() {
+    assert_read_as_objective_c(&[FOR_WINDOWS]);
+}
+
+fn assert_imports_are_read(settings: &[(&str, &[u8])]) {
+    let slip = "static int _Low(int a) {\n  if (a = 1) return 2;\n  return a;\n}\n";
+    let part = format!("#include \"mid.h\"\n{slip}");
+    let class = format!("#include \"mid.h\"\nclass Box {{ int held; }};\n{slip}");
+    let own = format!("#import \"leaf.h\"\nmissing_t gone(void);\n{slip}");
+    let files: [(&str, &[u8]); 7] = [
+        ("part.h", part.as_bytes()),
+        ("class.h", class.as_bytes()),
+        ("own.h", own.as_bytes()),
+        ("whole.hpp", class.as_bytes()),
+        ("mid.h", b"#import \"leaf.h\"\n"),
+        ("leaf.h", b"int leaf(void);\n"),
+        ("part.m", b"#import \"part.h\"\n#import \"own.h\"\n"),
+    ];
+    let (dir, root) = project(&[&files[..], settings].concat());
+    let cache = dir.path().join("cache");
+    for cache in [None, Some(cache.as_path()), Some(cache.as_path())] {
+        let linted = lint(&root, &["."], cache);
+        assert!(linted.unread().is_empty(), "{:?}", linted.unread());
+        let errors: Vec<(&str, u64)> = linted
+            .errors()
+            .into_iter()
+            .map(|(_, path, line)| (path.as_str(), *line))
+            .collect();
+        assert_eq!(errors, [("own.h", 2)]);
+        for (name, line) in [
+            ("part.h", 2),
+            ("class.h", 3),
+            ("own.h", 3),
+            ("whole.hpp", 3),
+        ] {
+            let lines = linted.lines("clang-tidy/bugprone-reserved-identifier", name);
+            assert_eq!(lines, [line], "{name}");
+        }
+    }
+}
+
+#[test]
+fn an_import_in_a_header_or_in_what_it_includes_is_read() {
+    assert_imports_are_read(&[]);
+}
+
+#[test]
+fn an_import_in_a_header_or_in_what_it_includes_is_read_for_windows() {
+    assert_imports_are_read(&[FOR_WINDOWS]);
+}
+
+#[test]
+fn an_import_in_a_header_beside_listed_sources_is_read() {
+    for target in ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"] {
+        let settings = format!(
+            "Checks: 'clang-diagnostic-*,bugprone-reserved-identifier'\nExtraArgsBefore: ['--target={target}']\n"
+        );
+        let (_dir, root) = project(&[
+            (".clang-tidy", settings.as_bytes()),
+            ("main.c", b"int main(void) { return 0; }\n"),
+            (
+                "kept.h",
+                b"#import <Own/Missing.h>\n@class A;\nvoid *_kept(void);\n",
+            ),
+            ("part.h", b"#include \"mid.h\"\nvoid *_part(void);\n"),
+            ("mid.h", b"#import \"leaf.h\"\n"),
+            ("leaf.h", b"int leaf(void);\n"),
+        ]);
+        let database = serde_json::json!([{
+            "directory": root,
+            "file": "main.c",
+            "arguments": ["clang", "-c", "main.c"],
+        }]);
+        std::fs::write(root.join("compile_commands.json"), database.to_string()).unwrap();
+        let linted = lint(&root, &["."], None);
+        assert!(linted.unread().is_empty(), "{:?}", linted.unread());
+        let errors: Vec<(&str, u64)> = linted
+            .errors()
+            .into_iter()
+            .map(|(_, path, line)| (path.as_str(), *line))
+            .collect();
+        assert_eq!(errors, [("kept.h", 1)], "{target}");
+        for (name, line) in [("kept.h", 3), ("part.h", 2)] {
+            let lines = linted.lines("clang-tidy/bugprone-reserved-identifier", name);
+            assert_eq!(lines, [line], "{target} {name}");
+        }
     }
 }

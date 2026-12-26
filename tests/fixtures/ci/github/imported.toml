@@ -1,0 +1,286 @@
+[tasks.npm-ci-web]
+source = ".github/workflows/ci.yml"
+setup = true
+inputs = [
+  "web/**/package.json",
+  "!web/**/node_modules/**",
+  "web/package-lock.json",
+]
+creates = ["web/node_modules/.package-lock.json"]
+env = { CI = "true" }
+run = "cd web && npm ci"
+
+[tasks.ci-lint]
+description = "Lint the web app"
+source = ".github/workflows/ci.yml#lint"
+deps = ["npm-ci-web"]
+cache = true
+env = { CI = "true", ORCHARD_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+echo '== npm run lint -- --max-warnings 0'
+(
+set -o pipefail
+cd web
+npm run lint -- --max-warnings 0
+)
+'''
+
+[tasks.build]
+source = ".github/workflows/ci.yml#build"
+deps = ["npm-ci-web", "ci-lint"]
+outputs = ["web/dist"]
+cache = true
+env = { CI = "true", ORCHARD_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+echo '== npm run build -- --mode production'
+(
+set -o pipefail
+cd web
+npm run build -- --mode production
+)
+'''
+
+[tasks.test-memory]
+description = "Tests on ubuntu-latest"
+source = ".github/workflows/ci.yml#test"
+deps = ["ci-lint", "build"]
+cache = true
+env = { CI = "true", ORCHARD_ENV = "test", STORE = "memory" }
+shell = "bash"
+run = '''
+set -e
+export GITHUB_STEP_SUMMARY=/dev/null
+GITHUB_ENV=$(mktemp)
+export GITHUB_ENV
+trap 'rm -f "$GITHUB_ENV"' EXIT
+echo '== Test'
+(
+set -o pipefail
+export DATA="$RASP_ROOT/data dir"
+echo "ROUND=2" >> "$GITHUB_ENV"
+cargo test
+)
+while IFS= read -r line || [ -n "$line" ]; do
+  case "${line%%=*}" in
+    '') ;;
+    *'<<'*)
+      name=${line%%<<*} mark=${line#*<<} value=
+      while IFS= read -r line && [ "$line" != "$mark" ]; do value="$value$line
+"; done
+      export "$name=${value%?}"
+      ;;
+    *) export "$line" ;;
+  esac
+done < "$GITHUB_ENV"
+: > "$GITHUB_ENV"
+echo '== Second round'
+set +e
+(
+set -e
+set -o pipefail
+test "$ROUND" = 2
+)
+set -e
+echo '== Summary'
+(
+set -o pipefail
+echo "done" >> "$GITHUB_STEP_SUMMARY"
+)
+'''
+
+[tasks.test-disk]
+description = "Tests on ubuntu-latest"
+source = ".github/workflows/ci.yml#test"
+deps = ["ci-lint", "build"]
+cache = true
+env = { CI = "true", ORCHARD_ENV = "test", STORE = "disk" }
+shell = "bash"
+run = '''
+set -e
+export GITHUB_STEP_SUMMARY=/dev/null
+GITHUB_ENV=$(mktemp)
+export GITHUB_ENV
+trap 'rm -f "$GITHUB_ENV"' EXIT
+echo '== Test'
+(
+set -o pipefail
+export DATA="$RASP_ROOT/data dir"
+echo "ROUND=2" >> "$GITHUB_ENV"
+cargo test
+)
+while IFS= read -r line || [ -n "$line" ]; do
+  case "${line%%=*}" in
+    '') ;;
+    *'<<'*)
+      name=${line%%<<*} mark=${line#*<<} value=
+      while IFS= read -r line && [ "$line" != "$mark" ]; do value="$value$line
+"; done
+      export "$name=${value%?}"
+      ;;
+    *) export "$line" ;;
+  esac
+done < "$GITHUB_ENV"
+: > "$GITHUB_ENV"
+echo '== Second round'
+set +e
+(
+set -e
+set -o pipefail
+test "$ROUND" = 2
+)
+set -e
+echo '== Summary'
+(
+set -o pipefail
+echo "done" >> "$GITHUB_STEP_SUMMARY"
+)
+'''
+
+[tasks.test-remote]
+description = "Tests on ubuntu-latest"
+source = ".github/workflows/ci.yml#test"
+deps = ["ci-lint", "build"]
+cache = true
+env = { CI = "true", ORCHARD_ENV = "test", STORE = "remote" }
+shell = "bash"
+run = '''
+set -e
+export GITHUB_STEP_SUMMARY=/dev/null
+GITHUB_ENV=$(mktemp)
+export GITHUB_ENV
+trap 'rm -f "$GITHUB_ENV"' EXIT
+echo '== Test'
+(
+set -o pipefail
+export DATA="$RASP_ROOT/data dir"
+echo "ROUND=2" >> "$GITHUB_ENV"
+cargo test --all-features
+)
+while IFS= read -r line || [ -n "$line" ]; do
+  case "${line%%=*}" in
+    '') ;;
+    *'<<'*)
+      name=${line%%<<*} mark=${line#*<<} value=
+      while IFS= read -r line && [ "$line" != "$mark" ]; do value="$value$line
+"; done
+      export "$name=${value%?}"
+      ;;
+    *) export "$line" ;;
+  esac
+done < "$GITHUB_ENV"
+: > "$GITHUB_ENV"
+echo '== Second round'
+set +e
+(
+set -e
+set -o pipefail
+test "$ROUND" = 2
+)
+set -e
+echo '== Summary'
+(
+set -o pipefail
+echo "done" >> "$GITHUB_STEP_SUMMARY"
+)
+'''
+
+[tasks.scripts]
+source = ".github/workflows/ci.yml#scripts"
+env = { CI = "true", ORCHARD_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+echo '== Check the data'
+(
+"$(command -v python3 || command -v python)" - <<'RASP_STEP'
+import json
+json.load(open("data.json"))
+RASP_STEP
+)
+echo '== git diff --exit-code'
+(
+set -o pipefail
+git diff --exit-code
+)
+'''
+
+[tasks.integration]
+source = ".github/workflows/ci.yml#integration"
+cache = true
+env = { CI = "true", ORCHARD_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+echo '== cargo test --test integration'
+(
+set -o pipefail
+cargo test --test integration
+)
+'''
+
+[tasks.ci-audit]
+source = ".github/workflows/ci.yml#audit"
+env = { CI = "true", ORCHARD_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+echo '== cargo audit'
+(
+set -o pipefail
+cargo audit
+)
+'''
+
+[tasks.mac]
+source = ".github/workflows/ci.yml#mac"
+cache = true
+env = { CI = "true", ORCHARD_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+echo '== xcrun swift test'
+(
+set -o pipefail
+xcrun swift test
+)
+'''
+
+[tasks.nightly]
+source = ".github/workflows/ci.yml#nightly"
+cache = true
+env = { CI = "true", ORCHARD_ENV = "test" }
+shell = "bash"
+run = '''
+set -e
+echo '== cargo test'
+(
+set -o pipefail
+cargo test
+)
+'''
+
+[tasks.shared-smoke]
+source = ".github/workflows/ci.yml#shared-smoke"
+cache = true
+env = { CI = "true" }
+shell = "bash"
+run = "./scripts/smoke.sh fast --retries 1"
+
+[pipelines.ci]
+description = "What the hosted CI runs, on this machine"
+fail_fast = false
+tasks = [
+  "ci-lint",
+  "build",
+  "test-memory",
+  "test-disk",
+  "test-remote",
+  "scripts",
+  "ci-audit",
+  "shared-smoke",
+]
+parallel = 1

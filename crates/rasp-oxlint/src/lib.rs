@@ -9,8 +9,6 @@ mod lint;
 pub mod lsp;
 mod mode;
 mod output_formatter;
-#[doc(hidden)]
-pub use output_formatter::format_json;
 mod result;
 mod utils;
 mod walk;

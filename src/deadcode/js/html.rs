@@ -1,5 +1,9 @@
 use std::path::Path;
+use std::sync::LazyLock;
 
+use regex::Regex;
+
+use super::blocks::{self, Syntax};
 use super::parse;
 
 fn attribute<'t>(tag: &'t str, name: &str) -> Option<&'t str> {
@@ -77,23 +81,36 @@ fn without_comments(source: &str) -> String {
 pub(crate) struct Page {
     pub(crate) scripts: Vec<String>,
     pub(crate) globs: Vec<Vec<String>>,
+    pub(crate) code: Vec<String>,
+    pub(crate) broken: Option<String>,
+}
+
+fn named_files(code: &str) -> Vec<String> {
+    static NAMED: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r#"\b(?:from|import)\s*\(?\s*["']([^"'\n]+)["']"#).ok());
+    NAMED.as_ref().map_or_default(|named| {
+        named
+            .captures_iter(code)
+            .filter_map(|found| Some(found.get(1)?.as_str().to_owned()))
+            .collect()
+    })
 }
 
 pub(crate) fn page(path: &Path, source: &str) -> Page {
     let source = without_comments(source);
-    let lower = source.to_ascii_lowercase();
     let mut page = Page::default();
-    for block in parse::script_blocks(&source) {
-        let tag = lower
-            .get(..block.0)
-            .and_then(|head| head.rfind("<script"))
-            .and_then(|at| source.get(at + "<script".len()..block.0))
-            .unwrap_or("");
+    for script in blocks::scripts(&source, 0, Syntax::Page) {
+        let tag = source.get(script.tag.0..script.tag.1).unwrap_or("");
         if let Some(src) = attribute(tag, "src") {
             page.scripts.push(src.to_owned());
         } else if attribute(tag, "type") == Some("module") {
-            let body = source.get(block.0..block.1).unwrap_or("");
+            let body = source.get(script.body.0..script.body.1).unwrap_or("");
             let module = parse::parse(path, body, false);
+            if module.broken.is_some() {
+                page.scripts.extend(named_files(body));
+                page.broken = module.broken;
+            }
+            page.code.push(body.to_owned());
             page.scripts
                 .extend(module.imports.into_iter().map(|import| import.specifier));
             page.globs

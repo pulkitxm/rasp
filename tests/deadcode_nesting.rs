@@ -194,3 +194,26 @@ fn python_nested_three_thousand_levels_deep_is_analyzed() {
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("unused import 'os'"), "{text}");
 }
+
+#[test]
+fn a_deep_block_that_may_be_a_script_is_named() {
+    let deep = format!("export default {}1;", "!".repeat(DEPTH * 5));
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            ("package.json", "{\"name\":\"a\",\"main\":\"index.js\"}\n"),
+            ("index.js", "import \"./a.vue\";\n"),
+            (
+                "a.vue",
+                &format!("<script type=\"weird\">\n{deep}\n</script>\n"),
+            ),
+        ],
+    );
+    let (code, text) = deadcode(dir.path(), &[]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("a.vue is nested more than 20000 levels deep"),
+        "{text}"
+    );
+}

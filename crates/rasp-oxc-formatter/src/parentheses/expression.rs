@@ -2,6 +2,7 @@ use std::ptr;
 
 use oxc_ast::ast::*;
 use oxc_span::{GetSpan, Span};
+use oxc_syntax::identifier::is_identifier_part;
 
 use crate::{
     ast_nodes::{AstNode, AstNodes},
@@ -11,7 +12,10 @@ use crate::{
         BinaryLikeOperator, host_pipe, object_prints_double_brace, should_flatten,
         unary_argument_takes_comment_parens,
     },
-    utils::{expression::ExpressionLeftSide, typecast::is_cast_target},
+    utils::{
+        expression::ExpressionLeftSide, type_arguments::opens_type_arguments,
+        typecast::is_cast_target,
+    },
 };
 
 use super::NeedsParentheses;
@@ -496,6 +500,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, BinaryExpression<'_>> {
             return host_pipe::needs_parens(self, f);
         }
         binary_like_needs_parens(self.span, self.operator.into(), parent, f)
+            || opens_type_arguments(self, f)
     }
 }
 
@@ -1235,6 +1240,118 @@ fn is_first_in_statement(
     }
 }
 
+/// Like [NeedsParentheses::needs_parentheses], for an expression that prints as the source has it.
+/// Its first node can't bring the parentheses it needs where it starts a statement or an arrow body
+/// (`() => ({}) / c`), so the whole expression takes them.
+pub fn suppressed_expression_needs_parentheses<'a, T: GetSpan>(
+    node: &AstNode<'_, 'a, T>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool
+where
+    for<'b> AstNode<'b, 'a, T>: NeedsParentheses<'a>,
+{
+    node.needs_parentheses(f) || suppressed_text_starts_other_syntax(node.span(), node.parent(), f)
+}
+
+fn suppressed_text_starts_other_syntax(
+    span: Span,
+    parent: &AstNodes<'_, '_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let Some(start) = StatementStart::of(f.source_text().text_for(&span)) else {
+        return false;
+    };
+    let Some(LeftmostContainer { node, child_span, is_parenthesized: false }) =
+        leftmost_container(span, parent, f)
+    else {
+        return false;
+    };
+    match node {
+        node if starts_statement(node, f) => start != StatementStart::Let,
+        AstNodes::ArrowFunctionExpression(_) => start == StatementStart::Brace,
+        AstNodes::ExportDefaultDeclaration(export) => {
+            // A declaration is no expression, parentheses would take its name out of the scope
+            start == StatementStart::Declaration
+                && export.declaration.as_expression().is_some_and(|expression| {
+                    !crate::print::export_default_needs_wrapping_parens(expression)
+                })
+        }
+        AstNodes::ForStatement(statement) => {
+            starts_with_let(start)
+                && statement.init.as_ref().is_some_and(|init| init.span() == child_span)
+        }
+        AstNodes::ForOfStatement(statement) => {
+            starts_with_let(start) && statement.left.span() == child_span
+        }
+        AstNodes::ForInStatement(statement) => {
+            starts_with_let(start) && statement.left.span() == child_span
+        }
+        _ => false,
+    }
+}
+
+fn starts_with_let(start: StatementStart) -> bool {
+    matches!(start, StatementStart::LetDeclaration | StatementStart::Let)
+}
+
+fn skip_comments(text: &str) -> &str {
+    let is_space = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let mut rest = text.trim_start_matches(is_space);
+    loop {
+        let end = if rest.starts_with("//") {
+            rest.find(['\n', '\r', '\u{2028}', '\u{2029}'])
+        } else if let Some(inside) = rest.strip_prefix("/*") {
+            inside.find("*/").map(|end| end + 4)
+        } else {
+            return rest;
+        };
+        rest = end.map_or("", |end| rest[end..].trim_start_matches(is_space));
+    }
+}
+
+fn split_first_word(text: &str) -> (&str, &str) {
+    let end = text.find(|c: char| !is_identifier_part(c) && c != '\\').unwrap_or(text.len());
+    text.split_at(end)
+}
+
+/// What the text of an expression reads as where it starts a statement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StatementStart {
+    Brace,
+    /// Also behind `export default`
+    Declaration,
+    /// `let [a]`, also in the head of a `for`
+    LetDeclaration,
+    /// `let.a`, which the head of a `for`-`of` can't start with.
+    /// TypeScript reads a declaration there in the heads of the other loops, too.
+    Let,
+    /// `type as X`
+    TypeDeclaration,
+}
+
+impl StatementStart {
+    fn of(text: &str) -> Option<Self> {
+        if text.starts_with('{') {
+            return Some(Self::Brace);
+        }
+        let (word, rest) = split_first_word(text);
+        let rest = skip_comments(rest);
+        let (next_word, _) = split_first_word(rest);
+        let casts = matches!(next_word, "as" | "satisfies");
+        match word {
+            "" if rest.starts_with('@') => Some(Self::Declaration),
+            "function" | "class" => Some(Self::Declaration),
+            "async" if next_word == "function" => Some(Self::Declaration),
+            "interface" if casts => Some(Self::Declaration),
+            "let" if casts || rest.starts_with('[') => Some(Self::LetDeclaration),
+            "let" => Some(Self::Let),
+            "using" if casts => Some(Self::LetDeclaration),
+            "type" | "module" | "namespace" if casts => Some(Self::TypeDeclaration),
+            _ => None,
+        }
+    }
+}
+
 /// `node` is a statement an expression it holds starts: an expression statement,
 /// or an embedded expression's root the host reads as statements ([`crate::ExpressionRoot::reads_as_statements`]).
 fn starts_statement(node: &AstNodes<'_, '_>, f: &JsFormatter<'_, '_>) -> bool {
@@ -1341,8 +1458,16 @@ fn jsx_element_or_fragment_needs_paren(span: Span, parent: &AstNodes<'_, '_>) ->
 
     match parent {
         AstNodes::BinaryExpression(binary) => {
-            let is_left = binary.left.span() == span;
-            binary.operator == BinaryOperator::LessThan && is_left
+            let mut binary = *binary;
+            let mut operand = span;
+            while binary.left.span() != operand {
+                let AstNodes::BinaryExpression(parent) = binary.parent() else {
+                    return false;
+                };
+                operand = binary.span;
+                binary = parent;
+            }
+            binary.operator == BinaryOperator::LessThan
         }
         AstNodes::CallExpression(_) | AstNodes::NewExpression(_) => {
             parent.is_call_like_callee_span(span)

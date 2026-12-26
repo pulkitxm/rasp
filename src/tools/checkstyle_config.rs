@@ -36,6 +36,15 @@ impl Prepared {
             _dir: None,
         }
     }
+
+    pub(super) fn with_config(&self, config: String) -> Self {
+        Self {
+            config,
+            source: self.source.clone(),
+            properties: self.properties.clone(),
+            _dir: None,
+        }
+    }
 }
 
 pub(crate) fn declared(root: &Path) -> Option<Declared> {

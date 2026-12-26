@@ -71,6 +71,12 @@ impl UnwrappedLineParser<'_, '_> {
         usize::try_from(self.pp_branch_level).ok()
     }
 
+    fn note_branch_place(&mut self) {
+        if let Some(places) = &mut self.branch_places {
+            places.note(&self.pp_chain_branch_index);
+        }
+    }
+
     pub(super) fn conditional_compilation_start(&mut self, unreachable: bool) {
         self.pp_branch_level += 1;
         let level = self.branch_index().unwrap_or(0);
@@ -80,6 +86,7 @@ impl UnwrappedLineParser<'_, '_> {
         }
         self.pp_chain_branch_index
             .push(if unreachable { -1 } else { 0 });
+        self.note_branch_place();
         let skip = self
             .pp_level_branch_index
             .get(level)
@@ -92,6 +99,7 @@ impl UnwrappedLineParser<'_, '_> {
         if let Some(top) = self.pp_chain_branch_index.last_mut() {
             *top += 1;
         }
+        self.note_branch_place();
         let index = self
             .branch_index()
             .and_then(|level| self.pp_level_branch_index.get(level));

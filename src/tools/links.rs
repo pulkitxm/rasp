@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::time::SystemTime;
 
 use anyhow::{Result, bail};
 use regex::Regex;
@@ -279,6 +280,8 @@ pub(crate) fn lychee_args(options: &LinksLint, online: bool) -> Vec<String> {
     args
 }
 
+type Target = (PathBuf, bool, Option<bool>);
+
 pub(crate) fn lint(
     root: &Path,
     files: &[PathBuf],
@@ -297,7 +300,8 @@ pub(crate) fn lint(
         .collect();
     let mut found = Vec::new();
     let mut headings = HashMap::new();
-    let mut targets: BTreeMap<String, BTreeSet<(PathBuf, bool)>> = BTreeMap::new();
+    let started = SystemTime::now();
+    let mut targets: BTreeMap<String, BTreeSet<Target>> = BTreeMap::new();
     let reports = tempfile::tempdir()?;
     let written = reports.path().join("report.json");
     base.push(format!("--output={}", written.display()));
@@ -323,14 +327,21 @@ pub(crate) fn lint(
             bail!("lychee failed: {}", super::reason(&output));
         };
         std::fs::remove_file(&written)?;
-        for (input, entries) in report.success_map.iter().chain(&report.error_map) {
+        let good = report.success_map.iter().map(|page| (page, true));
+        let bad = report.error_map.iter().map(|page| (page, false));
+        for ((input, entries), is_good) in good.chain(bad) {
             let checked = targets
                 .entry(crate::engine::relative(root, &root.join(input)))
                 .or_default();
             checked.extend(entries.iter().filter_map(|entry| {
                 let url = url::Url::parse(&entry.url).ok()?;
                 let path = url.to_file_path().ok()?;
-                Some((path, url.fragment().is_some()))
+                let is_there = match rule(&entry.status.text) {
+                    "links/missing-file" => Some(false),
+                    "links/missing-fragment" => Some(true),
+                    _ => is_good.then_some(true),
+                };
+                Some((path, url.fragment().is_some(), is_there))
             }));
         }
         for (input, entries) in report.error_map.into_iter().chain(report.timeout_map) {
@@ -361,12 +372,13 @@ pub(crate) fn lint(
                         entry.status.text.trim_end_matches('.'),
                         target(root, &entry.url)
                     ),
+                    has_fix: false,
                     fixes: Vec::new(),
                 });
             }
         }
     }
-    let mut seen: HashMap<(PathBuf, bool), Dependency> = HashMap::new();
+    let mut seen: HashMap<Target, Dependency> = HashMap::new();
     let deps = targets
         .into_iter()
         .map(|(input, checked)| {
@@ -374,8 +386,8 @@ pub(crate) fn lint(
                 .into_iter()
                 .map(|target| {
                     seen.entry(target)
-                        .or_insert_with_key(|(path, content)| {
-                            Dependency::observe(path.clone(), *content)
+                        .or_insert_with_key(|(path, content, is_there)| {
+                            Dependency::linted(path.clone(), *content, *is_there, started)
                         })
                         .clone()
                 })

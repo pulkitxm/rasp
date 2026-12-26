@@ -37,6 +37,13 @@ impl Invocation {
         &self.paths
     }
 
+    pub(crate) fn inside(mut self, root: &Path) -> Self {
+        for path in &mut self.paths {
+            *path = crate::canonical::inside(root, std::mem::take(path));
+        }
+        self
+    }
+
     pub(crate) const fn standalone(&self) -> bool {
         false
     }
@@ -52,13 +59,6 @@ impl Invocation {
 
     pub(crate) fn replace_paths(&mut self, paths: Vec<PathBuf>) {
         self.paths = paths;
-    }
-
-    pub(crate) fn inside(mut self, root: &Path) -> Self {
-        for path in &mut self.paths {
-            *path = crate::canonical::inside(root, std::mem::take(path));
-        }
-        self
     }
 
     #[expect(
@@ -85,9 +85,15 @@ pub(crate) const fn flag_takes_value(_: &str) -> Option<bool> {
     None
 }
 
+pub(crate) const fn is_name(_: &str) -> bool {
+    false
+}
+
 pub(crate) fn is_lintable(_: &Path) -> bool {
     false
 }
+
+pub(crate) const fn register_barrier_before_threads() {}
 
 pub(crate) fn run(_: Invocation) -> Result<Finished> {
     Ok(Finished::Linted(0))

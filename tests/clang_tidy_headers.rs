@@ -566,3 +566,26 @@ fn a_header_of_objective_c_and_cpp_is_read_in_the_language_that_shows_the_most()
         .collect();
     assert_eq!(missing, [("a.h", 1), ("b.h", 1), ("c.h", 1), ("d.h", 2)]);
 }
+
+#[test]
+fn a_header_is_not_read_in_a_language_that_clang_gives_up_on() {
+    let library: Vec<_> = (0..30)
+        .map(|part| format!("namespace n{part} {{ class C {{ int a; }}; }}\n"))
+        .collect();
+    let library = format!("#pragma once\n{}", library.concat());
+    let header = "#import <vector>\n#import <Own/Missing.h>\n@class B;\n";
+    let (_dir, root) = project(&[("own.h", header.as_bytes())]);
+    let (_library, folder) = project(&[("vector", library.as_bytes())]);
+    let config = format!(
+        "Checks: 'bugprone-*'\nExtraArgs: ['--target=x86_64-pc-windows-msvc', '-isystem{}']\n",
+        folder.to_string_lossy().replace('\\', "/")
+    );
+    std::fs::write(root.join(".clang-tidy"), config).unwrap();
+    let linted = lint(&root, &["."], None);
+    let missing: Vec<_> = linted
+        .errors()
+        .into_iter()
+        .map(|(_, path, line)| (path.as_str(), *line))
+        .collect();
+    assert_eq!(missing, [("own.h", 2)]);
+}

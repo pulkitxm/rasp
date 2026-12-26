@@ -132,7 +132,11 @@ fn a_script_with_such_a_name_is_reported_and_the_others_are_linted() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stdout.contains("plain.sh:2:6"), "{stdout}{stderr}");
-        assert!(stderr.contains("skipped n\u{fffd}.sh"), "{stdout}{stderr}");
+        assert!(
+            stderr.contains("cannot check n\u{fffd}.sh"),
+            "{stdout}{stderr}"
+        );
+        assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
     }
 }
 
@@ -234,6 +238,7 @@ fn a_kotlin_file_with_such_a_name_is_reported_by_fmt() {
         stderr.contains("ktlint cannot be given a path that is not valid UTF-8"),
         "{stderr}"
     );
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert_eq!(std::fs::read(&file).unwrap(), b"fun  a() = 1\n");
 }
 

@@ -8,6 +8,11 @@ use oxc_diagnostics::{JSONReportHandler, LabeledSpan, NamedSource, OxcDiagnostic
 use oxc_span::Span;
 use serde_json::Value;
 
+#[expect(clippy::redundant_pub_crate, reason = "the module is a file of oxlint")]
+mod json_report {
+    include!("../crates/rasp-oxlint/src/output_formatter/json_report.rs");
+}
+
 const PIECES: [&str; 14] = [
     "a",
     "b",
@@ -74,10 +79,10 @@ fn report(error: &oxc_diagnostics::Error) -> String {
     report
 }
 
-fn assert_like_the_handler(mut errors: Vec<oxc_diagnostics::Error>, shown: &str) {
+fn assert_like_the_handler(errors: &[oxc_diagnostics::Error], shown: &str) {
     let expected: Vec<_> = errors.iter().map(report).collect();
     assert_eq!(
-        oxlint::format_json(&mut errors),
+        json_report::array(errors),
         format!("[{}]", expected.join(",\n")),
         "{shown}"
     );
@@ -93,7 +98,7 @@ fn every_span_of_a_short_source_is_placed_like_the_report_handler() {
             let error = OxcDiagnostic::warn("message")
                 .with_labels([span.label("a \"b\"\u{1}\n"), Span::new(0, 1).into()])
                 .with_source_code(NamedSource::new("file://test.ts", source));
-            assert_like_the_handler(vec![error], &format!("{start}..{end}"));
+            assert_like_the_handler(&[error], &format!("{start}..{end}"));
         }
     }
 }
@@ -124,7 +129,7 @@ fn many_reports_over_shared_sources_are_placed_like_the_report_handler() {
             })
             .collect();
         checked += errors.len();
-        assert_like_the_handler(errors, &format!("input {input}: {texts:?}"));
+        assert_like_the_handler(&errors, &format!("input {input}: {texts:?}"));
     }
     assert!(checked > INPUTS);
 }

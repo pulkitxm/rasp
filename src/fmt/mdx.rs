@@ -590,7 +590,10 @@ fn tabs_in_templates(code: &str) -> Vec<usize> {
                 len = rest.find('\n').unwrap_or(rest.len());
             }
             (Some(Nested::Code(_)), '/') if rest.starts_with("/*") => {
-                len = rest.find("*/").map_or(rest.len(), |end| end + 2);
+                len = rest
+                    .get(2..)
+                    .and_then(|inside| inside.find("*/"))
+                    .map_or(rest.len(), |end| end + 4);
             }
             (Some(Nested::Code(_)), quote @ ('"' | '\'')) => len = string_len(rest, quote),
             _ => {}
@@ -1073,6 +1076,7 @@ mod tests {
             ("{`a ${{\n\tb: {}\n\t}.b}\n\t`}", vec![1]),
             ("{\n\t\"it`s\" + // a ` b\n\t/* ` */ `\\`\n\t`}", vec![1]),
             ("<B\n\ta='it`s'\n\tb\n/>", vec![]),
+            ("{/*/`*/\n\ta}", vec![]),
         ] {
             assert_eq!(tabs_in_templates(code), tabs, "{code:?}");
         }

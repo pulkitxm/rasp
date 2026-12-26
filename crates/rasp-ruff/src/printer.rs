@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 use std::hash::Hash;
-use std::io::Write;
+use std::io::{IsTerminal as _, Write};
 
 use anyhow::Result;
 use bitflags::bitflags;
@@ -440,6 +440,12 @@ impl Printer {
     }
 
     pub(crate) fn clear_screen() -> Result<()> {
+        if cfg!(windows) && !std::io::stdout().is_terminal() {
+            if colored::control::SHOULD_COLORIZE.should_colorize() {
+                clearscreen::ClearScreen::XtermClear.clear()?;
+            }
+            return Ok(());
+        }
         #[cfg(not(target_family = "wasm"))]
         clearscreen::clear()?;
         Ok(())

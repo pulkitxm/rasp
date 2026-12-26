@@ -37,6 +37,12 @@ use crate::{
 
 use super::{LintServiceOptions, switches::too_many_cases};
 
+static ON_UNREAD_FILE: OnceLock<fn(&Path, &str)> = OnceLock::new();
+
+pub fn on_unread_file(hook: fn(&Path, &str)) {
+    _ = ON_UNREAD_FILE.set(hook);
+}
+
 type ModulesByPath =
     papaya::HashMap<Arc<OsStr>, SmallVec<[Arc<ModuleRecord>; 1]>, BuildHasherDefault<FxHasher>>;
 
@@ -432,6 +438,20 @@ pub trait RuntimeFileSystem {
     /// # Errors
     /// When the program does not have write permission for the file system
     fn write_file(&self, path: &Path, read: &str, content: &str) -> Result<(), std::io::Error>;
+
+    /// Write a file, or return `false` and leave it alone when it has more than one hard link.
+    /// Such a file changes in place, so it must wait until no thread reads one of its names.
+    ///
+    /// # Errors
+    /// When the program does not have write permission for the file system
+    fn write_unless_linked(
+        &self,
+        path: &Path,
+        read: &str,
+        content: &str,
+    ) -> Result<bool, std::io::Error> {
+        self.write_file(path, read, content).map(|()| true)
+    }
 }
 
 pub type SeeMessages = fn(&[Message]);
@@ -452,6 +472,27 @@ pub fn messages_are_seen() -> bool {
 
 pub struct OsFileSystem;
 
+pub fn may_fix(path: &Path, source_text: &str, messages: &mut [Message]) -> bool {
+    let mut fixable = messages.iter_mut().filter(|message| !message.fixes.is_empty()).peekable();
+    if fixable.peek().is_none() {
+        return false;
+    }
+    let Some(reason) = rasp_write::why_kept(&rasp_write::Attempt {
+        path,
+        before: source_text,
+        after: None,
+        change: rasp_write::Change::Content,
+        is_real: !messages_are_seen(),
+    }) else {
+        return true;
+    };
+    for message in fixable {
+        message.fixes = PossibleFixes::None;
+        message.error.message = format!("{} ({reason})", message.error.message).into();
+    }
+    false
+}
+
 impl RuntimeFileSystem for OsFileSystem {
     /// Read the file at `path` from disk into `allocator`, as a [`Source`].
     fn read_source<'a>(
@@ -463,12 +504,28 @@ impl RuntimeFileSystem for OsFileSystem {
         if let Some(held) = rasp_write::held(path) {
             return Source::read_from_reader(held.as_slice(), source_type, allocator);
         }
-        Source::read_from_file_with_source_type(path, source_type, allocator)
+        rasp_write::once_a_file_is_free(|| {
+            Source::read_from_file_with_source_type(path, source_type, allocator)
+        })
     }
 
     fn write_file(&self, path: &Path, read: &str, content: &str) -> Result<(), std::io::Error> {
         rasp_write::update(path, read, content)
     }
+
+    fn write_unless_linked(
+        &self,
+        path: &Path,
+        read: &str,
+        content: &str,
+    ) -> Result<bool, std::io::Error> {
+        rasp_write::update_unless_linked(path, read, content)
+    }
+}
+
+pub fn not_written(path: &Path, error: &std::io::Error) -> Error {
+    OxcDiagnostic::error(format!("Failed to write file {} with error \"{error}\"", path.display()))
+        .into()
 }
 
 impl Runtime {
@@ -632,6 +689,9 @@ impl Runtime {
 
     /// Create the diagnostic for a file which cannot be opened, with `reason` for the failure.
     fn open_file_error(path: &Path, reason: impl Display) -> Error {
+        if let Some(hook) = ON_UNREAD_FILE.get() {
+            hook(path, &reason.to_string());
+        }
         OxcDiagnostic::error(format!(
             "Failed to open file {} with error \"{reason}\"",
             path.display()
@@ -949,6 +1009,18 @@ impl Runtime {
     ) {
         self.modules_by_path.pin().reserve(paths.len());
         let paths_set: IndexSet<Arc<OsStr>, FxBuildHasher> = paths.into_iter().collect();
+        let linked = &std::sync::Mutex::new(Vec::new());
+        let report = &|path: &Path, source_text: &str, mut messages: Vec<Message>| {
+            if !diff_manager.skip() {
+                messages = diff_manager.collect_file(path, &self.cwd, messages);
+            }
+            if !messages.is_empty() {
+                let errors = messages.into_iter().map(Into::into).collect();
+                let diagnostics =
+                    DiagnosticService::wrap_diagnostics(&self.cwd, path, source_text, errors);
+                tx_error.send(diagnostics).unwrap();
+            }
+        };
 
         self.with_module_scope(|scope| {
             self.resolve_modules(
@@ -1025,9 +1097,14 @@ impl Runtime {
                             me.directives_store.insert(path.to_path_buf(), disable_directives);
                         }
 
+                        let mut unfixed = Vec::new();
                         if let Some(see) = SEE_MESSAGES.get() {
+                            let _ = may_fix(path, dep.source_text, &mut messages);
                             see(&messages);
-                        } else if me.linter.options().fix.is_some() {
+                        } else if me.linter.options().fix.is_some()
+                            && may_fix(path, dep.source_text, &mut messages)
+                        {
+                            unfixed.clone_from(&messages);
                             let fix_result = Fixer::new(
                                 dep.source_text,
                                 messages,
@@ -1048,41 +1125,50 @@ impl Runtime {
                             messages = fix_result.messages;
                         }
 
-                        if !diff_manager.skip() {
-                            messages = diff_manager.collect_file(path, &self.cwd, messages);
-                        }
-
-                        if !messages.is_empty() {
-                            let errors = messages.into_iter().map(Into::into).collect();
-                            let diagnostics = DiagnosticService::wrap_diagnostics(
-                                &me.cwd,
-                                path,
-                                dep.source_text,
-                                errors,
-                            );
-                            tx_error.send(diagnostics).unwrap();
-                        }
-
                         // If the new source text is owned, that means it was modified,
                         // so we write the new source text to the file.
-                        if let Cow::Owned(new_source_text) = &new_source_text
-                            && let Err(error) =
-                                file_system.write_file(path, dep.source_text, new_source_text)
-                        {
-                            tx_error
-                                .send(vec![
-                                    OxcDiagnostic::error(format!(
-                                        "Failed to write file {} with error \"{error}\"",
-                                        path.display()
-                                    ))
-                                    .into(),
-                                ])
-                                .unwrap();
+                        if let Cow::Owned(new_source_text) = &new_source_text {
+                            match file_system.write_unless_linked(
+                                path,
+                                dep.source_text,
+                                new_source_text,
+                            ) {
+                                Ok(true) => {}
+                                Ok(false) => {
+                                    let fix = rasp_write::Fix::new(
+                                        path,
+                                        dep.source_text,
+                                        new_source_text.as_str(),
+                                    );
+                                    linked.lock().unwrap().push((fix, (unfixed, messages)));
+                                    return;
+                                }
+                                Err(error) => {
+                                    messages = unfixed;
+                                    tx_error.send(vec![not_written(path, &error)]).unwrap();
+                                }
+                            }
                         }
+                        report(path, dep.source_text, messages);
                     });
                 },
             );
         });
+
+        let linked = std::mem::take(&mut *linked.lock().unwrap());
+        let (fixes, held): (Vec<_>, Vec<_>) = linked.into_iter().unzip();
+        let checked = paths_set.iter().map(|path| Path::new(path.as_ref()));
+        let written = rasp_write::update_linked(&fixes, checked);
+        for ((fix, (unfixed, left)), written) in fixes.iter().zip(held).zip(written) {
+            let messages = match written {
+                Ok(()) => left,
+                Err(error) => {
+                    tx_error.send(vec![not_written(&fix.path, &error)]).unwrap();
+                    unfixed
+                }
+            };
+            report(&fix.path, &String::from_utf8_lossy(&fix.read), messages);
+        }
     }
 
     // language_server: the language server needs line and character position

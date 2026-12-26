@@ -11,7 +11,7 @@ use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::ExitStatus;
 use ruff::args::Args;
-pub(crate) use ruff::{Reach, repeatable_warnings};
+pub(crate) use ruff::{Listing, Reach, expect_files, repeatable_warnings, walkers};
 
 pub(crate) use crate::ruff_excludes::Unreadable;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
@@ -72,6 +72,7 @@ pub(crate) struct Invocation {
     pub(crate) standalone: bool,
     pub(crate) only_shows: bool,
     pub(crate) one_config: bool,
+    listing: Option<Arc<dyn Listing>>,
 }
 
 static MAPPED_EXTENSIONS: OnceLock<Vec<String>> = OnceLock::new();
@@ -85,6 +86,18 @@ pub(crate) fn is_python(path: &Path) -> bool {
                     .get()
                     .is_some_and(|mapped| mapped.iter().any(|known| known == ext))
         })
+}
+
+pub(crate) fn warm_up(root: &Path) {
+    let mut configs = [".ruff.toml", "ruff.toml", "pyproject.toml"].iter();
+    if configs.any(|name| root.join(name).is_file()) {
+        drop(std::thread::Builder::new().spawn(compile_shared_patterns));
+    }
+}
+
+fn compile_shared_patterns() {
+    drop(ignore::gitignore::gitconfig_excludes_path());
+    ruff::warm_up();
 }
 
 pub(crate) fn is_named(path: &Path, mode: Mode) -> bool {
@@ -183,11 +196,26 @@ pub(crate) fn may_list_ignored(cwd: &Path, config: &Config, user_args: &[OsStrin
                 [".ruff.toml", "ruff.toml", "pyproject.toml"].map(|name| dir.join(name))
             })
             .chain(find_user_settings_toml())
-            .filter_map(|file| std::fs::read_to_string(file).ok())
-            .any(|text| text.contains("respect-gitignore") || extends(&text))
+            .filter_map(|file| Some((std::fs::read_to_string(&file).ok()?, file)))
+            .any(|(text, file)| {
+                text.contains("respect-gitignore") || (names_extend(&text) && extends(&file, &text))
+            })
 }
 
-fn extends(text: &str) -> bool {
+fn extends(file: &Path, text: &str) -> bool {
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return true;
+    };
+    if file.file_name().is_none_or(|name| name != "pyproject.toml") {
+        return table.contains_key("extend");
+    }
+    table
+        .get("tool")
+        .and_then(|tool| tool.get("ruff")?.get("extend"))
+        .is_some()
+}
+
+fn names_extend(text: &str) -> bool {
     text.match_indices("extend").any(|(at, word)| {
         let before = text.get(..at).and_then(|text| text.chars().next_back());
         let after = text
@@ -219,8 +247,11 @@ pub(crate) fn cache_dir(config: &Config, root: &Path) -> Option<String> {
     {
         return None;
     }
-    let dir = crate::cache::ruff_cache(root)?.to_str()?.to_owned();
-    Some(toml::Table::from_iter([("cache-dir".to_owned(), toml::Value::String(dir))]).to_string())
+    let dir = crate::cache::ruff_cache(root);
+    Some(dir.as_deref().and_then(Path::to_str).map_or_else(
+        || NO_CACHE.to_owned(),
+        |dir| toml::Table::from_iter([("cache-dir".to_owned(), dir.into())]).to_string(),
+    ))
 }
 
 pub(crate) fn overrides(
@@ -304,13 +335,15 @@ fn ruff_sections(python: &toml::Table) -> toml::Table {
     table
 }
 
+const NO_CACHE: &str = "no-cache";
+
 fn matches(
     mode: Mode,
     user_args: &[OsString],
     overrides: &[String],
 ) -> Result<clap::ArgMatches, clap::Error> {
     let mut command_line: Vec<OsString> = vec!["rasp".into(), mode.subcommand().into()];
-    for value in overrides {
+    for value in overrides.iter().filter(|value| *value != NO_CACHE) {
         command_line.push("--config".into());
         command_line.push(value.into());
     }
@@ -325,28 +358,31 @@ static CHECK_COMMAND: std::sync::LazyLock<clap::Command> =
 
 pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
     let check = CHECK_COMMAND.find_subcommand("check")?;
-    let short = flag
-        .strip_prefix('-')
-        .filter(|rest| !rest.starts_with('-'))
-        .and_then(|rest| {
-            let mut chars = rest.chars();
-            chars.next().filter(|_| chars.next().is_none())
+    let takes_value = |is_flag: &dyn Fn(&clap::Arg) -> bool| {
+        check
+            .get_arguments()
+            .chain(CHECK_COMMAND.get_arguments())
+            .find(|arg| is_flag(arg))
+            .map(|arg| arg.get_action().takes_values() && !arg.is_require_equals_set())
+    };
+    if let Some(long) = flag.strip_prefix("--") {
+        return takes_value(&|arg| {
+            arg.get_long() == Some(long)
+                || arg
+                    .get_all_aliases()
+                    .is_some_and(|aliases| aliases.contains(&long))
         });
-    let long = flag.strip_prefix("--");
-    check
-        .get_arguments()
-        .chain(CHECK_COMMAND.get_arguments())
-        .find(|arg| match (long, short) {
-            (Some(long), _) => {
-                arg.get_long() == Some(long)
-                    || arg
-                        .get_all_aliases()
-                        .is_some_and(|aliases| aliases.contains(&long))
-            }
-            (None, Some(short)) => arg.get_short() == Some(short),
-            (None, None) => false,
-        })
-        .map(|arg| arg.get_action().takes_values())
+    }
+    let mut flags = flag.strip_prefix('-')?.chars();
+    let mut found = None;
+    while let Some(flag) = flags.next() {
+        let is_open = takes_value(&|arg| arg.get_short() == Some(flag))?;
+        if is_open {
+            return Some(flags.as_str().is_empty());
+        }
+        found = Some(false);
+    }
+    found
 }
 
 fn command(mode: Mode) -> clap::Command {
@@ -838,10 +874,11 @@ pub(crate) fn is_left_out(
     mode: Mode,
     base: &Path,
     file: &Path,
+    config: &Config,
     is_ignored: impl FnOnce() -> bool,
 ) -> bool {
     let left_out = || -> Result<bool> {
-        let project = project(&[file.into()], &[])?;
+        let project = project(&[file.into()], &settings(config))?;
         let found = project.find()?;
         let formats = mode == Mode::Format;
         Ok(found.leaves_out(base, file, formats, is_ignored))
@@ -904,7 +941,7 @@ impl Session {
 
     pub(crate) fn find(&self) -> Result<PythonFiles<'_>> {
         Ok(PythonFiles {
-            files: self.project.find()?,
+            files: crate::fmt::on_large_stacks(|| self.project.find())??,
         })
     }
 }
@@ -978,6 +1015,8 @@ pub(crate) fn parse(
     let mut args = Args::from_arg_matches(&matches)?;
     if crate::cache::disabled() {
         args.leave_cache();
+    } else if overrides.iter().any(|value| value == NO_CACHE) {
+        args.leave_unnamed_cache();
     }
     let sub = matches
         .subcommand_matches(mode.subcommand())
@@ -1032,6 +1071,7 @@ pub(crate) fn parse(
         standalone,
         only_shows: mode == Mode::Check && (flag("show_files") || flag("show_settings")),
         one_config,
+        listing: None,
     })
 }
 
@@ -1102,7 +1142,18 @@ fn selection_args(sub: &clap::ArgMatches, files: &[PathBuf]) -> Vec<OsString> {
 
 impl Invocation {
     pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
-        parse(self.mode, user_args, &self.overrides)
+        let mut invocation = parse(self.mode, user_args, &self.overrides)?;
+        invocation.use_listing(self.listing.clone());
+        Ok(invocation)
+    }
+
+    pub(crate) fn use_listing(&mut self, listing: Option<Arc<dyn Listing>>) {
+        self.listing = listing.filter(|_| !self.standalone);
+        self.args.use_listing(self.listing.clone());
+    }
+
+    pub(crate) fn may_write(&self) -> bool {
+        ruff::set_up(&self.args).is_err() || self.args.may_write()
     }
 
     fn relays(&self) -> bool {
@@ -1112,7 +1163,7 @@ impl Invocation {
 
 pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     if invocation.relays() {
-        return relay(invocation.mode, &invocation.user_args);
+        return relay(&invocation, &invocation.user_args);
     }
     run_here(invocation)
 }
@@ -1123,6 +1174,27 @@ pub(crate) fn places_read() -> [Vec<PathBuf>; 2] {
 
 pub(crate) fn linted_files() -> usize {
     ruff::linted_files()
+}
+
+pub(crate) fn rehearse(runs: Vec<Invocation>) {
+    ruff::rehearse(|| {
+        for mut run in runs {
+            run.args.leave_cache();
+            drop(match run.mode {
+                Mode::Check => check(run, None, None).map(drop),
+                Mode::Format => Session::start(run)
+                    .and_then(|session| session.find()?.format(&mut std::io::sink()).map(drop)),
+            });
+        }
+    });
+}
+
+pub(crate) fn has_unread() -> bool {
+    ruff::has_unread()
+}
+
+pub(crate) fn unread() -> Vec<(PathBuf, String)> {
+    ruff::unread()
 }
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
@@ -1163,7 +1235,7 @@ fn lint_notebook_stdin(invocation: &Invocation, root: &Path) -> Result<Linted> {
         .collect();
     args.push(report.as_os_str().to_owned());
     args.extend(invocation.user_args.iter().cloned());
-    let code = relay(invocation.mode, &args)?;
+    let code = relay(invocation, &args)?;
     let json = std::fs::read_to_string(&report)?;
     Ok(Linted {
         code,
@@ -1237,8 +1309,8 @@ fn findings(found: Vec<ruff::Finding>, root: &Path) -> Vec<Diagnostic> {
         .collect()
 }
 
-fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
-    let command = match mode {
+fn relay(invocation: &Invocation, args: &[OsString]) -> Result<u8> {
+    let command = match invocation.mode {
         Mode::Check => "lint",
         Mode::Format => "fmt",
     };
@@ -1246,7 +1318,7 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
     _ = std::io::stdin().lock().read_to_end(&mut input)?;
     let mut child = crate::child::rasp()?
         .arg(command)
-        .args(user_args)
+        .args(args)
         .env(CHILD, "1")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -1256,12 +1328,20 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
         drop(stdin.write_all(&input));
     }
     let output = child.wait_with_output()?;
-    let stdout = if output.stdout == input {
+    let is_refused = output.stdout.starts_with(&input)
+        && invocation.stdin_name.as_ref().is_some_and(|name| {
+            let change = match invocation.mode {
+                Mode::Check => crate::keep::Change::Content,
+                Mode::Format => crate::keep::Change::Layout,
+            };
+            crate::keep::of(name, &String::from_utf8_lossy(&input), change).is_some()
+        });
+    let stdout = if is_refused || output.stdout == input {
         output.stdout
     } else {
         ruff::notebook::in_order(&input, output.stdout)
     };
-    std::io::stdout().lock().write_all(&stdout)?;
+    rasp_write::stdout().lock().write_all(&stdout)?;
     Ok(output
         .status
         .code()
@@ -1301,7 +1381,7 @@ pub(crate) fn explain(rule: &str, rest: &[OsString]) -> Result<ExitCode> {
                     .into_owned()
             },
         );
-        std::io::stdout().lock().write_all(relative.as_bytes())?;
+        rasp_write::stdout().lock().write_all(relative.as_bytes())?;
         return Ok(ExitCode::from(
             output
                 .status
@@ -1349,8 +1429,45 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::Mutex;
 
-    use super::relayed;
+    use ignore::{WalkBuilder, WalkState};
+    use ruff::removed::was_removed;
+
+    use super::{may_list_ignored, relayed};
+    use crate::config::Config;
+
+    #[test]
+    fn only_a_ruff_config_that_extends_another_may_hide_a_setting() {
+        let asks = |name: &str, text: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join(name), text).unwrap();
+            may_list_ignored(dir.path(), &Config::default(), &[])
+        };
+        for (name, text) in [
+            ("pyproject.toml", "[tool.tox.env.x]\nextend = true\n"),
+            ("pyproject.toml", "[tool.ruff]\nline-length = 90\n"),
+            ("pyproject.toml", "extend = \"base.toml\"\n"),
+            ("ruff.toml", "[lint]\nextend = \"base.toml\"\n"),
+            ("ruff.toml", "[lint]\nextend-select = [\"B\"]\n"),
+        ] {
+            assert!(!asks(name, text), "{name}: {text}");
+        }
+        for (name, text) in [
+            ("pyproject.toml", "[tool.ruff]\nextend = \"base.toml\"\n"),
+            ("pyproject.toml", "tool.ruff.extend = \"base.toml\"\n"),
+            (
+                "pyproject.toml",
+                "[tool]\n\"ruff\" = { \"extend\" = \"b\" }\n",
+            ),
+            ("pyproject.toml", "[tool.tox]\nextend = true\nbroken\n"),
+            ("pyproject.toml", "[tool.ruff]\nrespect-gitignore = false\n"),
+            ("ruff.toml", "extend = \"base.toml\"\n"),
+            (".ruff.toml", "extend = \"base.toml\"\r\n"),
+        ] {
+            assert!(asks(name, text), "{name}: {text}");
+        }
+    }
 
     #[test]
     fn a_child_that_ends_without_a_report_is_a_failure() {
@@ -1363,5 +1480,40 @@ mod tests {
         );
         assert!(relayed(0, "", root).is_none());
         assert!(relayed(1, "", root).is_none());
+    }
+
+    #[test]
+    fn only_a_folder_removed_during_the_walk_was_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let folders = ["one", "two"].map(|name| dir.path().join(name));
+        for folder in &folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let errors = Mutex::new(Vec::new());
+        WalkBuilder::new(dir.path())
+            .threads(1)
+            .build_parallel()
+            .run(|| {
+                Box::new(|entry| {
+                    match entry {
+                        Err(err) => errors.lock().unwrap().push(err),
+                        Ok(entry) if entry.depth() == 1 => folders
+                            .iter()
+                            .filter(|folder| *folder != entry.path())
+                            .for_each(|folder| std::fs::remove_dir(folder).unwrap()),
+                        Ok(_) => (),
+                    }
+                    WalkState::Continue
+                })
+            });
+        let errors = errors.into_inner().unwrap();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors.iter().all(was_removed), "{errors:?}");
+        for folder in &folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        assert!(!errors.iter().any(was_removed), "it is there again");
+        let missing = WalkBuilder::new(dir.path().join("missing")).build();
+        assert!(!missing.filter_map(Result::err).any(|err| was_removed(&err)));
     }
 }

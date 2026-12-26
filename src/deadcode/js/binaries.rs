@@ -107,7 +107,7 @@ pub(crate) type Lock = HashMap<String, Package>;
 
 pub(crate) fn load(root: &Path) -> Lock {
     let read = |name: &str| {
-        let text = crate::engine::read_text(root.join(name)).ok()?;
+        let text = crate::skipped::text(&root.join(name))?;
         Some(if text.contains('\r') {
             text.replace("\r\n", "\n")
         } else {

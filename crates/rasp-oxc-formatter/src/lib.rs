@@ -101,13 +101,16 @@ pub fn format_with_session<'a>(
     FormatReturn { source_text, result }
 }
 
-/// `formatted`, unless one of the comments did not print, or printed twice.
+/// `formatted`, unless one of the comments did not print, or printed twice, or the source has a syntax error that the parser missed.
 ///
 /// # Errors
-/// Names the first such comment. The caller must not use the output then.
+/// Names the first such place. The caller must not use the output then.
 pub fn without_lost_comments<'a>(
     formatted: Formatted<'a, JsFormatContext<'a>>,
 ) -> Result<Formatted<'a, JsFormatContext<'a>>, OxcDiagnostic> {
+    if let Some(error) = formatted.context().syntax_error() {
+        return Err(error);
+    }
     match formatted.context().comments().first_lost() {
         Some(comment) => {
             Err(OxcDiagnostic::error("The file stays as it is, or it would lose the comment")
@@ -168,19 +171,7 @@ pub fn format_to_ir<'a>(
     let wrapped = Source::from_strs([prefix, source_text, suffix], source_type, allocator);
     // Its labels moved into `source_text`, clamped to it (`(a +⏎)` fails at the wrapper's `)`)
     let program = parse(wrapped).1.map_err(|mut err| {
-        let prefix_len = u32::try_from(prefix.len()).unwrap_or(0);
-        let len = u32::try_from(source_text.len()).unwrap_or(u32::MAX);
-        let clamp = |offset: u32| offset.saturating_sub(prefix_len).min(len);
-        for label in &mut err.labels {
-            let span = label.span();
-            let span = Span::new(clamp(span.start), clamp(span.end));
-            let text = label.label().map(str::to_string);
-            *label = if label.primary() {
-                LabeledSpan::new_primary_with_span(text, span)
-            } else {
-                LabeledSpan::new_with_span(text, span)
-            };
-        }
+        move_labels_into(&mut err, prefix, source_text);
         EmbeddedError::Syntax(err)
     })?;
     let ends_in_line_comment = print::check_root(
@@ -245,6 +236,10 @@ pub fn format_to_ir<'a>(
                 .check(&format!("{prefix}{printed}{suffix}"))?;
         }
     }
+    if let Some(mut error) = js_context.syntax_error() {
+        move_labels_into(&mut error, prefix, source_text);
+        return Err(EmbeddedError::Syntax(error));
+    }
     // Losing a comment is worse than leaving the code as written
     if js_context.comments().first_lost().is_some() {
         return Err(OxcDiagnostic::error("Some comments in the code were not printed").into());
@@ -253,6 +248,23 @@ pub fn format_to_ir<'a>(
         return Err(OxcDiagnostic::error("The host's markup would be lost, or print masked").into());
     }
     Ok(EmbeddedIr { ir })
+}
+
+/// Moves the labels of an error in the wrapped code into `source_text`, clamped to it.
+fn move_labels_into(error: &mut OxcDiagnostic, prefix: &str, source_text: &str) {
+    let prefix_len = u32::try_from(prefix.len()).unwrap_or(0);
+    let len = u32::try_from(source_text.len()).unwrap_or(u32::MAX);
+    let clamp = |offset: u32| offset.saturating_sub(prefix_len).min(len);
+    for label in &mut error.labels {
+        let span = label.span();
+        let span = Span::new(clamp(span.start), clamp(span.end));
+        let text = label.label().map(str::to_string);
+        *label = if label.primary() {
+            LabeledSpan::new_primary_with_span(text, span)
+        } else {
+            LabeledSpan::new_with_span(text, span)
+        };
+    }
 }
 
 fn print_copy<'a>(

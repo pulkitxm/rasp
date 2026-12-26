@@ -498,6 +498,7 @@
     {
       "name": "typos",
       "url": "https://github.com/crate-ci/typos",
+      "version": "v1.53.0",
       "license": "MIT"
     },
     {
@@ -1348,6 +1349,11 @@
       "url": "https://github.com/daboross/fern"
     },
     {
+      "name": "filedescriptor",
+      "license": "MIT",
+      "url": "https://github.com/wezterm/wezterm"
+    },
+    {
       "name": "filetime",
       "license": "MIT/Apache-2.0",
       "url": "https://github.com/alexcrichton/filetime"
@@ -1911,6 +1917,11 @@
       "name": "matchit",
       "license": "MIT AND BSD-3-Clause",
       "url": "https://github.com/ibraheemdev/matchit"
+    },
+    {
+      "name": "md-5",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/RustCrypto/hashes"
     },
     {
       "name": "memchr",
@@ -2906,6 +2917,11 @@
       "name": "servo_arc",
       "license": "MIT OR Apache-2.0",
       "url": "https://github.com/servo/stylo"
+    },
+    {
+      "name": "sha1",
+      "license": "MIT OR Apache-2.0",
+      "url": "https://github.com/RustCrypto/hashes"
     },
     {
       "name": "sha2",

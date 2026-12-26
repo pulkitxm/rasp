@@ -18,9 +18,12 @@ use std::time::Instant;
 use anyhow::{Context as _, Result};
 use clap::{Args, ValueEnum};
 
+#[cfg(feature = "js")]
+pub(crate) use self::js::is_too_deep;
 use self::report::{Report, Reporter};
 pub(crate) use self::units::{Unit, units};
 use crate::style::plural;
+use crate::write::Fix;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Lang {
@@ -178,7 +181,7 @@ struct Target {
 
 pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     let path = path.as_ref();
-    crate::engine::read_text(path).inspect_err(|error| _ = crate::skipped::is_closed(path, error))
+    crate::skipped::named(path, crate::engine::read_text(path))
 }
 
 fn read_everything(err: &mut dyn std::io::Write, label: &str) -> Result<bool> {
@@ -253,6 +256,88 @@ pub(crate) struct PythonOptions {
     pub(crate) deps: bool,
 }
 
+fn save<'a>(
+    fixes: Vec<(Fix, usize)>,
+    checked: impl IntoIterator<Item = &'a Path>,
+    unsaved: &mut Vec<String>,
+) -> usize {
+    let (fixes, counts): (Vec<_>, Vec<_>) = fixes.into_iter().unzip();
+    let written = crate::engine::overwrite_all(fixes, checked, crate::keep::Change::Content);
+    let mut saved = 0;
+    for (count, (path, written)) in counts.into_iter().zip(written) {
+        match written {
+            Ok(()) => saved += count,
+            Err(error) => unsaved.push(format!("cannot write {}: {error}", path.display())),
+        }
+    }
+    saved
+}
+
+fn read_all(args: &DeadcodeArgs, target: &Target, paths: &[PathBuf], cwd: &Path) -> Result<()> {
+    match target.lang {
+        #[cfg(feature = "js")]
+        Lang::Js => drop(analyze_js(args, target)?),
+        #[cfg(feature = "python")]
+        Lang::Python => drop(analyze_python(args, target, paths, cwd)?),
+        Lang::Rust => {}
+        #[cfg(not(all(feature = "js", feature = "python")))]
+        _ => _ = (args, paths, cwd),
+    }
+    Ok(())
+}
+
+#[cfg(feature = "js")]
+fn analyze_js(args: &DeadcodeArgs, target: &Target) -> Result<(PathBuf, js::Analysis)> {
+    let root = if target.discovered {
+        target.root.clone()
+    } else {
+        js::root_of(&target.root)?
+    };
+    let options = js::Options {
+        config: args.config.clone(),
+        production: args.production,
+        strict: args.strict,
+        include_entry_exports: args.include_entry_exports,
+        workspace: args.workspace.clone(),
+        include: args.include.clone(),
+        exclude: args.exclude.clone(),
+        only_dependencies: args.dependencies,
+        only_exports: args.exports,
+        only_files: args.files,
+        remove_files: args.fix && args.allow_remove_files,
+    };
+    let analysis = js::analyze(&root, &options)?;
+    refuse_too_deep()?;
+    Ok((root, analysis))
+}
+
+#[cfg(feature = "python")]
+fn analyze_python(
+    args: &DeadcodeArgs,
+    target: &Target,
+    paths: &[PathBuf],
+    cwd: &Path,
+) -> Result<Vec<report::Finding>> {
+    let python_paths = target.python_paths.clone().unwrap_or_else(|| {
+        if target.discovered || paths.is_empty() {
+            vec![target.root.clone()]
+        } else {
+            paths.to_vec()
+        }
+    });
+    let options = PythonOptions {
+        paths: python_paths,
+        min_confidence: args.min_confidence,
+        ignore_names: args.ignore_names.clone(),
+        ignore_decorators: args.ignore_decorators.clone(),
+        exclude: args.exclude_paths.clone(),
+        deps: !args.no_deps && !args.make_whitelist,
+    };
+    let findings = python::analyze(&target.root, cwd, &options);
+    refuse_too_deep()?;
+    Ok(findings)
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "dispatches every language and reporter"
@@ -274,8 +359,16 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         .cloned()
         .unwrap_or_else(|| cwd.clone());
     let targets = targets(args, &base, &paths);
+    let mut unsaved = Vec::new();
+    let mut left: Vec<String> = Vec::new();
+    let mut crates = Vec::new();
+    let mut unused_crates: Option<Vec<report::Finding>> = None;
+    #[cfg(feature = "js")]
+    let mut removals: Option<js::fix::Plan> = None;
+    #[cfg(feature = "js")]
+    let mut unsure = Vec::new();
     let mut report = Report::default();
-    let mut err = std::io::stderr();
+    let mut err = rasp_write::stderr();
     if targets.is_empty() {
         drop(writeln!(
             err,
@@ -283,6 +376,11 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             discover::LOOKED_FOR,
             base.display()
         ));
+    }
+    if args.fix && targets.len() > 1 {
+        for target in &targets {
+            read_all(args, target, &paths, &cwd)?;
+        }
     }
     for target in targets {
         let lang_started = Instant::now();
@@ -310,49 +408,18 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             Lang::Js => {
                 #[cfg(feature = "js")]
                 {
-                    let root = if target.discovered {
-                        target.root
-                    } else {
-                        js::root_of(&target.root)?
-                    };
-                    let options = js::Options {
-                        config: args.config.clone(),
-                        production: args.production,
-                        strict: args.strict,
-                        include_entry_exports: args.include_entry_exports,
-                        workspace: args.workspace.clone(),
-                        include: args.include.clone(),
-                        exclude: args.exclude.clone(),
-                        only_dependencies: args.dependencies,
-                        only_exports: args.exports,
-                        only_files: args.files,
-                        remove_files: args.fix && args.allow_remove_files,
-                    };
-                    let analysis = js::analyze(&root, &options)?;
-                    refuse_too_deep()?;
+                    let (root, analysis) = analyze_js(args, &target)?;
                     let mut issues = analysis.issues;
                     for issue in &mut issues {
                         if let Ok(rel) = root.join(&issue.file).strip_prefix(&cwd) {
                             issue.file = rel.to_string_lossy().replace('\\', "/");
                         }
                     }
-                    if args.fix && read_everything(&mut err, &label)? {
-                        let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
-                        let applied = analysis.fixes.apply(&types, args.allow_remove_files)?;
-                        writeln!(
-                            err,
-                            "rasp deadcode: removed {} exports, {} dependencies and {} files",
-                            applied.exports, applied.dependencies, applied.files
-                        )?;
-                        if !applied.left.is_empty() {
-                            anyhow::bail!("cannot remove {}", applied.left.join(", "));
-                        }
-                        if applied.kept > 0 {
-                            writeln!(
-                                err,
-                                "rasp deadcode: kept {} dependencies because their packages are not installed; install them and run again",
-                                applied.kept
-                            )?;
+                    if args.fix {
+                        if read_everything(&mut err, &label)? {
+                            removals.get_or_insert_default().join(analysis.fixes);
+                        } else {
+                            unsure.extend(analysis.fixes.checked);
                         }
                     }
                     if args.stats {
@@ -374,23 +441,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             Lang::Python => {
                 #[cfg(feature = "python")]
                 {
-                    let python_paths = target.python_paths.clone().unwrap_or_else(|| {
-                        if target.discovered || paths.is_empty() {
-                            vec![target.root.clone()]
-                        } else {
-                            paths.clone()
-                        }
-                    });
-                    let options = PythonOptions {
-                        paths: python_paths,
-                        min_confidence: args.min_confidence,
-                        ignore_names: args.ignore_names.clone(),
-                        ignore_decorators: args.ignore_decorators.clone(),
-                        exclude: args.exclude_paths.clone(),
-                        deps: !args.no_deps && !args.make_whitelist,
-                    };
-                    let findings = python::analyze(&target.root, &cwd, &options);
-                    refuse_too_deep()?;
+                    let findings = analyze_python(args, &target, &paths, &cwd)?;
                     if args.stats {
                         writeln!(
                             err,
@@ -414,20 +465,53 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                         crate::style::duration(lang_started.elapsed())
                     )?;
                 }
-                if args.fix && read_everything(&mut err, &label)? {
-                    let removed = rust::fix(&findings, &cwd)?;
-                    writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
+                if args.fix {
+                    crates.push(target.root);
+                    if read_everything(&mut err, &label)? {
+                        let unused = unused_crates.get_or_insert_default();
+                        unused.extend(findings.iter().cloned());
+                    }
                 }
                 report.findings.extend(findings);
             }
         }
+    }
+    #[cfg(feature = "js")]
+    if let Some(mut removals) = removals {
+        removals.checked.extend(unsure);
+        let types: BTreeSet<String> = args.fix_type.iter().cloned().collect();
+        let applied = removals.apply(&types, args.allow_remove_files)?;
+        writeln!(
+            err,
+            "rasp deadcode: removed {} exports, {} dependencies and {} files",
+            applied.exports, applied.dependencies, applied.files
+        )?;
+        if applied.kept > 0 {
+            writeln!(
+                err,
+                "rasp deadcode: kept {} dependencies because their packages are not installed; install them and run again",
+                applied.kept
+            )?;
+        }
+        unsaved.extend(applied.unsaved);
+        left = applied.left;
+    }
+    if let Some(unused) = unused_crates {
+        let removed = rust::fix(&unused, &crates, &cwd, &mut unsaved)?;
+        writeln!(err, "rasp deadcode: removed {removed} Rust dependencies")?;
+    }
+    if !left.is_empty() {
+        unsaved.push(format!("cannot remove {}", left.join(", ")));
+    }
+    if !unsaved.is_empty() {
+        anyhow::bail!("{}", unsaved.join("\n"));
     }
     let reporter = if args.make_whitelist {
         Reporter::Whitelist
     } else {
         args.reporter
     };
-    let mut out = std::io::stdout().lock();
+    let mut out = rasp_write::stdout().lock();
     report::render(&mut out, &report, reporter, args.sort_by_size)?;
     if matches!(
         reporter,

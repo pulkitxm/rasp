@@ -21,6 +21,7 @@ use crate::findings::{self, Finding};
 #[derive(Debug, Clone, rkyv::Archive, rkyv::Deserialize, rkyv::Serialize)]
 pub(crate) struct Recalled {
     pub(crate) findings: Vec<Finding>,
+    kept: Option<String>,
     run: u64,
     place: Place,
 }
@@ -180,10 +181,12 @@ impl Surroundings {
 
     pub(crate) fn still_holds(
         &self,
+        path: &Path,
         package: Option<PackageRoot<'_>>,
         recalled: &Recalled,
     ) -> bool {
         (recalled.findings.is_empty() || recalled.run == self.run)
+            && recalled.is_kept_alike(path)
             && self.hash(package, &recalled.place.modules) == recalled.place.hash
     }
 
@@ -193,18 +196,30 @@ impl Surroundings {
         package: Option<PackageRoot<'_>>,
         place: Place,
         diagnostics: &Diagnostics,
+        kept: Option<&'static str>,
     ) -> Option<Recalled> {
         let looks_above =
             matches!(package, Some(PackageRoot::Nested { .. })) && path.ends_with("__init__.py");
         let fatal = diagnostics
             .inner
             .iter()
-            .any(|diagnostic| diagnostic.severity() == Severity::Fatal);
+            .any(|found| found.severity() == Severity::Fatal || found.is_invalid_syntax());
         (!looks_above && !fatal).then(|| Recalled {
             findings: findings::collect(diagnostics, self.preview),
+            kept: kept.map(str::to_owned),
             run: self.run,
             place,
         })
+    }
+}
+
+impl Recalled {
+    fn is_kept_alike(&self, path: &Path) -> bool {
+        if self.kept.is_none() && !self.findings.iter().any(|finding| finding.fixable) {
+            return true;
+        }
+        std::fs::read_to_string(path)
+            .is_ok_and(|text| rasp_write::why_unfixable(path, &text) == self.kept.as_deref())
     }
 }
 

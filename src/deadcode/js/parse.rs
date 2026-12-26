@@ -21,6 +21,8 @@ use oxc_span::SourceType;
 use oxc_str::JSStr;
 use serde_json::Value as Json;
 
+use super::blocks::{self, Code};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExportKind {
     Variable,
@@ -118,9 +120,12 @@ pub(crate) struct Input {
 
 #[derive(Debug, Default)]
 pub(crate) struct Module {
+    pub(crate) broken: Option<String>,
+    pub(crate) digest: u128,
     pub(crate) imports: Vec<Import>,
     pub(crate) globs: Vec<ImportGlob>,
     pub(crate) urls: Vec<(u32, String)>,
+    pub(crate) named: Vec<(u32, String)>,
     pub(crate) exports: Vec<Export>,
     pub(crate) reexports: Vec<ReExport>,
     pub(crate) strings: Vec<String>,
@@ -169,7 +174,6 @@ fn export_name(name: &ModuleExportName<'_>) -> String {
 fn source_type(path: &Path) -> SourceType {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext {
-        "vue" | "svelte" | "astro" | "mdx" => SourceType::tsx(),
         "gjs" | "gts" => SourceType::ts(),
         _ => oxc_linter::loader::source_type(path).map_or_else(
             |_| SourceType::tsx(),
@@ -184,80 +188,6 @@ fn source_type(path: &Path) -> SourceType {
     }
 }
 
-pub(crate) fn blank(source: &str, keep: &[(usize, usize)]) -> String {
-    let mut out = String::with_capacity(source.len());
-    for (index, ch) in source.char_indices() {
-        let kept = keep
-            .iter()
-            .any(|(start, end)| index >= *start && index < *end);
-        if kept || ch == '\n' {
-            out.push(ch);
-        } else {
-            for _ in 0..ch.len_utf8() {
-                out.push(' ');
-            }
-        }
-    }
-    out
-}
-
-pub(crate) fn script_blocks(source: &str) -> Vec<(usize, usize)> {
-    let mut keep = Vec::new();
-    let lower = source.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(open) = lower.get(from..).and_then(|s| s.find("<script")) {
-        let open = from + open;
-        let Some(tag_end) = lower.get(open..).and_then(|s| s.find('>')) else {
-            break;
-        };
-        let body = open + tag_end + 1;
-        let Some(close) = lower.get(body..).and_then(|s| s.find("</script")) else {
-            break;
-        };
-        keep.push((body, body + close));
-        from = body + close;
-    }
-    keep
-}
-
-fn frontmatter(source: &str) -> Option<(usize, usize)> {
-    let trimmed = source.trim_start();
-    let lead = source.len() - trimmed.len();
-    let rest = trimmed.strip_prefix("---")?;
-    let end = rest.find("\n---")?;
-    Some((lead + 3, lead + 3 + end))
-}
-
-fn mdx_blocks(source: &str) -> Vec<(usize, usize)> {
-    let mut keep = Vec::new();
-    let mut offset = 0;
-    let mut active: Option<usize> = None;
-    let mut fence = false;
-    for line in source.split_inclusive('\n') {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") {
-            fence = !fence;
-        }
-        if !fence
-            && active.is_none()
-            && (trimmed.starts_with("import ") || trimmed.starts_with("export "))
-        {
-            active = Some(offset);
-        }
-        if let Some(start) = active
-            && line.trim().is_empty()
-        {
-            keep.push((start, offset));
-            active = None;
-        }
-        offset += line.len();
-    }
-    if let Some(start) = active {
-        keep.push((start, offset));
-    }
-    keep
-}
-
 fn template_start(source: &str) -> Option<usize> {
     let bytes = source.as_bytes();
     let last_close = memchr::memmem::rfind(bytes, b"*/").unwrap_or(0);
@@ -270,7 +200,7 @@ fn template_start(source: &str) -> Option<usize> {
             b'<' if rest.starts_with(b"<template") => return Some(at),
             b'/' if rest.starts_with(b"//") => skip(b"\n"),
             b'/' if rest.starts_with(b"/*") && at < last_close => skip(b"*/"),
-            b'/' if starts_pattern(bytes.get(..at)?) => pattern_length(rest),
+            b'/' if starts_pattern(bytes, at) => pattern_length(rest),
             b'"' | b'\'' | b'`' => quoted_length(rest, *byte),
             _ => 1,
         };
@@ -278,7 +208,17 @@ fn template_start(source: &str) -> Option<usize> {
     None
 }
 
-fn starts_pattern(before: &[u8]) -> bool {
+fn ends_a_tag(before: &[u8], rest: &[u8]) -> bool {
+    before.ends_with(b"<") || rest.starts_with(b"/>") && before.trim_ascii_end().ends_with(b"}")
+}
+
+pub(super) fn starts_pattern(bytes: &[u8], at: usize) -> bool {
+    let Some((before, rest)) = bytes.split_at_checked(at) else {
+        return false;
+    };
+    if ends_a_tag(before, rest) {
+        return false;
+    }
     let before = before.trim_ascii_end();
     before
         .last()
@@ -288,7 +228,7 @@ fn starts_pattern(before: &[u8]) -> bool {
             .any(|word| before.ends_with(word))
 }
 
-fn pattern_length(bytes: &[u8]) -> usize {
+pub(super) fn pattern_length(bytes: &[u8]) -> usize {
     let mut at = 1;
     let mut class = false;
     while let Some(byte) = bytes.get(at) {
@@ -305,7 +245,7 @@ fn pattern_length(bytes: &[u8]) -> usize {
     1
 }
 
-fn quoted_length(bytes: &[u8], quote: u8) -> usize {
+pub(super) fn quoted_length(bytes: &[u8], quote: u8) -> usize {
     let mut at = 1;
     while let Some(byte) = bytes.get(at) {
         at += match byte {
@@ -329,30 +269,33 @@ fn without_templates(source: &str) -> String {
         let (template, after) = template.split_at(end);
         out.push_str(before);
         out.push_str("null");
-        out.push_str(&blank(template.get(4..).unwrap_or(""), &[]));
+        out.push_str(&blocks::blank(template.get(4..).unwrap_or(""), &[]));
         rest = after;
     }
     out.push_str(rest);
     out
 }
 
-pub(crate) fn script_source(path: &Path, source: &str) -> String {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("vue" | "svelte") => blank(source, &script_blocks(source)),
-        Some("astro") => {
-            let mut keep = script_blocks(source);
-            keep.extend(frontmatter(source));
-            blank(source, &keep)
+fn code_of(path: &Path, source: &str) -> Code {
+    blocks::code(path, source).unwrap_or_else(|| {
+        let is_ember = path
+            .extension()
+            .is_some_and(|ext| ext == "gjs" || ext == "gts");
+        Code {
+            text: if is_ember {
+                without_templates(source)
+            } else {
+                source.to_owned()
+            },
+            kinds: [source_type(path); 2],
+            named: Vec::new(),
         }
-        Some("mdx") => blank(source, &mdx_blocks(source)),
-        Some("gjs" | "gts") => without_templates(source),
-        _ => source.to_owned(),
-    }
+    })
 }
 
 pub(crate) fn config_aliases(path: &Path, source: &str) -> Vec<(String, String)> {
     let allocator = Allocator::default();
-    let source = shallow(path, source);
+    let source = shallow(path, source, &[source_type(path)]);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let mut finder = AliasFinder::default();
     finder.visit_program(&ret.program);
@@ -606,9 +549,10 @@ fn starts_at_module_scope(expression: &Expression<'_>) -> bool {
     }
 }
 
-fn shallow<'s>(path: &Path, source: &'s str) -> &'s str {
-    let jsx = source_type(path).is_jsx();
-    let Some(reason) = crate::nesting::script_too_deep(source.as_bytes(), jsx) else {
+fn shallow<'s>(path: &Path, source: &'s str, kinds: &[SourceType]) -> &'s str {
+    let too_deep =
+        |kind: &SourceType| crate::nesting::script_too_deep(source.as_bytes(), kind.is_jsx());
+    let Some(reason) = kinds.iter().find_map(too_deep) else {
         return source;
     };
     crate::deadcode::too_deep(path, &reason);
@@ -623,7 +567,7 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
         return true;
     }
     let allocator = Allocator::default();
-    let raw = shallow(path, raw);
+    let raw = shallow(path, raw, &[source_type(path)]);
     let ret = Parser::new(&allocator, raw, source_type(path)).parse();
     ret.program.body.iter().any(|statement| match statement {
         Statement::VariableDeclaration(declaration) => declaration
@@ -637,12 +581,37 @@ pub(crate) fn is_module(path: &Path, raw: &str) -> bool {
 }
 
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
-    let source = script_source(path, raw);
-    let allocator = Allocator::default();
-    let source = shallow(path, &source);
-    let ret = Parser::new(&allocator, source, source_type(path)).parse();
+    let Code {
+        text: source,
+        kinds: [kind, other],
+        named,
+    } = code_of(path, raw);
+    let is_script = source == raw;
+    if !is_script && blocks::is_too_deep(&source) {
+        return Module {
+            digest: crate::cache::content(raw.as_bytes()),
+            broken: Some("it is nested too deeply".to_owned()),
+            named,
+            ..Module::default()
+        };
+    }
+    let source = shallow(path, &source, &[kind, other]);
+    let (allocator, spare) = (Allocator::default(), Allocator::default());
+    let mut ret = Parser::new(&allocator, source, kind).parse();
+    let mut is_broken = blocks::stops_early(&ret, source);
+    if is_broken && kind != other {
+        let again = Parser::new(&spare, source, other).parse();
+        if !blocks::stops_early(&again, source) {
+            (ret, is_broken) = (again, false);
+        }
+    }
     let mut module = Module {
+        digest: crate::cache::content(raw.as_bytes()),
         lines: line_starts(source),
+        named,
+        broken: is_broken
+            .then(|| ret.diagnostics.last().map(ToString::to_string))
+            .map(Option::unwrap_or_default),
         ..Module::default()
     };
     let program = &ret.program;
@@ -663,7 +632,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
         collect_strings: strings,
     };
     collector.visit_program(program);
-    if source != raw {
+    if !is_script {
         outside_scripts(program, raw, source, &mut collector.uses);
     }
     references(program, source, &mut module);
@@ -2215,7 +2184,7 @@ fn named_value<'e, 'a>(
 
 pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
     let allocator = Allocator::default();
-    let source = shallow(path, source);
+    let source = shallow(path, source, &[source_type(path)]);
     let ret = Parser::new(&allocator, source, source_type(path)).parse();
     let program = &ret.program;
     let mut constants: HashMap<&str, &Expression<'_>> = HashMap::new();
@@ -2473,22 +2442,6 @@ mod tests {
             json,
             Some(serde_json::json!({"entry": ["a.ts"], "ignore": ["b/**"]})),
             "static config"
-        );
-    }
-
-    #[test]
-    fn script_blocks_keep_offsets() {
-        let source = "<template><A/></template>\n<script setup lang=\"ts\">\nimport A from './A.vue'\n</script>\n";
-        let m = parse(Path::new("x.vue"), source, false);
-        assert_eq!(
-            m.imports.first().map(|i| i.specifier.as_str()),
-            Some("./A.vue"),
-            "vue import"
-        );
-        assert_eq!(
-            m.imports.first().map(|i| m.line_col(i.pos).0),
-            Some(3),
-            "line kept"
         );
     }
 }

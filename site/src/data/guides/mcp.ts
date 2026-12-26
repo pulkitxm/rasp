@@ -10,7 +10,7 @@ const guide: CommandGuide = {
         "The client starts `rasp mcp` as a child process and sends JSON-RPC messages, one per line, on stdin. rasp answers on stdout. The server speaks MCP protocol version `2025-06-18` and supports `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list` and `prompts/get`. Notifications get no reply.",
         "Every call works on the project in the server's current directory. rasp finds the project root and `rasp.toml` the same way `rasp check` does, so the client should start the server in the repository. Paths in tool arguments are relative to the project root.",
         "Tool results come back twice: as a JSON string in `content` for clients that only read text, and as `structuredContent` for clients that read structured output. Errors are returned as tool results with `isError: true` and a message that says how to fix the call, so the agent can retry.",
-        "When it starts, the server tells the client: call `context` first for a repo summary, `check` after editing files, `fix` to apply safe autofixes and `explain` for any rule id.",
+        "When it starts, the server tells the client: call `context` first for a repo summary, `check` after editing files, `fix` to apply safe autofixes, `ci` before every commit, push and release, and `explain` for any rule id.",
       ],
     },
     {
@@ -39,6 +39,11 @@ const guide: CommandGuide = {
                 "`audit_fix`",
                 "Fixes what `audit` finds in the source files of the site, as [`rasp audit web --fix`](/docs/audit/#fix) does: it builds, applies the fixes, builds and audits again, and undoes a fix that does not help. The build command comes from `build` under `[audit.web]`. Returns the fixes, the findings left with the reason, the scores that changed and, with `dry_run`, the diff.",
                 "`target` (a folder in the project), `pages` (array), `static_only`, `dry_run`, `unsafe` (booleans)",
+              ],
+              [
+                "`ci`",
+                "Runs the project's CI on this machine, as [`rasp ci`](/docs/commands/ci/) does. Returns every task with its status and time, and the end of the output of those that failed. Tasks that passed on the same files come from the cache.",
+                "`jobs` (array of strings: only these tasks, by task name or by the name of the hosted CI job)",
               ],
               [
                 "`explain`",
@@ -73,7 +78,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "`fix` always writes when `dry_run` is not set. The `[agents] autofix` setting only affects hooks, not this tool.",
+        "`fix` always writes when `dry_run` is not set. The `[agents] autofix` setting only affects hooks, not this tool. A file it cannot fix, such as one that still changes after 16 passes, is left as it was and listed in `failed` with the reason.",
       ],
     },
     {
@@ -181,12 +186,13 @@ const guide: CommandGuide = {
       blocks: [
         "A `check` call with `changed: true` in a project with one broken JSON file and one line of trailing whitespace returns this `structuredContent`:",
         {
-          code: '{\n  "diagnostics": [\n    {\n      "rule": "json-syntax",\n      "severity": "error",\n      "path": "config.json",\n      "line": 1,\n      "column": 18,\n      "end_line": 1,\n      "end_column": 18,\n      "message": "invalid JSON: key must be a string at line 1 column 18",\n      "source": "{ \\"name\\": \\"shop\\",, }",\n      "fixable": false\n    },\n    {\n      "rule": "trailing-whitespace",\n      "severity": "warn",\n      "path": "src/b.ts",\n      "line": 1,\n      "column": 20,\n      "end_line": 1,\n      "end_column": 22,\n      "message": "trailing whitespace",\n      "source": "export const b = 2;  ",\n      "fixable": true\n    }\n  ],\n  "errors": 1,\n  "warnings": 1,\n  "files_checked": 2\n}',
+          code: '{\n  "diagnostics": [\n    {\n      "rule": "json-syntax",\n      "severity": "error",\n      "path": "config.json",\n      "line": 1,\n      "column": 18,\n      "end_line": 1,\n      "end_column": 18,\n      "message": "invalid JSON: key must be a string at line 1 column 18",\n      "source": "{ \\"name\\": \\"shop\\",, }",\n      "fixable": false\n    },\n    {\n      "rule": "trailing-whitespace",\n      "severity": "warn",\n      "path": "src/b.ts",\n      "line": 1,\n      "column": 20,\n      "end_line": 1,\n      "end_column": 22,\n      "message": "trailing whitespace",\n      "source": "export const b = 2;  ",\n      "fixable": true\n    }\n  ],\n  "omitted": 0,\n  "errors": 1,\n  "warnings": 1,\n  "files_checked": 2,\n  "failed": []\n}',
         },
         "A `fix` call with `dry_run: true` on the same project returns the diff it would apply:",
         {
-          code: '{\n  "dry_run": true,\n  "files": [\n    {\n      "path": "src/b.ts",\n      "diff": "--- a/src/b.ts\\n+++ b/src/b.ts\\n@@ -1 +1 @@\\n-export const b = 2;  \\n+export const b = 2;\\n"\n    }\n  ]\n}',
+          code: '{\n  "dry_run": true,\n  "files": [\n    {\n      "path": "src/b.ts",\n      "diff": "--- a/src/b.ts\\n+++ b/src/b.ts\\n@@ -1 +1 @@\\n-export const b = 2;  \\n+export const b = 2;\\n"\n    }\n  ],\n  "omitted": 0,\n  "left_alone": [],\n  "failed": []\n}',
         },
+        "`failed` names every file that could not be read, parsed or written, so an empty list of findings means that the files are clean only when `failed` is empty too. `left_alone` names the files that [rasp must not change](/docs/commands/check/#what-a-fix-leaves-alone).",
         "The server runs until stdin closes, then exits `0`.",
       ],
     },

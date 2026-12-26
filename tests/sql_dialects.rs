@@ -2234,11 +2234,19 @@ fn sql_without_a_slip_still_finds_the_dialect_that_reads_it() {
         "SELECT * EXCLUDE (a) FROM t;\n",
         "ALTER TABLE t ADD COLUMN b INT DEFAULT 1 NULL, DROP CONSTRAINT c;\n",
     ];
-    for text in texts {
-        let dir = project(&[("db/a.sql", text)]);
-        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
-        assert!(note(dir.path()).contains("the first that can read them"));
-    }
+    let projects: Vec<_> = texts.iter().map(|text| [("db/a.sql", *text)]).collect();
+    let dir = apart(&projects);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    let note = note(dir.path());
+    let chosen = note.matches(" for ").count();
+    let reasons = note.matches("(the first that can read them)").count();
+    assert_eq!(chosen, reasons, "{note}");
+    let read: usize = note
+        .split(" for ")
+        .skip(1)
+        .filter_map(|rest| rest.split(' ').next()?.parse::<usize>().ok())
+        .sum();
+    assert_eq!(read, texts.len(), "{note}");
 }
 
 #[test]
@@ -2681,6 +2689,8 @@ fn a_config_with_a_byte_order_mark_sets_the_dialect() {
         let dir = project(&[(name, &config), ("postgres/a.sql", "CREATE EXTENSION x;\n")]);
         let found = unread(dir.path());
         assert!(found[0].contains("as mysql SQL"), "{name}: {found:?}");
+        write(dir.path(), "rasp.toml", "[sql]\ndialect = \"postgres\"\n");
+        assert_eq!(unread(dir.path()).len(), usize::from(name != "tox.ini"));
     }
 }
 
@@ -2980,8 +2990,13 @@ fn an_apostrophe_in_a_comment_leaves_no_doubt_about_a_string_with_a_backslash() 
         let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
         assert!(after.contains(kept), "{after}");
     }
-    let output = rasp(dir.path(), &["fmt", "--check", "."]);
+    let formatted = ["fmt", "--check", "db", "sqlite", "other", "postgres"];
+    let output = rasp(dir.path(), &formatted);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let migration = dir.path().join("prisma/migrations/1/migration.sql");
+    assert_eq!(std::fs::read_to_string(migration).unwrap(), postgres);
+    let output = rasp(dir.path(), &["fmt", "--check", "."]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
 }
 
 #[test]
@@ -3567,7 +3582,7 @@ fn signs_of_mysql_let_a_hash_start_a_comment_in_a_folder_named_otherwise() {
 #[test]
 fn a_name_in_the_sql_does_not_speak_against_the_project() {
     let both = "{\"dependencies\": {\"pg\": \"8\", \"mysql2\": \"3\"}}\n";
-    for (manifest, text) in [
+    let broken = [
         (
             MYSQL2,
             "INSERT INTO codec (name) SELECT name FROM t WHERE x == 1;\n",
@@ -3604,10 +3619,11 @@ fn a_name_in_the_sql_does_not_speak_against_the_project() {
             "SELECT a::text FROM t WHERE x = $1 AND a IN (1, 2,);\n",
         ),
         (both, "SELECT a FROM cars WHERE engine = 'v8' AND x == 1;\n"),
-    ] {
-        let dir = project(&[("package.json", manifest), ("db/a.sql", text)]);
-        assert_eq!(unread(dir.path()).len(), 1, "{text}");
-    }
+    ];
+    let projects = broken.map(|(manifest, text)| [("package.json", manifest), ("db/a.sql", text)]);
+    let dir = apart(&projects);
+    let found = unread(dir.path());
+    assert_eq!(found.len(), broken.len(), "{found:#?}");
     let mergetree = "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n";
     let dir = project(&[("package.json", PG), ("db/a.sql", mergetree)]);
     assert_eq!(unread(dir.path()), Vec::<String>::new());
@@ -3620,7 +3636,14 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
     let replaced = "SELECT a::text, REPLACE(REPLACE(b, '\\', '\\\\'), '/', '\\/') AS c\nFROM t;\n";
     let schema = "datasource db {\n  provider = \"mysql\"\n}\n";
     let dump = format!("-- MySQL dump 10.13\n{mysql}");
+    let patterns = [
+        "SELECT a::text FROM t WHERE c LIKE $1 ESCAPE '\\' AND d ~ '^\\d+$';\n",
+        "SELECT a::text FROM t WHERE b = 'C:\\' AND c LIKE '%\\_%';\n",
+        "INSERT INTO t (a, b) VALUES ('C:\\', '%\\_%') ON CONFLICT DO NOTHING;\n",
+        "SELECT a::text, string_to_array(b, '\\') AS c, replace(d, '_', '\\_') AS e\nFROM t;\n",
+    ];
     let insert = "INSERT INTO `t` VALUES (1, 'it\\'s');\n\n-- don't remove\nSELECT 1;\n";
+    let large = insert.repeat(1200);
     for files in [
         &[
             ("prisma/schema.prisma", schema),
@@ -3632,6 +3655,10 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
         &[("db/a.sql", &dump)],
         &[("postgres/a.sql", postgres)],
         &[("db/a.sql", replaced)],
+        &[("db/a.sql", patterns[0])],
+        &[("package.json", PG), ("db/a.sql", patterns[1])],
+        &[("postgres/a.sql", patterns[2])],
+        &[("package.json", PG), ("db/a.sql", patterns[3])],
     ] {
         let dir = project(files);
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{files:?}");
@@ -3641,6 +3668,22 @@ fn a_string_with_an_escaped_quote_is_read_where_only_one_reading_is_sql() {
         let count = |texts: &[String]| texts.iter().map(|text| strings(text)).sum::<usize>();
         assert_eq!(count(&contents(dir.path())), count(&before), "{files:?}");
     }
+    let dir = project(&[("db/a.sql", &large)]);
+    let output = rasp(dir.path(), &["fmt", "--check"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+fn apart<const FILES: usize>(projects: &[[(&str, &str); FILES]]) -> tempfile::TempDir {
+    let mut files = Vec::new();
+    for (at, project) in projects.iter().enumerate() {
+        files.push((format!("{at}/.git/HEAD"), ""));
+        files.extend(project.map(|(name, text)| (format!("{at}/{name}"), text)));
+    }
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    project(&files)
 }
 
 fn contents(root: &Path) -> Vec<String> {
@@ -3700,6 +3743,15 @@ fn the_files_around_a_file_speak_against_the_name_of_a_folder_with_proof_or_toge
     let around = "CREATE TABLE t (a int) USING PARQUET;\n";
     let view = "CREATE OR REPLACE TEMPORARY VIEW v AS SELECT 1 AS a;\n";
     let quoted = "SELECT 1 AS `not null`;\n";
+    let engine = "CREATE TABLE t (a int) ENGINE=InnoDB;\n";
+    let around_mysql: Vec<_> = (0..5).map(|at| format!("postgres/{at}.sql")).collect();
+    let mut files: Vec<_> = around_mysql
+        .iter()
+        .map(|name| (name.as_str(), engine))
+        .collect();
+    files.push(("postgres/x.sql", "INSERT INTO `t` VALUES (1, 'a');\n"));
+    let dir = project(&files);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
     let broken = "SELECT (a FROM t;\n";
     for (count, unclear) in [(2, 2), (5, 1)] {
         let around: Vec<_> = (0..count)
@@ -3798,4 +3850,241 @@ fn a_section_of_sqruff_counts_in_no_file_of_other_tools() {
         ]);
         assert_eq!(unread(dir.path()), Vec::<String>::new(), "{name}");
     }
+}
+
+#[test]
+fn strings_that_end_in_a_backslash_are_read_where_the_other_reading_is_no_sql() {
+    let like = "WHERE a LIKE 'x\\_%' ESCAPE '\\' OR b LIKE 'x\\_%' ESCAPE '\\';\n";
+    let paths = "CREATE TABLE [dbo].[p] ([a] NVARCHAR(50), [b] INT);\nINSERT INTO [dbo].[p] VALUES ('C:\\Temp\\', 1), ('D:\\Temp\\', 2);\n";
+    let dogs = "CREATE TABLE `t` (`id` int AUTO_INCREMENT, `a` text) ENGINE=InnoDB;\nINSERT INTO `t` VALUES (1, 'the dogs\\' tail'), (2, 'b');\n-- don't remove\nSELECT 1;\n";
+    let split = "SELECT split_part(a::text, 'a\\', 1), '^\\w+\\s*' AS b FROM t; -- it's\n";
+    let tail = "INSERT INTO `t` VALUES ('\\n', 'dogs\\' x'); -- it's\n";
+    let with = |start: &str| format!("{start}\nSELECT a FROM t\n{like}");
+    let dir = project(&[
+        ("mssql/a.sql", paths),
+        ("mysql/a.sql", dogs),
+        ("postgres/a.sql", &with("SELECT a::text FROM t;")),
+        ("oracle/a.sql", &with("CREATE TABLE q (a VARCHAR2(10));")),
+        ("sqlite/a.sql", &with("PRAGMA foreign_keys = ON;")),
+        ("postgres/b.sql", split),
+        ("mysql/b.sql", tail),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+    let count = || -> Vec<_> {
+        let texts = contents(dir.path());
+        texts
+            .iter()
+            .map(|text| text.matches('\'').count())
+            .collect()
+    };
+    let before = count();
+    drop(rasp(dir.path(), &["fmt", "."]));
+    assert_eq!(count(), before);
+    let output = rasp(dir.path(), &["fmt", "--check", "."]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn clear_signs_of_postgres_make_a_hash_an_operator() {
+    for text in [
+        "CREATE TABLE u (id bigserial PRIMARY KEY, data jsonb NOT NULL);\nSELECT data #>> keys AS v\nFROM u;\n",
+        "SELECT data::jsonb #> keys AS v\nFROM u;\n",
+    ] {
+        let dir = project(&[("composer.json", "{}\n"), ("db/a.sql", text)]);
+        assert_eq!(unread(dir.path()), Vec::<String>::new(), "{text}");
+        let broken = text.replace(" keys", " keys keys FROM");
+        let dir = project(&[("db/a.sql", &broken)]);
+        assert_eq!(unread(dir.path()).len(), 1, "{broken}");
+    }
+}
+
+#[test]
+fn many_files_around_a_file_spare_its_sql_the_proof() {
+    let table = "CREATE TABLE t (a UInt64) ENGINE = MergeTree ORDER BY a;\n";
+    let setting = "SELECT a FROM t LIMIT 10 SETTINGS max_threads = 1;\n";
+    for (count, unclear) in [(2, 1), (6, 0)] {
+        let around: Vec<_> = (0..count)
+            .map(|at| (format!("q/{at}.sql"), table))
+            .collect();
+        let mut files: Vec<_> = around
+            .iter()
+            .map(|(name, text)| (name.as_str(), *text))
+            .collect();
+        files.push(("q/cte_postgres_1.sql", setting));
+        let dir = project(&files);
+        assert_eq!(unread(dir.path()).len(), unclear, "{count}");
+    }
+}
+
+#[test]
+fn a_kept_result_of_a_pipeline_is_dropped_when_a_config_below_sets_another_dialect() {
+    let set = |dialect: &str| format!("[sql]\ndialect = \"{dialect}\"\n");
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[tasks.sql]\nstep = \"lint\"\ninputs = [\"**/*.sql\"]\n",
+        ),
+        ("old/rasp.toml", &set("mysql")),
+        ("old/a.sql", "INSERT IGNORE INTO t (a) VALUES (1);\n"),
+    ]);
+    let run = || rasp(dir.path(), &["run", "sql"]);
+    let first = run();
+    assert!(first.status.success(), "{first:?}");
+    assert!(stdout(&run()).contains("cached"));
+    write(dir.path(), "old/rasp.toml", &set("postgres"));
+    let after = run();
+    assert!(!after.status.success(), "{after:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_kept_result_of_a_linked_workspace_follows_the_config_above_its_real_folder() {
+    let dir = project(&[
+        ("app/package.json", "{\"workspaces\": [\"packages/db\"]}\n"),
+        (
+            "app/rasp.toml",
+            "[tasks.sql]\nstep = \"lint\"\nworkspaces = true\n",
+        ),
+        ("app/packages/a.md", "# A\n"),
+        ("shared/db/package.json", "{\"name\": \"db\"}\n"),
+        ("shared/db/m/a.sql", "CREATE EXTENSION a;\n"),
+    ]);
+    std::os::unix::fs::symlink("../../shared/db", dir.path().join("app/packages/db")).unwrap();
+    let run = || rasp(&dir.path().join("app"), &["run", "sql"]);
+    assert!(run().status.success());
+    assert!(stdout(&run()).contains("cached"));
+    write(
+        dir.path(),
+        "shared/rasp.toml",
+        "[sql]\ndialect = \"mysql\"\n",
+    );
+    let after = run();
+    assert!(!after.status.success(), "{after:?}");
+}
+
+#[test]
+fn an_escaped_quote_before_a_sign_of_a_comment_leaves_a_file_readable() {
+    let table = "CREATE TABLE `posts` (`id` int NOT NULL AUTO_INCREMENT, `body` text, PRIMARY KEY (`id`)) ENGINE=InnoDB;\n";
+    let posts = format!(
+        "{table}INSERT INTO `posts` VALUES (1, 'What\\'s new', 'Intro <!-- more --> rest');\n"
+    );
+    let rows = "(1, 'it\\'s 1', 'a -- b'),\n".repeat(3000);
+    let rows = format!("INSERT INTO `t` VALUES {rows}(2, 'b', 'c');\n");
+    let dir = project(&[
+        ("dump.sql", &posts),
+        ("mysql/rows.sql", &rows),
+        (
+            "mysql/a.sql",
+            "INSERT INTO `t` VALUES (1, 'It\\'s issue #5');\n",
+        ),
+        ("mysql/b.sql", "UPDATE `t` SET `a` = 'It\\'s issue #5';\n"),
+        (
+            "mysql/c.sql",
+            "INSERT INTO `t` VALUES ('the user\\'s flag', '--verbose', 'x');\n",
+        ),
+        (
+            "bigquery/a.sql",
+            "SELECT 'It\\'s issue #5' AS b FROM `p.d.t`;\n",
+        ),
+        (
+            "snowflake/a.sql",
+            "SELECT a:b::string, 'It\\'s issue #5' AS b FROM t;\n",
+        ),
+        (
+            "postgres/a.sql",
+            "INSERT INTO t VALUES ('C:\\dir\\', 'issue #5'::text);\n",
+        ),
+        (
+            "mssql/a.sql",
+            "INSERT INTO [dbo].[t] VALUES (N'C:\\dir\\', N'issue #5');\nGO\n",
+        ),
+    ]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
+}
+
+#[test]
+fn a_script_of_psql_keeps_its_strings_whatever_its_folder() {
+    let insert = "INSERT INTO t VALUES ('C:\\', '  ,  a  -- '\n);\n";
+    let glued = "select id from t where a = 'x'and b = 1;\n";
+    let commands = [
+        "\\c app",
+        "\\x",
+        "\\q",
+        "\\set ON_ERROR_STOP on",
+        "select 1 \\g",
+    ];
+    let mut files = Vec::new();
+    for (at, command) in commands.iter().enumerate() {
+        for folder in ["", "mysql/", "mariadb/", "bigquery/"] {
+            files.push((format!("{folder}{at}.sql"), format!("{command}\n{insert}")));
+            files.push((
+                format!("{folder}{at}g.sql"),
+                format!("{command}\n{glued}{insert}"),
+            ));
+        }
+    }
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    for run in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        let dir = project(&files);
+        drop(rasp(dir.path(), run));
+        for (name, _) in &files {
+            let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            assert!(after.contains("'  ,  a  -- '"), "{name} {run:?}: {after}");
+        }
+    }
+}
+
+#[test]
+fn a_word_behind_a_string_without_a_blank_puts_no_other_string_at_risk() {
+    let glued = "select 'a'as b;\nSELECT 'C:\\', '  ,  a  -- '\nFROM t;\n";
+    for name in ["a.sql", "postgres/a.sql"] {
+        let dir = project(&[(name, glued)]);
+        for run in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+            drop(rasp(dir.path(), run));
+            let after = std::fs::read_to_string(dir.path().join(name)).unwrap();
+            assert!(after.contains("'  ,  a  -- '"), "{name} {run:?}: {after}");
+        }
+    }
+}
+
+#[test]
+fn a_comment_that_starts_in_a_string_of_another_database_is_no_comment() {
+    let texts = [
+        (
+            "postgres",
+            "\\! ls\nSELECT 'it\\' , a  +  b  -- ', 'c'\nFROM t;\n",
+        ),
+        (
+            "postgres",
+            "SELECT 'it\\' , a  +  b  -- ', <x:UInt8>\nFROM t;\n",
+        ),
+        (
+            "sqlite",
+            "SELECT 'it\\' , a  +  b  -- ', a SOUNDS LIKE b\nFROM t;\n",
+        ),
+        (
+            "postgres",
+            "SELECT 'it\\' , a  +  b  -- ', a:b[*].c\nFROM t;\n",
+        ),
+        (
+            "postgres",
+            "INSERT INTO t VALUES ('it\\' , a  +  b  -- ', CHAR(77 USING utf8mb4)\n);\n",
+        ),
+    ];
+    for (folder, text) in texts {
+        let at = format!("{folder}/q.sql");
+        let text = text.replace('<', "{").replace('>', "}");
+        let dir = project(&[(&at, &text)]);
+        for run in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+            drop(rasp(dir.path(), run));
+            let after = std::fs::read_to_string(dir.path().join(&at)).unwrap();
+            assert!(after.contains("'it\\' , a  +  b  -- '"), "{run:?}: {after}");
+        }
+    }
+    let note = "SELECT a::text FROM t WHERE b LIKE 'x\\_%' ESCAPE '\\'; -- the users' note\n";
+    let dir = project(&[("postgres/a.sql", note)]);
+    assert_eq!(unread(dir.path()), Vec::<String>::new());
 }

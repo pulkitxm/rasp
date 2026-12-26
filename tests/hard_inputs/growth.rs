@@ -60,10 +60,18 @@ const PAST_A_LIMIT: &[(&str, &str, usize)] = &[
 ];
 
 const CHECKED: &[(&str, &str)] = &[
+    ("a.java", "quote_run"),
     ("a.js", "console_logs_one_line"),
     ("a.js", "dash_comment"),
     ("a.js", "secrets_one_line"),
     ("a.md", "dashes_one_line"),
+    ("a.py", "apostrophe_run"),
+    ("a.py", "quote_run"),
+    ("a.sql", "dollar_run"),
+    ("a.sql", "dollar_tag_run"),
+    ("a.swift", "hash_run"),
+    ("a.swift", "open_hash_patterns"),
+    ("a.swift", "quote_run"),
     ("a.txt", "dashes_one_line"),
     ("a.txt", "invisible_one_line"),
 ];

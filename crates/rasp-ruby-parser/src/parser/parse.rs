@@ -15041,6 +15041,7 @@ impl Parser {
             record_tokens,
             version,
             is_binary,
+            heredocs_like_ruby,
             check_regexp,
         } = options;
 
@@ -15061,6 +15062,7 @@ impl Parser {
         lexer.diagnostics = diagnostics.clone();
         lexer.version = version;
         lexer.is_binary = is_binary;
+        lexer.heredocs_like_ruby = heredocs_like_ruby;
         lexer.command_start = true;
 
         let mut builder = Builder::new(

@@ -66,20 +66,35 @@ impl Workspace {
             }
             entry.3.extend(member.deps);
         }
-        let mut owner: BTreeMap<String, String> = BTreeMap::new();
-        for (path, (name, _, aliases, _)) in &by_path {
-            for alias in std::iter::once(name).chain(aliases) {
-                _ = owner.entry(alias.clone()).or_insert_with(|| path.clone());
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        for (path, (name, _, aliases, _)) in &mut by_path {
+            if !taken.insert(name.clone()) {
+                _ = aliases.insert(std::mem::replace(name, path.clone()));
+                while !taken.insert(name.clone()) {
+                    name.insert_str(0, "./");
+                }
             }
         }
+        let mut owners: BTreeMap<&str, Vec<&Merged>> = BTreeMap::new();
+        for package in by_path.values() {
+            for alias in std::iter::once(&package.0).chain(&package.2) {
+                owners.entry(alias).or_default().push(package);
+            }
+        }
+        let owned_by = |dep: &str, kinds: &BTreeSet<Kind>| {
+            let all = owners.get(dep)?;
+            all.iter()
+                .find(|owner| !owner.1.is_disjoint(kinds))
+                .or_else(|| all.first())
+                .map(|owner| owner.0.clone())
+        };
         let mut packages: Vec<Package> = by_path
             .iter()
             .map(|(path, (name, kinds, aliases, raw))| {
                 let dependencies: BTreeSet<String> = raw
                     .iter()
-                    .filter_map(|dep| owner.get(dep))
-                    .filter(|target| *target != path)
-                    .filter_map(|target| by_path.get(target).map(|t| t.0.clone()))
+                    .filter_map(|dep| owned_by(dep, kinds))
+                    .filter(|target| target != name)
                     .collect();
                 Package {
                     name: name.clone(),

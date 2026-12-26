@@ -4,13 +4,12 @@ mod default;
 mod github;
 mod gitlab;
 mod json;
+mod json_report;
 mod junit;
 mod sarif;
 mod stylish;
 mod unix;
 mod xml_utils;
-
-pub use json::format_json;
 
 use std::str::FromStr;
 use std::time::Duration;

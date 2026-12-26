@@ -593,7 +593,7 @@ fn dispatch<'a>(
         Language::Html(variant) => {
             let has_text_above = matches!(variant, HtmlishVariant::Astro)
                 && super::block::above_front(request.text).is_some();
-            !has_text_above && !super::server_tags::has(request.text)
+            !has_text_above && !super::server_tags::has_in(*variant, request.text)
         }
         _ => true,
     }) else {

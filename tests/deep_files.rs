@@ -95,10 +95,10 @@ fn deep_python_is_named_and_the_rest_is_linted() {
 fn no_mode_of_lint_passes_over_deep_python() {
     let dir = project(&[("a.py", &format!("x = {}a\n", "not ".repeat(40_000)))]);
     let reason = "nested more than 10000 levels deep, too deep to lint";
-    for (flag, code) in [("--diff", 1), ("--fix-only", 1), ("--add-noqa", 1)] {
+    for flag in ["--diff", "--fix-only", "--add-noqa"] {
         let output = rasp(dir.path(), &["lint", flag, "."], "");
         let text = printed(&output);
-        assert_eq!(output.status.code(), Some(code), "{flag}: {text}");
+        assert_eq!(output.status.code(), Some(2), "{flag}: {text}");
         assert!(text.contains(reason), "{flag}: {text}");
     }
 }

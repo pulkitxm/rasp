@@ -271,7 +271,7 @@ fn text_from_stdin_that_rasp_cannot_check_is_not_reported_clean() {
             let output = child.wait_with_output().unwrap();
             assert_eq!(output.status.code(), Some(code), "{flag}: {output:?}");
             let said = String::from_utf8_lossy(&output.stderr).into_owned();
-            let wanted = format!("error: {name} {reason}");
+            let wanted = format!("error: {name}: the file {reason}");
             assert_eq!(said.contains(&wanted), code == 2, "{said}");
         }
     }

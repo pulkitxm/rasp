@@ -552,3 +552,28 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
                 && unmarked.replace("\r\n", "\n") == formatted.replace("\r\n", "\n"));
     Ok(if is_tidy { text.to_owned() } else { formatted })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::identity;
+
+    #[test]
+    fn only_a_changed_value_in_a_manifest_formats_the_files_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = dir.path().join("Cargo.toml");
+        let files = [dir.path().join("lib.rs")];
+        let with = |text: &str| {
+            std::fs::write(&manifest, text).unwrap();
+            identity(&files).unwrap()
+        };
+        let untidy = with("[package]\nname=\"a\"\nedition   =   \"2021\"\n");
+        assert_eq!(
+            with("[package]\nname = \"a\"\nedition = \"2021\"\n"),
+            untidy
+        );
+        assert_ne!(
+            with("[package]\nname = \"a\"\nedition = \"2024\"\n"),
+            untidy
+        );
+    }
+}
