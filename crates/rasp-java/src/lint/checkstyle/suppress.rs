@@ -158,7 +158,8 @@ fn annotations(file: &File<'_>, found: &mut Vec<Finding>) {
             .flatten()
             .collect();
         if !names.is_empty() {
-            let start = place(file, node.start);
+            let (line, column) = place(file, node.start);
+            let start = (line, column - 1);
             let end = target_end(file, id).map_or((u32::MAX, u32::MAX), |end| place(file, end));
             ranges.push((names, (start, end)));
         }
