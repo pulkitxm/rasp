@@ -1,4 +1,7 @@
+import argparse
 import collections
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -288,6 +291,70 @@ class JudgeTest(unittest.TestCase):
                 [result("a/a", {**LOST, "count": count})], [entry], ["a/a"]
             )
             self.assertEqual(len(verdict["new"]), new, count)
+
+    def test_an_entry_for_some_repos_names_the_ones_that_did_not_need_it(self):
+        planned = ["a/a", "b/b", "c/c"]
+        known = [{**LOST, "repos": planned, "reason": "read wrong before"}]
+        verdict = gate.judge([result("a/a", LOST), result("b/b")], known, planned)
+        self.assertEqual([entry["repos"] for entry in verdict["gone"]], [["b/b"]])
+        self.assertIn("- b/b: lost finding in `lint`, F401", gate.markdown(verdict))
+
+    def test_an_entry_names_the_folders_and_tools_that_did_not_need_it(self):
+        failed = {"class": "tool failure", "command": "lint"}
+        known = [
+            {**LOST, "folders": ["vendor", "deps"], "issue": 7},
+            {"repo": "a/a", **failed, "tools": ["buf", "ktlint"], "issue": 8},
+        ]
+        broken = {**failed, "tools": ["buf", "pmd"], "messages": ["b", "p"]}
+        swept = [result("a/a", {**LOST, "folder": "deps"}, broken)]
+        verdict = gate.judge(swept, known, ["a/a"])
+        self.assertEqual([row["tools"] for row in verdict["new"]], [["pmd"]])
+        self.assertEqual(
+            [(entry["only"], entry[entry["only"]]) for entry in verdict["gone"]],
+            [("folders", ["vendor"]), ("tools", ["ktlint"])],
+        )
+        self.assertIn("\n  - ktlint\n", gate.markdown(verdict))
+
+    def test_an_entry_stays_while_its_command_did_not_finish(self):
+        broken = {"class": "tool failure", "command": "lint", "detail": ""}
+        known = [{"repo": "a/a", **broken, "tools": ["buf"], "issue": 7}]
+        for kind, command, gone in (
+            ("timeout", "lint", 0),
+            ("memory limit", "lint (second run)", 0),
+            ("signal 9", "lint", 0),
+            ("repo budget", "sweep", 0),
+            ("download failed", "gate", 0),
+            ("timeout", "fmt", 1),
+            ("high memory", "lint", 1),
+        ):
+            failure = {"class": kind, "command": command, "detail": ""}
+            verdict = gate.judge([result("a/a", failure)], known, ["a/a"])
+            self.assertEqual(len(verdict["gone"]), gone, (kind, command))
+
+    def test_an_entry_that_was_not_needed_is_a_warning_and_no_failure(self):
+        known = [
+            {"repo": "a/a", **LOST, "issue": 7},
+            {"repo": "a/a", **PANIC, "issue": 8},
+            {"repo": "b/b", **LOST, "count": 3, "issue": 9},
+        ]
+        swept = [result("a/a", LOST), result("b/b", {**LOST, "count": 1})]
+        repos = [{"name": "a/a"}, {"name": "b/b"}]
+        arguments = argparse.Namespace(manifest="eval/repos.toml", results="results")
+        for environment, warned in (({"GITHUB_ACTIONS": "true"}, 1), ({}, 0)):
+            out, err = io.StringIO(), io.StringIO()
+            with (
+                mock.patch.dict(gate.os.environ, environment, clear=True),
+                mock.patch.object(gate, "load", return_value=(repos, known)),
+                mock.patch.object(gate.sweep, "load_results", return_value=swept),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
+                self.assertEqual(gate.cmd_report(arguments), 0)
+            self.assertIn("Warning: known failures that this run did not", out.getvalue())
+            self.assertIn("- a/a: panic in `fmt`, #8", out.getvalue())
+            self.assertIn("Warning: known failures with fewer", out.getvalue())
+            self.assertEqual(err.getvalue().count("::warning title="), warned)
+            self.assertEqual("2 entries of eval/wide.toml" in err.getvalue(), warned)
 
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
