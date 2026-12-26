@@ -73,6 +73,8 @@ pub(crate) struct Files {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Override {
+    #[serde(deserialize_with = "patterns")]
+    #[schemars(length(min = 1))]
     pub(crate) files: Vec<String>,
     #[serde(default)]
     pub(crate) rules: BTreeMap<String, RuleSetting>,
@@ -128,6 +130,8 @@ use crate::fmt::FmtOptions;
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FmtOverride {
+    #[serde(deserialize_with = "patterns")]
+    #[schemars(length(min = 1))]
     pub(crate) files: Vec<String>,
     #[serde(default)]
     pub(crate) exclude_files: Vec<String>,
@@ -1000,19 +1004,34 @@ fn anchor_list(table: &mut toml::Table, key: &str, prefix: &str, place: fn(&str,
 pub(crate) fn schema_settings(
     start: &Path,
     explicit: Option<&Path>,
-) -> Result<(crate::schema::SchemaConfig, PathBuf)> {
+) -> Result<(Result<crate::schema::SchemaConfig>, PathBuf)> {
     let Layers { root, files } = layers(start, explicit)?;
-    Ok((section(files, "schema"), root))
+    Ok((section(files, "schema").map(Option::unwrap_or_default), root))
 }
 
-fn section<T: Default + serde::de::DeserializeOwned>(
+fn section<T: serde::de::DeserializeOwned>(
     files: Vec<(PathBuf, Result<toml::Table>)>,
     name: &str,
-) -> T {
-    merged(files.into_iter().filter_map(|(_, table)| table.ok()))
-        .remove(name)
-        .and_then(|section| section.try_into().ok())
-        .unwrap_or_default()
+) -> Result<Option<T>> {
+    let origin = files.first().map(|(origin, _)| origin.clone());
+    let tables = files
+        .into_iter()
+        .map(|(_, table)| table)
+        .collect::<Result<Vec<_>>>()?;
+    let Some(section) = merged(tables.into_iter()).remove(name) else {
+        return Ok(None);
+    };
+    section
+        .try_into()
+        .map(Some)
+        .map_err(|error: toml::de::Error| {
+            let origin = origin.unwrap_or_default();
+            anyhow::anyhow!(
+                "invalid [{name}] in {}: {}",
+                dunce::simplified(&origin).display(),
+                one_line(&error)
+            )
+        })
 }
 
 fn one_line(error: &toml::de::Error) -> String {
@@ -1048,7 +1067,7 @@ fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
         } else {
             format!("{prefix}.{key}")
         };
-        if key == "root" && prefix.is_empty() {
+        if key == "root" && prefix.is_empty() && value.is_bool() {
             continue;
         }
         match (base.get_mut(&key), value) {
@@ -1081,6 +1100,23 @@ pub(crate) fn one_or_many<'de, D: Deserializer<'de>>(
         OneOrMany::One(one) => vec![one],
         OneOrMany::Many(many) => many,
     })
+}
+
+fn patterns<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    named_files(Vec::deserialize(deserializer)?)
+}
+
+pub(crate) fn one_or_more<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    named_files(one_or_many(deserializer)?)
+}
+
+fn named_files<E: serde::de::Error>(files: Vec<String>) -> Result<Vec<String>, E> {
+    if files.is_empty() {
+        return Err(E::custom("an empty list of files, which matches no file"));
+    }
+    Ok(files)
 }
 
 pub(crate) fn schema() -> serde_json::Value {
@@ -1143,6 +1179,9 @@ pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
 fn compile_globset(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for pattern in patterns {
+        if pattern.trim().is_empty() {
+            bail!("a glob may not be empty: it matches no file");
+        }
         let stays_in_folder = from_its_folder(pattern).is_some();
         for glob in exclude_globs(pattern) {
             let glob = GlobBuilder::new(&glob)

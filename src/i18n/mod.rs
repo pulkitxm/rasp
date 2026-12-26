@@ -165,7 +165,7 @@ pub(crate) struct TranslateArgs {
     #[arg(long, short, help = "Run without prompts, for CI")]
     pub(crate) yes: bool,
     #[arg(long, help = "Keys per agent call")]
-    pub(crate) batch_size: Option<usize>,
+    pub(crate) batch_size: Option<std::num::NonZeroUsize>,
     #[arg(long, help = "List the agents found on PATH and exit")]
     pub(crate) list_agents: bool,
     #[arg(long, help = "Print the result as JSON")]
@@ -211,6 +211,10 @@ pub(crate) fn context(config_path: Option<&Path>) -> Result<Context> {
     let cwd = std::env::current_dir()?.canonicalize()?;
     let loaded = crate::config::load(&cwd, config_path)?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
+    let agents = &loaded.config.i18n.translate.agents;
+    if let Some((name, _)) = agents.iter().find(|(_, agent)| agent.command.is_empty()) {
+        anyhow::bail!("[i18n.translate.agents.{name}] has an empty `command`");
+    }
     Ok(Context {
         root,
         config: loaded.config,
@@ -380,6 +384,7 @@ pub(crate) fn source_catalog(
     let project = discover::discover(root, config)?;
     let mut errors = Vec::new();
     let bundles = check::load(&project, &config.i18n, &mut errors);
+    check::refuse_unknown_locales(root, config, &bundles)?;
     for bundle in &bundles {
         if !bundle.bundle.kind.key_based() {
             continue;
@@ -921,7 +926,9 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
         || "the source locale".to_owned(),
         |b| LoadedBundle::display_locale(&b.source),
     );
-    let size = args.batch_size.or(i18n.translate.batch_size).unwrap_or(150);
+    let size = args.batch_size
+        .or(i18n.translate.batch_size)
+        .map_or(150, std::num::NonZero::get);
     if args.print_prompt {
         for batch in translate::batches(&items, size) {
             out.write_all(

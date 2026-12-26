@@ -93,10 +93,37 @@ impl VarSpec {
             }
             _ => {}
         }
+        self.refuse_unused()?;
         if let Some(default) = &self.default
             && self.validate(default).is_err()
         {
             return Err("has a default that does not match its own type".to_owned());
+        }
+        Ok(())
+    }
+
+    fn refuse_unused(&self) -> Result<(), String> {
+        let has_bounds = matches!(self.kind, VarType::String | VarType::Int | VarType::Float);
+        let unused = [
+            ("values", !self.values.is_empty() && self.kind != VarType::Enum),
+            ("pattern", self.pattern.is_some() && self.kind != VarType::Regex),
+            ("min", self.min.is_some() && !has_bounds),
+            ("max", self.max.is_some() && !has_bounds),
+        ];
+        if let Some((option, _)) = unused.into_iter().find(|(_, is_unused)| *is_unused) {
+            let wanted = match option {
+                "values" => "enum",
+                "pattern" => "regex",
+                _ => "string, int or float",
+            };
+            return Err(format!(
+                "sets `{option}`, which only type {wanted} uses"
+            ));
+        }
+        if let (Some(min), Some(max)) = (self.min, self.max)
+            && min > max
+        {
+            return Err(format!("sets min = {min} above max = {max}"));
         }
         Ok(())
     }
@@ -273,7 +300,7 @@ fn apply_type(spec: &mut VarSpec, value: &str) -> Result<(), String> {
         (VarType::String | VarType::Int | VarType::Float, Some(range)) => {
             for part in range.split(',') {
                 let Some((key, number)) = part.split_once('=') else {
-                    continue;
+                    return Err(format!("unknown @type option `{}`", part.trim()));
                 };
                 let number: f64 = number
                     .trim()

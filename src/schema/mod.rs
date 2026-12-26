@@ -30,7 +30,7 @@ pub(crate) const SCHEMASTORE_CATALOG: &str = "https://www.schemastore.org/api/js
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Mapping {
-    #[serde(deserialize_with = "crate::config::one_or_many")]
+    #[serde(deserialize_with = "crate::config::one_or_more")]
     #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) files: Vec<String>,
     pub(crate) schema: String,
@@ -41,7 +41,7 @@ pub(crate) struct Mapping {
 pub(crate) struct Rule {
     #[serde(default)]
     pub(crate) name: Option<String>,
-    #[serde(deserialize_with = "crate::config::one_or_many")]
+    #[serde(deserialize_with = "crate::config::one_or_more")]
     #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) files: Vec<String>,
     #[serde(default)]
@@ -626,7 +626,11 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let cwd = crate::canonical::working_folder()?;
     let (settings, root) = crate::config::schema_settings(&cwd, args.config.as_deref())?;
     let root = root.canonicalize().unwrap_or(root);
-    let config = &settings;
+    let (config, problem) = match settings {
+        Ok(settings) => (settings, None),
+        Err(error) => (SchemaConfig::default(), Some(error)),
+    };
+    let config = &config;
     let fetcher = Fetcher {
         cache: crate::pipeline::cache_dir(&root).join("schemas"),
         offline: args.offline || crate::variables::is_offline(),
@@ -698,6 +702,14 @@ pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     } else {
         candidates(&root, &paths, &include_unknown)
     };
+    if let Some(problem) = problem
+        && !files.iter().any(|file| {
+            let name = file.file_name();
+            crate::config::FILE_NAMES.iter().any(|known| name == Some(known.as_ref()))
+        })
+    {
+        return Err(problem);
+    }
     let discover = config.discover.unwrap_or(true);
     let forced = args.schema.as_ref().map(|s| resolve_reference(s, &cwd));
     let schema_loader = Loader {

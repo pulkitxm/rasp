@@ -407,6 +407,12 @@ pub(crate) fn check(args: &CheckArgs) -> Result<ExitCode> {
         .example
         .as_ref()
         .map_or_else(|| root.join(".env.example"), |e| root.join(e));
+    if config.example.is_some() && !example_path.is_file() {
+        anyhow::bail!(
+            "env example {} does not exist; it is named by `example` in [env]",
+            example_path.display()
+        );
+    }
     if example_path.is_file() {
         files_checked += 1;
         let example = load_file(&example_path, &mut reporter)?;
