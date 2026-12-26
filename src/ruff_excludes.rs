@@ -9,6 +9,7 @@ use ruff_workspace::pyproject::settings_toml;
 use ruff_workspace::resolver::{
     ConfigurationOrigin, ConfigurationTransformer, resolve_scoped_settings,
 };
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::config::{self, Config};
 use crate::engine::{self, WalkEntry};
@@ -144,7 +145,7 @@ fn listed(
 ) -> Result<(Excluded, Vec<WalkEntry>)> {
     let may_be_python =
         |path: &&PathBuf| crate::python::is_python(path) || !crate::oxlint::is_lintable(path);
-    let dirs: HashSet<&Path> = root
+    let dirs: FxHashSet<&Path> = root
         .ancestors()
         .chain(
             parents(targets.iter().filter(may_be_python))
@@ -251,8 +252,12 @@ fn config_in(dir: &Path) -> Result<Option<PathBuf>> {
     ruff::once_a_file_is_free(|| settings_toml(dir))
 }
 
-fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf], only_files: bool) -> HashSet<&'a Path> {
-    let mut starts: HashSet<&Path> = HashSet::new();
+fn configured_dirs<'a>(
+    root: &Path,
+    targets: &'a [PathBuf],
+    only_files: bool,
+) -> FxHashSet<&'a Path> {
+    let mut starts: Vec<&Path> = Vec::new();
     let mut last = None;
     for target in targets {
         let is_file = only_files || target.is_file();
@@ -264,7 +269,7 @@ fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf], only_files: bool) ->
             starts.extend(start.filter(|_| target.starts_with(root)));
         }
     }
-    let mut met = HashSet::new();
+    let mut met = FxHashSet::default();
     let mut folders = Vec::new();
     for start in &starts {
         let below_root = start.ancestors().take_while(|dir| *dir != root);
@@ -272,7 +277,7 @@ fn configured_dirs<'a>(root: &Path, targets: &'a [PathBuf], only_files: bool) ->
     }
     let configured = look::of_each(&folders, |dir| ruff::may_configure(dir));
     let plain = folders.into_iter().zip(configured);
-    let mut known: HashMap<&Path, bool> =
+    let mut known: FxHashMap<&Path, bool> =
         plain.filter(|(_, is_configured)| !is_configured).collect();
     starts
         .into_iter()
@@ -296,7 +301,7 @@ fn unreadable_configs<'p>(
     targets: &'p [PathBuf],
     only_files: bool,
 ) -> Vec<Unreadable> {
-    let configs: HashSet<&Path> = paths
+    let configs: FxHashSet<&Path> = paths
         .clone()
         .filter(|path| nests_config(root, path) && entered(path))
         .filter_map(|path| path.parent())

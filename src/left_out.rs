@@ -1,7 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+
+use rustc_hash::FxHashSet;
 
 use crate::canonical::Canonical;
 use crate::style::plural;
@@ -13,7 +15,7 @@ static READ: Mutex<Read> = Mutex::new(Read {
     folders: BTreeSet::new(),
     unresolved: Vec::new(),
 });
-static NAMED_READ: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+static NAMED_READ: LazyLock<Mutex<FxHashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 static PYTHON: Mutex<BTreeMap<PathBuf, BTreeSet<PathBuf>>> = Mutex::new(BTreeMap::new());
 static OF_LINT: Mutex<Option<BTreeSet<PathBuf>>> = Mutex::new(None);
 
@@ -57,13 +59,13 @@ pub(crate) fn folders() -> Vec<PathBuf> {
 
 pub(crate) fn read_by_ruff(files: &[PathBuf], named: &[OsString]) {
     let cwd = std::env::current_dir().unwrap_or_default();
-    let last_parts: HashSet<&OsStr> = named
+    let last_parts: FxHashSet<&OsStr> = named
         .iter()
         .filter_map(|arg| Path::new(arg).file_name())
         .collect();
     let mut known = Canonical::default();
     let mut canonical = |path: &Path| canonical_by(&mut known, path);
-    let named: HashSet<PathBuf> = named.iter().map(|arg| canonical(&cwd.join(arg))).collect();
+    let named: FxHashSet<PathBuf> = named.iter().map(|arg| canonical(&cwd.join(arg))).collect();
     let mut own = Vec::new();
     let mut folders = Vec::new();
     let mut last = None;
@@ -215,16 +217,16 @@ impl LastFolder {
     }
 }
 
-pub(crate) fn python_file(targets: &HashSet<&Path>, file: &Path) {
+pub(crate) fn python_file(is_target: impl Fn(&Path) -> bool, file: &Path) {
     let Some(parent) = file.parent() else {
         return;
     };
-    if targets.contains(file) {
+    if is_target(file) {
         return;
     }
     let folder = parent
         .ancestors()
-        .take_while(|dir| !targets.contains(dir))
+        .take_while(|dir| !is_target(dir))
         .filter(|dir| is_left_out_by_ruff(dir.file_name()))
         .last();
     if let Some(folder) = folder {

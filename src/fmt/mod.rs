@@ -42,7 +42,7 @@ mod template;
 #[cfg(feature = "js")]
 mod yaml_quotes;
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, LazyCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -54,7 +54,7 @@ use anyhow::{Context as _, Result, bail};
 #[cfg(feature = "js")]
 use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use similar::DiffableStr as _;
 
@@ -1201,7 +1201,7 @@ fn to_format(
     request: &Request<'_>,
     groups: Vec<crate::config::Group>,
     resolver: &Resolver,
-    named: &HashSet<&PathBuf>,
+    named: &FxHashSet<&PathBuf>,
     skipped: &mut Vec<Skipped>,
 ) -> Vec<PathBuf> {
     let targets = if request.paths.is_empty() {
@@ -1209,7 +1209,10 @@ fn to_format(
     } else {
         request.paths.clone()
     };
-    let starts: HashSet<&Path> = targets.iter().map(PathBuf::as_path).collect();
+    let starts = LazyCell::new(|| {
+        let starts = targets.iter().map(PathBuf::as_path);
+        starts.collect::<FxHashSet<_>>()
+    });
     let mut last_folder = crate::left_out::LastFolder::default();
     let selected: Vec<PathBuf> = engine::flattened(groups)
         .into_iter()
@@ -1228,7 +1231,7 @@ fn to_format(
                 return is_rust(path) || is_small_enough(path);
             }
             if last_folder.is_below_a_left_out_name(path) {
-                crate::left_out::python_file(&starts, path);
+                crate::left_out::python_file(|path| starts.contains(path), path);
             }
             true
         })
@@ -1255,7 +1258,7 @@ fn sorted_out(
     unknown: Unknown,
     skipped: &mut Vec<Skipped>,
 ) -> Result<(Files, Vec<Failed>)> {
-    let named: HashSet<&PathBuf> = request.paths.iter().collect();
+    let named: FxHashSet<&PathBuf> = request.paths.iter().collect();
     let scoped = crate::tools::in_scope(request.root, selected, true, None)?;
     let mut files = Vec::with_capacity(scoped.len());
     let mut unhandled = Vec::new();
@@ -1294,7 +1297,7 @@ pub(crate) fn run(
 ) -> Result<Report> {
     let started = Instant::now();
     let view = &mode;
-    let named: HashSet<&PathBuf> = request.paths.iter().collect();
+    let named: FxHashSet<&PathBuf> = request.paths.iter().collect();
     let mut skipped = Vec::new();
     if let [only] = groups.as_slice() {
         resolver.share(Arc::clone(&only.home));
@@ -1398,10 +1401,12 @@ pub(crate) fn run(
             .chain(batched_outcomes),
     );
     report.excuse(request.root, resolver)?;
-    let named: HashSet<String> = named
-        .iter()
-        .map(|path| engine::relative(request.root, path))
-        .collect();
+    let named = LazyCell::new(|| {
+        let named = named.iter();
+        named
+            .map(|path| engine::relative(request.root, path))
+            .collect::<HashSet<String>>()
+    });
     for file in &mut report.skipped {
         file.said |= crate::skipped::is_left_out_by_project(file) && !named.contains(&file.path);
     }

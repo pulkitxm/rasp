@@ -1858,7 +1858,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
                 only.contains(&canonical.path(&path).unwrap_or_else(|_| path.clone()))
             })
         {
-            crate::left_out::python_file(&starts, &path);
+            crate::left_out::python_file(|path| starts.contains(path), &path);
         }
         let has_unusable_name = !lintable && tools::has_unusable_name(&path);
         if !(lintable || has_unusable_name)
