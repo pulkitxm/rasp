@@ -384,7 +384,7 @@ const fn collide(one: &std::ops::Range<usize>, other: &std::ops::Range<usize>) -
     overlap || same_place
 }
 
-fn accept(chosen: &mut Vec<Edit>, text: &[u8], offered: Vec<Edit>) {
+fn accept((problems, chosen): &mut (usize, Vec<Edit>), text: &[u8], offered: Vec<Edit>) {
     let free = |(index, edit): (usize, &Edit)| {
         edit.safety == "safe"
             && text.get(edit.range.clone()).is_some()
@@ -393,7 +393,8 @@ fn accept(chosen: &mut Vec<Edit>, text: &[u8], offered: Vec<Edit>) {
                 .chain(offered.iter().take(index))
                 .any(|other| collide(&edit.range, &other.range))
     };
-    if offered.iter().enumerate().all(free) {
+    if !offered.is_empty() && offered.iter().enumerate().all(free) {
+        *problems += 1;
         chosen.extend(offered);
     }
 }
@@ -406,7 +407,7 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
         .flat_map(|issue| &issue.annotations)
         .filter_map(|found| std::fs::canonicalize(&found.span.file_id.path).ok())
         .collect();
-    let mut chosen: HashMap<PathBuf, Vec<Edit>> = HashMap::new();
+    let mut chosen: HashMap<PathBuf, (usize, Vec<Edit>)> = HashMap::new();
     for (source, edits) in offered.issues.into_iter().flat_map(|issue| issue.edits) {
         let Ok(path) = std::fs::canonicalize(&source.path) else {
             continue;
@@ -420,7 +421,7 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
     texts
         .into_iter()
         .filter_map(|(found, (path, before))| {
-            let mut edits = chosen.remove(&found)?;
+            let (problems, mut edits) = chosen.remove(&found)?;
             edits.sort_by_key(|edit| std::cmp::Reverse((edit.range.start, edit.range.end)));
             let mut after = before.clone();
             for edit in edits {
@@ -430,6 +431,7 @@ fn corrected(offered: Offered, texts: Texts) -> Vec<Corrected> {
                 path,
                 before,
                 after,
+                problems,
             })
         })
         .collect()
@@ -558,9 +560,9 @@ mod tests {
     #[test]
     fn a_fix_is_taken_whole_or_not_at_all() {
         let text = b"a \xe9 texts";
-        let mut chosen = Vec::new();
+        let mut chosen = (0, Vec::new());
         accept(&mut chosen, text, vec![fix(0, 1), fix(5, 7)]);
-        assert_eq!(chosen.len(), 2);
+        assert_eq!((chosen.0, chosen.1.len()), (1, 2));
         for refused in [
             vec![fix(8, 9), fix(6, 8)],
             vec![Edit {
@@ -571,12 +573,12 @@ mod tests {
             vec![fix(8, 9), fix(8, 9)],
         ] {
             accept(&mut chosen, text, refused);
-            assert_eq!(chosen.len(), 2);
+            assert_eq!((chosen.0, chosen.1.len()), (1, 2));
         }
         accept(&mut chosen, text, vec![fix(1, 1), fix(7, 8)]);
-        assert_eq!(chosen.len(), 4);
+        assert_eq!((chosen.0, chosen.1.len()), (2, 4));
         accept(&mut chosen, text, vec![fix(1, 1)]);
-        assert_eq!(chosen.len(), 4);
+        assert_eq!((chosen.0, chosen.1.len()), (2, 4));
     }
 
     #[test]

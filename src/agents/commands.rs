@@ -9,43 +9,50 @@ use super::mcp::{
     CANCELLED, FILES, LEFT_OUT, ToolError, ToolResult, bool_arg, diagnostic_schema, failed_schema,
     limited, path_args, paths_schema, project, read_only, shorten, skipped_schema,
 };
+use crate::preview::DIFF_FILE;
 use crate::{child, engine};
 
 const DIFF_BUDGET: usize = 20_000;
 
-pub(super) fn tools() -> Vec<Value> {
-    let changed = json!({ "type": "boolean", "description": "Only files changed since HEAD plus untracked files" });
-    let writes = json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false });
-    let findings = json!({
+fn findings_schema() -> Value {
+    json!({
         "type": "object",
         "properties": {
-            "diagnostics": { "type": "array", "items": diagnostic_schema() },
+            "dry_run": { "type": "boolean" },
+            "diagnostics": { "type": "array", "items": diagnostic_schema(), "description": "What is left after the fixes that were written; with `dry_run`, what is there now" },
             "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; pass fewer paths to see them" },
             "errors": { "type": "integer" },
             "warnings": { "type": "integer" },
             "files_checked": { "type": "integer" },
-            "fixed": { "type": "integer", "description": "Fixes written to files" },
+            "fixed": { "type": "integer", "description": "Problems that were fixed, or would be with `dry_run`" },
             "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" },
             "skipped": skipped_schema(),
-            "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT }
+            "left_out": { "type": "array", "items": { "type": "string" }, "description": LEFT_OUT },
+            "diff": { "type": "string", "description": "Only with `dry_run`" }
         },
-        "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped", "left_out"]
-    });
+        "required": ["dry_run", "diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed", "skipped", "left_out"]
+    })
+}
+
+pub(super) fn tools() -> Vec<Value> {
+    let changed = json!({ "type": "boolean", "description": "Only files changed since HEAD plus untracked files" });
+    let writes = json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false });
     vec![
         json!({
             "name": "lint",
             "title": "Lint files",
-            "description": "Run the linters of every language, such as ruff for Python and oxlint for JavaScript and TypeScript. Set `fix: true` to apply safe fixes and report what is left.",
+            "description": "Run the linters of every language, such as ruff for Python and oxlint for JavaScript and TypeScript. Set `fix: true` to apply safe fixes and report what is left. Set `dry_run: true` to get the diff of those fixes without writing.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "paths": paths_schema(),
                     "changed": changed,
-                    "fix": { "type": "boolean", "description": "Write safe fixes to the files", "default": false }
+                    "fix": { "type": "boolean", "description": "Write safe fixes to the files", "default": false },
+                    "dry_run": { "type": "boolean", "description": "Return the diff of the safe fixes without writing files, also when `fix` is set. For Rust it is the first round of clippy's fixes, before it is known whether the crate still compiles with them", "default": false }
                 },
                 "additionalProperties": false
             },
-            "outputSchema": findings,
+            "outputSchema": findings_schema(),
             "annotations": writes
         }),
         json!({
@@ -86,17 +93,18 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "spell",
             "title": "Check spelling",
-            "description": "Find misspelled words in code and prose. Set `fix: true` to write the unambiguous corrections in comments and prose. Names, strings and code are only reported.",
+            "description": "Find misspelled words in code and prose. Set `fix: true` to write the unambiguous corrections in comments and prose, or `dry_run: true` to get their diff without writing. Names, strings and code are only reported.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "paths": paths_schema(),
                     "changed": changed,
-                    "fix": { "type": "boolean", "description": "Write corrections to the files", "default": false }
+                    "fix": { "type": "boolean", "description": "Write corrections to the files", "default": false },
+                    "dry_run": { "type": "boolean", "description": "Return the diff of the corrections without writing files, also when `fix` is set", "default": false }
                 },
                 "additionalProperties": false
             },
-            "outputSchema": findings,
+            "outputSchema": findings_schema(),
             "annotations": writes
         }),
         json!({
@@ -139,6 +147,7 @@ struct Runner<'a> {
     root: PathBuf,
     scope: Vec<String>,
     cancelled: &'a AtomicBool,
+    preview: Option<PathBuf>,
 }
 
 impl<'a> Runner<'a> {
@@ -156,6 +165,7 @@ impl<'a> Runner<'a> {
             root,
             scope,
             cancelled,
+            preview: None,
         })
     }
 
@@ -166,7 +176,9 @@ impl<'a> Runner<'a> {
             .args(args)
             .args(&self.scope)
             .current_dir(&self.root)
-            .env("NO_COLOR", "1");
+            .env("NO_COLOR", "1")
+            .env_remove(DIFF_FILE)
+            .envs(self.preview.iter().map(|diff| (DIFF_FILE, diff)));
         let never = AtomicBool::new(false);
         let cancelled = if writes { &never } else { self.cancelled };
         child::run_unless(&mut command, cancelled)
@@ -199,20 +211,38 @@ impl<'a> Runner<'a> {
 
 pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let fix = bool_arg(args, "fix")?;
-    let runner = Runner::new(args, cancelled)?;
+    let dry_run = bool_arg(args, "dry_run")?;
+    let mut runner = Runner::new(args, cancelled)?;
     let format = if command == "lint" {
         "--output-format"
     } else {
         "--format"
     };
-    let report = if fix {
+    let mut diff = None;
+    let mut previewed = None;
+    let report = if dry_run {
+        let unusable = |error| ToolError(format!("cannot keep the diff: {error}"));
+        let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
+        let report = runner.json(&[command, format, "json"], false)?;
+        let folder = child::private_temp_folder().map_err(unusable)?;
+        let file = folder.path().join("fixes.diff");
+        runner.preview = Some(file.clone());
+        previewed = Some(runner.json(&[command, "--fix", format, "json"], false)?);
+        let text = std::fs::read(&file).map_err(unusable)?;
+        diff = Some(shorten(&String::from_utf8_lossy(&text), DIFF_BUDGET));
+        report
+    } else if fix {
         let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
         runner.json(&[command, "--fix", format, "json"], true)?
     } else {
         let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
         runner.json(&[command, format, "json"], false)?
     };
-    let count = |pointer: &str| report.pointer(pointer).cloned().unwrap_or_else(|| json!(0));
+    let fixes = previewed.as_ref().unwrap_or(&report);
+    let count = |report: &Value, pointer: &str| {
+        let count = report.pointer(pointer).cloned();
+        count.unwrap_or_else(|| json!(0))
+    };
     let (diagnostics, omitted) = limited(items(report.get("diagnostics")));
     let mut left_out = items(report.get("leftOut"));
     left_out.extend(
@@ -220,17 +250,22 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
             .iter()
             .filter_map(|part| part.get("path").cloned()),
     );
-    Ok(json!({
+    let mut result = json!({
+        "dry_run": dry_run,
         "diagnostics": diagnostics,
         "omitted": omitted,
-        "errors": count("/summary/errors"),
-        "warnings": count("/summary/warnings"),
-        "files_checked": count("/filesChecked"),
-        "fixed": count("/summary/fixesApplied"),
-        "failed": items(report.get("failed")),
+        "errors": count(&report, "/summary/errors"),
+        "warnings": count(&report, "/summary/warnings"),
+        "files_checked": count(&report, "/filesChecked"),
+        "fixed": count(fixes, "/summary/fixesApplied"),
+        "failed": items(fixes.get("failed")),
         "skipped": limited(items(report.get("skipped"))).0,
         "left_out": limited(left_out).0
-    }))
+    });
+    if let (Some(diff), Some(result)) = (diff, result.as_object_mut()) {
+        drop(result.insert("diff".to_owned(), json!(diff)));
+    }
+    Ok(result)
 }
 
 pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {

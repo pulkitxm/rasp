@@ -345,7 +345,7 @@ SwiftLint drops a whole list, such as `excluded`, without a word when one of its
 
 ## Swift: projects with `.swiftformat`
 
-`.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project as they are unless it also has a `.swift-format`, names each of them and exits with code 2, so that `rasp fmt --check` never passes a file that nobody checked. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
+`.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project as they are unless it also has a `.swift-format`, and names each of them. That does not change the exit code, also not of `rasp fmt --check`; only a strict run (`--strict`) exits with code 2, because nobody checked these files. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
 
 ## Swift: where swift-format changes code or loses comments
 
@@ -708,6 +708,10 @@ event.type.startsWith("touch");
 ```
 
 rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
+
+## Lint: an unknown output format ends with exit code 2
+
+oxlint 1.98.0 answers `--format nope` with ``Error: couldn't parse `nope`: 'nope' is not a known format`` and exit code 1, the code that also stands for findings. `rasp lint` runs several linters and knows the formats of all of them, so it checks the name before any linter runs. It lists the formats it has and ends with exit code 2, its code for a usage error, whichever files the project holds.
 
 ## JavaScript: a template tag that is a statement stays on its line
 
