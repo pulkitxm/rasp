@@ -2,6 +2,9 @@ import argparse
 import contextlib
 import importlib.util
 import io
+import sys
+import tempfile
+import tomllib
 import unittest
 from itertools import count
 from pathlib import Path
@@ -86,6 +89,46 @@ class SpeedLimit(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("files fails, so nothing was measured", said)
+
+
+WATCHES = """import signal, sys
+signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+print({said!r}, flush=True)
+{after}
+"""
+
+
+class Application(unittest.TestCase):
+    def test_a_watch_is_stopped_after_its_first_look(self):
+        for said, after, expected in [
+            ("0 remaining, checked the whole project", "signal.pause()", 0),
+            ("0 remaining", "", 2),
+        ]:
+            with self.subTest(said=said), tempfile.TemporaryDirectory() as folder:
+                script = WATCHES.format(said=said, after=after)
+                command = [sys.executable, "-c", script]
+                done = speed.first_look(command, Path(folder), Path(folder))
+                self.assertEqual(done.returncode, expected)
+
+    def test_the_application_has_something_for_every_command(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            speed.app(root)
+            settings = tomllib.loads((root / "rasp.toml").read_text())
+            listed = settings["pipelines"]["ci"]["tasks"]
+            self.assertEqual(listed, list(settings["tasks"]))
+            self.assertEqual(len(listed), speed.PACKAGES)
+            for pattern, least in {
+                "packages/*/package.json": speed.PACKAGES,
+                "packages/*/src/*.ts": speed.PACKAGES * speed.MODULES,
+                "tools/*.py": speed.PACKAGES,
+                "services/*.*": 2 * speed.PACKAGES,
+                ".github/workflows/*.yml": speed.PACKAGES,
+                "dist/*/index.html": speed.PACKAGES,
+                "messages/*.json": len(speed.LOCALES),
+            }.items():
+                with self.subTest(pattern=pattern):
+                    self.assertGreaterEqual(len(list(root.glob(pattern))), least)
 
 
 if __name__ == "__main__":
