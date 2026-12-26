@@ -232,6 +232,79 @@ fn the_options_of_a_custom_step_hold_for_doc_comments_too() {
 }
 
 #[test]
+fn a_formatter_of_a_parent_in_the_local_maven_repository_counts() {
+    let child = |parent: &str, rest: &str| {
+        format!(
+            "<project><parent><groupId>org.acme</groupId><artifactId>{parent}</artifactId><version>7</version><relativePath/></parent>{rest}</project>\n"
+        )
+    };
+    let google = "<build><plugin><artifactId>spotless-maven-plugin</artifactId><configuration><java><googleJavaFormat/></java></configuration></plugin></build>";
+    let both_plugins = "<project><!-- <googleJavaFormat/> --><build><pluginManagement><plugins>\n<plugin><artifactId>formatter-maven-plugin</artifactId></plugin>\n<plugin><artifactId>spotless-maven-plugin</artifactId><configuration><java><expandWildcardImports/></java></configuration></plugin>\n</plugins></pluginManagement></build></project>\n";
+    let file = "src/main/java/demo/App.java";
+    let (_home, home) = project(&[
+        (
+            ".m2/repository/org/acme/middle/7/middle-7.pom",
+            &child("base", ""),
+        ),
+        (".m2/repository/org/acme/base/7/base-7.pom", both_plugins),
+        (
+            ".m2/repository/org/acme/plain/7/plain-7.pom",
+            "<project/>\n",
+        ),
+        (
+            ".m2/repository/org/acme/open/7/open-7.pom",
+            &child("lost", ""),
+        ),
+    ]);
+    let run = |pom: &str, settings: &str| {
+        let (_dir, root) = project(&[("pom.xml", pom), ("rasp.toml", settings), (file, JAVA)]);
+        let mut last = String::new();
+        for _ in 0..2 {
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["fmt", "src"])
+                .current_dir(&root)
+                .env("RASP_CACHE_DIR", root.join(".git/cache"))
+                .env("HOME", &home)
+                .env("USERPROFILE", &home)
+                .env_remove("GITHUB_ACTIONS")
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(0), "{pom}");
+            last = String::from_utf8_lossy(&output.stderr).into_owned();
+        }
+        (read(&root, file) == JAVA, last)
+    };
+    let own_style = "[fmt.java]\nstyle = \"google\"\n";
+    for (pom, settings, is_kept, told) in [
+        (child("base", ""), "", true, "belongs to the Eclipse"),
+        (child("middle", ""), "", true, "belongs to the Eclipse"),
+        (
+            child("base", google),
+            "",
+            false,
+            "did not follow `expandWildcardImports`",
+        ),
+        (child("base", ""), own_style, false, ""),
+        (child("plain", ""), "", false, ""),
+        (
+            child("lost", ""),
+            "",
+            false,
+            "did not find org.acme:lost:7, the parent of pom.xml, in the local Maven repository",
+        ),
+        (child("open", ""), "", false, "did not find org.acme:lost:7"),
+        (child("lost", google), "", false, ""),
+        (child("lost", ""), own_style, false, ""),
+        (child("../lost", ""), "", false, ""),
+    ] {
+        let (is_as_it_was, stderr) = run(&pom, settings);
+        assert_eq!(is_as_it_was, is_kept, "{pom}{stderr}");
+        assert!(stderr.contains(told), "{pom}{stderr}");
+        assert_eq!(stderr.is_empty(), told.is_empty(), "{pom}{stderr}");
+    }
+}
+
+#[test]
 fn kotlin_is_left_alone_when_the_build_names_ktfmt() {
     let builds: &[(&str, &str)] = &[
         (

@@ -9,6 +9,7 @@ use super::build_blocks::{
 };
 use super::build_scripts::{applied_by, text_of, with_plugin_ids, with_properties};
 use super::java::{Imports, Steps, Style};
+use super::plugin_pom::published_parent;
 use super::spotless::{Fence, Settings, in_extension, in_pom, listed, matches_below, matters};
 use crate::fmt::LeftAlone;
 
@@ -62,6 +63,7 @@ struct Build {
     projects: Arc<Projects>,
     ktfmt: Option<PathBuf>,
     ktlint: BTreeMap<PathBuf, BTreeSet<String>>,
+    unread_parent: Option<(PathBuf, String)>,
 }
 
 #[derive(Debug, Default)]
@@ -91,6 +93,12 @@ const OTHER_JAVA: &[(&str, &str)] = &[
         r"<eclipse\b[^>]*>|<artifactId>\s*formatter-maven-plugin\s*<",
         "the Eclipse formatter",
     ),
+];
+
+const PLAIN_PARENTS: &[&str] = &[
+    "org.apache:apache:",
+    "org.sonatype.oss:oss-parent:",
+    "org.springframework.boot:spring-boot-starter-parent:",
 ];
 
 const PRETTIER_JAVA: &str = "prettier-plugin-java";
@@ -210,8 +218,13 @@ static INCLUDED_PROJECTS: LazyLock<Regex> = LazyLock::new(|| {
 static INCLUDED_BUILD: LazyLock<Regex> =
     LazyLock::new(|| compile(r#"\bincludeBuild\s*\(?\s*["']([^"'$]+)["']"#));
 
+fn is_pom(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext == "xml" || ext == "pom")
+}
+
 fn without_comments(path: &Path, text: &str) -> String {
-    if path.extension().is_some_and(|ext| ext == "xml") {
+    if is_pom(path) {
         return XML_COMMENT.replace_all(text, "").into_owned();
     }
     text.lines()
@@ -289,7 +302,7 @@ fn google_java_format(text: &str) -> Steps {
 }
 
 fn java_part(path: &Path, text: &str) -> String {
-    if path.extension().is_some_and(|ext| ext == "xml") {
+    if is_pom(path) {
         java_part_of_pom(text)
     } else {
         java_part_of_script(text)
@@ -506,7 +519,7 @@ fn changes_in(path: &Path, text: &str) -> Vec<Change> {
         return vec![change(tool, Settings::default(), Scope::of_script(text))];
     }
     let part = java_part(path, text);
-    if path.extension().is_some_and(|ext| ext == "xml") {
+    if is_pom(path) {
         let part = if part.contains("spotless") && SPOTLESS_GOOGLE.is_match(&part) {
             PLUGIN.replace_all(&part, |plugin: &Captures<'_>| {
                 let plugin = plugin.get(0).map_or("", |plugin| plugin.as_str());
@@ -615,7 +628,7 @@ fn read_scripts(scripts: Vec<PathBuf>) -> Scripts {
                 continue;
             }
         };
-        let is_pom = path.extension().is_some_and(|ext| ext == "xml");
+        let is_pom = is_pom(&path);
         let text = if is_pom {
             with_properties(&text)
         } else {
@@ -702,6 +715,26 @@ fn parent_poms(dir: &Path) -> Vec<PathBuf> {
     poms
 }
 
+fn published_parents(pom: &Path) -> (Vec<PathBuf>, Option<(PathBuf, String)>) {
+    let mut poms: Vec<PathBuf> = Vec::new();
+    let mut pom = pom.to_path_buf();
+    while let Some(parent) = published_parent(&pom) {
+        if poms.contains(&parent.pom)
+            || PLAIN_PARENTS
+                .iter()
+                .any(|name| parent.name.starts_with(name))
+        {
+            break;
+        }
+        if !parent.pom.is_file() {
+            return (poms, Some((pom, parent.name)));
+        }
+        poms.push(parent.pom.clone());
+        pom = parent.pom;
+    }
+    (poms, None)
+}
+
 fn apply(known: &mut Build, dir: &Path, change: &Change) {
     match &change.scope {
         Scope::Projects(names) => {
@@ -781,9 +814,17 @@ fn build_below(known: &mut Build, dir: &Path) {
             change.scope = Scope::All;
         }
     }
-    let parents = parent_poms(dir).into_iter().rev();
+    let mut parents = parent_poms(dir);
+    let top = parents.last().cloned();
+    let (published, unread) = published_parents(&top.unwrap_or_else(|| dir.join("pom.xml")));
+    parents.extend(published);
+    known.unread_parent = unread.or_else(|| known.unread_parent.take());
     let own = read_scripts(scripts_in(dir));
-    let mut all: Vec<Scripts> = parents.map(|pom| read_scripts(vec![pom])).collect();
+    let mut all: Vec<Scripts> = parents
+        .into_iter()
+        .rev()
+        .map(|pom| read_scripts(vec![pom]))
+        .collect();
     all.extend([conventions, own]);
     let mut has_modules = false;
     for scripts in all {
@@ -884,6 +925,19 @@ fn folder(path: &Path) -> Option<PathBuf> {
 
 pub(super) fn java_steps(path: &Path, configured: bool, sorts: bool) -> Result<Steps, LeftAlone> {
     let build = folder(path).map_or_else(Build::default, |dir| build_of(&dir));
+    if let Some((pom, parent)) = &build.unread_parent
+        && !configured
+        && build
+            .java
+            .as_ref()
+            .is_none_or(|java| java.formatter.is_none())
+    {
+        note(pom, |pom| {
+            format!(
+                "did not find {parent}, the parent of {pom}, in the local Maven repository, so a formatter that it sets up is not followed; set `style` in `[fmt.java]` to choose"
+            )
+        });
+    }
     let Some(setup) = build.java else {
         return Ok(Steps::default());
     };
