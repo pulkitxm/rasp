@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{self, AtomicUsize};
 use std::sync::{Mutex, PoisonError, RwLock};
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Result, anyhow};
 use globset::{Candidate, GlobSet};
 use itertools::Itertools;
 use log::debug;
@@ -454,8 +454,7 @@ fn files_below<'a>(
     builder
         .standard_filters(rules.respect_gitignore)
         .hidden(false);
-    rasp_write::can_start(threads).context("cannot start the threads that look for files")?;
-    let mut threads = threads;
+    let mut threads = rasp_write::can_start(threads).map_or(1, |()| threads);
     drop(rasp_write::once_a_file_is_free(|| {
         *unpoisoned(walk.found.lock()) = (Vec::new(), Ok(()));
         let walker = builder.threads(threads).build_parallel();
