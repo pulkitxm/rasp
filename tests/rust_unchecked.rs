@@ -2140,3 +2140,27 @@ fn a_file_that_generated_code_only_embeds_is_not_called_checked() {
         ["exercises/one.rs: only read as text by an include_str! or include_bytes!"]
     );
 }
+
+#[test]
+fn a_dependency_that_cannot_be_chosen_is_told_with_its_cause() {
+    let wants = |rest: &str| {
+        let rest = format!("[dependencies]\nb = {{ path = \"../b\", {rest} }}\n");
+        let project = Project::of(&[
+            ("a/Cargo.toml", package("a", &rest)),
+            ("a/src/lib.rs", "pub fn f() {}\n".to_owned()),
+            ("b/Cargo.toml", package("b", "")),
+            ("b/src/lib.rs", "pub fn f() {}\n".to_owned()),
+        ]);
+        project.lint_paths(&["a"], &[]).stderr
+    };
+    let said = wants("features = [\"fast\"]");
+    assert!(
+        said.contains("`b` with feature `fast` but `b` does not have"),
+        "{said}"
+    );
+    let said = wants("version = \"7\"");
+    assert!(
+        said.contains("candidate versions found which didn't match: 0.1.0"),
+        "{said}"
+    );
+}

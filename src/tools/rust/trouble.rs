@@ -47,6 +47,14 @@ const NO_TOOLCHAIN: [&str; 3] = [
     "could not download nonexistent rust version",
     "' is not installed",
 ];
+const UNRESOLVED: [&str; 2] = ["no matching package", "failed to select a version for "];
+const CAUSES: [&str; 5] = [
+    "candidate versions found which didn't match: ",
+    "location searched: ",
+    "required by package `",
+    "package `",
+    "the package `",
+];
 const BUILD_SCRIPT: &str = "failed to run custom build command for";
 const STOPPED: &str = "process didn't exit successfully: ";
 const REPEATED_BY_A_WRAPPER: &str = "error: process didn't exit successfully: ";
@@ -150,6 +158,17 @@ fn build_script(said: &str) -> Option<String> {
     Some(cause.map_or_else(|| first.to_owned(), |cause| format!("{first}: {cause}")))
 }
 
+fn unresolved(said: &str) -> Option<String> {
+    let mut lines = said.lines().map(str::trim);
+    let first = lines.find(|line| line.starts_with("error: ") && has_any(line, &UNRESOLVED))?;
+    let causes = lines.filter(|line| CAUSES.iter().any(|cause| line.starts_with(cause)));
+    let told: Vec<&str> = std::iter::once(first)
+        .chain(causes)
+        .map(|line| line.trim_end_matches('.'))
+        .collect();
+    Some(told.join("; "))
+}
+
 pub(super) fn of(output: &Output, has_error: bool, online: bool) -> Option<Trouble> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     if output.status.success() {
@@ -158,10 +177,9 @@ pub(super) fn of(output: &Output, has_error: bool, online: bool) -> Option<Troub
     }
     let said = String::from_utf8_lossy(&output.stderr);
     if !stdout.contains("{\"reason\"") {
-        return Some(
-            before_the_build(&said, online)
-                .unwrap_or_else(|| Trouble::Failed(super::super::reason(output))),
-        );
+        return Some(before_the_build(&said, online).unwrap_or_else(|| {
+            Trouble::Failed(unresolved(&said).unwrap_or_else(|| super::super::reason(output)))
+        }));
     }
     let has_script = said.contains(BUILD_SCRIPT);
     let has_crashed = said
