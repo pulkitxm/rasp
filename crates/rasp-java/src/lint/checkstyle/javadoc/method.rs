@@ -11,7 +11,10 @@ pub(super) fn is_checked(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
     if !is_visible(file, id, method.modifiers) {
         return false;
     }
-    let Some(parent) = file.parent(id) else {
+    let mut above = file.ancestors(id);
+    let is_counted =
+        |outer: &Id| class(file, *outer).is_some_and(|outer| outer.kind != ClassKind::Record);
+    let Some(parent) = above.find(is_counted) else {
         return false;
     };
     let Some(outer) = class(file, parent) else {
