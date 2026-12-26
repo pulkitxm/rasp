@@ -1,6 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[cfg(unix)]
+#[path = "support/time_limit.rs"]
+mod time_limit;
+
 type Found = (String, u64, u64, String);
 
 fn write(root: &Path, files: &[(&str, &str)]) {
@@ -73,7 +77,7 @@ fn lint(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> Run {
 mod scripted {
     use std::os::unix::fs::PermissionsExt as _;
 
-    use super::{Run, lint, write};
+    use super::{Run, lint, time_limit, write};
 
     const JAVA: &str = r#"#!/bin/sh
 case "$*" in *-version\ * | *-version) exit 0 ;; esac
@@ -106,9 +110,9 @@ for name in $names; do
   Cut.java:*) crash="java.lang.NoClassDefFoundError: java/sql/Date" cut=1 ;;
   Early.java:*) echo 'Exception in thread "main" java.lang.UnsupportedClassVersionError: net/sourceforge/pmd/cli/PmdCli' >&2; exit 1 ;;
   Gone.java:*) crash="java.lang.NoClassDefFoundError: java/sql/Date" ;;
-  Slow.java:*) sleep 30 ;;
+  Slow.java:*) sleep 600 ;;
   Wait.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
-  Wait.java:*) sleep 30 ;;
+  Wait.java:*) sleep 600 ;;
   Late.java:newest) fail "$name" "$at Since Java 10, 'var' is reserved and cannot be used as a type name" ;;
   Late.java:*) crash=java.lang.StackOverflowError ;;
   Rules.java:*) fail "$name" "IllegalStateException: a rule broke"; fail "$name" "IllegalStateException: a rule broke" ;;
@@ -287,18 +291,21 @@ printf '{"files":[%s],"processingErrors":[%s],"configurationErrors":[]}' "$files
 
     #[test]
     fn a_file_that_takes_too_long_in_either_run_is_named_with_the_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let limit = [(
-            "rasp.toml",
-            "[limits]\ntimeout = 3\n[lint.java]\nengine = \"pmd\"\n",
-        )];
-        let (run, _) = scripted_in(&dir, &["Good.java", "Slow.java", "Wait.java"], &limit);
+        let within = |limit| {
+            let dir = tempfile::tempdir().unwrap();
+            let config = format!("[limits]\ntimeout = {limit}\n[lint.java]\nengine = \"pmd\"\n");
+            let names = ["Good.java", "Slow.java", "Wait.java"];
+            scripted_in(&dir, &names, &[("rasp.toml", &config)]).0
+        };
+        let (limit, run) = time_limit::enough(4, within, |run, _| {
+            seen(run, "Good.java").is_empty() || run.unchecked().len() > 2
+        });
         assert_eq!(seen(&run, "Good.java"), ["Seen at newest"]);
         assert_eq!(
             run.unchecked(),
             [
-                "pmd could not lint Slow.java: java timed out after 3s",
-                "pmd could not lint Wait.java: java timed out after 3s",
+                format!("pmd could not lint Slow.java: java timed out after {limit}s"),
+                format!("pmd could not lint Wait.java: java timed out after {limit}s"),
             ]
         );
         assert_ne!(run.code, Some(0), "{}", run.stderr);

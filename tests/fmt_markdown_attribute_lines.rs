@@ -1,17 +1,23 @@
 use std::fmt::Write as _;
 use std::process::Command;
 
+#[path = "support/work.rs"]
+mod work;
+
+const MOST_SECONDS: u64 = 10;
+
 fn formatted(source: &str) -> String {
     let project = tempfile::tempdir().unwrap();
     let path = project.path().join("a.md");
     std::fs::write(&path, source).unwrap();
     let mut runs = Vec::new();
     for _ in 0..2 {
-        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["fmt", "--no-cache", "a.md"])
-            .current_dir(project.path())
-            .output()
-            .unwrap();
+        let output = work::output(
+            MOST_SECONDS,
+            Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["fmt", "--no-cache", "a.md"])
+                .current_dir(project.path()),
+        );
         assert!(
             output.status.success(),
             "{source:?}: {}",
@@ -150,13 +156,7 @@ fn a_tag_that_never_closes_changes_no_attribute_line_and_costs_no_time() {
             write!(source, "## Part {n}\n{{: #part-{n}}}\n\n").unwrap();
         }
         source.push_str("{% real %}\n");
-        let started = std::time::Instant::now();
         let after = formatted(&source);
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(20),
-            "{tag}: {:?}",
-            started.elapsed()
-        );
         if tag != "{{ {% x" {
             assert_eq!(after, source, "{tag}");
         }
@@ -166,13 +166,7 @@ fn a_tag_that_never_closes_changes_no_attribute_line_and_costs_no_time() {
 #[test]
 fn many_list_items_with_attribute_lines_cost_no_time() {
     let source = "- a\n{: .x}\n".repeat(20_000);
-    let started = std::time::Instant::now();
     assert_eq!(formatted(&source), source);
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(20),
-        "{:?}",
-        started.elapsed()
-    );
 }
 
 #[test]
