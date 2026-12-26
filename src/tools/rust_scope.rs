@@ -14,7 +14,7 @@ const TARGET_FOLDERS: &[(&str, &str)] = &[
 ];
 
 fn entries(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
-    rasp_write::own_folder(dir).into_iter()
+    rasp_write::folder_if_allowed(dir).into_iter()
 }
 
 fn holds_sources(folder: &Path) -> bool {
