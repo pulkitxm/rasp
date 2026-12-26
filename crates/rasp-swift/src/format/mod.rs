@@ -342,6 +342,10 @@ mod tests {
             "#if A\n  @preconcurrency\n#endif\nimport B\nimport C\n",
             "#if A\n  @preconcurrency\n#elseif B\n  @testable @_spi(C)\n#endif\n@_exported import B\n",
             "struct A {\n  #if A\n    @objc\n  #endif\n  @B\n  var a: Int\n}\n",
+            "#if A\n#else\n  // Note\n  @_spi(C)\n#endif\nimport B\n",
+            "#if A\n  // Note\n#elseif B\n#else\n  @_spi(C)\n#endif\n\nimport B\n",
+            "#if A\n  @objc\n#else\n#endif\n@B\nfunc f() {}\n",
+            "#if A\n  @objc\n\n#else\n\n  // Note\n#endif\nfunc f() {}\n",
         ] {
             assert_eq!(formatted(source), source);
         }

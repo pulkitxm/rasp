@@ -1,9 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use notify::event::{AccessKind, AccessMode, EventKind, ModifyKind};
+use notify::event::{AccessKind, AccessMode, CreateKind, EventKind, ModifyKind, RemoveKind};
 use notify::{
     self, Config, Event, EventHandler, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher,
 };
@@ -11,6 +11,8 @@ use notify::{
 use super::open_files::OpenFiles;
 
 static WRITTEN_TO: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+static CAME_OR_WENT: Mutex<BTreeMap<PathBuf, bool>> = Mutex::new(BTreeMap::new());
 
 const TELLS_THE_END: bool = cfg!(any(target_os = "linux", target_os = "android"));
 const LONGEST_PAUSE: Duration = Duration::from_secs(30);
@@ -46,11 +48,51 @@ fn follow(event: &Event) {
     }
 }
 
+fn came_or_went() -> MutexGuard<'static, BTreeMap<PathBuf, bool>> {
+    CAME_OR_WENT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn follow_names(event: &Event) {
+    if event.need_rescan() {
+        came_or_went().clear();
+        return;
+    }
+    let is_folder = match event.kind {
+        EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder) => Some(true),
+        EventKind::Create(CreateKind::File) | EventKind::Remove(RemoveKind::File) => Some(false),
+        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)) => {
+            None
+        }
+        _ => return,
+    };
+    let mut known = came_or_went();
+    for path in &event.paths {
+        let may_be_folder = known.entry(path.clone()).or_insert(true);
+        *may_be_folder = is_folder.unwrap_or(*may_be_folder);
+    }
+    drop(known);
+}
+
+pub(super) fn forget_name(path: &Path) {
+    _ = came_or_went().remove(path);
+}
+
+pub(super) fn that_came_or_went(paths: &BTreeSet<PathBuf>) -> BTreeMap<PathBuf, bool> {
+    let mut known = came_or_went();
+    paths
+        .iter()
+        .filter_map(|path| known.remove_entry(path))
+        .collect()
+}
+
 impl Watcher for Listening {
     fn new<F: EventHandler>(mut handler: F, config: Config) -> notify::Result<Self> {
         let listen = move |event: notify::Result<Event>| {
             if TELLS_THE_END && let Ok(event) = &event {
                 follow(event);
+            }
+            if let Ok(event) = &event {
+                follow_names(event);
             }
             handler.handle_event(event);
         };
@@ -110,7 +152,7 @@ mod tests {
     use std::io::Read as _;
     use std::process::{Command, Stdio};
 
-    use notify::event::{CreateKind, DataChange};
+    use notify::event::{DataChange, RenameMode};
 
     use super::*;
 
@@ -140,6 +182,22 @@ mod tests {
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(long_ago).unwrap();
         assert!(!is_open(&path));
+    }
+
+    #[test]
+    fn a_name_that_came_or_went_is_told_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let [saved, moved, made] = ["a", "b", "c"].map(|name| folder.path().join(name));
+        let tell = |kind, path: &Path| follow_names(&Event::new(kind).add_path(path.into()));
+        let renamed = EventKind::Modify(ModifyKind::Name(RenameMode::Any));
+        tell(EventKind::Modify(ModifyKind::Data(DataChange::Any)), &saved);
+        tell(renamed, &moved);
+        tell(EventKind::Create(CreateKind::File), &made);
+        tell(renamed, &made);
+        let all = BTreeSet::from([saved, moved.clone(), made.clone()]);
+        let told = BTreeMap::from([(moved, true), (made, false)]);
+        assert_eq!(that_came_or_went(&all), told);
+        assert_eq!(that_came_or_went(&all), BTreeMap::new());
     }
 
     #[test]

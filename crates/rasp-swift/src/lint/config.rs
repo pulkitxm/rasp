@@ -634,6 +634,9 @@ mod tests {
         let text = "line_length: {warning: 40, ignores_comments: true}\nnesting: {type_level: 2}\n";
         assert!(warnings(text).is_empty());
         assert!(warnings("line_length: 100\nforce_cast: error\n").is_empty());
+        let rule = "optional_data_string_conversion";
+        let text = format!("{rule}: {{include_implicit_init: true, allow_implicit_init: true}}\n");
+        assert!(warnings(&text).is_empty());
     }
 
     #[test]

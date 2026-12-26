@@ -79,13 +79,22 @@ impl AccessScopes {
 
     pub fn enter(&mut self, declaration: TypeDeclaration<'_>) {
         self.scopes.push(AccessScope {
-            level: self.level(declaration.modifiers),
+            level: self.level_for_members(declaration.modifiers),
             members: match declaration.node.kind() {
                 SyntaxKind::ExtensionDecl => MemberLevel::OwnOrInherited,
                 SyntaxKind::ProtocolDecl => MemberLevel::Inherited,
                 _ => MemberLevel::Own,
             },
         });
+    }
+
+    fn level_for_members(&self, modifiers: DeclModifierListSyntax<'_>) -> AccessLevel {
+        match self.scopes.last().map(|parent| &parent.members) {
+            Some(MemberLevel::Own) if !self.is_effective => {
+                AccessLevel::explicit(modifiers).unwrap_or(AccessLevel::Internal)
+            }
+            _ => self.level(modifiers),
+        }
     }
 
     pub fn leave(&mut self) {

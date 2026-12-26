@@ -50,13 +50,13 @@ const guide: CommandGuide = {
       blocks: [
         "The first line names the managers, the root and any tools. Each package line has the name, the path, its kinds and, after `->`, the packages it depends on:",
         {
-          code: "pnpm workspace at /work/acme (turbo)\n  @acme/web    apps/web        pnpm  -> @acme/ui\n  @acme/ui     packages/ui     pnpm  -> @acme/utils\n  @acme/utils  packages/utils  pnpm\n3 packages",
+          code: "pnpm workspace at /work/acme (turbo)\n  @acme/web    apps/web        pnpm  -> @acme/ui\n  @acme/ui     packages/ui     pnpm  -> @acme/utils\n  @acme/utils  packages/utils  pnpm\nFound 3 packages in 6ms",
         },
         "With `--affected` after an edit in `packages/ui`:",
         {
-          code: "pnpm workspace at /work/acme (turbo)\n  @acme/web  apps/web     pnpm  -> @acme/ui\n  @acme/ui   packages/ui  pnpm  -> @acme/utils  changed\n2 packages affected by 1 changed file since HEAD",
+          code: "pnpm workspace at /work/acme (turbo)\n  @acme/web  apps/web     pnpm  -> @acme/ui\n  @acme/ui   packages/ui  pnpm  -> @acme/utils  changed\n2 packages affected by 1 changed file since HEAD\nChecked 3 packages in 18ms",
         },
-        "If a workspace-wide file such as a lockfile changed, every package is listed and the last line says `a workspace-wide file changed since HEAD`.",
+        "If a workspace-wide file such as a lockfile changed, every package is listed and the line under them says `a workspace-wide file changed since HEAD`.",
         "`--json` prints `root`, `managers`, `tools` and `packages`. Each package has `name`, `path`, `kinds`, `dependencies`, `dependents`, and `aliases` when it has more than one name. With `--affected` there is also:",
         {
           lang: "json",

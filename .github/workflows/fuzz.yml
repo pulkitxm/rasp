@@ -27,10 +27,14 @@ env:
 
 jobs:
   formatters:
-    name: Formatters
+    name: Formatters ${{ matrix.part }}
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,14 +42,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          shared-key: test
           save-if: "false"
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-nextest@0.9.154
       - name: Format random files for ten minutes per language
         if: github.event_name == 'pull_request'
         env:
           RASP_FUZZ_MINUTES: 10
           PROPTEST_RNG_SEED: ${{ github.run_id }}
         run: >-
-          cargo test --locked --test fuzz_fmt -- --exact
+          cargo nextest run --locked --test fuzz_fmt --profile fuzz -- --exact
           markdown javascript typescript tsx css scss less html vue svelte astro yaml toml json
           saved_cases_stay_fixed
       - name: Format random files with a new seed
@@ -53,12 +61,13 @@ jobs:
         env:
           PROPTEST_CASES: 10000
           PROPTEST_RNG_SEED: ${{ github.run_id }}
-        run: cargo test --locked --test fuzz_fmt
+          PART: ${{ matrix.part }}
+        run: cargo nextest run --locked --test fuzz_fmt --profile fuzz --partition "slice:$PART"
       - name: Keep the smallest failing files
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz
+          name: fuzz-${{ strategy.job-index }}
           path: target/tmp/fuzz
 
   c-family:
@@ -79,6 +88,7 @@ jobs:
         with:
           save-if: "false"
       - name: Break C, C++ and Objective-C files with a new seed
+        timeout-minutes: 60
         env:
           RASP_BROKEN_COUNT: 500000
           RASP_BROKEN_SEED: ${{ github.run_id }}${{ matrix.shard }}
@@ -87,6 +97,7 @@ jobs:
           CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
         run: cargo test --release --locked -p rasp-cfamily --test broken_code
       - name: Compare the strings of random macros before and after formatting
+        timeout-minutes: 50
         env:
           SEED: ${{ github.run_id }}${{ matrix.shard }}
           CARGO_PROFILE_RELEASE_LTO: "off"
