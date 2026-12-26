@@ -46,7 +46,7 @@ pub(crate) enum Stopped {
 pub(crate) enum DaemonCommand {
     #[command(about = "Show whether a daemon runs for this project and what it holds")]
     Status {
-        #[arg(long)]
+        #[arg(long, help = "Print the status as JSON")]
         json: bool,
     },
     #[command(about = "Stop the daemon of this project")]

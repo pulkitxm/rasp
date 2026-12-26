@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "support/running.rs"]
+mod running;
+
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -844,14 +847,7 @@ fn a_replaced_binary_gets_its_own_daemon_and_the_old_one_ends() {
     let second = started();
     assert_ne!(first, second);
     let begun = Instant::now();
-    let alive = || {
-        let output = Command::new("ps")
-            .args(["-o", "stat=", "-p", &first.to_string()])
-            .output()
-            .unwrap();
-        let state = String::from_utf8_lossy(&output.stdout);
-        !state.trim().is_empty() && !state.trim().starts_with('Z')
-    };
+    let alive = || running::runs(&first.to_string(), &["daemon serve"]);
     while alive() {
         assert!(
             begun.elapsed() < Duration::from_secs(30),
