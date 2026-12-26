@@ -248,6 +248,14 @@ const PARSED: [&str; 9] = [
     "SummaryJavadoc",
 ];
 
+fn has_modifier_before(file: &File<'_>, modifiers: Id, id: Id) -> bool {
+    let node = &file.ast[modifiers];
+    let open = file
+        .previous(file.ast[id].start)
+        .map_or(0, |open| open.start);
+    !missing::is_plain(file, modifiers) && node.start < open
+}
+
 fn is_ordered(file: &File<'_>, id: Id) -> bool {
     let is_qualified = |modifiers: Id, ty: Option<Id>| {
         missing::is_plain(file, modifiers)
@@ -260,8 +268,11 @@ fn is_ordered(file: &File<'_>, id: Id) -> bool {
         }
         Data::Method(method) => {
             let parent = file.parent(id).map(|parent| file.data(parent));
-            let is_generic = !method.type_params.is_empty();
-            !(is_generic && missing::is_plain(file, method.modifiers))
+            let starts_generic = method
+                .type_params
+                .first()
+                .is_some_and(|first| !has_modifier_before(file, method.modifiers, *first));
+            !starts_generic
                 && !is_qualified(method.modifiers, method.return_type)
                 && !matches!(parent, Some(Data::Class(class)) if class.kind == ClassKind::Annotation)
         }
