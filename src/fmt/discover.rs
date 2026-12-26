@@ -1088,7 +1088,7 @@ fn shared_config(dir: &Path, name: &str) -> Result<PathBuf> {
         }
         if package.is_dir() {
             let manifest = package.join("package.json");
-            if let Ok(text) = crate::engine::read_text(&manifest)
+            if let Some(text) = rasp_write::own_text(&manifest)
                 && let Ok(json) = serde_json::from_str::<Value>(&text)
             {
                 let entry = json

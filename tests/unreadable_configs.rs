@@ -225,6 +225,18 @@ const CASES: &[Case] = &[
         ],
     ),
     case(
+        "oxlint-suppressions.json",
+        LINT,
+        &[
+            (".oxlintrc.json", "{\"rules\":{\"no-var\":\"error\"}}\n"),
+            (
+                "oxlint-suppressions.json",
+                "{\"a.js\":{\"eslint(no-var)\":{\"count\":1}}}\n",
+            ),
+            ("a.js", "var a = 1;\nconsole.log(a);\n"),
+        ],
+    ),
+    case(
         "b/.oxlintrc.json",
         LINT,
         &[
