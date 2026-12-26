@@ -1390,7 +1390,7 @@ mod tests {
     use std::io::Write as _;
     use std::time::Duration;
 
-    use super::{Piped, quote, within};
+    use super::{BTreeMap, Piped, git, quote, within, within_the_limit};
 
     #[test]
     fn stdin_is_read_when_something_arrives_in_time() {
@@ -1415,5 +1415,26 @@ mod tests {
         assert_eq!(quote("a b.ts"), "'a b.ts'", "space");
         assert_eq!(quote("it's"), r"'it'\''s'", "quote");
         assert_eq!(quote(""), "''", "empty");
+    }
+
+    #[test]
+    fn a_long_list_is_split_and_what_the_shell_or_a_file_name_says_stays() {
+        let names: Vec<String> = (0..git::LONGEST_COMMAND / 10)
+            .map(|index| format!("'{{1}} {index:07}'"))
+            .collect();
+        let files = BTreeMap::from([("staged_files", names.clone())]);
+        let args = ["{staged_files}".to_owned()];
+        let run = "tool ${files} ${staged_files} {1} {staged_files}";
+        let scripts = within_the_limit(run, &files, &args);
+        assert!(scripts.len() > 1, "{}", scripts.len());
+        let start = "tool ${files} ${staged_files} '{staged_files}' ";
+        let given: Vec<&str> = scripts
+            .iter()
+            .map(|script| {
+                assert!(script.len() <= git::LONGEST_COMMAND, "{}", script.len());
+                script.strip_prefix(start).unwrap_or_default()
+            })
+            .collect();
+        assert_eq!(given.join(" "), names.join(" "), "each file once, in order");
     }
 }
