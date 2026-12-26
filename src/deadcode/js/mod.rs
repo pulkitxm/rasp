@@ -29,7 +29,7 @@ use serde_json::Value as Json;
 
 pub(crate) use self::blocks::is_too_deep;
 use self::config::{KnipConfig, Scope, matches_name};
-use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind};
+use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind, Role};
 use self::plugins::Plugin;
 use super::glob::{Patterns, absolute, base_dir};
 use super::report::{Issue, Kind, Position};
@@ -1522,14 +1522,25 @@ fn module_inputs(
     if folders.is_empty() {
         folders.extend(module.folders.iter().filter_map(|folder| existing(folder)));
         folders.push(dir.to_path_buf());
-        if plugin.is_empty() && dir != ws.dir {
+        if matches!(plugin, "" | "jest" | "vitest") && dir != ws.dir {
             folders.push(ws.dir.clone());
         }
     }
+    let shared = ws
+        .plugins
+        .iter()
+        .find(|found| found.name == plugin && SHARED.contains(&plugin))
+        .map(|found| &found.files);
     let bases: Vec<&Path> = folders
         .iter()
         .map(PathBuf::as_path)
         .chain([dir, ws.dir.as_path()])
+        .chain(
+            shared
+                .into_iter()
+                .flatten()
+                .filter_map(|path| path.parent()),
+        )
         .collect();
     let clean = |text: &str| {
         text.trim_start_matches("<rootDir>/")
@@ -1548,7 +1559,8 @@ fn module_inputs(
         {
             continue;
         }
-        let relative = value.starts_with('.') || value.starts_with("<rootDir>/");
+        let relative =
+            value.starts_with('.') || value.starts_with("<rootDir>/") || input.role == Role::Setup;
         let value = clean(value);
         for base in &bases {
             let target = base.join(&value);
@@ -2063,13 +2075,13 @@ type Parsed = (
 
 const ALIAS_FILES: usize = 32;
 
-const BUNDLERS: &[&str] = &["rollup", "rspack", "vite", "webpack"];
+const SHARED: &[&str] = &["jest", "rollup", "rspack", "vite", "vitest", "webpack"];
 
 fn shared_configs(ws: &Ws) -> Vec<(&str, PathBuf)> {
     let named = script_configs(&ws.dir, &ws.manifest);
     let mut out = Vec::new();
     for plugin in &ws.plugins {
-        if !BUNDLERS.contains(&plugin.name.as_str()) {
+        if !SHARED.contains(&plugin.name.as_str()) {
             continue;
         }
         let own: Vec<PathBuf> = named
@@ -2084,7 +2096,7 @@ fn shared_configs(ws: &Ws) -> Vec<(&str, PathBuf)> {
         let shared = with_imports(own, &ws.dir).into_iter().skip(count);
         let shared = shared.filter(|path| {
             let rel = rel_path(&ws.dir, path).to_ascii_lowercase();
-            rel.contains("config") || BUNDLERS.iter().any(|name| rel.contains(name))
+            rel.contains("config") || SHARED.iter().any(|name| rel.contains(name))
         });
         out.extend(shared.map(|path| (plugin.name.as_str(), path)));
     }
@@ -2114,11 +2126,14 @@ fn with_imports(mut files: Vec<PathBuf>, folder: &Path) -> Vec<PathBuf> {
         at += 1;
         let source = crate::skipped::text(&path).unwrap_or_default();
         let dir = path.parent().unwrap_or(folder);
-        for import in parse::parse(&path, &source, false).imports {
-            if files.len() >= ALIAS_FILES || !import.specifier.starts_with('.') {
+        let module = parse::parse(&path, &source, false);
+        let imported = module.imports.into_iter().map(|import| import.specifier);
+        let passed = module.reexports.into_iter().map(|export| export.specifier);
+        for specifier in imported.chain(passed) {
+            if files.len() >= ALIAS_FILES || !specifier.starts_with('.') {
                 continue;
             }
-            for path in source_candidates(dir, &import.specifier) {
+            for path in source_candidates(dir, &specifier) {
                 if is_script(&path) && !files.contains(&path) {
                     files.push(path);
                 }
@@ -2216,6 +2231,32 @@ fn tsconfig_refs(dir: &Path, tsconfigs: &[PathBuf]) -> Vec<String> {
     out
 }
 
+fn vitest_projects(files: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for path in files.iter().filter(|path| is_script(path)) {
+        let text = crate::skipped::text(path).unwrap_or_default();
+        let config = parse::config_object(path, &text).unwrap_or_default();
+        let projects = ["/test/projects", "/test/workspace", ""]
+            .iter()
+            .find_map(|key| config.pointer(key).and_then(Json::as_array));
+        let named = projects.into_iter().flatten().filter_map(Json::as_str);
+        let patterns: Vec<String> = named
+            .map(|name| name.trim_start_matches("./").trim_end_matches('/'))
+            .map(|name| {
+                if is_script(Path::new(name)) {
+                    name.to_owned()
+                } else {
+                    format!("{name}/{{vitest,vite}}.config.{DEFAULT_EXTENSIONS}")
+                }
+            })
+            .collect();
+        if let Some(dir) = path.parent().filter(|_| !patterns.is_empty()) {
+            out.extend(config_matches(dir, &patterns));
+        }
+    }
+    out
+}
+
 fn candidates(value: &str) -> Vec<String> {
     let mut out = Vec::new();
     let value = value.trim();
@@ -2259,6 +2300,7 @@ fn candidates(value: &str) -> Vec<String> {
             "stylelint-config-",
             "babel-plugin-",
             "babel-preset-",
+            "jest-environment-",
             "@babel/plugin-",
             "@babel/preset-",
             "postcss-",
@@ -2637,6 +2679,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         let found = find_configs(&ws.dir, &lists);
         for (plugin, files) in ws.plugins.iter_mut().zip(found) {
             plugin.files = files;
+            if matches!(plugin.name.as_str(), "vite" | "vitest") {
+                let projects = vitest_projects(&plugin.files);
+                plugin.files.extend(projects);
+            }
             let settings: Vec<Json> = plugin
                 .files
                 .iter()
@@ -2984,6 +3030,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         entries.extend(files);
         config_patterns.extend(patterns);
         for (plugin, path) in shared_configs(ws) {
+            let source = crate::skipped::text(&path).unwrap_or_default();
+            let strings = parse::parse(&path, &source, true).strings;
+            config_texts.extend(strings.into_iter().map(|text| (index, text)));
             _ = string_files.insert(path.clone());
             let (files, patterns) = config_inputs(root, ws, plugin, &path);
             entries.extend(files);
@@ -3539,6 +3588,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         },
                     ));
                 }
+            }
+            for name in node.module.augmented.iter().filter_map(|n| package_name(n)) {
+                deputy.soft(ws, &name);
             }
             if graph.string_files.contains(&node.path) {
                 for value in &node.module.strings {

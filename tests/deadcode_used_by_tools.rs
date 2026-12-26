@@ -88,3 +88,79 @@ fn the_configurations_that_a_tsconfig_extends_name_packages_too() {
     ]);
     assert_eq!(found, ["devDependencies idle"]);
 }
+
+#[test]
+fn the_projects_of_a_vitest_configuration_have_their_own_setup() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","scripts":{"test":"vitest"},"devDependencies":{"vitest":"4"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+        (
+            "vitest.config.js",
+            "export default { test: { projects: ['parts/*'] } };\n",
+        ),
+        (
+            "parts/one/vitest.config.js",
+            "export default { test: { setupFiles: ['./begin.js'] } };\n",
+        ),
+        ("parts/one/begin.js", "console.log(2);\n"),
+        ("parts/one/idle.js", "console.log(3);\n"),
+    ]);
+    assert_eq!(found, ["files parts/one/idle.js"]);
+}
+
+#[test]
+fn a_shared_configuration_that_a_jest_configuration_spreads_counts() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"workspaces":["packages/*"]}"#,
+        ),
+        (
+            "jest.shared.config.js",
+            "module.exports = { testMatch: ['<rootDir>/specs/*.js'], testEnvironment: 'jsdom', setupFiles: ['<rootDir>/begin'] };\n",
+        ),
+        (
+            "packages/a/package.json",
+            r#"{"name":"a","main":"index.js","scripts":{"test":"jest"},"devDependencies":{"jest":"30","jest-environment-jsdom":"30"}}"#,
+        ),
+        (
+            "packages/a/jest.config.js",
+            "const shared = require('../../jest.shared.config');\nmodule.exports = { ...shared };\n",
+        ),
+        ("packages/a/index.js", "console.log(1);\n"),
+        ("packages/a/begin.js", "console.log(2);\n"),
+        ("packages/a/specs/first.js", "console.log(3);\n"),
+        ("packages/a/idle.js", "console.log(4);\n"),
+    ]);
+    assert_eq!(found, ["files packages/a/idle.js"]);
+}
+
+#[test]
+fn a_setup_file_without_an_extension_and_a_named_environment_count() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.js","scripts":{"test":"vitest"},"devDependencies":{"vitest":"4","happy-dom":"20"}}"#,
+        ),
+        ("index.js", "console.log(1);\n"),
+        (
+            "vitest.config.js",
+            "export { default } from './shared.config.js';\n",
+        ),
+        (
+            "shared.config.js",
+            "export default { test: { setupFiles: ['src/begin', __dirname + '/src/late.js'] } };\n",
+        ),
+        ("src/begin.js", "console.log(2);\n"),
+        ("src/late.js", "console.log(2);\n"),
+        (
+            "src/page.test.js",
+            "// @vitest-environment happy-dom\nconsole.log(3);\n",
+        ),
+        ("src/idle.js", "console.log(4);\n"),
+    ]);
+    assert_eq!(found, ["files src/idle.js"]);
+}

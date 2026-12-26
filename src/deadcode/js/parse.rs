@@ -116,7 +116,14 @@ pub(crate) struct Input {
     pub(crate) text: String,
     pub(crate) in_files: bool,
     pub(crate) entry: bool,
+    pub(crate) role: Role,
     pub(crate) no_source: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Role {
+    Setup,
+    Other,
 }
 
 #[derive(Debug, Default)]
@@ -130,6 +137,7 @@ pub(crate) struct Module {
     pub(crate) exports: Vec<Export>,
     pub(crate) reexports: Vec<ReExport>,
     pub(crate) strings: Vec<String>,
+    pub(crate) augmented: Vec<String>,
     pub(crate) inputs: Vec<Input>,
     pub(crate) folders: Vec<String>,
     pub(crate) patterns: Vec<String>,
@@ -579,6 +587,23 @@ pub(crate) fn has_module_syntax(path: &Path, source: &str) -> bool {
     statements.any(Statement::is_module_declaration)
 }
 
+fn environments(source: &str) -> Vec<String> {
+    static NAMED: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"@(?:jest|vitest)-environment\s+([\w@./-]+)").ok()
+    });
+    if !source.contains("-environment ") {
+        return Vec::new();
+    }
+    let named = NAMED.iter().flat_map(|named| named.captures_iter(source));
+    named
+        .filter_map(|found| found.get(1))
+        .flat_map(|name| {
+            let name = name.as_str();
+            [name.to_owned(), format!("jest-environment-{name}")]
+        })
+        .collect()
+}
+
 pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     let Code {
         text: source,
@@ -647,6 +672,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     }
     module.urls = collector.urls;
     module.strings = collector.strings;
+    module.augmented = environments(raw);
     module.inputs = collector.inputs;
     module.folders = collector.folders;
     if path
@@ -1607,6 +1633,17 @@ const ENTRY_KEYS: &[&str] = &[
 
 const ENTRY_MAPS: &[&str] = &["entry", "entries", "entryPoints", "input"];
 
+fn role(keys: &[String]) -> Role {
+    let has = |names: &[&str]| keys.iter().any(|key| names.contains(&key.as_str()));
+    if has(SETUP_KEYS) {
+        Role::Setup
+    } else {
+        Role::Other
+    }
+}
+
+const SETUP_KEYS: &[&str] = &["globalSetup", "setupFiles", "setupFilesAfterEnv"];
+
 const TEST_RUNNERS: &[&str] = &["test", "benchmark", "typecheck"];
 
 const FOREIGN_KEYS: &[&str] = &[
@@ -1796,6 +1833,7 @@ impl<'a> Collector<'a> {
             self.inputs.push(Input {
                 text: value.to_owned(),
                 in_files: self.keys.iter().any(|key| key == "files"),
+                role: role(&self.keys),
                 entry,
                 no_source: self.place == Place::Key
                     || self.place == Place::NoSource && !entry
@@ -2173,6 +2211,18 @@ impl<'a> Visit<'a> for Collector<'a> {
             let value = text(it.value);
             self.input(&value);
             self.strings.push(value);
+        }
+    }
+
+    fn visit_binary_expression(&mut self, it: &oxc_ast::ast::BinaryExpression<'a>) {
+        let path = (self.collect_strings && !self.joined && is_config_folder(&it.left))
+            .then(|| named_path(&it.right, &Texts::new()))
+            .flatten();
+        if let Some(path) = path {
+            self.input(path.trim_start_matches('/'));
+            self.strings.push(path);
+        } else {
+            walk::walk_binary_expression(self, it);
         }
     }
 
