@@ -848,6 +848,10 @@ impl Server {
         if document.is_settled() && slot != Slot::Disk {
             document.cost = document.started.elapsed();
         }
+        let (expected, notes) = notes
+            .into_iter()
+            .partition(|note| note.contains(crate::skipped::NO_LINTER));
+        self.say("window/logMessage", MessageType::INFO, expected);
         self.say(method, typ, notes);
         if was_doubtful || is_first || !is_unsaved {
             self.publish(uri);

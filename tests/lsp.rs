@@ -2667,3 +2667,16 @@ fn a_fix_at_the_end_of_a_file_without_a_final_newline_adds_no_empty_line_in_neov
         );
     }
 }
+
+#[test]
+fn a_file_without_a_linter_is_logged_and_not_shown_to_the_user() {
+    let dir = project(&[("a.css", "a {\n  color: red;\n}\n")]);
+    let path = dir.path().join("a.css");
+    let mut client = Client::start(dir.path(), &json!({}));
+    client.open(&path, "a {\n  color: red;\n}\n");
+    let said = client.wait(|message| {
+        let text = message["params"]["message"].as_str();
+        text.is_some_and(|text| text.contains("has no linter"))
+    });
+    assert_eq!(said["method"], "window/logMessage", "{said}");
+}
