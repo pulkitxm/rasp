@@ -1,4 +1,7 @@
-use oxc_ast::{AstKind, ast::CallExpression};
+use oxc_ast::{
+    AstKind,
+    ast::{ArrayExpressionElement, CallExpression},
+};
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_macros::declare_oxc_lint;
 use oxc_semantic::NodeId;
@@ -121,14 +124,19 @@ impl Rule for NoSinglePromiseInPromiseMethods {
             let promise_all_result_unused =
                 method_name == "all" && is_await_value_discarded(node.id(), ctx);
             ctx.diagnostic_with_fix(diagnostic, |fixer| {
-                let elem_text = fixer.source_range(first.span());
+                let source = fixer.source_range(first.span());
+                let elem_text = if await_expr_span.is_some() && binds_looser_than_await(first) {
+                    format!("({source})")
+                } else {
+                    source.to_owned()
+                };
                 let call_span = call_expr.span;
 
                 if let Some(await_span) = await_expr_span {
                     if method_name == "all" && !promise_all_result_unused {
                         fixer.replace(await_span, format!("[await {elem_text}]"))
                     } else {
-                        fixer.replace(call_span, elem_text.to_owned())
+                        fixer.replace(call_span, elem_text)
                     }
                 } else {
                     fixer.replace(call_span, format!("Promise.resolve({elem_text})"))
@@ -138,6 +146,18 @@ impl Rule for NoSinglePromiseInPromiseMethods {
             ctx.diagnostic(diagnostic);
         }
     }
+}
+
+fn binds_looser_than_await(element: &ArrayExpressionElement<'_>) -> bool {
+    matches!(
+        element,
+        ArrayExpressionElement::ConditionalExpression(_)
+            | ArrayExpressionElement::LogicalExpression(_)
+            | ArrayExpressionElement::BinaryExpression(_)
+            | ArrayExpressionElement::AssignmentExpression(_)
+            | ArrayExpressionElement::ArrowFunctionExpression(_)
+            | ArrayExpressionElement::YieldExpression(_)
+    )
 }
 
 fn is_promise_method_with_single_argument(call_expr: &CallExpression) -> bool {
@@ -340,6 +360,9 @@ fn test() {
         ("await Promise.all([x]);", "await x;", None),
         ("await Promise.all([x as Promise<number>]);", "await x as Promise<number>;", None),
         ("while(true) { await Promise.all([x]); }", "while(true) { await x; }", None),
+        ("await Promise.all([a ? b : c]);", "await (a ? b : c);", None),
+        ("await Promise.race([a || b]);", "await (a || b);", None),
+        ("(await Promise.all([a ?? b])).length", "([await (a ?? b)]).length", None),
         // Promise.any and Promise.race return a single value, not an array
         ("await Promise.any([x]);", "await x;", None),
         ("await Promise.race([x]);", "await x;", None),

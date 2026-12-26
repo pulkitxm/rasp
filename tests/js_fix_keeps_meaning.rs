@@ -1,11 +1,23 @@
 use std::process::Command;
 
 fn fixed(source: &str) -> String {
+    fixed_file("a.js", "{}", source)
+}
+
+fn fixed_by(rule: &str, name: &str, source: &str) -> String {
+    let config = format!(
+        r#"{{ "plugins": ["unicorn", "typescript"], "categories": {{ "correctness": "off" }}, "rules": {{ "{rule}": "warn" }} }}"#
+    );
+    fixed_file(name, &config, source)
+}
+
+fn fixed_file(name: &str, config: &str, source: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("a.js");
+    let path = dir.path().join(name);
     std::fs::write(&path, source).unwrap();
+    std::fs::write(dir.path().join(".oxlintrc.json"), config).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(["lint", "--fix", "a.js"])
+        .args(["lint", "--fix", name])
         .current_dir(dir.path())
         .output()
         .unwrap();
@@ -29,4 +41,211 @@ fn a_regex_test_on_a_string_is_replaced() {
         fixed("export const a = (id) => /^touch/.test(`${id}`);\n"),
         "export const a = (id) => `${id}`.startsWith('touch');\n"
     );
+}
+
+#[test]
+fn a_copy_of_a_value_of_unknown_type_stays_a_copy() {
+    let source = "export const a = (x) => [...x.slice(1)];
+export const b = (x) => [...x.map((y) => y)];
+export const c = (x) => [...x.concat(1)];
+export const d = (x) => [...x.filter(Boolean)];
+";
+    assert_eq!(fixed(source), source);
+    assert_eq!(
+        fixed("export const a = (x) => [...Object.keys(x)];\n"),
+        "export const a = (x) => Object.keys(x);\n"
+    );
+}
+
+#[test]
+fn a_spread_that_is_removed_keeps_its_place_in_the_expression() {
+    assert_eq!(
+        fixed("export const a = async (x) => [...await Promise.all(x)].length;\n"),
+        "export const a = async (x) => (await Promise.all(x)).length;\n"
+    );
+    let source = "export const a = (f, x) => f(...[], x);\n";
+    assert_eq!(fixed(source), source);
+}
+
+#[test]
+fn a_spread_object_with_an_accessor_is_not_inlined() {
+    let source = "let count = 0;
+export const a = { ...{ get now() { return (count += 1); } } };
+export const b = (parent) => ({ ...{ __proto__: parent } });
+";
+    assert_eq!(fixed(source), source);
+}
+
+#[test]
+fn an_await_of_a_plain_value_still_waits() {
+    let source = "export async function a(log) {
+  await 0;
+  log();
+  await null;
+}
+";
+    assert_eq!(fixed(source), source);
+    assert_eq!(
+        fixed("export const a = async (x) => { await (await x); };\n"),
+        "export const a = async (x) => { await x; };\n"
+    );
+}
+
+#[test]
+fn a_single_promise_is_awaited_as_a_whole() {
+    assert_eq!(
+        fixed("export const a = async (c, p, q) => { await Promise.all([c ? p : q]); };\n"),
+        "export const a = async (c, p, q) => { await (c ? p : q); };\n"
+    );
+}
+
+#[test]
+fn an_empty_export_that_makes_the_file_a_module_stays() {
+    let rule = "unicorn/require-module-specifiers";
+    let source = "const a = 1;\nexport {};\n";
+    assert_eq!(fixed_by(rule, "a.ts", source), source);
+    assert_eq!(
+        fixed_by(rule, "a.ts", "export const a = 1;\nexport {};\n").trim_end(),
+        "export const a = 1;"
+    );
+}
+
+#[test]
+fn an_element_that_is_written_to_is_not_read_with_at() {
+    let source = "export function a(x: number[], y: number[]) {
+  x[x.length - 1]! += 1;
+  (x[x.length - 1] as number) = 2;
+  [x[x.length - 1]] = y;
+  for (x[x.length - 1] of y) y.push(1);
+}
+";
+    assert_eq!(fixed_by("unicorn/prefer-at", "a.ts", source), source);
+}
+
+#[test]
+fn a_field_that_cannot_hold_a_value_gets_none() {
+    let source = "export class A {
+  declare a: number;
+  b!: number;
+  constructor() {
+    this.a = 1;
+    this.b = 2;
+  }
+}
+export class B {
+  constructor() {
+    this.c = 1;
+  }
+  set c(value: number) {
+    console.log(value);
+  }
+}
+";
+    assert_eq!(
+        fixed_by("unicorn/prefer-class-fields", "a.ts", source),
+        source
+    );
+}
+
+#[test]
+fn a_string_where_no_template_may_stand_stays() {
+    let source = r"import x from './x.json' with { type: 'a\\b' };
+export { x as 'c\\d' };
+export class A {
+  'e\\f' = 1;
+  'g\\h'() {}
+}
+const { 'i\\j': y } = x;
+export { y };
+";
+    assert_eq!(
+        fixed_by("unicorn/prefer-string-raw", "a.mjs", source),
+        source
+    );
+}
+
+#[test]
+fn a_var_with_a_value_in_a_for_in_loop_stays() {
+    let source = "for (var i = 1 in {}) console.log(i);\n";
+    assert_eq!(fixed_by("no-var", "a.cjs", source), source);
+}
+
+#[test]
+fn a_fix_does_not_delete_a_comment_with_the_code() {
+    let source = "export const a = (x, y) => {
+  switch (x) {
+    /* the first */ case 1: /* the only one */
+      return [...[y /* a reason */]];
+  }
+  return { ...(x /* may be missing */ || {}) };
+};
+";
+    let fixed = fixed(source);
+    for comment in ["the first", "the only one", "a reason", "may be missing"] {
+        assert!(fixed.contains(comment), "{comment}: {fixed}");
+    }
+}
+
+#[test]
+fn a_text_that_is_no_encoding_argument_keeps_its_letters() {
+    let rule = "unicorn/text-encoding-identifier-case";
+    let source = "export const a = <p>UTF-8</p>;
+export const b = (charset) => charset === 'utf-8';
+export const c = { 'Content-Type': 'utf-8' };
+";
+    assert_eq!(fixed_by(rule, "a.jsx", source), source);
+    assert_eq!(
+        fixed_by(rule, "a.mjs", "fs.readFileSync(file, 'UTF-8');\n"),
+        "fs.readFileSync(file, 'utf8');\n"
+    );
+}
+
+#[test]
+fn an_id_that_is_no_selector_is_not_put_in_one() {
+    let rule = "unicorn/prefer-query-selector";
+    let source = "document.getElementById('a.b');
+document.getElementById('1a');
+document.getElementById('');
+document.getElementById(id);
+document.getElementsByClassName('w-1/2');
+";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+    assert_eq!(
+        fixed_by(rule, "a.js", "document.getElementsByClassName('a b');\n"),
+        "document.querySelectorAll('.a.b');\n"
+    );
+}
+
+#[test]
+fn calls_of_push_are_joined_only_on_an_array() {
+    let rule = "unicorn/prefer-single-call";
+    let source = "router.push('/a');\nrouter.push('/b');\n";
+    assert_eq!(fixed_by(rule, "a.js", source), source);
+    assert_eq!(
+        fixed_by(rule, "a.js", "const a = [];\na.push(1);\na.push(2);\n"),
+        "const a = [];\na.push(1, 2);\n"
+    );
+}
+
+#[test]
+fn a_missing_attribute_and_a_rendered_text_are_not_read_another_way() {
+    let source = "if (node.getAttribute('data-a') === null) node.remove();\n";
+    assert_eq!(
+        fixed_by("unicorn/prefer-dom-node-dataset", "a.js", source),
+        source
+    );
+    let source = "console.log(node.innerText);\n";
+    assert_eq!(
+        fixed_by("unicorn/prefer-dom-node-text-content", "a.js", source),
+        source
+    );
+}
+
+#[test]
+fn the_message_of_an_expectation_stays() {
+    let config = r#"{ "plugins": ["vitest"], "categories": { "correctness": "off" }, "rules": { "vitest/prefer-expect-resolves": "warn" } }"#;
+    let source = "import { expect, it } from 'vitest';
+it('a', async () => { expect(await b, 'a reason').toBe(1); });
+";
+    assert_eq!(fixed_file("a.test.js", config, source), source);
 }

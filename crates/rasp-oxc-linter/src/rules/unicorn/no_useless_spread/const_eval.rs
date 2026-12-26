@@ -62,6 +62,35 @@ impl std::ops::BitAnd for ValueHint {
         }
     }
 }
+pub(super) fn is_surely_new(expr: &Expression<'_>) -> bool {
+    match expr.get_inner_expression() {
+        Expression::ArrayExpression(_) | Expression::ObjectExpression(_) => true,
+        Expression::AwaitExpression(expr) => is_surely_new(&expr.argument),
+        Expression::SequenceExpression(expr) => expr.expressions.last().is_some_and(is_surely_new),
+        Expression::ConditionalExpression(cond) => {
+            is_surely_new(&cond.consequent) && is_surely_new(&cond.alternate)
+        }
+        Expression::NewExpression(new) => {
+            is_new_array(new) || (is_new_object(new) && new.arguments.is_empty())
+        }
+        Expression::CallExpression(call) => {
+            is_split_method(call)
+                || is_array_factory(call)
+                || is_array_producing_obj_method(call)
+                || is_promise_array_method(call)
+                || is_method_call(call, Some(&["Object"]), Some(&["fromEntries"]), Some(1), Some(1))
+                || is_method_call(call, None, Some(&["flat", "splice", "toSpliced"]), None, None)
+                || (is_functional_array_method(call)
+                    && !is_method_call(call, None, Some(&["copyWithin"]), None, None)
+                    && call
+                        .callee
+                        .get_member_expr()
+                        .is_some_and(|callee| is_surely_new(callee.object())))
+        }
+        _ => false,
+    }
+}
+
 pub(super) trait ConstEval {
     fn const_eval(&self) -> ValueHint;
 }

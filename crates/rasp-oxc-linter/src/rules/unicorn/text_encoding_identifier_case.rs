@@ -98,15 +98,20 @@ impl Rule for TextEncodingIdentifierCase {
         let Some(s) = s else {
             return;
         };
-        let with_dash = self.with_dash || should_enforce_dash(node.id(), ctx);
+        let is_dash_required = should_enforce_dash(node.id(), ctx);
+        let with_dash = self.with_dash || is_dash_required;
 
         if let Some(replacement) = get_replacement(s, with_dash)
             && replacement != s
         {
-            ctx.diagnostic_with_fix(
-                text_encoding_identifier_case_diagnostic(span, replacement, s),
-                |fixer| fixer.replace(Span::new(span.start + 1, span.end - 1), replacement),
-            );
+            let diagnostic = text_encoding_identifier_case_diagnostic(span, replacement, s);
+            if is_dash_required || is_read_file_encoding(node.id(), ctx) {
+                ctx.diagnostic_with_fix(diagnostic, |fixer| {
+                    fixer.replace(Span::new(span.start + 1, span.end - 1), replacement)
+                });
+            } else {
+                ctx.diagnostic(diagnostic);
+            }
         }
     }
 }
@@ -119,6 +124,16 @@ fn get_replacement(encoding: &str, with_dash: bool) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+fn is_read_file_encoding(id: NodeId, ctx: &LintContext) -> bool {
+    let span = ctx.nodes().get_node(id).span();
+    let AstKind::CallExpression(call) = ctx.nodes().parent_kind(id) else {
+        return false;
+    };
+    call.arguments.get(1).is_some_and(|argument| argument.span() == span)
+        && !call.arguments[0].is_spread()
+        && matches!(call.callee_name(), Some("readFile" | "readFileSync"))
 }
 
 /// Check if this context requires `utf-8` (with dash) regardless of the option.
@@ -279,25 +294,25 @@ fn test() {
 
     let fix = vec![
         // Default (no dash)
-        (r#""UTF-8""#, r#""utf8""#, None),
-        (r#""utf-8""#, r#""utf8""#, None),
-        (r"'utf-8'", r"'utf8'", None),
-        (r#""Utf8""#, r#""utf8""#, None),
-        (r#""ASCII""#, r#""ascii""#, None),
+        (r#""UTF-8""#, r#""UTF-8""#, None),
+        (r#""utf-8""#, r#""utf-8""#, None),
+        (r"'utf-8'", r"'utf-8'", None),
+        (r#""Utf8""#, r#""Utf8""#, None),
+        (r#""ASCII""#, r#""ASCII""#, None),
         (r#"fs.readFile?.(file, "UTF-8")"#, r#"fs.readFile?.(file, "utf8")"#, None),
         (r#"fs?.readFile(file, "UTF-8")"#, r#"fs?.readFile(file, "utf8")"#, None),
         (r#"readFile(file, "UTF-8")"#, r#"readFile(file, "utf8")"#, None),
-        (r#"fs.readFile(...file, "UTF-8")"#, r#"fs.readFile(...file, "utf8")"#, None),
-        (r#"new fs.readFile(file, "UTF-8")"#, r#"new fs.readFile(file, "utf8")"#, None),
+        (r#"fs.readFile(...file, "UTF-8")"#, r#"fs.readFile(...file, "UTF-8")"#, None),
+        (r#"new fs.readFile(file, "UTF-8")"#, r#"new fs.readFile(file, "UTF-8")"#, None),
         (
             r#"fs.readFile(file, {encoding: "UTF-8"})"#,
-            r#"fs.readFile(file, {encoding: "utf8"})"#,
+            r#"fs.readFile(file, {encoding: "UTF-8"})"#,
             None,
         ),
-        (r#"fs.readFile("UTF-8")"#, r#"fs.readFile("utf8")"#, None),
+        (r#"fs.readFile("UTF-8")"#, r#"fs.readFile("UTF-8")"#, None),
         (r#"fs.readFile(file, "UTF-8", () => {})"#, r#"fs.readFile(file, "utf8", () => {})"#, None),
         (r#"fs.readFileSync(file, "UTF-8")"#, r#"fs.readFileSync(file, "utf8")"#, None),
-        (r#"fs[readFile](file, "UTF-8")"#, r#"fs[readFile](file, "utf8")"#, None),
+        (r#"fs[readFile](file, "UTF-8")"#, r#"fs[readFile](file, "UTF-8")"#, None),
         (r#"fs["readFile"](file, "UTF-8")"#, r#"fs["readFile"](file, "utf8")"#, None),
         (
             r#"import fs from 'fs'; await fs.readFile(file, "UTF-8",)"#,
@@ -314,18 +329,18 @@ fn test() {
         (r#"new TextDecoder("UTF-8")"#, r#"new TextDecoder("utf-8")"#, None),
         (r#"new TextDecoder("UTF-8", options)"#, r#"new TextDecoder("utf-8", options)"#, None),
         // JSX non-matching elements (should use utf8)
-        (r#"<not-meta charset="utf-8" />"#, r#"<not-meta charset="utf8" />"#, None),
-        (r#"<not-meta notCharset="utf-8" />"#, r#"<not-meta notCharset="utf8" />"#, None),
-        (r#"<meta not-charset="utf-8" />"#, r#"<meta not-charset="utf8" />"#, None),
+        (r#"<not-meta charset="utf-8" />"#, r#"<not-meta charset="utf-8" />"#, None),
+        (r#"<not-meta notCharset="utf-8" />"#, r#"<not-meta notCharset="utf-8" />"#, None),
+        (r#"<meta not-charset="utf-8" />"#, r#"<meta not-charset="utf-8" />"#, None),
         (r#"<meta charset="ASCII" />"#, r#"<meta charset="ascii" />"#, None),
         (r#"<META CHARSET="ASCII" />"#, r#"<META CHARSET="ascii" />"#, None),
         // with_dash: true
-        (r#""UTF-8";"#, r#""utf-8";"#, with_dash.clone()),
-        (r#""UTF8";"#, r#""utf-8";"#, with_dash.clone()),
-        (r#""utf8";"#, r#""utf-8";"#, with_dash.clone()),
-        (r"'utf8';", r"'utf-8';", with_dash.clone()),
-        (r#""Utf8";"#, r#""utf-8";"#, with_dash.clone()),
-        (r#""ASCII";"#, r#""ascii";"#, with_dash.clone()),
+        (r#""UTF-8";"#, r#""UTF-8";"#, with_dash.clone()),
+        (r#""UTF8";"#, r#""UTF8";"#, with_dash.clone()),
+        (r#""utf8";"#, r#""utf8";"#, with_dash.clone()),
+        (r"'utf8';", r"'utf8';", with_dash.clone()),
+        (r#""Utf8";"#, r#""Utf8";"#, with_dash.clone()),
+        (r#""ASCII";"#, r#""ASCII";"#, with_dash.clone()),
         (r#"fs.readFile(file, "utf8",);"#, r#"fs.readFile(file, "utf-8",);"#, with_dash.clone()),
         (
             r#"whatever.readFile(file, "UTF8",)"#,
@@ -340,8 +355,8 @@ fn test() {
             with_dash.clone(),
         ),
         (r#"new TextDecoder("UTF-8")"#, r#"new TextDecoder("utf-8")"#, with_dash.clone()),
-        (r#"<not-meta charset="utf8" />"#, r#"<not-meta charset="utf-8" />"#, with_dash.clone()),
-        (r#"<not-meta notCharset="utf8" />"#, r#"<not-meta notCharset="utf-8" />"#, with_dash),
+        (r#"<not-meta charset="utf8" />"#, r#"<not-meta charset="utf8" />"#, with_dash.clone()),
+        (r#"<not-meta notCharset="utf8" />"#, r#"<not-meta notCharset="utf8" />"#, with_dash),
     ];
 
     Tester::new(TextEncodingIdentifierCase::NAME, TextEncodingIdentifierCase::PLUGIN, pass, fail)

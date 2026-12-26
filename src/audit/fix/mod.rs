@@ -68,7 +68,7 @@ pub(crate) struct FixArgs {
         long,
         requires = "fix",
         conflicts_with_all = ["update_baseline", "post"],
-        help = "Show the diff of every fix and change no file of the site"
+        help = "Show the diff of every fix, change no file of the site and run no build"
     )]
     pub(crate) dry_run: bool,
     #[arg(

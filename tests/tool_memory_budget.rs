@@ -102,7 +102,8 @@ fn held_mib(dir: &Path) -> u64 {
         .filter_map(|entry| {
             let name = entry.ok()?.file_name();
             let pid = name.to_str()?.strip_prefix("held-")?.to_owned();
-            let alive = Path::new("/proc").join(&pid).exists();
+            let line = std::fs::read(Path::new("/proc").join(&pid).join("cmdline"));
+            let alive = String::from_utf8_lossy(&line.unwrap_or_default()).contains("shfmt");
             let text = std::fs::read_to_string(dir.join(name)).ok()?;
             text.parse::<u64>().ok().filter(|_| alive)
         })

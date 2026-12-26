@@ -16,6 +16,7 @@ use oxc_syntax::{
 
 use crate::{
     AstNode,
+    ast_util::get_declaration_of_variable,
     context::LintContext,
     fixer::Fix,
     rule::{DefaultRuleConfig, Rule},
@@ -175,7 +176,7 @@ impl Rule for PreferSingleCall {
         };
         let has_gap_comments = ctx.comments_range(removal_span.start..removal_span.end).count() > 0;
 
-        if has_state_dep_args || has_gap_comments {
+        if has_state_dep_args || has_gap_comments || !takes_many_values(prev_call, ctx) {
             ctx.diagnostic(prefer_single_call_diagnostic(diag_span, description));
             return;
         }
@@ -225,6 +226,27 @@ impl Rule for PreferSingleCall {
 
 /// Whether the last token before the closing `)` of `call` is a `,`, skipping comments,
 /// e.g. `push(a, /* b */)`.
+fn takes_many_values<'a>(call: &CallExpression<'a>, ctx: &LintContext<'a>) -> bool {
+    if !matches!(call.callee_name(), Some("push" | "unshift")) {
+        return true;
+    }
+    let Some(member) = call.callee.without_parentheses().as_member_expression() else {
+        return true;
+    };
+    let Expression::Identifier(receiver) = member.object().without_parentheses() else {
+        return false;
+    };
+    let Some(AstKind::VariableDeclarator(declarator)) =
+        get_declaration_of_variable(receiver, ctx.semantic()).map(AstNode::kind)
+    else {
+        return false;
+    };
+    matches!(
+        declarator.init.as_ref().map(Expression::get_inner_expression),
+        Some(Expression::ArrayExpression(_))
+    )
+}
+
 fn has_trailing_comma(call: &CallExpression, ctx: &LintContext) -> bool {
     let start = call.span.start;
     let mut end = call.span.end - 1;
@@ -511,37 +533,67 @@ mod tests {
         ];
 
         let fix = vec![
-            ("foo.push(1); foo.push(2);", "foo.push(1, 2);"),
-            ("foo.push(1, 2); foo.push(3, 4);", "foo.push(1, 2, 3, 4);"),
-            ("foo.push(1); foo.push();", "foo.push(1);"),
-            ("foo.push(); foo.push(1);", "foo.push(1);"),
-            ("foo.push(1,); foo.push(2);", "foo.push(1, 2);"),
-            ("foo.push(1, /* comment */); foo.push(2);", "foo.push(1, /* comment */ 2);"),
-            ("foo.push(1, // comment\n); foo.push(2);", "foo.push(1, // comment\n 2);"),
-            ("foo.push(1, // comment \n); foo.push(2);", "foo.push(1, // comment \n 2);"),
-            ("foo.push(1, //\t\n); foo.push(2);", "foo.push(1, //\t\n 2);"),
-            ("foo.push(1 // comma, \n); foo.push(2);", "foo.push(1 // comma, \n, 2);"),
+            ("const foo = []; foo.push(1); foo.push(2);", "const foo = []; foo.push(1, 2);"),
             (
-                "foo.push(1, /* comment */\u{feff}); foo.push(2);",
-                "foo.push(1, /* comment */\u{feff} 2);",
+                "const foo = []; foo.push(1, 2); foo.push(3, 4);",
+                "const foo = []; foo.push(1, 2, 3, 4);",
             ),
-            ("foo.unshift(1); foo.unshift(2, // comment \n);", "foo.unshift(2, // comment \n 1);"),
+            ("const foo = []; foo.push(1); foo.push();", "const foo = []; foo.push(1);"),
+            ("const foo = []; foo.push(); foo.push(1);", "const foo = []; foo.push(1);"),
+            ("const foo = []; foo.push(1,); foo.push(2);", "const foo = []; foo.push(1, 2);"),
             (
-                "foo.push(/* argument */ 1, /* first */ // second \n /* third */); foo.push(2);",
-                "foo.push(/* argument */ 1, /* first */ // second \n /* third */ 2);",
+                "const foo = []; foo.push(1, /* comment */); foo.push(2);",
+                "const foo = []; foo.push(1, /* comment */ 2);",
             ),
             (
-                "foo.push(/* argument */ 1 /* first */ /* second */); foo.push(2);",
-                "foo.push(/* argument */ 1 /* first */ /* second */, 2);",
+                "const foo = []; foo.push(1, // comment\n); foo.push(2);",
+                "const foo = []; foo.push(1, // comment\n 2);",
             ),
-            ("foo.push(1);\nfoo.push(2);", "foo.push(1, 2);"),
+            (
+                "const foo = []; foo.push(1, // comment \n); foo.push(2);",
+                "const foo = []; foo.push(1, // comment \n 2);",
+            ),
+            (
+                "const foo = []; foo.push(1, //\t\n); foo.push(2);",
+                "const foo = []; foo.push(1, //\t\n 2);",
+            ),
+            (
+                "const foo = []; foo.push(1 // comma, \n); foo.push(2);",
+                "const foo = []; foo.push(1 // comma, \n, 2);",
+            ),
+            (
+                "const foo = []; foo.push(1, /* comment */\u{feff}); foo.push(2);",
+                "const foo = []; foo.push(1, /* comment */\u{feff} 2);",
+            ),
+            (
+                "const foo = []; foo.unshift(1); foo.unshift(2, // comment \n);",
+                "const foo = []; foo.unshift(2, // comment \n 1);",
+            ),
+            (
+                "const foo = []; foo.push(/* argument */ 1, /* first */ // second \n /* third */); foo.push(2);",
+                "const foo = []; foo.push(/* argument */ 1, /* first */ // second \n /* third */ 2);",
+            ),
+            (
+                "const foo = []; foo.push(/* argument */ 1 /* first */ /* second */); foo.push(2);",
+                "const foo = []; foo.push(/* argument */ 1 /* first */ /* second */, 2);",
+            ),
+            ("const foo = []; foo.push(1);\nfoo.push(2);", "const foo = []; foo.push(1, 2);"),
             // ASI: semicolon from second statement is preserved.
-            ("foo.push(1)\nfoo.push(2);", "foo.push(1, 2);"),
-            ("foo.push(...a); foo.push(...b);", "foo.push(...a, ...b);"),
-            ("foo.unshift(1); foo.unshift(2);", "foo.unshift(2, 1);"),
-            ("foo.unshift(1, 2); foo.unshift(3, 4);", "foo.unshift(3, 4, 1, 2);"),
-            ("foo.unshift(1); foo.unshift();", "foo.unshift(1);"),
-            ("foo.unshift(); foo.unshift(1);", "foo.unshift(1);"),
+            ("const foo = []; foo.push(1)\nfoo.push(2);", "const foo = []; foo.push(1, 2);"),
+            (
+                "const foo = []; foo.push(...a); foo.push(...b);",
+                "const foo = []; foo.push(...a, ...b);",
+            ),
+            (
+                "const foo = []; foo.unshift(1); foo.unshift(2);",
+                "const foo = []; foo.unshift(2, 1);",
+            ),
+            (
+                "const foo = []; foo.unshift(1, 2); foo.unshift(3, 4);",
+                "const foo = []; foo.unshift(3, 4, 1, 2);",
+            ),
+            ("const foo = []; foo.unshift(1); foo.unshift();", "const foo = []; foo.unshift(1);"),
+            ("const foo = []; foo.unshift(); foo.unshift(1);", "const foo = []; foo.unshift(1);"),
             (
                 "el.classList.add('foo'); el.classList.add('bar');",
                 "el.classList.add('foo', 'bar');",
@@ -551,14 +603,21 @@ mod tests {
                 "el.classList.remove('foo', 'bar');",
             ),
             ("importScripts('a.js'); importScripts('b.js');", "importScripts('a.js', 'b.js');"),
-            ("function f() { foo.push(1); foo.push(2); }", "function f() { foo.push(1, 2); }"),
-            ("a.b.push(1); a.b.push(2);", "a.b.push(1, 2);"),
-            ("this.arr.push(1); this.arr.push(2);", "this.arr.push(1, 2);"),
+            (
+                "const foo = []; function f() { foo.push(1); foo.push(2); }",
+                "const foo = []; function f() { foo.push(1, 2); }",
+            ),
+            ("a.b.push(1); a.b.push(2);", "a.b.push(1); a.b.push(2);"),
+            ("router.push(1); router.push(2);", "router.push(1); router.push(2);"),
+            ("this.arr.push(1); this.arr.push(2);", "this.arr.push(1); this.arr.push(2);"),
             // Three calls: first fix merges calls 1+2; the third call is left for the next pass.
-            ("foo.push(1); foo.push(2); foo.push(3);", "foo.push(1, 2); foo.push(3);"),
+            (
+                "const foo = []; foo.push(1); foo.push(2); foo.push(3);",
+                "const foo = []; foo.push(1, 2); foo.push(3);",
+            ),
             // Parenthesized receiver — keeps the paren form of whichever call is first.
-            ("(foo).push(1); foo.push(2);", "(foo).push(1, 2);"),
-            ("foo.push(1); (foo).push(2);", "foo.push(1, 2);"),
+            ("const foo = []; (foo).push(1); foo.push(2);", "const foo = []; (foo).push(1, 2);"),
+            ("const foo = []; foo.push(1); (foo).push(2);", "const foo = []; foo.push(1, 2);"),
         ];
 
         let mut pass = pass.into_iter().map(TestCase::from).collect::<Vec<_>>();

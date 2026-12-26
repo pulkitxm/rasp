@@ -518,6 +518,9 @@ impl<'a> LintContext<'a> {
 
         if self.parent.fix.can_apply(rule_fix.kind()) && !rule_fix.is_empty() {
             let fix = rule_fix.into_fix(self.source_text());
+            if fix.kind == FixKind::SafeFix && self.loses_a_comment(&fix) {
+                return (diagnostic, None);
+            }
             #[cfg(debug_assertions)]
             {
                 if fix.span.size() > 1 {
@@ -536,6 +539,28 @@ impl<'a> LintContext<'a> {
         } else {
             (diagnostic, None)
         }
+    }
+
+    fn loses_a_comment(&self, fix: &Fix) -> bool {
+        let source_text = self.source_text();
+        let inside: Vec<Span> = self
+            .comments_range(fix.span.start..fix.span.end)
+            .map(|comment| comment.span)
+            .filter(|span| span.end <= fix.span.end)
+            .collect();
+        let lost = inside.iter().any(|span| {
+            let text = span.source_text(source_text);
+            let before = inside.iter().filter(|other| other.source_text(source_text) == text);
+            fix.content.matches(text).count() < before.count()
+        });
+        let mut start = fix.span.start;
+        lost && inside.iter().map(|span| (span.start, span.end)).chain([(fix.span.end, 0)]).any(
+            |(end, next)| {
+                let code = Span::new(start, end).source_text(source_text);
+                start = next;
+                !code.trim().is_empty()
+            },
+        )
     }
 
     /// Framework flags, indicating front-end frameworks that might be in use.

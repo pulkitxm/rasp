@@ -5,7 +5,7 @@ use oxc_ast::{
     AstKind,
     ast::{
         ArrayExpression, ArrayExpressionElement, CallExpression, Expression, NewExpression,
-        ObjectExpression, ObjectPropertyKind, SpreadElement,
+        ObjectExpression, ObjectMethodKind, ObjectPropertyKind, SpreadElement,
     },
     builder::AstBuilder,
 };
@@ -24,7 +24,7 @@ use crate::{
     fixer::{RuleFix, RuleFixer},
     rule::Rule,
 };
-use const_eval::{ConstEval, is_array_from, is_new_typed_array};
+use const_eval::{ConstEval, is_array_from, is_new_typed_array, is_surely_new};
 
 fn spread_in_list(span: Span, arr_or_obj: &str) -> OxcDiagnostic {
     OxcDiagnostic::warn(format!(
@@ -178,13 +178,13 @@ impl Rule for NoUselessSpread {
                     return;
                 }
 
-                check_useless_clone(array_expr.span, true, spread_elem, ctx);
+                check_useless_clone(node, array_expr.span, true, spread_elem, ctx);
             }
             SpreadLiteral::Object(obj_expr) => {
                 let Some(spread_elem) = as_single_obj_spread(obj_expr) else {
                     return;
                 };
-                check_useless_clone(obj_expr.span, false, spread_elem, ctx);
+                check_useless_clone(node, obj_expr.span, false, spread_elem, ctx);
             }
         }
     }
@@ -213,9 +213,13 @@ fn check_useless_spread_in_list<'a>(
         SpreadLiteral::Object(inner_obj) => {
             // { ...{ } }
             if let AstKind::ObjectExpression(outer_obj) = parent_parent.kind() {
-                ctx.diagnostic_with_fix(spread_in_list(span, "object"), |fixer| {
-                    fix_by_removing_object_spread(fixer, spread_elem, inner_obj, outer_obj)
-                });
+                if inner_obj.properties.iter().any(changes_when_inlined) {
+                    ctx.diagnostic(spread_in_list(span, "object"));
+                } else {
+                    ctx.diagnostic_with_fix(spread_in_list(span, "object"), |fixer| {
+                        fix_by_removing_object_spread(fixer, spread_elem, inner_obj, outer_obj)
+                    });
+                }
                 true
             } else {
                 false
@@ -247,6 +251,10 @@ fn check_useless_spread_in_list<'a>(
                     Span::new(first.span().start, last.span().end)
                 }) && call_expr_args_span.contains_inclusive(array_expr.span)
                 {
+                    if array_expr.elements.is_empty() && arguments.len() > 1 {
+                        ctx.diagnostic(spread_in_arguments(span));
+                        return true;
+                    }
                     // compute replacer before the closure so we don't capture `ctx` by reference inside the fixer closure
                     let replacer = spread_arguments_text(array_expr, node.scope_id(), ctx);
 
@@ -455,6 +463,7 @@ pub fn is_new_map_or_set_with_iterable(new_expr: &NewExpression) -> bool {
 }
 
 fn check_useless_clone<'a>(
+    node: &AstNode<'a>,
     array_or_obj_span: Span,
     is_array: bool,
     spread_elem: &SpreadElement<'a>,
@@ -481,7 +490,11 @@ fn check_useless_clone<'a>(
                 .get_identifier_reference()
                 .is_some_and(|id| id.name == "Array");
 
-            if is_array_constructor && new_expr.arguments.len() == 1 {
+            if is_array_constructor && let [length] = new_expr.arguments.as_slice() {
+                if !matches!(length.as_expression(), Some(Expression::NumericLiteral(_))) {
+                    ctx.diagnostic(clone(span, is_array, name));
+                    return;
+                }
                 ctx.diagnostic_with_fix(clone(span, is_array, name), |fixer| {
                     fixer.replace(
                         array_or_obj_span,
@@ -492,9 +505,62 @@ fn check_useless_clone<'a>(
             }
         }
 
+        if !is_surely_new(target) {
+            ctx.diagnostic(clone(span, is_array, name));
+            return;
+        }
+
+        let needs_parentheses = needs_parentheses(node, &spread_elem.argument, ctx);
         ctx.diagnostic_with_fix(clone(span, is_array, name), |fixer| {
-            fix_by_removing_array_spread(fixer, &array_or_obj_span, spread_elem)
+            if needs_parentheses {
+                let value = fixer.source_range(spread_elem.argument.span());
+                fixer.replace(array_or_obj_span, format!("({value})"))
+            } else {
+                fix_by_removing_array_spread(fixer, &array_or_obj_span, spread_elem)
+            }
         });
+    }
+}
+
+fn needs_parentheses<'a>(
+    node: &AstNode<'a>,
+    value: &Expression<'a>,
+    ctx: &LintContext<'a>,
+) -> bool {
+    let binds_tightly = match value {
+        Expression::CallExpression(_)
+        | Expression::ArrayExpression(_)
+        | Expression::ObjectExpression(_)
+        | Expression::ParenthesizedExpression(_) => true,
+        Expression::NewExpression(_) => ctx.source_range(value.span()).ends_with(')'),
+        _ => false,
+    };
+    !binds_tightly
+        && !matches!(
+            ctx.nodes().parent_kind(node.id()),
+            AstKind::ExpressionStatement(_)
+                | AstKind::ReturnStatement(_)
+                | AstKind::VariableDeclarator(_)
+                | AstKind::AssignmentExpression(_)
+                | AstKind::ParenthesizedExpression(_)
+                | AstKind::ObjectProperty(_)
+                | AstKind::ArrayExpression(_)
+                | AstKind::SpreadElement(_)
+        )
+        && !matches!(
+            ctx.nodes().parent_kind(node.id()),
+            AstKind::CallExpression(call) if call.callee.span() != node.kind().span()
+        )
+}
+
+fn changes_when_inlined(property: &ObjectPropertyKind) -> bool {
+    match property {
+        ObjectPropertyKind::ObjectProperty(property) => {
+            !property.shorthand
+                && property.key.static_name().is_some_and(|name| name == "__proto__")
+        }
+        ObjectPropertyKind::MethodProperty(method) => method.kind != ObjectMethodKind::Method,
+        ObjectPropertyKind::SpreadProperty(_) => false,
     }
 }
 
@@ -863,7 +929,7 @@ fn test() {
         (r"new Map([ ...((iterable)) ])", r"new Map(((iterable)))"),
         // (r"new Map(...[...iterable])", r"new Map(iterable)"),
         // useless clones - simple arrays
-        ("[...foo.map(x => !!x)]", "foo.map(x => !!x)"),
+        ("[...foo.flat().map(x => !!x)]", "foo.flat().map(x => !!x)"),
         ("[...new Array()]", "new Array()"),
         ("[...new Array(3)]", "new Array(3).fill()"),
         ("[...new Array(1, 2, 3)]", "new Array(1, 2, 3)"),
@@ -875,7 +941,24 @@ fn test() {
         ("[...(0, []\u{00A0})]", "(0, []\u{00A0})"),
         ("[...(\u{2003}0, []\u{2003})]", "(\u{2003}0, []\u{2003})"),
         ("const obj = { ...(\u{00A0}0, {}\u{00A0}) }", "const obj = (\u{00A0}0, {}\u{00A0})"),
-        ("[...arr.reduce((a, b) => a.push(b), [])]", "arr.reduce((a, b) => a.push(b), [])"),
+        ("[...await Promise.all(foo)].length", "(await Promise.all(foo)).length"),
+        ("[...(await Promise.all(foo))].length", "(await Promise.all(foo)).length"),
+        ("[...a ? [1] : [2]].length", "(a ? [1] : [2]).length"),
+        ("foo([...a ? [1] : [2]])", "foo(a ? [1] : [2])"),
+        ("[...Object.keys(foo).filter(Boolean)]", "Object.keys(foo).filter(Boolean)"),
+        ("[...foo.split(',').slice(1)]", "foo.split(',').slice(1)"),
+        ("[...foo.map(x => !!x)]", "[...foo.map(x => !!x)]"),
+        ("[...foo.slice(1)]", "[...foo.slice(1)]"),
+        ("[...Buffer.concat(foo)]", "[...Buffer.concat(foo)]"),
+        ("[...foo.values().filter(Boolean)]", "[...foo.values().filter(Boolean)]"),
+        ("[...arr.reduce((a, b) => a.push(b), [])]", "[...arr.reduce((a, b) => a.push(b), [])]"),
+        ("[...new Array(...foo)]", "[...new Array(...foo)]"),
+        ("[...new Array('a')]", "[...new Array('a')]"),
+        ("foo(...[], a)", "foo(...[], a)"),
+        ("foo(a, ...[])", "foo(a, ...[])"),
+        ("foo(...[])", "foo()"),
+        ("foo = { ...{ get a() { return 1 } } }", "foo = { ...{ get a() { return 1 } } }"),
+        ("foo = { ...{ __proto__: a } }", "foo = { ...{ __proto__: a } }"),
         // Issue: <https://github.com/oxc-project/oxc/issues/8115>
         ("setupServer(...[...importHandlers])", "setupServer(...importHandlers)"),
         ("setupServer(...[1, 2, 3])", "setupServer(1, 2, 3)"),
