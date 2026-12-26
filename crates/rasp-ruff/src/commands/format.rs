@@ -17,7 +17,7 @@ use ruff_linter::settings::types::{OutputFormat, PreviewMode};
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_notebook::NotebookIndex;
 use ruff_python_ast::script::ScriptTag;
-use ruff_python_parser::{ParseError, ParseOptions, parse};
+use ruff_python_parser::{ParseError, ParseErrorType, ParseOptions, parse};
 use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 use tracing::debug;
@@ -440,6 +440,14 @@ fn broken_layout(
     source_type: PySourceType,
 ) -> Option<ParseError> {
     let ParseError { error, location } = parse(formatted, ParseOptions::from(source_type)).err()?;
+    if !matches!(error, ParseErrorType::InvalidStarredExpressionUsage) {
+        return Some(ParseError {
+            error: ParseErrorType::OtherError(format!(
+                "The formatted text would not parse, so the source stays as written: {error}"
+            )),
+            location: TextRange::default(),
+        });
+    }
     let before = formatted.get(..usize::from(location.start()))?;
     let start = unformatted
         .match_indices('*')

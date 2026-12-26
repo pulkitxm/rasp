@@ -2454,14 +2454,6 @@ mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything out
 
 Python refuses a single value with a star after `return`, but ruff 0.17.7 reads it. When the value is too long for the line, ruff puts it in brackets, and then its own parser refuses the file. rasp leaves such a Python file as it is and names the star. A code block in Markdown still gets the layout of ruff.
 
-The same goes for every other Python file or notebook whose new layout does not parse. Ruff 0.17.7 removes the parentheses of a statement such as this one, but moves the comment behind them to the front, so that the condition ends in the comment. rasp reports `Failed to parse` with exit code 2 and changes nothing:
-
-```text
-restart() if (  # after a change
-    changed
-) else wait()
-```
-
 With the source:
 
 ```text
@@ -2476,6 +2468,14 @@ def describe():
     return (
         *"a text that is much too long to fit on a line of eighty-eight characters, whatever comes"
     )
+```
+
+The same goes for every other Python file or notebook whose new layout does not parse. Ruff 0.17.7 removes the parentheses of a statement such as this one, but moves the comment behind them to the front, so that the condition ends in the comment. rasp names the file, says that the formatted text would not parse, exits with 2 and changes nothing:
+
+```text
+restart() if (  # after a change
+    changed
+) else wait()
 ```
 
 ## Python: no dependency findings when the dependencies are dynamic

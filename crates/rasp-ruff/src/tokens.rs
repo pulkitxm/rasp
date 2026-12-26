@@ -58,7 +58,7 @@ pub(crate) fn may_break(text: &str, tokens: &[Token]) -> bool {
         || tokens.iter().any(|token| {
             matches!(
                 token.kind(),
-                TokenKind::FStringStart | TokenKind::TStringStart
+                TokenKind::FStringStart | TokenKind::TStringStart | TokenKind::ColonEqual
             )
         })
 }
@@ -113,6 +113,7 @@ mod tests {
             "f(*x)\n",
             "x = F'{y}'\n",
             "x = rf'{y}'\n",
+            "(x := 1)\n",
         ] {
             assert!(breaks(text), "{text}");
         }
