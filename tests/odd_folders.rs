@@ -88,3 +88,24 @@ fn java_is_formatted_below_a_folder_that_is_not_text() {
         assert_eq!(formatted, "class a ;\n", "{name}: {said}");
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn php_is_linted_below_a_folder_that_is_not_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = unreadable_folder(dir.path());
+    project(&folder, "a.php", "<?php\necho 1;\n");
+    std::fs::write(folder.join("mago.toml"), "").unwrap();
+    let mago = tool(
+        dir.path(),
+        r#"[ -f a.php ] && [ -f mago.toml ] || exit 3
+here="$(pwd -P)/a.php"
+printf '{"issues":[{"level":"Error","code":"slip","message":"a slip","notes":[],"help":"","annotations":[{"message":"","kind":"Primary","span":{"file_id":{"name":"a.php","path":"%s","size":14,"file_type":"Host"},"start":{"offset":6,"line":1,"column":0},"end":{"offset":10,"line":1,"column":4}}}],"edits":[]}]}' "$here"
+exit 1
+"#,
+    );
+    let (code, said) = rasp(&folder, &["lint"], &[("RASP_MAGO", mago)]);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("mago/slip"), "{said}");
+    assert!(said.lines().any(|line| line == "a.php"), "{said}");
+}
