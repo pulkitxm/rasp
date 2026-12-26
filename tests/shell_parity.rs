@@ -468,6 +468,58 @@ echo five
 }
 
 #[test]
+fn lint_fix_leaves_a_here_document_between_backticks() {
+    for script in [
+        "#!/bin/sh\nx=`cat <<EOF\nfoo\nEOF`\necho \"$x\"\n",
+        "#!/bin/sh\nx=`cat <<-'EOF'\n\tisn't )\n\tEOF\n`\necho \"$x\"\n",
+    ] {
+        let Some(fixed) = lint_fix(script) else {
+            return;
+        };
+        assert_eq!(fixed, script);
+    }
+    let fixed = lint_fix("#!/bin/bash\nx=`cat <<<\"$1\"`\necho \"$x\"\n");
+    assert_eq!(
+        fixed.as_deref(),
+        Some("#!/bin/bash\nx=$(cat <<<\"$1\")\necho \"$x\"\n")
+    );
+}
+
+#[test]
+fn a_script_of_another_language_is_left_as_it_is() {
+    let dir = project();
+    let root = dir.path();
+    let scripts = [
+        ("one.sh", "#!/usr/bin/perl\nmy $x =   1;\nprint $x;\n"),
+        ("two.sh", "#!/usr/bin/env -S node\nlet a  = `b`;\n"),
+        ("three.bash", "#!/usr/bin/expect -f\nset timeout  5\n"),
+    ];
+    for (rel, text) in scripts {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    for args in [
+        &["fmt", "one.sh", "two.sh", "three.bash"][..],
+        &["fmt", "one.sh"],
+    ] {
+        let output = rasp(root, args);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let told = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            told.matches("its first line runs another program").count(),
+            args.len() - 1,
+            "{output:?}"
+        );
+    }
+    drop(rasp(root, &["fmt", "."]));
+    if official("RASP_PARITY_SHELLCHECK", "shellcheck").is_some() {
+        drop(rasp(root, &["lint", "--fix", "."]));
+    }
+    for (rel, text) in scripts {
+        assert_eq!(std::fs::read_to_string(root.join(rel)).unwrap(), text);
+    }
+}
+
+#[test]
 fn a_script_named_like_a_flag_is_linted_with_the_rest() {
     if official("RASP_PARITY_SHELLCHECK", "shellcheck").is_none() {
         return;

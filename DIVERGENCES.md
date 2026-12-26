@@ -2714,7 +2714,7 @@ rm -f $files
 rm -f "$files"
 ```
 
-`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#` and no `case` and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
+`lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#`, no `case` and no here-document and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands, and dash refuses a script in which the last line of a here-document is `EOF)`. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
 
 ## Markdown: the label of a link stays as written
 
@@ -2981,6 +2981,18 @@ uniform vec4 u_params[2]
 ```
 
 rasp neither formats nor lints a file without a `#!` line that starts with a C comment, or that has a line starting with `#include <`, `#include "`, `#define`, `#ifdef` or `#ifndef` before any line with `<<<`, with `<<` and no `;` at its end, with a quote at its end or with a text such as `src="` or `echo "` that it opens and does not close (lines that start with `#` do not count). A file of the second kind is still checked as a script when it has a here-document or a `# shellcheck` comment, when it has more lines that only a shell script has, such as `fi`, `echo hello`, `name=value`, a `$variable` or a `# comment`, than statements that end in `;` (such a line counts as a script line only when it starts with a command such as `cd`, or holds a `$(`, a backtick, `=$` or a `$variable` and no `=`), or when none of its lines looks like C code.
+
+## Files named `.sh` in another language are left alone
+
+A file can be named `.sh` and start with `#!/usr/bin/perl` or `#!/usr/bin/expect -f`. shfmt 3.15.0 reads it as bash and removes the semicolons of the Perl script:
+
+```perl
+#!/usr/bin/perl
+my $x = 1;
+print $x;
+```
+
+rasp does not format a file whose `#!` line runs a program for another language, such as `perl`, `python3`, `node`, `expect`, `tclsh`, `awk`, `csh` or `fish`, and `lint --fix` does not change it. `rasp lint` still reports SC1071 or SC1008 for it, as ShellCheck does.
 
 ## HTML: expressions of a Fluid template stay as written
 

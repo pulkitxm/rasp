@@ -313,7 +313,7 @@ const sections: Section[] = [
   {
     title: "Shell",
     blocks: [
-      "`.sh`, `.bash`, `.ksh`, `.mksh` and `.bats` files are formatted with shfmt 3.15.0 and linted with ShellCheck 0.12.0. With no options, shfmt reads `.editorconfig` as it does on its own. Options in `[fmt.shell]` map to shfmt flags and replace EditorConfig, as passing flags to shfmt does. A script without a `#!` line is read as bash. A script whose first line asks for `sh` is read as POSIX shell. When it holds syntax that only bash knows, such as `[[ ]]`, it stays as it is and the error says how to change the first line. A script in a section with `ignore = true` stays as it is in both cases:",
+      "`.sh`, `.bash`, `.ksh`, `.mksh` and `.bats` files are formatted with shfmt 3.15.0 and linted with ShellCheck 0.12.0. With no options, shfmt reads `.editorconfig` as it does on its own. Options in `[fmt.shell]` map to shfmt flags and replace EditorConfig, as passing flags to shfmt does. A script without a `#!` line is read as bash. A script whose first line asks for `sh` is read as POSIX shell. When it holds syntax that only bash knows, such as `[[ ]]`, it stays as it is and the error says how to change the first line. A file whose first line runs a program for another language, such as `perl` or `expect`, is not formatted. A script in a section with `ignore = true` stays as it is in both cases:",
       {
         code: '[fmt.shell]\nindent = 4\nbinary_next_line = true\nswitch_case_indent = true\nspace_redirects = true\nfunc_next_line = true\nkeep_padding = true\nsimplify = true\nminify = false\nlanguage_dialect = "bash"',
       },

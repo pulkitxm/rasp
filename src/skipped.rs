@@ -106,6 +106,8 @@ pub(crate) const NO_PRAGMA: &str = "has no `@format` comment, which `requirePrag
 pub(crate) const XML: &str = "holds XML, not TypeScript";
 pub(crate) const MACHINE_DESCRIPTION: &str = "is a GCC machine description, not Markdown";
 pub(crate) const SHADER: &str = "is a shader, not a shell script";
+pub(crate) const OTHER_LANGUAGE: &str =
+    "is not a shell script, because its first line runs another program";
 pub(crate) const DOCKERFILE: &str = "is a Dockerfile, which rasp does not format";
 pub(crate) const RUSTFMT_IGNORE: &str = "is listed under `ignore` in the rustfmt config";
 const RASPIGNORE: &str = "is listed in .raspignore";
@@ -119,7 +121,7 @@ pub(crate) fn is_left_out_by_project(file: &Skipped) -> bool {
     [RUSTFMT_IGNORE, IGNORED_BY_SWIFT_FORMAT].contains(&file.reason.as_str())
 }
 
-const BY_DESIGN: [&str; 23] = [
+const BY_DESIGN: [&str; 24] = [
     "lock file",
     "minified",
     "generated",
@@ -132,6 +134,7 @@ const BY_DESIGN: [&str; 23] = [
     XML,
     MACHINE_DESCRIPTION,
     SHADER,
+    OTHER_LANGUAGE,
     DOCKERFILE,
     RUSTFMT_IGNORE,
     RASPIGNORE,
