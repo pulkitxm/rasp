@@ -10,6 +10,7 @@ use super::spotless::{Settings, every_target, in_extension};
 pub(super) const OVERRIDE: &str = "editorConfigOverride";
 pub(super) const KTFMT: &str = "ktfmt";
 const KTLINT: &str = "ktlint";
+pub(super) const CODE_STYLE: &str = "ktlint_code_style";
 const STYLES: &[&str] = &["android_studio", "intellij_idea", "ktlint_official"];
 const EDITOR_CONFIG_PATH: &str = "setEditorConfigPath";
 
@@ -157,7 +158,7 @@ pub(super) fn settings(block: &str, script: (&Path, &str)) -> Settings {
 }
 
 fn is_known_style((name, value): &(String, String)) -> bool {
-    name != "ktlint_code_style" || STYLES.contains(&value.as_str())
+    name != CODE_STYLE || STYLES.contains(&value.as_str())
 }
 
 pub(super) fn is_followed(name: &str, block: &str, settings: &Settings) -> bool {

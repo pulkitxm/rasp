@@ -91,6 +91,45 @@ fn overrides_that_spotless_gives_ktlint_are_followed() {
 }
 
 #[test]
+fn an_override_makes_the_style_of_intellij_the_default() {
+    let kept = "val a = f(\n    1,\n)\n";
+    let moved = "val a =\n    f(\n        1,\n    )\n";
+    let step = "kotlin { ktlint().editorConfigOverride(['android': 'true']) }";
+    let own = "kotlin { ktlint().editorConfigOverride(['ktlint_code_style': 'ktlint_official']) }";
+    let style = "root = true\n[*.kts]\nktlint_code_style = ktlint_official\n";
+    for (step, config, wanted) in [
+        (step, "", kept),
+        (step, "root = true\n[*.kt]\nindent_size = 4\n", kept),
+        (step, "ktlint_code_style = ktlint_official\n[*.kt]\n", kept),
+        (step, style, moved),
+        (own, "", moved),
+        ("kotlin { ktlint() }", "", moved),
+    ] {
+        let build = format!("subprojects {{\n  spotless {{\n    {step}\n  }}\n}}\n");
+        let (_dir, root) = project(&[
+            (".editorconfig", config),
+            ("settings.gradle", "include ':app'\n"),
+            ("build.gradle", &build),
+            ("app/build.gradle", "plugins { id 'java' }\n"),
+            ("app/App.kt", kept),
+        ]);
+        let shown = rasp(&root, &["fmt", "app"]);
+        assert_eq!(
+            read(&root, "app/App.kt"),
+            wanted,
+            "{step} {config}\n{shown}"
+        );
+        write(&root, "app/App.kt", moved);
+        write(&root, ".editorconfig", style);
+        let shown = rasp(&root, &["fmt", "--check", "app"]);
+        assert!(
+            shown.contains("✓ 0 files need formatting"),
+            "{step}\n{shown}"
+        );
+    }
+}
+
+#[test]
 fn a_changed_override_is_not_hidden_by_the_cache() {
     let build = |size: usize| {
         format!(

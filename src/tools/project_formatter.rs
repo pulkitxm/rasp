@@ -10,7 +10,7 @@ use super::build_blocks::{
 use super::build_scripts::{applied_by, text_of, with_plugin_ids, with_properties};
 use super::java::{Imports, Steps, Style};
 use super::spotless::{Fence, Settings, in_extension, in_pom, listed, matches_below, matters};
-use super::spotless_ktlint::{KTFMT, OVERRIDE};
+use super::spotless_ktlint::{CODE_STYLE, KTFMT, OVERRIDE};
 use crate::fmt::LeftAlone;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,6 +67,7 @@ struct Build {
     java: Lane,
     kotlin: Lane,
     kotlin_scripts: Lane,
+    root: Option<PathBuf>,
     project: Option<PathBuf>,
     projects: Arc<Projects>,
     ktfmt: Option<PathBuf>,
@@ -79,6 +80,7 @@ struct Projects {
     by_name: HashMap<String, PathBuf>,
 }
 
+const SETTINGS: &[&str] = &["settings.gradle", "settings.gradle.kts"];
 const ANCHORS: &[&str] = &[
     "pom.xml",
     "build.gradle",
@@ -833,6 +835,9 @@ fn build_below(known: &mut Build, dir: &Path) {
     if !is_anchored {
         return;
     }
+    if known.root.is_none() || SETTINGS.iter().any(|name| dir.join(name).is_file()) {
+        known.root = Some(dir.to_path_buf());
+    }
     let projects = included_projects(dir);
     if !projects.folders.is_empty() {
         known.projects = Arc::new(projects);
@@ -1115,7 +1120,7 @@ pub(super) fn modules(root: &Path) -> Modules {
 
 fn included_projects(root: &Path) -> Projects {
     let mut projects = Projects::default();
-    for name in ["settings.gradle", "settings.gradle.kts"] {
+    for name in SETTINGS {
         let Ok(text) = text_of(&root.join(name)) else {
             continue;
         };
@@ -1199,12 +1204,31 @@ impl Build {
     }
 }
 
+fn sets_code_style(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join(".editorconfig")).is_ok_and(|text| {
+        text.lines()
+            .map(str::trim_start)
+            .skip_while(|line| !line.starts_with('['))
+            .filter_map(|line| line.split(['=', ':']).next())
+            .any(|name| name.trim_end().eq_ignore_ascii_case(CODE_STYLE))
+    })
+}
+
 pub(crate) type Overrides = Vec<(String, String)>;
 
 pub(super) fn ktlint_overrides(path: &Path) -> Overrides {
     let build = folder(path).map_or_default(|dir| build_of(&dir));
-    let setup = build.kotlin(path);
-    setup.map_or_default(|setup| setup.overrides.clone())
+    let mut overrides = build
+        .kotlin(path)
+        .map_or_default(|setup| setup.overrides.clone());
+    let has_style = |overrides: &Overrides| overrides.iter().any(|(name, _)| name == CODE_STYLE);
+    if !overrides.is_empty()
+        && !has_style(&overrides)
+        && !build.root.as_deref().is_some_and(sets_code_style)
+    {
+        overrides.push((CODE_STYLE.to_owned(), "intellij_idea".to_owned()));
+    }
+    overrides
 }
 
 pub(crate) fn kotlin_setup(path: &Path) -> String {
@@ -1213,7 +1237,8 @@ pub(crate) fn kotlin_setup(path: &Path) -> String {
     };
     let build = build_of(&dir);
     format!(
-        "{:?} {:?} {:?} {:?} {}",
+        "{:?} {:?} {:?} {:?} {:?} {}",
+        ktlint_overrides(path),
         build.kotlin.own,
         build.kotlin_scripts.own,
         build.project,
