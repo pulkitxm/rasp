@@ -832,14 +832,12 @@ fn a_hostile_config_of_sqlc_costs_nothing_and_says_nothing() {
     let nested = format!("a0: &a0 [x]\n{nested}sql:\n- schema: db\n  engine: sqlite\n");
     for config in [stars, bomb, nested] {
         let dir = project(&[("sqlc.yaml", &config), ("db/a.sql", MYSQL)]);
-        let started = std::time::Instant::now();
-        let output = rasp(dir.path(), &["lint", "."]);
+        let output = work::output(60, &mut command(dir.path(), &["lint", "."]));
         let said = stderr(&output);
         assert!(
             said.contains("rasp chose mysql for 1 file (their syntax)"),
             "{said}"
         );
-        assert!(started.elapsed().as_secs() < 60, "{said}");
     }
 }
 

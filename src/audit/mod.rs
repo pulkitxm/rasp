@@ -641,7 +641,7 @@ fn conclude(
             report::github(&mut out, &report)?;
             let mut shown = Vec::new();
             report::pretty(&mut shown, &report, Style { color: false })?;
-            write!(out, "{}", report::inert(&String::from_utf8_lossy(&shown)))?;
+            out.write_all(&report::inert(&shown))?;
         }
     }
     drop(out);

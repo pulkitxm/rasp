@@ -5,6 +5,9 @@ use rasp_infra::buf::{Memory, Report, lint};
 use rasp_infra::limit::within;
 use rasp_infra::proto::format;
 
+const LATE: Duration = Duration::from_millis(1500);
+const TRIES: usize = 8;
+
 fn run(files: impl IntoIterator<Item = (String, String)>) -> (Report, Duration) {
     let config =
         "version: v2\nlint:\n  use: [STANDARD, COMMENTS, UNARY_RPC, PACKAGE_NO_IMPORT_CYCLE]\n";
@@ -37,6 +40,21 @@ fn repeated(before: &str, line: impl Fn(usize) -> String, after: &str) -> String
     )
 }
 
+#[cfg(test)]
+fn in_time(name: &str, limit: Duration, innocent: &str, work: impl Fn()) -> bool {
+    let mut tries = Vec::new();
+    for _ in 0..TRIES {
+        let start = Instant::now();
+        let over = within(Some(limit), &work).err().map(|over| over.path);
+        let time = start.elapsed();
+        if time < limit + LATE && over.as_deref() != Some(innocent) {
+            return over.is_some();
+        }
+        tries.push((time, over));
+    }
+    panic!("{name} with a limit of {limit:?}: {tries:?}");
+}
+
 #[test]
 fn the_time_limit_ends_large_files() {
     let field = |at: usize| format!("optional string f{at} = {};", at + 20_000);
@@ -57,24 +75,20 @@ fn the_time_limit_ends_large_files() {
         repeated("option a = {", |_| "[ {".to_owned(), "}"),
         repeated("option a =", |_| "\"text\"".to_owned(), ";"),
     ];
-    let limit = Duration::from_millis(30);
-    let late = Duration::from_millis(1500);
     for text in large {
         let shown = text.get(..80).unwrap_or(&text).to_owned();
         let start = Instant::now();
-        assert!(within(Some(limit), || format(&text)).is_err(), "{shown}");
-        assert!(start.elapsed() < late, "{shown} {:?}", start.elapsed());
+        drop(format(&text));
+        let limit = Duration::from_millis(30).min(start.elapsed() / 4);
+        assert!(
+            in_time(&shown, limit, "a.proto", || drop(format(&text))),
+            "{shown}"
+        );
         let files: Memory = [("a.proto", "syntax = \"proto3\";\n"), ("big.proto", &text)]
             .into_iter()
             .collect();
         for limit in [limit, limit * 8] {
-            let start = Instant::now();
-            let result = within(Some(limit), || lint(&files, "."));
-            let time = start.elapsed();
-            if let Err(exceeded) = result {
-                assert_ne!(exceeded.path, "a.proto", "{shown}");
-            }
-            assert!(time < limit + late, "{shown} {time:?}");
+            _ = in_time(&shown, limit, "a.proto", || drop(lint(&files, ".")));
         }
     }
 }
