@@ -249,3 +249,15 @@ fn a_named_file_that_the_settings_leave_out_is_told() {
     let ran = rasp(&project, &["lint", "outside/main.go"]);
     assert_named(&ran, "outside/main.go");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ci_ends_when_no_thread_is_left_for_a_task() {
+    let project = project(&[("part.py", b"X = 1\n")]);
+    for quarters in 2..16 {
+        let limit = format!("ulimit -v {}", quarters * (1 << 18));
+        let mut command = project.command(&["ci"], Some(&limit));
+        let ran = run(command.env("RUST_MIN_STACK", (1 << 28).to_string()));
+        assert_ne!(ran.code, Some(crate::run::STUCK_CODE), "{limit}: {ran:?}");
+    }
+}
