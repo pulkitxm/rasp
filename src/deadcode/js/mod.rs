@@ -2673,16 +2673,14 @@ fn kept_exports(graph: &Graph<'_>, from: usize) -> HashSet<(PathBuf, String)> {
     out
 }
 
+fn declares_globals(path: &Path) -> bool {
+    let source = crate::skipped::text(path).unwrap_or_default();
+    is_ambient(&parse::parse(path, &source, false), &source)
+}
+
 fn is_ambient(module: &Module, source: &str) -> bool {
-    let referenced = |specifier: &str| {
-        source.lines().any(|line| {
-            line.trim_start().starts_with("///")
-                && line.contains(specifier.trim_start_matches("./"))
-        })
-    };
-    (module.imports.iter().all(|i| referenced(&i.specifier))
-        && module.exports.is_empty()
-        && module.reexports.is_empty())
+    let assigned = |export: &parse::Export| export.public && export.name == "default";
+    (module.exports.iter().all(assigned) && module.reexports.is_empty())
         || source.contains("declare global")
         || source.contains("declare module")
 }
@@ -3216,6 +3214,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         tells: true,
     };
     graph.build(&entries);
+    let ambient: BTreeSet<PathBuf> = project_sets
+        .iter()
+        .flatten()
+        .filter(|path| is_declaration(path) && !graph.index.contains_key(*path))
+        .filter(|path| declares_globals(path))
+        .cloned()
+        .collect();
+    graph.tells = false;
+    graph.build(&ambient);
 
     let entry_index: HashSet<usize> = entries
         .iter()
@@ -3318,14 +3325,6 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     || !is_module(path))
             {
                 continue;
-            }
-            let name = path.to_string_lossy();
-            if name.ends_with(".d.ts") || name.ends_with(".d.mts") || name.ends_with(".d.cts") {
-                let source = crate::skipped::text(path).unwrap_or_default();
-                let module = parse::parse(path, &source, false);
-                if is_ambient(&module, &source) {
-                    continue;
-                }
             }
             if dunce::canonicalize(path).is_ok_and(|path| targets.contains(&path)) {
                 continue;
@@ -3532,6 +3531,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
         for (import, target) in node.module.imports.iter().zip(&node.import_targets) {
             if matches!(target, Target::Unresolved)
+                && !ambient.contains(&node.path)
                 && !matches_name(&ws.scope.ignore_unresolved, &import.specifier)
             {
                 issues.push(Issue {
@@ -3591,6 +3591,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             let Some(ws) = node.ws else {
                 continue;
             };
+            let declares = is_declaration(&node.path);
             let externals = node
                 .module
                 .imports
@@ -3605,6 +3606,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         .zip(&node.reexport_targets),
                 );
             for ((specifier, pos, type_only), target) in externals {
+                let type_only = type_only || declares;
                 let internal = match target {
                     Target::External { .. } => None,
                     _ => package_name(specifier).filter(|name| deputy.names.contains(name)),
@@ -3821,7 +3823,6 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         let gone: HashSet<&PathBuf> = plan.files.iter().map(|(path, _)| path).collect();
         let others = owned.iter().flatten().map(|(path, _)| path);
         let others = others.filter(|path| !options.remove_files || !gone.contains(path));
-        graph.tells = false;
         graph.build(&others.cloned().collect());
         let kept = kept_exports(&graph, read);
         plan.exports

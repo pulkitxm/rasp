@@ -254,3 +254,25 @@ fn an_optional_dependency_is_not_reported() {
     ]);
     assert_eq!(found, ["dependencies idle"]);
 }
+
+#[test]
+fn a_declaration_file_that_exports_nothing_declares_for_the_whole_project() {
+    let found = findings(&[
+        (
+            "package.json",
+            r#"{"private":true,"main":"index.ts","dependencies":{"vue":"3"}}"#,
+        ),
+        ("index.ts", "import 'vue';\nconsole.log(globalText);\n"),
+        (
+            "types/global.d.ts",
+            "import { App } from 'vue';\ndeclare global {\n  const globalText: App;\n}\n",
+        ),
+        (
+            "types/loader.d.ts",
+            "import { Extra } from './extra';\ndeclare const load: Extra;\nexport = load;\n",
+        ),
+        ("types/extra.d.ts", "export interface Extra {}\n"),
+        ("types/idle.d.ts", "export interface Idle {}\n"),
+    ]);
+    assert_eq!(found, ["files types/idle.d.ts"]);
+}
