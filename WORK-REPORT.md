@@ -105,5 +105,6 @@ The tests that compare rasp with other tools ran with the versions that CI insta
 - tflint with its plugin: the network refused the download of the plugin. 0.1.6 did download and start tflint.
 - Comparison tests with fd, tokei, rustfmt nightly, Go, SwiftLint, swift-format, dnf and pip: these tools were not installed, and the tests pass without comparing.
 - One build that holds the whole release.
+- Deleting `wip-release-notes`: the environment refused it with 403. The branch holds only older states of these three files and can go.
 
 FIX READY bf88ebb2175c38680529c120d460c419acf4eefc
