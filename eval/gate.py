@@ -162,7 +162,7 @@ def names(file, message):
 
 def parts(known, name, failure):
     groups = {}
-    messages = failure.get("messages") or [""]
+    messages = failure.get("messages") or [failure.get("detail", "")]
     tools = failure.get("tools") or [None] * len(messages)
     for message, tool in zip(messages, tools, strict=True):
         index = next(
