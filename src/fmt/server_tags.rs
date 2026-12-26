@@ -9,7 +9,7 @@ fn pattern(text: &str) -> Option<Regex> {
 
 static NOT_SERVER_CODE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(
-        r#"(?is)<!--.*?-->|<script\s[^>]*?\btype\s*=\s*["']?[^"'\s>]*(?:template|tmpl|html|ejs|underscore)[^>]*>.*?</script\s*>"#,
+        r#"(?is)<!--(?:[^\[>].*?)?-->|<script\s[^>]*?\btype\s*=\s*["']?[^"'\s>]*(?:template|tmpl|html|ejs|underscore)[^>]*>.*?</script\s*>"#,
     )
 });
 static MAKO_LINE: LazyLock<Option<Regex>> =
@@ -50,6 +50,7 @@ mod tests {
             "<%inherit file=\"main.html\" />\n<p>x</p>",
             "<script>\nvar a = JSON.parse('<%- data %>');\n</script>",
             "<ul>\n  % for item in items:\n  <li>x</li>\n  % endfor\n</ul>",
+            "<!--[if IE]><script src=<%= url %>></script><![endif]-->",
             "url = \"/blog\"\n\n[posts]\n==\n<p>x</p>",
             "==\r\n<p>x</p>",
         ] {

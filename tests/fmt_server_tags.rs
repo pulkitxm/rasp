@@ -64,6 +64,12 @@ fn pages_of_october_and_winter_cms_stay_as_written() {
 }
 
 #[test]
+fn a_tag_in_a_conditional_comment_stays_whole() {
+    let page = "<p>a</p>\n<!--[if IE]><script src=<%= url %>></script><![endif]-->\n";
+    assert_eq!(format("a.html", page), page);
+}
+
+#[test]
 fn a_cms_page_that_another_parser_reads_stays_as_written() {
     let page = "title = \"Blog\"\nurl = \"/blog\"\n==\nfunction onStart()\n{\n    // load it\n    $this[\"a\"] = 1;\n}\n==\n<h1>{{ title }}</h1>\n";
     for parser in ["html", "vue", "angular"] {
