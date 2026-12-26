@@ -22,14 +22,14 @@ A second run changes none of the 30,662 formatted files. No file is refused by o
 
 Every fourth file with options:
 
-| Options                          | Identical | Both refuse | Not UTF-8 | Left alone | Different |
-| -------------------------------- | --------: | ----------: | --------: | ---------: | --------: |
-| `-ln=bash -s`                    |     7,544 |         276 |        39 |         19 |         3 |
-| `-ln=bash -mn`                   |     7,451 |         276 |        39 |        113 |         2 |
-| `-ln=bash -i 2 -bn -ci -sr`      |     7,543 |         276 |        39 |         21 |         2 |
-| `-ln=posix -fn -i 4`             |     6,087 |       1,734 |        39 |         18 |         3 |
-| `-ln=zsh -bl`                    |     7,460 |         360 |        39 |         19 |         3 |
-| `-ln=bash -kp`, up to 68 runs    |     7,532 |         276 |        39 |         19 |        15 |
+| Options                       | Identical | Both refuse | Not UTF-8 | Left alone | Different |
+| ----------------------------- | --------: | ----------: | --------: | ---------: | --------: |
+| `-ln=bash -s`                 |     7,544 |         276 |        39 |         19 |         3 |
+| `-ln=bash -mn`                |     7,451 |         276 |        39 |        113 |         2 |
+| `-ln=bash -i 2 -bn -ci -sr`   |     7,543 |         276 |        39 |         21 |         2 |
+| `-ln=posix -fn -i 4`          |     6,087 |       1,734 |        39 |         18 |         3 |
+| `-ln=zsh -bl`                 |     7,460 |         360 |        39 |         19 |         3 |
+| `-ln=bash -kp`, up to 68 runs |     7,532 |         276 |        39 |         19 |        15 |
 
 shfmt marks `-kp` as deprecated and changes the padding of its own output again on every run. In 12 of the 15 files it never stops.
 
@@ -76,6 +76,9 @@ Each one changes the code or is not stable. rasp-shell prints the correct form, 
 10. A section pattern in `.editorconfig` that is not valid stops shfmt with a panic. rasp-shell reports an error.
 11. Not stable: some blank lines and comment indentation around `esac`, `for` loops in a `case` with `-mn`, `<<-` in a long `&&` chain with `-bn`, everything with `-kp`. rasp-shell repeats until the output is stable and prints that.
 12. Zsh: `a$((b` with a line `. c` below it, which nothing closes, becomes `a$((b))c`. rasp-shell reports the error.
+13. A `function name` with words but no body takes the lines below it into its own line, also a comment. A redirection before a function without a name moves behind it. The end word of a here-document that holds a quoted line break prints the text again. rasp-shell leaves these files. They came up only in damaged scripts.
+
+Pieces of these files with random damage, 62,000 in all, go through both tools as well. Every difference is one of the bugs above, and neither tool stops with a panic.
 
 ## Safety
 
@@ -83,7 +86,23 @@ Each file is formatted, the output is parsed again, and its syntax tree is compa
 
 ## Speed
 
-@SPEED@
+One thread, time of the formatter alone:
+
+| Script                    |  shfmt | rasp-shell |
+| ------------------------- | -----: | ---------: |
+| 16 KB, already formatted  | 2.2 ms |     2.0 ms |
+| 16 KB, not formatted      | 2.2 ms |     2.6 ms |
+| 455 KB, already formatted |  26 ms |   22-25 ms |
+| 455 KB, not formatted     |  25 ms |      40 ms |
+
+The numbers of shfmt hold its start. rasp-shell formats a file that changes twice and compares the trees, shfmt formats it once.
+
+Both programs on 5,000 scripts (29 MB), 4 cores, no cache:
+
+| Files              |  shfmt | rasp fmt |
+| ------------------ | -----: | -------: |
+| Already formatted  | 1.44 s |   0.57 s |
+| As in the projects | 1.47 s |   1.47 s |
 
 ## Origin
 
