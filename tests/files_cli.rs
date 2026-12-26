@@ -41,3 +41,16 @@ fn global_ignore_files_apply_unless_turned_off() {
     );
     assert_eq!(files(repo.path(), config.path(), &["--no-ignore"]), all);
 }
+
+#[test]
+fn the_help_names_the_ignore_files_that_are_read() {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["files", "-h"])
+        .output()
+        .unwrap();
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        help.contains("Do not respect .(git|fd|rasp)ignore files"),
+        "{help}"
+    );
+}
