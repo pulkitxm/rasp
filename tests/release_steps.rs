@@ -416,3 +416,18 @@ fn a_new_winget_pull_request_is_opened_after_a_failure_half_way() {
         "ref create\ncommit create\npr create\npr create\n"
     );
 }
+
+#[test]
+fn the_rpm_owns_the_folder_that_only_rasp_has() {
+    let config = std::fs::read_to_string(root().join("packaging/nfpm.yaml")).unwrap();
+    let config: serde_json::Value = serde_yaml_ng::from_str(&config).unwrap();
+    let folders: Vec<_> = config["contents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["type"] == "dir")
+        .filter(|entry| entry["packager"].is_null() || entry["packager"] == "rpm")
+        .map(|entry| entry["dst"].as_str().unwrap())
+        .collect();
+    assert_eq!(folders, ["/usr/share/licenses/rasp"]);
+}
