@@ -1795,3 +1795,18 @@ fn a_division_in_brackets_may_have_a_line_of_its_own() {
         assert_eq!(result.matches('/').count(), 1, "{result}");
     }
 }
+
+#[test]
+fn a_file_is_formatted_with_a_hint_on_lines_of_its_own() {
+    let text =
+        "SELECT\n  /*+\n      full(e)\n      index(t  ix)\n  */\n       e.a,t.b\nFROM e, t;\n";
+    for dialect in ["mysql", "oracle"] {
+        for result in formatted(dialect, "layout", text) {
+            assert_eq!(
+                result,
+                "SELECT\n    /*+\n      full(e)\n      index(t  ix)\n    */\n    e.a,\n    t.b\nFROM e, t;\n",
+                "{dialect}"
+            );
+        }
+    }
+}

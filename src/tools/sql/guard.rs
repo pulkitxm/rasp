@@ -688,6 +688,12 @@ fn may_change_case(
     keywords.contain(word) || (allowed.case == Case::Calls && (left.called || among(TYPES)))
 }
 
+fn above_its_end(comment: &str) -> Option<&str> {
+    let above = comment.strip_suffix("*/")?;
+    let above = above.trim_end_matches([' ', '\t']);
+    (comment.starts_with("/*") && above.ends_with('\n')).then_some(above)
+}
+
 fn string_prefix(text: &str) -> &str {
     text.split_once('\'').map_or("", |(prefix, _)| prefix)
 }
@@ -716,6 +722,8 @@ fn same_token(
             let marks = [left.text, right.text].map(lexer::chosen_separator);
             left.text.eq_ignore_ascii_case("go") && same_letters()
                 || marks[0].is_some() && marks[0] == marks[1]
+                || above_its_end(left.text)
+                    .is_some_and(|above| Some(above) == above_its_end(right.text))
         }
         Kind::Quoted if left.text.starts_with(':') => {
             [":new", ":old"]
