@@ -1,0 +1,199 @@
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+use super::group_usage;
+#[cfg(unix)]
+use super::{GRACE_FOR_TASKS, end};
+use crate::process_tree::ProcessTree;
+#[cfg(unix)]
+use crate::process_tree::{ask_to_end, kill_group, runs};
+
+#[cfg(windows)]
+#[test]
+fn a_job_answers_for_all_that_a_tool_started() {
+    let mut tree = Command::new("cmd");
+    let tree = tree.args(["/d", "/c", "ping -n 60 127.0.0.1 > nul"]);
+    let mut tree = ProcessTree::spawn(tree).unwrap();
+    let started = Instant::now();
+    while tree.members().unwrap().len() < 2 {
+        assert!(started.elapsed() < Duration::from_secs(30), "no child");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let usage = group_usage(&tree, started);
+    assert!(usage.rss > 0);
+    let [(leader, time)] = usage.times[..] else {
+        panic!("{:?}", usage.times);
+    };
+    assert_eq!(leader, tree.id());
+    assert!(time <= tree.processor_time().unwrap());
+    tree.kill();
+    let asked = Instant::now();
+    while !tree.members().unwrap().is_empty() {
+        assert!(asked.elapsed() < Duration::from_secs(30), "it still runs");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(unix)]
+fn wait_for_the_end(tree: &mut ProcessTree) {
+    while tree.try_wait().unwrap().is_none() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_number_that_is_no_child_of_rasp_is_never_signalled() {
+    use std::io::BufRead as _;
+    let mut shell = Command::new("sh");
+    _ = shell
+        .args(["-c", "sleep 60 & echo $!; wait"])
+        .stdout(std::process::Stdio::piped());
+    let mut shell = ProcessTree::spawn(&mut shell).unwrap();
+    let mut said = String::new();
+    let mut heard = std::io::BufReader::new(shell.take_stdout().unwrap());
+    _ = heard.read_line(&mut said).unwrap();
+    let other: u32 = said.trim().parse().unwrap();
+    kill_group(other);
+    ask_to_end(other);
+    assert!(!runs(other));
+    std::thread::sleep(Duration::from_millis(100));
+    let other = nix::unistd::Pid::from_raw(other.cast_signed());
+    assert_eq!(
+        nix::sys::signal::kill(other, None),
+        Ok(()),
+        "it was signalled"
+    );
+    shell.kill();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tree_ends_as_soon_as_its_last_process_does() {
+    let mut tree = Command::new("sh");
+    let mut tree = ProcessTree::spawn(tree.args(["-c", "sleep 60 & exit 3"])).unwrap();
+    wait_for_the_end(&mut tree);
+    let asked = Instant::now();
+    end(&mut tree).unwrap();
+    assert!(asked.elapsed() < GRACE_FOR_TASKS);
+    assert_eq!(tree.wait().unwrap().code(), Some(3));
+}
+
+#[cfg(target_os = "linux")]
+mod given_out_again {
+    use std::process::{Command, Stdio};
+
+    use super::super::{Session, group_usage};
+    use super::wait_for_the_end;
+    use crate::process_tree::{ProcessTree, ask_to_end, kill_group};
+
+    const LAST: &str = "/proc/sys/kernel/ns_last_pid";
+    const APART: &str = "RASP_TEST_APART";
+    const NAMESPACE: [&str; 6] = [
+        "--user",
+        "--map-root-user",
+        "--pid",
+        "--fork",
+        "--mount-proc",
+        "--kill-child",
+    ];
+
+    fn apart(more: &[&str], test: impl FnOnce()) {
+        if std::env::var_os(APART).is_some() {
+            test();
+            return;
+        }
+        let inside = || {
+            let mut command = Command::new("unshare");
+            _ = command.args(more).args(["sh", "-c"]);
+            command
+        };
+        let can_choose = inside()
+            .arg(format!("echo 200 > {LAST}"))
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if !can_choose {
+            return;
+        }
+        let thread = std::thread::current();
+        let ran = inside()
+            .args(["\"$0\" \"$@\""])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", thread.name().unwrap(), "--nocapture"])
+            .env(APART, "1")
+            .output()
+            .unwrap();
+        let printed = format!(
+            "{}{}",
+            String::from_utf8_lossy(&ran.stdout),
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        assert!(ran.status.success(), "{printed}");
+        assert!(printed.contains("1 passed"), "{printed}");
+    }
+
+    fn next_is(number: u32) {
+        std::fs::write(LAST, (number - 1).to_string()).unwrap();
+    }
+
+    fn stranger(number: u32) -> ProcessTree {
+        next_is(number);
+        ProcessTree::spawn(Command::new("sleep").arg("60")).unwrap()
+    }
+
+    #[test]
+    fn a_child_keeps_its_number_until_rasp_lets_go_of_it() {
+        apart(&NAMESPACE, || {
+            let mut child = ProcessTree::spawn(&mut Command::new("true")).unwrap();
+            let number = child.id();
+            wait_for_the_end(&mut child);
+            assert_eq!(
+                child.try_wait_unless_asked().unwrap(),
+                child.try_wait().unwrap()
+            );
+            let mut other = stranger(number);
+            assert_ne!(other.id(), number);
+            child.kill();
+            kill_group(number);
+            ask_to_end(number);
+            assert!(child.wait().unwrap().success());
+            assert!(other.try_wait().unwrap().is_none());
+            drop(child);
+            let mut next = stranger(number);
+            assert_eq!(next.id(), number, "this test cannot choose a number");
+            other.kill();
+            next.kill();
+        });
+    }
+
+    #[test]
+    fn a_session_that_ended_is_not_mistaken_for_a_later_one() {
+        apart(&NAMESPACE, || {
+            let mut task = Session::start(Command::new("setsid").arg("true"), true).unwrap();
+            let number = task.tree.id();
+            wait_for_the_end(&mut task.tree);
+            next_is(number);
+            let mut other = Session::start(Command::new("setsid").args(["sleep", "60"]), false);
+            let other = other.as_mut().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(!task.end());
+            assert!(other.try_wait().unwrap().is_none());
+            other.tree.kill();
+        });
+    }
+
+    #[test]
+    fn numbers_of_another_namespace_are_not_measured() {
+        let without_its_own_proc =
+            Vec::from_iter(NAMESPACE.into_iter().filter(|part| *part != "--mount-proc"));
+        apart(&without_its_own_proc, || {
+            let started = std::time::Instant::now();
+            let mut child = ProcessTree::spawn(Command::new("sleep").arg("60")).unwrap();
+            let usage = group_usage(&child, started);
+            assert_eq!((usage.rss, usage.times.len()), (0, 0));
+            child.kill();
+        });
+    }
+}

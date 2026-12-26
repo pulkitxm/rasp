@@ -234,6 +234,10 @@ fn stop_the_large(long: &BTreeSet<u32>) {
     if long.is_empty() {
         return;
     }
+    #[cfg(target_os = "linux")]
+    if !super::proc_shows_own_numbers() {
+        return;
+    }
     let pids: Vec<_> = long.iter().copied().map(sysinfo::Pid::from_u32).collect();
     let mut system = sysinfo::System::new();
     _ = system.refresh_processes_specifics(

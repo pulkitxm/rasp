@@ -4871,6 +4871,7 @@ dependencies = [
  "ruff_workspace",
  "rustc-hash",
  "rustfix",
+ "rustix",
  "rustls",
  "rustls-native-certs",
  "schemars",

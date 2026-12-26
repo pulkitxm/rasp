@@ -311,10 +311,7 @@ fn keep(slot: &Path, identity: &str, file: &Path, loaded: &[PathBuf], config: &V
     if let Some(dir) = slot.parent()
         && std::fs::create_dir_all(dir).is_ok()
     {
-        let staged = slot.with_extension(format!("{}.tmp", std::process::id()));
-        if std::fs::write(&staged, bytes).is_ok() {
-            drop(std::fs::rename(&staged, slot));
-        }
+        drop(cache::write_shared(dir, slot, &bytes));
     }
 }
 
