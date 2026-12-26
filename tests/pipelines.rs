@@ -652,6 +652,27 @@ fn init_writes_a_github_workflow() {
 }
 
 #[test]
+fn init_runs_the_github_workflow_on_pushes_to_the_branch_that_origin_calls_its_default() {
+    let dir = repo();
+    let root = dir.path();
+    git(
+        root,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/release/v1.x",
+        ],
+    );
+    let out = ok(root, &["init", "--ci", "github"]);
+    assert!(out.contains("and pushes to release/v1.x\n"), "{out}");
+    let workflow = read(root, ".github/workflows/rasp.yml");
+    assert!(
+        workflow.contains("    branches: [\"release/v1.x\"]\n"),
+        "{workflow}"
+    );
+}
+
+#[test]
 fn check_writes_junit_and_gitlab_formats() {
     let dir = repo();
     let root = dir.path();

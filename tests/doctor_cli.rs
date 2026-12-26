@@ -284,6 +284,25 @@ fn python_runs_through_ruff_with_report_only_codes_at_warn() {
 }
 
 #[test]
+fn python_advice_fits_the_oldest_python_that_each_package_supports() {
+    let app = "import datetime\nfrom typing import Optional\n\n\ndef at(value: Optional[int]) -> datetime.datetime:\n    return datetime.datetime.fromtimestamp(value or 0, datetime.timezone.utc)\n";
+    let manifest = |oldest: &str| {
+        format!("[project]\nname = \"shop\"\nversion = \"1\"\nrequires-python = \">={oldest}\"\n")
+    };
+    let (_dir, root) = project(&[
+        ("pyproject.toml", &manifest("3.8")),
+        ("shop/app.py", app),
+        ("new/pyproject.toml", &manifest("3.12")),
+        ("new/app.py", app),
+    ]);
+    let rules = rules(&report(&root, &[]));
+    for rule in ["ruff/UP017", "ruff/UP045"] {
+        assert!(rules.contains(&format!("new/app.py:{rule}")), "{rules:?}");
+        assert!(!rules.contains(&format!("shop/app.py:{rule}")), "{rules:?}");
+    }
+}
+
+#[test]
 fn swift_files_are_linted_with_the_doctor_config() {
     let (_dir, root) = project(&[
         ("Package.swift", "// swift-tools-version:5.9\n"),
@@ -668,4 +687,66 @@ fn ignore_patterns_from_every_pack_keep_files_out_of_every_engine() {
         false,
         "the only Python file is ignored"
     );
+}
+
+#[test]
+fn javascript_advice_fits_the_oldest_node_that_each_package_supports() {
+    let app = "import fs from \"fs\";\n\nexport const names = (text) => fs.readFileSync(text, \"utf8\").replace(/a/g, \"b\");\n";
+    let manifest =
+        |node: &str| format!("{{ \"name\": \"shop\", \"engines\": {{ \"node\": \"{node}\" }} }}\n");
+    let (_dir, root) = project(&[
+        ("package.json", &manifest(">=10")),
+        ("src/app.js", app),
+        ("new/package.json", &manifest(">=20")),
+        ("new/app.js", app),
+    ]);
+    let rules = rules(&report(&root, &[]));
+    for rule in [
+        "unicorn/prefer-node-protocol",
+        "unicorn/prefer-string-replace-all",
+    ] {
+        assert!(rules.contains(&format!("new/app.js:{rule}")), "{rules:?}");
+        assert!(!rules.contains(&format!("src/app.js:{rule}")), "{rules:?}");
+    }
+}
+
+#[test]
+fn a_test_without_expect_is_a_finding_only_where_the_runner_has_expect() {
+    let test = "describe(\"cart\", () => {\n  it(\"adds\", () => {\n    cart.add(1).should.equal(1);\n  });\n});\n";
+    let manifest = |runner: &str| {
+        format!("{{ \"name\": \"shop\", \"devDependencies\": {{ \"{runner}\": \"*\" }} }}\n")
+    };
+    let (_dir, root) = project(&[
+        ("a/package.json", &manifest("mocha")),
+        ("a/cart.test.js", test),
+        ("b/package.json", &manifest("vitest")),
+        ("b/cart.test.js", test),
+    ]);
+    let rules = rules(&report(&root, &[]));
+    let rule = "vitest/expect-expect";
+    assert!(
+        rules.contains(&format!("b/cart.test.js:{rule}")),
+        "{rules:?}"
+    );
+    assert!(
+        !rules.contains(&format!("a/cart.test.js:{rule}")),
+        "{rules:?}"
+    );
+}
+
+#[test]
+fn a_noqa_for_a_rule_that_only_the_project_checks_is_not_called_unused() {
+    let (_dir, root) = project(&[(
+        "shop.py",
+        "def total(value: int) -> int:\n    \"\"\"add\"\"\"  # noqa: D400\n    return value + 1  # noqa: F401\n",
+    )]);
+    let report = report(&root, &[]);
+    let lines: Vec<_> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|found| found["rule"] == "ruff/RUF100")
+        .map(|found| found["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(lines, [3], "{report}");
 }

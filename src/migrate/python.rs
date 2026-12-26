@@ -8,6 +8,10 @@ use super::toml_doc::{self, Set};
 use super::{Files, Removal, Source, ini};
 
 const BLACK_WIDTH: i64 = 88;
+const PEP8_WIDTH: i64 = 79;
+const OLDEST_TARGET: u32 = 7;
+const UNUSED_GLOBAL: &str = "F824";
+const COMPLEXITY: &str = "C901";
 
 #[derive(Debug, Clone)]
 enum Raw {
@@ -125,26 +129,31 @@ impl Writer {
         items: &[String],
     ) {
         let path = self.full(section);
-        let mut merged: Vec<String> = toml_doc::get(&self.doc, &path, key)
-            .and_then(toml_edit::Item::as_array)
-            .map_or_default(|array| {
-                array
-                    .iter()
-                    .filter_map(|item| item.as_str().map(str::to_owned))
-                    .collect()
-            });
-        for item in items {
-            if !merged.contains(item) {
-                merged.push(item.clone());
-            }
-        }
         let label = Self::label(section, key, &toml_doc::strings(items.iter().cloned()));
-        toml_doc::put(&mut self.doc, &path, key, toml_doc::strings(merged));
+        toml_doc::extend(&mut self.doc, &path, key, items);
         source.imported(label);
     }
 
     fn integer(&self, section: &[&'static str], key: &str) -> Option<i64> {
         toml_doc::get(&self.doc, &self.full(section), key).and_then(toml_edit::Item::as_integer)
+    }
+
+    fn leaves_out(&self, code: &str) -> bool {
+        let places = [self.full(&["lint"]), self.full(&[])];
+        let has_select = places
+            .iter()
+            .any(|path| toml_doc::get(&self.doc, path, "select").is_some());
+        let is_selected = places.iter().any(|path| {
+            ["select", "extend-select"].iter().any(|key| {
+                toml_doc::get(&self.doc, path, key)
+                    .and_then(toml_edit::Item::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .any(|known| known == "ALL" || code.starts_with(known))
+            })
+        });
+        has_select && !is_selected
     }
 
     fn finish(self, files: &mut Files) {
@@ -266,6 +275,14 @@ fn black(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>) -> Resul
                         .min()
                 });
                 match oldest {
+                    Some((minor, version)) if minor < OLDEST_TARGET => {
+                        let target = format!("py3{OLDEST_TARGET}");
+                        source.dropped(
+                            format!("target-version {version}"),
+                            format!("the oldest version ruff can target is {target}"),
+                        );
+                        writer.set(&mut source, &[], "target-version", target.into());
+                    }
                     Some((_, version)) => {
                         writer.set(&mut source, &[], "target-version", version.into());
                     }
@@ -391,6 +408,21 @@ fn black_style(key: &str, raw: &Raw) -> Option<bool> {
     }
 }
 
+fn statements(raw: &Raw) -> Option<Vec<String>> {
+    let items: Vec<String> = match raw.text() {
+        Some(text) => text
+            .split([',', '\n'])
+            .map(|item| item.trim().to_owned())
+            .filter(|item| !item.is_empty())
+            .collect(),
+        None => raw.list()?,
+    };
+    items
+        .iter()
+        .all(|item| item.starts_with("import ") || item.starts_with("from "))
+        .then_some(items)
+}
+
 fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i64) -> Result<()> {
     let Some((name, settings, removal)) = isort_config(files)? else {
         return Ok(());
@@ -398,6 +430,31 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
     let mut source = Source::new(name, writer.name.clone());
     source.removal = Some(removal);
     let section: &[&'static str] = &["lint", "isort"];
+    if writer.leaves_out("I001") {
+        writer.extend(&mut source, &["lint"], "extend-select", &["I".to_owned()]);
+    }
+    let profile = settings.get("profile").and_then(Raw::text);
+    let has_black_style = profile.as_deref() == Some("black");
+    if profile.is_none() && !settings.contains_key("multi-line-output") {
+        source.dropped(
+            "multi-line-output = 0 (isort's default)",
+            "ruff wraps imports only in Black's style",
+        );
+    }
+    let default_width = if has_black_style {
+        BLACK_WIDTH
+    } else {
+        PEP8_WIDTH
+    };
+    let has_width = ["line-length", "line-width"]
+        .iter()
+        .any(|key| settings.contains_key(*key));
+    if !has_width && default_width != width {
+        source.dropped(
+            format!("line-length = {default_width} (isort's default)"),
+            format!("ruff wraps imports at line-length, which is {width}"),
+        );
+    }
     for (key, raw) in settings {
         let shown = format!("{key} = {}", raw.shown());
         if ISORT_FLAGS.contains(&key.as_str()) {
@@ -459,14 +516,14 @@ fn isort(files: &Files, writer: &mut Writer, sources: &mut Vec<Source>, width: i
                 Some(name) => writer.set(&mut source, section, "default-section", name.into()),
                 None => source.lost(shown, "not one of isort's standard sections"),
             },
-            "add-imports" => match raw.list() {
+            "add-imports" => match statements(&raw) {
                 Some(items) => writer.set(
                     &mut source,
                     section,
                     "required-imports",
                     toml_doc::strings(items),
                 ),
-                None => source.lost(shown, "not a list"),
+                None => source.lost(shown, "not a list of import statements"),
             },
             "reverse-relative" => match raw.flag() {
                 Some(true) => writer.set(
@@ -504,7 +561,13 @@ fn flake8_config(files: &Files) -> Result<Option<(String, Settings, Removal)>> {
             )));
         }
     }
-    Ok(None)
+    Ok(pyproject_table(files, "flake8")?.map(|settings| {
+        (
+            "[tool.flake8] in pyproject.toml".to_owned(),
+            settings,
+            Removal::Table(files.path("pyproject.toml"), vec!["tool", "flake8"]),
+        )
+    }))
 }
 
 fn codes(source: &mut Source, key: &str, value: &Raw, ignoring: bool) -> Vec<String> {
@@ -527,6 +590,12 @@ fn codes(source: &mut Source, key: &str, value: &Raw, ignoring: bool) -> Vec<Str
                         ),
                     );
                 }
+                if !ignoring && UNUSED_GLOBAL.starts_with(&found.code) {
+                    source.dropped(
+                        format!("{key} {code}"),
+                        format!("ruff does not have {UNUSED_GLOBAL}"),
+                    );
+                }
                 if !kept.contains(&found.code) {
                     kept.push(found.code);
                 }
@@ -541,26 +610,35 @@ fn codes(source: &mut Source, key: &str, value: &Raw, ignoring: bool) -> Vec<Str
     kept
 }
 
+fn is_code(token: &str) -> bool {
+    let digits = token.trim_start_matches(|c: char| c.is_ascii_uppercase());
+    digits.len() < token.len() && digits.chars().all(|c| c.is_ascii_digit())
+}
+
 fn per_file_ignores(text: &str) -> IndexMap<String, Vec<String>> {
     let mut map: IndexMap<String, Vec<String>> = IndexMap::new();
-    let mut current: Option<String> = None;
+    let mut files: Vec<String> = Vec::new();
+    let mut has_colon = false;
     for token in text
-        .split(|c: char| c == ',' || c.is_whitespace())
+        .split_inclusive(|c: char| matches!(c, ',' | ':') || c.is_whitespace())
+        .flat_map(|part| {
+            let name = part.trim_end_matches(|c: char| matches!(c, ',' | ':') || c.is_whitespace());
+            [name, if part.ends_with(':') { ":" } else { "" }]
+        })
         .filter(|token| !token.is_empty())
     {
-        let code = match token.rsplit_once(':') {
-            Some((pattern, code)) => {
-                current = Some(pattern.to_owned());
-                code
+        if token == ":" {
+            has_colon = true;
+        } else if has_colon && is_code(token) {
+            for file in &files {
+                map.entry(file.clone()).or_default().push(token.to_owned());
             }
-            None => token,
-        };
-        if let Some(pattern) = &current
-            && !code.is_empty()
-        {
-            map.entry(pattern.clone())
-                .or_default()
-                .push(code.to_owned());
+        } else {
+            if has_colon {
+                files.clear();
+                has_colon = false;
+            }
+            files.push(token.to_owned());
         }
     }
     map
@@ -632,7 +710,14 @@ fn flake8_setting(
         }
         "ignore" | "extend-ignore" => ignored.extend(codes(source, key, raw, true)),
         "per-file-ignores" => {
-            for (pattern, list) in per_file_ignores(&raw.text().unwrap_or_default()) {
+            let text = raw
+                .text()
+                .or_else(|| raw.list().map(|entries| entries.join("\n")));
+            let Some(text) = text else {
+                source.lost(shown, "not a list of file:codes");
+                return;
+            };
+            for (pattern, list) in per_file_ignores(&text) {
                 let kept = codes(
                     source,
                     &format!("per-file-ignores {pattern}"),
@@ -650,6 +735,9 @@ fn flake8_setting(
         "exclude" | "extend-exclude" => {
             let globs = raw.list().unwrap_or_default();
             writer.extend(source, &[], "extend-exclude", &globs);
+        }
+        "max-complexity" if raw.int().is_some_and(|value| value < 0) => {
+            source.dropped(shown, "turned off");
         }
         "max-complexity" => match raw.int() {
             Some(value) => writer.set(source, &["lint", "mccabe"], "max-complexity", value.into()),
@@ -703,23 +791,44 @@ fn flake8_setting(
     }
 }
 
+fn names(settings: &Settings, key: &str, rule: &str) -> bool {
+    settings
+        .get(key)
+        .and_then(Raw::list)
+        .is_some_and(|codes| codes.iter().any(|code| rule.starts_with(code.as_str())))
+}
+
+fn checks_width(settings: &Settings) -> bool {
+    let is_selected = !settings.contains_key("select") || names(settings, "select", "E501");
+    is_selected && !names(settings, "ignore", "E501") && !names(settings, "extend-ignore", "E501")
+}
+
 fn flake8(
     files: &Files,
     writer: &mut Writer,
     sources: &mut Vec<Source>,
     has_black: bool,
 ) -> Result<()> {
-    let Some((name, settings, removal)) = flake8_config(files)? else {
+    let Some((name, mut settings, removal)) = flake8_config(files)? else {
         return Ok(());
     };
     let mut source = Source::new(name, writer.name.clone());
     source.removal = Some(removal);
     let lint: &[&'static str] = &["lint"];
     let mut ignored = Vec::new();
+    let has_complexity = settings
+        .get("max-complexity")
+        .is_some_and(|raw| raw.int().is_none_or(|value| value >= 0));
     if !settings.contains_key("select") {
         let mut defaults = vec!["E", "F", "W"];
-        if settings.contains_key("max-complexity") {
+        if has_complexity {
             defaults.push("C90");
+        }
+        if settings.contains_key("docstring-convention") {
+            defaults.push("D");
+        }
+        if QUOTES.iter().any(|key| settings.contains_key(*key)) {
+            defaults.push("Q");
         }
         let kept = codes(
             &mut source,
@@ -729,8 +838,19 @@ fn flake8(
         );
         writer.set(&mut source, lint, "select", toml_doc::strings(kept));
     }
+    if !settings.contains_key("max-line-length") && checks_width(&settings) {
+        let width = Raw::Ini(PEP8_WIDTH.to_string());
+        drop(settings.insert("max-line-length".to_owned(), width));
+    }
     for (key, raw) in &settings {
         flake8_setting(writer, &mut source, key, raw, has_black, &mut ignored);
+    }
+    if !has_complexity && names(&settings, "select", COMPLEXITY) {
+        source.dropped(
+            COMPLEXITY,
+            "Flake8 measures complexity only with a max-complexity",
+        );
+        ignored.push(COMPLEXITY.to_owned());
     }
     if !ignored.is_empty() {
         writer.set(&mut source, lint, "ignore", toml_doc::strings(ignored));

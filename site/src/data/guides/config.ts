@@ -12,13 +12,13 @@ const guide: CommandGuide = {
         "rasp reads `.eslintrc.yaml`, `.eslintrc.yml`, `.eslintrc.json`, `.eslintrc` or the `eslintConfig` key in `package.json`, in the order ESLint itself prefers them, and writes `.oxlintrc.json`:",
         {
           list: [
-            "Rule levels (`0`, `1`, `2`, `off`, `warn`, `error`) and options. Rule names are resolved the way oxlint resolves them, so `@typescript-eslint/no-explicit-any` becomes `typescript/no-explicit-any` and `react-hooks/exhaustive-deps` becomes `react/exhaustive-deps`.",
+            "Rule levels (`0`, `1`, `2`, `off`, `warn`, `error`) and options. Rule names are resolved the way oxlint resolves them, so `@typescript-eslint/no-explicit-any` becomes `typescript/no-explicit-any` and `react-hooks/exhaustive-deps` becomes `react/exhaustive-deps`. When a typescript-eslint rule replaces a rule that ESLint has too, oxlint has one rule for both, and the level of the typescript-eslint rule counts.",
             "`plugins`, mapped to oxlint's built-in plugins, and the plugins that imported rules need. When any are needed, oxlint's default plugins are listed too, because a `plugins` list replaces them.",
             "`env`, `globals`, `ignorePatterns`, and `overrides` with their `files`, `excludedFiles`, `rules`, `env`, `globals` and `plugins`.",
             "`settings` for `react`, `jsx-a11y`, `next`, `jsdoc` and `vitest`, the plugins oxlint reads settings for.",
           ],
         },
-        "Rules oxlint does not implement, plugins it has no version of, and shared configs in `extends` are named as not imported. `eslint:recommended` and `prettier` are left out, because oxlint's default correctness rules and `rasp fmt` take their place.",
+        "`eslint:recommended` is written out as the rules it turns on that oxlint has, without `no-undef`, whose version in oxlint is not finished, and `prettier` is left out because `rasp fmt` takes its place. Rules oxlint does not implement, options it cannot read, plugins it has no version of, and other shared configs in `extends` are named as not imported.",
         "An `eslint.config.*` file is JavaScript, which only Node can evaluate. When `npx` is on your `PATH`, rasp runs `npx @oxlint/migrate`, pinned to the oxlint version rasp bundles, with `--js-plugins=false --details`, and writes what it produces. Without Node it prints that exact command. A `.eslintrc.js` or `.eslintrc.cjs` file is named with the command that turns it into a flat config first.",
         { h3: "Black, isort and Flake8" },
         "rasp writes Python settings to `.ruff.toml` or `ruff.toml` when one exists, otherwise to `[tool.ruff]` in `pyproject.toml`, and creates `ruff.toml` when there is no `pyproject.toml`. It edits the file in place, so other tables, comments and formatting stay as they were.",
@@ -28,21 +28,22 @@ const guide: CommandGuide = {
             rows: [
               [
                 "`[tool.black]` in `pyproject.toml`",
-                '`line-length`, the oldest `target-version`, `skip-string-normalization` as `quote-style = "preserve"`, `skip-magic-trailing-comma`, `preview`, and `exclude`, `extend-exclude` and `force-exclude` when the pattern is a list of plain paths',
+                '`line-length`, the oldest `target-version` (`py37` when it is older than ruff supports), `skip-string-normalization` as `quote-style = "preserve"`, `skip-magic-trailing-comma`, `preview`, and `exclude`, `extend-exclude` and `force-exclude` when the pattern is a list of plain paths',
               ],
               [
                 "`.isort.cfg`, `[tool.isort]`, or `[isort]` in `setup.cfg` or `tox.ini`",
                 "The `known-*` lists, `extra-standard-library`, `force-single-line`, `force-sort-within-sections`, `combine-as-imports`, `order-by-type`, `lines-after-imports`, `no-lines-before`, `sections` as `section-order`, `default-section`, `add-imports` as `required-imports`, `src-paths` as `src` and the other options ruff's import sorting supports",
               ],
               [
-                "`[flake8]` in `setup.cfg`, `tox.ini` or `.flake8`",
+                "`[flake8]` in `setup.cfg`, `tox.ini` or `.flake8`, or `[tool.flake8]` in `pyproject.toml`",
                 "`max-line-length`, `max-doc-length`, `select`, `extend-select`, `ignore` and `extend-ignore`, `per-file-ignores`, `exclude`, `max-complexity`, `docstring-convention`, the flake8-quotes settings, `application-import-names` and `builtins`",
               ],
             ],
           },
         },
-        "Flake8 codes are checked against ruff's own rule list, including the codes of the Flake8 plugins ruff implements, such as `B` for flake8-bugbear and `SIM` for flake8-simplify. Codes ruff does not have are named as not imported. Without a `select`, Flake8's defaults `E`, `F` and `W` are written, and `C90` when `max-complexity` is set.",
-        "Black's line length sets ruff's `line-length`. Flake8's `max-line-length` goes to `[lint.pycodestyle]` only when it differs from that, so the formatter and the linter keep the widths they had. When neither Black nor ruff's config sets a width, Flake8's becomes `line-length`.",
+        "Flake8 codes are checked against ruff's own rule list, including the codes of the Flake8 plugins ruff implements, such as `B` for flake8-bugbear and `SIM` for flake8-simplify. Codes ruff does not have are named as not imported. Without a `select`, Flake8's defaults `E`, `F` and `W` are written, and `C90` when `max-complexity` is set. When Flake8 chose the rules and isort has a config, `I` is added, so the import order is still checked.",
+        "Black's line length sets ruff's `line-length`. Flake8's `max-line-length` goes to `[lint.pycodestyle]` only when it differs from that, so the formatter and the linter keep the widths they had. When neither Black nor ruff's config sets a width, Flake8's becomes `line-length`. Without a `max-line-length`, that is Flake8's default of 79.",
+        "Only the configs in the top folder of the repository are imported. The ones in folders below it, and the lint rules of a `biome.json`, are named in the output.",
         { h3: "What the output says" },
         "Each old config gets a line naming the file the settings went to, then:",
         {

@@ -125,7 +125,7 @@ const guide: CommandGuide = {
         { h3: "Engines" },
         "Each engine runs only when the project has files for it: oxlint for JavaScript and TypeScript, ruff for Python and SwiftLint for Swift, all compiled into rasp. The native rules always run. The footer of the report names the engines that ran and why the others were skipped.",
         'When an engine cannot run, doctor goes on without it and marks the score as partial: a line under the score in the pretty and markdown output, and `partial: true` with the engine\'s status `failed` in JSON. The exit code is `2`, as in `rasp lint`, and a check run posted to GitHub fails, because its files were not checked. `swiftlint = "off"` under `[rules]` turns SwiftLint off here too.',
-        "Doctor uses the packs, not the project's own `.oxlintrc.json`, `ruff.toml` or `.swiftlint.yml`, so two projects with the same packs are scored the same way. `.gitignore`, [`.raspignore`](/docs/raspignore/) and `files.exclude` still apply, and so do the packs' `ignorePatterns`: `rasp/strict` leaves out build output, `vendor`, `coverage` and `generated` folders, generated files and minified files.",
+        "Doctor uses the packs, not the project's own `.oxlintrc.json`, `ruff.toml` or `.swiftlint.yml`, so two projects with the same packs are scored the same way. Only the oldest versions that a package supports are read, for Python from ruff's `target-version` or from `requires-python` and for Node from `engines.node`, so the advice fits them. `.gitignore`, [`.raspignore`](/docs/raspignore/) and `files.exclude` still apply, and so do the packs' `ignorePatterns`: `rasp/strict` leaves out build output, `vendor`, `coverage` and `generated` folders, generated files and minified files.",
       ],
     },
     {

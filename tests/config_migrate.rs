@@ -94,7 +94,7 @@ fn black_isort_and_flake8_move_into_pyproject_and_the_old_configs_go() {
     assert!(!repo.exists(".flake8"));
     assert_eq!(
         repo.read("pyproject.toml"),
-        "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[tool.ruff]\nline-length = 100\nextend-exclude = [\".venv\", \"generated\"]\n\n[tool.ruff.format]\nquote-style = \"preserve\"\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]\nignore = [\"E203\"]\n\n[tool.ruff.lint.isort]\nknown-first-party = [\"shop\"]\n"
+        "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[tool.ruff]\nline-length = 100\nextend-exclude = [\".venv\", \"generated\"]\n\n[tool.ruff.format]\nquote-style = \"preserve\"\n\n[tool.ruff.lint]\nselect = [\"E\", \"F\", \"W\"]\nignore = [\"E203\"]\nextend-select = [\"I\"]\n\n[tool.ruff.lint.isort]\nknown-first-party = [\"shop\"]\n"
     );
 }
 
@@ -181,7 +181,11 @@ fn eslintrc_rules_plugins_and_overrides_become_an_oxlintrc() {
         out.contains("kept .eslintrc.json: 2 settings not imported"),
         "{out}"
     );
-    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let mut written: serde_json::Value =
+        serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    let rules = written["rules"].as_object_mut().unwrap();
+    assert_eq!(rules.len(), 57, "{rules:?}");
+    rules.retain(|name, _| name.contains('/') || name == "no-debugger");
     assert_eq!(
         written,
         serde_json::json!({
@@ -324,4 +328,361 @@ fn a_repo_without_old_configs_has_nothing_to_migrate() {
         "{out}"
     );
     assert_eq!(out.lines().count(), 1, "{out}");
+}
+
+#[test]
+fn a_black_target_older_than_ruff_knows_becomes_the_oldest_one_it_knows() {
+    let repo = Repo::new(&[
+        (
+            "pyproject.toml",
+            "[tool.black]\ntarget-version = [\"py36\", \"py37\", \"py38\"]\n",
+        ),
+        ("app.py", "total = 1\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("left out target-version py36: the oldest version ruff can target is py37"),
+        "{out}"
+    );
+    let written = repo.read("pyproject.toml");
+    assert!(written.contains("target-version = \"py37\""), "{written}");
+    drop(repo.rasp(&["lint", "app.py"]));
+}
+
+#[test]
+fn the_imports_that_isort_adds_stay_whole_statements() {
+    let repo = Repo::new(&[
+        (
+            "setup.cfg",
+            "[isort]\nprofile = black\nadd_imports = from __future__ import annotations, import os\n",
+        ),
+        (
+            "app.py",
+            "from __future__ import annotations\n\nimport os\n\nprint(os.name)\n",
+        ),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written = repo.read("ruff.toml");
+    assert!(
+        written
+            .contains("required-imports = [\"from __future__ import annotations\", \"import os\"]"),
+        "{written}"
+    );
+    drop(repo.rasp(&["lint", "app.py"]));
+}
+
+#[test]
+fn the_import_order_is_still_checked_after_flake8_chose_the_rules() {
+    let repo = Repo::new(&[
+        (
+            "setup.cfg",
+            "[flake8]\nmax-line-length = 88\n\n[isort]\nprofile = black\n",
+        ),
+        (
+            "app.py",
+            "import sys\nimport os\n\nprint(os.name, sys.path)\n",
+        ),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("imported lint.extend-select = [\"I\"]"),
+        "{out}"
+    );
+    let (code, out) = repo.rasp_with(&["lint", "app.py"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("I001"), "{out}");
+}
+
+#[test]
+fn defaults_of_isort_that_ruff_does_not_share_are_named() {
+    let repo = Repo::new(&[("setup.cfg", "[isort]\nknown_first_party = shop\n")]);
+    let out = repo.rasp(&["config", "migrate"]);
+    for left in [
+        "multi-line-output = 0 (isort's default): ruff wraps imports only in Black's style",
+        "line-length = 79 (isort's default): ruff wraps imports at line-length, which is 88",
+    ] {
+        assert!(out.contains(&format!("left out {left}")), "{out}");
+    }
+}
+
+#[test]
+fn a_flake8_config_without_a_width_keeps_the_default_width_of_flake8() {
+    let long = format!("total = \"{}\"\n", "a".repeat(72));
+    let repo = Repo::new(&[
+        (".flake8", "[flake8]\nexclude = build\n"),
+        ("app.py", &long),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let (code, out) = repo.rasp_with(&["lint", "app.py"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("E501"), "{out}");
+}
+
+#[test]
+fn per_file_ignores_reach_every_file_that_they_name() {
+    let unused = "import os\n";
+    let repo = Repo::new(&[
+        (
+            ".flake8",
+            "[flake8]\nmax-line-length = 88\nper-file-ignores =\n    a.py,b.py: F401\n    c.py : F401\n",
+        ),
+        ("a.py", unused),
+        ("b.py", unused),
+        ("c.py", unused),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written = repo.read("ruff.toml");
+    for line in [
+        "\"a.py\" = [\"F401\"]",
+        "\"b.py\" = [\"F401\"]",
+        "\"c.py\" = [\"F401\"]",
+    ] {
+        assert!(written.contains(line), "{line} is missing:\n{written}");
+    }
+    drop(repo.rasp(&["lint", "a.py", "b.py", "c.py"]));
+}
+
+#[test]
+fn complexity_stays_off_when_flake8_does_not_measure_it() {
+    let branches = "    if value:\n        value -= 1\n".repeat(14);
+    let app = format!("def count(value):\n{branches}    return value\n");
+    for settings in ["max-complexity = -1", "select = C,E,F,W"] {
+        let config = format!("[flake8]\nmax-line-length = 88\n{settings}\n");
+        let repo = Repo::new(&[(".flake8", &config), ("app.py", &app)]);
+        drop(repo.rasp(&["config", "migrate"]));
+        drop(repo.rasp(&["lint", "app.py"]));
+    }
+}
+
+#[test]
+fn settings_of_flake8_plugins_turn_on_the_rules_that_read_them() {
+    let repo = Repo::new(&[
+        (
+            ".flake8",
+            "[flake8]\nmax-line-length = 88\ndocstring-convention = google\ninline-quotes = single\n",
+        ),
+        ("app.py", "NAME = \"shop\"\n"),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let (code, out) = repo.rasp_with(&["lint", "app.py"], None);
+    assert_eq!(code, 1, "{out}");
+    for rule in ["D100", "Q000"] {
+        assert!(out.contains(rule), "{rule} is missing:\n{out}");
+    }
+}
+
+#[test]
+fn the_flake8_table_of_pyproject_toml_is_read() {
+    let repo = Repo::new(&[(
+        "pyproject.toml",
+        "[tool.flake8]\nmax-line-length = 100\nextend-ignore = [\"E203\"]\nper-file-ignores = [\"__init__.py:F401\", \"tests/*:F811\"]\n",
+    )]);
+    let out = repo.rasp(&["config", "migrate", "--remove-sources"]);
+    assert!(
+        out.contains("removed [tool.flake8] from pyproject.toml"),
+        "{out}"
+    );
+    let written = repo.read("pyproject.toml");
+    for line in [
+        "line-length = 100",
+        "ignore = [\"E203\"]",
+        "\"__init__.py\" = [\"F401\"]",
+        "\"tests/*\" = [\"F811\"]",
+    ] {
+        assert!(written.contains(line), "{line} is missing:\n{written}");
+    }
+    assert!(!written.contains("flake8"), "{written}");
+}
+
+#[test]
+fn the_flake8_rule_that_ruff_does_not_have_is_named() {
+    let repo = Repo::new(&[(".flake8", "[flake8]\nmax-line-length = 88\n")]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("left out default select F: ruff does not have F824"),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_array_that_ruff_already_has_keeps_its_comments_and_layout() {
+    let repo = Repo::new(&[(
+        "pyproject.toml",
+        "[tool.black]\nextend-exclude = \"generated\"\n\n[tool.ruff]\nextend-exclude = [\n    # made by protoc\n    \"proto\",\n    \"build\", # output\n]\n",
+    )]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written = repo.read("pyproject.toml");
+    for part in [
+        "    # made by protoc\n    \"proto\",\n",
+        "    \"build\"",
+        "# output",
+        "    \"generated\"",
+    ] {
+        assert!(written.contains(part), "{part} is missing:\n{written}");
+    }
+}
+
+#[test]
+fn configs_below_the_top_folder_are_named() {
+    let repo = Repo::new(&[
+        (".flake8", "[flake8]\nmax-line-length = 88\n"),
+        (
+            "backend/setup.cfg",
+            "[metadata]\nname = shop\n\n[flake8]\nmax-line-length = 100\n",
+        ),
+        ("docs/setup.cfg", "[metadata]\nname = docs\n"),
+        ("web/.eslintrc.json", "{}\n"),
+    ]);
+    for args in [
+        &["config", "migrate", "--dry-run"][..],
+        &["config", "migrate"],
+    ] {
+        let out = repo.rasp(args);
+        assert!(
+            out.contains("not read backend/setup.cfg, web/.eslintrc.json: only the configs in the top folder of the repository are imported"),
+            "{out}"
+        );
+    }
+    let only = Repo::new(&[("web/.flake8", "[flake8]\n")]);
+    let out = only.rasp(&["config", "migrate"]);
+    assert!(out.contains("not read web/.flake8: only"), "{out}");
+}
+
+#[test]
+fn package_json_keeps_its_layout_and_its_numbers() {
+    let repo = Repo::new(&[(
+        "package.json",
+        "{\n\t\"name\": \"shop\",\n\t\"eslintConfig\": { \"rules\": { \"no-debugger\": \"error\" } },\n\t\"build\": 12345678901234567890123,\n\t\"files\": [\"a\", \"b\"]\n}\n",
+    )]);
+    drop(repo.rasp(&["config", "migrate", "--remove-sources"]));
+    assert_eq!(
+        repo.read("package.json"),
+        "{\n\t\"name\": \"shop\",\n\t\"build\": 12345678901234567890123,\n\t\"files\": [\"a\", \"b\"]\n}\n"
+    );
+}
+
+#[test]
+fn a_typescript_rule_that_replaces_a_rule_of_eslint_stays_on() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "plugins": ["@typescript-eslint"], "rules": { "no-unused-vars": "off", "@typescript-eslint/no-unused-vars": ["error", { "args": "none" }], "@typescript-eslint/no-redeclare": "error", "no-redeclare": "off" } }"#,
+        ),
+        ("src/app.ts", "const total = 1;\nexport {};\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(!out.contains("not imported rule"), "{out}");
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(
+        written["rules"],
+        serde_json::json!({ "no-unused-vars": ["error", { "args": "none" }], "no-redeclare": "error" })
+    );
+    let (code, out) = repo.rasp_with(&["lint", "src"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("no-unused-vars"), "{out}");
+}
+
+#[test]
+fn options_that_oxlint_cannot_read_do_not_break_the_config() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "rules": { "no-debugger": ["error", { "loud": true }], "no-unused-vars": ["error", { "varsIgnorePattern": 5 }], "eqeqeq": ["error", "always"] } }"#,
+        ),
+        ("src/app.js", "debugger;\n"),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    for rule in ["no-debugger", "no-unused-vars"] {
+        assert!(
+            out.contains(&format!("not imported options of rule {rule}: oxlint")),
+            "{out}"
+        );
+    }
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(
+        written["rules"],
+        serde_json::json!({ "no-debugger": "error", "no-unused-vars": "error", "eqeqeq": ["error", "always"] })
+    );
+    let (code, out) = repo.rasp_with(&["lint", "src"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("no-debugger"), "{out}");
+}
+
+#[test]
+fn the_rules_of_eslint_recommended_are_written_out() {
+    let repo = Repo::new(&[
+        (
+            ".eslintrc.json",
+            r#"{ "extends": "eslint:recommended", "env": { "node": true }, "rules": { "no-empty": "off" } }"#,
+        ),
+        (
+            "src/app.js",
+            "const escape = require(\"escape\");\ntry {\n  escape(\"a\\-b\");\n} catch (error) {}\n",
+        ),
+    ]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("imported eslint:recommended as 55 rules"),
+        "{out}"
+    );
+    for left in [
+        "no-dupe-args, no-extra-semi, no-mixed-spaces-and-tabs, no-new-symbol, no-octal of eslint:recommended: oxlint does not have them",
+        "no-undef of eslint:recommended: oxlint's version is not finished",
+    ] {
+        assert!(out.contains(&format!("left out {left}")), "{out}");
+    }
+    let (code, out) = repo.rasp_with(&["lint", "src/app.js"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("no-useless-escape") && out.contains("1 error"),
+        "{out}"
+    );
+    for rule in ["no-empty", "no-redeclare"] {
+        assert!(!out.contains(rule), "{rule}:\n{out}");
+    }
+}
+
+#[test]
+fn an_eslintrc_in_yaml_with_comments_of_json_is_read() {
+    let repo = Repo::new(&[(
+        ".eslintrc",
+        "{\n    /* the shop */\n    \"globals\": { \"shop//main\": true },\n    rules: {\n        no-debugger: 2,\n        // no-empty: 2, not yet\n        eqeqeq: [2, \"always\"]\n    }\n}\n",
+    )]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let written: serde_json::Value = serde_json::from_str(&repo.read(".oxlintrc.json")).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({
+            "globals": { "shop//main": true },
+            "rules": { "no-debugger": "error", "eqeqeq": ["error", "always"] }
+        })
+    );
+}
+
+#[test]
+fn a_javascript_eslintrc_says_the_whole_command_that_converts_it() {
+    let repo = Repo::new(&[(".eslintrc.cjs", "module.exports = {};\n")]);
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.contains("convert it with `npx @eslint/migrate-config .eslintrc.cjs`, install the packages it names and rerun"),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_lint_rules_of_biome_are_named_as_not_imported() {
+    for (config, is_named) in [
+        ("{ \"linter\": { \"rules\": {} } }\n", true),
+        ("{ // off\n  \"linter\": { \"enabled\": false } }\n", false),
+    ] {
+        let repo = Repo::new(&[("biome.jsonc", config)]);
+        let out = repo.rasp(&["config", "migrate"]);
+        assert_eq!(
+            out.contains(
+                "not imported the lint rules of biome.jsonc: rasp reads only its formatter settings"
+            ),
+            is_named,
+            "{out}"
+        );
+    }
 }

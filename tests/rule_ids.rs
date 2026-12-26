@@ -67,6 +67,31 @@ fn explain_suggests_the_closest_id() {
 }
 
 #[test]
+fn explain_says_where_a_rule_of_an_engine_is_explained() {
+    let dir = project(&[]);
+    for (id, place) in [
+        ("F401", "run `rasp lint --explain F401`"),
+        ("ruff/F401", "run `rasp lint --explain F401`"),
+        (
+            "oxlint/eslint/no-debugger",
+            "https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-debugger",
+        ),
+        (
+            "jsx-a11y/alt-text",
+            "https://oxc.rs/docs/guide/usage/linter/rules/jsx_a11y/alt-text",
+        ),
+        (
+            "nextjs/no-img-element",
+            "https://oxc.rs/docs/guide/usage/linter/rules/nextjs/no-img-element",
+        ),
+    ] {
+        let run = rasp(dir.path(), &["explain", id]);
+        assert_eq!(run.code, Some(2), "{}", run.stdout);
+        assert!(run.stderr.contains(place), "{}", run.stderr);
+    }
+}
+
+#[test]
 fn explain_names_a_comment_only_where_one_works() {
     let dir = project(&[]);
     for id in ["max-lines", "secrets"] {

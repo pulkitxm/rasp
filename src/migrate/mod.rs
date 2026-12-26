@@ -11,6 +11,11 @@ use std::process::ExitCode;
 
 use anyhow::{Context as _, Result};
 use clap::Subcommand;
+use jsonc_parser::ParseOptions;
+use jsonc_parser::cst::CstRootNode;
+
+const UNREAD: usize = 5;
+const BIOME: &[&str] = &["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ConfigCommand {
@@ -186,7 +191,7 @@ impl Files {
             let Some(text) = text else {
                 continue;
             };
-            if path.extension().is_none_or(|ext| ext != "json") {
+            if path.file_name().is_none_or(|name| name != eslint::TARGET) {
                 continue;
             }
             let rel = path
@@ -229,18 +234,13 @@ fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>>
             let Some(text) = files.read(&path)? else {
                 return Ok(None);
             };
-            let mut package: serde_json::Value =
-                serde_json::from_str(&text).context("invalid package.json")?;
-            let removed = package
-                .as_object_mut()
-                .and_then(|map| map.shift_remove(*key))
-                .is_some();
-            if !removed {
+            let package = CstRootNode::parse(&text, &ParseOptions::default())
+                .context("invalid package.json")?;
+            let Some(property) = package.object_value().and_then(|map| map.get(key)) else {
                 return Ok(None);
-            }
-            let mut text = serde_json::to_string_pretty(&package)?;
-            text.push('\n');
-            files.write(path, text);
+            };
+            property.remove();
+            files.write(path, package.to_string());
             Ok(Some(format!("removed `{key}` from package.json")))
         }
         Removal::Table(path, keys) => {
@@ -276,6 +276,55 @@ fn remove_source(files: &mut Files, removal: &Removal) -> Result<Option<String>>
             )))
         }
     }
+}
+
+fn holds_settings(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let headers: &[&str] = match name {
+        ".flake8" | ".isort.cfg" => return true,
+        name if eslint::is_config(name) => return true,
+        "setup.cfg" | "tox.ini" => &["[flake8]", "[isort]", "[tool:isort]"],
+        "pyproject.toml" => &["[tool.black]", "[tool.isort]", "[tool.flake8]"],
+        _ => return false,
+    };
+    crate::engine::read_text(path)
+        .is_ok_and(|text| text.lines().any(|line| headers.contains(&line.trim_end())))
+}
+
+fn unread(files: &Files) -> Option<String> {
+    let mut found: Vec<String> = crate::engine::walk(std::slice::from_ref(&files.top), true)
+        .into_iter()
+        .filter(|entry| !entry.is_dir && entry.path.parent() != Some(files.top.as_path()))
+        .filter(|entry| holds_settings(&entry.path))
+        .map(|entry| files.shown(&entry.path))
+        .collect();
+    found.sort();
+    let count = found.len();
+    let first = found.iter().take(UNREAD).cloned().collect::<Vec<_>>();
+    let more = match count.saturating_sub(UNREAD) {
+        0 => String::new(),
+        rest => format!(" and {rest} more"),
+    };
+    (count > 0).then(|| {
+        format!(
+            "not read {}{more}: only the configs in the top folder of the repository are imported, so move the settings of the others by hand, to an .oxlintrc.json or a ruff.toml in the same folder",
+            first.join(", ")
+        )
+    })
+}
+
+fn biome_rules(files: &Files) -> Option<String> {
+    let name = BIOME.iter().find(|name| files.has(name))?;
+    let text = files.read(&files.path(name)).ok()??;
+    let config: serde_json::Value = json5::from_str(&text).ok()?;
+    let is_off = config.pointer("/linter/enabled") == Some(&serde_json::Value::Bool(false));
+    (!is_off).then(|| {
+        format!(
+            "not imported the lint rules of {name}: rasp reads only its formatter settings, so keep `biome lint` as a pipeline task for them"
+        )
+    })
 }
 
 fn report(out: &mut impl std::io::Write, sources: &[Source]) -> Result<()> {
@@ -323,7 +372,14 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let mut sources = Vec::new();
     eslint::import(&mut files, &mut sources)?;
     python::import(&mut files, &mut sources)?;
+    let notes: Vec<String> = unread(&files)
+        .into_iter()
+        .chain(biome_rules(&files))
+        .collect();
     if sources.is_empty() {
+        for note in notes {
+            writeln!(std::io::stdout().lock(), "{note}")?;
+        }
         crate::footer::say("Found no ESLint, Black, isort or Flake8 config to migrate");
         return Ok(ExitCode::SUCCESS);
     }
@@ -352,13 +408,17 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     files.format_json();
     if dry_run {
         diff(&files, &mut out)?;
-        report(&mut std::io::stderr().lock(), &sources)?;
+        let mut err = std::io::stderr().lock();
+        report(&mut err, &sources)?;
+        for note in notes {
+            writeln!(err, "{note}")?;
+        }
         crate::footer::say_beside_data(format!("Read {configs}"));
         return Ok(ExitCode::SUCCESS);
     }
     files.save()?;
     report(&mut out, &sources)?;
-    for line in removed.iter().chain(&kept) {
+    for line in notes.iter().chain(&removed).chain(&kept) {
         writeln!(out, "{line}")?;
     }
     if !remove_sources {

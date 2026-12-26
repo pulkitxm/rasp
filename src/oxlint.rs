@@ -358,6 +358,22 @@ pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
     Some((canonical, plugin))
 }
 
+pub(crate) fn takes(canonical: &str, options: &[serde_json::Value]) -> Result<(), String> {
+    let found = oxc_linter::rules::RULES.iter().find(|rule| {
+        let full = format!("{}/{}", rule.plugin_name(), rule.name());
+        oxc_linter::normalize_rule_name(&full) == canonical
+    });
+    let Some(rule) = found.filter(|_| !options.is_empty()) else {
+        return Ok(());
+    };
+    if !rule.has_config() {
+        return Err("oxlint's rule takes no options".to_owned());
+    }
+    rule.from_configuration(serde_json::Value::Array(options.to_vec()))
+        .map(drop)
+        .map_err(|error| format!("oxlint cannot read them, {error}"))
+}
+
 pub(crate) fn validate(config: &serde_json::Value) -> Result<()> {
     serde_json::from_value::<oxc_linter::Oxlintrc>(config.clone())
         .map(drop)

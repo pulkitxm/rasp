@@ -6,7 +6,7 @@ use serde_json::{Map, Value as Json};
 
 use super::{Files, Removal, Source};
 
-const TARGET: &str = ".oxlintrc.json";
+pub(super) const TARGET: &str = ".oxlintrc.json";
 const DEFAULT_PLUGINS: &[&str] = &["typescript", "unicorn", "oxc"];
 const FLAT: &[&str] = &[
     "eslint.config.js",
@@ -26,11 +26,78 @@ const LEGACY: &[&str] = &[
 ];
 const SETTINGS: &[&str] = &["react", "jsx-a11y", "next", "jsdoc", "vitest"];
 const SHOWN: usize = 8;
+const RECOMMENDED: &[&str] = &[
+    "constructor-super",
+    "for-direction",
+    "getter-return",
+    "no-async-promise-executor",
+    "no-case-declarations",
+    "no-class-assign",
+    "no-compare-neg-zero",
+    "no-cond-assign",
+    "no-const-assign",
+    "no-constant-condition",
+    "no-control-regex",
+    "no-debugger",
+    "no-delete-var",
+    "no-dupe-args",
+    "no-dupe-class-members",
+    "no-dupe-else-if",
+    "no-dupe-keys",
+    "no-duplicate-case",
+    "no-empty",
+    "no-empty-character-class",
+    "no-empty-pattern",
+    "no-ex-assign",
+    "no-extra-boolean-cast",
+    "no-extra-semi",
+    "no-fallthrough",
+    "no-func-assign",
+    "no-global-assign",
+    "no-import-assign",
+    "no-inner-declarations",
+    "no-invalid-regexp",
+    "no-irregular-whitespace",
+    "no-loss-of-precision",
+    "no-misleading-character-class",
+    "no-mixed-spaces-and-tabs",
+    "no-new-symbol",
+    "no-nonoctal-decimal-escape",
+    "no-obj-calls",
+    "no-octal",
+    "no-prototype-builtins",
+    "no-redeclare",
+    "no-regex-spaces",
+    "no-self-assign",
+    "no-setter-return",
+    "no-shadow-restricted-names",
+    "no-sparse-arrays",
+    "no-this-before-super",
+    "no-unexpected-multiline",
+    "no-unreachable",
+    "no-unsafe-finally",
+    "no-unsafe-negation",
+    "no-unsafe-optional-chaining",
+    "no-unused-labels",
+    "no-unused-vars",
+    "no-useless-backreference",
+    "no-useless-catch",
+    "no-useless-escape",
+    "no-with",
+    "require-yield",
+    "use-isnan",
+    "valid-typeof",
+];
 static EMPTY: std::sync::LazyLock<Map<String, Json>> = std::sync::LazyLock::new(Map::new);
+
+pub(super) fn is_config(name: &str) -> bool {
+    FLAT.contains(&name) || LEGACY.contains(&name)
+}
 
 #[derive(Default)]
 struct Converted {
     plugins: Vec<&'static str>,
+    recommended: Map<String, Json>,
     config: Map<String, Json>,
 }
 
@@ -73,7 +140,7 @@ fn rule_value(value: &Json) -> Option<(&'static str, Json)> {
         Json::Array(items) => {
             let (first, options) = items.split_first()?;
             let level = level(first)?;
-            if options.is_empty() {
+            if options.is_empty() || level == "off" {
                 return Some((level, Json::from(level)));
             }
             let mut converted = vec![Json::from(level)];
@@ -82,6 +149,28 @@ fn rule_value(value: &Json) -> Option<(&'static str, Json)> {
         }
         other => level(other).map(|level| (level, Json::from(level))),
     }
+}
+
+fn known(name: &str) -> Option<(String, Option<&'static str>)> {
+    crate::oxlint::rule(name).or_else(|| {
+        let base = name.strip_prefix("@typescript-eslint/")?;
+        crate::oxlint::rule(base).filter(|(_, plugin)| plugin.is_none())
+    })
+}
+
+fn readable_options(value: Json, canonical: &str, what: &str, source: &mut Source) -> Json {
+    let Some((level, options)) = value.as_array().and_then(|items| items.split_first()) else {
+        return value;
+    };
+    let Err(reason) = crate::oxlint::takes(canonical, options) else {
+        return value;
+    };
+    let reason = reason.lines().next().unwrap_or_default();
+    source.lost(
+        format!("options of {what}"),
+        format!("{reason}; the rule runs with its defaults"),
+    );
+    level.clone()
 }
 
 fn rules(
@@ -98,7 +187,13 @@ fn rules(
             source.lost(what, "not a valid ESLint rule setting");
             continue;
         };
-        match crate::oxlint::rule(name) {
+        match known(name) {
+            Some((canonical, _)) if level == "off" && converted.contains_key(&canonical) => {}
+            Some((canonical, _))
+                if canonical == *name
+                    && converted
+                        .get(&canonical)
+                        .is_some_and(|twin| *twin != Json::from("off")) => {}
             Some((canonical, plugin)) => {
                 if let Some(plugin) = plugin
                     && !DEFAULT_PLUGINS.contains(&plugin)
@@ -106,7 +201,10 @@ fn rules(
                 {
                     plugins.push(plugin);
                 }
-                imported.push(canonical.clone());
+                let value = readable_options(value, &canonical, &what, source);
+                if !imported.contains(&canonical) {
+                    imported.push(canonical.clone());
+                }
                 drop(converted.insert(canonical, value));
             }
             None if level == "off" => {
@@ -176,14 +274,37 @@ fn plugin_list(value: &Json, scope: &str, source: &mut Source, out: &mut Convert
     }
 }
 
+fn recommended(source: &mut Source, out: &mut Converted) {
+    let mut missing = Vec::new();
+    for name in RECOMMENDED {
+        match crate::oxlint::rule(name) {
+            Some((canonical, _)) => {
+                drop(out.recommended.insert(canonical, Json::from("error")));
+            }
+            None => missing.push(*name),
+        }
+    }
+    source.imported(format!(
+        "eslint:recommended as {}",
+        crate::style::plural(out.recommended.len(), "rule")
+    ));
+    if !missing.is_empty() {
+        source.dropped(
+            format!("{} of eslint:recommended", missing.join(", ")),
+            "oxlint does not have them",
+        );
+    }
+    source.dropped(
+        "no-undef of eslint:recommended",
+        "oxlint's version is not finished and does not read `/* global */` comments; TypeScript finds the same mistakes",
+    );
+}
+
 fn extends(value: &Json, source: &mut Source, out: &mut Converted) {
     for name in strings(value) {
         let what = format!("extends {name}");
         if name == "eslint:recommended" {
-            source.dropped(
-                what,
-                "oxlint runs its correctness rules by default, which cover most of it",
-            );
+            recommended(source, out);
         } else if matches!(
             name.as_str(),
             "prettier" | "eslint-config-prettier" | "plugin:prettier/recommended"
@@ -265,6 +386,14 @@ fn override_entry(
     converted
         .contains_key("files")
         .then_some(Json::Object(converted))
+}
+
+fn has_own_scope(config: &Map<String, Json>) -> bool {
+    let is_on = |key: &str| config.get("env").and_then(|env| env.get(key)) == Some(&true.into());
+    let source_type = config
+        .get("parserOptions")
+        .and_then(|options| options.get("sourceType"));
+    is_on("node") || is_on("commonjs") || source_type.is_some_and(|kind| kind == "module")
 }
 
 fn convert(config: &Map<String, Json>, source: &mut Source) -> Converted {
@@ -359,6 +488,20 @@ fn convert(config: &Map<String, Json>, source: &mut Source) -> Converted {
             other => source.lost(other.to_owned(), "oxlint has no equivalent"),
         }
     }
+    if !out.recommended.is_empty() {
+        let mut rules = std::mem::take(&mut out.recommended);
+        if let Some(Json::Object(own)) = out.config.remove("rules") {
+            rules.extend(own);
+        }
+        drop(out.config.insert("rules".to_owned(), Json::Object(rules)));
+    }
+    if has_own_scope(config)
+        && let Some(Json::Object(rules)) = out.config.get_mut("rules")
+        && let Some(rule) = rules.get_mut("no-redeclare")
+        && rule.as_str().is_some_and(|level| level != "off")
+    {
+        *rule = serde_json::json!([rule, { "builtinGlobals": false }]);
+    }
     if !out.plugins.is_empty() {
         imported.push(format!("plugins {}", out.plugins.join(", ")));
     }
@@ -438,11 +581,40 @@ fn merge(existing: &mut Map<String, Json>, converted: Converted, source: &mut So
     }
 }
 
+fn without_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut in_string = false;
+    while let Some(next) = rest.chars().next() {
+        let skipped = match rest.as_bytes() {
+            [b'/', b'/', ..] if !in_string => rest.find('\n').unwrap_or(rest.len()),
+            [b'/', b'*', ..] if !in_string => rest.find("*/").map_or(rest.len(), |at| at + 2),
+            _ => 0,
+        };
+        if skipped > 0 {
+            rest = rest.get(skipped..).unwrap_or_default();
+            continue;
+        }
+        let taken = if in_string && next == '\\' {
+            rest.chars().take(2).map(char::len_utf8).sum()
+        } else {
+            in_string ^= next == '"';
+            next.len_utf8()
+        };
+        let (kept, after) = rest.split_at(taken);
+        out.push_str(kept);
+        rest = after;
+    }
+    out
+}
+
 fn parse_legacy(name: &str, text: &str) -> Result<Json> {
     let yaml = || serde_yaml_ng::from_str::<Json>(text).with_context(|| format!("invalid {name}"));
     match name {
         ".eslintrc.yaml" | ".eslintrc.yml" => yaml(),
-        ".eslintrc" => json5::from_str(text).or_else(|_| yaml()),
+        ".eslintrc" => json5::from_str(text)
+            .or_else(|_| serde_yaml_ng::from_str(&without_comments(text)))
+            .or_else(|_| yaml()),
         _ => json5::from_str(text).with_context(|| format!("invalid {name}")),
     }
 }
@@ -577,7 +749,9 @@ pub(crate) fn import(files: &mut Files, sources: &mut Vec<Source>) -> Result<()>
             let mut source = Source::new(*name, TARGET);
             source.lost(
                 *name,
-                "a JavaScript config; convert it with `npx @eslint/migrate-config` and rerun",
+                format!(
+                    "a JavaScript config; convert it with `npx @eslint/migrate-config {name}`, install the packages it names and rerun"
+                ),
             );
             sources.push(source);
             return Ok(());
