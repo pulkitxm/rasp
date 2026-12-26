@@ -48,6 +48,7 @@ pub(super) fn tool() -> Value {
                                 },
                                 "description": "Files or tools that could not run in a failed built-in task; these files were not checked"
                             },
+                            "failed_omitted": { "type": "integer", "description": "Entries left out of `failed`" },
                             "log": { "type": "string", "description": "The end of the output, for a failed task" }
                         },
                         "required": ["id", "status", "duration_ms"]
@@ -108,16 +109,14 @@ fn compact(report: &Value) -> Value {
                         drop(shown.insert(key.to_owned(), json!(value)));
                     }
                 }
-                for key in ["diagnostics", "failed"] {
+                for (key, left_out) in [("diagnostics", "omitted"), ("failed", "failed_omitted")] {
                     let found = items(task.get(key).filter(|_| has_failed));
                     if found.is_empty() {
                         continue;
                     }
                     let (found, omitted) = within(found, &mut left_for_findings);
                     drop(shown.insert(key.to_owned(), json!(found)));
-                    if key == "diagnostics" {
-                        drop(shown.insert("omitted".to_owned(), json!(omitted)));
-                    }
+                    drop(shown.insert(left_out.to_owned(), json!(omitted)));
                 }
             }
             shown
