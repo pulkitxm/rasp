@@ -106,7 +106,12 @@ pub(crate) fn within_reach(paths: impl IntoIterator<Item = PathBuf>) -> HashSet<
     paths
         .into_iter()
         .filter_map(|path| match path.canonicalize() {
-            Ok(real) => Some(real),
+            Ok(real) => {
+                if real != path {
+                    rasp_write::note_followed(&path);
+                }
+                Some(real)
+            }
             Err(error) if error.kind() == ErrorKind::PermissionDenied => {
                 Some(path.components().collect())
             }

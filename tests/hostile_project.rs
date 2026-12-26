@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -267,4 +267,80 @@ fn fmt_starts_no_rubocop_that_would_run_code_of_the_project() {
         project.mark().exists(),
         "a plugin that is an installed gem still goes to RuboCop"
     );
+}
+
+#[test]
+fn a_link_that_leads_out_of_the_project_gets_no_change() {
+    let messy = [
+        ("a.ts", "const   a = 1   \n"),
+        ("a.py", "import os\nx=1   \n"),
+        ("dir/b.ts", "const   b = 1   \n"),
+        ("dir/b.py", "import os\ny=1   \n"),
+    ];
+    let project = Project::new(&[
+        ("rasp.toml", "[rules]\ntrailing-whitespace = \"error\"\n"),
+        ("src/own.ts", "const   own = 1;   \n"),
+    ]);
+    for (name, text) in messy {
+        let path = project.outside.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    for (name, target) in [
+        ("src/a.ts", "../../outside/a.ts"),
+        ("src/a.py", "../../outside/a.py"),
+        ("src/dir", "../../outside/dir"),
+        ("src/twice.ts", "a.ts"),
+        ("src/inside.ts", "own.ts"),
+    ] {
+        symlink(target, project.root.join(name)).unwrap();
+    }
+    project.git(&["add", "-A"]);
+    for args in [
+        &["fmt"][..],
+        &["fmt", "src/a.ts"],
+        &["fmt", "src/twice.ts"],
+        &["fmt", "src/dir"],
+        &["fmt", "src/dir/b.ts"],
+        &["fmt", "src/a.py", "src/dir/b.py"],
+        &["check", "--fix"],
+        &["check", "--fix", "--staged"],
+        &["check", "--fix", "src/a.ts"],
+        &["check", "--fix", "src/dir"],
+        &["lint", "--fix"],
+        &["lint", "--fix", "src/a.py"],
+    ] {
+        let output = project.rasp(args);
+        for (name, text) in messy {
+            assert_eq!(
+                fs::read_to_string(project.outside.join(name)).unwrap(),
+                text,
+                "{args:?} changed {name}: {}",
+                said(&output)
+            );
+        }
+    }
+    let refused = project.rasp(&["fmt", "src/a.ts"]);
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    let about = said(&refused);
+    assert!(about.contains("leads out of the project to"), "{about}");
+
+    drop(project.write("src/own.ts", "const   own = 1;   \n"));
+    let kept = project.rasp(&["fmt", "src/inside.ts"]);
+    assert!(kept.status.success(), "{kept:?}");
+    let own = fs::read_to_string(project.root.join("src/own.ts")).unwrap();
+    assert_eq!(own, "const own = 1;\n");
+}
+
+#[test]
+fn a_link_to_nothing_creates_no_file_outside_of_the_project() {
+    let project = Project::new(&[("a.ts", "const a = 1;\n")]);
+    let target = project.outside.join("new.yml");
+    let workflows = project.root.join(".github/workflows");
+    fs::create_dir_all(&workflows).unwrap();
+    symlink(&target, workflows.join("rasp.yml")).unwrap();
+    let output = project.rasp(&["init", "--ci", "github"]);
+    assert!(!target.exists(), "{}", said(&output));
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(said(&output).contains("leads out of the project"));
 }

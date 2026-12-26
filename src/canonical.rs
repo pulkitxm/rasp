@@ -60,6 +60,7 @@ pub(crate) struct Canonical {
 impl Canonical {
     pub(crate) fn path(&mut self, path: &Path) -> std::io::Result<PathBuf> {
         if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+            rasp_write::note_followed(path);
             return path.canonicalize();
         }
         self.entry(path)

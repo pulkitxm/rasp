@@ -65,6 +65,8 @@ pub(crate) fn run(
                     .context("cannot write .gitignore")?;
                 writeln!(std::io::stdout(), ".gitignore: added .rasp/cache/")?;
             }
+            rasp_write::stay_in_the_project(&path)
+                .with_context(|| format!("cannot write {}", path.display()))?;
             std::fs::create_dir_all(&dir)
                 .with_context(|| format!("cannot create {}", dir.display()))?;
             let text = workflow(pipeline, reusable);
