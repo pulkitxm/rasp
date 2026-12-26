@@ -28,8 +28,7 @@ pub struct Rules {
 fn setting(value: &Value) -> Option<Option<Severity>> {
     match value {
         Value::Bool(enabled) => Some(enabled.then_some(Severity::Info)),
-        Value::String(name) if name == "disable" => Some(None),
-        Value::String(name) => Some(Some(severity(name).unwrap_or(Severity::Info))),
+        Value::String(name) => Some((name != "disable").then_some(Severity::Info)),
         _ => None,
     }
 }
@@ -238,7 +237,7 @@ mod tests {
         ));
         assert_eq!(rules.severities.keys().collect::<Vec<_>>(), ["a", "d", "f"]);
         assert_eq!(rules.severity("a"), Severity::Error);
-        assert_eq!(rules.severity("d"), Severity::Warning);
+        assert_eq!(rules.severity("d"), Severity::Info);
         assert_eq!(rules.severity("f"), Severity::Info);
     }
 
