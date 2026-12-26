@@ -51,6 +51,7 @@ struct Events {
     texts: BTreeMap<&'static str, String>,
     excused: BTreeSet<PathBuf>,
     are_broken: bool,
+    are_stopped: bool,
     saves: usize,
     turns: usize,
     job_has_a_turn: bool,
@@ -213,6 +214,9 @@ impl World {
         more: &[OsString],
         cancelled: &AtomicBool,
     ) -> Option<Finished> {
+        if self.events().are_stopped {
+            return None;
+        }
         let (list, files) = self.files(more);
         let (letter, is_fix) = match args.first() {
             Some(&"check") => ('C', args.contains(&"--fix")),
@@ -611,6 +615,25 @@ fn no_work_stays_behind_when_the_loop_sleeps() {
             }
         }
     });
+}
+
+#[test]
+fn a_check_that_was_stopped_is_not_finished() {
+    let mut explorer = Explorer::open(Events::default(), false);
+    explorer.world.events().are_stopped = true;
+    explorer.session.first_run().unwrap();
+    assert!(!explorer.session.is_finished());
+    drop(explorer.close());
+
+    let mut explorer = Explorer::open(Events::default(), false);
+    let mut events = explorer.world.events();
+    explorer.world.act(&mut events, Save(JS));
+    events.are_stopped = true;
+    drop(events);
+    assert!(explorer.session.is_finished());
+    explorer.take(Step::HearOfChanges);
+    assert!(!explorer.session.is_finished());
+    drop(explorer.close());
 }
 
 fn at_every_moment(prepare: impl Fn(&mut Explorer), step: Step, act: Act, back: Act) {

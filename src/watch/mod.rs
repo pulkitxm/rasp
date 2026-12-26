@@ -603,6 +603,7 @@ impl<'a> Session<'a> {
                 self.runner()
                     .report(Engine::Check, Target::Everything(&self.named), false)
             else {
+                self.pending.whole = Some(Whole::First);
                 return Ok(());
             };
             let mut difference = Difference::default();
@@ -722,6 +723,7 @@ impl<'a> Session<'a> {
         let present: BTreeSet<PathBuf> = delta.present().into_iter().filter(is_watched).collect();
         if self.args.writes() && !foreign.is_empty() {
             let Some(failed) = self.write(&foreign, &mut delta) else {
+                self.pending.add(delta, foreign, BTreeSet::new());
                 return Ok(());
             };
             difference.failures.extend(failed);
@@ -742,6 +744,7 @@ impl<'a> Session<'a> {
             if !check.is_empty() {
                 let target = Target::Files(&check);
                 let Some(answer) = self.runner().report(Engine::Check, target, false) else {
+                    self.pending.add(delta, foreign, BTreeSet::new());
                     return Ok(());
                 };
                 answers.push(answer);
@@ -755,6 +758,7 @@ impl<'a> Session<'a> {
             InTime::Late(files) => files,
         };
         if stop::requested() {
+            self.pending.add(delta, foreign, late);
             return Ok(());
         }
         self.apply(answers, &BTreeSet::new(), &mut difference);
