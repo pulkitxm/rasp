@@ -86,7 +86,7 @@ fn write_result(options: &Options, index: usize, path: &Path) -> Result<(), Stri
 }
 
 fn format_file(options: &Options, path: &Path) -> Result<String, String> {
-    if is_ignored(path) {
+    if is_ignored(path).map_err(|list| format!("cannot read {}", list.display()))? {
         return Err("ignored".to_owned());
     }
     let source = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
