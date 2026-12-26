@@ -744,6 +744,34 @@ fn a_file_is_not_changed_while_a_list_that_may_name_it_cannot_be_read() {
 }
 
 #[test]
+fn a_kept_result_does_not_promise_a_change_while_a_list_cannot_be_read() {
+    let project = Project::new(&[("a.js", "let  a = 1\n"), (".gitignore", "\n")]);
+    let list = project.root().join(".gitignore");
+    let check = || {
+        let mut command = project.command(&[], FMT);
+        Ran::of(&command.env_remove("RASP_NO_CACHE").output().unwrap())
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let opened = [check(), check()];
+    if !close(&list) {
+        return;
+    }
+    let closed = check();
+    open(&list);
+    for ran in opened.iter().chain([&check()]) {
+        assert_eq!(ran.code, Some(1), "{}", ran.text);
+        assert!(ran.text.contains("would reformat a.js"), "{}", ran.text);
+    }
+    assert_eq!(closed.code, Some(2), "{}", closed.text);
+    assert!(
+        !closed.text.contains("would reformat a.js"),
+        "{}",
+        closed.text
+    );
+    assert!(closed.text.contains("not fixed"), "{}", closed.text);
+}
+
+#[test]
 fn a_query_is_not_changed_while_a_list_that_may_name_it_cannot_be_read() {
     let query = "select a,b from t where a=1 ;\n";
     for list in [".sqruffignore", ".sqlfluffignore"] {
