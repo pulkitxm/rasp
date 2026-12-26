@@ -16,7 +16,9 @@ const SAVED: &str = "tests/fixtures/fuzz";
 const MINUTES: &str = "RASP_FUZZ_MINUTES";
 const CASES_PER_ROUND: u32 = 20;
 const STRICT_PARSERS: &[&str] = &[".js", ".ts", ".tsx"];
-const LINE_COMMENTS: &[&str] = &["js", "ts", "tsx", "scss", "less"];
+const LINE_COMMENTS: &[&str] = &[
+    "js", "ts", "tsx", "scss", "less", "json5", "go", "rs", "swift", "dart", "proto",
+];
 const PIECES: &[&str] = &[
     "\u{e9}",
     "\u{65e5}\u{672c}",
@@ -435,7 +437,11 @@ fn time_limit() -> Option<Duration> {
 
 fn run_cases(language: &Language, seeds: &[&str], names: &[String], cases_per_run: u32, seed: u64) {
     let config = Config {
-        cases: cases_per_run.div_ceil(if language.extension == "sql" { 10 } else { 1 }),
+        cases: cases_per_run.div_ceil(match language.extension {
+            "sql" => 10,
+            "mm" | "go" | "rs" | "swift" | "dart" | "tf" | "proto" | "php" | "rb" => 4,
+            _ => 1,
+        }),
         rng_seed: RngSeed::Fixed(seed),
         failure_persistence: None,
         max_shrink_iters: 2000,
@@ -547,6 +553,18 @@ languages! {
     c "c" ("/* " " */") ("{" "}");
     cpp "cpp" ("/* " " */") ("namespace a {" "}");
     header "h" ("/* " " */") ("(" ")");
+    objective_c "mm" ("/* " " */") ("{" "}");
+    graphql "graphql" (" # " "\n") ("query { a " "}");
+    mdx "mdx" ("{/* " " */}") ("> " "");
+    json5 "json5" ("/* " " */") ("[" "]");
+    go "go" ("/* " " */") ("func a() {\n" "\n}");
+    rust "rs" ("/* " " */") ("mod a {" "}");
+    swift "swift" ("/* " " */") ("struct A {" "}");
+    dart "dart" ("/* " " */") ("a() {" "}");
+    terraform "tf" ("/* " " */") ("a {\n" "\n}\n");
+    protobuf "proto" ("/* " " */") ("message A {" "}");
+    php "php" ("/* " " */") ("{" "}");
+    ruby "rb" (" # " "\n") ("begin\n" "\nend\n");
 }
 
 #[test]
@@ -570,4 +588,162 @@ fn saved_cases_stay_fixed() {
         Ok(None) => {}
         Ok(Some((_, message))) | Err(message) => panic!("{message}"),
     }
+}
+
+type Settings = (
+    &'static str,
+    &'static [&'static str],
+    (&'static str, &'static str),
+    &'static str,
+);
+
+const SETTINGS: &[Settings] = &[
+    (
+        "rasp.toml",
+        &["check"],
+        ("[", "]"),
+        "[files]\nexclude = [\"b/**\"]\n[lint.rules]\nno-var = \"off\"\n[fmt.shell]\nindent = 2\n",
+    ),
+    (
+        ".prettierrc",
+        &["fmt", "--check"],
+        ("- ", ""),
+        "semi: false\noverrides:\n  - files: [\"*.ts\", \"b/*\"]\n    options: { tabWidth: 4 }\n",
+    ),
+    (
+        "biome.json",
+        &["fmt", "--check"],
+        ("[", "]"),
+        "{\"formatter\":{\"indentStyle\":\"space\",\"lineWidth\":90},\"files\":{\"includes\":[\"**\",\"!b\"]},\"overrides\":[{\"includes\":[\"*.ts\"]}]}",
+    ),
+    (
+        ".oxfmtrc.json",
+        &["fmt", "--check"],
+        ("[", "]"),
+        "{\"printWidth\":90,\"sortImports\":{\"groups\":[\"builtin\",[\"parent\",\"index\"]]},\"ignorePatterns\":[\"b\"]}",
+    ),
+    (
+        ".editorconfig",
+        &["fmt", "--check"],
+        ("[", "]"),
+        "root = true\n[*.{js,ts}]\nindent_style = space\nindent_size = 4\n[b/{1..3}/**]\nmax_line_length = off\n",
+    ),
+    (
+        ".oxlintrc.json",
+        &["lint"],
+        ("[", "]"),
+        "{\"plugins\":[\"react\"],\"rules\":{\"no-var\":[\"error\",{\"a\":1}]},\"overrides\":[{\"files\":[\"*.ts\"],\"rules\":{}}],\"env\":{\"browser\":true}}",
+    ),
+    (
+        ".eslintrc.json",
+        &["config", "migrate", "--dry-run"],
+        ("[", "]"),
+        "{\"root\":true,\"extends\":[\"eslint:recommended\"],\"rules\":{\"eqeqeq\":[2,\"always\"]},\"overrides\":[{\"files\":\"*.ts\",\"rules\":{}}]}",
+    ),
+    (
+        "ruff.toml",
+        &["check"],
+        ("[", "]"),
+        "line-length = 90\n[lint]\nselect = [\"E\", \"F\"]\n[lint.per-file-ignores]\n\"a.py\" = [\"F401\"]\n[format]\nquote-style = \"single\"\n",
+    ),
+    (
+        ".clang-format",
+        &["fmt", "--check"],
+        ("- ", ""),
+        "BasedOnStyle: Google\nIndentWidth: 4\nIncludeCategories:\n  - Regex: '^<'\n    Priority: 1\n---\nLanguage: Cpp\nColumnLimit: 90\n",
+    ),
+    (
+        ".rubocop.yml",
+        &["fmt", "--check"],
+        ("- ", ""),
+        "AllCops:\n  TargetRubyVersion: 3.3\n  Exclude: ['b/**/*']\nLayout/LineLength:\n  Max: 90\nStyle/StringLiterals:\n  Enabled: false\n",
+    ),
+    (
+        ".swift-format",
+        &["fmt", "--check"],
+        ("[", "]"),
+        "{\"version\":1,\"indentation\":{\"spaces\":4},\"lineLength\":90,\"rules\":{\"NoBlockComments\":false}}",
+    ),
+    (
+        "analysis_options.yaml",
+        &["lint"],
+        ("- ", ""),
+        "include: package:lints/core.yaml\nanalyzer:\n  exclude: [b/**]\n  errors:\n    unused_import: ignore\nformatter:\n  page_width: 90\n",
+    ),
+    (
+        "tsconfig.json",
+        &["deadcode"],
+        ("[", "]"),
+        "{\"extends\":[\"./b.json\"],\"compilerOptions\":{\"baseUrl\":\".\",\"paths\":{\"@/*\":[\"b/*\"]}},\"include\":[\"**/*\"],\"references\":[{\"path\":\"./b\"}]}",
+    ),
+    (
+        "package.json",
+        &["deadcode"],
+        ("[", "]"),
+        "{\"name\":\"a\",\"main\":\"a.js\",\"exports\":{\".\":\"./a.js\"},\"bin\":{\"a\":\"a.js\"},\"workspaces\":[\"b/*\"],\"scripts\":{\"a\":\"node a.js && tsc\"},\"dependencies\":{\"b\":\"^1\"}}",
+    ),
+    (
+        "knip.json",
+        &["deadcode"],
+        ("[", "]"),
+        "{\"entry\":[\"a.js!\"],\"project\":[\"**/*.ts\"],\"ignoreDependencies\":[\"b\"],\"workspaces\":{\"b/*\":{\"entry\":\"a.ts\"}}}",
+    ),
+];
+
+const CODE: &[(&str, &str)] = &[
+    ("a.js", "var a = require('b')\n"),
+    ("a.ts", "export const a: number = 1\n"),
+    ("a.py", "import os\nx = {'a': 1}\n"),
+    ("a.cpp", "int main(){return 0;}\n"),
+    ("a.rb", "x = { 'a' => 1 }\n"),
+    ("a.swift", "let a=1\n"),
+    ("a.dart", "void main(){}\n"),
+];
+
+fn broken_settings((name, command, _, _): &Settings, text: &str) -> Result<(), TestCaseError> {
+    let fail = |error: std::io::Error| TestCaseError::fail(error.to_string());
+    let directory = tempfile::tempdir().map_err(fail)?;
+    std::fs::create_dir_all(directory.path().join(".git")).map_err(fail)?;
+    for (path, code) in CODE.iter().chain([&(*name, text)]) {
+        std::fs::write(directory.path().join(path), code).map_err(fail)?;
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(*command)
+        .current_dir(directory.path())
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .map_err(fail)?;
+    let printed = String::from_utf8_lossy(&output.stderr);
+    let ended = matches!(output.status.code(), Some(0..=2)) && !printed.contains("panicked at");
+    prop_assert!(ended, "{name} ended the run\n{text:?}\n{printed}");
+    let after = std::fs::read(directory.path().join(name)).map_err(fail)?;
+    prop_assert_eq!(after, text.as_bytes());
+    Ok(())
+}
+
+#[test]
+fn settings() {
+    let defaults = Config::default();
+    let config = Config {
+        cases: std::env::var_os("PROPTEST_CASES").map_or(32, |_| defaults.cases),
+        rng_seed: match defaults.rng_seed {
+            RngSeed::Random => RngSeed::Fixed(1),
+            fixed @ RngSeed::Fixed(_) => fixed,
+        },
+        failure_persistence: None,
+        ..defaults
+    };
+    TestRunner::new(config)
+        .run(&(any::<Index>(), case()), |(which, case)| {
+            let settings = which.get(SETTINGS);
+            let language = Language {
+                name: "settings",
+                extension: "yaml",
+                comment: (" # ", "\n"),
+                nest: settings.2,
+            };
+            broken_settings(settings, &language.build(&case, &[settings.3]))
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
 }
