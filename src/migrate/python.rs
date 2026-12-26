@@ -832,6 +832,12 @@ fn flake8(
         if has_complexity {
             defaults.push("C90");
         }
+        if settings.contains_key("docstring-convention") {
+            defaults.push("D");
+        }
+        if QUOTES.iter().any(|key| settings.contains_key(*key)) {
+            defaults.push("Q");
+        }
         let kept = codes(
             &mut source,
             "default select",

@@ -455,6 +455,23 @@ fn complexity_stays_off_when_flake8_does_not_measure_it() {
 }
 
 #[test]
+fn settings_of_flake8_plugins_turn_on_the_rules_that_read_them() {
+    let repo = Repo::new(&[
+        (
+            ".flake8",
+            "[flake8]\nmax-line-length = 88\ndocstring-convention = google\ninline-quotes = single\n",
+        ),
+        ("app.py", "NAME = \"shop\"\n"),
+    ]);
+    drop(repo.rasp(&["config", "migrate"]));
+    let (code, out) = repo.rasp_with(&["lint", "app.py"], None);
+    assert_eq!(code, 1, "{out}");
+    for rule in ["D100", "Q000"] {
+        assert!(out.contains(rule), "{rule} is missing:\n{out}");
+    }
+}
+
+#[test]
 fn the_flake8_table_of_pyproject_toml_is_read() {
     let repo = Repo::new(&[(
         "pyproject.toml",
