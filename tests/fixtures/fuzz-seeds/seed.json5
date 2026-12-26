@@ -1,0 +1,12 @@
+// The store
+{
+  name: 'it\'s',
+  "version": "1.0.0", // the version
+  numbers: [1, .5, 2., +3, -4e2, 0xFF, Infinity, NaN,],
+  /* nothing */
+  nested: { 'a b': null, $c: [true, false, { }], text: "one \
+two" },
+  long: ["a longer text in a list", "another longer text in a list", "the last text"],
+
+  empty: [],
+}

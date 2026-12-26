@@ -1,0 +1,52 @@
+// The store
+syntax = "proto3";
+
+package store.v1;
+
+import public "google/protobuf/timestamp.proto";
+import "google/protobuf/descriptor.proto";
+
+option go_package = "example.com/store/v1;storev1";
+
+extend google.protobuf.FieldOptions {
+  string note = 50001;
+}
+
+// Keeps values.
+message Store {
+  reserved 2, 9 to 11, 40 to max;
+  reserved "old", "older";
+
+  string name = 1 [(note) = "a", deprecated = true]; // the name
+  repeated int64 sizes = 3 [packed = false];
+  map<string, Value> values = 4;
+  oneof kind {
+    bool plain = 5;
+    Value value = 6 [json_name = "theValue"];
+  }
+  optional google.protobuf.Timestamp time = 7;
+
+  message Value {
+    option (settings) = { name: "a" list: [1, 2] inner { on: true } };
+    double number = 1 [default = -1.5e3];
+  }
+
+  enum Kind {
+    option allow_alias = true;
+    KIND_UNSPECIFIED = 0;
+    KIND_PLAIN = 1; /* plain */
+    KIND_SIMPLE = 1;
+  }
+}
+
+service Stores {
+  rpc Get(GetRequest) returns (stream Store) {
+    option (google.api.http) = {
+      get: "/v1/{name=stores/*}"
+      additional_bindings { post: "/v1/stores" body: "*" }
+    };
+  }
+  rpc List(stream .store.v1.GetRequest) returns (Store);
+}
+
+message GetRequest { string name = 1; }
