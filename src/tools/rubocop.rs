@@ -17,6 +17,7 @@ use crate::diagnostic::Severity;
 use crate::fmt::discover::ConfigError;
 use crate::style::plural;
 
+pub(super) mod code;
 mod partial;
 
 fn rubocop() -> Option<&'static PathBuf> {
@@ -66,6 +67,14 @@ pub(crate) fn format_identity(key: &mut Key, root: &Path, files: &[PathBuf]) -> 
         .filter_map(|file| nearest(file, &mut known, |dir| holds(dir, &VERSIONS)))
         .filter(|dir| dir.starts_with(root));
     let folders: BTreeSet<&Path> = folders.filter(|dir| *dir != root).collect();
+    if crate::project_code::is_refused()
+        && folders
+            .iter()
+            .chain([&root])
+            .any(|dir| loads_more(&options(dir)))
+    {
+        return None;
+    }
     let gems = |dir: &Path| {
         let mut command = Command::new(rubocop);
         _ = command.arg("--require").arg(&script).arg("--version");
@@ -128,7 +137,9 @@ fn run(
 
 fn options(dir: &Path) -> String {
     let set = std::env::var("RUBOCOP_OPTS").unwrap_or_default();
-    let written = std::fs::read_to_string(dir.join(".rubocop")).unwrap_or_default();
+    let file = Some(dir.join(".rubocop")).filter(|file| file.is_file());
+    let written = file.and_then(|file| std::fs::read_to_string(file).ok());
+    let written = written.unwrap_or_default();
     format!("{set}\n{written}")
 }
 

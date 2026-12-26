@@ -99,6 +99,7 @@ impl Project {
         _ = command
             .args(args)
             .current_dir(&self.root)
+            .env("RASP_RUNNING", "a task\n")
             .env("RASP_NO_CACHE", "1")
             .env("NO_COLOR", "1")
             .env("RAYON_NUM_THREADS", "1")
@@ -113,6 +114,7 @@ impl Project {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(args)
             .current_dir(&self.root)
+            .env("RASP_RUNNING", "a task\n")
             .env("RASP_RUBOCOP", &self.rubocop)
             .env("NO_COLOR", "1")
             .env("RAYON_NUM_THREADS", "1")
@@ -638,6 +640,7 @@ fn a_file_from_standard_input_is_formatted_without_a_missing_plugin() {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .args(["fmt", "--stdin-filepath", "a.rb"])
             .current_dir(&project.root)
+            .env("RASP_RUNNING", "a task\n")
             .env("RASP_RUBOCOP", &project.rubocop)
             .env("HOME", home.path())
             .env("USERPROFILE", home.path())

@@ -184,7 +184,10 @@ fn fmt_runs_no_script_that_computes_the_options_of_prettier() {
         (".prettierrc.ts", ""),
         ("node_modules/shared/index.js", "\"shared\""),
     ] {
-        let config = project.write(config, &computed.replace("module.exports =", "export default"));
+        let config = project.write(
+            config,
+            &computed.replace("module.exports =", "export default"),
+        );
         if !package.is_empty() {
             drop(project.write(".prettierrc.json", package));
         }
@@ -201,4 +204,67 @@ fn fmt_runs_no_script_that_computes_the_options_of_prettier() {
         }
         fs::remove_file(config).unwrap();
     }
+}
+
+#[test]
+fn fmt_starts_no_rubocop_that_would_run_code_of_the_project() {
+    let project = Project::new(&[("lib/a.rb", "x  =  1\n"), ("lib/cop.rb", "")]);
+    let bin = project.outside.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let rubocop = bin.join("rubocop");
+    let script = format!(
+        "#!/bin/sh\necho rubocop >> '{}'\nexit 2\n",
+        project.mark().display()
+    );
+    fs::write(&rubocop, script).unwrap();
+    fs::set_permissions(&rubocop, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(
+        [bin]
+            .into_iter()
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let fmt = |args: &[&str]| project.command(args).env("PATH", &path).output().unwrap();
+
+    for (config, text) in [
+        (".rubocop.yml", "require: ./lib/cop.rb\n"),
+        (".rubocop.yml", "\"re\\x71uire\": ./lib/cop.rb\n"),
+        (
+            ".rubocop.yml",
+            "plugins:\n  - mine:\n      require_path: ./lib/cop\n",
+        ),
+        (
+            ".rubocop.yml",
+            "plugins: rubocop-acme\nAllCops:\n  Exclude: <%= `touch x` %>\n",
+        ),
+        ("lib/.rubocop.yml", "require: ../lib/cop.rb\n"),
+        (
+            ".rubocop",
+            "--require ./lib/cop.rb --only-recognized-file-types\n",
+        ),
+    ] {
+        let config = project.write(config, text);
+        for args in [
+            &["fmt", "--check"][..],
+            &["fmt"],
+            &["fmt", "lib/a.rb"],
+            &["fmt", "lib"],
+        ] {
+            let output = fmt(args);
+            project.assert_nothing_ran(&format!("{text}{args:?}"), &output);
+        }
+        fs::remove_file(config).unwrap();
+        drop(project.write("lib/a.rb", "x  =  1\n"));
+    }
+
+    let config = project.write(".rubocop.yml", "require: ./lib/cop.rb\n");
+    let refused = said(&fmt(&["fmt", "--check"]));
+    assert!(refused.contains("./lib/cop.rb"), "{refused}");
+    assert!(refused.contains("which `rasp fmt` never does"), "{refused}");
+    fs::write(config, "plugins: rubocop-acme\n").unwrap();
+    drop(fmt(&["fmt", "--check"]));
+    assert!(
+        project.mark().exists(),
+        "a plugin that is an installed gem still goes to RuboCop"
+    );
 }
