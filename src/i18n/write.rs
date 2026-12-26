@@ -109,7 +109,7 @@ pub(crate) fn apply(
     let updated = match kind {
         Kind::Json | Kind::Arb => json(&existing, kind, locale, separator, additions, source)?,
         Kind::Yaml => yaml(&existing, locale, separator, additions, source)?,
-        Kind::Po => po(&existing, locale, additions),
+        Kind::Po => po(&existing, locale, additions, source),
         Kind::Android => android(&existing, additions),
         Kind::Strings => strings(&existing, additions)?,
         Kind::Xcstrings => xcstrings(&existing, locale, additions)?,
@@ -316,7 +316,13 @@ fn po_string(keyword: &str, value: &str) -> String {
     format!("{keyword} \"{}\"\n", po_escape(value))
 }
 
-fn po(existing: &str, locale: &str, additions: &[(String, Message)]) -> String {
+fn po(
+    existing: &str,
+    locale: &str,
+    additions: &[(String, Message)],
+    source: Option<&str>,
+) -> String {
+    let units = source.map_or_default(formats::po_blocks);
     let mut pending: BTreeMap<&str, &Message> =
         additions.iter().map(|(k, m)| (k.as_str(), m)).collect();
     let mut out = String::new();
@@ -383,9 +389,17 @@ fn po(existing: &str, locale: &str, additions: &[(String, Message)]) -> String {
             }
             out.push('\n');
         }
-        let (context, id) = key
-            .split_once("::")
-            .map_or((None, key), |(c, i)| (Some(c), i));
+        let unit = units
+            .iter()
+            .find(|unit| unit.id.is_some() && unit.key() == key);
+        let (context, id) = unit.map_or_else(
+            || {
+                key.split_once("::")
+                    .map_or((None, key), |(c, i)| (Some(c), i))
+            },
+            |unit| (unit.context.as_deref(), unit.id.as_deref().unwrap_or(key)),
+        );
+        let plural_id = unit.and_then(|unit| unit.plural_id.as_deref());
         if let Some(context) = context {
             out.push_str(&po_string("msgctxt", context));
         }
@@ -393,7 +407,9 @@ fn po(existing: &str, locale: &str, additions: &[(String, Message)]) -> String {
         if let Message::Plural(forms) = message {
             out.push_str(&po_string(
                 "msgid_plural",
-                forms.get("other").map_or(id, String::as_str),
+                plural_id
+                    .or_else(|| forms.get("other").map(String::as_str))
+                    .unwrap_or(id),
             ));
         }
         out.push_str(&po_msgstr(message));

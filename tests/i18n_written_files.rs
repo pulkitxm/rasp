@@ -101,3 +101,25 @@ fn a_new_yaml_catalog_has_the_root_of_the_source() {
     let found = written(&files, reply, "config/locales/de.yml");
     assert_eq!(found, "de:\n  hello: Hallo\n");
 }
+
+#[test]
+fn a_new_po_entry_has_the_ids_of_the_source() {
+    let en = "msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\nmsgid \"std::sort is fast\"\nmsgstr \"\"\n\nmsgctxt \"menu\"\nmsgid \"One file\"\nmsgid_plural \"%d files\"\nmsgstr[0] \"\"\nmsgstr[1] \"\"\n";
+    let de = "msgid \"\"\nmsgstr \"\"\n\"Language: de\\n\"\n\"Plural-Forms: nplurals=2; plural=(n != 1);\\n\"\n";
+    let reply = "{\"de\": {\"std::sort is fast\": \"std::sort ist schnell\", \"menu::One file\": {\"one\": \"Eine Datei\", \"other\": \"%d Dateien\"}}}";
+    let found = written(
+        &[("locale/app.pot", en), ("locale/de.po", de)],
+        reply,
+        "locale/de.po",
+    );
+    assert!(
+        found.contains("\nmsgid \"std::sort is fast\"\nmsgstr \"std::sort ist schnell\"\n"),
+        "{found}"
+    );
+    assert!(
+        found.contains(
+            "msgctxt \"menu\"\nmsgid \"One file\"\nmsgid_plural \"%d files\"\nmsgstr[0] \"Eine Datei\"\nmsgstr[1] \"%d Dateien\"\n"
+        ),
+        "{found}"
+    );
+}
