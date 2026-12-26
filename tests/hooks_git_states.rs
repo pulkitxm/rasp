@@ -390,6 +390,30 @@ fn a_file_with_the_name_of_an_argument_is_passed_as_it_is() {
     assert_eq!(seen, "text\n");
 }
 
+#[test]
+fn a_migration_can_delete_the_old_hooks_in_a_second_run_as_it_says() {
+    let room = tempfile::tempdir().unwrap();
+    let dir = room.path().to_path_buf();
+    start(&dir, &[]);
+    let project = Project { room, dir };
+    project.put(".husky/pre-commit", "echo hi\n");
+    project.put("lefthook.yml", "# pre-commit:\n#   parallel: true\n");
+    let migrate = |more: &[&str]| {
+        let args = [&["hooks", "migrate"], more].concat();
+        run(project.path(), RASP, &args)
+    };
+    let said = passes(&migrate(&[]));
+    assert!(said.contains("rerun with --remove-sources"), "{said}");
+    let written = project.get("rasp.toml");
+    let said = passes(&migrate(&["--remove-sources"]));
+    assert_eq!(project.get("rasp.toml"), written, "{said}");
+    assert!(!project.dir.join(".husky").exists(), "{said}");
+    project.put(".husky/pre-commit", "echo other\n");
+    let out = migrate(&["--remove-sources"]);
+    assert!(told(&out).contains("already has [hooks]"), "{out:?}");
+    assert!(project.dir.join(".husky/pre-commit").exists());
+}
+
 const MANY: usize = 1500;
 
 fn many(parallel: bool, command: &str) -> Project {
