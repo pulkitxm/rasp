@@ -696,8 +696,11 @@ impl Tree {
 
     pub(crate) fn homes(&self) -> Vec<Arc<Home>> {
         let homes = self.homes.lock();
-        let homes = homes.unwrap_or_else(std::sync::PoisonError::into_inner);
-        homes.values().cloned().collect()
+        homes
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
     }
 
     fn inside(&self, dir: &Path) -> bool {

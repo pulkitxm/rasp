@@ -1778,6 +1778,14 @@ fn installed_above<'a>(folder: &'a Path, is_start: impl Fn(&'a Path) -> bool) ->
         .map(Path::to_path_buf)
 }
 
+fn remember_home(setup: &Setup, path: &Path) {
+    if config::is_file_name(path)
+        && let Some(dir) = path.parent()
+    {
+        drop(setup.tree.home(dir));
+    }
+}
+
 fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
     if setup.stdin {
         return Ok(Scan {
@@ -1824,9 +1832,7 @@ fn scan(setup: &Setup, scripts: bool) -> Result<Scan> {
             || folders.hold_a_config_above(&path)
             || walks && is_link;
         let parent = path.parent().unwrap_or_else(|| Path::new(""));
-        if config::is_file_name(&path) {
-            drop(setup.tree.home(parent));
-        }
+        remember_home(setup, &path);
         if parent.as_os_str() != last_parent.as_os_str() {
             parent.clone_into(&mut last_parent);
             install = installed_above(parent, |dir| starts.contains(dir));

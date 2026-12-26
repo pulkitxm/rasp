@@ -227,6 +227,12 @@ const junit = `<?xml version="1.0" encoding="UTF-8"?>
     because rasp cannot know what it reads. Add <code>inputs</code>, or{" "}
     <code>cache = true</code> to hash every file in the task's directory.
   </p>
+  <p>
+    With <code>against</code> under <code>[lint.protobuf]</code>, a{" "}
+    <code>lint</code> step also depends on the commit or the folder that this
+    names, so it runs again when a branch moves. A <code>run</code> command does
+    not know that commit.
+  </p>
 
   <h2>Connect tasks into a pipeline</h2>
   <p>

@@ -1143,6 +1143,20 @@ impl<'a> Lintable<'a> {
 }
 
 impl Collected {
+    fn compare(
+        &mut self,
+        plans: &Plans<'_>,
+        files: &[PathBuf],
+        options: LintOptions<'_>,
+    ) -> Result<()> {
+        if let Some(chosen) = options.compared {
+            for linted in proto_breaking::lint(plans, files, chosen)? {
+                self.take(plans.root, Linter::Buf, linted);
+            }
+        }
+        Ok(())
+    }
+
     fn take(&mut self, root: &Path, linter: Linter, linted: lint_cache::Linted) {
         self.found.extend(linted.found);
         self.skipped.extend(linted.skipped);
@@ -1988,6 +2002,30 @@ fn lenient_ruby(root: &Path, tree: &Tree, files: &[PathBuf]) -> Result<BTreeSet<
     Ok(lenient)
 }
 
+fn drop_fixes_of_rules_that_are_off(found: &mut [Found], is_on: impl Fn(&Found) -> bool) {
+    for item in found {
+        if !item.fixes.is_empty() && !is_on(item) {
+            item.fixes.clear();
+        }
+    }
+}
+
+fn remove_unused_locals(
+    root: &Path,
+    wanted: &Shares,
+    is_on: impl Fn(&Found) -> bool + Copy,
+    outcome: &mut Outcome,
+    unfixed: &mut Vec<EngineFailure>,
+) {
+    for (_, (home, files)) in wanted.iter().filter(|((of, _), _)| *of == Linter::Tflint) {
+        let options = &home.config.lint.terraform;
+        add_fixed(
+            outcome,
+            terraform::fix(root, files, options, is_on, unfixed),
+        );
+    }
+}
+
 pub(crate) fn lint(
     root: &Path,
     tree: &Tree,
@@ -2025,11 +2063,7 @@ pub(crate) fn lint(
     if fix {
         (outcome.files_fixed, warnings) =
             run_fixers(root, &wanted, options.online, &lenient_ruby, &mut unfixed);
-        for (_, (home, files)) in wanted.iter().filter(|((of, _), _)| *of == Linter::Tflint) {
-            let options = &home.config.lint.terraform;
-            let fixed = terraform::fix(root, files, options, is_on, &mut unfixed);
-            add_fixed(&mut outcome, fixed);
-        }
+        remove_unused_locals(root, &wanted, is_on, &mut outcome, &mut unfixed);
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -2039,15 +2073,7 @@ pub(crate) fn lint(
     let mut collected = collect(root, &lintable, options, jobs);
     keep_found(root, &mut collected.found, fix, &lenient_ruby);
     if fix {
-        for item in collected
-            .found
-            .iter_mut()
-            .filter(|item| !item.fixes.is_empty())
-        {
-            if !is_on(item) {
-                item.fixes.clear();
-            }
-        }
+        drop_fixes_of_rules_that_are_off(&mut collected.found, is_on);
         write_fixes(
             root,
             &mut collected.found,
@@ -2061,11 +2087,7 @@ pub(crate) fn lint(
             keep_found(root, &mut collected.found, fix, &lenient_ruby);
         }
     }
-    if let Some(chosen) = options.compared {
-        for linted in proto_breaking::lint(&plans, files, chosen)? {
-            collected.take(root, Linter::Buf, linted);
-        }
-    }
+    collected.compare(&plans, files, options)?;
     let Collected {
         mut found,
         mut failures,

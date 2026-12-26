@@ -14,6 +14,7 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     project
 }
 
+#[cfg(unix)]
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
         .args(["-c", "user.name=demo", "-c", "user.email=demo@example.com"])
@@ -29,6 +30,7 @@ fn git(root: &Path, args: &[&str]) {
     assert!(output.status.success(), "git {args:?}: {stderr}");
 }
 
+#[cfg(unix)]
 fn commit(root: &Path) {
     git(root, &["add", "-A"]);
     git(
@@ -44,6 +46,7 @@ fn commit(root: &Path) {
     );
 }
 
+#[cfg(unix)]
 fn committed(files: &[(&str, &str)]) -> tempfile::TempDir {
     let project = project(files);
     git(project.path(), &["init", "-q", "-b", "main"]);

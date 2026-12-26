@@ -36,11 +36,13 @@ impl Chosen {
     }
 }
 
+type Homes = BTreeMap<PathBuf, (Arc<Home>, BTreeSet<PathBuf>)>;
+
 fn homes<'f>(
     tree: &Tree,
     targets: &[PathBuf],
     files: impl IntoIterator<Item = &'f PathBuf>,
-) -> Result<BTreeMap<PathBuf, (Arc<Home>, BTreeSet<PathBuf>)>> {
+) -> Result<Homes> {
     let mut homes = BTreeMap::new();
     let mut add = |home: Arc<Home>, file: Option<&PathBuf>| {
         if home.config.lint.protobuf.against().is_none() {

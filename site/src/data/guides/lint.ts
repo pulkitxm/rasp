@@ -54,7 +54,7 @@ const guide: CommandGuide = {
                 "Terraform",
                 "the rules of tflint 0.66.0, built in",
                 "compiled in",
-                "`tflint/terraform_required_version`",
+                "`tflint/terraform_required_version`, `terraform/unknown-argument`",
               ],
               [
                 "C, C++",
@@ -76,7 +76,7 @@ const guide: CommandGuide = {
               ],
               [
                 "Protocol Buffers",
-                "the rules of buf lint 1.76.0, built in",
+                "the rules of buf lint and buf breaking 1.76.0, built in",
                 "compiled in",
                 "`buf/PACKAGE_DEFINED`",
               ],
@@ -166,7 +166,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. Of ShellCheck's fixes it applies only two, SC2006 and SC2250, because the others can change what a script does. Without a Dart SDK rasp fixes the findings of 60 Dart rules itself. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend, or when sqruff cannot read or parse it, crashes on it or runs past `[limits]`; rasp names the file with the reason and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes. A fix does not touch [the files it must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. It also removes unused local values of Terraform. Of ShellCheck's fixes it applies only two, SC2006 and SC2250, because the others can change what a script does. Without a Dart SDK rasp fixes the findings of 60 Dart rules itself. mago fixes that can change what a program does are only reported. A SQL file is left alone when the fixes would change more of it than their rules intend, or when sqruff cannot read or parse it, crashes on it or runs past `[limits]`; rasp names the file with the reason and ends with exit code 2. SQL fixes that can change the result of a query are only reported, such as those of `sqruff/ST06`, which moves columns, and `sqruff/RF06`, which removes quotes. A fix does not touch [the files it must leave alone](/docs/commands/check/#what-a-fix-leaves-alone).",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {
@@ -286,7 +286,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.protobuf]`",
-              "`skip_plugins = true` accepts that the plugins and policies in `buf.yaml` do not run, and rasp then never starts buf.",
+              '`skip_plugins = true` accepts that the plugins and policies in `buf.yaml` do not run, and rasp then never starts buf. `against = "main"` names a commit, tag or branch of git, or a folder such as `./released`: `rasp lint` then also runs the rules of `buf breaking` and reports each change since then that [breaks others](/docs/languages/).',
             ],
             [
               "`[lint.links]`",
@@ -398,7 +398,7 @@ const guide: CommandGuide = {
     {
       title: "What it replaces",
       blocks: [
-        "`rasp lint` replaces ruff and Flake8 for Python, oxlint and most ESLint setups for JavaScript and TypeScript, and ShellCheck, hadolint, actionlint, sqruff, SwiftLint, ktlint, clang-tidy, Checkstyle, PMD, tflint, buf lint, mago, RuboCop, lychee, `go vet`, `cargo clippy` and `dart analyze` as separate steps.",
+        "`rasp lint` replaces ruff and Flake8 for Python, oxlint and most ESLint setups for JavaScript and TypeScript, and ShellCheck, hadolint, actionlint, sqruff, SwiftLint, ktlint, clang-tidy, Checkstyle, PMD, tflint, buf lint, buf breaking, mago, RuboCop, lychee, `go vet`, `cargo clippy` and `dart analyze` as separate steps.",
         "Parity is exact by construction. ruff 0.17.7 and oxlint 1.98.0 are compiled in with their own command line parsers, and CI compares `rasp lint` with the real ruff and oxlint binaries flag by flag: byte for byte in the formats that keep the tool's own output, and finding by finding, by rule, file, line and column, in rasp's formats. The managed tools are the release binaries themselves, and CI checks that rasp reports the same findings at the same positions as each tool run on its own, on Linux, macOS and Windows.",
       ],
     },
@@ -408,7 +408,7 @@ const guide: CommandGuide = {
         {
           list: [
             "`[rules]` levels apply to the official tools, sqruff and RuboCop's cops only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
-            "`--fix` applies every fix a tool offers and rasp's own fixes of Dart files, including fixes for rules you set to `off` in `[rules]`. A Dart rule that is off in `analysis_options.yaml` changes nothing. A tool that is turned off as a whole does not run at all.",
+            "`--fix` applies every fix a tool offers and rasp's own fixes of Dart files, including fixes for rules you set to `off` in `[rules]`. Only the removal of unused local values of Terraform stops when its rule is off. A Dart rule that is off in `analysis_options.yaml` changes nothing. A tool that is turned off as a whole does not run at all.",
             'If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: shellcheck failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, the full set of Dart rules the Dart SDK, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, the run is incomplete and exits `2`: `✗ incomplete: Java is not installed`, with `Java is not installed, so ktlint did not lint 3 files; install a JDK or set JAVA_HOME or RASP_JAVA` on stderr. To go without a linter, turn it off, for everything or per folder, for example `ktlint = "off"` under `[rules]` or in `[[overrides]]`: `checkstyle` or `pmd`, `ktlint`, `dart`, `rubocop`, `govet`, `clippy`, `links` for lychee, or the name of any other tool. Alone, `clippy` also stands for `rustc` and `cargo`, and `govet` for `gomod`; once a level asks for one of them or for one of their rules, the tool runs and only what is set to `off` by name is left out. A script that ShellCheck is off for is still read when another script sources it, and no finding in it is reported. A tool that is off for some files keeps its own levels for the others. `shellcheck`, or `"actionlint/shellcheck"` alone, also keeps rasp from calling ShellCheck on the scripts of a workflow. rasp then counts its files as left out on purpose. A level other than `off` for one rule of the tool, such as `"ktlint/standard/indent" = "warn"`, asks for the tool again. rasp says nothing about a tool that no file needs.',
             "`go vet` runs per module and a package that does not compile is a `govet/compile` finding at its position, next to the findings of the other packages. So is an import that no download can bring. A package that go cannot load, for example because files for `go:embed` are not built yet, does not stop the others: its files are counted as skipped with the reason. A `go.mod` without packages has nothing to vet. Go files outside a module, files that go leaves out of the build, for example by their build constraints, and the files of a package that go cannot load get the checks of go vet that need no types. They are counted as skipped as well, because the other checks did not run. When only the tests of a package do not parse or cannot be loaded, the rest of the package still gets all of `go vet`. An error in a package outside the folder that rasp lints counts only when a linted file needs that package. When `go mod tidy`, which ignores `go.work`, cannot find another module of the workspace, rasp does not judge whether that module is tidy. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
             "When Checkstyle or PMD crashes or does not finish on one Java file, rasp names that file, reports what they find in all others and exits `2`. A batch that runs out of time is linted again one file at a time. When a run over several files fails and a plain class fails too, rasp reports that once instead of trying every file.",
