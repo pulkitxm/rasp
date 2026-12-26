@@ -70,11 +70,13 @@ fn lint_names_the_threads_it_could_not_start() {
 
 #[test]
 fn a_folder_is_formatted_without_other_threads() {
-    for is_git in [false, true] {
-        let (_dir, root) = project(is_git);
-        let output = without_threads(&root, &["fmt", "."]);
-        assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
-        assert_files(&root, &FILES.map(|(rel, ..)| rel));
+    for args in [&["fmt", "."][..], &["fmt", ".", "sub"]] {
+        for is_git in [false, true] {
+            let (_dir, root) = project(is_git);
+            let output = without_threads(&root, args);
+            assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+            assert_files(&root, &FILES.map(|(rel, ..)| rel));
+        }
     }
 }
 
@@ -89,16 +91,11 @@ fn a_named_file_is_formatted_when_no_thread_can_read_the_lists_of_the_project() 
 }
 
 #[test]
-fn a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it() {
+fn a_named_python_file_is_formatted_when_no_thread_can_look_for_it() {
     let (_dir, root) = project(true);
     let output = without_threads(&root, &["fmt", "main.py"]);
-    let text = printed(&output);
-    assert_eq!(output.status.code(), Some(2), "{text}");
-    assert!(
-        text.contains("cannot start the threads that look for files"),
-        "{text}"
-    );
-    assert_files(&root, &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+    assert_files(&root, &["main.py"]);
 }
 
 #[test]
