@@ -40,7 +40,7 @@ impl Blocks {
         &self,
         _: &Path,
         _: &str,
-        _: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
+        _: impl FnOnce(&str, &dyn Fn(&str) -> bool) -> Vec<Range<usize>>,
     ) -> Result<Option<String>> {
         Ok(None)
     }

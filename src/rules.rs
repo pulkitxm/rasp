@@ -146,6 +146,20 @@ pub(crate) struct Meta {
     pub(crate) fixable: bool,
 }
 
+impl Meta {
+    pub(crate) fn suppression(&self) -> String {
+        if matches!(self.id, "max-file-size" | "lockfile-conflict") {
+            "A comment cannot suppress this rule. Turn it off for some paths with [[overrides]]."
+                .to_owned()
+        } else {
+            format!(
+                "Suppress one line with a `rasp-ignore {}` comment.",
+                self.id
+            )
+        }
+    }
+}
+
 pub(crate) const CATALOG: &[Meta] = &[
     Meta {
         id: "no-em-dash",

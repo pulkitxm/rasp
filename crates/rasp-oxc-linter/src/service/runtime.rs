@@ -43,6 +43,12 @@ pub fn on_unread_file(hook: fn(&Path, &str)) {
     _ = ON_UNREAD_FILE.set(hook);
 }
 
+pub fn tell_of_unread_file(path: &Path, reason: &str) {
+    if let Some(hook) = ON_UNREAD_FILE.get() {
+        hook(path, reason);
+    }
+}
+
 type ModulesByPath =
     papaya::HashMap<Arc<OsStr>, SmallVec<[Arc<ModuleRecord>; 1]>, BuildHasherDefault<FxHasher>>;
 
@@ -689,9 +695,7 @@ impl Runtime {
 
     /// Create the diagnostic for a file which cannot be opened, with `reason` for the failure.
     fn open_file_error(path: &Path, reason: impl Display) -> Error {
-        if let Some(hook) = ON_UNREAD_FILE.get() {
-            hook(path, &reason.to_string());
-        }
+        tell_of_unread_file(path, &reason.to_string());
         OxcDiagnostic::error(format!(
             "Failed to open file {} with error \"{reason}\"",
             path.display()

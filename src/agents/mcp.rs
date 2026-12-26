@@ -735,8 +735,9 @@ fn resource_templates() -> Value {
 
 pub(crate) fn rule_text(meta: &Meta) -> String {
     format!(
-        "# {id}\n\n{summary}\n\nrecommended preset: {recommended}\nstrict preset: {strict}\nautofix: {fix}\n\nConfigure in rasp.toml:\n\n```toml\n[rules]\n{id} = \"error\"\n```\n\nSuppress one line with a `rasp-ignore {id}` comment.\n",
+        "# {id}\n\n{summary}\n\nrecommended preset: {recommended}\nstrict preset: {strict}\nautofix: {fix}\n\nConfigure in rasp.toml:\n\n```toml\n[rules]\n{id} = \"error\"\n```\n\n{suppression}\n",
         id = meta.id,
+        suppression = meta.suppression(),
         summary = meta.summary,
         recommended = meta.recommended.label(),
         strict = meta.strict.label(),

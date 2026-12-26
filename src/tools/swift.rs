@@ -138,7 +138,7 @@ fn for_each<T: Send>(
             }
         };
         note_problems(&folder.configuration);
-        let text = match std::fs::read(file).map(String::from_utf8) {
+        let text = match rasp_write::read(file).map(String::from_utf8) {
             Ok(Ok(text)) => text,
             Ok(Err(_)) => return Ok(failed_file(relative, "it is not valid UTF-8".to_owned())),
             Err(error) => return Ok(failed_file(relative, error.to_string())),

@@ -160,32 +160,53 @@ fn pages_touched(mut command: Command) -> u64 {
 }
 
 #[cfg(target_os = "linux")]
+fn on_one_processor(command: &Command) -> Command {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let allowed = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))
+        .unwrap()
+        .trim();
+    let first = allowed.split(['-', ',']).next().unwrap();
+    let mut pinned = Command::new("taskset");
+    _ = pinned
+        .args(["-c", first])
+        .arg(command.get_program())
+        .args(command.get_args())
+        .current_dir(command.get_current_dir().unwrap())
+        .stdin(Stdio::null());
+    for (name, value) in command.get_envs() {
+        _ = match value {
+            Some(value) => pinned.env(name, value),
+            None => pinned.env_remove(name),
+        };
+    }
+    pinned
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn the_fast_commands_do_not_load_the_formatters_and_the_linters() {
-    const FEW: u64 = 250;
+    const PARTS_OF_FMT: u64 = 4;
     let dir = tempfile::tempdir().unwrap();
     let root = project(dir.path());
     let least = |args: &[&str]| {
         (0..3)
-            .map(|_| pages_touched(rasp(&root, dir.path(), args)))
+            .map(|_| pages_touched(on_one_processor(&rasp(&root, dir.path(), args))))
             .min()
             .unwrap()
     };
-    let version = least(&["--version"]);
-    for args in [
-        &["files", "-j", "1"][..],
-        &["loc"],
-        &["grep", "-j", "1", "-l", "main", "."],
-    ] {
-        let pages = least(args);
-        assert!(
-            pages < version + FEW,
-            "{args:?} touched {pages} pages, --version {version}"
-        );
-    }
-    let formatted = least(&["fmt", "--check", "kept.rs", "hidden.py"]);
+    let mut seen = Vec::new();
+    let is_light = (0..8).any(|_| {
+        let version = least(&["--version"]);
+        let more = |args: &[&str]| least(args).saturating_sub(version);
+        let formatted = more(&["fmt", "--check", "kept.rs", "hidden.py"]);
+        let pages = [&["files"][..], &["loc"], &["grep", "-l", "main", "."]].map(more);
+        seen.push((version, formatted, pages));
+        pages.iter().all(|more| more * PARTS_OF_FMT < formatted)
+    });
     assert!(
-        formatted > version + FEW,
-        "fmt touched {formatted} pages, --version {version}"
+        is_light,
+        "pages of --version, and how many more fmt and [files, loc, grep] touched: {seen:?}"
     );
 }

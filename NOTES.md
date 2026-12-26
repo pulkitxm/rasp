@@ -45,3 +45,7 @@ Main brought `rasp ci`, files whose content or layout is kept, its own linear le
 - **Names that are not UTF-8.** This branch checks such files where the tool can take them, so main no longer refuses them all. The others are named, and the exit code is now 2 as on main.
 - **Results of linters in the cache.** The key of a file holds what main put in it and the hash of its sqruff settings.
 - **`rasp deadcode`.** A script or a Python file that is nested too deep still stops the analysis before anything is removed. For a script in a `.vue`, `.svelte`, `.astro` or `.mdx` file the lower limit of main comes first: rasp names the file, goes on, and removes nothing.
+
+## The sixth merge
+
+Main brought its work on `rasp watch`, on process numbers and on runs with few open files. Six files conflicted. Three only name what each side exports, and three are pages of the site. The pages name the results that this branch keeps, for SQL findings and Go and SQL formatting, next to those that main added, for clang-tidy, C, C++, PHP and Swift.

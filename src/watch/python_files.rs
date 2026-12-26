@@ -70,6 +70,7 @@ impl PythonFiles {
             .created
             .iter()
             .chain(&delta.removed)
+            .chain(&delta.unseen)
             .any(|path| python::is_python(path));
         if !configured && !moved {
             return;

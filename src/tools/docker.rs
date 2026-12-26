@@ -86,7 +86,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut checked: Vec<(String, Analysis)> = Vec::new();
     for file in files {
         let path = crate::engine::relative(root, file);
-        match std::fs::read(file) {
+        match rasp_write::read(file) {
             Ok(source) => {
                 checked.push((path, analyse(&String::from_utf8_lossy(&source), &config)));
             }
