@@ -3736,7 +3736,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
                 let typed = reexport.typed || is_type_export(&graph.nodes, index, exported, 0);
                 let here = node.module.local.get(exported);
-                let in_file = ws.scope.ignore_exports_used_in_file.unwrap_or(false);
+                let counts = ws.scope.ignore_exports_used_in_file.as_ref();
+                let in_file =
+                    counts.is_some_and(|counts| counts.counts(ExportKind::Unknown.label()));
                 if here.is_some_and(|u| u.typed || (in_file || typed) && u.whole) {
                     continue;
                 }
