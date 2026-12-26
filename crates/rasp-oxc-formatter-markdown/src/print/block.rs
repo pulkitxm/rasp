@@ -20,15 +20,16 @@ use oxc_markdown_parser::{
 };
 
 use crate::{
-    attribute_lines::ends_in_attribute_line,
+    attribute_lines::{ends_in_attribute_line, is_attribute_list},
     context::{Container, DirectiveAround, MarkdownFormatContext},
+    math_labels::math_label,
     options::ProseWrap,
 };
 
 use super::{
     MarkdownFormatter, blockquote, code, column_of, ends_in_closing_hashes, format_with, inline,
-    join_pieces, line_shape, link, list, python_block, table, with_depth, write_indented_lines,
-    write_lines, write_verbatim,
+    join_pieces, line_shape, link, list, python_block, table, tag_data::tag_data_end, with_depth,
+    write_indented_lines, write_lines, write_verbatim,
 };
 
 /// What contains the blocks being written; the gap policy depends on it.
@@ -213,6 +214,7 @@ fn next_is_below_liquid(
         Block::Heading(_) => false,
         block @ Block::Liquid(_) if !below => {
             line_indent(block, f) == Some("")
+                && !is_attribute_list(f.context().slice(block.span()).trim_end())
                 && siblings.get(index + 1).is_some_and(|next| {
                     f.context().has_blank_between(block.span().end, next.span().start)
                 })
@@ -443,7 +445,9 @@ impl Kept {
 pub fn kept(blocks: &[Block<'_>], index: usize, f: &MarkdownFormatter<'_, '_>) -> Option<Kept> {
     let source = f.context().source_text().as_str();
     definition_list(blocks, index, source).map(Kept::Definition).or_else(|| {
-        let end = directive_end(blocks, index, f).or_else(|| yaml_options_end(blocks, index, f))?;
+        let end = directive_end(blocks, index, f)
+            .or_else(|| yaml_options_end(blocks, index, f))
+            .or_else(|| tag_data_end(blocks, index, f.context()))?;
         Some(Kept::Directive { end })
     })
 }
@@ -630,6 +634,7 @@ fn is_open_math(math: &MathBlock<'_>, source: &str) -> bool {
     let fence = text.len() - text.trim_start_matches('$').len();
     let last = text.rsplit_once('\n').map_or("", |(_, line)| line);
     let end = last.trim_start_matches([' ', '\t', '>']);
+    let end = math_label(end).map_or(end, |label| &end[..end.len() - label.len()]);
     end.len() < fence || end.bytes().any(|byte| byte != b'$')
 }
 
@@ -735,6 +740,12 @@ pub fn double_gap(
         matches!((previous, node), (Block::Paragraph(_), Block::HtmlBlock(h)) if h.kind != 7);
     let list_in_python_paragraph = f.options().python_markdown
         && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
+    let text_of_python_footnote = f.options().python_markdown
+        && matches!((previous, node),
+            (Block::FootnoteDefinition(note), Block::Paragraph(_)) if note.children.is_empty());
+    let text_around_python_comment = f.options().python_markdown
+        && matches!((previous, node), (Block::HtmlBlock(h), Block::Paragraph(_)) if h.kind == 2)
+        && !ctx.source_text().slice_range(0, previous.span().end).trim_end().ends_with("-->");
     let rule_below_attributes = matches!(node, Block::ThematicBreak(_))
         && ends_in_attribute_line(ctx.source_text().slice_range(0, previous.span().end));
     let liquid =
@@ -759,6 +770,8 @@ pub fn double_gap(
             && (html_after_html
                 || html_after_paragraph
                 || list_in_python_paragraph
+                || text_of_python_footnote
+                || text_around_python_comment
                 || liquid
                 || directive_in_text
                 || remainder_after_definition())))
@@ -861,10 +874,14 @@ pub fn write_block<'a>(
         Block::CodeBlock(c) => code::write_code_block(c, f),
         Block::HtmlBlock(h) => {
             let is_last_in_root = parent == Parent::Root && index + 1 == siblings.len();
-            let after_list = index > 0 && matches!(siblings[index - 1], Block::List(_));
-            write_html_block(h, is_last_in_root, after_list, f);
+            let max_indent = match (index.checked_sub(1), parent) {
+                (None, Parent::ListItem { .. }) => 0,
+                (Some(previous), _) if matches!(siblings[previous], Block::List(_)) => 1,
+                _ => usize::MAX,
+            };
+            write_html_block(h, is_last_in_root, max_indent, f);
         }
-        Block::Blockquote(q) => blockquote::write_blockquote(q, f),
+        Block::Blockquote(q) => blockquote::write_blockquote(q, siblings, index, f),
         Block::List(l) => list::write_list(l, siblings, index, f),
         Block::Definition(d) => link::write_definition(d, f),
         Block::MathBlock(m) => write_math_block(m, f),
@@ -1137,17 +1154,15 @@ fn write_thematic_break(index: usize, parent: Parent, f: &mut MarkdownFormatter<
 fn write_html_block<'a>(
     html: &'a HtmlBlock<'a>,
     is_last_in_root: bool,
-    after_list: bool,
+    max_indent: usize,
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
     let mut value = join_pieces(&html.lines, f);
     if is_last_in_root {
         value = value.trim_end_matches(['\n', ' ', '\t']);
     }
-    if after_list {
-        let indent = value.len() - value.trim_start_matches(' ').len();
-        value = &value[indent.saturating_sub(1)..];
-    }
+    let indent = value.len() - value.trim_start_matches(' ').len();
+    value = &value[indent.saturating_sub(max_indent)..];
     if is_html_comment(value) {
         write_indented_lines(value, f);
         return;
@@ -1192,7 +1207,14 @@ fn write_math_block<'a>(math: &'a MathBlock<'a>, f: &mut MarkdownFormatter<'_, '
         // (`hard_line_break` would print nothing after it)
         write!(f, exact_line_breaks(1));
     }
-    write!(f, token("$$"));
+    write!(f, [token("$$"), text(closing_label(math, f.context().source_text().as_str()))]);
+}
+
+fn closing_label<'a>(math: &MathBlock<'_>, source: &'a str) -> &'a str {
+    let end = math.span.start as usize + math.span.slice(source).trim_end().len();
+    let start = source[..end].rfind('\n').map_or(0, |at| at + 1);
+    let line = source[start..].lines().next().unwrap_or_default();
+    math_label(line.trim_start_matches([' ', '\t', '>'])).unwrap_or_default()
 }
 
 fn write_open_math<'a>(math: &'a MathBlock<'a>, f: &mut MarkdownFormatter<'_, 'a>) {

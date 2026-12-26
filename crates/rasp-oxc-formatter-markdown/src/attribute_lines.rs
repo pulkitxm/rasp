@@ -4,7 +4,7 @@ use crate::tag_lines::visit;
 
 pub fn attribute_lines(source: &str) -> Vec<usize> {
     let mut found = Vec::new();
-    if !source.contains("{:") {
+    if !source.contains('{') {
         return found;
     }
     let mut offset = 0;
@@ -93,7 +93,49 @@ fn starts_a_list_only_below_a_block(line: &str) -> bool {
             }))
 }
 
-fn is_attribute_line(text: &str) -> bool {
+pub fn is_attribute_line(text: &str) -> bool {
+    is_kramdown_line(text) || is_attribute_list(text)
+}
+
+pub fn is_attribute_list(text: &str) -> bool {
+    let Some(inner) = text.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')) else {
+        return false;
+    };
+    if !inner.starts_with(|c: char| c.is_ascii()) || !inner.ends_with(|c: char| c.is_ascii()) {
+        return false;
+    }
+    let mut rest = inner.trim_matches([' ', '\t']);
+    let mut found = false;
+    while !rest.is_empty() {
+        let Some(end) = attribute_len(rest) else { return false };
+        let next = rest[end..].trim_start_matches([' ', '\t']);
+        if next.len() == rest.len() - end && !next.is_empty() && !next.starts_with(['.', '#']) {
+            return false;
+        }
+        rest = next;
+        found = true;
+    }
+    found
+}
+
+fn attribute_len(text: &str) -> Option<usize> {
+    if text.starts_with(['.', '#']) {
+        return Some(1 + name_len(&text[1..])).filter(|&len| len > 1);
+    }
+    let start = Some(name_len(text)).filter(|&len| len > 0)? + 1;
+    let value = text[start - 1..].strip_prefix('=')?;
+    let len = match value.chars().next()? {
+        quote @ ('"' | '\'') => value[1..].find(quote)? + 2,
+        _ => value.find([' ', '\t']).unwrap_or(value.len()),
+    };
+    (len > 0 && !value[..len].contains(['{', '}'])).then_some(start + len)
+}
+
+fn name_len(text: &str) -> usize {
+    text.find(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | ':')).unwrap_or(text.len())
+}
+
+fn is_kramdown_line(text: &str) -> bool {
     let Some(inner) = text.strip_prefix("{:").and_then(|rest| rest.strip_suffix('}')) else {
         return false;
     };

@@ -89,7 +89,7 @@ fn fence_open(value: &str) -> Option<Fence<'_>> {
     if marker == b'`' && value[start..end].contains('`') {
         return None;
     }
-    let flag = value[start..end].trim_end_matches([' ', '\t']);
+    let flag = &value[start..end];
     Some(Fence { indent, marker, count, flag, end })
 }
 
@@ -116,13 +116,8 @@ fn fenced_code(value: &str) -> Option<Fenced> {
         }
         lines.push(&line[indent.min(open.indent)..]);
     }
-    let flag = decode_escaped(open.flag, true);
-    let (lang, meta) = match flag.find([' ', '\t']) {
-        Some(at) => {
-            (flag[..at].to_string(), flag[at..].trim_start_matches([' ', '\t']).to_string())
-        }
-        None => (flag, String::new()),
-    };
+    let (lang, meta) = open.flag.split_at(open.flag.find([' ', '\t']).unwrap_or(open.flag.len()));
+    let (lang, meta) = (lang.to_string(), meta.trim_start_matches([' ', '\t']).to_string());
     Some(Fenced {
         len: index,
         lang: Some(lang).filter(|lang| !lang.is_empty()),
@@ -268,7 +263,44 @@ fn html_len(value: &str) -> Option<usize> {
         }
         index = next;
     }
+    if close == html::BlockClose::EmptyLine
+        && let Some(end) = before_parted_block(value, start, index)
+    {
+        return Some(end);
+    }
     Some(index)
+}
+
+fn before_parted_block(value: &str, mut index: usize, end: usize) -> Option<usize> {
+    let mut list = None;
+    while index < end {
+        let Some(tag) = markup_line_end(&value[index..]).map(|len| index + len) else {
+            index = line_end(value, index) + 1;
+            continue;
+        };
+        list = None;
+        index = tag + 1;
+        if index >= end {
+            break;
+        }
+        if let Some(code) = fenced_code(&value[index..]) {
+            if index + code.len > end {
+                return Some(tag);
+            }
+            index += code.len + 1;
+        } else if let Some(content) = list_content(&value[index..line_end(value, index)]) {
+            list = Some((tag, content));
+        }
+    }
+    let (tag, content) = list?;
+    let next = end + value[end..].len() - value[end..].trim_start_matches('\n').len();
+    (skip_byte(value, next, b' ') - next >= content).then_some(tag)
+}
+
+fn list_content(line: &str) -> Option<usize> {
+    let (digits, _) = list_start(line)?;
+    let marker = skip_blank(line, 0) + digits.map_or(0, str::len) + 1;
+    Some(skip_blank(line, marker)).filter(|&content| content < line.len())
 }
 
 fn list_start(value: &str) -> Option<(Option<&str>, u8)> {
@@ -472,6 +504,12 @@ fn interrupts_list(line: &str) -> bool {
     atx_heading(line).is_some() || fence_open(line).is_some() || thematic_break(line).is_some()
 }
 
+fn markup_line_end(value: &str) -> Option<usize> {
+    let tag = tag_end(value, skip_blank(value, 0))?;
+    let end = line_end(value, tag);
+    is_blank(&value[tag..end]).then_some(end)
+}
+
 fn interrupts_blockquote(value: &str) -> bool {
     indented_code(value).is_some()
         || fence_open(value).is_some()
@@ -654,7 +692,8 @@ fn list_items(value: &str) -> (Vec<Item<'_>>, usize) {
             index = next + 1;
             continue;
         } else {
-            if previous_empty || interrupts_list(line) {
+            if previous_empty || interrupts_list(line) || markup_line_end(&value[start..]).is_some()
+            {
                 break;
             }
             let Some(item) = items.last_mut() else { break };

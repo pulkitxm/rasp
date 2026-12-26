@@ -249,8 +249,30 @@ fn write_jsx(value: &str, path: &Path<'_>, f: &mut Fmt<'_, '_>) {
         Markup::Checked => Some(MdxCode::CheckedJsx),
         Markup::AsWritten => None,
     };
-    let code = code.filter(|_| !value.contains(JSX_ROOT));
+    let code = code.filter(|_| {
+        !value.contains(JSX_ROOT)
+            && !numbers_items_behind_tabs(value)
+            && !is_directly_below_a_container(path)
+    });
     write_code_or_raw(value, &format!("<{JSX_ROOT}>{value}</{JSX_ROOT}>"), code, path, f);
+}
+
+fn is_directly_below_a_container(path: &Path<'_>) -> bool {
+    path.previous().zip(path.parent).is_some_and(|(previous, parent)| {
+        (previous.is_list() || previous.kind == Kind::Blockquote)
+            && !blank_between(path, previous, parent.node)
+    })
+}
+
+fn numbers_items_behind_tabs(value: &str) -> bool {
+    value.contains('\t')
+        && value.lines().any(|line| {
+            let item = line.trim_start_matches([' ', '\t']);
+            let behind = item.trim_start_matches(|c: char| c.is_ascii_digit());
+            line[..line.len() - item.len()].contains('\t')
+                && behind.len() < item.len()
+                && behind.starts_with(". ")
+        })
 }
 
 fn write_code_or_raw(
@@ -465,7 +487,7 @@ fn write_code<'a>(path: &Path<'_>, f: &mut Fmt<'_, 'a>) {
     let run = embedded.as_ref().map_or_else(|| max_run(value, marker), |embedded| embedded.1);
     let fence = arena_cow_str(&fence_run(marker, (run + 1).max(3)), f);
     let info: Vec<&str> = info.into_iter().flatten().map(String::as_str).collect();
-    let open = arena(format!("{fence}{}", info.join(" ")).trim_end(), f);
+    let open = arena(&format!("{fence}{}", info.join(" ")), f);
     let fenced = FormatOnce::new(|f: &mut Fmt<'_, 'a>| {
         write!(f, [text(open), hard_line_break()]);
         if let Some((ir, _)) = embedded {

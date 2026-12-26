@@ -399,7 +399,7 @@ rasp prints the source.
 
 - A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
 - When such a block starts on the line right below a list item or a quote, outside of its indent, it gets a blank line before it. Prettier reads that line as more text of the item and moves the block into it.
-- In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. A page without such a config is treated the same when one of the blocks above is indented by four spaces or more inside a list item. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
+- In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. A page without such a config is treated the same when one of the blocks above is indented by four spaces or more inside a list item. Text on the line below `[^1]:` stays there, as Python-Markdown reads it as the footnote. So does the line below `<!-- a --> text`, as the paragraph goes on there. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
@@ -1972,6 +1972,34 @@ start()
 
 rasp keeps the source.
 
+## Markdown: data between template tags stays as written
+
+A Liquid or Jekyll block can hold YAML that the tag reads, such as the options of a setting. Prettier 3.10.3 reads the lines as text and removes their indentation, so the YAML means something else. rasp keeps everything between `{% name %}` and `{% endname %}` when the first line below the tag is a YAML entry and the lines hold an entry or a block of text below a key, or start with two lower-case keys. In a list item the lines move with the item.
+
+With the source:
+
+```text
+{% configuration %}
+name:
+  description: >
+    The name to show.
+  required: true
+{% endconfiguration %}
+```
+
+Prettier prints:
+
+```text
+{% configuration %}
+name:
+description: >
+The name to show.
+required: true
+{% endconfiguration %}
+```
+
+rasp keeps the source.
+
 ## Markdown: the text between Hugo's `{{< >}}` tags stays as written
 
 Hugo hands the text between `{{< name >}}` and `{{< /name >}}` to the shortcode without reading it as Markdown. It can be code, TOML or a diagram. Prettier 3.10.3 formats it as Markdown: it drops the indentation, turns `*` into `_` and `* one` into `- one`. rasp prints the text as written when the closing tag is on a later line. A tag shown as code is not one, and neither is a pair in two items of a list or two rows of a table. In a list item the text moves with the item. A tag that spans several lines stays as written too, where Prettier prints its end as `> }}`, which Hugo cannot read.
@@ -2059,7 +2087,7 @@ second paragraph
 
 ## Markdown: attribute lines of kramdown and Python-Markdown stay next to their block
 
-Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
+Jekyll, GitHub Pages and MkDocs give a block an id, a class or a table of contents with a line such as `{:toc}` or `{: .wide}` directly above or below it. Hugo and the attribute plugins of markdown-it write it without the colon, such as `{.wide #sizes}` or `{class="wide"}`. Prettier 3.10.3 reads that line as text: it moves it into the list item, quote or table above it, and away from the heading it belongs to. The page then loses its table of contents, classes and ids. rasp keeps such a line as written, on its own line.
 
 With the source:
 
@@ -2293,7 +2321,7 @@ into this, where the first comment has swallowed `#ifndef OP`:
 // Opcodes. #ifndef OP #define OP(name) #endif OP(ADD)
 ```
 
-rasp formats none of these files.
+rasp formats none of these files, and no code block in Markdown with one of these names.
 
 ## Spelling: `--fix` changes prose, not code
 
@@ -2349,7 +2377,7 @@ ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
 
 ## Markdown: a math block without an end gets none
 
-Prettier 3.10.3 reads a line with only `$$` as the start of a math block that runs to the end of its quote, its list item or the file, and writes a second `$$` there. On GitHub, and wherever `$$` has no meaning, the new line is text on the page. rasp adds no `$$`. When the block is cut off because its next lines lack the `>` or the indent, rasp prints the quote or list and the text directly below it as written.
+Prettier 3.10.3 reads a line with only `$$` as the start of a math block that runs to the end of its quote, its list item or the file, and writes a second `$$` there. On GitHub, and wherever `$$` has no meaning, the new line is text on the page. rasp adds no `$$`. A line such as `$$ {#eq-a}` or `$$ (a)` ends the block with a label in Quarto and MyST; Prettier takes it for more of the formula, reads every `$$` after it the wrong way round and puts blank lines into the next formula. rasp ends the block there. When the block is cut off because its next lines lack the `>` or the indent, rasp prints the quote or list and the text directly below it as written.
 
 With the source:
 
@@ -2932,7 +2960,7 @@ rasp also compares the tokens, comments and includes before and after. When the 
 
 ## Markdown: content of a list item below a template tag stays there
 
-Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none.
+Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none. Prettier also removes a line that holds only `>` when it stands directly above or below a tag in a quote. Without the tag, the two paragraphs around it become one, so rasp keeps the line.
 
 With the source:
 
