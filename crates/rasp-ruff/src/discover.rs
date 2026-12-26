@@ -442,6 +442,12 @@ fn files_below<'a>(
         let resolver = unpoisoned(walk.resolver.into_inner());
         return Ok((without_repeats(files), resolver));
     }
+    let is_file = |path: &PathBuf| path.symlink_metadata().is_ok_and(|found| found.is_file());
+    if !paths.is_empty() && paths.iter().all(is_file) {
+        let files = paths.into_iter().map(ResolvedFile::Root).map(Ok).collect();
+        let resolver = unpoisoned(walk.resolver.into_inner());
+        return Ok((without_repeats(files), resolver));
+    }
     let (first, rest) = paths
         .split_first()
         .ok_or_else(|| anyhow!("Expected at least one path to search for Python files"))?;

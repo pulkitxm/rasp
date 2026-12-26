@@ -89,16 +89,29 @@ fn a_named_file_is_formatted_when_no_thread_can_read_the_lists_of_the_project() 
 }
 
 #[test]
-fn a_named_python_file_stays_as_it_is_when_no_thread_can_look_for_it() {
+fn named_python_files_are_formatted_without_threads_that_look_for_them() {
+    for is_git in [false, true] {
+        let (_dir, root) = project(is_git);
+        std::fs::write(root.join("sub/more.py"), "y=1\n").unwrap();
+        let output = without_threads(&root, &["fmt", "sub/more.py", "main.py"]);
+        assert_eq!(output.status.code(), Some(0), "{}", printed(&output));
+        assert_files(&root, &["main.py"]);
+        let more = std::fs::read_to_string(root.join("sub/more.py")).unwrap();
+        assert_eq!(more, "y = 1\n");
+    }
+}
+
+#[test]
+fn python_files_stay_as_they_are_when_no_thread_can_look_for_them() {
     let (_dir, root) = project(true);
-    let output = without_threads(&root, &["fmt", "main.py"]);
+    let output = without_threads(&root, &["fmt", "main.py", "sub"]);
     let text = printed(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(
         text.contains("cannot start the threads that look for files"),
         "{text}"
     );
-    assert_files(&root, &[]);
+    assert_files(&root, &["sub/app.js"]);
 }
 
 #[test]
