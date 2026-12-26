@@ -119,7 +119,8 @@ impl<'a> Surroundings<'a> {
 
     #[must_use]
     pub fn source(&self, cx: &Cx<'_>, text: &str) -> Source {
-        Source::new(cx.path(), format!("{}{text}{}", self.before, self.after))
+        cx.src
+            .read_alike(format!("{}{text}{}", self.before, self.after))
     }
 
     #[must_use]

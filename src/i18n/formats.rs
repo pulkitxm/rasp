@@ -136,6 +136,27 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     Ok(decode(&bytes))
 }
 
+pub(crate) fn encode_like(read: &[u8], text: &str) -> Option<Vec<u8>> {
+    let utf16 = |mark: [u8; 2], to_bytes: fn(u16) -> [u8; 2]| {
+        let units = text.encode_utf16().flat_map(to_bytes);
+        mark.into_iter().chain(units).collect::<Vec<u8>>()
+    };
+    let encoded = || match read {
+        [0xFF, 0xFE, ..] => utf16([0xFF, 0xFE], u16::to_le_bytes),
+        [0xFE, 0xFF, ..] => utf16([0xFE, 0xFF], u16::to_be_bytes),
+        [0xEF, 0xBB, 0xBF, ..] => [&[0xEF, 0xBB, 0xBF], text.as_bytes()].concat(),
+        _ => text.as_bytes().to_vec(),
+    };
+    let text_of_read = decode(read);
+    let same = match read {
+        [0xFF, 0xFE, rest @ ..] | [0xFE, 0xFF, rest @ ..] => {
+            rest.len().is_multiple_of(2) && !text_of_read.contains('\u{fffd}')
+        }
+        _ => std::str::from_utf8(read).is_ok(),
+    };
+    same.then(encoded)
+}
+
 pub(crate) fn decode(bytes: &[u8]) -> String {
     let utf16 = |rest: &[u8], le: bool| {
         let units: Vec<u16> = rest

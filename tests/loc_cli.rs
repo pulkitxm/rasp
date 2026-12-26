@@ -276,3 +276,17 @@ fn a_script_after_an_odd_quote_counts_as_a_script() {
     let counts: Vec<&str> = script.split_whitespace().rev().take(5).collect();
     assert_eq!(counts, ["1", "1", "3", "5", "1"], "{table}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_name_that_is_not_utf_8_is_counted_in_json_too() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let name = std::ffi::OsStr::from_bytes(b"sol\xe9.rs");
+    std::fs::write(dir.path().join(name), "fn main() {}\n").unwrap();
+    for args in [["--streaming", "json"], ["-o", "json"]] {
+        let text = stdout(&loc(dir.path(), &args));
+        assert!(text.contains("sol\u{fffd}.rs"), "{args:?} {text}");
+    }
+}

@@ -140,6 +140,10 @@ const guide: CommandGuide = {
               "`error`",
               "A check that could not finish, such as a linter that crashed or a config file with a mistake. The last line says how many checks did not finish, and the earlier findings of those files stay until the check runs again.",
             ],
+            [
+              "`note`",
+              "Something to know that is no failure, such as files that were not checked because their package does not compile. Their earlier findings stay until it compiles again.",
+            ],
           ],
         },
         "On a terminal the screen is cleared before each summary. When the output goes to a file or a pipe, summaries follow each other and nothing is cleared.",

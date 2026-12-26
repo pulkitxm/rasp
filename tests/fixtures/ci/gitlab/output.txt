@@ -1,0 +1,22 @@
+imported 6 tasks from .gitlab-ci.yml into rasp.toml
+  ci-lint
+  pages-build
+  test-memory
+  test-disk
+  database (not in the ci pipeline: needs the services postgres:17; run it with `rasp ci --job database`)
+  flaky (not in the ci pipeline: it is allowed to fail; run it with `rasp ci --job flaky`)
+left out, these stay on your hosted CI:
+  include / Security/SAST.gitlab-ci.yml: is not a file of this project
+  test / apt-get install -y sqlite3: `apt-get install -y sqlite3` changes the system, install what it needs yourself
+  test / after_script: cleans up after the hosted run
+  upload / curl --header "Token: $UPLOAD_TOKEN" https://ledger.example.com/upload: needs the secret UPLOAD_TOKEN
+  upload / a line of its script: is a YAML mapping, not a command; quote it
+  upload: has no command to run on this machine but installs
+  nightly: runs on tags, schedules or by hand, not on a push or a merge request
+  by-hand: runs only when someone starts it
+  deploy: deploys to production
+  release: publishes or deploys, going by its name
+note: hosted CI runs its jobs in python:3.13, python:3.13-slim; here they run directly on your machine
+note: pip installs into the active virtual environment and stops when there is none; activate the project's before `rasp ci`
+note: on hosted CI each job has a machine of its own; here they share one folder, so `parallel = 1` runs them one at a time. Raise it when they do not write the same files or use the same port
+next: read the tasks, then run `rasp ci`

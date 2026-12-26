@@ -1,0 +1,12 @@
+imported 3 tasks from .github/workflows/ci.yml into rasp.toml
+  style
+  test-green
+  test-black
+left out, these stay on your hosted CI:
+  test / sudo apt-get install -y jq: `sudo apt-get install -y` changes the system, install what it needs yourself
+  test / codecov/codecov-action: reports to a service
+  test: its macOS runs need that system
+  deploy: deploys to production
+note: on hosted CI each job has a machine of its own; here they share one folder, so `parallel = 1` runs them one at a time. Raise it when they do not write the same files or use the same port
+next: read the tasks, then run `rasp ci`
+Imported 3 tasks in 45ms

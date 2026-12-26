@@ -1,4 +1,5 @@
 use oxc_ast::Comment;
+use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{FormatElement, SourceText};
 use oxc_span::{GetSpan, SourceType, Span};
 use rustc_hash::FxHashMap;
@@ -102,6 +103,9 @@ pub struct JsFormatContext<'ast> {
     tailwind_context_stack: Vec<Option<TailwindContextEntry>>,
 
     embedding: embedding::Embedding<'ast>,
+
+    /// The first type of a template literal type that has no braces of its own: the parser accepts `${A B}`.
+    type_outside_braces: Option<Span>,
 }
 
 impl std::fmt::Debug for JsFormatContext<'_> {
@@ -147,7 +151,18 @@ impl<'ast> JsFormatContext<'ast> {
             quote_needed_stack: Vec::new(),
             tailwind_context_stack: Vec::new(),
             embedding: embedding::Embedding::default(),
+            type_outside_braces: None,
         }
+    }
+
+    /// See the [`Self::type_outside_braces`] field.
+    pub(crate) fn refuse_type_outside_braces(&mut self, span: Span) {
+        self.type_outside_braces.get_or_insert(span);
+    }
+
+    /// The syntax error that the parser missed. The caller must not use the output then.
+    pub(crate) fn syntax_error(&self) -> Option<OxcDiagnostic> {
+        self.type_outside_braces.map(|span| OxcDiagnostic::error("Expected `}`").with_label(span))
     }
 
     /// Returns a reference to the program's comments.

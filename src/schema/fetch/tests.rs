@@ -224,6 +224,27 @@ fn the_root_file_reads_back_as_the_same_certificates() {
     assert_eq!(read, roots);
 }
 
+#[cfg(all(unix, not(target_vendor = "apple")))]
+#[test]
+fn one_readable_certificate_is_enough_to_trust_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, text: String| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let root = pem(&webpki_root_certs::TLS_SERVER_ROOT_CERTS[..1]);
+    let broken = "-----BEGIN CERTIFICATE-----\n!\n-----END CERTIFICATE-----\n";
+    assert!(super::holds_a_root(file("one", root.clone())));
+    assert!(super::holds_a_root(file(
+        "late",
+        format!("# roots\n{broken}{root}")
+    )));
+    assert!(!super::holds_a_root(file("broken", broken.to_owned())));
+    assert!(!super::holds_a_root(file("empty", String::new())));
+    assert!(!super::holds_a_root(dir.path().join("missing")));
+}
+
 #[test]
 fn a_cached_schema_is_whole_while_others_fetch_it() {
     let schema = format!("{{\"description\": \"{}\"}}", "x".repeat(4 << 20));

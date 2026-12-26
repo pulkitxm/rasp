@@ -304,6 +304,41 @@ fn a_file_that_cannot_be_formatted_is_left_alone_and_named() {
 }
 
 #[test]
+fn a_file_that_a_fix_must_leave_alone_is_not_rewritten() {
+    let sums = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08  kept.js\n";
+    let project = Project::new(&[
+        ("SHA256SUMS", sums),
+        ("kept.js", "export const a = 1;\n"),
+        ("free.js", "export const b = 1;\n"),
+    ]);
+    let mut watch = project.watch(&["--fix", "--fmt", "--only", "check,lint"]);
+    drop(watch.whole_project());
+    let messy = "export   const a=1  \n\n\n";
+    project.write("kept.js", messy);
+    project.write("free.js", messy);
+    let summaries = watch.quiet(SILENCE);
+    assert_eq!(project.read("kept.js"), messy, "{summaries:?}");
+    assert_eq!(project.read("free.js"), "export const a = 1;\n");
+    let seen = watch.seen.concat();
+    assert!(
+        seen.contains("not changed") && seen.contains("kept.js"),
+        "{seen}"
+    );
+}
+
+#[test]
+fn a_changed_list_of_checksums_checks_the_files_it_names() {
+    let digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    let project = Project::new(&[
+        ("SHA256SUMS", &format!("{digest}  other.txt\n")),
+        ("a.txt", "trailing  \n"),
+    ]);
+    let mut watch = ready(&project, CHECK);
+    project.write("SHA256SUMS", &format!("{digest}  a.txt\n"));
+    watch.until_said("not fixed: a file listed in a checksum file");
+}
+
+#[test]
 fn a_burst_of_writes_is_one_or_two_runs() {
     let project = Project::new(&[("a.js", "export const a = 1;\n")]);
     let mut watch = ready(&project, CHECK);
@@ -362,6 +397,60 @@ fn a_bad_pattern_in_the_config_is_reported_and_survived() {
     assert!(broken.has(" 1 remaining"), "{broken:?}");
     project.write("rasp.toml", "[files]\nexclude = [\"a.js\"]\n");
     drop(watch.until(|summary| summary.has(" 0 remaining") && !summary.has("not finished")));
+}
+
+#[test]
+fn a_file_that_strict_mode_could_not_check_is_named_and_hides_nothing() {
+    let project = Project::new(&[
+        ("a.js", "debugger;\n"),
+        ("rasp.toml", "[check]\nstrict = true\n"),
+    ]);
+    std::fs::write(project.path("b.js"), b"let a = \"\0\";\n").unwrap();
+    let mut watch = project.watch(CHECK);
+    let first = watch.next();
+    assert!(
+        first
+            .errors
+            .iter()
+            .any(|error| error.contains("1 file not checked: b.js")),
+        "{first:?}"
+    );
+    assert!(first.has("1 check not finished"), "{first:?}");
+    project.write(
+        "rasp.toml",
+        "[check]\nstrict = true\n[rules]\ndebug-leftovers = \"off\"\n",
+    );
+    let fixed = watch.until(|summary| summary.has(" 0 remaining"));
+    assert!(fixed.has("1 check not finished"), "{fixed:?}");
+    std::fs::write(project.path("b.js"), "let a = 1;\n").unwrap();
+    drop(watch.until(|summary| !summary.has("not finished")));
+}
+
+#[test]
+fn findings_in_a_crate_that_stops_compiling_are_not_called_fixed() {
+    let broken = "pub fn two() -> i32 {\n    \"two\"\n}\n";
+    let project = Project::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+        ("src/a.rs", "pub fn one() -> i32 {\n    return 1;\n}\n"),
+        ("src/b.rs", "pub fn two() -> i32 {\n    return 2;\n}\n"),
+    ]);
+    let mut watch = project.watch(&["--only", "lint"]);
+    let first = watch.whole_project();
+    assert!(first.has(" 2 remaining"), "{first:?}");
+    project.write("src/b.rs", broken);
+    let stopped = watch.until(|summary| summary.names("rustc/E0308"));
+    assert!(stopped.has("1 new, 1 fixed, 2 remaining"), "{stopped:?}");
+    watch.until_said("not checked: src/a.rs");
+    project.write("src/a.rs", "pub fn one() -> i32 {\n    1\n}\n");
+    let proven = watch.until(|summary| summary.has(" 1 fixed"));
+    assert!(proven.has("0 new, 1 fixed, 1 remaining"), "{proven:?}");
+    project.write("src/b.rs", "pub fn two() -> i32 {\n    2\n}\n");
+    let again = watch.until(|summary| summary.has(" 0 remaining"));
+    assert!(again.has("0 new, 1 fixed"), "{again:?}");
 }
 
 #[test]
@@ -659,13 +748,13 @@ fn output_that_comes_back_changed_does_not_keep_a_processor_busy() {
 #[test]
 #[cfg(unix)]
 fn a_folder_that_changes_with_a_file_does_not_make_an_echo_faster() {
-    let project = Project::new(&[("a.js", "let a;\n"), ("sub/b.js", "let b;\n")]);
-    let mut watch = ready(&project, CHECK);
-    let touch = |folder: &str| {
-        let folder = std::fs::File::open(project.path(folder)).unwrap();
-        folder.set_modified(std::time::SystemTime::now()).unwrap();
-    };
     for pause in [0, 60] {
+        let project = Project::new(&[("a.js", "let a;\n"), ("sub/b.js", "let b;\n")]);
+        let mut watch = ready(&project, CHECK);
+        let touch = |folder: &str| {
+            let folder = std::fs::File::open(project.path(folder)).unwrap();
+            folder.set_modified(std::time::SystemTime::now()).unwrap();
+        };
         let runs = runs_of_an_echo(&project, &mut watch, |text| {
             project.write_in_place("out.txt", text);
             std::thread::sleep(Duration::from_millis(pause));

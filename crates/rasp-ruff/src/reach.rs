@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion};
+use ruff_workspace::resolver::{ResolvedFile, match_exclusion};
+
+use crate::discover::Resolver;
 
 const ANY_FOLDER: &str = "\u{1}/\u{1}";
 

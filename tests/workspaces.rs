@@ -660,6 +660,26 @@ fn new_package_refuses_an_uneditable_pnpm_list_before_writing() {
 }
 
 #[test]
+fn a_new_package_needs_no_formatting() {
+    for base in ["", "tsconfig.json", "tsconfig.base.json"] {
+        let dir = pnpm_repo();
+        let root = dir.path();
+        if !base.is_empty() {
+            write(root, base, "{}\n");
+        }
+        drop(ok(
+            root,
+            &["new", "package", "button", "--dir", "made/button"],
+        ));
+        let config = read(root, "made/button/tsconfig.json");
+        let config: Value = serde_json::from_str(&config).unwrap();
+        assert_eq!(config["include"], serde_json::json!(["src"]), "{base}");
+        assert_eq!(config["extends"].is_string(), !base.is_empty(), "{base}");
+        drop(ok(root, &["fmt", "--check", "made"]));
+    }
+}
+
+#[test]
 fn new_package_rust_py_and_npm() {
     let dir = repo();
     let root = dir.path();
@@ -748,4 +768,87 @@ fn new_package_rust_py_and_npm() {
         "{}",
         text(&out.stderr)
     );
+}
+
+#[test]
+fn two_packages_with_one_name_are_both_kept() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\nshelf = { package = \"lib\", path = \"crates/lib\" }\n",
+    );
+    write(
+        root,
+        "crates/lib/Cargo.toml",
+        "[package]\nname = \"lib\"\nversion = \"0.1.0\"\n",
+    );
+    write(
+        root,
+        "crates/app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nshelf.workspace = true\n",
+    );
+    write(
+        root,
+        "package.json",
+        "{ \"private\": true, \"workspaces\": [\"packages/*\"] }\n",
+    );
+    write(root, "packages/lib/package.json", "{ \"name\": \"lib\" }\n");
+    write(
+        root,
+        "packages/web/package.json",
+        "{ \"name\": \"web\", \"dependencies\": { \"lib\": \"*\" } }\n",
+    );
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.test]\nworkspaces = true\nrun = \"touch ran\"\n\n[pipelines.ci]\ntasks = [\"test\"]\n",
+    );
+    commit_all(root);
+    let found = graph(root);
+    let needs = |name: &str| names(&package(&found, name)["dependencies"]);
+    assert_eq!(needs("app"), ["lib"], "{found}");
+    assert_eq!(needs("web"), ["packages/lib"], "{found}");
+    let out = ok(root, &["ci"]);
+    assert!(out.contains("4 passed"), "{out}");
+    for path in ["crates/lib", "crates/app", "packages/lib", "packages/web"] {
+        assert!(root.join(path).join("ran").is_file(), "{path}: {out}");
+    }
+    let config = read(root, "rasp.toml").replace("true", "[\"lib\"]");
+    write(root, "rasp.toml", &config);
+    let out = ok(root, &["ci"]);
+    assert!(out.contains("2 passed"), "both go by that name: {out}");
+}
+
+#[test]
+fn a_version_after_npm_is_not_a_name() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "package.json",
+        "{ \"private\": true, \"workspaces\": [\"packages/*\"] }\n",
+    );
+    write(
+        root,
+        "packages/lib/package.json",
+        "{ \"name\": \"@tea/lib\" }\n",
+    );
+    for (index, range) in ["npm:^1.0.0", "npm:*", "npm:latest", "workspace:^"]
+        .iter()
+        .enumerate()
+    {
+        let manifest = format!(
+            "{{ \"name\": \"web{index}\", \"dependencies\": {{ \"@tea/lib\": \"{range}\" }} }}\n"
+        );
+        write(
+            root,
+            &format!("packages/web{index}/package.json"),
+            &manifest,
+        );
+    }
+    let found = graph(root);
+    let users = names(&package(&found, "@tea/lib")["dependents"]);
+    assert_eq!(users, ["web0", "web1", "web2", "web3"], "{found}");
 }

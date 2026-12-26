@@ -90,6 +90,14 @@ pub(crate) fn pretty(
     summary(out, outcome, root, style)
 }
 
+fn first_chars(text: &str, most: usize) -> &str {
+    if text.len() <= most {
+        return text;
+    }
+    let end = text.char_indices().nth(most).map(|(at, _)| at);
+    end.and_then(|end| text.get(..end)).unwrap_or(text)
+}
+
 pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
     let mut by_file: BTreeMap<&str, Vec<&Diagnostic>> = BTreeMap::new();
     for diagnostic in &outcome.diagnostics {
@@ -118,9 +126,10 @@ pub(crate) fn findings(out: &mut dyn Write, outcome: &Outcome, style: Style) -> 
             )?;
             if let Some(source) = d.source.as_deref().filter(|s| !s.trim().is_empty()) {
                 let trimmed = source.trim_start();
-                let indent = source.chars().count() - trimmed.chars().count();
-                let shown: String = trimmed.chars().take(100).collect();
-                writeln!(out, "  {:>8}  {}", style.dim("│"), style.dim(&shown))?;
+                let before = source.get(..source.len() - trimmed.len()).unwrap_or("");
+                let indent = before.chars().count();
+                let shown = first_chars(trimmed, 100);
+                writeln!(out, "  {:>8}  {}", style.dim("│"), style.dim(shown))?;
                 let caret_at = d.column.saturating_sub(1).saturating_sub(indent);
                 let width = if d.end_line == d.line {
                     d.end_column.saturating_sub(d.column).clamp(1, 60)
@@ -179,6 +188,27 @@ pub(crate) fn skipped(
     left_out(out, root, style)
 }
 
+fn left_out_by_the_project(out: &mut dyn Write, skipped: &[Skipped], style: Style) -> Result<()> {
+    let mut by_reason: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for file in skipped {
+        if file.said && crate::skipped::is_left_out_by_project(file) {
+            by_reason.entry(&file.reason).or_default().push(&file.path);
+        }
+    }
+    for (reason, paths) in by_reason {
+        let first = paths.first().copied().unwrap_or("");
+        let more = match paths.len().saturating_sub(1) {
+            0 => String::new(),
+            more => format!(
+                ", and so {} {more} more",
+                if more == 1 { "is" } else { "are" }
+            ),
+        };
+        writeln!(out, "{}", style.dim(&format!("{first} {reason}{more}")))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn left_out(out: &mut dyn Write, root: &str, style: Style) -> Result<()> {
     if let Some(line) = crate::left_out::line(Path::new(root)) {
         writeln!(out, "{}", style.dim(&line))?;
@@ -198,6 +228,9 @@ pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Re
             plural(outcome.fixes_applied, "problem"),
             plural(outcome.files_fixed, "file")
         )?;
+    } else if outcome.files_fixed > 0 {
+        let mark = style.passed(!outcome.skipped.is_empty());
+        writeln!(out, "{mark} fixed {}", plural(outcome.files_fixed, "file"))?;
     }
     if errors + warnings == 0 {
         if outcome.failed.is_empty() {
@@ -312,7 +345,9 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
             "errors": outcome.count(Severity::Error),
             "warnings": outcome.count(Severity::Warn),
             "fixable": outcome.diagnostics.iter().filter(|d| d.fixable).count(),
-            "fixesApplied": outcome.fixes_applied,
+            "filesFixed": outcome.files_fixed,
+            "fixesApplied": (outcome.fixes_applied > 0 || outcome.files_fixed == 0)
+                .then_some(outcome.fixes_applied),
             "complete": outcome.failed.is_empty(),
         }),
         failed: &outcome.failed,
@@ -694,7 +729,7 @@ pub(crate) fn fingerprint(d: &Diagnostic) -> String {
         d.path.as_str(),
         &d.line.to_string(),
         &d.column.to_string(),
-        d.message.as_str(),
+        d.message.split(" (not fixed: ").next().unwrap_or(""),
     ] {
         hasher.update(part.as_bytes());
         hasher.update([0]);
@@ -812,6 +847,16 @@ pub(crate) fn fmt_report(
     style: Style,
 ) -> Result<()> {
     for changed in &report.changed {
+        if let Some(reason) = changed.kept {
+            writeln!(
+                out,
+                "{} {}  {}",
+                style.dim("needs formatting"),
+                style.bold(&changed.path),
+                style.dim(reason)
+            )?;
+            continue;
+        }
         let verb = if check { "would reformat" } else { "formatted" };
         writeln!(
             out,
@@ -832,7 +877,7 @@ pub(crate) fn fmt_report(
         )?;
     }
     let changed = report.changed.len() + others.changed;
-    let failed = report.failed.len() + others.failed;
+    let failed = report.failed.len() + report.more_failed + others.failed;
     let mark = if failed > 0 || (check && changed > 0) {
         style.red("✗")
     } else {
@@ -858,6 +903,7 @@ pub(crate) fn fmt_report(
         _ = write!(line, ", {} skipped", crate::skipped::count(&report.skipped));
     }
     writeln!(out, "{line}")?;
+    left_out_by_the_project(out, &report.skipped, style)?;
     left_out(out, root, style)?;
     writeln!(
         out,
@@ -869,4 +915,16 @@ pub(crate) fn fmt_report(
         style.bold(&style.cyan(&duration(report.duration + others.duration)))
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_long_line_is_cut_between_characters() {
+        let long = "\u{e9}a".repeat(80);
+        for text in ["", "short", &"a".repeat(100), &"a".repeat(101), &long] {
+            let slow: String = text.chars().take(100).collect();
+            assert_eq!(super::first_chars(text, 100), slow);
+        }
+    }
 }

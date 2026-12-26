@@ -5,13 +5,21 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::platform::Identity;
+
 pub(crate) const CLASH: &str =
     "another fix of rasp changed the same lines first, so this one was not saved; run rasp again";
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Name(PathBuf),
+    File(Identity),
+}
+
 #[derive(Default)]
 struct Turns {
-    busy: HashSet<PathBuf>,
-    saved: HashMap<PathBuf, Saved>,
+    busy: HashSet<Key>,
+    saved: HashMap<Key, Saved>,
 }
 
 struct Saved {
@@ -26,6 +34,10 @@ fn turns() -> MutexGuard<'static, Turns> {
     TURNS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+pub fn updated_files() -> usize {
+    turns().saved.len()
+}
+
 pub(crate) fn mark(text: &[u8]) -> u64 {
     let mut hasher = DefaultHasher::new();
     hasher.write(text);
@@ -33,17 +45,26 @@ pub(crate) fn mark(text: &[u8]) -> u64 {
 }
 
 pub(crate) struct Turn {
+    key: Key,
     path: PathBuf,
 }
 
 impl Turn {
     pub(crate) fn take(path: PathBuf) -> Self {
+        Self::wait(Key::Name(path.clone()), path)
+    }
+
+    pub(crate) fn of_all_names(&self, file: Identity) -> Self {
+        Self::wait(Key::File(file), self.path.clone())
+    }
+
+    fn wait(key: Key, path: PathBuf) -> Self {
         let mut turns = turns();
-        while !turns.busy.insert(path.clone()) {
+        while !turns.busy.insert(key.clone()) {
             turns = ENDED.wait(turns).unwrap_or_else(PoisonError::into_inner);
         }
         drop(turns);
-        Self { path }
+        Self { key, path }
     }
 
     pub(crate) fn path(&self) -> &Path {
@@ -59,7 +80,7 @@ impl Turn {
     ) -> Option<io::Result<Vec<u8>>> {
         let ours = turns()
             .saved
-            .get(&self.path)
+            .get(&self.key)
             .is_some_and(|saved| saved.now == mark(now) && saved.from.contains(&mark(read)));
         ours.then(|| {
             let merged = merges.then(|| merge(read, now, contents)).flatten();
@@ -71,7 +92,7 @@ impl Turn {
         let read = mark(read);
         let replaced = mark(replaced);
         let mut turns = turns();
-        let saved = turns.saved.entry(self.path.clone()).or_insert(Saved {
+        let saved = turns.saved.entry(self.key.clone()).or_insert(Saved {
             from: Vec::new(),
             now: replaced,
         });
@@ -88,7 +109,7 @@ impl Turn {
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        _ = turns().busy.remove(&self.path);
+        _ = turns().busy.remove(&self.key);
         ENDED.notify_all();
     }
 }

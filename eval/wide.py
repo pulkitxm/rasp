@@ -529,9 +529,8 @@ def base_env(tools_path):
             )
     env["RASP_TOOLS_DIR"] = str(tools_path / "managed")
     located = wide_tools.located(tools_path)
-    for name in ("rustfmt", "dart"):
-        if name in located:
-            env[f"RASP_{name.upper()}"] = located[name][0]
+    if "dart" in located:
+        env["RASP_DART"] = located["dart"][0]
     return env
 
 

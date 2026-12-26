@@ -3,7 +3,6 @@ use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::percent_literal::percent_type;
 use crate::kind::Kind;
 use crate::parse::parse;
-use crate::source::Source;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Str],
@@ -15,7 +14,7 @@ pub static COP: CopDef = CopDef {
 struct PercentQLiterals;
 
 fn is_equivalent(cx: &Cx<'_>, node: Node<'_>, corrected: &str) -> bool {
-    let source = Source::new(cx.path(), corrected.to_owned());
+    let source = cx.src.read_alike(corrected.to_owned());
     let parsed = parse(&source, cx.ruby);
     parsed.is_valid()
         && parsed

@@ -10,6 +10,7 @@ use {
     grep::printer::{ColorSpecs, SummaryKind},
 };
 
+use crate::ignore;
 use crate::{
     flags::lowargs::{
         BinaryMode, BoundaryMode, BufferMode, CaseMode, ColorChoice, ContextMode, ContextSeparator,
@@ -1043,6 +1044,9 @@ impl BinaryDetection {
 }
 
 fn types(low: &LowArgs) -> anyhow::Result<ignore::types::Types> {
+    if low.type_changes.is_empty() && low.mode != Mode::Types {
+        return Ok(ignore::types::Types::empty());
+    }
     let mut builder = ignore::types::TypesBuilder::new();
     builder.add_defaults();
     for tychange in low.type_changes.iter() {
@@ -1288,5 +1292,28 @@ binary detection is enabled and matching a NUL byte is impossible.",
         )
     } else {
         msg
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LowArgs, Mode, types};
+    use crate::flags::lowargs::TypeChange;
+
+    #[test]
+    fn the_known_file_types_are_only_built_when_they_are_needed() {
+        let known = |low: &LowArgs| types(low).unwrap().definitions().len();
+        assert_eq!(known(&LowArgs::default()), 0);
+        let list = LowArgs {
+            mode: Mode::Types,
+            ..LowArgs::default()
+        };
+        assert!(known(&list) > 100);
+        let name = "rust".to_owned();
+        let named = LowArgs {
+            type_changes: vec![TypeChange::Select { name }],
+            ..LowArgs::default()
+        };
+        assert_eq!(known(&named), known(&list));
     }
 }

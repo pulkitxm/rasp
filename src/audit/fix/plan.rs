@@ -10,8 +10,8 @@ use super::page::Page;
 use super::remedies::{Advice, FIXES, Kind, Step, already};
 use super::site::Site;
 use super::sources::{
-    Elements, Located, Place, SourceFile, Sources, Wanted, fits, generated, key_of, keys_apply,
-    same_value,
+    Elements, Located, Place, SourceFile, Sources, Wanted, fits, generated, installed, key_of,
+    keys_apply, same_value,
 };
 use super::tags::{self, Dialect, Tag, Value};
 use super::words::{in_head, says_caption};
@@ -644,10 +644,13 @@ impl<'a> Planner<'a> {
         if !tracked.contains(&path) {
             return Err(Blocked::new("the file is not in git", vec![place]));
         }
-        let maker = self
-            .site
-            .home(step.page)
-            .and_then(|home| home.maker_of(&path));
+        let home = self.site.home(step.page);
+        if let Some(reason) =
+            home.and_then(|home| installed(&path, &home.folder.dir, self.site.vendored))
+        {
+            return Err(Blocked::new(reason, vec![place]));
+        }
+        let maker = home.and_then(|home| home.maker_of(&path));
         if let Some(maker) = maker {
             return Err(Blocked::new(
                 format!("{maker}, so the fix belongs in its source"),
@@ -1427,7 +1430,22 @@ impl Plan {
                 self.forget(&path, "its path is not UTF-8");
             }
         }
+        self.leave_kept();
         self.leave_ignored(root);
+    }
+
+    fn leave_kept(&mut self) {
+        let every = (0..self.fixes.len()).collect();
+        for (path, after) in self.render(&every) {
+            let content = crate::keep::Change::Content;
+            let refused = self
+                .texts
+                .get(&path)
+                .and_then(|before| crate::keep::refused(&path, before, &after, content));
+            if let Some(keep) = refused {
+                self.forget(&path, &format!("the file is {}", keep.one()));
+            }
+        }
     }
 
     fn leave_ignored(&mut self, root: &Path) {
@@ -1447,10 +1465,16 @@ impl Plan {
                 }
             }
             Err(error) if format!("{error:#}").contains("not a git repository") => {}
-            Err(error) => {
-                let reason = format!("git cannot tell whether it ignores this file: {error:#}");
-                for path in paths.values() {
-                    self.forget(path, &reason);
+            Err(_) => {
+                for (shown, path) in &paths {
+                    match git::ignored(root, &[shown]) {
+                        Ok(ignored) if ignored.is_empty() => {}
+                        Ok(_) => self.forget(path, "git ignores this file"),
+                        Err(error) => self.forget(
+                            path,
+                            &format!("git cannot tell whether it ignores this file: {error:#}"),
+                        ),
+                    }
                 }
             }
         }
@@ -1579,6 +1603,25 @@ mod tests {
         assert_eq!(files(root), 1, "ignored");
         std::fs::remove_file(root.join(".gitignore")).unwrap();
         assert_eq!(files(root), 2, "nothing is ignored");
+    }
+
+    #[test]
+    fn files_that_no_fix_may_change_are_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (free, signed) = (root.join("a.html"), root.join("b.html"));
+        std::fs::write(root.join("b.html.asc"), "-----BEGIN PGP SIGNATURE-----\n").unwrap();
+        let mut plan = plan("", Vec::new());
+        drop(plan.texts.remove(Path::new("a.html")));
+        for path in [&free, &signed] {
+            std::fs::write(path, "<p>").unwrap();
+            drop(plan.texts.insert(path.clone(), "<p>".to_owned()));
+            plan.fixes.push(planned("x", path, &[(2, 2, " id=x")]));
+        }
+        plan.leave_unwritable(&root, false);
+        let paths: Vec<&Path> = plan.fixes.iter().map(|fix| fix.path.as_path()).collect();
+        assert_eq!(paths, [free.as_path()]);
+        assert_eq!(plan.kept.len(), 1, "{:?}", plan.kept);
     }
 
     #[test]

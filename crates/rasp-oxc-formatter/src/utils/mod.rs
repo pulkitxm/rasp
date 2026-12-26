@@ -12,6 +12,7 @@ pub mod statement_body;
 pub mod string;
 pub mod suppressed;
 pub mod tailwindcss;
+pub mod type_arguments;
 pub mod typecast;
 pub mod typescript;
 

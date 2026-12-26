@@ -34,7 +34,7 @@ impl SanitizeErr for io::Error {
     }
 }
 
-impl SanitizeErr for ignore::Error {
+impl SanitizeErr for rasp_grep::ignore::Error {
     type Sanitized = SanitizedError<Self>;
 
     fn sanitize(self) -> Self::Sanitized {
