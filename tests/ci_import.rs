@@ -2647,3 +2647,31 @@ fn a_build_that_writes_outside_the_project_is_left_out() {
     let said = ok(dir.path(), &["ci", "import"]);
     assert!(!said.contains("not in the ci pipeline"), "{said}");
 }
+
+#[test]
+fn a_command_inside_a_variable_or_a_program_text_is_read() {
+    let files = [
+        (
+            "package.json",
+            r#"{"scripts": {"ship": "npm publish", "ok": "eslint ."}}"#,
+        ),
+        ("s.sh", "git push\n"),
+    ];
+    takes_over(
+        &files,
+        &[
+            "X=\"npm run ok\"\nbash -c \"$X\"",
+            "node --run=ok",
+            "awk '{print $1}' s.sh",
+            "awk 'BEGIN{system(\"ls\")}'",
+        ],
+        &[
+            "X=\"git push\"\nbash -c \"$X\"",
+            "X=\"npm publish\"\nsh -ec \"$X\"",
+            "node --run=ship",
+            "awk 'BEGIN{system(\"git push\")}'",
+            "awk '{system(\"npm publish \" $1)}' s.sh",
+            "awk '{system($0)}' s.sh",
+        ],
+    );
+}

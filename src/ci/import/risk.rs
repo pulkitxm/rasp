@@ -1132,6 +1132,17 @@ fn removes_too_much(targets: &[&String], project: &Project) -> bool {
     })
 }
 
+const STARTS: &str = "starts another command from its own program text";
+
+fn started_by_awk(words: &[String]) -> impl Iterator<Item = Option<&str>> {
+    let calls = words.iter().flat_map(|word| word.split("system(").skip(1));
+    calls.map(|call| {
+        let text = call.trim_start().strip_prefix('"')?;
+        let (script, after) = text.split_once('"')?;
+        after.trim_start().starts_with(')').then_some(script)
+    })
+}
+
 const SCRATCH: &[&str] = &[
     "/dev/null",
     "/dev/std",
@@ -1787,7 +1798,7 @@ fn risk_of_script(words: &[String], project: &Project) -> Option<Judged> {
         }
     } else if INTERPRETERS.contains(&name) {
         let rest = words.get(1..).unwrap_or_default();
-        if let Some(script) = after_flag(rest, &["--run"]).filter(|_| name == "node") {
+        if let Some(script) = given_to(rest, &["--run"]).filter(|_| name == "node") {
             return Some(judged(project.risk_of_npm_script(script)));
         }
         if let Some(code) = after_flag(rest, &["-c", "-e", "-r", "--eval", "-p", "--print", "-pe"])
@@ -2165,6 +2176,11 @@ fn risk_of_a_tool(
             .filter_map(|flag| after_flag(rest, &[flag]))
             .find_map(|file| risk_of_writing(file, project)),
         "awk" | "gawk" if rest.iter().any(|word| word == "inplace") => Some(TRACKED),
+        "awk" | "gawk" => started_by_awk(rest).find_map(|script| {
+            script.map_or(Some(STARTS), |script| {
+                risk_in(script, &project.deeper()).map(|_| STARTS)
+            })
+        }),
         "sort" => after_flag(rest, &["-o"]).and_then(|file| risk_of_writing(file, project)),
         _ if VERSIONS.contains(&name) && rest.first().is_some_and(|word| word == "version") => {
             Some(WORK_TREE)
@@ -2306,6 +2322,14 @@ fn rewrites(words: &[String]) -> bool {
 
 fn risk_of(command: &Command, project: &Project) -> Option<String> {
     let values = &project.values;
+    let is_a_shell = |word: &String| SHELLS.contains(&program(word));
+    if command.words.first().is_some_and(is_a_shell)
+        && let Err(Some(script)) = shell_script(&command.words)
+        && let [whole] = filled(std::slice::from_ref(script), values).as_slice()
+        && whole.len() > 1
+    {
+        return risk_in(&whole.join(" "), &project.deeper());
+    }
     let runs = filled(&command.words, values);
     let writes: Vec<String> = command
         .writes
