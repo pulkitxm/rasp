@@ -146,3 +146,27 @@ fn a_rails_file_belongs_to_the_locale_it_names() {
     assert!(missing[0].contains("sk is missing `hello`"), "{found:?}");
     assert!(missing[1].contains("tl is missing `hello`"), "{found:?}");
 }
+
+#[test]
+fn the_last_of_two_equal_keys_counts() {
+    let folder = project(&[
+        ("package.json", I18NEXT),
+        (
+            "locales/en.json",
+            "{\n  \"menu\": {\"a\": \"First\"},\n  \"menu\": {\n    \"b\": \"Second one\"\n  }\n}\n",
+        ),
+        ("locales/de.json", "{\"menu\": {\"a\": \"Erstes\"}}\n"),
+    ]);
+    let found = check(folder.path());
+    assert_eq!(
+        of(&found, "missing-key"),
+        ["locales/de.json:1 de is missing `menu.b` (en: \"Second one\")"],
+        "{found:?}"
+    );
+    assert_eq!(of(&found, "extra-key").len(), 1, "{found:?}");
+    assert_eq!(
+        of(&found, "duplicate-key"),
+        ["locales/en.json:3 duplicate key `menu`"],
+        "{found:?}"
+    );
+}

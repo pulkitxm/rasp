@@ -505,15 +505,26 @@ fn flatten(
     };
     match node {
         Node::Map(items) => {
-            for (key, value) in items {
+            let last: HashMap<&str, usize> = items
+                .iter()
+                .enumerate()
+                .map(|(at, (key, _))| (key.as_str(), at))
+                .collect();
+            for (at, (key, value)) in items.iter().enumerate() {
                 let path = join(key);
                 let line = lookup(lines, &path, seen);
                 if seen.get(&path).copied().unwrap_or(0) > 1 {
-                    catalog.duplicates.push((path, line));
+                    catalog.duplicates.push((path.clone(), line));
+                }
+                if last.get(key.as_str()) != Some(&at) {
+                    let mut replaced = Catalog::default();
+                    flatten(value, &path, separator, lines, seen, &mut replaced);
                     continue;
                 }
                 match value {
                     Node::Str(s) | Node::Other(s) => {
+                        let first = lines.get(&path).and_then(|found| found.first());
+                        let line = first.copied().unwrap_or(line);
                         catalog.push(path, Message::Text(s.clone()), line);
                     }
                     Node::Map(_) | Node::Seq(_) => {
