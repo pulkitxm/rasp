@@ -118,6 +118,11 @@ impl Plan {
                 executable,
             } => {
                 if root.join(&file).exists() {
+                    let text = read_text(root, &file).unwrap_or_default();
+                    if parts::is_of_an_older_release(&text) {
+                        self.changes.push(format!("{file}: updated"));
+                        self.push(root, file, Some(text), Some(content), executable)?;
+                    }
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: created"));
@@ -170,7 +175,7 @@ impl Plan {
                     return Ok(());
                 }
                 let text = read_text(root, &file)?;
-                if text.replace("\r\n", "\n") != content {
+                if text.replace("\r\n", "\n") != content && !parts::is_of_an_older_release(&text) {
                     self.kept.push(format!(
                         "{file}: kept, because it is not the file this version of rasp writes; delete it if you no longer want it"
                     ));
