@@ -709,6 +709,10 @@ event.type.startsWith("touch");
 
 rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
 
+## Lint: an unknown output format ends with exit code 2
+
+oxlint 1.98.0 answers `--format nope` with ``Error: couldn't parse `nope`: 'nope' is not a known format`` and exit code 1, the code that also stands for findings. `rasp lint` runs several linters and knows the formats of all of them, so it checks the name before any linter runs. It lists the formats it has and ends with exit code 2, its code for a usage error, whichever files the project holds.
+
 ## JavaScript: a template tag that is a statement stays on its line
 
 A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript reads the tag as a block inside a block, and Prettier 3.10.3 writes it over five lines:
