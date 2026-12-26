@@ -223,7 +223,7 @@ pub(super) fn wanted(loaded: &Loaded) -> Result<Vec<Wanted>> {
     } else {
         FIRST_BYTE
     };
-    let input = crate::hooks::run::piped(patience).data();
+    let input = crate::hooks::run::piped(patience)?.data();
     let head = commit(&top, "HEAD");
     let mut refs = refs(&top, &String::from_utf8_lossy(&input));
     if let Some(sha) = head.clone().filter(|_| may_push_a_tag) {

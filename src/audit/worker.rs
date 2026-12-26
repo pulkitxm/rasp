@@ -22,9 +22,9 @@ pub(crate) struct Worker {
     results: usize,
 }
 
-fn listen(stdout: ChildStdout) -> Receiver<Vec<u8>> {
+fn listen(stdout: ChildStdout) -> std::io::Result<Receiver<Vec<u8>>> {
     let (send, replies) = sync_channel(1);
-    drop(std::thread::spawn(move || {
+    let work = move || {
         let mut reader = BufReader::new(stdout);
         loop {
             let mut line = Vec::new();
@@ -37,12 +37,13 @@ fn listen(stdout: ChildStdout) -> Receiver<Vec<u8>> {
                 _ => break,
             }
         }
-    }));
-    replies
+    };
+    drop(std::thread::Builder::new().spawn(work)?);
+    Ok(replies)
 }
 
-fn overhear(mut stderr: ChildStderr) -> JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
+fn overhear(mut stderr: ChildStderr) -> std::io::Result<JoinHandle<Vec<u8>>> {
+    std::thread::Builder::new().spawn(move || {
         let mut kept = Vec::new();
         let mut part = [0_u8; 4096];
         while let Ok(read @ 1..) = stderr.read(&mut part) {
@@ -92,10 +93,18 @@ impl Worker {
         let (stdout, stderr) = process
             .pipes()
             .ok_or_else(|| anyhow!("Lighthouse started without its pipes"))?;
+        let heard = listen(stdout).and_then(|replies| Ok((replies, overhear(stderr)?)));
+        let (replies, last_words) = match heard {
+            Ok(heard) => heard,
+            Err(error) => {
+                process.end();
+                return Err(error).context("cannot start a thread that listens to Lighthouse");
+            }
+        };
         Ok(Self {
             process,
-            replies: listen(stdout),
-            last_words: Some(overhear(stderr)),
+            replies,
+            last_words: Some(last_words),
             results: 0,
         })
     }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Termination};
 use std::sync::{Arc, OnceLock};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use oxlint::cli::{
     CliRunResult, CliRunner, LeftOut, LintCommand, init_tracing, lint_command, skip_files_with,
     skip_folders_with,
@@ -167,6 +167,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<Finished> {
     let command = invocation.command;
     init_tracing();
     if command.lsp {
+        rasp_write::can_start(cores()).context("cannot start the threads of the server")?;
         tokio::runtime::Runtime::new()?.block_on(oxlint::lsp::run_lsp(None));
         return Ok(Finished::Linted(0));
     }
@@ -265,8 +266,12 @@ pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<Ran>
     })
 }
 
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
+}
+
 fn start_workers(command: &LintCommand) -> std::io::Result<()> {
-    let cores = || std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    rasp_write::expect(rasp_write::Work::Lint);
     let asked = command.misc_options.threads.filter(|threads| *threads > 0);
     rasp_write::start_workers(Some(asked.unwrap_or_else(cores)))
 }
@@ -369,11 +374,12 @@ pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
         .map_err(|rejected| anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0))?;
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    _ = runner(command.command)
+    let result = runner(command.command)
         .with_cwd(root.to_path_buf())
         .run(&mut stdout, &mut stderr);
-    if stdout.is_empty() && !stderr.is_empty() {
-        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stderr).trim());
+    if could_not_run(&result) || stdout.is_empty() && !stderr.is_empty() {
+        let said = [stdout, stderr].concat();
+        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&said).trim());
     }
     Ok(stdout)
 }

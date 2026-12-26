@@ -74,13 +74,19 @@ impl OpenFiles {
         let share = processes.len().div_ceil(MOST_THREADS).max(1);
         let handles: Vec<(PathBuf, PathBuf)> = std::thread::scope(|scope| {
             let mut threads = Vec::with_capacity(MOST_THREADS);
+            let mut own = Vec::new();
             for processes in processes.chunks(share) {
-                threads.push(scope.spawn(|| handles_of(processes)));
+                let work = || handles_of(processes);
+                match std::thread::Builder::new().spawn_scoped(scope, work) {
+                    Ok(thread) => threads.push(thread),
+                    Err(_) => own.extend(work()),
+                }
             }
             threads
                 .into_iter()
                 .filter_map(|thread| thread.join().ok())
                 .flatten()
+                .chain(own)
                 .collect()
         });
         let mut open = Self::default();

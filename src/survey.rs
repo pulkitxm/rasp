@@ -292,6 +292,51 @@ impl<'a> walking::ParallelVisitorBuilder<'a> for Visitors<'a> {
 
 const MOST_WALKERS: usize = 12;
 
+pub(crate) fn files_below(
+    walk: &WalkBuilder,
+    is_wanted: impl Fn(&DirEntry) -> bool + Sync,
+) -> Vec<PathBuf> {
+    let is_wanted =
+        |entry: &DirEntry| entry.file_type().is_some_and(|kind| !kind.is_dir()) && is_wanted(entry);
+    at_once(walk, &is_wanted).unwrap_or_else(|| {
+        let found = crate::skipped::walked(walk).into_iter();
+        found.filter(is_wanted).map(DirEntry::into_path).collect()
+    })
+}
+
+fn at_once(
+    walk: &WalkBuilder,
+    is_wanted: &(impl Fn(&DirEntry) -> bool + Sync),
+) -> Option<Vec<PathBuf>> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    rasp_write::can_start(cores.min(MOST_WALKERS)).ok()?;
+    let (found, files) = crossbeam_channel::unbounded();
+    let (failed, errors) = crossbeam_channel::unbounded();
+    walk.build_parallel().run(|| {
+        Box::new(|entry| {
+            let unread = entry.as_ref().ok().and_then(DirEntry::error);
+            if let Some(error) = unread.filter(|error| error.refusal().is_some()) {
+                drop(failed.send(error.clone()));
+            }
+            match entry {
+                Ok(entry) if is_wanted(&entry) => drop(found.send(entry.into_path())),
+                Ok(_) => {}
+                Err(error) => drop(failed.send(error)),
+            }
+            WalkState::Continue
+        })
+    });
+    drop((found, failed));
+    let errors: Vec<walking::Error> = errors.into_iter().collect();
+    if errors.iter().any(|error| error.refusal().is_some()) {
+        return None;
+    }
+    for error in errors {
+        crate::skipped::walk_error(&crate::skipped::of_our_walk(error));
+    }
+    Some(files.into_iter().collect())
+}
+
 fn expected(dirs: &[PathBuf]) -> usize {
     let [dir] = dirs else {
         return usize::MAX;

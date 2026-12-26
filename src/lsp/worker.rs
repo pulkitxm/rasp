@@ -82,6 +82,7 @@ pub(crate) struct Trailer {
 }
 
 pub(super) fn run(kind: Kind) -> Result<ExitCode> {
+    rasp_write::start_workers(None)?;
     rayon::join(|| (), crate::cli::warm);
     let mut input = Vec::new();
     _ = std::io::stdin().lock().read_to_end(&mut input)?;

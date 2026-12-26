@@ -677,14 +677,17 @@ pub(crate) fn signs_of(given: &Path, files: &[String]) -> Option<String> {
         .into_iter()
         .flat_map(|folder| IGNORE_FILES.map(|name| project::config(&folder.join(name))))
         .collect();
-    let parents: BTreeMap<_, _> = files
-        .iter()
-        .map(|(_, file)| (file.parent(), file))
-        .collect::<BTreeMap<_, _>>()
-        .into_par_iter()
-        .map(|(parent, file)| (parent, (config::settings(file).ok(), place(file).1)))
-        .collect();
-    let signs = files.par_iter().map(|(name, file)| {
+    let parents = files.iter().map(|(_, file)| (file.parent(), file));
+    let parents: BTreeMap<_, _> = parents.collect();
+    let has_workers = rasp_write::has_workers();
+    let known =
+        |(parent, file): (_, &PathBuf)| (parent, (config::settings(file).ok(), place(file).1));
+    let parents: BTreeMap<_, _> = if has_workers {
+        parents.into_par_iter().map(known).collect()
+    } else {
+        parents.into_iter().map(known).collect()
+    };
+    let signs = |(name, file): &(&String, PathBuf)| {
         let Some((settings, project)) = parents.get(&file.parent()) else {
             return String::new();
         };
@@ -697,8 +700,12 @@ pub(crate) fn signs_of(given: &Path, files: &[String]) -> Option<String> {
         let votes: Vec<_> = votes.collect();
         let is_of_sqlc = is_postgres_of_sqlc_in(project, &file);
         format!("{name} {is_of_sqlc} {signs:?} {near:?} {votes:?}\n")
-    });
-    let signs: String = signs.collect();
+    };
+    let signs: String = if has_workers {
+        files.par_iter().map(signs).collect()
+    } else {
+        files.iter().map(signs).collect()
+    };
     let mut seen = BTreeSet::new();
     let evidence: Vec<_> = parents
         .values()

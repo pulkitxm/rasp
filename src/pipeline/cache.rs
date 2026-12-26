@@ -242,17 +242,19 @@ pub(crate) fn hash_inputs(
         .filter(|(relative, _)| include.matches(relative))
         .filter(|(relative, _)| outputs.is_empty() || !produced.matches(relative))
         .collect();
-    let digests: Vec<(String, String)> = files
-        .par_iter()
-        .filter_map(|(relative, path)| match digest(path) {
-            Ok(digest) => Some(Ok((relative.clone(), digest))),
-            Err(error) if error.kind() == ErrorKind::NotFound => None,
-            Err(error) => Some(
-                Err(anyhow::Error::new(error))
-                    .with_context(|| format!("cannot read {}", path.display())),
-            ),
-        })
-        .collect::<Result<_>>()?;
+    let digested = |(relative, path): &(String, PathBuf)| match digest(path) {
+        Ok(digest) => Some(Ok((relative.clone(), digest))),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => Some(
+            Err(anyhow::Error::new(error))
+                .with_context(|| format!("cannot read {}", path.display())),
+        ),
+    };
+    let digests: Vec<(String, String)> = if rasp_write::has_workers() {
+        files.par_iter().filter_map(digested).collect::<Result<_>>()
+    } else {
+        files.iter().filter_map(digested).collect()
+    }?;
     let mut hasher = Sha256::new();
     for (relative, content) in digests {
         hasher.update(relative.as_bytes());

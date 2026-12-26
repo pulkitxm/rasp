@@ -79,10 +79,8 @@ fn written_by_git(top: &Path, files: &BTreeSet<PathBuf>) -> Option<BTreeSet<Path
     }
     let mut by_git = BTreeSet::new();
     let mut unmerged = BTreeSet::new();
-    let (listed, edited) = std::thread::scope(|scope| {
-        let edited = scope.spawn(|| ask(top, &EDITED, &names));
-        (ask(top, &LIST, &names), edited.join().ok().flatten())
-    });
+    let edited = || ask(top, &EDITED, &names);
+    let (edited, listed) = rasp_write::both(edited, || ask(top, &LIST, &names));
     for line in listed? {
         let (Some(tag), Some(name)) = (line.first(), line.get(2..)) else {
             return None;
@@ -97,7 +95,7 @@ fn written_by_git(top: &Path, files: &BTreeSet<PathBuf>) -> Option<BTreeSet<Path
             _ = by_git.insert(path);
         }
     }
-    for name in edited? {
+    for name in edited.flatten()? {
         _ = by_git.remove(&top.join(git::name(&name)));
     }
     by_git.extend(unmerged);

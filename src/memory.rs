@@ -130,8 +130,13 @@ struct Evidence {
     environments: Vec<(PathBuf, bool)>,
 }
 
+const MANY: usize = 64;
+const AT_ONCE: usize = 32;
+
 impl Evidence {
     fn hold(&self) -> bool {
+        let is_same =
+            |folder: &Folder| cache::unchanged(&folder.path, &folder.stamp, &folder.names);
         self.around.iter().all(|(path, was)| match was {
             Seen::Names(_) => cache::names(path) == *was,
             _ => Seen::now(path) == *was,
@@ -143,11 +148,11 @@ impl Evidence {
                 .environments
                 .iter()
                 .all(|(dir, was)| engine::is_virtualenv(dir) == *was)
-            && self
-                .folders
-                .par_iter()
-                .with_min_len(32)
-                .all(|folder| cache::unchanged(&folder.path, &folder.stamp, &folder.names))
+            && if self.folders.len() >= MANY && rasp_write::has_workers() {
+                self.folders.par_iter().with_min_len(AT_ONCE).all(is_same)
+            } else {
+                self.folders.iter().all(is_same)
+            }
     }
 }
 

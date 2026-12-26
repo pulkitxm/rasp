@@ -114,7 +114,7 @@ struct Server {
 }
 
 pub(super) fn serve() -> Result<ExitCode> {
-    let (connection, wires) = wire::connect();
+    let (connection, wires) = wire::connect()?;
     let Ok((id, params)) = connection.initialize_start() else {
         return Ok(ExitCode::FAILURE);
     };
@@ -130,7 +130,7 @@ pub(super) fn serve() -> Result<ExitCode> {
     let (done, finished) = unbounded();
     let mut server = Server {
         out: connection.sender.clone(),
-        pool: Pool::new(done),
+        pool: Pool::new(done)?,
         shape: Shape {
             encoding,
             versioned: says(

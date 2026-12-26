@@ -282,14 +282,17 @@ fn files_parallel(args: &HiArgs) -> anyhow::Result<bool> {
     let matched = AtomicBool::new(false);
     let (tx, rx) = mpsc::channel::<crate::haystack::Haystack>();
 
-    let print_thread = thread::spawn(move || -> std::io::Result<u64> {
+    let print = move || -> std::io::Result<u64> {
         let mut listed = 0;
         for haystack in rx.iter() {
             path_printer.write(haystack.path())?;
             listed += 1;
         }
         Ok(listed)
-    });
+    };
+    let Ok(print_thread) = thread::Builder::new().spawn(print) else {
+        return files(args);
+    };
     args.walk_builder()?.build_parallel().run(|| {
         let haystack_builder = &haystack_builder;
         let matched = &matched;

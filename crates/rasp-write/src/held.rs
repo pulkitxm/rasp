@@ -74,19 +74,20 @@ pub fn held(path: &Path) -> Option<Vec<u8>> {
     find(path).map(|held| held.contents().clone())
 }
 
-fn from_disk<T>(read: impl Fn() -> io::Result<T>) -> io::Result<T> {
-    although_replaced(|| once_a_file_is_free(&read))
+fn from_disk<T>(path: &Path, read: impl Fn(&Path) -> io::Result<T>) -> io::Result<T> {
+    crate::has_space_to_read(path)?;
+    although_replaced(|| once_a_file_is_free(|| read(path)))
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<u8>> {
-    held(path).map_or_else(|| from_disk(|| std::fs::read(path)), Ok)
+    held(path).map_or_else(|| from_disk(path, |path| std::fs::read(path)), Ok)
 }
 
 pub fn read_to_string(path: &Path) -> io::Result<String> {
     match held(path) {
         Some(contents) => String::from_utf8(contents)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
-        None => from_disk(|| std::fs::read_to_string(path)),
+        None => from_disk(path, |path| std::fs::read_to_string(path)),
     }
 }
 

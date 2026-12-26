@@ -14,9 +14,18 @@ pub fn start_workers(threads: Option<usize>) -> io::Result<()> {
         let most = threads
             .filter(|threads| *threads > 0)
             .unwrap_or_else(usual_threads);
-        crate::has_space_for(most, USUAL_STACK)
+        let stacks = crate::Stacks {
+            own: USUAL_STACK,
+            beside: 0,
+        };
+        let fit = crate::threads_that_fit(most, stacks)
             .map_err(|error| format!("cannot start the threads that check files: {error}"))?;
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads.unwrap_or_default());
+        let threads = if fit < most {
+            fit
+        } else {
+            threads.unwrap_or_default()
+        };
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
         match pool.build_global() {
             Err(error) if error.source().is_some() => Err(format!(
                 "cannot start the threads that check files: {error}"
@@ -25,6 +34,10 @@ pub fn start_workers(threads: Option<usize>) -> io::Result<()> {
         }
     });
     started.clone().map_err(io::Error::other)
+}
+
+pub fn has_workers() -> bool {
+    start_workers(None).is_ok()
 }
 
 fn usual_threads() -> usize {

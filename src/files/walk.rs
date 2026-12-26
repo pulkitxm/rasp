@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
-use crossbeam_channel::{Receiver, RecvTimeoutError, SendError, Sender, bounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, SendError, Sender, bounded, unbounded};
 use etcetera::BaseStrategy;
 use rasp_grep::ignore::overrides::{Override, OverrideBuilder};
 use rasp_grep::ignore::{WalkBuilder, WalkParallel, WalkState};
@@ -364,20 +364,18 @@ impl WorkerState {
                 exec::batch(rx.into_iter().flatten(), cmd, config)
             } else {
                 thread::scope(|scope| {
-                    let threads = config.threads;
-                    let mut handles = Vec::with_capacity(threads);
-                    for _ in 0..threads {
+                    let start = |_| {
                         let rx = rx.clone();
-
-                        let handle =
-                            scope.spawn(|| exec::job(rx.into_iter().flatten(), cmd, config));
-
-                        handles.push(handle);
-                    }
+                        let job = || exec::job(rx.into_iter().flatten(), cmd, config);
+                        thread::Builder::new().spawn_scoped(scope, job).ok()
+                    };
+                    let mut handles = Vec::with_capacity(config.threads);
+                    handles.extend((1..config.threads).map_while(start));
+                    let own = exec::job(rx.into_iter().flatten(), cmd, config);
                     let exit_codes = handles
                         .into_iter()
                         .map(|handle| handle.join().unwrap_or(ExitCode::GeneralError));
-                    merge_exitcodes(exit_codes)
+                    merge_exitcodes(std::iter::once(own).chain(exit_codes))
                 })
             }
         } else {
@@ -480,8 +478,13 @@ impl WorkerState {
         let (tx, rx) = bounded(2 * config.threads);
 
         let exit_code = thread::scope(|scope| {
-            let receiver = scope.spawn(|| self.receive(rx));
-
+            let receive = || self.receive(rx);
+            let Ok(receiver) = thread::Builder::new().spawn_scoped(scope, receive) else {
+                let (tx, rx) = unbounded();
+                self.spawn_senders(walker, &tx);
+                drop(tx);
+                return self.receive(rx);
+            };
             self.spawn_senders(walker, &tx);
             drop(tx);
 

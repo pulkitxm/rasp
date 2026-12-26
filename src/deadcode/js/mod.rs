@@ -1184,44 +1184,9 @@ fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> (Vec<PathBuf>, HashSe
             let name = e.file_name();
             name != "node_modules" && name != ".git"
         });
-    let is_wanted = |entry: &rasp_grep::ignore::DirEntry| {
-        entry.file_type().is_some_and(|t| !t.is_dir())
-            && (is_script(entry.path()) || entry.file_name() == "package.json")
-    };
-    let (tx, rx) = crossbeam_channel::unbounded();
-    walk.build_parallel().run(|| {
-        let tx = tx.clone();
-        Box::new(move |entry| {
-            let error = entry
-                .as_ref()
-                .ok()
-                .and_then(rasp_grep::ignore::DirEntry::error)
-                .cloned();
-            if let Some(error) = error.filter(rasp_grep::ignore::Error::is_io) {
-                drop(tx.send(Err(error)));
-            }
-            if entry.as_ref().map_or(true, is_wanted) {
-                drop(tx.send(entry.map(rasp_grep::ignore::DirEntry::into_path)));
-            }
-            rasp_grep::ignore::WalkState::Continue
-        })
+    let found = crate::survey::files_below(&walk, |entry| {
+        is_script(entry.path()) || entry.file_name() == "package.json"
     });
-    drop(tx);
-    let (found, errors): (Vec<_>, Vec<_>) = rx.into_iter().partition(Result::is_ok);
-    let errors: Vec<rasp_grep::ignore::Error> =
-        errors.into_iter().filter_map(Result::err).collect();
-    let found: Vec<PathBuf> = if errors.iter().any(|e| e.refusal().is_some()) {
-        crate::skipped::walked(&walk)
-            .into_iter()
-            .filter(is_wanted)
-            .map(rasp_grep::ignore::DirEntry::into_path)
-            .collect()
-    } else {
-        for error in errors {
-            crate::skipped::walk_error(&crate::skipped::of_our_walk(error));
-        }
-        found.into_iter().flatten().collect()
-    };
     let (mut files, manifests): (Vec<PathBuf>, Vec<PathBuf>) =
         found.into_iter().partition(|path| is_script(path));
     let separate: HashSet<PathBuf> = manifests
