@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -334,9 +333,11 @@ fn is_temporary(folder: &Path) -> bool {
 
 #[cfg(target_os = "linux")]
 mod listen {
+    use std::collections::HashMap;
+
     use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify, WatchDescriptor};
 
-    use super::{FxHashSet, HashMap, OsString, Path, PathBuf};
+    use super::{FxHashSet, OsString, Path, PathBuf};
     use crate::cache::keeps_folder_times;
 
     #[derive(Debug)]
