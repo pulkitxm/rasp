@@ -758,3 +758,8 @@ fn a_conditional_in_a_type_cast_is_no_part_of_the_conditional_around_it() {
 fn a_type_cast_around_a_conditional_with_jsx_keeps_its_parentheses() {
     matches_prettier("jsx-conditional-in-cast.jsx");
 }
+
+#[test]
+fn a_comment_inside_the_parentheses_of_a_type_cast_stays_there() {
+    matches_prettier("comment-inside-cast.js");
+}
