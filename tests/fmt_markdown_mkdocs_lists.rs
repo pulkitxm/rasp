@@ -234,3 +234,57 @@ fn code_blocks_of_a_site_page_keep_the_width_of_their_language() {
             .replace("\n  }\n}", "\n    }\n}")
     );
 }
+
+#[test]
+fn the_body_of_a_block_below_a_blank_line_moves_with_the_list_item() {
+    let page = "-   a
+
+    === \"B\"
+
+        ``` sh
+        c
+        ```
+
+        -   d
+
+    !!! note
+
+        e
+
+    f
+
+    -   g
+
+        ??? tip \"h\"
+
+            i
+";
+    let expected = "- a
+
+    === \"B\"
+
+        ``` sh
+        c
+        ```
+
+        -   d
+
+    !!! note
+
+        e
+
+    f
+
+    - g
+
+        ??? tip \"h\"
+
+            i
+";
+    for files in [
+        &[("mkdocs.yml", "site_name: a\n"), ("docs/a.md", page)][..],
+        &[("docs/a.md", page)],
+    ] {
+        assert_eq!(format(files, "docs/a.md"), expected);
+    }
+}
