@@ -1,5 +1,6 @@
 use std::io;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::has_too_many_open_files;
@@ -7,8 +8,11 @@ use crate::has_too_many_open_files;
 struct Patience {
     once_spent: u64,
     left: AtomicU64,
+    rest: Duration,
+    last_in_vain: Mutex<Option<Instant>>,
 }
 
+const REST: Duration = Duration::from_secs(10);
 const LONGEST: u64 = 10_000;
 const LONGEST_PAUSE: Duration = Duration::from_millis(100);
 
@@ -46,6 +50,8 @@ impl Patience {
         Self {
             once_spent,
             left: AtomicU64::new(longest),
+            rest: REST,
+            last_in_vain: Mutex::new(None),
         }
     }
 
@@ -55,7 +61,7 @@ impl Patience {
         loop {
             match open() {
                 Err(error) if has_too_many_open_files(&error) => {
-                    let left = self.left.load(Ordering::Relaxed);
+                    let left = self.left();
                     let (started, first, _) =
                         waits.get_or_insert_with(|| (Instant::now(), left, Waits::start()));
                     if started.elapsed() >= Duration::from_millis(left) {
@@ -75,7 +81,27 @@ impl Patience {
         }
     }
 
+    fn left(&self) -> u64 {
+        let left = self.left.load(Ordering::Relaxed);
+        if left >= self.once_spent {
+            return left;
+        }
+        let last = *self
+            .last_in_vain
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if last.is_some_and(|last| last.elapsed() < self.rest) {
+            return left;
+        }
+        _ = self.left.fetch_max(self.once_spent, Ordering::Relaxed);
+        self.once_spent
+    }
+
     fn waited_in_vain(&self, left: u64) {
+        *self
+            .last_in_vain
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         let less = self.once_spent.min(left.div_euclid(2));
         let (is_set, is_not) = (Ordering::Relaxed, Ordering::Relaxed);
         _ = self.left.compare_exchange(left, less, is_set, is_not);
@@ -179,6 +205,8 @@ mod tests {
         let patience = super::Patience {
             once_spent: 60_000,
             left: 30_000.into(),
+            rest: super::REST,
+            last_in_vain: Some(Instant::now()).into(),
         };
         let mut is_first = true;
         let read = patience.open(|| {
@@ -196,7 +224,7 @@ mod tests {
     fn waits_for_file_after_file_never_add_up() {
         let patience = super::Patience::new(super::LONGEST, super::UNTIL_A_FILE_IS_FREE.once_spent);
         let mut waits = (0..100_000).map(|_| {
-            let left = patience.left.load(super::Ordering::Relaxed);
+            let left = patience.left();
             patience.waited_in_vain(left);
             left
         });
@@ -220,5 +248,30 @@ mod tests {
         });
         read.unwrap();
         assert_eq!(patience.left.load(super::Ordering::Relaxed), 400);
+    }
+
+    #[test]
+    fn a_run_that_goes_on_after_waits_in_vain_waits_again_after_a_rest() {
+        let opened_after = |rest: Duration| {
+            let patience = super::Patience {
+                once_spent: 60_000,
+                left: 0.into(),
+                rest,
+                last_in_vain: Some(Instant::now()).into(),
+            };
+            std::thread::sleep(Duration::from_millis(60));
+            let mut refused = 0;
+            let read = patience.open(|| {
+                refused += 1;
+                if refused < 3 {
+                    Err(Errno::EMFILE.into())
+                } else {
+                    Ok("text")
+                }
+            });
+            read.ok()
+        };
+        assert_eq!(opened_after(Duration::from_millis(50)), Some("text"));
+        assert_eq!(opened_after(Duration::from_hours(1)), None);
     }
 }
