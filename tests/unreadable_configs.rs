@@ -662,7 +662,9 @@ fn a_config_that_does_not_exist_is_an_answer() {
 fn a_file_is_not_rewritten_while_its_config_cannot_be_read() {
     for config in [
         ".clang-format",
+        ".clang-format-ignore",
         ".swift-format",
+        ".swift-format-ignore",
         "analysis_options.yaml",
         "rust-toolchain",
         "rustfmt.toml",

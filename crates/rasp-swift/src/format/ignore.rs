@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::config_file::{SWIFT_FORMAT_FILENAME, standardized};
 use crate::characters::characters;
@@ -6,14 +6,20 @@ use crate::lint::scope::with_slashes;
 
 pub const SWIFT_FORMAT_IGNORE_FILENAME: &str = ".swift-format-ignore";
 
-pub fn is_ignored(path: &Path) -> bool {
+pub fn is_ignored(path: &Path) -> Result<bool, PathBuf> {
     let Some(file) = standardized(path) else {
-        return false;
+        return Ok(false);
     };
     let mut should_ignore = false;
     for directory in directories_with_ignore_files(&file).into_iter().rev() {
-        let Some(content) = rasp_write::own_utf8(&directory.join(SWIFT_FORMAT_IGNORE_FILENAME))
-        else {
+        let list = directory.join(SWIFT_FORMAT_IGNORE_FILENAME);
+        let Some(content) = rasp_write::own_file(&list) else {
+            if rasp_write::is_there(&list) {
+                return Err(list);
+            }
+            continue;
+        };
+        let Ok(content) = String::from_utf8(content) else {
             continue;
         };
         let Ok(relative_path) = file.strip_prefix(directory) else {
@@ -26,7 +32,7 @@ pub fn is_ignored(path: &Path) -> bool {
             }
         }
     }
-    should_ignore
+    Ok(should_ignore)
 }
 
 fn directories_with_ignore_files(file: &Path) -> Vec<&Path> {
@@ -218,11 +224,11 @@ mod tests {
         std::fs::create_dir_all(&nested).unwrap();
         std::fs::write(root.join(SWIFT_FORMAT_IGNORE_FILENAME), "a/b/x*\ny.swift\n").unwrap();
         std::fs::write(nested.join(SWIFT_FORMAT_IGNORE_FILENAME), "!x1.swift\n").unwrap();
-        assert!(!is_ignored(&nested.join("x1.swift")));
-        assert!(is_ignored(&nested.join("x2.swift")));
-        assert!(is_ignored(&nested.join("../y.swift")));
+        assert_eq!(is_ignored(&nested.join("x1.swift")), Ok(false));
+        assert_eq!(is_ignored(&nested.join("x2.swift")), Ok(true));
+        assert_eq!(is_ignored(&nested.join("../y.swift")), Ok(true));
         std::fs::write(nested.join(SWIFT_FORMAT_FILENAME), "{}").unwrap();
-        assert!(!is_ignored(&nested.join("x2.swift")));
+        assert_eq!(is_ignored(&nested.join("x2.swift")), Ok(false));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
