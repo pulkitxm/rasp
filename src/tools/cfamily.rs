@@ -557,10 +557,15 @@ fn stamp(path: &Path) -> Option<u128> {
 
 fn folder_stamp(path: &Path) -> Option<u128> {
     let mut states = vec![format!("{:?}", stamp(path)?)];
+    let mut names = 0_u128;
     let links = std::fs::read_dir(path)
         .into_iter()
         .flatten()
         .flatten()
+        .inspect(|entry| {
+            let name = entry.file_name();
+            names = names.wrapping_add(XxHash3_128::oneshot(name.as_encoded_bytes()));
+        })
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_symlink()))
         .map(|entry| {
             let link = entry.path();
@@ -572,6 +577,7 @@ fn folder_stamp(path: &Path) -> Option<u128> {
             )
         });
     states.extend(links);
+    states.push(format!("{names}"));
     states.sort_unstable();
     Some(XxHash3_128::oneshot(states.concat().as_bytes()))
 }
