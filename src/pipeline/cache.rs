@@ -145,7 +145,7 @@ fn tracked_but_ignored(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-fn all_inputs(dir: &Path) -> Vec<(String, PathBuf)> {
+pub(super) fn all_inputs(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut files = walk(dir, true);
     let hidden = tracked_but_ignored(dir);
     let found = files.len();
